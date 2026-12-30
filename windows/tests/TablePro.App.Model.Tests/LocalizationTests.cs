@@ -195,6 +195,12 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    [Theory]
+    [InlineData("TeamLibraryNotice_RotationBlocked")]
+    [InlineData("Error_sync_team_library_rotation_blocked")]
+    public void AKeyChangeThisVersionCannotFinishSaysToUpdate(string name) =>
+        Assert.Contains("Update TablePro.", s_strings.Value[name], StringComparison.Ordinal);
+
     // This app has no table or database favorites, so a switch that doesn't say so looks like one that does nothing.
     [Theory]
     [InlineData("SyncTableFavoritesCard.Description")]
@@ -209,6 +215,14 @@ public sealed partial class LocalizationTests
     [InlineData("transport.tunnel_command_unsupported")]
     [InlineData("ssh.open_ssh_client_missing")]
     public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
+
+    [Theory]
+    [InlineData("config.access_token_missing")]
+    [InlineData("config.access_token_invalid")]
+    [InlineData("config.access_token_needs_tls")]
+    [InlineData("driver.access_token_refused")]
+    public void EveryCodeAnAccessTokenEndsWithIsWorded(string code) =>
         Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
 
     [Theory]

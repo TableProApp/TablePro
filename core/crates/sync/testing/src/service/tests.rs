@@ -970,6 +970,41 @@ async fn a_team_envelope_is_refused_while_the_team_is_due_a_rotation() {
 }
 
 #[tokio::test]
+async fn a_team_s_new_version_meets_the_rotation_due() {
+    let server = FakeServer::new();
+    let team = TeamId(Uuid::new_v4());
+    server.add_team(team, &[(account(), Role::Owner)]);
+    let mac = device(&server, "dev_mac", true);
+    server.set_rotation_due(team, true);
+    let version = format!("{}/team/1", tablepro_keys::encoding::uuid_to_wire(team.0));
+    let signed = json!({"suite": "tp1", "signer": ACCOUNT});
+    let envelope = format!("library_connection/{}/password", CONNECTION.to_lowercase());
+
+    let rotated = mac
+        .push(
+            ScopeName::Team(team),
+            vec![write("key.version", &version, None, signed)],
+        )
+        .await
+        .unwrap();
+    let sealed = mac
+        .push(
+            ScopeName::Team(team),
+            vec![write(
+                "secret_envelope",
+                &envelope,
+                None,
+                json!({"suite": "tp1", "kv": 1}),
+            )],
+        )
+        .await
+        .unwrap();
+
+    tag_of(&rotated[0]);
+    assert!(matches!(sealed[0], ChangeOutcome::Applied { .. }), "{sealed:?}");
+}
+
+#[tokio::test]
 async fn a_team_library_id_that_matches_another_once_lower_cased_is_refused() {
     let server = FakeServer::new();
     let team = TeamId(Uuid::new_v4());
@@ -1145,6 +1180,19 @@ async fn before_approval_a_genesis_carries_no_plaintext_and_a_nonce_step_is_refu
     )
     .await
     .unwrap();
+    let approver = device(&server, "dev_mac", true);
+    approver
+        .push(
+            ScopeName::Personal,
+            vec![write(
+                "key.sas",
+                &format!("{request}/nonce"),
+                None,
+                json!({"suite": "tp1", "dsk": dsk_of(&approver)}),
+            )],
+        )
+        .await
+        .unwrap();
     let reveal = new
         .push(
             ScopeName::Personal,
@@ -1924,4 +1972,175 @@ async fn the_write_that_leaves_no_unsealed_item_ends_the_conversion_and_empties_
         server.stored(scope, "library_folder", CONNECTION).unwrap().fields,
         Some(body(2))
     );
+}
+
+fn proposal(device: &Device, id: &str, kind: u64, av: u32) -> Change {
+    let body = json!({
+        "suite": "tp1",
+        "av": av,
+        "account": {"suite": "tp1", "kind": kind},
+        "device": {"suite": "tp1", "dsk": dsk_of(device)},
+    });
+    write("key.reset", &format!("{ACCOUNT}/{id}"), None, body)
+}
+
+fn certificate(av: u32, kind: u64) -> Change {
+    write("key.account", &member(av), None, json!({"suite": "tp1", "kind": kind}))
+}
+
+fn is_live(server: &FakeServer, owner: ScopeOwner, kind: &str, id: &str) -> bool {
+    server
+        .stored(owner, kind, id)
+        .is_some_and(|record| record.deleted.is_none())
+}
+
+const RESET: &str = "8A41C3E2-5B6D-4F7A-9C10-2E3D4B5A6F71";
+
+// A team `account` holds the key of at `av`.
+fn team_held_at(server: &FakeServer, id: u128, av: u32) -> TeamId {
+    let team = TeamId(Uuid::from_u128(id));
+    server.add_team(team, &[(account(), Role::Owner)]);
+    let version = format!("{}/team/1", tablepro_keys::encoding::uuid_to_wire(team.0));
+    server.plant(
+        ScopeOwner::Team(team),
+        tablepro_records::Kind::KeyVersion,
+        &version,
+        json!({"suite": "tp1", "signer": ACCOUNT, "signer_av": av}),
+    );
+    team
+}
+
+fn someone() -> AccountId {
+    AccountId(Uuid::new_v4())
+}
+
+async fn is_due(device: &Device, team: TeamId) -> bool {
+    let body = device.client.scopes(None, device.proof()).await.unwrap();
+    let ScopesAnswer::Body { body, .. } = body else {
+        panic!("no body");
+    };
+    body.scopes
+        .iter()
+        .any(|info| info.scope == ScopeName::Team(team) && info.rotation_due)
+}
+
+#[tokio::test]
+async fn a_key_change_ends_the_reset_it_overtakes_and_marks_the_teams_held_under_the_old_keys() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    let owner = ScopeOwner::Personal(account());
+    mac.push(ScopeName::Personal, vec![certificate(1, 0)]).await.unwrap();
+    let (held, held_before) = (team_held_at(&server, 0x7EA5, 1), team_held_at(&server, 0x7EA6, 5));
+    let reset = format!("{ACCOUNT}/{RESET}");
+    mac.push(ScopeName::Personal, vec![proposal(&mac, RESET, 2, 3)])
+        .await
+        .unwrap();
+
+    mac.push(ScopeName::Personal, vec![certificate(2, 1)]).await.unwrap();
+    let below = is_live(&server, owner, "key.reset", &reset);
+    let due = (is_due(&mac, held).await, is_due(&mac, held_before).await);
+    mac.push(ScopeName::Personal, vec![certificate(3, 1)]).await.unwrap();
+
+    assert!(below);
+    assert_eq!(due, (true, false));
+    assert!(!is_live(&server, owner, "key.reset", &reset));
+}
+
+// Who holds a team's key follows its signer and the wraps, from an earlier `av` too, while the identity key stays.
+#[tokio::test]
+async fn a_key_change_marks_a_team_whose_key_a_holder_wrapped_to_the_account() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    for certificate in [certificate(1, 0), certificate(2, 1)] {
+        mac.push(ScopeName::Personal, vec![certificate]).await.unwrap();
+    }
+    let (signer, between, stranger) = (someone(), someone(), someone());
+    let signed_earlier = team_held_at(&server, 0x7EA5, 1);
+    let wrapped = |id: u128, by: AccountId| {
+        let team = TeamId(Uuid::from_u128(id));
+        server.add_team(team, &[(account(), Role::Owner)]);
+        let version = format!("{}/team/1", tablepro_keys::encoding::uuid_to_wire(team.0));
+        let plant = |kind, id: &str, fields| server.plant(ScopeOwner::Team(team), kind, id, fields);
+        plant(
+            tablepro_records::Kind::KeyVersion,
+            &version,
+            json!({"suite": "tp1", "signer": signer.to_wire(), "signer_av": 1}),
+        );
+        for (from, to) in [(by, account()), (signer, between)] {
+            plant(
+                tablepro_records::Kind::KeyWrap,
+                &format!("{version}/account/{}/1", to.to_wire()),
+                json!({"suite": "tp1", "wrapper": from.to_wire(), "wrapper_av": 1}),
+            );
+        }
+        team
+    };
+    let by_holder = wrapped(0x7EA6, between);
+    let by_stranger = wrapped(0x7EA7, stranger);
+    let teams = [signed_earlier, by_holder, by_stranger];
+
+    mac.push(ScopeName::Personal, vec![certificate(3, 2)]).await.unwrap();
+    let mut due = Vec::new();
+    for team in teams {
+        due.push(is_due(&mac, team).await);
+        server.set_rotation_due(team, false);
+    }
+    mac.push(ScopeName::Personal, vec![certificate(4, 1)]).await.unwrap();
+    let mut due_after_a_reset = Vec::new();
+    for team in teams {
+        due_after_a_reset.push(is_due(&mac, team).await);
+    }
+
+    assert_eq!(due, [true, true, false]);
+    assert_eq!(due_after_a_reset, [false, false, false]);
+}
+
+#[tokio::test]
+async fn a_cancel_ends_the_reset_it_names() {
+    let server = FakeServer::new();
+    let mac = device(&server, "dev_mac", true);
+    let reset = format!("{ACCOUNT}/{RESET}");
+    mac.push(ScopeName::Personal, vec![proposal(&mac, RESET, 2, 2)])
+        .await
+        .unwrap();
+
+    mac.push(
+        ScopeName::Personal,
+        vec![write("key.cancel", &reset, None, json!({"suite": "tp1"}))],
+    )
+    .await
+    .unwrap();
+
+    assert!(!is_live(&server, ScopeOwner::Personal(account()), "key.reset", &reset));
+}
+
+#[tokio::test]
+async fn an_activation_that_starts_empty_leaves_its_own_row_and_the_account_s_certificates_and_versions() {
+    let server = FakeServer::new();
+    let owner = ScopeOwner::Personal(account());
+    let mac = device(&server, "dev_mac", true);
+    mac.push(ScopeName::Personal, vec![certificate(1, 0)]).await.unwrap();
+    key_versions(&mac, 1).await;
+    mac.push(ScopeName::Personal, vec![sealed_tag(&server)]).await.unwrap();
+    let new = device(&server, "dev_new", false);
+    new.push(ScopeName::Personal, vec![proposal(&new, RESET, 3, 2)])
+        .await
+        .unwrap();
+
+    let own = format!("{ACCOUNT}/7B31C3E2-5B6D-4F7A-9C10-2E3D4B5A6F71/2");
+    let device_certificate = write("key.device", &own, None, json!({"suite": "tp1", "dsk": dsk_of(&new)}));
+    new.push(ScopeName::Personal, vec![certificate(2, 3), device_certificate])
+        .await
+        .unwrap();
+
+    assert!(!is_live(&server, owner, "tag", &keys().wire_id("tag", CONNECTION)));
+    assert!(!is_live(&server, owner, "key.reset", &format!("{ACCOUNT}/{RESET}")));
+    assert!(is_live(&server, owner, "key.account", &member(1)));
+    assert!(is_live(&server, owner, "key.version", &format!("{ACCOUNT}/personal/1")));
+    assert!(is_live(&server, owner, "key.device", &own));
+    assert_eq!(
+        mac.pull(ScopeName::Personal, None).await.unwrap_err(),
+        TransportError::DeviceRemoved
+    );
+    assert!(server.is_approved(&new.client.device_row));
 }

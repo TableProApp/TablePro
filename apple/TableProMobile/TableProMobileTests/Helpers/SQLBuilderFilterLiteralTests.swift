@@ -78,9 +78,11 @@ struct SQLBuilderFilterLiteralTests {
         let escaping = SQLSessionLexicalFacts(
             determined: .backslashEscapesInSingleQuotes, enabled: .backslashEscapesInSingleQuotes
         )
-        let count = { (type: DatabaseType, session: SQLSessionLexicalFacts) in
-            SQLBuilder.buildFilteredCount(
-                table: "files", schema: nil, type: type, filters: filters, logicMode: .and, session: session
+        let count = { (type: DatabaseType, session: SQLSessionLexicalFacts) -> String in
+            let driver = MockDatabaseDriver()
+            driver.settledLexicalFacts = session
+            return SQLBuilder.buildFilteredCount(
+                table: "files", schema: nil, type: type, filters: filters, logicMode: .and, driver: driver
             )
         }
 
@@ -95,6 +97,24 @@ struct SQLBuilderFilterLiteralTests {
         )
     }
 
+    @Test("A search for a whole FLOAT compares the stored value beside the server's six digits")
+    func mysqlSearchFindsAWholeFloat() {
+        let float = [ColumnInfo(name: "f", typeName: "FLOAT")]
+        let count = { (text: String, type: DatabaseType) in
+            SQLBuilder.buildSearchCount(table: "t", schema: nil, type: type, searchText: text, searchColumns: float)
+        }
+        #expect(count("3.1415927", .mysql)
+            == "SELECT COUNT(*) FROM `t` WHERE (CAST(`f` AS CHAR) LIKE '%3.1415927%' OR `f` = 3.1415927410125732)")
+        #expect(count("pi", .mysql) == "SELECT COUNT(*) FROM `t` WHERE (CAST(`f` AS CHAR) LIKE '%pi%')")
+        #expect(count("0.1", .duckdb).contains("0.10000000149011612") == false)
+    }
+
+    @Test("A search with no column to look in finds nothing")
+    func searchWithoutColumnsFindsNothing() {
+        #expect(SQLBuilder.buildSearchCount(table: "t", schema: nil, type: .mysql, searchText: "a", searchColumns: [])
+            == "SELECT COUNT(*) FROM `t` WHERE (1 = 0)")
+    }
+
     @Test("A MySQL search keeps a backslash literal through the string and the pattern")
     func mysqlSearchBackslashIsLiteral() {
         #expect(search(.mysql, #"a\b"#) == #"SELECT COUNT(*) FROM `t` WHERE (CAST(`name` AS CHAR) LIKE '%a\\\\b%')"#)
@@ -103,6 +123,28 @@ struct SQLBuilderFilterLiteralTests {
     @Test("A SQL Server search escapes an opening bracket")
     func mssqlSearchEscapesBracket() {
         #expect(search(.mssql, "[a]") == "SELECT COUNT(*) FROM [t] WHERE (CAST([name] AS NVARCHAR(MAX)) LIKE N'%![a]%' ESCAPE '!')")
+    }
+
+    // CAST reads a DATE by the session's NLS settings, so a search for 2024-01 found no row.
+    @Test("An Oracle search matches a date's text as the grid shows it, and casts any other column")
+    func oracleSearchMatchesTheShownDate() {
+        let sql = SQLBuilder.buildSearchCount(
+            table: "T", schema: nil, type: .oracle, searchText: "2024-01",
+            searchColumns: [ColumnInfo(name: "D", typeName: "DATE"), ColumnInfo(name: "N", typeName: "NUMBER(9)")]
+        )
+        #expect(sql.contains("TO_CHAR(\"D\", 'YYYY-MM-DD HH24:MI:SS') LIKE '%2024-01%'"))
+        #expect(sql.contains("CAST(\"N\" AS VARCHAR2(4000)) LIKE "))
+    }
+
+    // TO_CHAR writes EUROPE/PARIS where the grid shows Europe/Paris.
+    @Test("An Oracle search for a region ignores case")
+    func oracleSearchForARegionIgnoresCase() {
+        let sql = SQLBuilder.buildSearchCount(
+            table: "T", schema: nil, type: .oracle, searchText: "Paris",
+            searchColumns: [ColumnInfo(name: "Z", typeName: "TIMESTAMP(6) WITH TIME ZONE")]
+        )
+        #expect(sql.contains("(LOWER(CASE WHEN TO_CHAR(\"Z\", 'TZR')"))
+        #expect(sql.contains(" LIKE LOWER('%Paris%')"))
     }
 
     // A combining mark joins the quote into one grapheme cluster.
@@ -161,5 +203,52 @@ struct SQLBuilderFilterLiteralTests {
         #expect(count(.postgresql, TableFilter(columnName: "name", filterOperator: .contains, value: "a"), name)
             .hasSuffix("WHERE \"name\" ILIKE '%a%' ESCAPE '!'"))
     }
-}
 
+    // Oracle refuses a plain '2020-01-31' for a DATE with ORA-01861.
+    @Test("Every filtered, search and export query writes a value the way the driver spells its column's type")
+    func typedValuesReachEveryQuery() {
+        let driver = MockDatabaseDriver()
+        driver.typedLiteral = { value, type in type == "DATE" ? "DATE<\(value)>" : nil }
+        let columns = [ColumnInfo(name: "D", typeName: "DATE"), ColumnInfo(name: "NAME", typeName: "VARCHAR2")]
+        let filters = [
+            TableFilter(columnName: "D", filterOperator: .between, value: "2020", secondValue: "2021"),
+            TableFilter(columnName: "NAME", value: "a")
+        ]
+        let condition = #""D" BETWEEN DATE<2020> AND DATE<2021> AND "NAME" = 'a'"#
+        #expect(SQLBuilder.buildFilteredSelect(
+            table: "T", schema: nil, type: .oracle, filters: filters, logicMode: .and, columns: columns, driver: driver,
+            limit: 10, offset: 0
+        ) == "SELECT * FROM (SELECT * FROM \"T\" WHERE \(condition)) WHERE ROWNUM <= 10")
+        #expect(SQLBuilder.buildFilteredCount(
+            table: "T", schema: nil, type: .oracle, filters: filters, logicMode: .and, columns: columns, driver: driver
+        ) == "SELECT COUNT(*) FROM \"T\" WHERE \(condition)")
+        #expect(SQLBuilder.buildSearchSelect(
+            table: "T", schema: nil, type: .oracle, searchText: "b", searchColumns: [columns[1]],
+            filters: filters, columns: columns, driver: driver, limit: 10, offset: 0
+        ).contains("AND (\(condition))"))
+        #expect(SQLBuilder.buildSearchCount(
+            table: "T", schema: nil, type: .oracle, searchText: "b", searchColumns: [columns[1]],
+            filters: filters, columns: columns, driver: driver
+        ).hasSuffix("AND (\(condition))"))
+        #expect(SQLBuilder.buildExportSelect(
+            table: "T", schema: nil, type: .oracle, filters: filters, columns: columns, driver: driver
+        ) == "SELECT * FROM \"T\" WHERE (\(condition))")
+    }
+
+    @Test("A driver with no spelling of its own leaves every engine's filter as it was", arguments: [
+        DatabaseType.postgresql, .mysql, .mssql, .sqlite, .oracle, .clickhouse
+    ])
+    func untypedDriverChangesNothing(type: DatabaseType) {
+        let columns = [ColumnInfo(name: "d", typeName: "DATE"), ColumnInfo(name: "n", typeName: "INTEGER")]
+        let filters = [
+            TableFilter(columnName: "d", value: "2020-01-31"),
+            TableFilter(columnName: "n", filterOperator: .in, value: "1, 2"),
+            TableFilter(columnName: "n", filterOperator: .like, value: "5")
+        ]
+        #expect(SQLBuilder.buildFilteredCount(
+            table: "t", schema: nil, type: type, filters: filters, logicMode: .and, columns: columns, driver: MockDatabaseDriver()
+        ) == SQLBuilder.buildFilteredCount(
+            table: "t", schema: nil, type: type, filters: filters, logicMode: .and, columns: columns
+        ))
+    }
+}

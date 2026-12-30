@@ -21,4 +21,7 @@ pub(crate) enum PagingInput {
     PageSizeChanged(u64),
     /// Count Rows, or Try Again after a count failed.
     CountRows,
+    SetAutoRefresh(u64),
+    AutoRefreshTick,
+    LeftScreen,
 }

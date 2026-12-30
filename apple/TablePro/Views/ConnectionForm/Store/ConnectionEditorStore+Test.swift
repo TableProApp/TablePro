@@ -149,7 +149,7 @@ extension ConnectionEditorStore {
             prompts: prompts,
             sshPassword: draft.usesSSHServer && draft.ssh.profileId == nil ? draft.ssh.password : nil,
             displayName: effectiveName,
-            isAPIToken: traits.connectionMode == .apiOnly,
+            passwordKind: passwordKind,
             signInFields: draft.fieldValues,
             typeName: traits.displayName,
             readings: secretReadings
@@ -186,6 +186,10 @@ extension ConnectionEditorStore {
         return !StoredFilePath.sameText(saved.database, tested.database)
     }
 
+    var passwordKind: ConnectionPasswordKind {
+        ConnectionPasswordKind(connectionMode: traits.connectionMode, fields: traits.fields, values: draft.fieldValues)
+    }
+
     func cancelTest() {
         testRun?.task?.cancel()
         testRun = nil
@@ -215,7 +219,7 @@ extension ConnectionEditorStore {
         let prompts: Bool
         let sshPassword: String?
         let displayName: String
-        let isAPIToken: Bool
+        let passwordKind: ConnectionPasswordKind
         let signInFields: [String: String]
         let typeName: String
         // What Test took from a read, checked again right before the dial.
@@ -237,7 +241,7 @@ extension ConnectionEditorStore {
             if context.password.isEmpty {
                 passwordOverride = await PasswordPromptHelper.prompt(
                     connectionName: context.displayName,
-                    isAPIToken: context.isAPIToken,
+                    kind: context.passwordKind,
                     window: window ?? NSApp.keyWindow
                 )
             } else {

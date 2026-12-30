@@ -137,6 +137,13 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::OracleNetworkEncryption => crate::i18n::gettext(
             "This connection requires Oracle network encryption, and the server doesn’t offer it. Turn TLS on, or set Network encryption to Accepted to connect without encryption.",
         ),
+        ConfigError::AccessTokenMissing => crate::i18n::gettext("Enter the access token to sign in with."),
+        ConfigError::AccessTokenInvalid => crate::i18n::gettext(
+            "The access token has a space, a line break or a character no token has in it. Copy the whole token again.",
+        ),
+        ConfigError::AccessTokenNeedsTls => crate::i18n::gettext(
+            "An access token is only sent over an encrypted connection. Choose an Encryption mode other than Disable.",
+        ),
     }
 }
 
@@ -240,6 +247,15 @@ fn authentication_message(error: &DriverError) -> String {
             "Username or password is wrong. The server said: {detail}",
             &[("detail", &diagnostics.message)],
         ),
+        DriverError::AccessTokenRefused {
+            diagnostics: Some(diagnostics),
+        } => crate::i18n::gettext_f(
+            "The server refused the access token. It may have expired. The server said: {detail}",
+            &[("detail", &diagnostics.message)],
+        ),
+        DriverError::AccessTokenRefused { diagnostics: None } => {
+            crate::i18n::gettext("The server refused the access token. It may have expired.")
+        }
         DriverError::LoginRefused(diagnostics) => crate::i18n::gettext_f(
             "The server refused this login. The server said: {detail}",
             &[("detail", &diagnostics.message)],

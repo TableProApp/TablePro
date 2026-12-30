@@ -53,6 +53,8 @@ the app alone would build most crates again. The tests' profile still
 builds every crate a second time; CI's package builds run the C and C++
 compilers through ccache, so DuckDB's C++ is compiled once, while Launchpad
 and COPR compile it twice.
+`tablepro-ffi` is tested in the fast job alone, in a step of its own
+(`linux/CONTRIBUTING.md`, Fast-job commands): its binaries link every engine, which filled a package builder's disk.
 Tests that need Docker or a Secret Service are ignored. Without a display
 (SSH, containers), prefix with xvfb the way the CI fast job does:
 

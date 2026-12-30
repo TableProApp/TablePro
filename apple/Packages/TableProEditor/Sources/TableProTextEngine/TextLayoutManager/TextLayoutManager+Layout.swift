@@ -183,6 +183,7 @@ extension TextLayoutManager {
         // The delegate methods below may call another layout pass, make sure we don't send it into a loop of forced
         // layout.
         needsLayout = false
+        layoutWasRequested = false
 
         // Commit the view tree changes we just made.
         layoutLock.unlock()

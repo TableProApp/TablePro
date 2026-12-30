@@ -20,23 +20,45 @@ internal static class TeamText
     public static string Outcome(TeamPublishOutcome outcome)
     {
         ArgumentNullException.ThrowIfNull(outcome);
+        return Strings.Sentences(
+            Ended(outcome),
+            outcome.LeftOut == 0 ? null : Strings.Plural("TeamPublishLeftOut", outcome.LeftOut, outcome.LeftOut));
+    }
+
+    private static string Ended(TeamPublishOutcome outcome) => outcome switch
+    {
+        TeamPublishOutcome.Unchanged => Strings.Get("TeamPublishUnchanged"),
+        TeamPublishOutcome.Published published => Strings.Plural("TeamPublished", published.Edits, published.Edits),
+        TeamPublishOutcome.PublishedWithoutPasswords left => SyncText.Code(left.Reason),
+        TeamPublishOutcome.Conflicts conflicts => Strings.Plural("TeamPublishConflicts", conflicts.Count, conflicts.Count),
+        TeamPublishOutcome.Queued queued => Strings.Sentences(
+            queued.Code is { } code ? SyncText.Code(code) : null,
+            Strings.Get("TeamPublishQueued")),
+        TeamPublishOutcome.Waiting waiting => Strings.Sentences(
+            Problem(waiting.Code),
+            TeamProblems.SaysWhereEditsStay(waiting.Code) ? null : Strings.Get("TeamPublishKept")),
+        TeamPublishOutcome.NeedsEncryption needs => Strings.Get(
+            needs.CanTurnOn ? "Error_sync_team_library_encryption_off" : "TeamPublishAskOwnerToEncrypt"),
+        TeamPublishOutcome.Failed failed => Problem(failed.Code),
+        TeamPublishOutcome.NotWritable => Strings.Get("TeamNotWritable"),
+        _ => Strings.Get("TeamSignedOut"),
+    };
+
+    // Null for a deletion that went through, whose rows are gone, and for one that shows as a conflict.
+    public static (string Message, bool IsFailure)? Deletion(TeamPublishOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
         return outcome switch
         {
-            TeamPublishOutcome.Unchanged => Strings.Get("TeamPublishUnchanged"),
-            TeamPublishOutcome.Published published => Strings.Plural("TeamPublished", published.Edits, published.Edits),
-            TeamPublishOutcome.PublishedWithoutPasswords left => SyncText.Code(left.Reason),
-            TeamPublishOutcome.Conflicts conflicts => Strings.Plural("TeamPublishConflicts", conflicts.Count, conflicts.Count),
-            TeamPublishOutcome.Queued queued => Strings.Sentences(
+            TeamPublishOutcome.Published or TeamPublishOutcome.PublishedWithoutPasswords or TeamPublishOutcome.Unchanged
+                or TeamPublishOutcome.Conflicts or TeamPublishOutcome.Cancelled => null,
+            TeamPublishOutcome.Queued queued => (Strings.Sentences(
                 queued.Code is { } code ? SyncText.Code(code) : null,
-                Strings.Get("TeamPublishQueued")),
-            TeamPublishOutcome.Waiting waiting => Strings.Sentences(
-                Problem(waiting.Code),
-                TeamProblems.SaysWhereEditsStay(waiting.Code) ? null : Strings.Get("TeamPublishKept")),
-            TeamPublishOutcome.NeedsEncryption needs => Strings.Get(
-                needs.CanTurnOn ? "Error_sync_team_library_encryption_off" : "TeamPublishAskOwnerToEncrypt"),
-            TeamPublishOutcome.Failed failed => Problem(failed.Code),
-            TeamPublishOutcome.NotWritable => Strings.Get("TeamNotWritable"),
-            _ => Strings.Get("TeamSignedOut"),
+                Strings.Get("TeamDeleteQueued")), false),
+            TeamPublishOutcome.Waiting => (Outcome(outcome), false),
+            TeamPublishOutcome.NotWritable => (Strings.Get("TeamDeleteNotWritable"), true),
+            TeamPublishOutcome.SignedOut => (Strings.Get("TeamDeleteSignedOut"), true),
+            _ => (Outcome(outcome), true),
         };
     }
 

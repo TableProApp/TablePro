@@ -29,11 +29,14 @@ use crate::api::ids::{KindName, RecordKey};
 use crate::api::legacy::LegacyMirror;
 use crate::api::state::{
     BaseRow, HeldReason, MovePhase, MoveRow, Provider, PushWait, Row, RowKey, RowRange, Standing, StateFiles,
-    StateIdentity, StateStore, SyncTrust, Table,
+    StateIdentity, StateStore, StateTxn, SyncTrust, Table,
 };
 use crate::cloudkit::fetch::{Categories, FetchReport, Fetcher, SCOPE, listed_key, read_everything_again};
 use crate::cloudkit::legacy::{Context, LegacyLink};
-use crate::engine::{Adapters, Clock, EngineEvents, Journal, JournalEntry, JournalIds, Pass, StopSignal, Waiting};
+use crate::engine::{
+    Adapters, Clock, EngineEvents, Journal, JournalEntry, JournalIds, MY_QUERIES, Pass, QueryCarrier, StopSignal,
+    Waiting, Word, of_mine,
+};
 use crate::moves::MoveFence;
 
 const MOVED: &str = "sync with iCloud once this device's data moved to TablePro Sync";
@@ -68,6 +71,8 @@ pub struct CloudKitParts {
     // account; None on first use. `CloudKitSync::account` says what to keep. The state files cannot be listed, so this
     // is how a switch made while the app was closed deletes the old account's file.
     pub last_account: Option<String>,
+    // Hears after each pass what iCloud has of My Queries.
+    pub carrier: QueryCarrier,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -137,6 +142,7 @@ pub struct CloudKitSync {
     approvals_mark: Mutex<[u8; 32]>,
     waiting_logged: Mutex<Waiting>,
     legacy: Option<LegacyLink>,
+    carrier: QueryCarrier,
     stale_move_dropped: AtomicBool,
     // The app is done with the engine: no state file opens for it again.
     closed: AtomicBool,
@@ -147,15 +153,7 @@ pub struct CloudKitSync {
 // already started the refill a restored or replaced file owes, which the scope row then tracks.
 pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<IcloudCopy, SyncError> {
     let mut txn = state.begin().await?;
-    let bases = txn
-        .scan(&RowRange::Scope(Table::Bases, SCOPE))
-        .await?
-        .into_iter()
-        .filter_map(|row| match row {
-            Row::Base(base) => Some(base),
-            _ => None,
-        })
-        .collect();
+    let bases = bases_in(txn.as_mut()).await?;
     let kept_off = txn
         .scan(&RowRange::ScopeKind(
             Table::Standing,
@@ -169,20 +167,10 @@ pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<Icl
             _ => None,
         })
         .collect();
-    // A restored or replaced file's rows may be older than a record saved again since, until a refill read the zone.
-    let refills = (state.opened().sync_tables == SyncTrust::Refill && !refill_begun)
-        || matches!(txn.get(&RowKey::Scope(SCOPE)).await?, Some(Row::Scope(scope)) if scope.refill);
-    let deleted = if refills {
+    let deleted = if refills(state, txn.as_mut(), refill_begun).await? {
         BTreeSet::new()
     } else {
-        txn.scan(&RowRange::Scope(Table::ZoneDeletions, SCOPE))
-            .await?
-            .into_iter()
-            .filter_map(|row| match row {
-                Row::ZoneDeletion(row) => Some(row.key),
-                _ => None,
-            })
-            .collect()
+        deletions_in(txn.as_mut()).await?
     };
     Ok(IcloudCopy {
         account: None,
@@ -191,6 +179,50 @@ pub async fn copy_rows(state: &dyn StateStore, refill_begun: bool) -> Result<Icl
         kept_off,
         deleted,
     })
+}
+
+async fn bases_in(txn: &mut dyn StateTxn) -> Result<Vec<BaseRow>, SyncError> {
+    let rows = txn.scan(&RowRange::Scope(Table::Bases, SCOPE)).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Base(base) => Some(base),
+            _ => None,
+        })
+        .collect())
+}
+
+async fn deletions_in(txn: &mut dyn StateTxn) -> Result<BTreeSet<RecordKey>, SyncError> {
+    let rows = txn.scan(&RowRange::Scope(Table::ZoneDeletions, SCOPE)).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::ZoneDeletion(row) => Some(row.key),
+            _ => None,
+        })
+        .collect())
+}
+
+// A restored or replaced file's rows may be older than a record saved again since, until a refill read the zone.
+async fn refills(state: &dyn StateStore, txn: &mut dyn StateTxn, begun: bool) -> Result<bool, SyncError> {
+    Ok((state.opened().sync_tables == SyncTrust::Refill && !begun)
+        || matches!(txn.get(&RowKey::Scope(SCOPE)).await?, Some(Row::Scope(scope)) if scope.refill))
+}
+
+// What an iCloud file from before sync was turned off still says of My Queries. One that waits for a refill says
+// nothing, so what relies on it waits too. Nor does one a pass left between a store write and its commit: its base would
+// read a query the pass removed as one the person deleted.
+pub async fn tell_last_file(state: &dyn StateStore, carrier: &QueryCarrier) -> Result<(), SyncError> {
+    let mut txn = state.begin().await?;
+    let cut_short = txn
+        .scan(&RowRange::Scope(Table::PendingBases, SCOPE))
+        .await?
+        .iter()
+        .any(|row| matches!(row, Row::PendingBase(base) if of_mine(&base.key)));
+    if !cut_short && !refills(state, txn.as_mut(), false).await? {
+        carrier.last_file(bases_in(txn.as_mut()).await?, deletions_in(txn.as_mut()).await?);
+    }
+    Ok(())
 }
 
 fn identity(account: &str) -> StateIdentity {
@@ -205,6 +237,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl CloudKitSync {
     pub fn new(parts: CloudKitParts) -> Self {
+        parts.carrier.icloud_wakes(&parts.journal);
         Self {
             transport: parts.transport,
             files: parts.files,
@@ -235,6 +268,7 @@ impl CloudKitSync {
             approvals_mark: Mutex::new(approval::tally(std::iter::empty()).mark),
             waiting_logged: Mutex::default(),
             legacy: None,
+            carrier: parts.carrier,
             stale_move_dropped: AtomicBool::new(false),
             closed: AtomicBool::new(false),
         }
@@ -550,6 +584,7 @@ impl CloudKitSync {
 
     async fn run_locked(&self, session: &mut Session, why: PassReason) -> Result<CloudKitReport, SyncError> {
         tracing::debug!(?why, "icloud pass");
+        self.carrier.begins();
         self.set_phase(SyncPhase::Syncing);
         let taken = self.journal.take();
         let named = (why == PassReason::Journal).then(|| taken.clone());
@@ -567,7 +602,50 @@ impl CloudKitSync {
             self.journal.give_back(taken);
         }
         self.finish(session, &outcome, named.is_some()).await;
+        if let Ok(report) = &outcome
+            && let Err(error) = self.say_what_icloud_has(session, report).await
+        {
+            tracing::warn!(code = error.code(), "what iCloud has of My Queries was not read");
+        }
         outcome
+    }
+
+    // Nothing is said while the person has yet to choose what goes up, since Start empty takes the queries off this
+    // device, nor after a fetch that left out a change.
+    async fn say_what_icloud_has(&self, session: &Session, report: &CloudKitReport) -> Result<(), SyncError> {
+        let Some(state) = session
+            .state
+            .as_ref()
+            .filter(|_| report.push_wait.is_none() && !report.fetch.throttled)
+        else {
+            return Ok(());
+        };
+        let mut txn = state.begin().await?;
+        let mut unsure: BTreeSet<RecordKey> = report.push.failed.iter().map(|(key, _)| key.clone()).collect();
+        for table in [Table::Held, Table::PendingBases] {
+            for row in txn.scan(&RowRange::Scope(table, SCOPE)).await? {
+                match row {
+                    Row::Held(row) => unsure.insert(row.key),
+                    Row::PendingBase(row) => unsure.insert(row.key),
+                    _ => false,
+                };
+            }
+        }
+        let bases = bases_in(txn.as_mut()).await?;
+        let deleted = deletions_in(txn.as_mut()).await?;
+        drop(txn);
+        unsure.extend(report.fetch.waits.iter().map(|(key, _)| key.clone()));
+        let categories = lock(&self.categories).clone();
+        let kinds = MY_QUERIES.into_iter().filter(|kind| categories.syncs(*kind)).collect();
+        let word = Word {
+            kinds,
+            bases,
+            deleted,
+            unsure,
+            ..Word::default()
+        };
+        self.carrier.says(word, &report.push.gone);
+        Ok(())
     }
 
     async fn run(&self, session: &mut Session, named: Option<&JournalIds>) -> Result<CloudKitReport, SyncError> {
@@ -865,6 +943,7 @@ impl CloudKitSync {
         }
         if choice == NewIdentityChoice::StartEmpty {
             self.stop.check()?;
+            self.carrier.unsay();
             zone::forget(state.as_ref()).await?;
             let categories = lock(&self.categories).clone();
             let fetcher = Fetcher::new(self.transport.as_ref(), state.as_ref(), &self.adapters, categories)?;
@@ -940,6 +1019,14 @@ impl CloudKitSync {
             waiting,
             unsynced(&held),
         ))
+    }
+
+    // A decision may write My Queries outside a pass.
+    fn deciding(&self, key: &RecordKey) {
+        if key.kind.known().is_some_and(|kind| MY_QUERIES.contains(&kind)) {
+            self.carrier.unsay();
+            self.journal.pass_soon(PassReason::Person);
+        }
     }
 
     // A decision changed the values waiting and maybe a store: the counts and the app follow.
@@ -1145,6 +1232,7 @@ impl SyncControl for CloudKitSync {
         let session = self.session.lock().await;
         let state = session.state.as_ref().ok_or(SyncError::Unknown { what: "approval" })?;
         let adapters = Adapters::new(self.adapters.clone());
+        self.deciding(&key);
         self.queue(state, &adapters).decide(&key, &field, seen, approve).await?;
         self.decided(&session).await;
         Ok(())
@@ -1154,6 +1242,7 @@ impl SyncControl for CloudKitSync {
         let session = self.session.lock().await;
         let state = session.state.as_ref().ok_or(SyncError::Unknown { what: "approval" })?;
         let adapters = Adapters::new(self.adapters.clone());
+        self.deciding(&key);
         self.queue(state, &adapters).decide_record(&key, seen, approve).await?;
         self.decided(&session).await;
         Ok(())

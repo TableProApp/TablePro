@@ -289,6 +289,33 @@ public sealed class LibraryTreeTests
     }
 
     [Fact]
+    public void ATeamsConnectionsAreCheckedApartFromThisComputers()
+    {
+        var (snapshot, local, _, _) = Library();
+        TeamConnectionRow[] team =
+        [
+            new("team", "0191a1b2-0000-7000-8000-0000000000a1", TeamCopies.Copy("0191a1b2-0000-7000-8000-0000000000a1", "payroll"), true, null, null),
+            new("team", "0191a1b2-0000-7000-8000-0000000000a2", TeamCopies.Copy("0191a1b2-0000-7000-8000-0000000000a2", "billing"), true, null, null),
+        ];
+        var roots = LibraryTree.Build(snapshot, null, EngineName, team);
+        var payroll = Flatten(roots).Single(node => node.TeamConnection == team[0]);
+        var selection = new LibrarySelection();
+
+        selection.Apply([payroll, Flatten(roots).First(node => node.Id == local.Id)], []);
+
+        Assert.True(selection.IsChecked(payroll));
+        Assert.True(selection.IsMixed);
+        Assert.Equal([team[0]], selection.TeamRows(team));
+        Assert.Equal(local.Id, Assert.Single(selection.Connections(snapshot)).Id);
+
+        selection.Retain(LibraryTree.Build(snapshot, null, EngineName, [team[1]]));
+
+        Assert.False(selection.IsMixed);
+        Assert.Empty(selection.TeamRows(team));
+        Assert.Single(selection.Connections(snapshot));
+    }
+
+    [Fact]
     public void AConnectionARebuildNoLongerShowsIsNoLongerChecked()
     {
         var (snapshot, local, _, stage) = Library();

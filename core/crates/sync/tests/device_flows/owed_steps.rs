@@ -10,11 +10,11 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::KeyRef;
 use tablepro_keys::wrap::scope_key_target;
 use tablepro_sync::api::error::SyncError;
-use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, DeviceFlows, ReviewedMember, TeamFlows};
+use tablepro_sync::api::ids::{KindName, ScopeName};
+use tablepro_sync::api::key_flows::{AccountFlows, DeviceFlows, ReviewedMember, StopAction, StopFlows, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyTrust, PendingFlow, Row, RowKey, ScopeRow, StoppedCause};
-use tablepro_sync::api::transport::{RejectedCode, TransportError};
+use tablepro_sync::api::transport::{RejectedCode, ServiceTransport, TransportError};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
 
@@ -433,4 +433,303 @@ async fn a_team_step_the_server_rate_limits_ends_the_resume_with_that_error() {
     assert!(!a.hooks.calls()[before..].contains(&HookCall::PassSoon));
     assert!(a.get(flow(2)).await.is_some());
     assert!(!stored_in_team(&server, team, "key.version", &version_id(team, 2)));
+}
+
+// D holds the team's key objects from before its recovery, but judged none of them, so its flow named no team. The step
+// waits until an arrival judges them, and rotates the team the account held under its old key.
+#[tokio::test]
+async fn a_recovery_on_a_new_device_rotates_the_team_it_had_read_but_not_judged() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let team = owned_team(&a).await;
+    let d = Device::new(&server, account, "dev_d").await;
+    d.pull().await;
+    team_pass(&d, team).await;
+
+    d.service.recover(r).await.unwrap();
+    d.server_approves().await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+    let waited = d.get(flow(2)).await.is_some() && !stored_in_team(&server, team, "key.version", &version_id(team, 2));
+    team_pass(&d, team).await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+
+    assert!(waited);
+    assert!(stored_in_team(&server, team, "key.version", &version_id(team, 2)));
+    assert!(d.get(flow(2)).await.is_none());
+}
+
+// The owner rotated by hand before the member's new device got to it, with a wrap to the member's new key.
+#[tokio::test]
+async fn a_recovery_on_a_new_device_leaves_a_team_already_rotated_for_its_new_key() {
+    let server = FakeServer::new();
+    let (owner, member) = (new_account(), new_account());
+    let o = Device::new(&server, owner, "dev_o").await;
+    o.genesis().await;
+    let team = TeamId(random_uuid().unwrap());
+    server.add_team(team, &[(owner, Role::Owner), (member, Role::Editor)]);
+    team_pass(&o, team).await;
+    o.service.create_team_keys(team).await.unwrap();
+    let m = Device::new(&server, member, "dev_m").await;
+    let r = m.genesis().await;
+    team_pass(&m, team).await;
+    team_pass(&o, team).await;
+    o.service.confirm_member(team, member).await.unwrap();
+    let d = Device::new(&server, member, "dev_d").await;
+    d.pull().await;
+    team_pass(&d, team).await;
+
+    d.service.recover(r).await.unwrap();
+    d.server_approves().await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+    team_pass(&o, team).await;
+    o.service.rotate_team(team, Vec::new()).await.unwrap();
+    team_pass(&d, team).await;
+    d.service.resume_rotation(v(2)).await.unwrap();
+
+    assert!(stored_in_team(&server, team, "key.version", &version_id(team, 2)));
+    assert!(!stored_in_team(&server, team, "key.version", &version_id(team, 3)));
+    assert!(d.get(flow(2)).await.is_none());
+}
+
+// C is kept by A's removal and reads the team due before A's step ran. It is not the account's only device, so A may
+// hold marks C knows nothing of, and C leaves the rotation to A.
+#[tokio::test]
+async fn a_kept_device_leaves_the_rotation_to_the_one_that_ran_the_review() {
+    let s = stage().await;
+    s.removal_marking_the_member().await;
+    s.server.set_rotation_due(s.team, true);
+
+    s.c.pull().await;
+    for _ in 0..2 {
+        team_pass(&s.c, s.team).await;
+    }
+    let left = !stored_in_team(&s.server, s.team, "key.version", &version_id(s.team, 2));
+    refilling(&s.a, s.team, false).await;
+    team_pass(&s.a, s.team).await;
+    s.a.service.resume_rotation(v(2)).await.unwrap();
+
+    assert_eq!(s.c.av().await, 2);
+    assert!(left);
+    assert!(stored_in_team(&s.server, s.team, "key.version", &version_id(s.team, 2)));
+    assert!(!wrapped_to(&s.server, s.team, 2, s.member));
+}
+
+// D recovered on an earlier build, whose flow ended without rotating T, then approved E. D still knows it rotated the
+// account, and E, which D approved, leaves T to it.
+#[tokio::test]
+async fn a_recovered_device_whose_flow_ended_rotates_the_team_after_it_approved_another() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    let team = owned_team(&a).await;
+    let d = Device::new(&server, account, "dev_d").await;
+    d.pull().await;
+    d.service.recover(r).await.unwrap();
+    d.server_approves().await;
+    let mut txn = d.txn().await;
+    txn.delete(&flow(2)).await.unwrap();
+    txn.commit().await.unwrap();
+    let e = Device::new(&server, account, "dev_e").await;
+    approve(&e, &d).await;
+    server.set_rotation_due(team, true);
+
+    for _ in 0..2 {
+        team_pass(&e, team).await;
+    }
+    let left = !stored_in_team(&server, team, "key.version", &version_id(team, 2));
+    for _ in 0..2 {
+        team_pass(&d, team).await;
+        team_pass(&e, team).await;
+    }
+
+    assert!(left);
+    assert!(stored_in_team(&server, team, "key.version", &version_id(team, 2)));
+    assert!(!stored_in_team(&server, team, "key.version", &version_id(team, 3)));
+}
+
+// A server that hides A's certificate from C makes C look like the account's only device. C still leaves the rotation
+// to A, whose review marked M.
+#[tokio::test]
+async fn a_kept_device_shown_no_other_device_still_leaves_the_rotation_to_the_review() {
+    let s = stage().await;
+    s.removal_marking_the_member().await;
+    s.server.set_rotation_due(s.team, true);
+
+    s.c.pull().await;
+    let id = KeyRecordId::Device {
+        account: s.a.account,
+        key_device: key_device(&s.a).await,
+        av: v(2),
+    };
+    let row = RowKey::KeyObject(
+        ScopeName::Personal,
+        KindName::parse("key.device").unwrap(),
+        id.to_wire(),
+    );
+    assert!(s.c.get(row.clone()).await.is_some());
+    let mut txn = s.c.txn().await;
+    txn.delete(&row).await.unwrap();
+    txn.commit().await.unwrap();
+    for _ in 0..2 {
+        team_pass(&s.c, s.team).await;
+    }
+
+    assert_eq!(s.c.av().await, 2);
+    assert!(!stored_in_team(
+        &s.server,
+        s.team,
+        "key.version",
+        &version_id(s.team, 2)
+    ));
+}
+
+// The engine's end of a pass: what the device has to say of its teams goes up.
+async fn sends_reports(device: &Device) {
+    for action in device.service.stop_actions().await.unwrap() {
+        let proof = device.proof().await;
+        match action {
+            StopAction::Report { team, version } => device.wire.report_stopped(team, version, proof).await.unwrap(),
+            StopAction::Withdraw { team } => device.wire.withdraw_stopped(team, proof).await.unwrap(),
+        }
+        device.service.stop_action_sent(action).await.unwrap();
+    }
+}
+
+fn reports(server: &FakeServer, team: TeamId) -> Vec<(AccountId, u32)> {
+    let reports = server.stop_reports(team);
+    reports
+        .iter()
+        .map(|report| (report.account, report.version.get()))
+        .collect()
+}
+
+// A is one person's computer and O another owner's. T's key is wrapped to the person's keys at `av` 1, their account
+// moved on, and D, approved after that, has only the newer keys.
+struct Approved {
+    server: Arc<FakeServer>,
+    member: AccountId,
+    team: TeamId,
+    a: Device,
+    d: Device,
+    o: Device,
+    r: SecretString,
+}
+
+async fn approved_after_a_rotation() -> Approved {
+    let server = FakeServer::new();
+    let (account, other, member) = (new_account(), new_account(), new_account());
+    let team = TeamId(random_uuid().unwrap());
+    let roster = [(account, Role::Owner), (other, Role::Admin), (member, Role::Member)];
+    server.add_team(team, &roster);
+    let a = Device::new(&server, account, "dev_a").await;
+    let r = a.genesis().await;
+    team_pass(&a, team).await;
+    a.service.create_team_keys(team).await.unwrap();
+    let o = Device::new(&server, other, "dev_o").await;
+    o.genesis().await;
+    let m = Device::new(&server, member, "dev_m").await;
+    m.genesis().await;
+    for device in [&o, &m, &a] {
+        team_pass(device, team).await;
+    }
+    a.service.confirm_member(team, other).await.unwrap();
+    a.service.confirm_member(team, member).await.unwrap();
+    team_pass(&o, team).await;
+    refilling(&a, team, true).await;
+    rotate_keeping_only_self(&a, &r).await;
+    let d = Device::new(&server, account, "dev_d").await;
+    approve(&d, &a).await;
+    server.set_rotation_due(team, true);
+    Approved {
+        server,
+        member,
+        team,
+        a,
+        d,
+        o,
+        r,
+    }
+}
+
+// D did not rotate the account, so it leaves the team to A and says nothing.
+#[tokio::test]
+async fn an_approved_device_that_cannot_open_the_team_key_reports_nothing() {
+    let s = approved_after_a_rotation().await;
+    for _ in 0..2 {
+        team_pass(&s.d, s.team).await;
+        sends_reports(&s.d).await;
+        team_pass(&s.o, s.team).await;
+    }
+
+    assert_eq!(reports(&s.server, s.team), []);
+    assert!(!stored_in_team(
+        &s.server,
+        s.team,
+        "key.version",
+        &version_id(s.team, 2)
+    ));
+}
+
+// D then removes A and marks M in the review. It cannot open the team's version, so it asks. O's app rotates the team at
+// its next sync and still keeps M; D, which can open that version, takes its report back and rotates without M.
+#[tokio::test]
+async fn a_device_that_cannot_open_the_team_key_asks_once_and_then_leaves_out_the_member_it_marked() {
+    let s = approved_after_a_rotation().await;
+    team_pass(&s.d, s.team).await;
+    s.server.set_step_up(&s.d.row, true);
+    s.d.service.remove_device_row(s.a.row.clone()).await.unwrap();
+    let review =
+        s.d.service
+            .begin_removal(s.r.clone(), vec![key_device(&s.a).await])
+            .await
+            .unwrap();
+    let marked: Vec<ReviewedMember> = review
+        .members
+        .iter()
+        .filter(|reviewed| reviewed.team == s.team && reviewed.account == s.member)
+        .cloned()
+        .collect();
+    assert_eq!(marked.len(), 1);
+    refilling(&s.d, s.team, true).await;
+    s.d.service
+        .finish_removal(review.review, Vec::new(), marked)
+        .await
+        .unwrap();
+    s.server.set_rotation_due(s.team, true);
+    let pushed = s.d.wire.pushed.lock().unwrap().len();
+    sends_reports(&s.d).await;
+    let before_its_step = reports(&s.server, s.team);
+    refilling(&s.d, s.team, false).await;
+    for _ in 0..2 {
+        team_pass(&s.d, s.team).await;
+        s.d.service.resume_rotation(v(3)).await.unwrap();
+        sends_reports(&s.d).await;
+    }
+    let asked = reports(&s.server, s.team);
+    let shown = s.d.service.team_keys(s.team).await.unwrap().stopped.len();
+    // The step first copies this device's own new certificate into the team, which rotates nothing.
+    let rotations = s.d.wire.pushed.lock().unwrap()[pushed..]
+        .iter()
+        .filter(|push| push.iter().any(|change| change.kind.as_str() != "key.member"))
+        .count();
+
+    team_pass(&s.o, s.team).await;
+    let kept_by_o = wrapped_to(&s.server, s.team, 2, s.member);
+    team_pass(&s.d, s.team).await;
+    sends_reports(&s.d).await;
+    let taken_back = reports(&s.server, s.team);
+    s.d.service.resume_rotation(v(3)).await.unwrap();
+
+    assert_eq!(before_its_step, [], "the answer ends the step only once it ran");
+    assert_eq!(asked, [(s.d.account, 1)]);
+    assert_eq!(shown, 0, "the person has nothing to do about their own report");
+    assert_eq!(rotations, 0, "no rotation it cannot make is tried");
+    assert!(kept_by_o);
+    assert_eq!(taken_back, []);
+    assert!(stored_in_team(&s.server, s.team, "key.version", &version_id(s.team, 3)));
+    assert!(!wrapped_to(&s.server, s.team, 3, s.member));
+    assert!(s.d.get(flow(3)).await.is_none());
 }

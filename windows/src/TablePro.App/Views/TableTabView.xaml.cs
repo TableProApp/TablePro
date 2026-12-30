@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.DataGrid;
@@ -30,6 +31,8 @@ public sealed partial class TableTabView
     private TextBox? _detailsTarget;
     private readonly ITableColumns? _columns;
     private ColumnLayout _layout;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _autoRefreshTimer;
+    private readonly TableAutoRefreshMenu _autoRefreshMenu;
 
     internal TableTabView(
         Workbench workbench,
@@ -61,6 +64,12 @@ public sealed partial class TableTabView
             filters);
         Results.WrapsText = _model.WrapsText;
         _model.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
+        _autoRefreshMenu = new TableAutoRefreshMenu(AutoRefreshMenu.Items, _model.SetAutoRefreshInterval);
+        _autoRefreshTimer = DispatcherQueue.CreateTimer();
+        _autoRefreshTimer.IsRepeating = false;
+        _autoRefreshTimer.Tick += OnAutoRefreshTick;
+        _model.AutoRefreshRestarted += (_, _) => WaitForAutoRefresh();
+        _model.AutoRefreshChanged += (_, _) => AutoRefreshChanged?.Invoke(this, EventArgs.Empty);
         // As macOS keeps a table's column layout: by name, so the table's own changes since are taken in.
         _columns = columns;
         _layout = columns?.Recall(_model.Table) ?? ColumnLayout.Default;
@@ -109,11 +118,22 @@ public sealed partial class TableTabView
         grid.ContextRequested += OnGridContextRequested;
         // TabView loads only the content it shows, so a restored tab reads nothing until it first shows.
         Loaded += OnFirstLoaded;
+        Loaded += (_, _) => WaitForAutoRefresh();
+        Unloaded += OnAutoRefreshUnloaded;
         UpdatePager();
         UpdateEditing();
     }
 
     public event EventHandler? StateChanged;
+
+    // The interval, or the reason a refresh waits, which the Database menu shows too.
+    public event EventHandler? AutoRefreshChanged;
+
+    public TableAutoRefreshInterval AutoRefreshInterval => _model.AutoRefreshInterval;
+
+    public TableAutoRefreshPause? AutoRefreshPause => _model.AutoRefreshPause;
+
+    public void SetAutoRefreshInterval(TableAutoRefreshInterval interval) => _model.SetAutoRefreshInterval(interval);
 
     public SessionShare<DatabaseSession>? Share => _share;
 
@@ -291,6 +311,59 @@ public sealed partial class TableTabView
     public SessionTab WithPendingWork(SessionTab snapshot) => _model.WithPendingWork(snapshot);
 
     public Task<bool> ConfirmCloseAsync(bool offerSave) => _model.ConfirmCloseAsync(offerSave);
+
+    AutoRefreshHost ITableTabView.AutoRefreshHost
+    {
+        get
+        {
+            var workspace = DialogOwner as WorkspaceView;
+            var grid = Results.GridView;
+            return new AutoRefreshHost(
+                // A window behind another app's still refreshes, since watching a table beside other work is the point.
+                WindowIsVisible: XamlRoot is { IsHostVisible: true },
+                IsSelected: IsLoaded,
+                IsConnected: _share.Session.Health is SessionHealth.Online,
+                ShowsRows: !_showsStructure && (Results.ShowsGrid || Results.ShownSet is null),
+                HoldsTransaction: workspace?.HasOpenTransaction ?? false,
+                HasPendingDrops: workspace?.HasPendingChanges ?? false,
+                HasOpenPopup: HasOpenPopup,
+                IsDragging: grid.IsTrackingInteraction,
+                HasSelection: grid.SelectionKind != SelectionKind.Cells || grid.SelectionRange.CellCount > 1);
+        }
+    }
+
+    // A menu, a flyout or a dialog acts on the row it was opened at, so that row stays under it.
+    private bool HasOpenPopup => XamlRoot is { } root
+        && VisualTreeHelper.GetOpenPopupsForXamlRoot(root).Any(popup => popup.Child is not ToolTip);
+
+    private void WaitForAutoRefresh()
+    {
+        _autoRefreshTimer.Stop();
+        if (IsLoaded && TableAutoRefresh.IsOn(_model.AutoRefreshInterval))
+        {
+            _autoRefreshTimer.Interval = TimeSpan.FromSeconds(TableAutoRefresh.Seconds(_model.AutoRefreshInterval));
+            _autoRefreshTimer.Start();
+        }
+    }
+
+    private async void OnAutoRefreshTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        await _model.AutoRefreshTickAsync().ConfigureAwait(true);
+        WaitForAutoRefresh();
+    }
+
+    private void OnAutoRefreshUnloaded(object sender, RoutedEventArgs e)
+    {
+        // A tab moved to another window can load there before its old window unloads it.
+        if (!IsLoaded)
+        {
+            _autoRefreshTimer.Stop();
+            _model.StopReadInPlace();
+        }
+    }
+
+    private void OnAutoRefreshMenuOpening(object? sender, object e) =>
+        _autoRefreshMenu.Show(_model.AutoRefreshInterval, _model.AutoRefreshPause);
 
     public Task CloseAsync() => _model.CloseAsync();
 

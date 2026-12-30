@@ -73,6 +73,8 @@ struct TeamLibraryEncryptionTests {
         (.keyStopped(.restored), .keyStopped(.restored)),
         (.keyStopped(.needsConfirmation), .keyStopped(.needsConfirmation)),
         (.keyEnded, .keyEnded),
+        (.updateNeeded, .updateNeeded),
+        (.rotationBlocked, .rotationBlocked),
     ] as [(TeamLibraryAccess, TeamLibraryWait.Reason?)])
     func accessReasons(access: TeamLibraryAccess, expected: TeamLibraryWait.Reason?) {
         #expect(TeamLibraryWait.reason(status: F.status(.sealed, access: access), role: .editor, problem: nil) == expected)
@@ -152,6 +154,7 @@ struct TeamLibraryEncryptionTests {
         ("sync.team_library.rotation_due", .rotationDue),
         ("sync.team_library.key_stopped", .keyStopped(.unknown)),
         ("sync.team_library.key_ended", .keyEnded),
+        ("sync.team_library.update_needed", .updateNeeded),
         ("sync.team_library.sealing_undone", .undone),
         ("sync.server_too_old", .serverTooOld),
         ("sync.device_not_approved", .approvalNeeded),
@@ -193,7 +196,11 @@ struct TeamLibraryEncryptionTests {
         let named: [TeamLibraryWait.Reason] = [
             .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld,
             .itemsWaiting(3), .itemsInTheClear(3), .keyStopped(.restored), .keyEnded,
+            .updateNeeded, .rotationBlocked,
         ]
+        #expect(notice(.updateNeeded).action == .openTeam(id: "t1", name: "Acme"))
+        #expect(notice(.rotationBlocked).action == .openTeam(id: "t1", name: "Acme"))
+        #expect(notice(.rotationBlocked).detail != notice(.rotationDue).detail)
         for reason in named {
             #expect(notice(reason).title.contains("Acme"))
         }
@@ -369,7 +376,7 @@ struct TeamLibraryEncryptionTests {
     @Test("Edits that wait for the team's encryption or keys are queued, never thrown away as refused", arguments: [
         "sync.team_library.no_team_key", "sync.team_library.not_confirmed", "sync.team_library.rotation_due",
         "sync.team_library.sealing_undone", "sync.server_too_old", "sync.device_not_approved",
-        "sync.team_library.key_stopped", "sync.team_library.encryption_off",
+        "sync.team_library.key_stopped", "sync.team_library.encryption_off", "sync.team_library.item_unreadable",
     ])
     func heldEditsAreQueued(code: String) throws {
         let failure = TeamLibraryFailure(code: code)

@@ -26,6 +26,8 @@ internal struct InClauseConverter {
     // Picks the binary literal's spelling; without one it is the standard X'...'.
     internal var databaseType: DatabaseType?
 
+    internal var typedLiteral: ((_ value: PluginCellValue, _ type: String) -> String?)?
+
     func generateInClause(rows: [[PluginCellValue]]) -> String {
         let columnType: ColumnType = columnTypes.indices.contains(columnIndex)
             ? columnTypes[columnIndex]
@@ -47,7 +49,7 @@ internal struct InClauseConverter {
         case .bytes(let data):
             return binaryLiteral(data)
         case .text(let value):
-            return formatScalar(value, type: type)
+            return type.rawType.flatMap { typedLiteral?(cell, $0) } ?? formatScalar(value, type: type)
         }
     }
 

@@ -146,7 +146,8 @@ struct AccountSection: View {
             String(localized: "You were signed out because this device was removed from your account.")
         case .serverChanged:
             String(localized: "You were signed out because the server changed.")
-        case .user, nil:
+        // One copy of the app runs on a device.
+        case .user, .otherCopy, nil:
             nil
         }
     }

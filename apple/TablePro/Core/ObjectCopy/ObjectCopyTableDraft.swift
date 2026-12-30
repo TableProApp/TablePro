@@ -30,6 +30,8 @@ internal struct ObjectCopyTableDraft {
     let targetColumns: [String]
     // Keyed by target column. The INSERT binds a MySQL BIT as a number, not as text whose bytes it would store.
     let targetColumnTypeNames: [String: String]
+    // The columns whose values each carry a type on both sides, by position, with the source's name for that type.
+    let typedColumns: [(index: Int, sourceTypeName: String)]
     let writesStructure: Bool
     let dropsFirst: Bool
     let emptiesFirst: Bool
@@ -125,6 +127,12 @@ internal struct ObjectCopyTableDraft {
         self.targetColumns = pairs.map(\.target)
         self.targetColumnTypeNames = Self.typeNames(
             of: pairs.map(\.target), in: writesStructure ? translation.snapshot : targetSnapshot
+        )
+        self.typedColumns = Self.typedColumns(
+            pairs: pairs,
+            sourceTypeNames: Self.typeNames(of: pairs.map(\.source), in: snapshot),
+            targetTypeNames: targetColumnTypeNames,
+            request: request
         )
         let copiesData = request.content.includesData && !pairs.isEmpty && (writesStructure || existsInTarget)
         self.copiesData = copiesData
@@ -252,6 +260,25 @@ internal struct ObjectCopyTableDraft {
             names[column] = declared[column]
         }
         return names
+    }
+
+    // Another engine has no type for what a value's own type says.
+    static func typedColumns(
+        pairs: [(source: String, target: String)],
+        sourceTypeNames: [String: String],
+        targetTypeNames: [String: String],
+        request: ObjectCopyRequest
+    ) -> [(index: Int, sourceTypeName: String)] {
+        let (source, target) = (request.source.databaseType, request.target.databaseType)
+        guard VerbatimTransferScopes.isSameEngine(source: source, target: target) else { return [] }
+        let registry = PluginMetadataRegistry.shared
+        return pairs.enumerated().compactMap { index, pair in
+            guard let typeName = sourceTypeNames[pair.source],
+                  registry.holdsTypedValues(typeName: typeName, databaseType: source),
+                  registry.holdsTypedValues(typeName: targetTypeNames[pair.target], databaseType: target)
+            else { return nil }
+            return (index, typeName)
+        }
     }
 
     // Nil when nothing written needs reshaping, so such a copy runs the plain loop.
@@ -396,6 +423,7 @@ internal enum ObjectCopyError: LocalizedError {
 internal enum ObjectCopySelectQuery {
     internal static func build(
         columns: [String],
+        addedItems: [String] = [],
         table: String,
         schema: String?,
         driver: any PluginDatabaseDriver,
@@ -404,7 +432,7 @@ internal enum ObjectCopySelectQuery {
     ) -> String {
         let list = columns.isEmpty
             ? "*"
-            : columns.map { driver.quoteIdentifier($0) }.joined(separator: ", ")
+            : (columns.map { driver.quoteIdentifier($0) } + addedItems).joined(separator: ", ")
         let source = SchemaQualifiedName.render(
             name: table, schema: schema, databaseType: databaseType, quote: driver.quoteIdentifier
         )
@@ -417,6 +445,7 @@ internal enum ObjectCopySelectQuery {
             driver: driver,
             databaseType: databaseType,
             windowedColumns: SQLRowLimitClause.distinctlyNamedList(columns, quote: driver.quoteIdentifier)
+                .map { ([$0] + addedItems).joined(separator: ", ") }
         )
     }
 }

@@ -235,7 +235,7 @@ public sealed class ConnectionDraftTests
             ["Port"] = draft => draft.Port = "x",
             ["Database"] = draft => draft.Database = "other",
             ["User name"] = draft => draft.UserName = "other",
-            ["Authentication"] = draft => draft.IntegratedAuth = true,
+            ["Authentication"] = draft => draft.AuthMode = AuthMode.Integrated,
             ["Password"] = draft => draft.Password = "other",
             ["SSH"] = draft => draft.UseSsh = true,
             ["SSH host"] = draft => draft.SshHost = "other",
@@ -591,7 +591,7 @@ public sealed class ConnectionDraftTests
         var saved = new SavedConnection(
             Guid.NewGuid(), "prod", "mssql", "127.0.0.1", 1433, "shop", "saved-user",
             new TlsSettings(TlsMode.Strict, CaFile: @"C:\ca.pem", ServerName: "db.example.com"),
-            IntegratedAuth: true);
+            AuthMode: AuthMode.Integrated);
 
         var draft = ConnectionDraft.From(saved, engine);
         draft.Password = "hidden-password";
@@ -651,12 +651,81 @@ public sealed class ConnectionDraftTests
     public void ReturningToPasswordAuthenticationUsesTheEnteredPassword()
     {
         var draft = ConnectionDraft.New(Postgres);
-        draft.IntegratedAuth = true;
+        draft.AuthMode = AuthMode.Integrated;
         draft.Password = "entered";
         Assert.Null(draft.Secrets().DatabasePassword);
 
-        draft.IntegratedAuth = false;
+        draft.AuthMode = AuthMode.Password;
         Assert.Equal("entered", draft.Secrets().DatabasePassword);
+    }
+
+    private static readonly DatabaseEngine SqlServer = new("mssql", "SQL Server", DataModel.Relational, 1433, [])
+    {
+        AuthModes = [AuthMode.Password, AuthMode.Integrated, AuthMode.EntraToken],
+        SupportedTlsModes = [TlsMode.Disable, TlsMode.Prefer, TlsMode.Require, TlsMode.VerifyFull, TlsMode.Strict],
+        DefaultTlsMode = TlsMode.VerifyFull,
+    };
+
+    private static ConnectionDraft EditOfSqlServer(AuthMode mode) => ConnectionDraft.From(
+        new SavedConnection(
+            Guid.NewGuid(), "prod", "mssql", "db", 1433, "shop", "app", new TlsSettings(TlsMode.VerifyFull), AuthMode: mode),
+        SqlServer);
+
+    [Theory]
+    [InlineData("", FieldProblem.Required)]
+    [InlineData("  ", FieldProblem.Required)]
+    [InlineData("eyJ0 eyJh", FieldProblem.Invalid)]
+    [InlineData("eyJ0é", FieldProblem.Invalid)]
+    public void AnAccessTokenThatCannotBeSentIsNamedOnItsField(string token, FieldProblem problem)
+    {
+        var draft = ConnectionDraft.New(SqlServer);
+        draft.AuthMode = AuthMode.EntraToken;
+        draft.Password = token;
+
+        Assert.Equal([new FieldError(FormField.Token, problem)], draft.Validate());
+    }
+
+    [Fact]
+    public void AnAccessTokenIsSavedAsThePassword()
+    {
+        var draft = ConnectionDraft.New(SqlServer);
+        draft.AuthMode = AuthMode.EntraToken;
+        draft.Password = "eyJ0.eyJh.c2ln\n";
+
+        Assert.Empty(draft.Validate());
+        Assert.Equal(AuthMode.EntraToken, draft.ToConnection().AuthMode);
+        Assert.Equal(draft.Password, draft.Secrets().DatabasePassword);
+    }
+
+    [Theory]
+    [InlineData(TlsMode.Disable)]
+    [InlineData(TlsMode.Prefer)]
+    public void AnAccessTokenNeedsEncryption(TlsMode mode)
+    {
+        var draft = ConnectionDraft.New(SqlServer);
+        draft.AuthMode = AuthMode.EntraToken;
+        draft.Password = "eyJ0.eyJh.c2ln";
+        draft.TlsMode = mode;
+
+        Assert.Equal([new FieldError(FormField.TlsMode, FieldProblem.Invalid)], draft.Validate());
+    }
+
+    [Theory]
+    [InlineData(AuthMode.EntraToken, AuthMode.EntraToken, true, null)]
+    [InlineData(AuthMode.Password, AuthMode.Password, true, null)]
+    [InlineData(AuthMode.Integrated, AuthMode.Password, true, null)]
+    [InlineData(AuthMode.Password, AuthMode.Integrated, true, null)]
+    [InlineData(AuthMode.EntraToken, AuthMode.Password, false, "")]
+    [InlineData(AuthMode.EntraToken, AuthMode.Integrated, false, null)]
+    [InlineData(AuthMode.Password, AuthMode.EntraToken, false, "")]
+    public void AnEmptyFieldKeepsOnlyASecretOfTheSameKind(AuthMode saved, AuthMode now, bool keeps, string? stored)
+    {
+        var draft = EditOfSqlServer(saved);
+        draft.AuthMode = now;
+
+        Assert.Equal(keeps, draft.KeepsPassword(now));
+        Assert.Equal(stored, draft.Secrets().DatabasePassword);
+        Assert.Equal(now == AuthMode.EntraToken && !keeps, draft.Validate().Count > 0);
     }
 
     [Theory]

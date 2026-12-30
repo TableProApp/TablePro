@@ -437,10 +437,12 @@ struct RowChangeStatementFactory {
     // produces a different document rather than the one that went missing, so a driver with its
     // own statement generation has to answer this separately or say it cannot.
     //
-    // `absentCells` names, by row index, the fields a row did not have, which stay missing.
+    // `absentCells` names, by row index, the fields a row did not have, which stay missing. `valueTypes` gives the types
+    // its values held, by column index.
     func restoreStatements(
         rows: [[PluginCellValue]],
-        absentCells: [Int: Set<Int>] = [:]
+        absentCells: [Int: Set<Int>] = [:],
+        valueTypes: [Int: [Int: String]] = [:]
     ) throws -> RestoreStatements {
         let restoredIdentity = try identityColumnsToRestore()
         if let pluginDriver {
@@ -482,7 +484,8 @@ struct RowChangeStatementFactory {
         var statements: [ParameterizedStatement] = []
         for (offset, row) in rows.enumerated() {
             let rowID = RowID.existing(offset)
-            let change = RowChange(rowID: rowID, type: .insert, cellChanges: [], originalRow: row)
+            var change = RowChange(rowID: rowID, type: .insert, cellChanges: [], originalRow: row)
+            change.valueTypes = valueTypes[offset] ?? [:]
             let generated = generator.generateStatements(
                 from: [change],
                 insertedRowData: [rowID: row],
@@ -711,6 +714,18 @@ struct RowChangeStatementFactory {
         PluginManager.shared.listsAttachedDatabases(for: databaseType) ? schemaName : nil
     }
 
+    // Names the table as the save's own statements do, so both reach the same one. Nil when nothing can be read back.
+    func storedRowRead(for operations: [RowWriteOperation], identityColumns: [String]) -> StoredRowRead? {
+        // An edit can change a key the server computes, and the row is then under one the app never saw.
+        guard generatedColumns.subtracting(identityColumns).isDisjoint(with: primaryKeyColumns) else { return nil }
+        guard let statements = try? hostGenerator(schemaName: pluginDriver == nil ? savedSchemaName : schemaName) else {
+            return nil
+        }
+        return StoredRowRead(
+            operations: operations, databaseType: databaseType, columnTypeNames: columnTypeNames, statements: statements
+        )
+    }
+
     // A restore names the schema the record was saved against, because the connection may be pointed
     // at another one by the time the rows are asked for back.
     private func hostGenerator(
@@ -732,7 +747,8 @@ struct RowChangeStatementFactory {
             columnTypeNames: columnTypeNames,
             insertOverridesSystemValue: insertOverridesSystemValue,
             dialect: PluginManager.shared.sqlDialect(for: databaseType),
-            quoteIdentifier: pluginDriver?.quoteIdentifier
+            quoteIdentifier: pluginDriver?.quoteIdentifier,
+            typedLiteral: pluginDriver?.literal
         )
     }
 }

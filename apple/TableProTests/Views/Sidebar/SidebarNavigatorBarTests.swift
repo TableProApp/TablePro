@@ -38,6 +38,9 @@ struct SidebarNavigatorBarTests {
         }
         #endif
         #expect(bar.controlSize == .regular)
+        if #available(macOS 26.0, *) {
+            #expect(bar.selectedSegmentBezelColor == .unemphasizedSelectedContentBackgroundColor)
+        }
     }
 
     // A symbol segment has no label, so VoiceOver reads the image's description.
@@ -179,6 +182,7 @@ struct SidebarNavigatorBarTests {
     private final class QueriesHandler: FavoritesOutlineKeyHandling {
         var selectedFilePath: FavoriteFilePath? { nil }
         var selectedShareCommand: FavoritesMenuCommand? { nil }
+        func command(for action: SavedQueryAction) -> FavoritesMenuCommand? { nil }
         func performPrimaryAction() {}
         func performDelete() {}
         func performMenuCommand(_ command: FavoritesMenuCommand) {}

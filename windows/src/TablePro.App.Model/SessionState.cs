@@ -67,11 +67,15 @@ public sealed record SessionTab
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SqlFileStamp? FileStamp { get; set; }
 
-    // Sql differs from the file, so a relaunch keeps it instead of reading the file again.
+    // The team's query the tab edits; Sql holds the tab's own text.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TeamQueryOrigin? TeamQuery { get; set; }
+
+    // Sql differs from the file or the team's query, so a relaunch keeps it instead of reading that again.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FileUnsaved { get; set; }
 
-    // Set only by the session's own writes, so unsaved file text comes back after an end without a close, but a close
+    // Set only by the session's own writes, so its unsaved text comes back after an end without a close, but a close
     // that asked about it follows Reopen at startup.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RecoverFile { get; set; }

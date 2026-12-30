@@ -38,7 +38,7 @@ fn process(id: i64, session_key: Option<&str>, seconds: i64) -> ServerProcess {
         state: session_key.map(|_| "active".to_owned()),
         query: Some("SELECT 1".to_owned()),
         activity: ProcessActivity::Running,
-        ..ServerProcess::new(id)
+        ..ServerProcess::new(id.to_string())
     }
 }
 
@@ -82,8 +82,27 @@ fn equal_rows_sort_by_id_and_key() {
         }),
     );
 
-    let places: Vec<_> = sorted.iter().map(|row| (row.id, row.session_key.as_deref())).collect();
-    assert_eq!(places, [(3, Some("a")), (3, Some("c")), (9, Some("b"))]);
+    let places: Vec<_> = sorted
+        .iter()
+        .map(|row| (row.id.as_str(), row.session_key.as_deref()))
+        .collect();
+    assert_eq!(places, [("3", Some("a")), ("3", Some("c")), ("9", Some("b"))]);
+}
+
+#[test]
+fn ids_sort_as_numbers_and_hexadecimal_ones_by_their_digits() {
+    for ids in [["7", "8", "30"], ["09a001", "18f40a", "18f40b"]] {
+        let listed = [2, 0, 1].map(|at| ServerProcess::new(ids[at]));
+        let sorted = sort_processes(
+            &listed,
+            Some(ProcessOrder {
+                column: ProcessColumn::Id,
+                ascending: true,
+            }),
+        );
+        let sorted: Vec<&str> = sorted.iter().map(|row| row.id.as_str()).collect();
+        assert_eq!(sorted, ids);
+    }
 }
 
 #[test]

@@ -28,6 +28,7 @@ final class RecordingTransferDriver: DatabaseDriver, ExportRowStreaming, Catalog
     private var stallObservers: [CheckedContinuation<Void, Never>] = []
     private var interruptCount = 0
     var scriptedRows: [String: (header: PluginStreamHeader, rows: [PluginRow])] = [:]
+    var shownColumns: [String: [ColumnInfo]] = [:]
     var transactionState: DriverTransactionState = .idle
     var supportsSchemas = false
     var currentSchema: String?
@@ -140,7 +141,7 @@ final class RecordingTransferDriver: DatabaseDriver, ExportRowStreaming, Catalog
         }
     }
     func fetchTables(schema: String?) async throws -> [TableInfo] { [] }
-    func fetchColumns(table: String, schema: String?) async throws -> [ColumnInfo] { [] }
+    func fetchColumns(table: String, schema: String?) async throws -> [ColumnInfo] { shownColumns[table] ?? [] }
     func fetchIndexes(table: String, schema: String?) async throws -> [IndexInfo] { [] }
     func fetchForeignKeys(table: String, schema: String?) async throws -> [ForeignKeyInfo] { [] }
     func fetchDatabases() async throws -> [String] { [] }

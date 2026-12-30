@@ -3,12 +3,28 @@ import Foundation
 struct CascadeSQLDialect: Sendable {
     let quote: @Sendable (String) -> String
     let qualifiedTable: @Sendable (String) -> String
-    let textLiteral: @Sendable (String) -> String
+    // A key value of the table the rows are deleted from, and the column that holds it.
+    let keyLiteral: @Sendable (_ value: String, _ column: String) -> String
+    var nestsChainedConditions = false
 }
 
 enum CascadeDeleteSQL {
     // Oracle refuses an IN list longer than this (ORA-01795).
     static let inListLimit = 1_000
+
+    // SQLite counts one level of depth per OR in a chain, and twice that once the chain sits in a subquery. Groups of
+    // groups this wide keep any number of rows well under its limit.
+    private static let chainWidth = 8
+
+    private static func anyRow(_ conditions: [String], dialect: CascadeSQLDialect) -> String {
+        guard dialect.nestsChainedConditions, conditions.count > chainWidth else {
+            return conditions.joined(separator: " OR ")
+        }
+        let groups = stride(from: 0, to: conditions.count, by: chainWidth).map { start in
+            "(\(conditions[start...].prefix(chainWidth).joined(separator: " OR ")))"
+        }
+        return anyRow(groups, dialect: dialect)
+    }
 
     // Written against the table's bare name, so the same text filters a tab opened on that table.
     static func condition(
@@ -74,15 +90,16 @@ enum CascadeDeleteSQL {
                 let target = "\(qualifier).\(dialect.quote(column))"
                 let lists = stride(from: 0, to: values.count, by: CascadeDeleteSQL.inListLimit).map { start in
                     let chunk = values[start..<min(start + CascadeDeleteSQL.inListLimit, values.count)]
-                    return "\(target) IN (" + chunk.compactMap(\.first).map(dialect.textLiteral).joined(separator: ", ") + ")"
+                    return "\(target) IN (" + chunk.compactMap(\.first).map { dialect.keyLiteral($0, column) }.joined(separator: ", ") + ")"
                 }
                 return lists.count == 1 ? lists[0] : lists.map { "(\($0))" }.joined(separator: " OR ")
             }
-            return values.map { tuple in
+            let conditions = values.map { tuple in
                 "(" + zip(columns, tuple).map { column, value in
-                    "\(qualifier).\(dialect.quote(column)) = \(dialect.textLiteral(value))"
+                    "\(qualifier).\(dialect.quote(column)) = \(dialect.keyLiteral(value, column))"
                 }.joined(separator: " AND ") + ")"
-            }.joined(separator: " OR ")
+            }
+            return CascadeDeleteSQL.anyRow(conditions, dialect: dialect)
         }
     }
 }

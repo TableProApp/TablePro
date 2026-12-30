@@ -22,7 +22,8 @@ impl KeyService {
     // Pushes one rotation change set and adopts it once applied. The new account keys go to the device store and the
     // set to `key_objects` as candidates before the push, so a retry resends the same objects. The pending flow names
     // the certificate, so a resume tells this rotation from another device's at the same `av`. The caller writes the
-    // flow's row before this stores the keys.
+    // flow's row before this stores the keys. From a certificate older than the last restore it changes the keys twice
+    // in a row, both sets built while R is at hand (0051, Restore); the `av` it ends at comes back.
     pub(super) async fn rotate_account(
         &self,
         rotation: &Rotation<'_>,
@@ -30,7 +31,13 @@ impl KeyService {
         recovering: Option<HeldDeviceKeys>,
         opened: Option<&AccountKeys>,
     ) -> Result<Version, SyncError> {
+        let twice = self.may_repeat_an_av(rotation.av).await?;
         let built = self.build_rotation(rotation)?;
+        let second = if twice {
+            Some(self.write_second(rotation, &built, steps).await?)
+        } else {
+            None
+        };
         self.store_account_keys(built.av, &built.keys).await?;
         let flow = PendingFlow::AccountRotation { av: built.av };
         let steps = TeamSteps {
@@ -39,7 +46,17 @@ impl KeyService {
         };
         {
             let mut txn = self.begin().await?;
-            for object in &built.objects {
+            // What a cut-off left at the next `av` belongs to no change now.
+            if second.is_some() {
+                self.drop_second_candidates(txn.as_mut(), built.av).await?;
+            } else {
+                self.end_second(txn.as_mut(), built.av).await?;
+            }
+            for object in built
+                .objects
+                .iter()
+                .chain(second.iter().flat_map(|second| &second.objects))
+            {
                 self.hold_object(txn.as_mut(), ScopeName::Personal, object, false)
                     .await?;
             }
@@ -61,7 +78,7 @@ impl KeyService {
         match answer {
             Ok(Pushed::Applied) => {
                 self.rotation_adopted(built.av, &built.objects).await?;
-                Ok(built.av)
+                self.second_change(built.av).await
             }
             Ok(Pushed::Refused(code)) => {
                 self.rotation_refused(built.av, &built.objects, recovering.is_some(), steps.opened)
@@ -220,6 +237,7 @@ impl KeyService {
     ) -> Result<(), SyncError> {
         let mut txn = self.begin().await?;
         self.drop_candidates(txn.as_mut(), ScopeName::Personal, objects).await?;
+        self.drop_second_candidates(txn.as_mut(), av).await?;
         txn.commit().await?;
         self.erase_account_keys(av).await?;
         if let Some(opened) = opened {
@@ -234,6 +252,7 @@ impl KeyService {
             .await?;
         }
         let mut txn = self.begin().await?;
+        self.end_second(txn.as_mut(), av).await?;
         txn.delete(&RowKey::KeyPending(PendingFlow::AccountRotation { av }))
             .await?;
         txn.commit().await?;
@@ -352,7 +371,7 @@ impl KeyService {
     }
 
     // The account keys this flow stored at `av`, unless they are those of the certificate in force there.
-    async fn erase_own_keys_at(&self, txn: &mut dyn StateTxn, av: Version) -> Result<(), SyncError> {
+    pub(super) async fn erase_own_keys_at(&self, txn: &mut dyn StateTxn, av: Version) -> Result<(), SyncError> {
         let in_force = self.own_certificate(txn, av).await?;
         if let Some(keys) = self.account_keys(av).await?
             && in_force.is_none_or(|certificate| keys.check_against(&certificate.ask, &certificate.aek).is_err())
@@ -385,6 +404,7 @@ impl KeyService {
             .await?;
         }
         self.drop_candidates(txn, ScopeName::Personal, &leftovers).await?;
+        self.end_second(txn, av).await?;
         txn.delete(&RowKey::KeyPending(PendingFlow::AccountRotation { av }))
             .await?;
         Ok(())
@@ -409,6 +429,7 @@ impl KeyService {
                 .await?;
             }
         }
+        self.end_second(txn.as_mut(), av).await?;
         txn.delete(&RowKey::KeyPending(PendingFlow::AccountRotation { av }))
             .await?;
         txn.commit().await?;

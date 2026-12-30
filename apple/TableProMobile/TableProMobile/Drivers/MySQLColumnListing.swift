@@ -54,7 +54,8 @@ nonisolated internal enum MySQLColumnListing {
     static func columns(
         fromShowFullColumns rows: [[String?]],
         catalogDefaults: [String: MySQLCatalogDefault],
-        source: DefaultSource
+        source: DefaultSource,
+        encoding: MySQLConnectionEncoding = .utf8
     ) -> [ColumnInfo] {
         rows.enumerated().compactMap { index, row in
             guard row.count >= 9, let name = row[0], let dataType = row[1] else { return nil }
@@ -78,7 +79,10 @@ nonisolated internal enum MySQLColumnListing {
                 characterMaxLength: nil,
                 ordinalPosition: index,
                 isAutoIncrement: ColumnMetadataRules.mySQLIsAutoIncrement(extra: extra),
-                isGenerated: ColumnMetadataRules.mySQLIsGenerated(extra: extra)
+                isGenerated: ColumnMetadataRules.mySQLIsGenerated(extra: extra),
+                isInvisible: mysqlColumnIsInvisible(extra: extra),
+                // The server reads what is sent as Latin 1, so a name stored as real UTF-8 arrives as other letters.
+                isReadOnlyByStar: encoding == .utf8ViaLatin1 && !name.utf8.allSatisfy { $0 < 0x80 }
             )
         }
     }

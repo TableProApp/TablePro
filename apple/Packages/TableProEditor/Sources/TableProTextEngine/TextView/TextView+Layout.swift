@@ -11,6 +11,11 @@ extension TextView {
     override public func layout() {
         super.layout()
         layoutManager.layoutLines()
+        // AppKit drops a request made during `layout()`. A pass that changes the height can cause one: the lines it
+        // uncovers are highlighted, which discards their layout.
+        if layoutManager.layoutWasRequested {
+            layoutManager.layoutLines()
+        }
         selectionManager.updateSelectionViews(skipTimerReset: true)
     }
 

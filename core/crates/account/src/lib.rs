@@ -28,7 +28,9 @@ mod sign_in_method;
 pub mod support;
 mod token_vault;
 
-pub use account::{AccessToken, Account, AccountHosts, REFRESH_INTERVAL, RETRY_INTERVAL, SignOutCause, SignedInAs};
+pub use account::{
+    AccessToken, Account, AccountHosts, CLOSE_LIMIT, REFRESH_INTERVAL, RETRY_INTERVAL, SignOutCause, SignedInAs,
+};
 pub use account_error::AccountError;
 pub use account_settings::{
     AccountSettings, AppClient, CallbackPage, DeviceDescription, Endpoints, Redirect, SignInKey,

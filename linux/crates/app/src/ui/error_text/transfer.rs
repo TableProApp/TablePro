@@ -32,6 +32,26 @@ pub fn backup_error_message(error: &OperationError, destination: &Path) -> Strin
     }
 }
 
+/// Why a database could not be restored from `source`. An error that
+/// names another file is about the database.
+pub fn restore_error_message(error: &OperationError, source: &Path) -> String {
+    let path = [("path", &*source.display().to_string())];
+    match error {
+        OperationError::Driver(DriverError::FileIo {
+            kind: ErrorKind::ResourceBusy,
+            ..
+        }) => gettext_f("{path} is open in TablePro. Choose another file.", &path),
+        OperationError::Driver(DriverError::NotADatabase { path: refused }) if refused == source => {
+            gettext_f("{path} is damaged, encrypted or not a database file.", &path)
+        }
+        OperationError::Driver(DriverError::FileKeyRefused { path: refused }) if refused == source => gettext_f(
+            "This database’s encryption key does not open {path}. Only a backup with the same key can be restored.",
+            &path,
+        ),
+        _ => operation_error_message(error),
+    }
+}
+
 /// Why a database export stopped reading the database.
 pub fn dump_error_message(error: &DumpError) -> String {
     match error {
@@ -125,6 +145,35 @@ mod tests {
                 path: "/srv/moved.db".into()
             }),
             "No database file at /srv/moved.db."
+        );
+    }
+
+    #[test]
+    fn a_failed_restore_says_what_is_wrong_with_the_backup() {
+        let source = Path::new("/srv/backup.db");
+        let message = |error| restore_error_message(&OperationError::Driver(error), source);
+
+        assert_eq!(
+            message(DriverError::NotADatabase { path: source.into() }),
+            "/srv/backup.db is damaged, encrypted or not a database file."
+        );
+        assert_eq!(
+            message(DriverError::FileKeyRefused { path: source.into() }),
+            "This database’s encryption key does not open /srv/backup.db. Only a backup with the same key can be restored."
+        );
+        assert_eq!(
+            message(DriverError::FileIo {
+                path: source.into(),
+                kind: ErrorKind::ResourceBusy,
+            }),
+            "/srv/backup.db is open in TablePro. Choose another file."
+        );
+        // The database itself, moved since it was opened.
+        assert_eq!(
+            message(DriverError::FileNotFound {
+                path: "/srv/shop.db".into()
+            }),
+            "No database file at /srv/shop.db."
         );
     }
 }

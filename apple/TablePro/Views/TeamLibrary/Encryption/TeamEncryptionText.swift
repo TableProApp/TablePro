@@ -414,9 +414,9 @@ internal enum TeamEncryptionText {
         return TeamKeysFailureText.message(error)
     }
 
-    // Only the owner's Mac encrypts a library.
-    static func failure(code: String) -> String {
-        text(code, isOwner: true) ?? TeamKeysFailureText.message(code: code)
+    // Only the owner's Mac encrypts a library, so its codes speak to the owner unless told otherwise.
+    static func failure(code: String, isOwner: Bool = true) -> String {
+        text(code, isOwner: isOwner) ?? TeamKeysFailureText.message(code: code)
     }
 
     private static func text(_ code: String, isOwner: Bool) -> String? {
@@ -459,8 +459,8 @@ internal enum TeamEncryptionText {
     private static func libraryText(_ code: String) -> String? {
         let failure = TeamLibraryFailure(code: code)
         switch failure {
-        case .encryptionOff, .noTeamKey, .notConfirmed, .rotationDue, .keyStopped, .keyEnded, .sealingUndone,
-             .serverTooOld, .writeForbidden, .licenseExpired, .unreadable:
+        case .encryptionOff, .noTeamKey, .notConfirmed, .rotationDue, .keyStopped, .keyEnded, .updateNeeded,
+             .sealingUndone, .serverTooOld, .writeForbidden, .licenseExpired, .unreadable:
             return TeamLibraryPublishing.failureText(failure)
         case .signedOut where code.hasPrefix("sync.team_library."):
             return TeamLibraryPublishing.failureText(failure)

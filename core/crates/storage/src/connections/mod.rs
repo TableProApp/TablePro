@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::document_problem::{DocumentProblem, DocumentProblemKind};
 use crate::error::StorageError;
-use crate::journal::{ChangeJournal, JournalSlot};
+use crate::journal::{ChangeJournal, JournalEntry, JournalSlot, RecordKind, RecordRef};
 use crate::store_identity::StoreIdentity;
 use crate::{ConnectionTag, ConnectionTagName};
 
@@ -16,6 +16,7 @@ mod cloud;
 mod connect_timeout;
 mod details;
 mod document;
+mod driver_names;
 pub mod field_trust;
 mod file_access;
 mod file_edit;
@@ -24,6 +25,7 @@ mod import_file;
 mod library;
 mod libsql;
 mod list;
+mod mssql;
 mod oracle;
 mod placement;
 mod profiles;
@@ -45,6 +47,7 @@ pub use details::{
     SshRouteTarget, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
 };
 use document::{ConnectionsDocument, decode};
+pub use driver_names::{DRIVER_TYPES, core_driver, wire_type};
 pub use file_access::{ALLOW_FILE_ACCESS_FIELD, FILE_ACCESS_PATH_FIELD, offers_file_access};
 pub use file_edit::FileEdit;
 pub use handover::{HandedProfile, ProfileHandoverPlan, PulledProfileDeletion};
@@ -53,6 +56,7 @@ pub use import_file::{ImportChange, ImportEntry, ImportPreview, ImportReport};
 pub use library::{LibraryRead, LibraryWrite, Rebuilt};
 pub use libsql::{NamedServer, RecordedServer};
 pub use list::{ConnectionList, ConnectionListSnapshot, ConnectionListState};
+pub use mssql::login_mode_of;
 pub use profiles::{CredentialPassword, CredentialProfile, SshProfile};
 pub use projects::ProjectMembership;
 pub use saved_connection::SavedConnection;
@@ -135,6 +139,15 @@ impl ConnectionStore {
     /// The journal every later write tells, or none.
     pub fn set_journal(&self, journal: Option<Arc<dyn ChangeJournal>>) {
         self.inner.journal.set(journal);
+    }
+
+    // For a host that wrote or removed secrets of these connections, which the file does not hold: a sealed secret goes
+    // up with its connection's change (core ADR 0159).
+    pub fn secrets_changed(&self, ids: impl IntoIterator<Item = Uuid>) {
+        let written = JournalEntry::new(RecordKind::Connection).wrote(ids.into_iter().map(RecordRef::Id));
+        if !written.is_empty() {
+            self.inner.journal.notify(&[written]);
+        }
     }
 
     /// The file's identity, `None` until a build that stamps one writes it.

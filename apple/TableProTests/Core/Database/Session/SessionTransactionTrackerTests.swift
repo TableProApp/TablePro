@@ -497,7 +497,7 @@ struct SessionTransactionTrackerTests {
         }
 
         #expect(driver.statements.suffix(4) == [
-            AgentTransactionGuard.savepointStatement, rows[0], rows[1], AgentTransactionGuard.rollbackStatement,
+            "SAVEPOINT tablepro_agent", rows[0], rows[1], "ROLLBACK TO SAVEPOINT tablepro_agent",
         ])
         #expect(!driver.statements.contains("COMMIT"))
     }
@@ -622,7 +622,7 @@ struct SessionTransactionTrackerTests {
         )
 
         #expect(driver.statements.suffix(3) == [
-            AgentTransactionGuard.savepointStatement, "UPDATE t SET a = 1", AgentTransactionGuard.releaseStatement,
+            "SAVEPOINT tablepro_agent", "UPDATE t SET a = 1", "RELEASE SAVEPOINT tablepro_agent",
         ])
     }
 
@@ -641,7 +641,7 @@ struct SessionTransactionTrackerTests {
         }
 
         #expect(driver.statements.suffix(3) == [
-            AgentTransactionGuard.savepointStatement, "UPDATE t SET a = 1 / 0", AgentTransactionGuard.rollbackStatement,
+            "SAVEPOINT tablepro_agent", "UPDATE t SET a = 1 / 0", "ROLLBACK TO SAVEPOINT tablepro_agent",
         ])
     }
 

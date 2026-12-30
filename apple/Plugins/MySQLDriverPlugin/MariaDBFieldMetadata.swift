@@ -8,6 +8,7 @@ import TableProPluginKit
 
 nonisolated internal let mysqlNotNullFlag: UInt = 0x0001
 nonisolated internal let mysqlPriKeyFlag: UInt = 0x0002
+nonisolated internal let mysqlZerofillFlag: UInt = 0x0040
 nonisolated internal let mysqlBinaryFlag: UInt = 0x0080
 nonisolated internal let mysqlEnumFlag: UInt = 0x0100
 nonisolated internal let mysqlAutoIncrementFlag: UInt = 0x0200
@@ -59,6 +60,7 @@ nonisolated internal func mariaDBTypeName(
     case 15: return "VARCHAR"
     // The width is what tells a one-bit flag from a BIT(8) that reads as a number.
     case 16: return length > 1 ? "BIT(\(length))" : "BIT"
+    case 242: return "VECTOR"
     case 245: return "JSON"
     case 246: return "DECIMAL"
     case 247: return "ENUM"

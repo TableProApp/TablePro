@@ -92,8 +92,8 @@ struct RowWriteOperationBuilderTests {
         #expect(!text.contains("unreadableText"))
     }
 
-    @Test("A row with a sql_variant value is not rewound, since its text does not say which type the value holds")
-    func typedValueIsNotRewound() throws {
+    @Test("A sql_variant value is rewound only with the type it held, since its text does not say which")
+    func typedValueNeedsItsType() throws {
         let variantEdit = cellEdit(column: "name", index: 1, from: "Ada", to: "1")
         let otherEdit = cellEdit(column: "updated_at", index: 2, from: "2026-01-01", to: "2026-02-01")
         let variantTypeNames = ["id": "int", "name": "sql_variant", "updated_at": "datetime2"]
@@ -121,8 +121,24 @@ struct RowWriteOperationBuilderTests {
         let postgres = try #require(operations(changes: [variantEdit], databaseType: .postgresql).first)
 
         #expect(record(.mssql, [variant]).refusal(of: variant) == .typedValue)
-        #expect(record(.mssql, [other]).refusal(of: other) == .typedValue)
+        #expect(record(.mssql, [other]).refusal(of: other) == nil)
         #expect(record(.mssql, [other], typeNames: plainTypeNames).refusal(of: other) == nil)
+        let keyed = ["id": "sql_variant", "name": "nvarchar", "updated_at": "datetime2"]
+        #expect(record(.mssql, [other], typeNames: keyed).refusal(of: other) == .typedValue)
+
+        let recorded = [variant].recording(valueTypes: [0: [1: "varchar|0|0|10|Latin1_General_CI_AS"]])[0]
+        #expect(record(.mssql, [recorded]).refusal(of: recorded) == nil)
+        let decoded = try JSONDecoder().decode(RowWriteOperation.self, from: JSONEncoder().encode(recorded))
+        #expect(decoded == recorded)
+
+        let wasNull = try #require(operations(changes: [
+            RowChange(
+                rowID: .existing(0), type: .update,
+                cellChanges: [CellChange(columnIndex: 1, columnName: "name", oldValue: .null, newValue: "1", newIsExpression: false)],
+                originalRow: ["7", .null, "2026-01-01"]
+            ),
+        ], databaseType: .mssql).first)
+        #expect(record(.mssql, [wasNull]).refusal(of: wasNull) == nil)
         #expect(record(.postgresql, [postgres]).refusal(of: postgres) == nil)
     }
 

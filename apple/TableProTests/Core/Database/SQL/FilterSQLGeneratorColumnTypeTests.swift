@@ -429,6 +429,72 @@ struct FilterSQLGeneratorColumnTypeTests {
         #expect(other == "\"v\" = '2024-02-29'")
     }
 
+    @Test("An Oracle value with a zone compares a literal in that zone")
+    func oracleZonedLiterals() {
+        let zoned = ColumnType.timestamp(rawType: "TIMESTAMP(6) WITH TIME ZONE")
+        let offset = Self.engineCondition(
+            .oracle, type: zoned, value: "2024-02-29 13:45:10.500000+07:00", dialect: Self.postgresqlDialect
+        )
+        let region = Self.engineCondition(
+            .oracle, type: zoned, value: "2024-02-29 13:45:10 Europe/Paris", dialect: Self.postgresqlDialect
+        )
+        let elsewhere = Self.engineCondition(
+            .postgresql, type: .timestamp(rawType: "timestamptz"), value: "2024-02-29 13:45:10+07:00", dialect: Self.postgresqlDialect
+        )
+        #expect(offset == "\"v\" = TIMESTAMP '2024-02-29 13:45:10.500000 +07:00'")
+        #expect(region == "\"v\" = TO_TIMESTAMP_TZ('2024-02-29 13:45:10 Europe/Paris', 'SYYYY-MM-DD HH24:MI:SS.FF TZR TZD')")
+        #expect(elsewhere == "\"v\" = '2024-02-29 13:45:10+07:00'")
+    }
+
+    // A bare DATE in a LIKE reads as DD-MON-RR, which isn't what the grid shows. The Mac classifies a DATE as TIMESTAMP(0).
+    @Test("An Oracle pattern matches the text the grid shows, and another engine's its bare column", arguments: [
+        FilterOperator.contains, .notContains, .startsWith, .endsWith, .regex,
+    ])
+    func oraclePatternsMatchTheShownDate(op: FilterOperator) throws {
+        func condition(_ engine: DatabaseType, _ rawType: String) throws -> String {
+            try #require(Self.engineCondition(
+                engine, type: .timestamp(rawType: rawType), op: op, value: "2024", dialect: Self.postgresqlDialect
+            ))
+        }
+        #expect(try condition(.oracle, "TIMESTAMP(0)").contains("TO_CHAR(\"v\", 'YYYY-MM-DD HH24:MI:SS')"))
+        #expect(try condition(.oracle, "TIMESTAMP(6)").contains("TO_CHAR(\"v\", 'YYYY-MM-DD HH24:MI:SS.FF')"))
+        #expect(try !condition(.postgresql, "timestamp").contains("TO_CHAR"))
+        #expect(try !condition(.dameng, "TIMESTAMP(6)").contains("TO_CHAR"))
+    }
+
+    // TO_CHAR writes EUROPE/PARIS where the grid shows Europe/Paris.
+    @Test("A pattern on an Oracle region ignores case, also when asked to match it")
+    func oracleRegionsIgnoreCase() throws {
+        func condition(_ op: FilterOperator, _ rawType: String) throws -> String {
+            let generator = FilterSQLGenerator(
+                dialect: SQLDialectDescriptor(
+                    identifierQuote: "\"", keywords: [], functions: [], dataTypes: [], regexSyntax: .regexpLike,
+                    likeEscapeStyle: .explicit, caseSensitivityStyle: .caseFoldFunction
+                ),
+                columns: ["v"], columnTypes: [.timestamp(rawType: rawType)], databaseType: .oracle
+            )
+            let filter = TableFilter(columnName: "v", filterOperator: op, value: "Paris", isCaseSensitive: true)
+            return try #require(generator.generateCondition(from: filter))
+        }
+        let zoned = "TIMESTAMP(6) WITH TIME ZONE"
+        #expect(try condition(.contains, zoned).hasSuffix(" LIKE LOWER('%Paris%') ESCAPE '!'"))
+        #expect(try condition(.regex, zoned).hasSuffix(", 'Paris', 'i')"))
+        #expect(try !condition(.contains, "TIMESTAMP(6)").contains("LOWER"))
+        #expect(try condition(.regex, "TIMESTAMP(6)").hasSuffix(", 'Paris')"))
+    }
+
+    @Test("A server search takes an Oracle date, which a pattern matches as shown, and no other engine's")
+    func serverSearchOfADate() {
+        func text(_ engine: DatabaseType) -> String? {
+            FilterSQLGenerator.oracleTemporalText(
+                "d", columnType: .timestamp(rawType: "TIMESTAMP(0)"), databaseType: engine
+            )
+        }
+        #expect(text(.oracle) == "TO_CHAR(d, 'YYYY-MM-DD HH24:MI:SS')")
+        #expect(text(.postgresql) == nil)
+        #expect(FilterSQLGenerator.oracleTemporalText("n", columnType: .integer(rawType: "NUMBER"), databaseType: .oracle) == nil)
+    }
+
     // T-SQL reads `[` as the start of a character class, so `a[bc]` matched `ab` and `ac`.
     @Test("A SQL Server pattern escapes the bracket, other engines leave it")
     func sqlServerEscapesBracket() {
@@ -512,5 +578,97 @@ struct FilterSQLGeneratorColumnTypeTests {
         #expect(decimal == "\"price\" = 5.5")
         #expect(pattern == "CAST(\"price\" AS TEXT) ILIKE '%5%' ESCAPE '!'")
     }
-}
 
+    // MARK: - FLOAT on MySQL
+
+    private static func floatCondition(
+        _ op: FilterOperator,
+        _ value: String,
+        rawType: String = "FLOAT",
+        databaseType: DatabaseType = .mysql
+    ) -> String? {
+        FilterSQLGenerator(
+            dialect: mysqlDialect, columns: ["f"], columnTypes: [.decimal(rawType: rawType)], databaseType: databaseType
+        ).generateCondition(from: TestFixtures.makeTableFilter(column: "f", op: op, value: value))
+    }
+
+    @Test("A FLOAT is filtered by the double the server compares, so the value on screen finds its row")
+    func floatFilterFindsTheShownValue() {
+        #expect(Self.floatCondition(.equal, "3.1415927") == "`f` = '3.1415927410125732'")
+        #expect(Self.floatCondition(.inList, "0.3, 5") == "`f` IN ('0.30000001192092896', '5.0')")
+        #expect(Self.floatCondition(.equal, "-3.4028234e38") == "`f` = '-3.4028234663852886e+38'")
+        #expect(Self.floatCondition(.greaterThan, "16777217") == "`f` > 16777217")
+        #expect(Self.floatCondition(.equal, "0.30000001192092896") == "`f` = 0.30000001192092896")
+        #expect(Self.floatCondition(.equal, "0.3", rawType: "DOUBLE") == "`f` = 0.3")
+        #expect(Self.floatCondition(.equal, "0.3", rawType: "float(7,2)") == "`f` = 0.3")
+        #expect(Self.floatCondition(.equal, "0.3", databaseType: .starrocks) == "`f` = 0.3")
+    }
+
+    // MARK: - JSON on MySQL
+
+    private static func jsonCondition(
+        _ op: FilterOperator,
+        _ value: String,
+        secondValue: String? = nil,
+        databaseType: DatabaseType = .mysql,
+        product: String? = nil
+    ) -> String? {
+        FilterSQLGenerator(
+            dialect: mysqlDialect,
+            columns: ["doc"],
+            columnTypes: [.json(rawType: "JSON")],
+            databaseType: databaseType,
+            server: product.map { PluginServerIdentity(product: $0, version: nil, report: nil) }
+        ).generateCondition(from: TestFixtures.makeTableFilter(column: "doc", op: op, value: value, secondValue: secondValue))
+    }
+
+    @Test("MySQL compares a JSON column with a JSON value, not with a string", arguments: [
+        (.equal, "`doc` = CAST('5' AS JSON)"),
+        (.notEqual, "`doc` != CAST('5' AS JSON)"),
+        (.greaterThan, "`doc` > CAST('5' AS JSON)"),
+        (.lessOrEqual, "`doc` <= CAST('5' AS JSON)"),
+        (.inList, "`doc` IN (CAST('5' AS JSON))"),
+        (.notInList, "`doc` NOT IN (CAST('5' AS JSON))"),
+        (.contains, "`doc` LIKE '%5%'")
+    ] as [(FilterOperator, String)])
+    func mysqlCastsJSON(op: FilterOperator, expected: String) {
+        #expect(Self.jsonCondition(op, "5") == expected)
+    }
+
+    @Test("Text that is not JSON stays a string literal, which finds a JSON string")
+    func plainTextIsNotCast() {
+        #expect(Self.jsonCondition(.equal, "abc") == "`doc` = 'abc'")
+        #expect(Self.jsonCondition(.equal, "{\"a\": 'x'}") == "`doc` = '{\"a\": ''x''}'")
+    }
+
+    @Test("A JSON null is a value, and NULL is not")
+    func jsonNull() {
+        #expect(Self.jsonCondition(.equal, "null") == "`doc` = CAST('null' AS JSON)")
+        #expect(Self.jsonCondition(.equal, "NULL") == "`doc` IS NULL")
+        #expect(Self.jsonCondition(.inList, "null, NULL") == "(`doc` IN (CAST('null' AS JSON)) OR `doc` IS NULL)")
+    }
+
+    @Test("A JSON list keeps the commas inside its values")
+    func jsonListKeepsObjectsWhole() {
+        #expect(
+            Self.jsonCondition(.inList, "{\"a\": 1, \"b\": 2}, abc, 5")
+                == "`doc` IN (CAST('{\"a\": 1, \"b\": 2}' AS JSON), 'abc', CAST('5' AS JSON))"
+        )
+    }
+
+    @Test("A JSON range is two comparisons, since BETWEEN reads its ends as strings")
+    func jsonBetween() {
+        #expect(
+            Self.jsonCondition(.between, "5", secondValue: "8")
+                == "(`doc` >= CAST('5' AS JSON) AND `doc` <= CAST('8' AS JSON))"
+        )
+    }
+
+    @Test("The server decides, not the connection's type: MariaDB has no JSON cast")
+    func theServerDecides() {
+        #expect(Self.jsonCondition(.equal, "5", product: "MariaDB") == "`doc` = '5'")
+        #expect(Self.jsonCondition(.equal, "5", databaseType: .mariadb) == "`doc` = '5'")
+        #expect(Self.jsonCondition(.equal, "5", databaseType: .mariadb, product: "MySQL") == "`doc` = CAST('5' AS JSON)")
+        #expect(Self.jsonCondition(.equal, "5", databaseType: .postgresql) == "`doc` = '5'")
+    }
+}

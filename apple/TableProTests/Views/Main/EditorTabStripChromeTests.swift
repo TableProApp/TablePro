@@ -29,24 +29,22 @@ private final class StateWindow: NSWindow {
 struct EditorTabStripChromeTests {
     private static let width: CGFloat = 600
     private static let margin: CGFloat = 20
-    private static let bandHeight = EditorTabStripLayout.bandHeight
+    private static let style = EditorTabStripStyle.current
+    private static var bandHeight: CGFloat { style.bandHeight }
     private static var totalHeight: CGFloat { bandHeight + margin * 2 }
 
     private static var tabRow: CGFloat { margin + bandHeight / 2 }
     private static var contentRows: [CGFloat] { Array(stride(from: tabRow - 4, through: tabRow + 4, by: 1)) }
     private static var backdropRows: [CGFloat] { [margin / 2, totalHeight - margin / 2] }
     // Inside the track's rim above the run, where nothing but the track's fill is drawn.
-    private static var rimRow: CGFloat { margin + EditorTabStripLayout.trackInset / 2 }
+    private static var rimRow: CGFloat { margin + style.trackInset / 2 }
 
-    private static var trackWidth: CGFloat {
-        width - EditorTabStripLayout.horizontalInset * 2 - EditorTabStripLayout.newTabButtonSize
-            - EditorTabStripLayout.buttonSpacing
+    private static var tabWidth: CGFloat {
+        (width - EditorTabStripLayout.newTabButtonSize - style.newTabButtonSpacing - style.trackInset * 2) / 3
     }
 
-    private static var tabWidth: CGFloat { (trackWidth - EditorTabStripLayout.trackInset * 2) / 3 }
-
     private static func tabOrigin(_ index: Int) -> CGFloat {
-        EditorTabStripLayout.horizontalInset + EditorTabStripLayout.trackInset + tabWidth * CGFloat(index)
+        style.trackInset + tabWidth * CGFloat(index)
     }
 
     private static var middleColumn: [CGFloat] { [tabOrigin(1) + tabWidth / 2] }
@@ -129,6 +127,7 @@ struct EditorTabStripChromeTests {
 
     @Test("The close button sits on the leading side, next to the symbol and title")
     func closeButtonLeadsTheTitle() throws {
+        guard #available(macOS 26.0, *) else { return }
         let (_, strip) = makeHost(appearance: .aqua, isActive: true)
         let tab = try #require(strip.itemView(for: strip.items[1].id))
         tab.isHovered = true
@@ -191,15 +190,15 @@ struct EditorTabStripChromeTests {
 
     @Test("The selection is one system surface under the selected tab, and it follows the selection")
     func selectionFollowsTheSelectedTab() throws {
+        guard #available(macOS 26.0, *) else { return }
         let (_, strip) = makeHost(appearance: .aqua, isActive: true)
         let first = try #require(strip.itemView(for: strip.items[0].id))
-        if #available(macOS 26.0, *) {
-            #expect(strip.selectionView is NSGlassEffectView)
-        }
-        #expect(!strip.selectionView.isHidden)
-        #expect(strip.selectionView.alphaValue == 1)
-        #expect(strip.selectionView.window === strip.window)
-        #expect(strip.selectionView.frame == first.frame)
+        let selection = try #require(strip.selectionView)
+        #expect(selection is NSGlassEffectView)
+        #expect(!selection.isHidden)
+        #expect(selection.alphaValue == 1)
+        #expect(selection.window === strip.window)
+        #expect(selection.frame == first.frame)
 
         let titles = ["Album", "Artist", "Customer"]
         strip.apply(strip.items.enumerated().map { index, item in
@@ -208,11 +207,12 @@ struct EditorTabStripChromeTests {
         strip.layoutSubtreeIfNeeded()
 
         let third = try #require(strip.itemView(for: strip.items[2].id))
-        #expect(strip.selectionView.frame == third.frame)
+        #expect(selection.frame == third.frame)
     }
 
     @Test("An unselected tab paints nothing over the track", arguments: [NSAppearance.Name.aqua, .darkAqua])
     func unselectedTabShowsTheTrack(appearance: NSAppearance.Name) throws {
+        guard #available(macOS 26.0, *) else { return }
         let (host, _) = makeHost(appearance: appearance)
         let edgeColumns = [Self.tabOrigin(2) + 3, Self.tabOrigin(2) + Self.tabWidth - 3]
 
@@ -226,6 +226,7 @@ struct EditorTabStripChromeTests {
 
     @Test("The track stands off the window background", arguments: [NSAppearance.Name.aqua, .darkAqua])
     func trackReadsAgainstTheBackground(appearance: NSAppearance.Name) throws {
+        guard #available(macOS 26.0, *) else { return }
         let (host, _) = makeHost(appearance: appearance)
 
         let backdrop = try #require(brightness(of: host, rows: Self.backdropRows, columns: Self.middleColumn).first)
@@ -241,6 +242,7 @@ struct EditorTabStripChromeTests {
 
     @Test("The track's fill follows the window into the other appearance")
     func trackFollowsTheWindowAppearance() throws {
+        guard #available(macOS 26.0, *) else { return }
         let (host, strip) = makeHost(appearance: .aqua)
         let window = try #require(host.window)
 
@@ -263,15 +265,16 @@ struct EditorTabStripChromeTests {
 
     @Test("The track holds the run two points inside it and leaves the new tab button outside")
     func trackHoldsTheRun() throws {
+        guard #available(macOS 26.0, *) else { return }
         let (_, strip) = makeHost(appearance: .aqua, isActive: true)
         let track = strip.track.frame
-        let inset = EditorTabStripLayout.trackInset
+        let inset = Self.style.trackInset
 
         #expect(inset == 2)
-        #expect(track.height == EditorTabStripLayout.bandHeight)
+        #expect(track.height == Self.bandHeight)
         #expect(strip.scrollView.frame == track.insetBy(dx: inset, dy: inset))
-        #expect(strip.selectionView.frame.height == EditorTabStripLayout.tabHeight)
-        #expect(track.maxX + EditorTabStripLayout.buttonSpacing == strip.newTabButton.frame.minX)
+        #expect(strip.selectionView?.frame.height == EditorTabStripLayout.tabHeight)
+        #expect(track.maxX + Self.style.newTabButtonSpacing == strip.newTabButton.frame.minX)
         let trackIndex = try #require(strip.subviews.firstIndex(of: strip.track))
         let runIndex = try #require(strip.subviews.firstIndex(of: strip.scrollView))
         #expect(trackIndex < runIndex)
@@ -279,6 +282,7 @@ struct EditorTabStripChromeTests {
 
     @Test("The track is a capsule with no stroke and no shadow")
     func trackIsAPlainCapsule() throws {
+        guard #available(macOS 26.0, *) else { return }
         let (_, strip) = makeHost(appearance: .aqua)
         let layer = try #require(strip.track.layer)
 

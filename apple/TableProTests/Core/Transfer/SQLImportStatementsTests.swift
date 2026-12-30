@@ -79,6 +79,20 @@ struct SQLImportStatementsTests {
         #expect(insert.parameterTypeNames == [nil, "varchar(10)"])
     }
 
+    @Test("A SQL Server key column of type sql_variant is named, and no other engine's or type's")
+    func typedKey() {
+        let types = ["id": "int", "v": "sql_variant"]
+        func statements(_ engine: String) -> SQLImportStatements {
+            SQLImportStatements(
+                databaseTypeId: engine, qualifiedTableName: "t", parameterStyle: .questionMark,
+                quoteIdentifier: { $0 }, columnTypeNames: types
+            )
+        }
+        #expect(statements("SQL Server").keyWithTypedValues(in: ["id", "v"]) == "v")
+        #expect(statements("SQL Server").keyWithTypedValues(in: ["id"]) == nil)
+        #expect(statements("SQLite").keyWithTypedValues(in: ["v"]) == nil)
+    }
+
     @Test("Blank text for a BIT column goes as empty text bound to the column")
     func mysqlBitBlank() throws {
         let insert = try #require(
@@ -133,5 +147,13 @@ struct SQLImportStatementsTests {
         #expect(statements().deleteAllRowsStatement() == "DELETE FROM \"t\"")
         let truncating = statements(rowDelete: { table, _ in "TRUNCATE TABLE \(table)" })
         #expect(truncating.deleteAllRowsStatement() == "TRUNCATE TABLE \"t\"")
+    }
+
+    @Test("Clearing columns touches only the rows that hold a value")
+    func clearColumns() {
+        #expect(statements().clearColumnsStatement(["a"]) == "UPDATE \"t\" SET \"a\" = NULL WHERE \"a\" IS NOT NULL")
+        #expect(statements().clearColumnsStatement(["a", "b"])
+            == "UPDATE \"t\" SET \"a\" = NULL, \"b\" = NULL WHERE \"a\" IS NOT NULL OR \"b\" IS NOT NULL")
+        #expect(statements().clearColumnsStatement([]) == nil)
     }
 }

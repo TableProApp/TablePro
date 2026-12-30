@@ -24,6 +24,86 @@ struct FilterSQLGeneratorTests {
         #expect(result == "WHERE \"name\" = 'Alice'")
     }
 
+    private func typedClause(
+        _ op: FilterOperator, _ value: String, secondValue: String = "", typeName: String = "DATE",
+        isCaseSensitive: Bool? = nil
+    ) -> String {
+        let oracle = SQLDialectDescriptor(
+            identifierQuote: "\"", keywords: [], functions: [], dataTypes: [], likeEscapeStyle: .explicit,
+            caseSensitivityStyle: .caseFoldFunction
+        )
+        let filter = TableFilter(
+            columnName: "d", filterOperator: op, value: value, secondValue: secondValue, isCaseSensitive: isCaseSensitive
+        )
+        return FilterSQLGenerator(
+            dialect: oracle, databaseType: .oracle,
+            typedLiteral: { value, type in
+                guard type != "VARCHAR2" else { return nil }
+                return value.hasPrefix("2") ? "\(type)<\(value)>" : "'\(value)'"
+            }
+        ).generateWhereClause(from: [filter], logicMode: .and, columns: [ColumnInfo(name: "D", typeName: typeName)])
+    }
+
+    // Oracle reads '2020-01-31' by the session's NLS_DATE_FORMAT and refuses it with ORA-01861.
+    @Test("The driver writes every value a condition compares with its column's type")
+    func typedComparisons() {
+        #expect(typedClause(.equal, "2020") == "WHERE \"d\" = DATE<2020>")
+        #expect(typedClause(.notEqual, "2020") == "WHERE \"d\" != DATE<2020>")
+        #expect(typedClause(.greaterThan, "2020") == "WHERE \"d\" > DATE<2020>")
+        #expect(typedClause(.greaterThanOrEqual, "2020") == "WHERE \"d\" >= DATE<2020>")
+        #expect(typedClause(.lessThan, "2020") == "WHERE \"d\" < DATE<2020>")
+        #expect(typedClause(.lessThanOrEqual, "2020") == "WHERE \"d\" <= DATE<2020>")
+        #expect(typedClause(.between, "2020", secondValue: "2021") == "WHERE \"d\" BETWEEN DATE<2020> AND DATE<2021>")
+        #expect(typedClause(.in, "2020, 2021") == "WHERE \"d\" IN (DATE<2020>, DATE<2021>)")
+        #expect(typedClause(.notIn, "2020, 2021") == "WHERE \"d\" NOT IN (DATE<2020>, DATE<2021>)")
+        for type in ["TIMESTAMP(6)", "TIMESTAMP(6) WITH TIME ZONE", "TIMESTAMP(6) WITH LOCAL TIME ZONE"] {
+            #expect(typedClause(.equal, "2020", typeName: type) == "WHERE \"d\" = \(type)<2020>")
+        }
+    }
+
+    @Test("A typed value has no case to fold, and one the driver leaves as text folds as before")
+    func typedValuesAreNotFolded() {
+        #expect(typedClause(.equal, "2020", isCaseSensitive: false) == "WHERE \"d\" = DATE<2020>")
+        #expect(typedClause(.in, "2020, 2021", isCaseSensitive: false) == "WHERE \"d\" IN (DATE<2020>, DATE<2021>)")
+        #expect(typedClause(.equal, "31-JAN-20", isCaseSensitive: false) == "WHERE LOWER(\"d\") = LOWER('31-JAN-20')")
+        #expect(typedClause(.equal, "2020", typeName: "VARCHAR2") == "WHERE \"d\" = '2020'")
+    }
+
+    // A bare DATE in a LIKE reads as DD-MON-RR, which isn't what the grid shows.
+    @Test("A pattern is matched with the text an Oracle date shows, and its value is not typed")
+    func patternsMatchTheShownDate() {
+        let date = "TO_CHAR(\"d\", 'YYYY-MM-DD HH24:MI:SS')"
+        #expect(typedClause(.like, "2020%", isCaseSensitive: true) == "WHERE \(date) LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.notLike, "2020%", isCaseSensitive: true) == "WHERE \(date) NOT LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.contains, "2020", isCaseSensitive: true) == "WHERE \(date) LIKE '%2020%' ESCAPE '!'")
+        #expect(typedClause(.startsWith, "2020", isCaseSensitive: true) == "WHERE \(date) LIKE '2020%' ESCAPE '!'")
+        #expect(typedClause(.endsWith, "00", isCaseSensitive: true) == "WHERE \(date) LIKE '%00' ESCAPE '!'")
+        #expect(typedClause(.contains, "2020", typeName: "TIMESTAMP(3)", isCaseSensitive: true)
+            == "WHERE TO_CHAR(\"d\", 'YYYY-MM-DD HH24:MI:SS.FF') LIKE '%2020%' ESCAPE '!'")
+        #expect(typedClause(.contains, "2020", typeName: "VARCHAR2", isCaseSensitive: true)
+            == "WHERE \"d\" LIKE '%2020%' ESCAPE '!'")
+    }
+
+    // TO_CHAR writes EUROPE/PARIS where the grid shows Europe/Paris.
+    @Test("A pattern on an Oracle region ignores case, also when asked to match it")
+    func patternsOnARegionIgnoreCase() {
+        let type = "TIMESTAMP(6) WITH TIME ZONE"
+        let clause = typedClause(.contains, "Paris", typeName: type, isCaseSensitive: true)
+        #expect(clause.hasPrefix("WHERE LOWER(CASE WHEN TO_CHAR("))
+        #expect(clause.hasSuffix(" LIKE LOWER('%Paris%') ESCAPE '!'"))
+        #expect(!typedClause(.equal, "2020", typeName: type, isCaseSensitive: true).contains("LOWER"))
+    }
+
+    @Test("A date's pattern on another engine keeps the bare column")
+    func patternsElsewhere() {
+        let filter = TableFilter(columnName: "d", filterOperator: .contains, value: "2020", isCaseSensitive: true)
+        let generator = FilterSQLGenerator(dialect: dialect, databaseType: .mysql)
+        let clause = generator.generateWhereClause(
+            from: [filter], logicMode: .and, columns: [ColumnInfo(name: "d", typeName: "DATE")]
+        )
+        #expect(!clause.contains("TO_CHAR"))
+    }
+
     @Test("Numeric values are not quoted")
     func numericValues() {
         let generator = FilterSQLGenerator(dialect: dialect)
@@ -577,5 +657,85 @@ struct FilterSQLGeneratorTests {
         #expect(generator.generateWhereClause(from: [equal], logicMode: .and).contains("N'日本\\\\\r\n\r\n'"))
         let contains = TableFilter(columnName: "name", filterOperator: .contains, value: "日本\\\n")
         #expect(generator.generateWhereClause(from: [contains], logicMode: .and).contains("N'%日本\\\\\n\n%'"))
+    }
+
+    private func mysqlJSONClause(
+        _ op: TableProModels.FilterOperator, _ value: String, secondValue: String = "", typeName: String = "json",
+        databaseType: DatabaseType = .mysql
+    ) -> String {
+        let mysql = SQLDialectDescriptor(
+            identifierQuote: "`", keywords: [], functions: [], dataTypes: [], likeEscapeStyle: .implicit
+        )
+        let filter = TableFilter(columnName: "doc", filterOperator: op, value: value, secondValue: secondValue)
+        return FilterSQLGenerator(dialect: mysql, databaseType: databaseType)
+            .generateWhereClause(from: [filter], logicMode: .and, columns: [ColumnInfo(name: "doc", typeName: typeName)])
+    }
+
+    @Test("MySQL compares a JSON column with a JSON value, not with a string")
+    func mysqlCastsJSON() {
+        #expect(mysqlJSONClause(.equal, "5") == "WHERE `doc` = CAST('5' AS JSON)")
+        #expect(mysqlJSONClause(.notEqual, "5") == "WHERE `doc` != CAST('5' AS JSON)")
+        #expect(mysqlJSONClause(.greaterThan, "5") == "WHERE `doc` > CAST('5' AS JSON)")
+        #expect(mysqlJSONClause(.equal, "abc") == "WHERE `doc` = 'abc'")
+        #expect(mysqlJSONClause(.contains, "5") == "WHERE `doc` LIKE '%5%'")
+        #expect(mysqlJSONClause(.like, "{\"a\": 1}") == "WHERE `doc` LIKE '{\"a\": 1}'")
+        #expect(mysqlJSONClause(.notLike, "{\"a\": 1}") == "WHERE `doc` NOT LIKE '{\"a\": 1}'")
+        #expect(
+            mysqlJSONClause(.between, "5", secondValue: "8")
+                == "WHERE (`doc` >= CAST('5' AS JSON) AND `doc` <= CAST('8' AS JSON))"
+        )
+        #expect(
+            mysqlJSONClause(.notIn, "[1, 2], abc")
+                == "WHERE `doc` NOT IN (CAST('[1, 2]' AS JSON), 'abc')"
+        )
+    }
+
+    @Test("MariaDB lists a JSON column as longtext, which is compared as text")
+    func mariadbJSONStaysText() {
+        for databaseType in [DatabaseType.mysql, .mariadb] {
+            #expect(mysqlJSONClause(.equal, "5", typeName: "longtext", databaseType: databaseType) == "WHERE `doc` = '5'")
+        }
+    }
+
+    @Test("A FLOAT filter on MySQL compares the stored value, and a pattern keeps its text",
+          arguments: [DatabaseType.mysql, .mariadb, .tidb])
+    func mysqlFloatFilter(type: DatabaseType) {
+        let column = ColumnInfo(name: "f", typeName: "float")
+        #expect(engineClause(type, column, "3.1415927") == "WHERE \"f\" = 3.1415927410125732")
+        #expect(engineClause(type, column, "0.1", op: .greaterThan) == "WHERE \"f\" > 0.10000000149011612")
+        #expect(engineClause(type, column, "0.1, 16777217, abc", op: .in)
+            == "WHERE \"f\" IN (0.10000000149011612, 16777217, 'abc')")
+        #expect(engineClause(type, ColumnInfo(name: "f", typeName: "float(20,10)"), "3.1415927410, 2", op: .in)
+            == "WHERE \"f\" IN (3.1415927410125732, 2.0)")
+        #expect(engineClause(type, column, "0.1", op: .contains).contains("0.1%"))
+        #expect(engineClause(type, ColumnInfo(name: "f", typeName: "double"), "0.1") == "WHERE \"f\" = 0.1")
+    }
+
+    @Test("Another engine's FLOAT keeps the number as typed", arguments: [DatabaseType.oceanbase, .starrocks, .duckdb])
+    func otherFloatFilters(type: DatabaseType) {
+        #expect(engineClause(type, ColumnInfo(name: "f", typeName: "float"), "0.1") == "WHERE \"f\" = 0.1")
+    }
+
+    @Test("A FLOAT key compares the stored value, whatever text it was shown as")
+    func mysqlFloatKey() {
+        let float = ColumnInfo(name: "f", typeName: "float")
+        let scaled = ColumnInfo(name: "f", typeName: "float(20,10)")
+        #expect(FilterColumnKind.keyLiteral("3.1415927", column: float, databaseType: .mysql) == .number("3.1415927410125732"))
+        #expect(FilterColumnKind.keyLiteral("3.1415927410", column: scaled, databaseType: .mariadb)
+            == .number("3.1415927410125732"))
+        #expect(FilterColumnKind.keyLiteral("0.1", column: float, databaseType: .oceanbase) == .number("0.1"))
+        // Shown by a column that became a DOUBLE since its type was read. 16777216.0 would be another row.
+        #expect(FilterColumnKind.keyLiteral("16777217", column: float, databaseType: .mysql) == .number("16777217"))
+    }
+
+    @Test("Only a MySQL, MariaDB or TiDB table has cut FLOAT columns")
+    func cutFloatNames() {
+        let columns = [("id", "int"), ("f", "float"), ("g", "float(7,2)"), ("h", "FLOAT UNSIGNED")]
+            .map { ColumnInfo(name: $0.0, typeName: $0.1) }
+        #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .tidb) == ["f", "h"])
+        #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .postgresql).isEmpty)
+        #expect(FilterColumnKind.cutFloatNames(columns, databaseType: .oceanbase).isEmpty)
+        let unnamed = [ColumnInfo(name: "café", typeName: "float", isReadOnlyByStar: true)]
+        #expect(FilterColumnKind.cutFloatNames(unnamed, databaseType: .mysql).isEmpty)
     }
 }

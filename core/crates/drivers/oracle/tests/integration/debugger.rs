@@ -783,11 +783,13 @@ async fn admits_a_routine_it_cannot_end(fixture: &OracleFixture, connection: &Ar
         WorkspaceSettings::workspace(false),
     );
     let admin = dial(admin).await.expect("the administrator's connection");
-    // The server may have ended it already, because its connection is closed (30), or ends it when it next looks (31).
+    // The server may have ended it already, because its connection is closed (26, 30), or ends it when it next looks (31).
     if let Err(error) = apply(admin.as_ref(), WriteKind::SchemaChanges, &[&end]).await {
         let text = error.to_string();
         assert!(
-            ["ORA-00030", "ORA-00031"].iter().any(|code| text.contains(code)),
+            ["ORA-00026", "ORA-00030", "ORA-00031"]
+                .iter()
+                .any(|code| text.contains(code)),
             "{text}"
         );
     }

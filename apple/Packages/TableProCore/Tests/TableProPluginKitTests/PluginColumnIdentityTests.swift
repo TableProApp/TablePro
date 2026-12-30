@@ -43,6 +43,27 @@ struct PluginColumnIdentityTests {
         #expect(decoded.isIdentity)
     }
 
+    @Test("An invisible column round-trips through JSON encoding, and an older payload says nothing about it")
+    func invisibleRoundTrip() throws {
+        var original = PluginColumnInfo(name: "my_row_id", dataType: "BIGINT")
+        #expect(original.isInvisible == nil)
+        original.isInvisible = true
+        let encoded = try JSONEncoder().encode(original)
+        #expect(try JSONDecoder().decode(PluginColumnInfo.self, from: encoded).isInvisible == true)
+
+        let legacyJson = Data("""
+        {
+            "name": "id",
+            "dataType": "int",
+            "isNullable": false,
+            "isPrimaryKey": true,
+            "isGenerated": false
+        }
+        """.utf8)
+        #expect(try JSONDecoder().decode(PluginColumnInfo.self, from: legacyJson).isInvisible == nil)
+        #expect(!PluginColumnDefinition(name: "id", dataType: "int").isInvisible)
+    }
+
     @Test("The initializers published before the seed and increment still resolve, and set none")
     func olderInitializersLeaveItNil() {
         let column = PluginColumnInfo(

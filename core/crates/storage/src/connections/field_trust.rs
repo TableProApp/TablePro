@@ -265,6 +265,7 @@ const TRUST_BY_KEY: &[(&str, FieldTrust)] = &[
     ("enableCleartextPlugin", FieldTrust::HostInternal),
     ("entraAccount", local_credential(&[])),
     ("entraClientId", local_credential(&[])),
+    ("entraSignIn", FieldTrust::Setting),
     ("entraTenantId", local_credential(&[])),
     ("esApiKey", FieldTrust::Secret),
     ("esAuthMethod", FieldTrust::Setting),

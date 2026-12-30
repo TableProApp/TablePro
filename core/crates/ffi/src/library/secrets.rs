@@ -1,13 +1,15 @@
 use std::sync::Arc;
 
 use secrecy::SecretString;
+use tablepro_core::AuthMode;
 use tablepro_core::credentials::{SecretKind, SecretLookup, SecretVault};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::{ConnectionStore, SavedConnection, SecretOwner, english_secret_label};
 use uuid::Uuid;
 
 use super::form::opens_file;
-use super::{ConnectionLibrary, LibraryWrites, secret_error};
+use super::{ConnectionLibrary, ConnectionRecord, LibraryWrites, secret_error};
+use crate::drivers::AuthModeTag;
 use crate::error::CoreError;
 use crate::host::SecretDeletionTag;
 use crate::runtime::on_runtime;
@@ -23,7 +25,7 @@ pub(crate) async fn keep_proved_secrets(
     tasks: &Tasks,
     proved: &SavedConnection,
     typed: Vec<(SecretKind, SecretString)>,
-    opened_file: bool,
+    replaces_stored: bool,
 ) {
     if typed.is_empty() {
         return;
@@ -45,19 +47,26 @@ pub(crate) async fn keep_proved_secrets(
     let Some(current) = current.filter(|current| current.connects_like(proved)) else {
         return;
     };
+    let mut kept = false;
     for (kind, secret) in typed {
         // The connect asked for it because none was stored, so one stored now came from a save since. Only one key opens
-        // a file, so the one that did replaces the one that no longer does.
-        if !opened_file && !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
+        // a file, and an SSH server refused what was stored before it took an answer, so both replace it. A token is asked
+        // for again only once the stored one was turned down.
+        let is_token = kind == SecretKind::DatabasePassword && proved.login_mode() == AuthMode::EntraToken;
+        if !replaces_stored && !is_token && !matches!(vault.load(id, kind).await, Ok(SecretLookup::NotStored)) {
             continue;
         }
         let target = current.secret_target(kind);
-        if let Err(error) = vault
+        match vault
             .store(id, kind, &secret, &english_secret_label(kind, &target))
             .await
         {
-            tracing::warn!(%error, "could not keep the secret a connect logged in with");
+            Ok(()) => kept = true,
+            Err(error) => tracing::warn!(%error, "could not keep the secret a connect logged in with"),
         }
+    }
+    if kept {
+        store.secrets_changed([id]);
     }
 }
 
@@ -124,12 +133,13 @@ impl ConnectionLibrary {
         .await
     }
 
-    // A server's password would become the key of a new file, and a file's key would go to a server, so an engine of
-    // the other kind starts with neither. Gone before the record changes, so no moment pairs the two.
+    // A server's password would become the key of a new file or go out as an access token, and a key or a token would go
+    // to a server as its password, so the other kind starts with none. Gone before the record changes, so no moment
+    // pairs the two.
     pub(super) async fn drop_password_of_other_kind(
         &self,
         id: Uuid,
-        driver_id: &str,
+        record: &ConnectionRecord,
     ) -> Result<Option<(SavedConnection, SecretString)>, CoreError> {
         let stored = self
             .blocking(move |store| {
@@ -137,7 +147,11 @@ impl ConnectionLibrary {
                 Ok(list.connections.iter().find(|saved| saved.id == id).cloned())
             })
             .await?;
-        let Some(stored) = stored.filter(|stored| opens_file(&stored.driver_id) != opens_file(driver_id)) else {
+        let changes_kind = |stored: &SavedConnection| {
+            opens_file(&stored.driver_id) != opens_file(&record.driver_id)
+                || (stored.login_mode() == AuthMode::EntraToken) != (record.auth_mode == AuthModeTag::EntraToken)
+        };
+        let Some(stored) = stored.filter(changes_kind) else {
             return Ok(None);
         };
         let vault = self.secrets.clone();
@@ -155,6 +169,7 @@ impl ConnectionLibrary {
     }
 
     pub(super) async fn return_password(&self, entry: SavedConnection, password: SecretString) {
+        let id = entry.id;
         let vault = self.secrets.clone();
         let returned = on_runtime(&self.tasks, async move {
             let kind = SecretKind::DatabasePassword;
@@ -171,6 +186,7 @@ impl ConnectionLibrary {
                 "could not put back the password of a connection whose edit was refused"
             );
         }
+        self.store.secrets_changed([id]);
     }
 
     // Stops at the first refusal. The kinds tried end with the refused one, which a failed call may still have written.
@@ -179,9 +195,12 @@ impl ConnectionLibrary {
         saved: &SavedConnection,
         typed: Vec<(SecretKind, SecretString)>,
     ) -> Result<Option<(CoreError, Vec<SecretKind>)>, CoreError> {
+        if typed.is_empty() {
+            return Ok(None);
+        }
         let vault = self.secrets.clone();
         let stored = saved.clone();
-        on_runtime(&self.tasks, async move {
+        let refused = on_runtime(&self.tasks, async move {
             let mut tried = Vec::new();
             for (kind, secret) in typed {
                 tried.push(kind);
@@ -192,7 +211,9 @@ impl ConnectionLibrary {
             }
             Ok(None)
         })
-        .await
+        .await?;
+        self.store.secrets_changed([saved.id]);
+        Ok(refused)
     }
 
     // So a second Save does not add the connection twice; it stays only to name a secret known to be held.
@@ -244,6 +265,7 @@ impl ConnectionLibrary {
             );
         }
         let id = before.id;
+        self.store.secrets_changed([id]);
         if let Err(error) = self
             .blocking(move |store| Ok(store.update_blocking(id, |saved| *saved = before)?))
             .await
@@ -253,5 +275,94 @@ impl ConnectionLibrary {
                 "could not put back a connection whose edit was refused"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use tablepro_core::credentials::SecretError;
+    use tablepro_storage::{ChangeJournal, JournalEntry, RecordKind, RecordRef, StoragePaths};
+    use tablepro_test_support::FakeSecretVault;
+
+    use super::super::form::blank;
+    use super::super::{ConnectionRecord, ConnectionSecrets};
+    use super::*;
+    use crate::host::SecretDeleter;
+
+    struct NoItems;
+
+    impl SecretDeleter for NoItems {
+        fn delete_secrets(&self, _: SecretOwner) -> Result<SecretDeletionTag, SecretError> {
+            Ok(SecretDeletionTag::NotOwned)
+        }
+    }
+
+    #[derive(Default)]
+    struct Heard(Mutex<Vec<JournalEntry>>);
+
+    impl Heard {
+        fn take(&self) -> Vec<JournalEntry> {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    impl ChangeJournal for Heard {
+        fn changed(&self, entries: &[JournalEntry]) {
+            self.0.lock().unwrap().extend_from_slice(entries);
+        }
+    }
+
+    // An envelope goes up with the pass its connection's change asks for, and a password alone changes no record.
+    #[tokio::test]
+    async fn a_password_saved_or_kept_alone_tells_sync_its_connection_changed() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro"));
+        let vault: Arc<dyn SecretVault> = Arc::new(FakeSecretVault::new());
+        let writes = LibraryWrites::default();
+        let tasks = crate::runtime::tasks().unwrap();
+        let library = ConnectionLibrary::new(
+            store.clone(),
+            vault.clone(),
+            Arc::new(NoItems),
+            tasks.clone(),
+            writes.clone(),
+        );
+        let mut entry = blank(Uuid::new_v4());
+        entry.name = "shop".to_owned();
+        entry.driver_id = "postgres".to_owned();
+        entry.host = "db.internal".to_owned();
+        entry.port = 5432;
+        store.upsert_blocking(entry.clone()).unwrap();
+        let record = ConnectionRecord::from(&entry);
+        library
+            .save(record.clone(), ConnectionSecrets::default())
+            .await
+            .unwrap();
+        let proved = store.list_blocking().unwrap().connections[0].clone();
+        let heard = Arc::new(Heard::default());
+        store.set_journal(Some(heard.clone()));
+        let changed = [JournalEntry::new(RecordKind::Connection).wrote([RecordRef::Id(entry.id)])];
+
+        library
+            .save(record.clone(), ConnectionSecrets::default())
+            .await
+            .unwrap();
+        let untouched = heard.take();
+        let password = ConnectionSecrets {
+            database_password: Some(SecretString::from("rotated")),
+            ..ConnectionSecrets::default()
+        };
+        library.save(record, password).await.unwrap();
+        let saved = heard.take();
+        let typed = || vec![(SecretKind::DatabasePassword, SecretString::from("typed"))];
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed(), false).await;
+        let already_stored = heard.take();
+        keep_proved_secrets(&store, &vault, &writes, &tasks, &proved, typed(), true).await;
+        let kept = heard.take();
+
+        assert_eq!((untouched, already_stored), (Vec::new(), Vec::new()));
+        assert_eq!((saved, kept), (changed.to_vec(), changed.to_vec()));
     }
 }

@@ -93,13 +93,13 @@ class SessionStoreTest {
     @Test
     fun `disconnecting gives up a dial, and what it still opened is closed`() =
         runTest {
-            val store = SessionStore(backgroundScope, GRACE) { withContext(NonCancellable) { open() } }
+            val store = SessionStore(backgroundScope, GRACE) { _, _ -> withContext(NonCancellable) { open() } }
             val waiting = async { errorOf { store.connect("a") } }
             runCurrent()
 
             store.disconnect("a")
 
-            assertEquals(TableProException.CANCELLED, waiting.await().code)
+            assertTrue(waiting.await().isCancelled)
             advanceTimeBy(DIAL * 2)
             assertTrue(dialed.single().isClosed)
             assertSame(SessionState.Closed, store.state("a").value)
@@ -109,7 +109,7 @@ class SessionStoreTest {
     fun `a dial that fails after it was given up does not show its error`() =
         runTest {
             refusal = TableProException.cancelled()
-            val store = SessionStore(backgroundScope, GRACE) { withContext(NonCancellable) { open() } }
+            val store = SessionStore(backgroundScope, GRACE) { _, _ -> withContext(NonCancellable) { open() } }
             launch { errorOf { store.connect("a") } }
             runCurrent()
 
@@ -117,6 +117,22 @@ class SessionStoreTest {
             advanceTimeBy(DIAL * 2)
 
             assertSame(SessionState.Closed, store.state("a").value)
+        }
+
+    @Test
+    fun `work from before a disconnect does not dial again`() =
+        runTest {
+            val store = store()
+            store.connect("a")
+            val before = store.disconnects("a")
+            store.disconnect("a")
+
+            assertTrue(errorOf { store.connect("a", since = before) }.isCancelled)
+
+            assertEquals(1, dialed.size)
+            assertSame(SessionState.Closed, store.state("a").value)
+            store.connect("a", since = store.disconnects("a"))
+            assertEquals(2, dialed.size)
         }
 
     @Test
@@ -188,6 +204,38 @@ class SessionStoreTest {
         }
 
     @Test
+    fun `another database of a connection has a session of its own, and disconnecting closes both`() =
+        runTest {
+            val store = store()
+            val first = store.connect("a")
+            val second = store.connect("a", database = "archive")
+
+            assertNotSame(first, second)
+            assertSame(second, store.connect("a", database = "archive"))
+
+            store.disconnect("a")
+
+            assertTrue(first.isClosed && second.isClosed)
+            assertSame(SessionState.Closed, store.state("a", database = "archive").value)
+        }
+
+    @Test
+    fun `a database nobody looks at any more closes while the connection stays`() =
+        runTest {
+            val store = store()
+            store.hold("a")
+            val first = store.connect("a")
+            val archive = store.hold("a", database = "archive")
+            val second = store.connect("a", database = "archive")
+
+            archive.close()
+            advanceTimeBy(GRACE * 2)
+
+            assertTrue(second.isClosed)
+            assertFalse(first.isClosed)
+        }
+
+    @Test
     fun `a caller that leaves while it disconnects still closes the session`() =
         runTest {
             val store = store()
@@ -244,8 +292,25 @@ class SessionStoreTest {
             assertNotSame(session, store.connect("a"))
         }
 
+    @Test
+    fun `what the platform says reaches every open session, and one that opens later`() =
+        runTest {
+            val store = store()
+            val early = store.connect("a")
+
+            store.checkConnections()
+            store.reachability(false)
+            val late = store.connect("b")
+            assertEquals(1, early.checks)
+            assertEquals(listOf(false), early.networks)
+            assertEquals(listOf(false), late.networks)
+
+            store.reachability(true)
+            assertEquals(listOf(false, true), late.networks)
+        }
+
     private fun TestScope.store(givesUpAfter: Duration = Duration.ZERO) =
-        SessionStore(backgroundScope, GRACE) {
+        SessionStore(backgroundScope, GRACE) { _, _ ->
             try {
                 delay(DIAL)
             } catch (error: CancellationException) {
@@ -286,6 +351,8 @@ private class FakeSession : LiveSession {
     val reported = MutableStateFlow<SessionHealthTag>(SessionHealthTag.Online)
     var isClosed = false
     var reconnects = 0
+    var checks = 0
+    val networks = mutableListOf<Boolean>()
 
     /** How long the core takes to give up a question about the health. */
     var letsGoAfter = Duration.ZERO
@@ -298,6 +365,14 @@ private class FakeSession : LiveSession {
 
     override fun reconnect() {
         reconnects += 1
+    }
+
+    override fun checkConnection() {
+        checks += 1
+    }
+
+    override fun reachability(reachable: Boolean) {
+        networks += reachable
     }
 
     override suspend fun close() {

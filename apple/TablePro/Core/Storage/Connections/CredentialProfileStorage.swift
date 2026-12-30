@@ -269,9 +269,12 @@ final class CredentialProfileStorage {
         return converted
     }
 
+    // The password goes up with its profile's change, and one edited alone changes no profile.
     @discardableResult
     func savePassword(_ password: String, for profileId: UUID) -> Bool {
-        keychain.writeString(password, forKey: Self.passwordKey(profileId))
+        guard keychain.writeString(password, forKey: Self.passwordKey(profileId)) else { return false }
+        syncJournal.recorded(.credentialProfile, written: [profileId.uuidString])
+        return true
     }
 
     func loadPassword(for profileId: UUID) -> String? {
@@ -289,6 +292,7 @@ final class CredentialProfileStorage {
 
     func deletePassword(for profileId: UUID) {
         keychain.delete(forKey: Self.passwordKey(profileId))
+        syncJournal.recorded(.credentialProfile, written: [profileId.uuidString])
     }
 
     @discardableResult
@@ -315,7 +319,7 @@ final class CredentialProfileStorage {
 
     // Every Keychain item this type writes. A key missing here outlives its profile with nothing left to name it.
     func deleteSecrets(for profile: CredentialProfile) {
-        deletePassword(for: profile.id)
+        keychain.delete(forKey: Self.passwordKey(profile.id))
         for fieldId in profile.secureFieldIds {
             deleteSecureField(fieldId: fieldId, for: profile.id)
         }

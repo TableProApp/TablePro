@@ -7,6 +7,7 @@ import app.tablepro.interop.TableProCore
 import app.tablepro.interop.hostCore
 import app.tablepro.interop.sqliteConnection
 import app.tablepro.model.MainDispatcherRule
+import app.tablepro.model.onMain
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -14,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -42,7 +42,7 @@ class WorkspaceViewModelTest {
     @Before
     fun start() {
         core = hostCore(folder.newFolder())
-        sessions = SessionStore(process) { core.sessions.connect(it, noQuestions) }
+        sessions = SessionStore(process) { id, database -> core.sessions.connect(id, noQuestions, database) }
         file = File(folder.root, "people.sqlite")
     }
 
@@ -51,19 +51,36 @@ class WorkspaceViewModelTest {
 
     @Test
     fun `opening a workspace connects and shows the connection's name`() =
-        runBlocking<Unit> {
+        onMain {
             core.sessions.openFile(file.path, create = true).close()
             val workspace = open()
 
-            assertEquals(
-                WorkspaceUiState("People", WorkspaceStatus.Connected(SessionHealthTag.Online)),
-                workspace.reach { it.name != null && it.status is WorkspaceStatus.Connected },
-            )
+            val state = workspace.reach { it.connection != null && it.status is WorkspaceStatus.Connected }
+
+            assertEquals("People", state.connection?.name)
+            assertEquals("people.sqlite", state.connection?.address)
+            assertEquals(WorkspaceStatus.Connected(SessionHealthTag.Online), state.status)
+        }
+
+    @Test
+    fun `an open connection says what it reached, until that is closed`() =
+        onMain {
+            core.sessions.openFile(file.path, create = true).close()
+            val workspace = open()
+            workspace.reach { it.status is WorkspaceStatus.Connected }
+
+            workspace.showInfo()
+            val server = workspace.reach { it.info != null }.info?.server
+            assertEquals("SQLite", server?.product)
+            assertTrue(server?.version.orEmpty(), server?.version.orEmpty().startsWith("3."))
+
+            workspace.closeInfo()
+            workspace.reach { it.info == null }
         }
 
     @Test
     fun `a connection that fails says why, and connects on the next try`() =
-        runBlocking<Unit> {
+        onMain {
             val workspace = open()
             val failed = workspace.reach { it.status is WorkspaceStatus.Failed }.status as WorkspaceStatus.Failed
             assertTrue(failed.error.code, failed.error.code.startsWith("driver."))

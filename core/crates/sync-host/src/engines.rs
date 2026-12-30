@@ -29,8 +29,8 @@ use tablepro_sync::cloudkit::LegacyMarks;
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync};
 use tablepro_sync::engine::{
-    Adapters, Backoff, EngineEvents, EngineHooks, Journal, JournalEntry, JournalObserver, Pass, SchedulerHandle,
-    StopSignal, SystemClock, Wake, retryable, spawn,
+    Adapters, Backoff, EngineEvents, EngineHooks, EngineTask, Journal, JournalEntry, JournalObserver, Pass,
+    QueryCarrier, StopSignal, SystemClock, Wake, listen, retryable, spawn,
 };
 use tablepro_sync::http::{Binding, HttpTransport};
 use tablepro_sync::keys::{KeyService, KeyServiceParts};
@@ -101,6 +101,8 @@ pub(crate) struct Hosts {
     // The device's secrets, which go up sealed into envelopes on TablePro Sync only; iCloud carries them in iCloud
     // Keychain (0054, Providers).
     pub(crate) secrets: Option<Arc<dyn DeviceSecrets>>,
+    // Who carries My Queries while TablePro Sync does not. The service asks it, whichever engine starts first.
+    pub(crate) carrier: QueryCarrier,
 }
 
 impl Hosts {
@@ -173,7 +175,7 @@ pub(crate) struct IcloudEngine {
     pub(crate) journal: Journal,
     stop: StopSignal,
     // Taken when the app closes the service.
-    scheduler: Mutex<Option<SchedulerHandle>>,
+    scheduler: Mutex<Option<EngineTask>>,
     _stores: Option<Listening>,
 }
 
@@ -199,6 +201,7 @@ impl IcloudEngine {
             journal: journal.clone(),
             events: Some(Arc::clone(&hosts.events)),
             last_account,
+            carrier: hosts.carrier.clone(),
         });
         // While the previous stable still runs the Swift engine, the Mac writes what that build reads (0054,
         // Downgrade mirror).
@@ -257,8 +260,8 @@ pub struct ServiceEngine {
     pub binding: Option<Binding>,
     pub seen_rows: SeenRows,
     stop: StopSignal,
-    // Taken when the app closes the service.
-    scheduler: Mutex<Option<SchedulerHandle>>,
+    // The scheduler and the event stream's task, taken when the app closes the service.
+    tasks: Mutex<Vec<EngineTask>>,
     _stores: Option<Listening>,
 }
 
@@ -305,6 +308,19 @@ fn another_sign_in(previous: &StateIdentity, origin: &Origin, account: AccountId
     }
 }
 
+// What the last sign-in's file held unsent, once the keys it left here are erased.
+async fn let_go(
+    hosts: &Hosts,
+    previous: &StateIdentity,
+    transport: &Arc<dyn ServiceTransport>,
+) -> Result<u64, SyncError> {
+    let old = hosts.files.open(previous.clone()).await?;
+    let adapters = Adapters::new(hosts.adapters(Provider::TableproSync, Some(&old)));
+    let unsent = tablepro_sync::service::unsent_changes(&old, &adapters).await?;
+    tablepro_sync::keys::erase_left_sign_in(&old, previous, &hosts.device_store, transport).await?;
+    Ok(unsent)
+}
+
 impl ServiceEngine {
     // Called on the runtime: it opens the sign-in's state file, and the scheduler's task needs the runtime. A sign-in
     // to another account or server than `last` named counts what that file held unsent, for the Move my data or Start
@@ -334,14 +350,7 @@ impl ServiceEngine {
         .await?;
         let previous = last.filter(|previous| another_sign_in(previous, &link.origin, link.account));
         let follows = match &previous {
-            Some(previous) => {
-                let old = hosts.files.open(previous.clone()).await?;
-                let adapters = Adapters::new(hosts.adapters(Provider::TableproSync, Some(&old)));
-                let unsent = tablepro_sync::service::unsent_changes(&old, &adapters).await?;
-                tablepro_sync::keys::erase_left_sign_in(&old, previous, &hosts.device_store, &link.transport).await?;
-                drop(old);
-                Some(unsent)
-            }
+            Some(previous) => Some(let_go(hosts, previous, &link.transport).await?),
             None => None,
         };
         let wake = Wake::new();
@@ -373,7 +382,7 @@ impl ServiceEngine {
                 .map(|store| Arc::new(TeamEnvelopeAdapter::new(store)) as Arc<dyn RecordAdapter>),
         );
         let sync = Arc::new(ServiceSync::new(ServiceParts {
-            transport: link.transport,
+            transport: Arc::clone(&link.transport),
             state,
             adapters: Adapters::new(adapters),
             keys: Arc::clone(&keys) as Arc<dyn KeyFlows>,
@@ -384,6 +393,7 @@ impl ServiceEngine {
             events: Some(Arc::clone(&hosts.events)),
             categories,
             mode,
+            carrier: hosts.carrier.clone(),
             follows,
         }));
         sync.read_last_synced().await;
@@ -405,6 +415,12 @@ impl ServiceEngine {
             stop.clone(),
             Backoff::STANDARD,
         );
+        let events = listen(
+            link.transport,
+            sync.signal().clone(),
+            stop.clone(),
+            Arc::new(SystemClock),
+        );
         let stores = hosts.listen(Arc::new(journal.clone()));
         // Nothing else asks for a pass while sync is off or right after a sign-in, and until one reads the scopes the
         // key state stays unknown (E2E F8).
@@ -416,7 +432,7 @@ impl ServiceEngine {
             binding,
             seen_rows: SeenRows::default(),
             stop,
-            scheduler: Mutex::new(Some(scheduler)),
+            tasks: Mutex::new(vec![scheduler, events]),
             _stores: stores,
         })
     }
@@ -432,9 +448,9 @@ impl ServiceEngine {
     // pass still run.
     async fn close(&self) {
         self.stop.stop();
-        let scheduler = lock(&self.scheduler).take();
-        if let Some(scheduler) = scheduler {
-            scheduler.end().await;
+        let tasks = std::mem::take(&mut *lock(&self.tasks));
+        for task in tasks {
+            task.end().await;
         }
         self.sync.idle().await;
     }
@@ -517,6 +533,8 @@ pub struct ServiceSlot {
     personal_forbidden: std::sync::atomic::AtomicBool,
     // And no move on a later engine brings it back while they say so.
     policy_forbids: std::sync::atomic::AtomicBool,
+    // What the app said last, which a later start's engine takes. Changed with `held` locked.
+    in_front: std::sync::atomic::AtomicBool,
     // The app closed the service: no engine starts again.
     closed: std::sync::atomic::AtomicBool,
 }
@@ -560,6 +578,7 @@ impl ServiceSlot {
             history_window: Mutex::new(None),
             personal_forbidden: std::sync::atomic::AtomicBool::new(false),
             policy_forbids: std::sync::atomic::AtomicBool::new(false),
+            in_front: std::sync::atomic::AtomicBool::new(false),
             closed: std::sync::atomic::AtomicBool::new(false),
         }
     }
@@ -740,7 +759,13 @@ impl ServiceSlot {
                 engine.sync.forbid_personal();
             }
         }
-        *lock(&self.held) = started.clone();
+        let mut held = lock(&self.held);
+        *held = started.clone();
+        if let Ok(engine) = &started {
+            let in_front = self.in_front.load(std::sync::atomic::Ordering::SeqCst);
+            engine.sync.signal().set_in_front(in_front);
+        }
+        drop(held);
         started
     }
 
@@ -751,6 +776,14 @@ impl ServiceSlot {
         match self.now() {
             Ok(engine) => engine.sync.set_categories(categories).await,
             Err(_) => Ok(()),
+        }
+    }
+
+    pub(crate) fn set_in_front(&self, in_front: bool) {
+        let held = lock(&self.held);
+        self.in_front.store(in_front, std::sync::atomic::Ordering::SeqCst);
+        if let Ok(engine) = &*held {
+            engine.sync.signal().set_in_front(in_front);
         }
     }
 

@@ -261,21 +261,28 @@ It prints the tablepro-cloud commit, for the commit message. Then build and run 
 
 ### tablepro-cloud stack
 
-`core/crates/account/tests/cloud_stack.rs` runs the account against a running tablepro-cloud, such as the stack its `web/e2e` suite starts, through the real OAuth flow. Its browser steps, `core/crates/account/tests/browser/portal.cjs`, are Puppeteer driving a headless Chrome: it signs in to the portal with the code the stack's fake Resend keeps, then does one step:
+Two test binaries run against a running tablepro-cloud, such as the stack its `make e2e-stack PRODUCT=tablepro` starts: `core/crates/account/tests/cloud_stack.rs`, the account, and `core/crates/sync/tests/cloud_stack/`, a team whose library is encrypted ([below](#encrypted-team-rehearsal)). Both sign in through the real OAuth flow and share `core/crates/account/tests/way_in/`, which holds a machine, a person and their browser. The browser steps, `core/crates/account/tests/browser/portal.cjs`, are Puppeteer driving a headless Chrome: it signs in to the portal with the code from the stack's fake mail server, then does one step:
 
 - `approve`: gives the account a Pro license (tier `starter`) the way the e2e seed does when asked, and licensed devices of its own with `TABLEPRO_CLOUD_SEED_DEVICES`, the first with an offline file valid 30 days; then approves the app's sign-in on the confirmation screen. The redirect reaches the account's loopback listener as from a desktop browser, or, with `TABLEPRO_CLOUD_CALLBACK_FILE`, is written to that file for the test to send itself.
 - `remove-device`: removes the machine from the portal's Devices page.
 - `offline-file`: makes an offline file for `TABLEPRO_CLOUD_MACHINE_ID` through the portal's API, as its Devices page does, into `TABLEPRO_CLOUD_OUTPUT`.
+- `remove-member`, `member-role`, `transfer-team`: removes `TABLEPRO_CLOUD_MEMBER_EMAIL` from the team `TABLEPRO_CLOUD_TEAM`, gives them the role `TABLEPRO_CLOUD_MEMBER_ROLE`, or makes them its owner, through the portal's API.
+- `call`: sends each `METHOD path` line of `TABLEPRO_CLOUD_CALLS` from the signed-in portal and writes what each answered to `TABLEPRO_CLOUD_OUTPUT`.
 
-The share cases also change the stack's database through `core/crates/account/tests/browser/seed.cjs`, which needs no browser and writes what tablepro-cloud's `web/e2e` seed writes. Each step takes `TABLEPRO_CLOUD_EMAIL`, which the test sets:
+The tests also change the stack's database through `core/crates/account/tests/browser/seed.cjs`, which needs no browser and writes what tablepro-cloud's `web/e2e` seed writes. Each step takes `TABLEPRO_CLOUD_EMAIL`, which the test sets:
 
 - `unverify`: clears the account's email verification.
-- `team`: makes a team the account owns, with the account and `TABLEPRO_CLOUD_MEMBER_EMAIL` seated on a Team license of 5 seats.
+- `team`: makes a team the account owns, with the account and each `address [role]` line of `TABLEPRO_CLOUD_MEMBER_EMAIL` seated on a Team license of 5 seats.
+- `end-plan`: ends that team's license.
 - `team-links-off`: turns public links off for the team the account owns, as `PUT /api/teams/{team_id}/sharing` does.
 
 The cases cover a licensed sign-in with a restart, a refresh and a sign-out whose token the server then refuses; a free account without a keyring; a fourth machine told `device_limit_reached` with the three that hold the license; a machine over the limit that removes a holder in place and gets the license, while the holder with an offline file, which `device_limit_reached` names with its `offline_until`, is refused with `offline_file_active`; a second sign-in, which revokes the first one's token; a device removed in the portal, which signs the account out at its next refresh; and the profile and devices of an account, with an offline file the portal made unlocking a machine that never signed in, without opening its keyring.
 
 The share link cases cover a Free account that holds five links and is refused a sixth and every Pro option; an account whose email is not verified, which is told so and shares nothing; a Pro link behind a password, which opens with it, keeps every digit of its numbers and takes a report, while a report without a Turnstile token is refused; and a seated team member's team link, which counts outside the member's own limit until the team turns public links off.
+
+The Free account's share case lists each link's URL, which the server builds only with a `share-token` key. `make e2e-stack` makes none: run `openssl rand -base64 32 > web/e2e/.stack/tablepro/keys/share-token.1` in the clone, then restart the server with `server.mjs stop` and `server.mjs start`.
+
+Both test binaries refuse to start when the account page, the API, the mail server or the database is not on this machine, and they and the scripts refuse a database whose name does not start with `tablepro_cloud_e2e_`, which is the name the stack gives it: a localhost address can be a tunnel.
 
 They read the stack from the environment:
 
@@ -284,14 +291,19 @@ They read the stack from the environment:
 | `TABLEPRO_CLOUD_ACCOUNT_URL`, `TABLEPRO_CLOUD_API_URL` | The issuer and the `/v2` base, such as `http://account.localhost:5284` and `http://api.localhost:5284/v2` |
 | `TABLEPRO_CLOUD_ENTITLEMENT_KEY` | The `x` of the stack's entitlement signing key, base64url |
 | `TABLEPRO_CLOUD_EMAIL_DOMAIN` | The domain of the accounts the tests make, so runs never share one |
-| `TABLEPRO_CLOUD_MAIL_URL` | The fake Resend that keeps the sign-in emails |
+| `TABLEPRO_CLOUD_MAIL_URL` | The fake mail server that keeps the sign-in emails |
 | `TABLEPRO_CLOUD_DATABASE_URL` | The stack's database, for the license grant, the seeded devices and `seed.cjs` |
 | `TABLEPRO_CLOUD_REPORT_TOKEN` | A Turnstile token the stack's siteverify passes for the `share_report` action, for the report case |
 | `TABLEPRO_CLOUD_CHROME` | A Chrome or chrome-headless-shell binary |
 | `NODE_PATH` | Where `puppeteer` and `pg` are installed |
+| `TABLEPRO_CLOUD_REPO` | The tablepro-cloud clone whose stack runs, for the rehearsal, which kills and starts its server |
+| `E2E_PORT`, `E2E_DATABASE_URL` | For the rehearsal, as the stack was started with them, when it was |
+| `TABLEPRO_CLOUD_SERVER_ROLE` | The database role the rehearsal's server signs in as; the stack's own when unset |
+| `TABLEPRO_CLOUD_PG_DUMP` | A `pg_dump` at least as new as the stack's Postgres, with its `pg_restore` beside it, for the rehearsal; those on the path when unset |
 
 ```bash
 cargo test -p tablepro-account --test cloud_stack -- --ignored --test-threads=1
+cargo test -p tablepro-sync --test cloud_stack -- --ignored --test-threads=1
 ```
 
 The app has one case of its own, in `linux/crates/app/src/ui/preferences_dialog/account_page.rs`: Sign In on Preferences > Account, through the page's own code, against the same stack, until the page shows the plan and this computer, then Sign Out. It needs the cargo suite's variables and a display, and the browser step hands back the redirect, so Chrome and the app need not share a loopback:
@@ -302,6 +314,53 @@ GSK_RENDERER=cairo GTK_A11Y=test GDK_BACKEND=x11 xvfb-run -a dbus-run-session --
 ```
 
 No CI job runs them. They never point at a production host.
+
+#### Encrypted team rehearsal
+
+`core/crates/sync/tests/cloud_stack/` runs three accounts of one team, each with its own folder, account, keys, state file, Team Library store and `ServiceSync`, over the real server and Postgres.
+
+- `story.rs`: a library an old app wrote, encrypted, edited, with a member confirmed and removed and two lost computers, to the end of the plan.
+- `faults.rs`: the start, the conversion and two key changes cut off, with their answers lost or the app gone, and the server killed between two requests.
+- `restored.rs`: a server that says the encryption is off, then one restored from a `pg_dump` of before it with a new sync epoch, and turning it on again. The server names one team in `SEALED_LIBRARY_TEAMS`.
+  - A computer that saw the team encrypted sends nothing until the encryption is on again. That holds for one that signed in after the backup and has to sign in again.
+  - A computer signed in after the restore, and an old app, know nothing of the encryption and sync in the clear until the owner turns it on again. The test shows this as it is ([0152](decisions/0152-team-library-items-go-up-sealed-under-the-team-key.md)). The owner is then asked to keep or remove what they wrote.
+- `restored_approvals.rs`: computers of one person after a restore. One waited for approval through two restores, and one was approved after the backup. Each gets in by asking or with the recovery key, and an edit that waited there goes up. A restart of the app in between sends nothing. When the backup is older than the keys a waiting computer read, the computer that has them puts them back, or signing out and in on the waiting one is the way in.
+- `recovered.rs`: the owner uses the recovery key with no restore in it. Teammates go on reading an encrypted library, or the shared passwords of one that is not encrypted. The team's key changes, and the owner's new computer sends what is sealed with it, only once everyone is confirmed there again.
+  - A second recovery during that wait, or another computer approved in it, takes the confirmations over. The one approved sends the key change again when its push was cut.
+  - A computer the owner had before confirms nobody there. It changes the key by hand, or follows the one that used the recovery key.
+  - The server goes back to a backup during the wait, or just before the recovery. What the recovery made is put back, and the team's key still changes once.
+  - The backup is older than the sign-in on the new computer too: the owner signs in there again and uses the recovery key a second time. Nobody stops, everyone reads everything, and what waited goes up.
+  - The backup loses two key changes the teammates saw: they stop. Replacing the recovery key brings them back, and the owner saves the items and passwords again. A teammate's edit of one, made before that, becomes a question.
+- `off_meanwhile.rs`: a computer of the owner's that is off while the account's keys change twice. One that was kept takes the new keys. One left out says so and gets in when it is approved again.
+- `out_of_the_team.rs`: the computer the owner recovered on is lost before a pass gave the team's key to the new account keys, so a second recovery opens nothing of the team ([0108](decisions/0108-a-device-new-to-a-team-joins-at-the-version-its-account-holds-now.md)). A member made admin, or a new recovery key, lets the owner back in, and what waited goes up. On a computer that is kept, a later pass makes a failed first one good.
+- `conversion.rs`: what blocks the start, a pause, Keep and Remove, the team changing owner during it so the new owner's app converts the rest, and a teammate's edit against a push on its way.
+- `people.rs`: an editor nobody confirmed, a role taken and given back, an owner's second computer, and a member who leaves while only an editor is there to change the key.
+
+After each step `team.rs` checks:
+
+- Everyone who should read the library sees every item with its whole `fields`, and so do the server's rows, opened with that person's account keys.
+- Someone who should not sees nothing. Their account keys open none of the rows sealed since, through any wrap or ring the server holds, and no wrap of a later team key names them. `in_hand.rs` tries this with the key crate alone, so no rule of the sync engine stands in its way.
+- No table of the database and no `pg_dump` of it holds a word of the library, in the clear, in hex or in base64 (`core/crates/account/tests/browser/database.cjs`).
+
+To run it with the server on tablepro-cloud's limited app role, run its `deploy/postgres/split-roles.sql` on the stack's database and set `TABLEPRO_CLOUD_SERVER_ROLE` to `<database>_app`. The stack's database then needs an owner that is no superuser, and `TABLEPRO_CLOUD_DATABASE_URL` a superuser, who restores the backup.
+
+It does not cover:
+
+- a real keychain: `FakeDeviceStore` stands in for it;
+- the scheduler and the server's change signal: the test asks for each pass;
+- any screen of an app, and a real old build: `old_app.rs` sends that build's requests;
+- a killed app process: the test drops the engine and opens its files again;
+- the server killed inside a request or a transaction;
+- a server that lies about members or keys: `core/crates/sync/tests/team_keys/hostile.rs` and `core/crates/sync/tests/account_keys/hostile.rs` have most of those, and `core/crates/sync/tests/core_engine/` the rest;
+- a connection's change refused: every approval is accepted;
+- comparing the words when a member is confirmed: the test confirms by account;
+- resetting an account and restarting a team key;
+- a search for keys: only words of the library and its secrets are searched for;
+- an SSL key passphrase and a driver's own secret fields. The database password, the SSH password and the SSH code's secret are covered, and an SSH key passphrase that must never go up;
+- a conversion blocked by a stopped device or an owner without the key;
+- the WAL, dead rows and the server's logs.
+
+`core/crates/account/tests/browser/server.mjs` starts the server again on its own, so stopping the stack leaves that one running. Stop it with `node core/crates/account/tests/browser/server.mjs stop`, which checks that the listener is that stack's server.
 
 ### Server releases
 

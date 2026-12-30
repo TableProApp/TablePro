@@ -60,6 +60,23 @@ struct MySQLGeneratedColumnClassificationTests {
     }
 }
 
+struct MySQLInvisibleColumnClassificationTests {
+    @Test("INVISIBLE is found alone, after MySQL's spaces and after MariaDB's commas", arguments: [
+        "INVISIBLE", "invisible", "auto_increment INVISIBLE", "auto_increment, INVISIBLE",
+        "VIRTUAL GENERATED INVISIBLE", "STORED GENERATED, INVISIBLE", "DEFAULT_GENERATED INVISIBLE",
+    ])
+    func invisibleExtras(_ extra: String) {
+        #expect(mysqlColumnIsInvisible(extra: extra))
+    }
+
+    @Test("Every other Extra value is a column `SELECT *` returns", arguments: [
+        nil, "", "auto_increment", "VIRTUAL GENERATED", "on update CURRENT_TIMESTAMP", "NOT_INVISIBLE_AT_ALL",
+    ])
+    func visibleExtras(_ extra: String?) {
+        #expect(!mysqlColumnIsInvisible(extra: extra))
+    }
+}
+
 struct MySQLIdentityClassificationTests {
     /// MySQL leaves `COLUMN_DEFAULT` null for an AUTO_INCREMENT column, so `Extra` is the only
     /// place the allocation is reported and the app read it as a column with no default.

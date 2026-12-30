@@ -3,6 +3,8 @@
 // epochs with their cuts, the scopes body, and 0114's sealed personal records under keyed ids. It checks no signature or key-object statement: those are the real
 // server's (S3K) and the hostile fake's (K7). One `FakeServer` serves many devices, each through its own `FakeClient`.
 
+mod applied;
+mod events;
 mod pull;
 mod push;
 mod scopes;
@@ -22,6 +24,7 @@ use tablepro_sync::api::scopes::{LibraryState, Role, StopReport};
 use tablepro_sync::api::transport::{DeletedReason, LibraryPerson, Proof, TransportError};
 use uuid::Uuid;
 
+pub use events::Streams;
 pub use pull::PAGE_BYTES;
 
 // Where a scope's records live: an account's personal and history scopes, or a team's.
@@ -103,6 +106,8 @@ pub(crate) struct EpochRow {
 pub(crate) struct Team {
     pub(crate) members: BTreeMap<AccountId, Role>,
     pub(crate) rotation_due: bool,
+    // Each rotation finds the mark set again, as when another member is removed right after it.
+    pub(crate) due_again: bool,
     pub(crate) password_sync: bool,
     // 0152, States. None gives the team no `library` member, as while a server setting keeps turning it on closed.
     pub(crate) library: Option<LibraryState>,
@@ -116,6 +121,11 @@ pub(crate) struct Team {
     pub(crate) sealed_required: bool,
     // A server that leaves the team out of the scopes body and answers its paths `not_found`.
     pub(crate) unlisted: bool,
+    // The `team` and `name` members of its scope, which no server sends yet.
+    pub(crate) owned_by: Option<TeamId>,
+    pub(crate) name: Option<String>,
+    // How many live items the team's plan takes.
+    pub(crate) item_limit: Option<usize>,
 }
 
 impl Team {
@@ -173,8 +183,14 @@ pub(crate) struct State {
     pub(crate) scopes: BTreeMap<ScopeOwner, ScopeData>,
     pub(crate) teams: BTreeMap<TeamId, Team>,
     pub(crate) idempotency: HashMap<(ScopeOwner, AccountId, String), StoredAnswer>,
-    // Each device row's approved DSK: the key device it holds, certified at the current `av`.
+    // Each device row's DSK a test approved, whatever certificates the scope holds.
     pub(crate) approved: HashMap<DeviceRowId, [u8; 32]>,
+    // The DSK of the key device each row holds, as an approval, a genesis, a recovery or an activation gave it.
+    pub(crate) bound: HashMap<DeviceRowId, [u8; 32]>,
+    // The `av` each account's own change sets reached; a planted certificate raises none.
+    pub(crate) current_av: HashMap<AccountId, u32>,
+    // An approval's change set needs no request, for a test that builds the approval by hand.
+    pub(crate) unasked_approvals: bool,
     // Each DSK a row of the account took, kept once the row signs out, is removed or takes another, as the server's
     // `device_key_devices` keeps key devices.
     pub(crate) taken: HashSet<(AccountId, [u8; 32])>,
@@ -202,6 +218,61 @@ pub(crate) struct State {
 }
 
 impl State {
+    // The DSK under which the row's calls are approved: a test's word, or the key device the row holds while the
+    // account's current `av` certifies it (0051, Approved).
+    pub(crate) fn approved_dsk(&self, row: &DeviceRowId) -> Option<[u8; 32]> {
+        if let Some(dsk) = self.approved.get(row) {
+            return Some(*dsk);
+        }
+        let (dsk, account) = (self.bound.get(row)?, self.rows.get(row)?);
+        push::certified_now(self, *account, dsk).then_some(*dsk)
+    }
+
+    // The DSK of the key device the row holds, certified now or not.
+    pub(crate) fn held_dsk(&self, row: &DeviceRowId) -> Option<[u8; 32]> {
+        self.approved.get(row).or_else(|| self.bound.get(row)).copied()
+    }
+
+    pub(crate) fn bind_row(&mut self, row: DeviceRowId, dsk: [u8; 32]) {
+        if let Some(account) = self.rows.get(&row).copied() {
+            self.taken.insert((account, dsk));
+        }
+        self.approved.remove(&row);
+        self.bound.insert(row, dsk);
+    }
+
+    pub(crate) fn release(&mut self, row: &DeviceRowId) {
+        self.approved.remove(row);
+        self.bound.remove(row);
+    }
+
+    pub(crate) fn remove_row(&mut self, row: &DeviceRowId) {
+        self.release(row);
+        self.removed_rows.insert(row.clone());
+        self.stopped.retain(|(_, stopped), _| stopped != row);
+    }
+
+    // A record the server ends itself, with no writer.
+    pub(crate) fn end_record(&mut self, owner: ScopeOwner, key: &(String, String), reason: DeletedReason) {
+        let revision = self.take_revision();
+        let (now, epoch) = (self.clock_us, self.epoch());
+        let Some(record) = self.scopes.get_mut(&owner).and_then(|data| data.records.get_mut(key)) else {
+            return;
+        };
+        if record.deleted.is_some() {
+            return;
+        }
+        record.version += 1;
+        record.revision = revision;
+        record.written_epoch = epoch;
+        record.write_tag = *Uuid::new_v4().as_bytes();
+        record.deleted = Some(reason);
+        record.fields = None;
+        record.updated_at_us = now;
+        record.updated_device = None;
+        record.updated_by = None;
+    }
+
     pub(crate) fn epoch(&self) -> EpochId {
         self.lineage.last().map_or(EpochId(Uuid::nil()), |epoch| epoch.id)
     }
@@ -240,6 +311,7 @@ pub struct Backup(State);
 pub struct FakeServer {
     state: Mutex<State>,
     cursors: Mutex<HashMap<String, CursorState>>,
+    events: Mutex<events::Events>,
 }
 
 pub(crate) fn planted(state: &mut State, kind: tablepro_records::Kind, record_id: &str, fields: Value) -> StoredRecord {
@@ -284,6 +356,9 @@ impl FakeServer {
             teams: BTreeMap::new(),
             idempotency: HashMap::new(),
             approved: HashMap::new(),
+            bound: HashMap::new(),
+            current_av: HashMap::new(),
+            unasked_approvals: false,
             taken: HashSet::new(),
             removed_rows: HashSet::new(),
             stopped: BTreeMap::new(),
@@ -307,6 +382,7 @@ impl FakeServer {
         Arc::new(Self {
             state: Mutex::new(state),
             cursors: Mutex::new(HashMap::new()),
+            events: Mutex::default(),
         })
     }
 
@@ -411,6 +487,14 @@ impl FakeServer {
         }
     }
 
+    // The scope as one of several of `owner`, by the name the server gives it.
+    pub fn set_scope_owner(&self, team: TeamId, owner: Option<TeamId>, name: Option<&str>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.owned_by = owner;
+            data.name = name.map(str::to_owned);
+        }
+    }
+
     pub fn set_listed(&self, team: TeamId, listed: bool) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.unlisted = !listed;
@@ -477,12 +561,18 @@ impl FakeServer {
         state.open_epoch()
     }
 
+    // Serves an older copy of the database as it is, its epoch included, as a proxy that points back at it does.
+    pub fn serve_again(&self, backup: &Backup) {
+        *self.lock() = backup.0.clone();
+    }
+
     pub fn add_team(&self, team: TeamId, members: &[(AccountId, Role)]) {
         self.lock().teams.insert(
             team,
             Team {
                 members: members.iter().copied().collect(),
                 rotation_due: false,
+                due_again: false,
                 password_sync: true,
                 library: Some(LibraryState::Off),
                 sealed_from: None,
@@ -490,8 +580,18 @@ impl FakeServer {
                 at_risk: Vec::new(),
                 sealed_required: false,
                 unlisted: false,
+                owned_by: None,
+                name: None,
+                item_limit: None,
             },
         );
+    }
+
+    // None takes any number of items again.
+    pub fn limit_items(&self, team: TeamId, limit: Option<usize>) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.item_limit = limit;
+        }
     }
 
     pub fn set_role(&self, team: TeamId, account: AccountId, role: Option<Role>) {
@@ -514,32 +614,49 @@ impl FakeServer {
     pub fn set_rotation_due(&self, team: TeamId, due: bool) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.rotation_due = due;
+            data.due_again = false;
+        }
+    }
+
+    // Due through every rotation until `set_rotation_due` ends it.
+    pub fn keep_rotation_due(&self, team: TeamId) {
+        if let Some(data) = self.lock().teams.get_mut(&team) {
+            data.rotation_due = true;
+            data.due_again = true;
         }
     }
 
     // The device row holds a key device whose DSK is `dsk`, certified at the current `av`.
     pub fn approve(&self, device_row: &DeviceRowId, dsk: [u8; 32]) {
         let mut state = self.lock();
+        if state.approved_dsk(device_row) == Some(dsk) {
+            return;
+        }
         if let Some(account) = state.rows.get(device_row).copied() {
             state.taken.insert((account, dsk));
         }
         state.approved.insert(device_row.clone(), dsk);
     }
 
+    pub fn take_unasked_approvals(&self) {
+        self.lock().unasked_approvals = true;
+    }
+
     pub fn unapprove(&self, device_row: &DeviceRowId) {
-        self.lock().approved.remove(device_row);
+        self.lock().release(device_row);
     }
 
     pub fn is_approved(&self, device_row: &DeviceRowId) -> bool {
-        self.lock().approved.contains_key(device_row)
+        self.lock().approved_dsk(device_row).is_some()
     }
 
     // An install admin removing the row from the portal: the row's device gets `device_removed` from then on.
     pub fn remove_row(&self, device_row: &DeviceRowId) {
-        let mut state = self.lock();
-        state.approved.remove(device_row);
-        state.removed_rows.insert(device_row.clone());
-        state.stopped.retain(|(_, row), _| row != device_row);
+        self.lock().remove_row(device_row);
+    }
+
+    pub fn put_back_row(&self, device_row: &DeviceRowId) {
+        self.lock().removed_rows.remove(device_row);
     }
 
     // Whether this row's sign-in holds a step-up within 300 s (0051, Step-up).
@@ -608,20 +725,7 @@ impl FakeServer {
                 .map(|(key, _)| key.clone())
                 .collect();
             for key in ids {
-                let revision = state.take_revision();
-                let epoch = state.epoch();
-                let now = state.clock_us;
-                if let Some(record) = state.scopes.get_mut(&owner).and_then(|data| data.records.get_mut(&key)) {
-                    record.version += 1;
-                    record.revision = revision;
-                    record.written_epoch = epoch;
-                    record.write_tag = *Uuid::new_v4().as_bytes();
-                    record.deleted = Some(DeletedReason::Policy);
-                    record.fields = None;
-                    record.updated_at_us = now;
-                    record.updated_device = None;
-                    record.updated_by = None;
-                }
+                state.end_record(owner, &key, DeletedReason::Policy);
             }
         }
     }
@@ -765,9 +869,9 @@ impl FakeClient {
         match proof {
             Proof::None => Approval::NoProof,
             Proof::Dpop(key) => {
-                let held = state.approved.get(&self.device_row);
+                let held = state.approved_dsk(&self.device_row);
                 let public = key.0.public().ok().map(|public| public.0);
-                if held.is_some() && held.copied() == public {
+                if held.is_some() && held == public {
                     Approval::Approved
                 } else {
                     Approval::Unapproved

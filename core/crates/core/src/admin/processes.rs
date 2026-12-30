@@ -75,7 +75,9 @@ pub enum ProcessActivity {
 /// without the privilege to read it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerProcess {
-    pub id: i64,
+    /// The server's own name for it, a number on most engines. An app shows it and compares it, and a dialect checks its
+    /// form before it goes into a statement.
+    pub id: String,
     /// What tells this session from a later one the server gives the same id, absent where the server hides it.
     pub session_key: Option<String>,
     /// What tells the statement `query` shows from the next one, which can have the same text.
@@ -96,9 +98,9 @@ pub struct ServerProcess {
 }
 
 impl ServerProcess {
-    pub fn new(id: i64) -> Self {
+    pub fn new(id: impl Into<String>) -> Self {
         Self {
-            id,
+            id: id.into(),
             session_key: None,
             statement_key: None,
             user: None,
@@ -259,7 +261,7 @@ fn process_at(dialect: &dyn ActivityDialect, places: &Places, row: &[Value]) -> 
         activity => activity,
     };
     Some(ServerProcess {
-        id: integer_of(row.get(places.id)?)?,
+        id: id_of(row.get(places.id)?)?,
         session_key: text(places.session_key),
         statement_key: text(places.statement_key),
         user: column(ProcessColumn::User),
@@ -283,6 +285,15 @@ pub(super) fn text_of(value: &Value) -> Option<String> {
     };
     let trimmed = text.trim();
     (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+fn id_of(value: &Value) -> Option<String> {
+    match value {
+        Value::Int32(integer) => Some(integer.to_string()),
+        Value::Int(integer) => Some(integer.to_string()),
+        Value::UInt(integer) => Some(integer.to_string()),
+        _ => text_of(value),
+    }
 }
 
 pub(super) fn integer_of(value: &Value) -> Option<i64> {
@@ -351,7 +362,7 @@ mod tests {
             statement_key: Some("first statement".to_owned()),
             query: Some(query.to_owned()),
             activity,
-            ..ServerProcess::new(42)
+            ..ServerProcess::new("42")
         }
     }
 
@@ -443,6 +454,22 @@ mod tests {
                 (Some(2), ProcessActivity::Running)
             ]
         );
+    }
+
+    #[test]
+    fn an_id_is_kept_as_the_server_words_it() {
+        for (value, id) in [
+            (Value::Int32(7), Some("7")),
+            (Value::UInt(u64::MAX), Some("18446744073709551615")),
+            (
+                text("18f5d7b8b965d4ea0000000000000001"),
+                Some("18f5d7b8b965d4ea0000000000000001"),
+            ),
+            (text(" "), None),
+            (Value::Null, None),
+        ] {
+            assert_eq!(id_of(&value).as_deref(), id, "{value:?}");
+        }
     }
 
     #[test]

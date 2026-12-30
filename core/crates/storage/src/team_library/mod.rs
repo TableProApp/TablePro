@@ -57,6 +57,22 @@ pub struct TeamLibraryEnvelope {
     pub fields: Value,
 }
 
+// The envelope both sides last had, None when they had no password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryAgreed {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fields: Option<Value>,
+}
+
+// The place an envelope is sealed for that a later save left it at, None when it did not open then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryLeft {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Value>,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryTeam {
     pub team_id: String,
@@ -120,6 +136,79 @@ pub struct TeamLibraryQuestion {
     pub theirs: Option<Value>,
 }
 
+// A query or folder on its way between two places (core ADR 0157), or a move that is over and that the person has not
+// read about yet. The digests say what each side held, so nothing is removed that the move did not see or did not write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryMove {
+    pub kind: TeamLibraryKind,
+    pub id: String,
+    // Each a team, or None for My Queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    // What the source said as the move read it, or as the person last picked over it.
+    pub source: String,
+    // The whole copy the move wrote to the target. None when the target already had one, which no undo takes away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrote: Option<String>,
+    // What the target may say other than the source: the person edited it here, or picked it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accepted: Option<String>,
+    // What a folder held as its move began. An undo brings back these and leaves what was put in since.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brought: Vec<TeamLibraryRef>,
+    // Why the move is over, until the person has read it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<String>,
+    // The person took the move back while nobody knew whether the target has the copy. It goes from there once a pull
+    // says so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undone: bool,
+}
+
+impl TeamLibraryMove {
+    pub fn names(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.kind == kind && self.id.to_lowercase() == id.to_lowercase()
+    }
+}
+
+// A copy that the end of a move or an undo deleted here, with its text, until this device has seen that another copy of
+// the item outlived the deletion (core ADR 0157).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryDeparted {
+    pub kind: TeamLibraryKind,
+    pub id: String,
+    // The place it was deleted from: a team, or None for My Queries.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    // The place whose copy the deletion counted on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relies_on: Option<String>,
+    // As the place it was deleted from writes it.
+    pub fields: Value,
+}
+
+impl TeamLibraryDeparted {
+    pub fn names(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.kind == kind && self.id.to_lowercase() == id.to_lowercase()
+    }
+}
+
+// What a save changes beside a team's items: what this device knows of each team, the moves between them, and the
+// copies those deleted.
+pub struct TeamLibraryLedger<'a> {
+    pub locals: &'a mut Vec<TeamLibraryLocal>,
+    pub moves: &'a mut Vec<TeamLibraryMove>,
+    pub departed: &'a mut Vec<TeamLibraryDeparted>,
+}
+
+impl TeamLibraryLedger<'_> {
+    pub fn local(&mut self, team_id: &str) -> &mut TeamLibraryLocal {
+        local_in(self.locals, team_id)
+    }
+}
+
 // What one save writes of a team's items and envelopes.
 #[derive(Debug, Clone, Default)]
 pub struct TeamLibrarySave {
@@ -143,8 +232,11 @@ pub struct TeamLibraryWriter {
 // this device put there (so a later publish removes only those), the copies a publish wrote that the team has not taken
 // yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
 // envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
-// 0085), the questions a save raised that the state file does not have yet, and whether sync already asked about the
-// tunnel commands a build before core ADR 0126 kept out of the store.
+// 0085), the value both sides last had of each password that waits here while the team has a newer one (core ADR 0152),
+// the passwords a save that moved their connection left for the old place, those the person set here that the team does
+// not have yet, the questions a save raised that the state file does not have yet, whether sync already asked about the
+// tunnel commands a build before core ADR 0126 kept out of the store, and the items a move put there, which a publish of
+// everything leaves alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -165,9 +257,17 @@ pub struct TeamLibraryLocal {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_envelopes: Vec<TeamLibraryEnvelope>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agreed_envelopes: Vec<TeamLibraryAgreed>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_envelopes: Vec<TeamLibraryLeft>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set_envelopes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<TeamLibraryQuestion>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tunnels_asked: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moved_in: Vec<TeamLibraryRef>,
 }
 
 impl TeamLibraryLocal {
@@ -189,6 +289,10 @@ struct TeamLibraryDocument {
     teams: Vec<TeamLibraryTeam>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     local: Vec<TeamLibraryLocal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    moves: Vec<TeamLibraryMove>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    departed: Vec<TeamLibraryDeparted>,
 }
 
 impl VersionedDocument for TeamLibraryDocument {
@@ -370,6 +474,27 @@ impl TeamLibraryStore {
         Ok(local_of(self.read()?.local, team_id))
     }
 
+    pub fn moves_blocking(&self) -> Result<Vec<TeamLibraryMove>, StorageError> {
+        let _held = self.lock();
+        Ok(self.read()?.moves)
+    }
+
+    pub fn departed_blocking(&self) -> Result<Vec<TeamLibraryDeparted>, StorageError> {
+        let _held = self.lock();
+        Ok(self.read()?.departed)
+    }
+
+    pub fn update_ledger_blocking(&self, change: impl FnOnce(&mut TeamLibraryLedger<'_>)) -> Result<(), StorageError> {
+        self.write(|document| {
+            change(&mut TeamLibraryLedger {
+                locals: &mut document.local,
+                moves: &mut document.moves,
+                departed: &mut document.departed,
+            });
+            Vec::new()
+        })
+    }
+
     // Device-local state changes no item, so the journal hears nothing of it.
     pub fn update_local_blocking<T>(
         &self,
@@ -474,6 +599,15 @@ impl TeamLibraryStore {
         save: TeamLibrarySave,
         change: impl FnOnce(&mut TeamLibraryLocal),
     ) -> Result<(), StorageError> {
+        self.save_with_ledger_blocking(team_id, save, |ledger| change(ledger.local(team_id)))
+    }
+
+    pub fn save_with_ledger_blocking(
+        &self,
+        team_id: &str,
+        save: TeamLibrarySave,
+        change: impl FnOnce(&mut TeamLibraryLedger<'_>),
+    ) -> Result<(), StorageError> {
         if let Some(item) = save.items.iter().find(|item| !matches!(item.fields, Value::Object(_))) {
             return Err(StorageError::Schema(format!(
                 "the fields of the team library {:?} item are not an object",
@@ -497,7 +631,11 @@ impl TeamLibraryStore {
                     .iter()
                     .any(|(kind, id)| *kind == writer.kind && *id == writer.id)
             });
-            change(local);
+            change(&mut TeamLibraryLedger {
+                locals: &mut document.local,
+                moves: &mut document.moves,
+                departed: &mut document.departed,
+            });
             let team = team_mut(document, team_id);
             let mut deleted = Vec::new();
             team.items.retain(|held| {
@@ -594,6 +732,8 @@ impl TeamLibraryStore {
                     store: None,
                     teams: Vec::new(),
                     local: Vec::new(),
+                    moves: Vec::new(),
+                    departed: Vec::new(),
                 });
             }
             Err(source) => {
@@ -710,11 +850,7 @@ fn delete_file_blocking(path: &Path) -> Result<(), StorageError> {
     remove_verified(path)
 }
 
-// Every owner's file but `keep`'s, each marked before it goes: its marker stays until that owner's sync state lets
-// go of the same data, so nothing of it is read meanwhile. An owner is found by its file, a temporary copy a crash
-// left without one, or its marker. A file that cannot be read is deleted too, since its owner cannot be shown to be
-// `keep`.
-pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<(), StorageError> {
+fn other_owners(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<Vec<PathBuf>, StorageError> {
     let folder = paths.state.join("team-library");
     let kept = keep.map(|owner| TeamLibraryStore::path_for(paths, owner));
     let entries = match std::fs::read_dir(&folder) {
@@ -724,7 +860,7 @@ pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibr
                 path: folder.clone(),
                 source,
             })?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(source) => return Err(StorageError::Io { path: folder, source }),
     };
     let mut targets: Vec<PathBuf> = entries
@@ -736,6 +872,43 @@ pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibr
         .collect();
     targets.sort();
     targets.dedup();
+    Ok(targets)
+}
+
+// What the moves of every owner but `keep` deleted, before `delete_other_owners_blocking` takes it along. An owner a
+// delete already marked was read before that, and a file that cannot be read names nothing.
+pub fn departed_of_other_owners_blocking(
+    paths: &StoragePaths,
+    keep: Option<&TeamLibraryOwner>,
+) -> Result<Vec<TeamLibraryDeparted>, StorageError> {
+    let mut out = Vec::new();
+    for path in other_owners(paths, keep)? {
+        if standing(&marker_for(&path)) || !standing(&path) {
+            continue;
+        }
+        let held = std::fs::read(&path)
+            .map_err(|source| StorageError::Io {
+                path: path.clone(),
+                source,
+            })
+            .and_then(|bytes| {
+                crate::document::decode_document::<TeamLibraryDocument>(&path, &bytes)
+                    .map_err(StorageError::DocumentUnavailable)
+            });
+        match held {
+            Ok(document) => out.extend(document.departed),
+            Err(error) => tracing::warn!(%error, "an account's Team Library did not say what its moves deleted"),
+        }
+    }
+    Ok(out)
+}
+
+// Every owner's file but `keep`'s, each marked before it goes: its marker stays until that owner's sync state lets
+// go of the same data, so nothing of it is read meanwhile. An owner is found by its file, a temporary copy a crash
+// left without one, or its marker. A file that cannot be read is deleted too, since its owner cannot be shown to be
+// `keep`.
+pub fn delete_other_owners_blocking(paths: &StoragePaths, keep: Option<&TeamLibraryOwner>) -> Result<(), StorageError> {
+    let targets = other_owners(paths, keep)?;
     // Every owner is marked before any file goes, so one delete that fails leaves every owner it was meant for unread.
     for path in &targets {
         crate::fs::write_private_blocking(&marker_for(path), b"")?;
@@ -816,17 +989,21 @@ impl std::fmt::Debug for TeamLibraryStore {
 }
 
 fn local_mut<'a>(document: &'a mut TeamLibraryDocument, team_id: &str) -> &'a mut TeamLibraryLocal {
-    let index = match document.local.iter().position(|local| local.team_id == team_id) {
+    local_in(&mut document.local, team_id)
+}
+
+fn local_in<'a>(locals: &'a mut Vec<TeamLibraryLocal>, team_id: &str) -> &'a mut TeamLibraryLocal {
+    let index = match locals.iter().position(|local| local.team_id == team_id) {
         Some(index) => index,
         None => {
-            document.local.push(TeamLibraryLocal {
+            locals.push(TeamLibraryLocal {
                 team_id: team_id.to_owned(),
                 ..TeamLibraryLocal::default()
             });
-            document.local.len() - 1
+            locals.len() - 1
         }
     };
-    &mut document.local[index]
+    &mut locals[index]
 }
 
 fn team_mut<'a>(document: &'a mut TeamLibraryDocument, team_id: &str) -> &'a mut TeamLibraryTeam {

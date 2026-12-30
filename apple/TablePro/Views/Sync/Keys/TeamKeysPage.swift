@@ -87,6 +87,21 @@ internal struct TeamKeysPage: View {
                 Task { await model.rotate() }
             }
         }
+        .messageAlert(isPresented: $model.asksRotationWithoutThem) { [model] in
+            let members = model.rotationWaitsFor
+            return .command(
+                String(format: String(localized: "Rotate the Team Key Without %@?"), TeamKeysPresentation.names(members)),
+                message: String(
+                    localized: """
+                        They can't open anything the team shares after this until an owner or admin confirms them again, which may \
+                        take a newer version of TablePro. Everyone else who is confirmed gets the new key.
+                        """
+                ),
+                verb: String(localized: "Rotate")
+            ) {
+                Task { await model.rotate(without: members.map(\.account)) }
+            }
+        }
         .messageAlert($model.pendingReconfirm) { [model] device in
             .command(
                 device.deviceName.map { String(format: String(localized: "Confirm “%@” Again?"), $0) }
@@ -194,6 +209,13 @@ private struct TeamKeyStatusSection: View {
                 String(localized: "This team's keys ended on this Mac. An owner needs to create a new team and share its connections again."),
                 severity: .error
             )
+        case .updateNeeded:
+            actionRow(NoticeLabel(TeamKeysFailureText.updateNeeded), title: String(localized: "Check Again")) {
+                Task { await model.checkAgain() }
+            }
+            if model.checkedJustNow {
+                RecentCheckLabel(expired: model.forgetCheck)
+            }
         case .stoppedCatchUp(let version):
             NoticeLabel(stoppedText(version))
         case .restoreWait:
@@ -249,6 +271,12 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
+            Text("""
+                If you got back in with your recovery key, you don't need an admin. Remove anyone you don't know from the \
+                team, then replace your recovery key. You get the team key the next time a teammate who holds it syncs.
+                """)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:
             actionRow(
                 NoticeLabel(encrypted
@@ -256,6 +284,24 @@ private struct TeamKeyStatusSection: View {
                     : String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
                 title: String(localized: "Rotate Team Key…")
             ) { model.asksRotation = true }
+            if model.team.managesKeys {
+                Text(verbatim: String(localized: """
+                    If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. \
+                    To change it from here instead, check who is on this team first. Everyone marked Confirmed gets the new \
+                    key, and a lost computer may have confirmed someone.
+                    """))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .rotationWaits(let members):
+            if model.team.managesKeys {
+                actionRow(
+                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys)),
+                    title: String(localized: "Rotate Without Them…")
+                ) { model.asksRotationWithoutThem = true }
+            } else {
+                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys))
+            }
         case .holder(let version):
             LabeledContent(String(localized: "Team key")) {
                 Text(String(format: String(localized: "Version %lld"), Int64(version)))
@@ -275,8 +321,9 @@ private struct TeamKeyStatusSection: View {
         }
         return String(
             format: String(localized: """
-                This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin who held version \
-                %lld needs to confirm this Mac again. TablePro has let them know.
+                This Mac stopped using the team key at version %lld: it couldn't verify a newer one. It goes on once the key is \
+                rotated by someone it trusted at that version, usually the person who made it, or by you on another computer. \
+                TablePro has let the owners and admins know.
                 """),
             Int64(version)
         )
@@ -288,7 +335,7 @@ private struct TeamKeyStatusSection: View {
             Spacer(minLength: 12)
             Button(title, action: action)
                 .fixedSize()
-                .disabled(model.work != nil)
+                .disabled(model.work != nil || model.isChecking)
         }
     }
 }
@@ -370,7 +417,7 @@ private struct TeamStoppedDevicesSection: View {
         Section {
             ForEach(snapshot.stoppedDevices) { device in
                 SettingsRecordRow(title: title(device), subtitle: subtitle(device)) {
-                    if device.canReconfirm {
+                    if device.canReconfirm, !snapshot.needsUpdate {
                         Button(String(localized: "Confirm Again…")) { model.pendingReconfirm = device }
                             .fixedSize()
                             .disabled(model.work != nil)
@@ -404,6 +451,14 @@ private struct TeamStoppedDevicesSection: View {
     private func subtitle(_ device: TeamStoppedDevice) -> String {
         if device.canReconfirm {
             return String(format: String(localized: "Stopped at version %lld"), Int64(device.version))
+        }
+        if device.isConfirmedAgain {
+            return String(
+                format: String(
+                    localized: "Stopped at version %lld. You confirmed it again. If it stays here after it syncs, replace your recovery key."
+                ),
+                Int64(device.version)
+            )
         }
         return String(
             format: String(localized: "Stopped at version %lld. Only an owner or admin who held it can confirm it again."),

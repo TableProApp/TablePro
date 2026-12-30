@@ -46,8 +46,7 @@ public sealed partial class ShellTests
             () => app.TryFindMenuItem("Include in TablePro Sync") is not null);
         app.FindMenuItem("Edit...").Patterns.Invoke.Pattern.Invoke();
         var edit = app.WaitForWindow("Edit connection");
-        app.Click(app.Find("OptionsExpander", edit), () => app.TryFind("LocalOnlySwitch", edit) is { IsOffscreen: false }, edit);
-        var kept = app.Find("LocalOnlySwitch", edit).AsToggleButton();
+        var kept = app.OpenOption(edit, "LocalOnlySwitch").AsToggleButton();
         Assert.Equal(ToggleState.On, kept.ToggleState);
         app.Screenshot("261-connection-form-local-only", edit);
         kept.Toggle();
@@ -81,7 +80,7 @@ public sealed partial class ShellTests
         Assert.Null(app.TryFindMenuItem("Exclude from TablePro Sync"));
         app.FindMenuItem("Edit...").Patterns.Invoke.Pattern.Invoke();
         var edit = app.WaitForWindow("Edit connection");
-        app.Click(app.Find("OptionsExpander", edit), () => app.TryFind("TimeoutBox", edit) is { IsOffscreen: false }, edit);
+        app.OpenOption(edit, "TimeoutBox");
         Assert.Null(app.TryFind("LocalOnlySwitch", edit));
         app.Find("CancelButton", edit).AsButton().Invoke();
         app.WaitForClose("Edit connection");

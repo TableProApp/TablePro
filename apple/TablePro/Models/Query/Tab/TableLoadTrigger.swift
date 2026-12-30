@@ -26,6 +26,14 @@ internal enum TableLoadTrigger {
         }
     }
 
+    // Nobody asked for a tick, so its read never holds up an edit, a save or another load of the tab.
+    var yieldsToUser: Bool {
+        switch self {
+        case .userInitiated, .restore: false
+        case .autoRefresh: true
+        }
+    }
+
     // A count slower than the interval would otherwise run on every tick and never land; only a manual Refresh recounts.
     var countsRows: Bool {
         switch self {

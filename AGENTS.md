@@ -5,7 +5,8 @@ Native database clients, each in its platform's own toolkit:
 - `apple/`: the macOS and iOS apps, in Swift.
 - `linux/`: the Linux app, in Rust and GTK 4.
 - `windows/`: the Windows app, in C# and WinUI 3.
-- `core/`: the Rust core they share. Linux and Windows run on it, and the Apple apps move to it piece by piece. The Cargo workspace is at the top of the repository.
+- `android/`: the Android app, in Kotlin and Compose. It has no release yet.
+- `core/`: the Rust core they share. Linux, Windows and Android run on it, and the Apple apps move to it piece by piece. The Cargo workspace is at the top of the repository.
 - `../tablepro-docs`: the docs site, in its own repository, TableProApp/docs.
 
 Read the `AGENTS.md` of the folder you work in first. Codex loads it only when it starts there. Rules for one kind of file are in `.claude/rules/`: read the ones whose `paths:` match your files. Claude Code loads those itself, but only from the checkout it started in.
@@ -22,7 +23,7 @@ Read the `AGENTS.md` of the folder you work in first. Codex loads it only when i
 
 - **Docs.** When a change alters what someone sees or does in any app, update the docs in a paired pull request. Rewrite every section the change touches as if you were writing it for the first time. Don't add a sentence to the old text. Read "Changing a page" in the docs repo's `AGENTS.md` before you start.
 - **Changelog.** If users will notice, add a fragment to that app's `changelog.d/`: `.claude/rules/changelog.md`.
-- **Defects you find on the way.** Fix the ones you can show happening, in the same pull request. If one has to wait, open an issue with `bug` or `enhancement` and its `platform-*` label, and link it. Search the open issues first. Leave out the ones that are only theoretical.
+- **Defects you find on the way.** Fix the ones you can show happening in the same pull request, on every app they reach. If it's already merged, open another one. A big fix or another app is no reason to wait. Open an issue only for new behavior, or for a fix that needs something you don't have, such as a server or a device. Search the open issues first, give it `bug` or `enhancement` and its `platform-*` label, and link it. Leave out the ones that are only theoretical.
 - **Renames** update every caller, test and doc in the same commit.
 
 ## Commits and pull requests

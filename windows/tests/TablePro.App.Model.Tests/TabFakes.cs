@@ -503,7 +503,21 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
 
     public List<FakeRun> Started { get; } = [];
 
+    public IReadOnlyList<SessionStateKind> Held { get; set; } = [];
+
     public SessionLoss? Loss { get; set; }
+
+    // Set without the flag to continue elsewhere, so the tab hears of it before Lose returns, as on the UI thread.
+    private readonly TaskCompletionSource _lost = new();
+
+    // Lost as a driver that watches an idle connection finds it; Loss alone is one only the next run finds.
+    public void Lose(SessionLoss loss)
+    {
+        Loss = loss;
+        _lost.TrySetResult();
+    }
+
+    public Task WaitForLossAsync() => _lost.Task;
 
     public Gate? Disposing { get; set; }
 
@@ -556,6 +570,7 @@ internal sealed class FakeEditor(FakeSession session) : ITabEditor
     public async ValueTask DisposeAsync()
     {
         Disposals++;
+        _lost.TrySetCanceled();
         if (Disposing is { } disposing)
         {
             await disposing.PassAsync(CancellationToken.None);
@@ -672,6 +687,24 @@ internal sealed class FakeResults : IResultsView
     public event EventHandler? ShownSetChanged;
 
     public int KeptSets { get; private set; }
+
+    public GridPlace Place { get; set; } = new(null, 0, 0, SelectionKind.Cells);
+
+    // The place each page put in for the rows shown was given.
+    public List<GridPlace> Placed { get; } = [];
+
+    public void ShowInPlace(PageRows page, GridPlace place)
+    {
+        Shown.Add("in place");
+        Placed.Add(place);
+        ResultSetCount = 1;
+        RowCount = page.Result.Rows;
+        SizeLimit = page.Result.SizeLimit;
+        Outcome = page.Outcome;
+        ShownSetChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ShowReadFailed(QueryOutcome outcome) => Shown.Add("read failed");
 
     public async Task ShowRunAsync(ITabRun run, GridSort sort, int visibleColumns, int keptSets,
         CancellationToken cancellationToken)
@@ -797,6 +830,9 @@ internal sealed class FakeQueryView : IQueryTabView
 
     public void ShowSessionLost(SessionLoss loss) => Shown.Add("stopped, lost " + Words(loss));
 
+    public void ShowSessionLeft(string database, IReadOnlyList<SessionStateKind> kinds) =>
+        Shown.Add($"stopped, moves to {database} without {string.Join(' ', kinds)}");
+
     public void ShowRunLost(CoreError failure, SessionLoss loss) => Shown.Add($"{failure.Code}, lost {Words(loss)}");
 
     private static string Words(SessionLoss loss) =>
@@ -915,6 +951,18 @@ internal sealed class FakeTableView : ITableTabView
     public int ClosesAsked { get; private set; }
 
     public int SavesCancelled { get; private set; }
+
+    // A connected tab on screen that nothing holds.
+    public AutoRefreshHost AutoRefreshHost { get; set; } = new(
+        WindowIsVisible: true,
+        IsSelected: true,
+        IsConnected: true,
+        ShowsRows: true,
+        HoldsTransaction: false,
+        HasPendingDrops: false,
+        HasOpenPopup: false,
+        IsDragging: false,
+        HasSelection: false);
 
     public List<CoreError> StructureFailures { get; } = [];
 

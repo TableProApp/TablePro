@@ -52,6 +52,7 @@ final class FakeResetKeysService: ResetKeysService, @unchecked Sendable {
         var notices: [KeyNoticeInfo] = []
         var draft = ResetKeysFixtures.draft()
         var teamsWaiting: [TeamWaitingInfo] = []
+        var replaceRecoveryKey = false
         var teamsOnlyYouConfirm: [TeamNameInfo] = []
         // Each call name's failures, thrown one per call until none is left.
         var failures: [String: [CoreError]] = [:]
@@ -121,7 +122,9 @@ final class FakeResetKeysService: ResetKeysService, @unchecked Sendable {
     func activateReset(reset: String) async throws -> ResetActivatedInfo {
         try answer("activateReset", call: .activate(reset: reset)) { state in
             state.pending = nil
-            return ResetActivatedInfo(teamsWaiting: state.teamsWaiting)
+            return ResetActivatedInfo(
+                teamsWaiting: state.teamsWaiting, replaceRecoveryKey: state.replaceRecoveryKey
+            )
         }
     }
 

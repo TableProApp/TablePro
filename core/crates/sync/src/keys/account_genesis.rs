@@ -93,6 +93,9 @@ impl KeyService {
             if self.served_license_key() {
                 return Ok(KeyState::InteractiveSignInRequired);
             }
+            if self.account_needs_update(txn).await? {
+                return Ok(locked(LockCause::UpdateNeeded));
+            }
             if self.account_has_keys(txn).await? {
                 return Ok(KeyState::NeedsApproval {
                     request: pending_request(txn).await?,
@@ -121,7 +124,15 @@ impl KeyService {
                 _ => {}
             }
         }
+        // After the alarms: a server that makes such an object up must not cover one.
+        if self.account_needs_update(txn).await? {
+            return Ok(locked(LockCause::UpdateNeeded));
+        }
         match self.own_account(txn).await? {
+            // It keeps its keys and what it pinned, which the new approval or R merges into.
+            Some(_) if self.approval_lost() => Ok(KeyState::NeedsApproval {
+                request: pending_request(txn).await?,
+            }),
             Some(own) => Ok(KeyState::Approved {
                 av: own.av,
                 key_device: own.device.key_device,

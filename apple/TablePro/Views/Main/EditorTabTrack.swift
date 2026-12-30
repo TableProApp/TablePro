@@ -8,13 +8,11 @@ import AppKit
 // The track the tabs sit in: a system fill in a capsule, so the glass selection is raised inside it, as in the system
 // window tab bar, Xcode's editor bar and the segmented control's tabs role. Over white content in light mode the glass
 // alone has nothing to show against. It is the one shape the strip places; no stroke, no shadow.
+@available(macOS 26.0, *)
 @MainActor
 internal final class EditorTabTrack: NSView {
     // The system window tab bar's track on macOS 27 samples as this fill over white (#ececec against #ebebeb).
-    internal static var fill: NSColor {
-        if #available(macOS 14.0, *) { return .secondarySystemFill }
-        return .quaternaryLabelColor
-    }
+    internal static var fill: NSColor { .secondarySystemFill }
 
     override internal init(frame frameRect: NSRect) {
         super.init(frame: frameRect)

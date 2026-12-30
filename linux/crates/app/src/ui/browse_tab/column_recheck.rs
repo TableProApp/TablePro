@@ -21,22 +21,25 @@ pub(crate) enum RecheckAction {
 }
 
 impl ColumnRecheck {
-    pub(crate) fn check(
-        &mut self,
-        columns: &[ColumnInfo],
-        result_columns: &[ResultColumn],
-        layout: &PageLayout,
-    ) -> RecheckAction {
+    pub(crate) fn matches(columns: &[ColumnInfo], result_columns: &[ResultColumn], layout: &PageLayout) -> bool {
         let width = layout.visible.len() + layout.identity.len();
         let visible_names = result_columns
             .get(layout.visible.clone())
             .unwrap_or_default()
             .iter()
             .map(|column| column.name.as_str());
-        let matches = result_columns.len() == width
+        result_columns.len() == width
             && layout.visible.len() == columns.len()
-            && visible_names.eq(columns.iter().map(|column| column.name.as_str()));
-        if matches {
+            && visible_names.eq(columns.iter().map(|column| column.name.as_str()))
+    }
+
+    pub(crate) fn check(
+        &mut self,
+        columns: &[ColumnInfo],
+        result_columns: &[ResultColumn],
+        layout: &PageLayout,
+    ) -> RecheckAction {
+        if Self::matches(columns, result_columns, layout) {
             self.attempted = false;
             return RecheckAction::Accept;
         }

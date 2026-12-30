@@ -95,6 +95,17 @@ struct FieldEditState: Identifiable {
     }
 }
 
+extension FieldEditState {
+    // What every selected row holds here for a key this column is part of. Nil where they hold no one known value.
+    var heldKeyValue: PluginCellValue? {
+        guard !hasMultipleValues, !isAbsent, !isUnloaded,
+              !isPendingDefault, !isPendingExpression, !isPendingRemoval else { return nil }
+        if isPendingNull { return .some(.null) }
+        if isBinaryValue { return .bytes(Data()) }
+        return (pendingValue ?? originalValue).map(PluginCellValue.text) ?? .some(.null)
+    }
+}
+
 enum FieldEditContinuity {
     case typing
     case discrete

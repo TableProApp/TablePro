@@ -57,6 +57,7 @@ internal struct EditorTabPayload: Codable, Hashable {
     internal let sourceFileURL: URL?
     internal let sourceFileStamp: FileStamp?
     internal let sourceFileEncoding: FileTextEncoding?
+    internal let teamOrigin: TeamQueryOrigin?
     /// Schema key for ER diagram tabs
     internal let erDiagramSchemaKey: String?
     /// The routine or trigger a .objectSource tab shows
@@ -72,7 +73,7 @@ internal struct EditorTabPayload: Codable, Hashable {
         case initialQuery, isView, objectType, isTemporary, showStructure, skipAutoExecute, isPreview
         case forcesNewTab
         case tabTitle
-        case initialFilterState, sourceFileURL, sourceFileStamp, sourceFileEncoding
+        case initialFilterState, sourceFileURL, sourceFileStamp, sourceFileEncoding, teamOrigin
         case erDiagramSchemaKey, objectRef, versionHistorySubject, intent
         // Legacy key for backward decoding only
         case isNewTab
@@ -97,6 +98,7 @@ internal struct EditorTabPayload: Codable, Hashable {
         sourceFileURL: URL? = nil,
         sourceFileStamp: FileStamp? = nil,
         sourceFileEncoding: FileTextEncoding? = nil,
+        teamOrigin: TeamQueryOrigin? = nil,
         erDiagramSchemaKey: String? = nil,
         objectRef: DatabaseObjectRef? = nil,
         versionHistorySubject: VersionHistorySubject? = nil,
@@ -121,6 +123,7 @@ internal struct EditorTabPayload: Codable, Hashable {
         self.sourceFileURL = sourceFileURL
         self.sourceFileStamp = sourceFileStamp
         self.sourceFileEncoding = sourceFileEncoding
+        self.teamOrigin = teamOrigin
         self.erDiagramSchemaKey = erDiagramSchemaKey
         self.objectRef = objectRef
         self.versionHistorySubject = versionHistorySubject
@@ -151,6 +154,7 @@ internal struct EditorTabPayload: Codable, Hashable {
         sourceFileURL = try container.decodeIfPresent(URL.self, forKey: .sourceFileURL)
         sourceFileStamp = try container.decodeIfPresent(FileStamp.self, forKey: .sourceFileStamp)
         sourceFileEncoding = try container.decodeIfPresent(FileTextEncoding.self, forKey: .sourceFileEncoding)
+        teamOrigin = try container.decodeIfPresent(TeamQueryOrigin.self, forKey: .teamOrigin)
         erDiagramSchemaKey = try container.decodeIfPresent(String.self, forKey: .erDiagramSchemaKey)
         objectRef = try container.decodeIfPresent(DatabaseObjectRef.self, forKey: .objectRef)
         versionHistorySubject = try container.decodeIfPresent(VersionHistorySubject.self, forKey: .versionHistorySubject)
@@ -183,6 +187,7 @@ internal struct EditorTabPayload: Codable, Hashable {
         try container.encodeIfPresent(sourceFileURL, forKey: .sourceFileURL)
         try container.encodeIfPresent(sourceFileStamp, forKey: .sourceFileStamp)
         try container.encodeIfPresent(sourceFileEncoding, forKey: .sourceFileEncoding)
+        try container.encodeIfPresent(teamOrigin, forKey: .teamOrigin)
         try container.encodeIfPresent(erDiagramSchemaKey, forKey: .erDiagramSchemaKey)
         try container.encodeIfPresent(objectRef, forKey: .objectRef)
         try container.encodeIfPresent(versionHistorySubject, forKey: .versionHistorySubject)
@@ -210,6 +215,7 @@ internal struct EditorTabPayload: Codable, Hashable {
         self.sourceFileURL = tab.content.sourceFileURL
         self.sourceFileStamp = nil
         self.sourceFileEncoding = nil
+        self.teamOrigin = tab.content.teamOrigin
         self.erDiagramSchemaKey = tab.display.erDiagramSchemaKey
         self.objectRef = tab.display.objectRef
         self.versionHistorySubject = tab.display.versionHistorySubject

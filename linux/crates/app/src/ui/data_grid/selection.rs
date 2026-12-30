@@ -281,8 +281,65 @@ impl Restore {
         }
         let all = gtk::Bitset::new_range(0, selection.n_items());
         selection.set_selection(&bitset, &all);
-        if let Some((position, column)) = focus {
+        // Focusing scrolls to the cell, so one that kept its place is left alone.
+        if let Some((position, column)) = focus
+            && !grid
+                .focused_cell()
+                .is_some_and(|cell| cell.position() == Some(position) && cell.column() == column)
+        {
             grid.focus_cell(position, column);
         }
+    }
+}
+
+// Where the grid is scrolled to, and below the top the first row in view: its key, position and height.
+pub(super) struct ViewStart {
+    x: f64,
+    y: f64,
+    row: Option<(RowKey, u32, f64)>,
+}
+
+impl ViewStart {
+    pub(super) fn capture(grid: &DataGrid) -> Self {
+        let scrolled = &grid.imp().scrolled;
+        let (x, y) = (scrolled.hadjustment().value(), scrolled.vadjustment().value());
+        let row = (y > 0.0).then(|| first_row_in_view(grid)).flatten();
+        Self { x, y, row }
+    }
+
+    pub(super) fn apply(self, grid: &DataGrid) {
+        let scrolled = &grid.imp().scrolled;
+        let moved = self.row.and_then(|(key, before, height)| {
+            let now = grid.view_position(&grid.store().row_for(&key)?)?;
+            Some((f64::from(now) - f64::from(before)) * height)
+        });
+        scroll_to(&scrolled.hadjustment(), self.x);
+        scroll_to(&scrolled.vadjustment(), self.y + moved.unwrap_or_default());
+    }
+}
+
+fn first_row_in_view(grid: &DataGrid) -> Option<(RowKey, u32, f64)> {
+    let list = children(grid.column_view().upcast_ref()).find(|child| child.is::<gtk::ListView>())?;
+    children(&list).find_map(|row| {
+        let area = row.compute_bounds(&list)?;
+        if area.y() + area.height() <= 0.5 {
+            return None;
+        }
+        let cell = children(&row).find_map(|cell| cell.first_child().and_downcast::<GridCell>())?;
+        Some((cell.row()?.tracker_key()?, cell.position()?, f64::from(area.height())))
+    })
+}
+
+fn children(widget: &gtk::Widget) -> impl Iterator<Item = gtk::Widget> + use<> {
+    std::iter::successors(widget.first_child(), |child| child.next_sibling())
+}
+
+// A list scrolls to a cell it focused once it is laid out, unless its adjustment says otherwise after that, and an
+// adjustment set to the value it has says nothing.
+fn scroll_to(adjustment: &gtk::Adjustment, value: f64) {
+    if adjustment.value() == value {
+        adjustment.emit_by_name::<()>("value-changed", &[]);
+    } else {
+        adjustment.set_value(value);
     }
 }

@@ -7,6 +7,7 @@ mod plan;
 mod recovery;
 mod removal;
 mod review;
+mod second_change;
 mod team_steps;
 
 use async_trait::async_trait;
@@ -69,6 +70,10 @@ impl DeviceFlows for KeyService {
             Some(own) => self.certified_devices(txn.as_mut(), own.av).await,
             None => Ok(Vec::new()),
         }
+    }
+
+    fn is_this_device(&self, device: &DeviceRowId) -> bool {
+        self.device_row() == device
     }
 
     async fn row_key_device(&self, device: DeviceRowId) -> Result<Option<KeyDeviceId>, SyncError> {
@@ -144,8 +149,30 @@ impl DeviceFlows for KeyService {
                 lost.push(key_device);
             }
         }
+        // One whose newer certificate this build does not read is no device it can keep, so the review says it asks for
+        // approval again (0051, Key suites).
+        let unread: Vec<AccountDevice> = self
+            .devices_past_this_suite(txn.as_mut())
+            .await?
+            .into_iter()
+            .filter(|key_device| {
+                rows.iter().any(|row| row.key_device == *key_device)
+                    && !devices.iter().any(|device| device.key_device == *key_device)
+            })
+            .map(|key_device| AccountDevice {
+                key_device,
+                device: None,
+                requested_by: None,
+                name: None,
+                platform: None,
+                added_at_us: None,
+                this_device: false,
+                compared: false,
+            })
+            .collect();
         let devices: Vec<ReviewedDevice> = devices
             .into_iter()
+            .chain(unread)
             .map(|device| reviewed_device(device, &rows, &lost))
             .collect();
         let keepable = devices
@@ -211,11 +238,12 @@ impl KeyService {
         }
         let recovered = self.read_with_recovery_key(txn.as_mut(), &recovery).await?;
         txn.commit().await?;
+        self.check_keys_restored(recovered.certificate.av).await?;
         let av = recovered.certificate.av.next()?;
         // An earlier recovery whose answer was lost goes up again, the same objects, before a new one; one a pull
         // already brought back is adopted. Either way no second rotation stands in for it.
         if let Resent::Applied = self.push_own_candidates(av).await? {
-            return Ok(av);
+            return self.second_change(av).await;
         }
         let flow = PendingFlow::AccountRotation { av };
         let earlier = {
@@ -228,7 +256,7 @@ impl KeyService {
         if let Some(steps) = &earlier
             && self.rotation_standing_locked(av, steps).await? == Standing::Ours
         {
-            return Ok(av);
+            return self.second_change(av).await;
         }
         // A recovery that stopped after storing the keys R opened still names them.
         let opened_before = earlier.as_ref().and_then(|steps| steps.opened);

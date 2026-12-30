@@ -38,7 +38,7 @@ impl Pass for ServiceSync {
             .ok()
             .and_then(|session| session.body.as_ref().map(|body| body.poll_interval_secs))
             .unwrap_or(60);
-        Duration::from_secs(secs.max(1))
+        self.signal.pace(Duration::from_secs(secs.max(1)))
     }
 
     // Once the backoff ends, the retry it held runs now: still a wait until the server answers it.
@@ -119,6 +119,7 @@ impl SyncControl for ServiceSync {
             });
         }
         self.queue().decide(&key, &field, seen, approve).await?;
+        self.team_decided(&key).await;
         drop(session);
         self.refresh_counts().await;
         self.decided(&key);
@@ -133,6 +134,7 @@ impl SyncControl for ServiceSync {
             });
         }
         self.queue().decide_record(&key, seen, approve).await?;
+        self.team_decided(&key).await;
         drop(session);
         self.refresh_counts().await;
         self.decided(&key);
@@ -168,6 +170,16 @@ impl SyncControl for ServiceSync {
         };
         if mine.is_some() {
             self.team_choosing(&key, seen, keep, read.as_ref()).await?;
+        }
+        let apart = match &read {
+            Some(read) => self.kept_apart(&key, seen, read).await?,
+            None => false,
+        };
+        if apart {
+            drop((read, session));
+            self.refresh_counts().await;
+            self.decided(&key);
+            return Ok(());
         }
         if let Some(read) = &read {
             let fence = team_library::TeamCommitFence(self);

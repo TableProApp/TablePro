@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Graphics;
@@ -12,7 +13,8 @@ using Windows.System;
 
 namespace TablePro.App.Views;
 
-// One saved connection's queries in their folders; the core keeps them, and the tree is read again after each change.
+// One saved connection's queries in their folders, and each team's; the core keeps them, and the tree is read again
+// after each change.
 public sealed partial class SavedQueriesPane : UserControl
 {
     private readonly SavedQueries? _store;
@@ -20,12 +22,17 @@ public sealed partial class SavedQueriesPane : UserControl
     private readonly Guid _connectionId;
     private readonly Func<string> _connectionName;
 
-    // Folders the user opened, kept across the rebuild each change makes.
-    private readonly HashSet<Guid> _expanded = [];
+    // Folders the user opened and sections they folded, by row id, kept across the rebuild each change makes.
+    private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _folded = new(StringComparer.Ordinal);
+    private IReadOnlyList<QueryRow> _rows = [];
     private SavedQueryList _list = new([], []);
     private Guid? _reveal;
     private int _reading;
     private int _rebuild;
+
+    // What the tree gets back once its rows settled, null when nothing waits.
+    private QueryTreeState? _restoring;
 
     // Clearing the rows reports them collapsed, which is not the user's doing.
     private bool _rebuilding;
@@ -39,7 +46,9 @@ public sealed partial class SavedQueriesPane : UserControl
         _workbench = workbench;
         _connectionId = connectionId;
         _connectionName = connectionName;
+        NameCommands();
         FollowTeamLibrary();
+        KeyDown += OnPaneKeyDown;
         if (store is null)
         {
             NewFolderButton.IsEnabled = false;
@@ -52,11 +61,17 @@ public sealed partial class SavedQueriesPane : UserControl
 
     public event EventHandler<string>? OpenRequested;
 
+    // A team's query opens in the tab that edits it, or in the one that already does.
+    public event EventHandler<TeamQuery>? TeamQueryRequested;
+
     public event EventHandler? CloseRequested;
 
     public ObservableCollection<SavedQueryItem> Items { get; } = [];
 
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => RefreshAsync(keepsFailure: false);
+
+    // KeepsFailure: a read nobody asked for leaves what the last command said.
+    private async Task RefreshAsync(bool keepsFailure)
     {
         if (_store is not { } store)
         {
@@ -84,8 +99,13 @@ public sealed partial class SavedQueriesPane : UserControl
             return;
         }
 
-        HideFailure();
-        Show(list);
+        if (!keepsFailure || !FailureBar.IsClosable)
+        {
+            HideFailure();
+        }
+
+        _list = list;
+        ShowRows();
     }
 
     // After a save from elsewhere: the folder it went into opens.
@@ -120,30 +140,99 @@ public sealed partial class SavedQueriesPane : UserControl
         }
     }
 
-    private void Show(SavedQueryList list)
+    private void ShowRows()
     {
-        _list = list;
         if (_reveal is { } folder)
         {
-            _expanded.UnionWith(SavedQueryTree.FolderAndAncestors(folder, list));
+            _expanded.UnionWith(SavedQueryTree.FolderAndAncestors(folder, _list).Select(id =>
+                new QueryRow(QueryPlace.MyQueries, QueryRowKind.Folder, id.ToString(), string.Empty).RowId));
             _reveal = null;
         }
 
+        var library = ShownLibrary;
+        var teams = library?.Teams ?? [];
+        var rows = QueryLibraryTree.Build(_list, teams, library?.Moves ?? QueryMoveList.Empty);
+        ShowMoveCommands(teams.Count > 0);
+        EmptyText.Visibility = rows.Count == 0 && _store is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (Items.Count > 0 && QueryRow.Same(rows, _rows))
+        {
+            ApplyExpansion(Items);
+            return;
+        }
+
+        _restoring = new QueryTreeState(
+            (QueryTree.SelectedItem as SavedQueryItem)?.Row.RowId,
+            Selecting ? Picked().Select(row => row.RowId).ToHashSet(StringComparer.Ordinal) : [],
+            HasTreeFocus()).Over(_restoring);
+        _rows = rows;
         var rebuild = ++_rebuild;
         _rebuilding = true;
         Items.Clear();
-        foreach (var node in SavedQueryTree.Build(list))
+        foreach (var row in rows)
         {
-            Items.Add(ToItem(node));
+            Items.Add(ToItem(row, teams.Count == 1));
         }
 
-        EmptyText.Visibility = Items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ApplyExpansion(Items);
-        Settle(rebuild, passes: 2);
+        Settle(rebuild, passes: 2, Restore);
     }
 
+    // What was picked stays picked, and the keyboard stays in the list, wherever the row still is.
+    private void Restore()
+    {
+        if (_restoring is not { } state)
+        {
+            return;
+        }
+
+        _restoring = null;
+        if (Selecting)
+        {
+            // From the leaves up, since checking a folder checks what is in it.
+            foreach (var node in Nodes(QueryTree.RootNodes))
+            {
+                if (node.Children.Count == 0 && node.Content is SavedQueryItem item && state.Checked.Contains(item.Row.RowId)
+                    && !QueryTree.SelectedNodes.Contains(node))
+                {
+                    QueryTree.SelectedNodes.Add(node);
+                }
+            }
+        }
+        else if (state.Selected is { } selected && QueryTree.SelectedItem is null
+            && Flatten(Items).FirstOrDefault(item => item.Row.RowId == selected) is { } same)
+        {
+            QueryTree.SelectedItem = same;
+        }
+
+        if (state.HasFocus)
+        {
+            FocusTree();
+        }
+    }
+
+    private bool HasTreeFocus()
+    {
+        for (var element = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
+            element is not null;
+            element = VisualTreeHelper.GetParent(element))
+        {
+            if (ReferenceEquals(element, QueryTree))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static IEnumerable<TreeViewNode> Nodes(IEnumerable<TreeViewNode> nodes) =>
+        nodes.SelectMany(node => Nodes(node.Children).Prepend(node));
+
+    private static IEnumerable<SavedQueryItem> Flatten(IEnumerable<SavedQueryItem> items) =>
+        items.SelectMany(item => Flatten(item.Children).Prepend(item));
+
     // The tree sets each new row's state in a later pass, which can fold a row opened here (seen on Arm64).
-    private void Settle(int rebuild, int passes)
+    private void Settle(int rebuild, int passes, Action settled)
     {
         DispatcherQueue.TryEnqueueUi(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
         {
@@ -155,21 +244,22 @@ public sealed partial class SavedQueriesPane : UserControl
             ApplyExpansion(Items);
             if (passes > 1)
             {
-                Settle(rebuild, passes - 1);
+                Settle(rebuild, passes - 1, settled);
             }
             else
             {
                 _rebuilding = false;
+                settled();
             }
         });
     }
 
-    private static SavedQueryItem ToItem(SavedQueryNode node)
+    private static SavedQueryItem ToItem(QueryRow row, bool onlyTeam)
     {
-        var item = new SavedQueryItem(node);
-        foreach (var child in node.Children)
+        var item = new SavedQueryItem(row, onlyTeam);
+        foreach (var child in row.Children)
         {
-            item.Children.Add(ToItem(child));
+            item.Children.Add(ToItem(child, onlyTeam));
         }
 
         return item;
@@ -195,8 +285,12 @@ public sealed partial class SavedQueriesPane : UserControl
         }
     }
 
-    private bool IsOpen(SavedQueryItem item) =>
-        item.Node.Folder is { } folder && _expanded.Contains(folder.Id) && item.Children.Count > 0;
+    private bool IsOpen(SavedQueryItem item) => item.Children.Count > 0 && item.Row.Kind switch
+    {
+        QueryRowKind.Section => !_folded.Contains(item.Row.RowId),
+        QueryRowKind.Folder => _expanded.Contains(item.Row.RowId),
+        _ => false,
+    };
 
     private void OnRowLoaded(object sender, RoutedEventArgs e)
     {
@@ -208,23 +302,26 @@ public sealed partial class SavedQueriesPane : UserControl
 
     private void OnFolderExpanding(TreeView sender, TreeViewExpandingEventArgs args)
     {
-        if (!_rebuilding && args.Item is SavedQueryItem { Node.Folder: { } folder })
+        if (!_rebuilding && args.Item is SavedQueryItem { Row: var row })
         {
-            _expanded.Add(folder.Id);
+            _expanded.Add(row.RowId);
+            _folded.Remove(row.RowId);
         }
     }
 
     private void OnFolderCollapsed(TreeView sender, TreeViewCollapsedEventArgs args)
     {
-        if (!_rebuilding && args.Item is SavedQueryItem { Node.Folder: { } folder })
+        if (!_rebuilding && args.Item is SavedQueryItem { Row: var row })
         {
-            _expanded.Remove(folder.Id);
+            _expanded.Remove(row.RowId);
+            _folded.Add(row.RowId);
         }
     }
 
+    // While several are picked a click checks the row instead.
     private void OnItemInvoked(TreeView sender, TreeViewItemInvokedEventArgs args)
     {
-        if (args.InvokedItem is SavedQueryItem { Node.Folder: not null } item
+        if (!Selecting && args.InvokedItem is SavedQueryItem { Row.Kind: not QueryRowKind.Query } item
             && QueryTree.ContainerFromItem(item) is TreeViewItem row)
         {
             row.IsExpanded = !row.IsExpanded;
@@ -233,57 +330,88 @@ public sealed partial class SavedQueriesPane : UserControl
 
     private void OnRowDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (QueryTree.ItemFromContainer((DependencyObject)sender) is SavedQueryItem { Node.Query: { } query })
+        if (!Selecting && QueryTree.ItemFromContainer((DependencyObject)sender) is SavedQueryItem { Row.Kind: QueryRowKind.Query } item)
         {
             e.Handled = true;
+            Open(item.Row);
+        }
+    }
+
+    // The primary action of a query.
+    private void Open(QueryRow row)
+    {
+        if (row.TeamQuery is { } shared)
+        {
+            TeamQueryRequested?.Invoke(this, shared);
+        }
+        else if (row.Query is { } query)
+        {
             InsertRequested?.Invoke(this, query.Sql);
         }
     }
 
     private async void OnTreeKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (_store is null || QueryTree.SelectedItem is not SavedQueryItem item)
+        if (Selecting || QueryTree.SelectedItem is not SavedQueryItem { Row: var row } || row.Kind == QueryRowKind.Section)
         {
             return;
         }
 
         switch (e.Key)
         {
-            case VirtualKey.Enter when item.Node.Query is { } query:
+            case VirtualKey.Enter when row.Kind == QueryRowKind.Query:
                 e.Handled = true;
-                InsertRequested?.Invoke(this, query.Sql);
+                Open(row);
                 break;
-            case VirtualKey.F2 when item.Node.Query is { } query:
+            case VirtualKey.F2 when CanChange(row) && row.TeamFolder is null:
                 e.Handled = true;
-                await EditAsync(query).ConfigureAwait(true);
+                await EditAsync(row).ConfigureAwait(true);
                 break;
-            case VirtualKey.F2 when item.Node.Folder is { } folder:
+            case VirtualKey.Delete when CanChange(row) && row.TeamFolder is null:
                 e.Handled = true;
-                await RenameFolderAsync(folder).ConfigureAwait(true);
-                break;
-            case VirtualKey.Delete when item.Node.Query is { } query:
-                e.Handled = true;
-                await DeleteAsync(query).ConfigureAwait(true);
-                break;
-            case VirtualKey.Delete when item.Node.Folder is { } folder:
-                e.Handled = true;
-                await DeleteFolderAsync(folder).ConfigureAwait(true);
+                await DeleteAsync(row).ConfigureAwait(true);
                 break;
             default:
                 break;
         }
     }
 
+    // An item a move has on its way stays as it is, and so does a team's while its library takes no changes.
+    private bool CanChange(QueryRow row) => ShownLibrary is { } library
+        ? library.CanChange(row) && (!row.Place.IsMyQueries || _store is not null)
+        : row.Place.IsMyQueries && _store is not null;
+
+    private Task EditAsync(QueryRow row) => row switch
+    {
+        { Query: { } query } => EditAsync(query),
+        { Folder: { } folder } => RenameFolderAsync(folder),
+        { TeamQuery: { } shared } => EditTeamQueryAsync(shared),
+        _ => Task.CompletedTask,
+    };
+
+    private Task DeleteAsync(QueryRow row) => row switch
+    {
+        { Query: { } query } => DeleteAsync(query),
+        { Folder: { } folder } => DeleteFolderAsync(folder),
+        { TeamQuery: { } shared } => DeleteTeamQueryAsync(shared),
+        _ => Task.CompletedTask,
+    };
+
     // Built when asked for, since a menu keeps the window it first opened in and a tab can move to another.
     private void OnRowContextRequested(UIElement sender, ContextRequestedEventArgs args)
     {
-        if (_store is null || QueryTree.ItemFromContainer(sender) is not SavedQueryItem item)
+        if (QueryTree.ItemFromContainer(sender) is not SavedQueryItem { Row: var row })
         {
             return;
         }
 
         args.Handled = true;
-        var menu = item.Node.Query is { } query ? QueryMenu(query, (FrameworkElement)sender) : FolderMenu(item.Node.Folder!);
+        var menu = RowMenu(row, (FrameworkElement)sender);
+        if (menu.Items.Count == 0)
+        {
+            return;
+        }
+
         if (args.TryGetPosition(sender, out var point))
         {
             menu.ShowAt(sender, new FlyoutShowOptions { Position = point });
@@ -294,71 +422,80 @@ public sealed partial class SavedQueriesPane : UserControl
         }
     }
 
-    private MenuFlyout QueryMenu(SavedQuery query, FrameworkElement row)
+    // Only what can run now.
+    private MenuFlyout RowMenu(QueryRow row, FrameworkElement owner)
     {
-        var insert = MenuItem("SavedQueryMenuInsert", Symbol.Paste);
-        insert.Click += (_, _) => InsertRequested?.Invoke(this, query.Sql);
-        var open = MenuItem("SavedQueryMenuOpen", Symbol.Add);
-        open.Click += (_, _) => OpenRequested?.Invoke(this, query.Sql);
-        var copy = MenuItem("SavedQueryMenuCopy", Symbol.Copy);
-        copy.Click += (_, _) => AppClipboard.Copy(query.Sql, row);
-        var edit = MenuItem("MenuEdit", Symbol.Edit);
-        edit.Click += async (_, _) => await EditAsync(query).ConfigureAwait(true);
-        var delete = MenuItem("MenuDelete", Symbol.Delete);
-        delete.Click += async (_, _) => await DeleteAsync(query).ConfigureAwait(true);
-
+        // A row among several picked stands for all of them.
+        var picked = Selecting ? Picked() : [];
+        var several = picked.Count > 1 && picked.Any(each => each.RowId == row.RowId);
+        var changes = !several && CanChange(row);
+        var selection = QueryMoveSelection.Of(several ? picked : [row]);
         var menu = new MenuFlyout();
-        menu.Items.Add(insert);
-        menu.Items.Add(open);
-        menu.Items.Add(copy);
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(edit);
-        menu.Items.Add(MoveMenu(query));
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(delete);
-        return menu;
-    }
+        if (!several && row is { Kind: QueryRowKind.Query, Sql: { } sql })
+        {
+            if (row.Query is not null)
+            {
+                Add(menu, "SavedQueryMenuInsert", Symbol.Paste, () => InsertRequested?.Invoke(this, sql));
+                Add(menu, "SavedQueryMenuOpen", Symbol.Add, () => OpenRequested?.Invoke(this, sql));
+            }
+            else
+            {
+                Add(menu, "SavedQueryMenuOpen", Symbol.Add, () => Open(row));
+            }
 
-    // The place the query is in now is offered but cannot be picked.
-    private MenuFlyoutSubItem MoveMenu(SavedQuery query)
-    {
-        var move = new MenuFlyoutSubItem
-        {
-            Text = Strings.Get("SavedQueryMenuMoveTo"),
-            Icon = new SymbolIcon(Symbol.MoveToFolder),
-        };
-        AutomationProperties.SetAutomationId(move, "SavedQueryMenuMoveTo");
-        var top = MenuItem("SavedQueryMenuTopLevel", null);
-        top.IsEnabled = query.FolderId is not null;
-        top.Click += async (_, _) => await MoveAsync(query, null).ConfigureAwait(true);
-        move.Items.Add(top);
-        foreach (var folder in SavedQueryTree.Folders(_list))
-        {
-            var item = new MenuFlyoutItem { Text = folder.Path, IsEnabled = folder.Id != query.FolderId };
-            AutomationProperties.SetAutomationId(item, "SavedQueryMoveTo_" + folder.Id);
-            var target = folder.Id;
-            item.Click += async (_, _) => await MoveAsync(query, target).ConfigureAwait(true);
-            move.Items.Add(item);
+            Add(menu, "SavedQueryMenuCopy", Symbol.Copy, () => AppClipboard.Copy(sql, owner));
+            Separate(menu);
         }
 
-        return move;
+        if (changes && row.Folder is { } parent)
+        {
+            Add(menu, "SavedQueryMenuNewSubfolder", Symbol.NewFolder, () => NewFolderAsync(parent.Id));
+        }
+
+        if (changes && row.TeamFolder is null)
+        {
+            var folder = row.Kind == QueryRowKind.Folder;
+            Add(menu, folder ? "MenuRename" : "MenuEdit", folder ? Symbol.Rename : Symbol.Edit, () => EditAsync(row));
+        }
+
+        AddMoves(menu, changes ? row.Query : null, selection);
+        if (changes && row.TeamFolder is null)
+        {
+            Separate(menu);
+            Add(
+                menu,
+                row.Kind == QueryRowKind.Folder ? "SavedQueryMenuDeleteFolder" : "MenuDelete",
+                Symbol.Delete,
+                () => DeleteAsync(row));
+        }
+
+        if (menu.Items.Count > 0 && menu.Items[^1] is MenuFlyoutSeparator last)
+        {
+            menu.Items.Remove(last);
+        }
+
+        return menu;
     }
 
-    private MenuFlyout FolderMenu(SavedQueryFolder folder)
+    private static void Add(MenuFlyout menu, string text, Symbol? icon, Action run) => Add(menu, text, icon, () =>
     {
-        var subfolder = MenuItem("SavedQueryMenuNewSubfolder", Symbol.NewFolder);
-        subfolder.Click += async (_, _) => await NewFolderAsync(folder.Id).ConfigureAwait(true);
-        var rename = MenuItem("MenuRename", Symbol.Rename);
-        rename.Click += async (_, _) => await RenameFolderAsync(folder).ConfigureAwait(true);
-        var delete = MenuItem("SavedQueryMenuDeleteFolder", Symbol.Delete);
-        delete.Click += async (_, _) => await DeleteFolderAsync(folder).ConfigureAwait(true);
+        run();
+        return Task.CompletedTask;
+    });
 
-        var menu = new MenuFlyout();
-        menu.Items.Add(subfolder);
-        menu.Items.Add(rename);
-        menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(delete);
-        return menu;
+    private static void Add(MenuFlyout menu, string text, Symbol? icon, Func<Task> run)
+    {
+        var item = MenuItem(text, icon);
+        item.Click += async (_, _) => await run().ConfigureAwait(true);
+        menu.Items.Add(item);
+    }
+
+    private static void Separate(MenuFlyout menu)
+    {
+        if (menu.Items.Count > 0 && menu.Items[^1] is not MenuFlyoutSeparator)
+        {
+            menu.Items.Add(new MenuFlyoutSeparator());
+        }
     }
 
     private static MenuFlyoutItem MenuItem(string text, Symbol? icon)
@@ -496,6 +633,15 @@ public sealed partial class SavedQueriesPane : UserControl
         FailureBar.IsOpen = true;
     }
 
+    // Before a command, so what stays in the bar is what this one said.
+    private void ClearFailure()
+    {
+        if (FailureBar.IsClosable)
+        {
+            HideFailure();
+        }
+    }
+
     private void HideFailure()
     {
         FailureBar.IsOpen = false;
@@ -512,24 +658,58 @@ public sealed partial class SavedQueriesPane : UserControl
 
 public sealed partial class SavedQueryItem
 {
-    internal SavedQueryItem(SavedQueryNode node)
+    private static readonly FontFamily Monospace = new("Cascadia Mono, Consolas, Courier New");
+
+    // OnlyTeam: the one team there is reads as Team Library, and several read by their names.
+    internal SavedQueryItem(QueryRow row, bool onlyTeam)
     {
-        Node = node;
-        Title = node.Name;
-        Detail = node.Query is { } query ? SavedQueryText.FirstLine(query.Sql) : string.Empty;
-        AccessibleName = Detail.Length == 0 ? Title : string.Concat(Title, ", ", Detail);
+        Row = row;
+        Title = row switch
+        {
+            { Kind: not QueryRowKind.Section } => row.Name,
+            { Team: null } => Strings.Get("MyQueries"),
+            _ when onlyTeam => Strings.Get("SectionTeamLibrary"),
+            _ => TeamText.Team(row.Name),
+        };
+        Detail = row switch
+        {
+            { Query: { } query } => SavedQueryText.FirstLine(query.Sql),
+            { TeamQuery: { } shared } => TeamText.Changed(shared.UpdatedBy, shared.UpdatedAt),
+            { Kind: QueryRowKind.Section, Team: null, Children.Count: 0 } => Strings.Get("MyQueriesEmpty"),
+            { Team: { } team, Children.Count: 0 } when TeamLibraryNotices.Of(team) is null => Strings.Get("TeamNoQueries"),
+            { Team: { } team } => TeamEncryptionText.Short(team),
+            _ => string.Empty,
+        };
+        Mark = QueryMoveText.Mark(row.Mark);
+        AccessibleName = string.Join(", ", new[] { Title, Detail, Mark }.Where(part => part.Length > 0));
     }
 
-    public SavedQueryNode Node { get; }
+    public QueryRow Row { get; }
 
     public string Title { get; }
 
-    // A query's first line of text under its name.
+    public Windows.UI.Text.FontWeight TitleWeight =>
+        Row.Kind == QueryRowKind.Section ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+
+    // A query's first line of text under its name, or who last changed a team's.
     public string Detail { get; }
+
+    public FontFamily DetailFont => Row.Query is null ? FontFamily.XamlAutoFontFamily : Monospace;
 
     public Visibility DetailVisibility => Detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
-    public Symbol Icon => Node.Folder is null ? Symbol.Document : Symbol.Folder;
+    // Where a move of the row stands.
+    public string Mark { get; }
+
+    public Visibility MarkVisibility => Mark.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+    public Symbol Icon => Row switch
+    {
+        { Kind: QueryRowKind.Folder } => Symbol.Folder,
+        { Kind: QueryRowKind.Query } => Symbol.Document,
+        { Team: null } => Symbol.Contact,
+        _ => Symbol.People,
+    };
 
     public string AccessibleName { get; }
 

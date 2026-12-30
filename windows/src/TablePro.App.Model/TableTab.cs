@@ -100,6 +100,8 @@ public interface ITableTabView : IRowEditView
 
     void UpdatePager();
 
+    AutoRefreshHost AutoRefreshHost { get; }
+
     // Asked first, as macOS asks: a large table on one page takes a lot of memory.
     Task<bool> ConfirmAllRowsAsync(long total);
 
@@ -138,7 +140,7 @@ public interface ITableTabView : IRowEditView
 }
 
 // A sort and a filter are the page's ORDER BY and WHERE, so they order and pick from the whole table.
-public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
+public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 {
     private readonly ITabSession _session;
     private readonly ITableTabView _view;
@@ -717,6 +719,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             _choices.MarkStale();
             _info.MarkStale();
             await LoadAsync(_page.Offset, recount: true).ConfigureAwait(true);
+            AutoRefreshRestarted?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -1045,9 +1048,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     public async Task<TableShareRead> ReadForShareAsync(long maxRows, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxRows);
-        var sort = _shownSort.Direction == SortDirection.None
-            ? null
-            : new ColumnSort(_shownSort.Column, _shownSort.Direction == SortDirection.Ascending);
+        var sort = Ordered(_shownSort);
         var filter = _shownFilter;
         var read = await _session.ReadTablePageAsync(Table, sort, filter, maxRows, 0, null, cancellationToken)
             .ConfigureAwait(true);
@@ -1087,6 +1088,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     // The page in flight, its count, a structure read and a save stop or end before what they use is let go.
     private async Task CloseOnceAsync()
     {
+        EndAutoRefresh();
         _run?.Cancel();
         await _work.CloseAsync().ConfigureAwait(true);
         _run?.Dispose();
@@ -1176,6 +1178,8 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         _shown = true;
         if (!IsRunning)
         {
+            // The rows it would bring are older than the ones this read shows.
+            StopReadInPlace();
             // Any read but a step between pages may change the rows, sort, filter or size a paging state was for.
             if (!keepsResumes)
             {
@@ -1207,9 +1211,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
                 ForgetResumes();
             }
 
-            var sort = _sort.Direction == SortDirection.None
-                ? null
-                : new ColumnSort(_sort.Column, _sort.Direction == SortDirection.Ascending);
+            var sort = Ordered(_sort);
             var filter = Filter;
             var resume = _resumes.GetValueOrDefault(page.Offset);
             // The core binds the filter's values and stops the read at the page's size.
@@ -1291,6 +1293,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
                 EndsTable = !read.CanSeek && next is null,
                 CutForSize = _results.SizeLimit is not null,
             };
+            _hasLoaded = true;
             // The server's rows are read again, so a save whose outcome was unknown may be judged by them now.
             Unblock();
             BindEdits();
@@ -1316,6 +1319,10 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             SetRunning(false);
         }
     }
+
+    private static ColumnSort? Ordered(GridSort sort) => sort.Direction == SortDirection.None
+        ? null
+        : new ColumnSort(sort.Column, sort.Direction == SortDirection.Ascending);
 
     // The tab went back to the sort and filter its rows were read with, so the ones that failed are set again.
     private void OfferReadAgain(GridSort sort, TableFilter? filter, long offset, bool recount) =>
@@ -1482,7 +1489,8 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     // The edits name rows of one set; once the grid shows another, as when the tab lets go of its rows, they go.
     private void OnShownSetChanged(object? sender, EventArgs e)
     {
-        if (Edits is not null && !ReferenceEquals(_results.ShownSet, _editsRows))
+        // Rows put in place get their edits as soon as they show.
+        if (!IsShowingInPlace && Edits is not null && !ReferenceEquals(_results.ShownSet, _editsRows))
         {
             SetEdits(null, null);
         }

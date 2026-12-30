@@ -71,6 +71,7 @@ mod unsaved_secret_toast;
 pub(crate) mod web_link;
 mod welcome_view;
 mod window_geometry;
+mod window_visibility;
 mod workspace;
 pub(crate) mod write_confirmation;
 

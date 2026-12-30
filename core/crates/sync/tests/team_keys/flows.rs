@@ -255,8 +255,6 @@ async fn a_member_removed_from_the_roster_is_left_out_of_the_rotation_its_remova
     assert_eq!(rotated.version, Some(v(2)));
     assert!(wrapped_to(&t.server, t.team, 2, stays) && wrapped_to(&t.server, t.team, 2, t.owner_id));
     assert!(!wrapped_to(&t.server, t.team, 2, leaves));
-    // The real server clears the mark once the rotation applies; the fake leaves that to the test.
-    t.server.set_rotation_due(t.team, false);
     team_pass(&staying, t.team).await;
     let fields = staying
         .service
@@ -477,7 +475,6 @@ async fn a_held_copy_opens_without_raising_the_floor_a_pulled_copy_is_judged_aga
     team_pass(&t.owner, t.team).await;
     t.server.set_role(t.team, leaves, None);
     team_pass(&t.owner, t.team).await;
-    t.server.set_rotation_due(t.team, false);
     let newer = t
         .owner
         .service

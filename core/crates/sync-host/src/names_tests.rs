@@ -157,3 +157,37 @@ fn an_approval_request_takes_the_name_and_platform_of_the_row_that_wrote_it() {
     assert_eq!((unknown.device_name, unknown.platform), (None, None));
     assert_eq!((unwritten.device_name, unwritten.platform), (None, None));
 }
+
+// A second scope of a team is in no profile and has no members of its own on the server.
+#[test]
+fn a_second_scope_of_a_team_takes_its_own_name_and_the_people_of_the_team() {
+    use tablepro_keys::encoding::TeamId;
+    use tablepro_sync::api::ScopeName;
+    use tablepro_sync::api::state::TeamScopeRow;
+
+    let (acme, finance, unnamed) = (
+        TeamId(Uuid::from_u128(1)),
+        TeamId(Uuid::from_u128(2)),
+        TeamId(Uuid::from_u128(3)),
+    );
+    let row = |scope, team, name: Option<&str>| TeamScopeRow {
+        scope: ScopeName::Team(scope),
+        team,
+        name: name.map(str::to_owned),
+    };
+    let scopes = [
+        row(acme, None, Some("Not the profile's")),
+        row(finance, Some(acme), Some("Finance")),
+    ];
+    let mut names = super::Names::default();
+    names.teams.insert(acme, "Acme".to_owned());
+
+    names.name_scopes(&scopes);
+
+    assert_eq!(names.team(acme).as_deref(), Some("Acme"));
+    assert_eq!(names.team(finance).as_deref(), Some("Finance"));
+    assert_eq!(names.team(unnamed), None);
+    assert_eq!(super::owning_team(&scopes, finance), acme);
+    assert_eq!(super::owning_team(&scopes, acme), acme);
+    assert_eq!(super::owning_team(&scopes, unnamed), unnamed);
+}

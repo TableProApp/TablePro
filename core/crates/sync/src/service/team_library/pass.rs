@@ -2,21 +2,25 @@
 // 0.88 left once their team is pulled, a team this sign-in no longer reaches, and what Keep Mine or Keep Theirs says of
 // this device's copy.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::Value;
-use tablepro_records::record_id::library_ids_match;
-use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind};
+use tablepro_records::Kind;
+use tablepro_records::record_id::{library_ids_match, uuid_id};
+use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryQuestion, TeamLibrarySave};
+use uuid::Uuid;
 
 use super::super::{PassReport, ServiceSync, Session, begin};
-use super::secrets::drop_kept;
-use super::{against_deletion, library_kind, team_of};
-use crate::adapters::conflict::settled;
+use super::plan::{Contested, published_by};
+use super::secrets::{connection_of, drop_kept};
+use super::{against_deletion, library_kind, over_removal, team_of};
+use crate::adapters::conflict::{contested, settled};
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
-use crate::api::ids::{RecordKey, ScopeName};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
+use crate::api::team_library::TeamItemRef;
 
 impl ServiceSync {
     // A delete left unfinished is finished before anything reads the team scopes; until it is, they stay out. One that
@@ -79,6 +83,15 @@ impl ServiceSync {
             self.apply_imports(session, *scope).await?;
             self.settle_ownership(*scope).await?;
         }
+        let pulled: Vec<ScopeName> = teams
+            .iter()
+            .filter(|scope| !skipped.contains_key(scope))
+            .copied()
+            .collect();
+        // Before a team the account lost goes: an item it never took is back in its source first.
+        if let Err(error) = self.settle_moves(session, &pulled).await {
+            tracing::warn!(code = error.code(), "a move waits for the next pass");
+        }
         let mut problems = report.team_problems.clone();
         problems.extend(skipped);
         self.set_problems(problems);
@@ -89,7 +102,10 @@ impl ServiceSync {
     // scope row goes first, so a rejoin starts from a snapshot and never resumes a cursor past items no longer here.
     async fn drop_unreached(&self, session: &Session, reached: &[ScopeName]) -> Result<(), SyncError> {
         for scope in self.known_teams(session).await? {
-            if reached.contains(&scope) || !self.team_diff(scope).await?.is_empty() {
+            if reached.contains(&scope)
+                || !self.team_diff(scope).await?.is_empty()
+                || !self.unsent_passwords(scope).await?.is_empty()
+            {
                 continue;
             }
             if !self.team_local(scope).await?.imports.is_empty() {
@@ -113,30 +129,67 @@ impl ServiceSync {
         Ok(())
     }
 
-    // A kept copy waits for the question over its connection, or for the publish about to ask it. After Keep Mine it
-    // stays until the team has the connection again, and says which envelope is only a copy.
+    // A kept copy waits for the question over its connection, also once a teammate brought that back, or for the publish
+    // about to ask it. After Keep Mine it stays until the team has the connection again, and says which envelope is only
+    // a copy, and so on while that copy waits here. The value both sides last had of a password goes once nothing waits
+    // against the team's.
     pub(super) async fn drop_uncontested(&self, scope: ScopeName) -> Result<(), SyncError> {
-        if self.team_local(scope).await?.kept_envelopes.is_empty() {
+        let local = self.team_local(scope).await?;
+        if local.kept_envelopes.is_empty()
+            && local.agreed_envelopes.is_empty()
+            && local.left_envelopes.is_empty()
+            && local.set_envelopes.is_empty()
+        {
             return Ok(());
         }
-        let mut contested = self.contested_against_deletion(scope).await?;
+        let mut contested = self.asked_over_removal(scope).await?;
         contested.extend(self.about_to_ask(scope).await?);
         let connections = self.team_connections(scope).await?;
+        let unsent: HashSet<String> = self
+            .unsent_envelopes(scope)
+            .await?
+            .into_iter()
+            .map(|envelope| envelope.id)
+            .collect();
+        let waiting: HashSet<String> = unsent
+            .iter()
+            .filter(|id| connection_of(id).is_some_and(|(connection, _)| connections.team_has(connection)))
+            .cloned()
+            .collect();
+        let here: HashSet<String> = self
+            .team_envelopes(scope)
+            .await?
+            .into_iter()
+            .map(|envelope| envelope.id)
+            .collect();
         self.update_local(scope, move |local| {
-            drop_kept(&mut local.kept_envelopes, |connection| {
-                connections.comes_back(connection) || contested.iter().any(|id| library_ids_match(id, connection))
+            local.agreed_envelopes.retain(|agreed| waiting.contains(&agreed.id));
+            local.left_envelopes.retain(|left| here.contains(&left.id));
+            local.set_envelopes.retain(|id| unsent.contains(id));
+            local.kept_envelopes.retain(|copy| {
+                waiting.contains(&copy.id)
+                    || connection_of(&copy.id).is_some_and(|(connection, _)| {
+                        connections.comes_back(connection)
+                            || contested.iter().any(|id| library_ids_match(id, connection))
+                    })
             });
         })
         .await
     }
 
-    // The connections this device keeps against a teammate's deletion, while the choice waits.
-    async fn contested_against_deletion(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
-        let asked = self.asked_about(scope).await?;
-        let connections = asked
+    // The connections this device kept over a teammate's deletion, while the choice waits.
+    async fn asked_over_removal(&self, scope: ScopeName) -> Result<Vec<String>, SyncError> {
+        let connection = KindName::of(Kind::LibraryConnection);
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::ScopeKind(Table::Conflicts, scope, connection))
+            .await?
             .into_iter()
-            .filter(|item| item.kind == TeamLibraryKind::Connection);
-        Ok(connections.map(|item| item.id).collect())
+            .filter_map(|row| match row {
+                Row::Conflict(row) if over_removal(&row) => Some(row.key.record_id),
+                _ => None,
+            })
+            .collect())
     }
 
     // The items this device keeps against the team's deletion, as it would send each.
@@ -156,6 +209,63 @@ impl ServiceSync {
                     kind: key.kind.known().and_then(library_kind)?,
                     id: key.record_id,
                     fields,
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
+    // This device's side of each conflict over members.
+    pub(super) async fn mine_in_conflict(&self, scope: ScopeName) -> Result<Vec<TeamLibraryItem>, SyncError> {
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Conflicts, scope))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Conflict(ConflictRow {
+                    key,
+                    mine: Some(fields),
+                    theirs: Some(_),
+                    ..
+                }) => Some(TeamLibraryItem {
+                    kind: key.kind.known().and_then(library_kind)?,
+                    id: key.record_id,
+                    fields,
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
+    // What each open conflict asks about: the members, or None for the whole item, which one side deleted.
+    pub(super) async fn contested_in(&self, scope: ScopeName) -> Result<Vec<Contested>, SyncError> {
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Conflicts, scope))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Conflict(row) => Some(Contested {
+                    kind: row.key.kind.known().and_then(library_kind)?,
+                    members: (row.mine.is_some() && row.theirs.is_some()).then(|| contested(&row)),
+                    id: row.key.record_id,
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
+    pub(super) async fn held_back(&self, scope: ScopeName) -> Result<Vec<TeamItemRef>, SyncError> {
+        Ok(begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Held, scope))
+            .await?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Held(row) if row.record.deleted.is_none() => Some(TeamItemRef {
+                    kind: row.key.kind.known().and_then(library_kind)?,
+                    id: row.key.record_id,
                 }),
                 _ => None,
             })
@@ -187,7 +297,8 @@ impl ServiceSync {
         keep: ConflictChoice,
         read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
-        if key.kind.known().and_then(library_kind) != Some(TeamLibraryKind::Connection) {
+        let kind = key.kind.known().and_then(library_kind);
+        if kind != Some(TeamLibraryKind::Connection) && keep == ConflictChoice::KeepMine {
             return Ok(());
         }
         let Some(Row::Conflict(row)) = begin(&self.state).await?.get(&RowKey::Conflict(key.clone())).await? else {
@@ -196,16 +307,95 @@ impl ServiceSync {
         if conflict_digest(row.base.as_ref(), row.mine.as_ref(), row.theirs.as_ref()) != seen {
             return Err(SyncError::Changed { what: "conflict" });
         }
+        if let Some(kind) = kind.filter(|kind| *kind != TeamLibraryKind::Connection) {
+            // The team ends without what this device moved there, so the move ends before the choice lands.
+            return self
+                .forget_moves_into(&key.scope.wire(), &[(kind, key.record_id.clone())])
+                .await;
+        }
         let kept = settled(&row, keep);
-        self.settle_envelopes(
-            key.scope,
-            &key.record_id,
-            against_deletion(&row),
-            kept.as_ref(),
-            keep,
-            read,
-        )
-        .await
+        if let (ConflictChoice::KeepMine, Some(kept)) = (keep, &kept) {
+            if against_deletion(&row) {
+                self.restore_kept(key.scope, &key.record_id, kept, read).await?;
+            } else if over_removal(&row) {
+                self.replace_copies(key.scope, &key.record_id, kept, read).await?;
+            }
+        }
+        let turned_down = match keep {
+            ConflictChoice::KeepMine => ConflictChoice::KeepTheirs,
+            ConflictChoice::KeepTheirs => ConflictChoice::KeepMine,
+        };
+        let turned_down = settled(&row, turned_down);
+        let sides = (kept.as_ref(), turned_down.as_ref());
+        self.settle_envelopes(key.scope, &key.record_id, sides, keep, read)
+            .await
+    }
+
+    // Keep Mine over a query that left the team for another place this device reads: under its own id it would be there and
+    // here, so the text stays here under a new one (0157, Editing in place). False when the choice is the usual one.
+    pub(in crate::service) async fn kept_apart(
+        &self,
+        key: &RecordKey,
+        seen: [u8; 32],
+        read: &Arc<tablepro_account::PolicyRead>,
+    ) -> Result<bool, SyncError> {
+        let kind = match key.kind.known().and_then(library_kind) {
+            Some(kind) if kind != TeamLibraryKind::Connection => kind,
+            _ => return Ok(false),
+        };
+        let row = match begin(&self.state).await?.get(&RowKey::Conflict(key.clone())).await? {
+            Some(Row::Conflict(row)) if against_deletion(&row) => row,
+            _ => return Ok(false),
+        };
+        let Some(fields) = row.mine.clone() else {
+            return Ok(false);
+        };
+        if conflict_digest(row.base.as_ref(), row.mine.as_ref(), row.theirs.as_ref()) != seen {
+            return Err(SyncError::Changed { what: "conflict" });
+        }
+        let id = key.record_id.clone();
+        let local = self.team_local(key.scope).await?;
+        let published = published_by(&local, kind, &id);
+        let elsewhere = self.placed_outside(key.scope).await?;
+        if published && !elsewhere.shares(published, kind, &id) {
+            // Else the next publish of everything takes the text kept here for one removed from My Queries.
+            let gone = id.clone();
+            self.update_local_holding(key.scope, Some(read), move |local| {
+                local.published.retain(|held| !held.names(kind, &gone));
+                local
+                    .claims
+                    .retain(|claim| !(claim.kind == kind && library_ids_match(&claim.id, &gone)));
+            })
+            .await?;
+        }
+        if kind != TeamLibraryKind::Query || !elsewhere.took(published, kind, &id) {
+            return Ok(false);
+        }
+        let save = TeamLibrarySave {
+            items: vec![TeamLibraryItem {
+                kind,
+                id: uuid_id(Uuid::new_v4()),
+                fields,
+            }],
+            removed_items: vec![(kind, id.clone())],
+            ..TeamLibrarySave::default()
+        };
+        // The answered conflict goes as a save's does, so an app that dies in between keeps one copy of the text.
+        let answered = TeamLibraryQuestion {
+            kind,
+            id,
+            base: None,
+            mine: None,
+            theirs: None,
+        };
+        let team = key.scope.wire();
+        self.team_commit_check()?;
+        self.store_write_holding(Some(read), move |store| {
+            store.save_with_ledger_blocking(&team, save, |ledger| ledger.local(&team).questions.push(answered))
+        })
+        .await?;
+        self.ask_saved(key.scope, Some(read)).await?;
+        Ok(true)
     }
 
     // Keep Theirs turns this device's copy down, so a later publish leaves the team's alone until the copy here changes,

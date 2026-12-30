@@ -40,6 +40,13 @@ pub(crate) fn backs_up_to_file(session: &Session) -> bool {
         .is_some_and(|format| format.backs_up_to_file)
 }
 
+/// Whether a backup may be restored over the session's database: its
+/// engine takes one, and neither the connection nor its Safe Mode is
+/// read-only.
+pub(crate) fn restores_from_file(session: &Session) -> bool {
+    backs_up_to_file(session) && !session.read_only() && !session.safe_mode().blocks_writes()
+}
+
 /// Whether a SQL file may run on the session: its engine has a dump, and
 /// neither the connection nor its Safe Mode is read-only.
 pub(crate) fn imports_sql(session: &Session) -> bool {
@@ -52,6 +59,7 @@ pub(crate) fn imports_sql(session: &Session) -> bool {
 pub(crate) enum TransferInput {
     ExportDatabase,
     BackupDatabase,
+    RestoreDatabase,
     ImportSqlFile,
     /// The file Import SQL File chose, with its size and whether it is
     /// a pipe or a device, as GIO read them.
@@ -67,6 +75,7 @@ impl WorkspaceModel {
         match input {
             TransferInput::ExportDatabase => self.on_export_database(),
             TransferInput::BackupDatabase => self.on_backup_database(),
+            TransferInput::RestoreDatabase => self.on_restore_database(),
             TransferInput::ImportSqlFile => self.on_import_sql_file(),
             TransferInput::ImportSqlFileChosen { file, size, special } => {
                 self.on_import_sql_file_chosen(file, size, special);
@@ -94,6 +103,39 @@ impl WorkspaceModel {
             window,
             self.exports.clone(),
             session,
+            self.input.clone(),
+        ));
+    }
+
+    /// Restore Database: the backup to read, a confirmation, then the
+    /// restore.
+    fn on_restore_database(&self) {
+        let Some(session) = self.context.active.get() else {
+            self.show_toast(&crate::i18n::gettext("Connect to a database first."));
+            return;
+        };
+        if !backs_up_to_file(&session) {
+            self.show_error_alert(
+                &crate::i18n::gettext("Could Not Restore"),
+                &crate::i18n::gettext("This database cannot be restored from a file."),
+            );
+            return;
+        }
+        if session.read_only() || session.safe_mode().blocks_writes() {
+            self.show_error_alert(
+                &crate::i18n::gettext("Could Not Restore"),
+                &crate::i18n::gettext("This connection is read-only."),
+            );
+            return;
+        }
+        let Some(window) = self.window() else {
+            return;
+        };
+        glib::spawn_future_local(choose_restore_file(
+            window,
+            self.imports.clone(),
+            session,
+            self.context.tasks.clone(),
             self.input.clone(),
         ));
     }
@@ -427,6 +469,86 @@ async fn choose_backup_file(
         destination,
         path,
         session,
+    });
+}
+
+async fn choose_restore_file(
+    parent: adw::ApplicationWindow,
+    imports: Rc<super::import_ledger::ImportLedger>,
+    session: Arc<Session>,
+    tasks: tablepro_session::runtime::Tasks,
+    input: super::WorkspaceSender,
+) {
+    let files = DatabaseFiles::of(session.driver());
+    let dialog = database_file_dialog(&crate::i18n::gettext("Restore Database"), files.as_ref());
+    // Cancelling the chooser is the only way it fails without a file.
+    let Ok(source) = dialog.open_future(Some(&parent)).await else {
+        return;
+    };
+    let Some(path) = source.path() else {
+        input.deliver(WorkspaceInput::ShowAlert {
+            title: crate::i18n::gettext("Could Not Restore"),
+            body: crate::i18n::gettext("Choose a file on this computer."),
+        });
+        return;
+    };
+    let file_name = source.basename().map_or_else(
+        || source.parse_name().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let alert = adw::AlertDialog::new(
+        Some(&crate::i18n::gettext("Restore Database?")),
+        Some(&crate::i18n::gettext_f(
+            "Everything in {database} is replaced with what {file} holds. This cannot be undone.",
+            &[("file", &file_name), ("database", &session.metadata().name)],
+        )),
+    );
+    alert.add_response("cancel", &crate::i18n::gettext("_Cancel"));
+    alert.add_response("restore", &crate::i18n::gettext("_Restore"));
+    alert.set_response_appearance("restore", adw::ResponseAppearance::Destructive);
+    alert.set_default_response(Some("cancel"));
+    alert.set_close_response("cancel");
+    if crate::workspace::dialog_response::respond(&alert, parent.upcast_ref()).await != "restore" {
+        return;
+    }
+    let Some(ticket) = imports.begin() else {
+        input.deliver(WorkspaceInput::ShowAlert {
+            title: crate::i18n::gettext("Could Not Restore"),
+            body: crate::i18n::gettext("The window is closing."),
+        });
+        return;
+    };
+    let (cancel, source) = (ticket.cancel.clone(), path.clone());
+    let work = async move { session.restore_from_file(&source, &cancel).await };
+    let _delivery = crate::runtime::spawn_and_deliver(&tasks, work, move |finished| {
+        imports.settle(ticket.id);
+        match finished {
+            Ok(Ok(())) => {
+                input.deliver(WorkspaceInput::SchemaChanged {
+                    schema: None,
+                    table: None,
+                });
+                input.deliver(WorkspaceInput::ShowToast(crate::i18n::gettext_f(
+                    "Restored {file}.",
+                    &[("file", &file_name)],
+                )));
+            }
+            Ok(Err(tablepro_session::OperationError::Cancelled)) => {
+                input.deliver(WorkspaceInput::ShowToast(crate::i18n::gettext("Restore stopped.")));
+            }
+            Ok(Err(error)) => {
+                input.deliver(WorkspaceInput::ShowAlert {
+                    title: crate::i18n::gettext("Could Not Restore"),
+                    body: crate::ui::error_text::restore_error_message(&error, &path),
+                });
+            }
+            Err(failure) => {
+                input.deliver(WorkspaceInput::ShowAlert {
+                    title: crate::i18n::gettext("Could Not Restore"),
+                    body: crate::ui::error_text::task_failure_message(&failure),
+                });
+            }
+        }
     });
 }
 

@@ -13,8 +13,8 @@ use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::{
-    AwsTargetKind, ChangeJournal, ConnectionListState, SavedConnection, SshProfile, StoragePaths, TeamLibraryKind,
-    TeamLibraryOwner, TeamLibraryStore, TunnelCommandMethod,
+    AwsTargetKind, ChangeJournal, ConnectionListState, SavedConnection, SavedQueryDatabase, SshProfile, StoragePaths,
+    TeamLibraryKind, TeamLibraryOwner, TeamLibraryStore, TunnelCommandMethod,
 };
 use tablepro_sync::SyncError;
 use tablepro_sync::adapters::library::{DriverNames, LocalUse, shared_row_local_uses, team_bundle, team_connection};
@@ -26,7 +26,7 @@ use tablepro_sync::api::team_library::{
     SignInGuard, TeamConnection, TeamId, TeamItem, TeamLibraryControl, TeamLibraryError, TeamLibraryPolicy,
     TeamPublish, TeamSecret, TeamSecrets,
 };
-use tablepro_sync::service::ServiceSync;
+use tablepro_sync::service::{ServiceSync, keep_departed_queries};
 use uuid::Uuid;
 
 use crate::engines::session_of;
@@ -509,12 +509,34 @@ async fn name_teams_from(
 
 // On the runtime. Every owner's Team Library data on this device but `keep`'s, as a sign-in by someone else after an
 // involuntary sign-out needs. Each owner's store file goes now, verified; the team scopes of its state file go before
-// that owner's next sync service reads them, and until then Team Library stays off for it.
+// that owner's next sync service reads them, and until then Team Library stays off for it. A query of the person's own
+// that a move took out of My Queries comes back there first, since its other copy may be gone (0157); a team's never does.
 pub async fn delete_other_team_library_data(
     tasks: &Tasks,
     paths: StoragePaths,
+    saved: Option<SavedQueryDatabase>,
     keep: Option<TeamLibraryOwner>,
 ) -> Result<(), HostError> {
+    let (folder, kept) = (paths.clone(), keep.clone());
+    let departed = tasks
+        .spawn_blocking_task(move || tablepro_storage::departed_of_other_owners_blocking(&folder, kept.as_ref()))
+        .await
+        .map_err(|failure| HostError::Task(failure.to_string()))?
+        .unwrap_or_default();
+    match saved {
+        Some(saved) => {
+            if let Err(error) = keep_departed_queries(&saved, &departed).await {
+                tracing::warn!(
+                    code = error.code(),
+                    "a query a move deleted could not be kept in My Queries"
+                );
+            }
+        }
+        None if departed.iter().any(|record| record.from.is_none()) => {
+            tracing::warn!("My Queries are not open, so a query a move deleted is not kept there");
+        }
+        None => {}
+    }
     tasks
         .spawn_blocking_task(move || tablepro_storage::delete_other_team_library_owners_blocking(&paths, keep.as_ref()))
         .await

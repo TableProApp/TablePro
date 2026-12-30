@@ -99,14 +99,16 @@ struct PluginDriverAdapterStructureMappingTests {
     func foreignKeyReadsCarryEveryField() async throws {
         let adapter = makeAdapter()
         let fixtures = PluginStructureFixtures.foreignKeys
+        // The other columns of a key are filled in once all its rows are read.
+        let appOnly: Set<String> = ["id", "siblings"]
 
         let current = try await adapter.fetchForeignKeys(table: "orders", schema: nil)
         let named = try await adapter.fetchForeignKeys(table: "orders", schema: "app")
         let bulk = try await adapter.fetchAllForeignKeys(schema: nil)
 
-        expectCarried(fixtures, current)
-        expectCarried(fixtures, named)
-        expectCarried(fixtures, bulk["orders"] ?? [])
+        expectCarried(fixtures, current, appOnly: appOnly)
+        expectCarried(fixtures, named, appOnly: appOnly)
+        expectCarried(fixtures, bulk["orders"] ?? [], appOnly: appOnly)
     }
 
     @Test("Both check constraint reads carry every check constraint field")

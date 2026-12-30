@@ -39,7 +39,10 @@ public enum ConnectionFieldCatalog {
     // Import and export share this, so a saved row and the same row read back from its export compare equal.
     // A selector set to a plain value (`mssqlAuthMethod=sql`) is a setting, so only a value that uses a local credential drops.
     public static func portable(_ fields: [String: String], keepingLocalCredentials: Bool) -> [String: String] {
-        fields.filter { key, value in
+        // Without the method, the token would go out as a SQL Server password.
+        let takesEntraToken = takesEntraToken(fields)
+        return fields.filter { key, value in
+            if key == "mssqlAuthMethod", takesEntraToken { return true }
             if ConnectionSecretOptions.isSecret(key: key, value: value) { return false }
             switch trust(of: key) {
             case .setting, .destination, .localFile:
@@ -65,7 +68,9 @@ public enum ConnectionFieldCatalog {
     }
 
     public static func localCredentialUses(in fields: [String: String]) -> [LocalCredentialUse] {
-        fields.compactMap { key, value -> LocalCredentialUse? in
+        let takesEntraToken = takesEntraToken(fields)
+        return fields.compactMap { key, value -> LocalCredentialUse? in
+            if key == "mssqlAuthMethod", takesEntraToken { return nil }
             guard case .localCredential(let plainValues) = trust(of: key),
                   usesLocalCredential(value, plainValues: plainValues)
             else { return nil }
@@ -96,6 +101,11 @@ public enum ConnectionFieldCatalog {
         default:
             return false
         }
+    }
+
+    // The token is the connection's own password, so it signs in with nothing this device holds.
+    private static func takesEntraToken(_ fields: [String: String]) -> Bool {
+        fields["mssqlAuthMethod"] == "entra" && fields["entraSignIn"] == "token"
     }
 
     private static func usesLocalCredential(_ value: String, plainValues: Set<String>) -> Bool {
@@ -145,6 +155,7 @@ public enum ConnectionFieldCatalog {
         "duckdbSSLMode": .setting,
         "esAuthMethod": .setting,
         "esSkipTLSVerify": .setting,
+        "entraSignIn": .setting,
         "etcdKeyPrefix": .setting,
         "etcdTlsMode": .setting,
         "gssEncryptionMode": .setting,

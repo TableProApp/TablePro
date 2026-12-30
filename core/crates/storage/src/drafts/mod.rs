@@ -7,4 +7,4 @@ mod draft_store;
 
 pub use draft_id::DraftId;
 pub use draft_scope::DraftScope;
-pub use draft_store::DraftStore;
+pub use draft_store::{DraftStore, DraftSummary};

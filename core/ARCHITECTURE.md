@@ -2,7 +2,7 @@
 
 The shared core is the part of TablePro without a UI: the database drivers, connections, storage, sync, the MCP server and the AI client. It's a set of Rust crates in `core/crates`.
 
-Each app builds its own native UI on top. The Linux app uses the crates directly. The Windows app loads them as a DLL through the `ffi` crate. The Apple apps load `ffi` too, and move to the core one part at a time ([0001](docs/decisions/0001-shared-core.md), [0010](docs/decisions/0010-macos-on-the-core.md)).
+Each app builds its own native UI on top. The Linux app uses the crates directly. The Windows and Android apps load them as one library, through the `ffi` crate. The Apple apps load `ffi` too, and move to the core one part at a time ([0001](docs/decisions/0001-shared-core.md), [0010](docs/decisions/0010-macos-on-the-core.md)).
 
 [`linux/ARCHITECTURE.md`](../linux/ARCHITECTURE.md) covers the Linux app. Numbers such as 0001 are decisions in `docs/decisions/`, which say why something is the way it is.
 
@@ -59,7 +59,7 @@ core/crates/
 |---|---|
 | `core` | no workspace crate |
 | `net` | `core` |
-| `storage` | `core`; `sqlcipher-sys` on Linux and Windows |
+| `storage` | `core`; `sqlcipher-sys` on Linux, Windows and Android |
 | `process` | no workspace crate |
 | `ssh` | `core`, `process`, and `net` with its `in-process` feature |
 | `foreign-import` | `core`, `storage` |
@@ -67,7 +67,7 @@ core/crates/
 | `drivers/postgres`, `drivers/mysql`, `drivers/mssql`, `drivers/oracle`, `drivers/clickhouse`, `drivers/cassandra`, `drivers/redis`, `drivers/mongodb` | `core`, `net` |
 | `sqlite-dialect` | `core` |
 | `drivers/libsql` | `core`, `net`, `sqlite-dialect` |
-| `drivers/sqlite` | `core`, `sqlite-dialect`; `sqlcipher-sys` on Linux and Windows |
+| `drivers/sqlite` | `core`, `sqlite-dialect`; `sqlcipher-sys` on Linux, Windows and Android |
 | `drivers/duckdb` | `core` |
 | `drivers/hana` | `core`, `process` |
 | `session` | `core`, `net`, `process`, `ssh`, `storage` |
@@ -154,7 +154,7 @@ The core has no translations. Every error has a stable `code()`, such as `driver
 
 ## Bindings
 
-`ffi` is the library the Windows and Apple apps load. Most of it is one UniFFI API for C# and Swift ([0002](docs/decisions/0002-uniffi-bindings.md)). The data grid, the editor's highlighting and the terminal read through a small C ABI, in `window_abi.rs` and `terminal_abi.rs`, because they're called for every frame ([0003](docs/decisions/0003-result-windows-for-native-grids.md)). The Apple build leaves out the `engines` feature, since those apps have their own drivers.
+`ffi` is the library the Windows, Android and Apple apps load. Most of it is one UniFFI API for C#, Kotlin and Swift ([0002](docs/decisions/0002-uniffi-bindings.md)). The data grid, the editor's highlighting and the terminal read through a small C ABI, in `window_abi.rs` and `terminal_abi.rs`, because they're called for every frame ([0003](docs/decisions/0003-result-windows-for-native-grids.md)). The Apple build leaves out the `engines` feature, since those apps have their own drivers.
 
 What to keep in mind when you add to it:
 
@@ -169,13 +169,14 @@ A result set keeps its rows as typed columns and turns them into text only for t
 
 The Mac app signs `connections.json`. When the core writes that file on its own, for example after a sync, it keeps a report until the app has signed the new version ([docs/storage.md](docs/storage.md)).
 
-To generate the bindings: [`windows/CONTRIBUTING.md`](../windows/CONTRIBUTING.md) for C#, and `apple/scripts/build-core.sh` for Swift.
+To generate the bindings: [`windows/CONTRIBUTING.md`](../windows/CONTRIBUTING.md) for C#, `apple/scripts/build-core.sh` for Swift, and nothing for Kotlin, which the Android build writes each time ([Android 0003](../android/docs/decisions/0003-interop.md)).
 
 ## Sync
 
 One engine, in `sync`, runs both TablePro Sync and iCloud ([0054](docs/decisions/0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md)). `sync-host` runs it over one app's stores.
 
 - **What goes up** is decided by comparing each store with what was last synced. A store also reports its writes, but only to start a sync sooner ([0060](docs/decisions/0060-the-change-journal-names-the-records-each-write-changed-and-a-store-is-one-file.md)).
+- **The server can say when to pull.** With its event stream open, a change elsewhere starts a pass at once and the 60 second poll slows to 5 minutes ([0159](docs/decisions/0159-the-server-tells-the-apps-when-to-pull.md)).
 - **Each kind of record has an adapter** over the store that holds it, such as `connections.json` or `saved_queries.db`.
 - **The state file** is one SQLite file per provider and account, and one process holds it at a time. Every commit is sealed and its latest seal is kept in the device's own store, so an old copy put back is noticed ([0074](docs/decisions/0074-the-state-file-refills-the-device-store-and-the-key-readings-are-settled.md)).
 - **A batch is saved before it's sent.** After a lost answer the same request goes again with the same key, so the server applies it once ([0066](docs/decisions/0066-the-state-file-keeps-refused-changes-and-per-kind-refills-and-the-engine-rulings-are-settled.md)).

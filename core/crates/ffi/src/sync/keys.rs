@@ -35,6 +35,8 @@ pub enum LockCauseTag {
     AccountEnded,
     Unanchored,
     PersonalStopped,
+    // The account's keys are of a kind only a newer app reads: no approval, recovery or reset is offered.
+    UpdateNeeded,
 }
 
 impl From<LockCause> for LockCauseTag {
@@ -46,6 +48,7 @@ impl From<LockCause> for LockCauseTag {
             LockCause::AccountEnded => Self::AccountEnded,
             LockCause::Unanchored => Self::Unanchored,
             LockCause::PersonalStopped => Self::PersonalStopped,
+            LockCause::UpdateNeeded => Self::UpdateNeeded,
         }
     }
 }
@@ -253,6 +256,8 @@ pub struct PendingResetInfo {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ResetActivatedInfo {
     pub teams_waiting: Vec<TeamWaitingInfo>,
+    // A restore came before the reset, so teammates may refuse the new keys until the recovery key is replaced.
+    pub replace_recovery_key: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -282,6 +287,8 @@ pub enum MemberKeyStatusTag {
     AwaitingConfirmation,
     Holder,
     Alert,
+    // The member's keys are of a kind only a newer app reads.
+    UpdateNeeded,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -300,6 +307,9 @@ pub struct MemberKeysInfo {
     pub is_self: bool,
     pub role: TeamRoleTag,
     pub status: MemberKeyStatusTag,
+    // The member holds the current key, whatever else `status` says. One who does and awaits confirmation holds the
+    // rotation up: the device can't prove they should get the next key (core ADR 0108).
+    pub holder: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -321,6 +331,8 @@ pub struct TeamKeysInfo {
     pub sole_confirmer: bool,
     pub members: Vec<MemberKeysInfo>,
     pub stopped: Vec<StoppedDeviceInfo>,
+    // A newer key is of a kind only a newer app reads: no team key action is offered before an update.
+    pub needs_update: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -342,6 +354,7 @@ pub struct StoppedDeviceInfo {
     pub version: u32,
     // This account held that version, so the app offers to confirm the device again by rotating.
     pub can_reconfirm: bool,
+    pub confirmed_again: bool,
 }
 
 // One envelope a removed party could read (core ADR 0056, Old data). `connection` is the parent's id when the parent is
@@ -418,6 +431,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
         holders_known: keys.holders_known,
         roster_known: keys.roster_known,
         sole_confirmer: keys.sole_confirmer(me),
+        needs_update: keys.needs_update,
         members: keys
             .members
             .into_iter()
@@ -430,6 +444,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
                     is_self: member.account == me,
                     role: member.role.into(),
                     status: member.status.into(),
+                    holder: member.holder,
                 }
             })
             .collect(),
@@ -446,6 +461,7 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
                     device: stopped.device.0,
                     version: stopped.version.get(),
                     can_reconfirm: stopped.can_reconfirm,
+                    confirmed_again: stopped.confirmed_again,
                 }
             })
             .collect(),
@@ -823,6 +839,7 @@ impl SyncService {
                         code: waiting.error.code().to_owned(),
                     })
                     .collect(),
+                replace_recovery_key: activated.replace_recovery_key,
             })
         })
         .await

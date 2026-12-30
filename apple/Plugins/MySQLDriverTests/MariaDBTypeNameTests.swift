@@ -40,8 +40,9 @@ struct MariaDBTypeNameTests {
 
     // MARK: - Misc
 
-    @Test("JSON, BIT, GEOMETRY resolve to their type names")
+    @Test("JSON, BIT, GEOMETRY, VECTOR resolve to their type names")
     func miscTypes() {
+        #expect(resolve(typeRaw: 242) == "VECTOR")
         #expect(resolve(typeRaw: 16) == "BIT")
         #expect(resolve(typeRaw: 245) == "JSON")
         #expect(resolve(typeRaw: 255) == "GEOMETRY")

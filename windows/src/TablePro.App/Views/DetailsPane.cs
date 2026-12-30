@@ -59,7 +59,7 @@ internal sealed partial class DetailsPane : UserControl
         Content = _root;
         grid.FocusedCellChanged += (_, _) => QueueRefresh();
         model.StateChanged += (_, _) => QueueRefresh();
-        model.ShownRowsChanged += (_, _) => QueueRefresh(rowsChanged: true);
+        model.ShownRowsChanged += (_, _) => QueueRefresh(rowsChanged: !model.IsShowingInPlace);
     }
 
     // A field's text typed and not kept yet, which the tab counts as an open edit as it counts the grid's editor.
@@ -171,7 +171,8 @@ internal sealed partial class DetailsPane : UserControl
         var row = _grid.RowCount > 0 ? _grid.FocusedRow : -1;
         var fields = row >= 0 ? _model.FieldsAt(row, FieldCharacters) : [];
         if (row == _shownRow && _rowStatus is { } shownStatus && fields.Count == _entries.Count
-            && fields.Select(field => field.Column).SequenceEqual(_entries.Select(entry => entry.Field.Column)))
+            && fields.Select(field => (field.Column, field.Name))
+                .SequenceEqual(_entries.Select(entry => (entry.Field.Column, entry.Field.Name))))
         {
             shownStatus.Text = RowStatus(row);
             for (var index = 0; index < fields.Count; index++)

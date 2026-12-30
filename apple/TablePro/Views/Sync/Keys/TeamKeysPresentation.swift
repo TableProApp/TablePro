@@ -11,6 +11,7 @@ import TableProPluginKit
 // says so before anything else about it.
 internal enum TeamKeyStatus: Equatable {
     case ended
+    case updateNeeded
     case stoppedCatchUp(version: UInt32?)
     case restoreWait
     case restartHeld
@@ -23,6 +24,9 @@ internal enum TeamKeyStatus: Equatable {
     // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
     case awaitingAnotherAdmin
     case rotationDue
+    // The rotation waits for these members, who hold the key: this version can't read their newest keys, or this Mac
+    // can't prove they still should get the next one, as after a recovery (core ADR 0108).
+    case rotationWaits(for: [TeamMemberKeys])
     case holder(version: UInt32)
 }
 
@@ -57,6 +61,9 @@ internal enum TeamKeysPresentation {
         case .ok:
             break
         }
+        if snapshot.needsUpdate {
+            return .updateNeeded
+        }
         // Before the roster is read, no version can mean a team with no keys or one this Mac has not pulled yet.
         guard snapshot.rosterKnown else {
             return .readingKeys
@@ -69,18 +76,22 @@ internal enum TeamKeysPresentation {
             return .readingKeys
         }
         // 0056, Teams, No holder left: only an owner restarts, and only while no one on the roster holds the key.
-        if !snapshot.holder, !snapshot.members.contains(where: { $0.status == .holder }) {
+        if !snapshot.holder, !snapshot.members.contains(where: \.isHolder) {
             return .noHolderLeft(canRestart: team.role == .owner)
         }
         if !snapshot.holder {
             return snapshot.soleConfirmer ? .awaitingAnotherAdmin : .awaitingConfirmation
         }
-        return snapshot.rotationDue ? .rotationDue : .holder(version: version)
+        guard snapshot.rotationDue else { return .holder(version: version) }
+        let waits = snapshot.members.filter {
+            !$0.isYou && $0.isHolder && ($0.status == .updateNeeded || $0.status == .awaitingConfirmation)
+        }
+        return waits.isEmpty ? .rotationDue : .rotationWaits(for: waits)
     }
 
     // Wrapping the current version is a write under the team key, so a stopped Mac and a non-holder confirm no one.
     static func canWrapCurrentVersion(_ snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> Bool {
-        team.managesKeys && snapshot.state == .ok && snapshot.holder && snapshot.version != nil
+        team.managesKeys && snapshot.state == .ok && snapshot.holder && snapshot.version != nil && !snapshot.needsUpdate
     }
 
     static func action(for member: TeamMemberKeys, in snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> TeamMemberAction? {
@@ -90,7 +101,7 @@ internal enum TeamKeysPresentation {
             return .compareKeyChange
         case .awaitingConfirmation:
             return canWrapCurrentVersion(snapshot, team: team) ? .confirm : nil
-        case .holder, .noKeys:
+        case .holder, .noKeys, .updateNeeded:
             return nil
         }
     }
@@ -111,6 +122,7 @@ internal enum TeamKeysPresentation {
         case .awaitingConfirmation: String(localized: "Waiting for confirmation")
         case .noKeys: String(localized: "Waiting for this person to set up their keys")
         case .alert: String(localized: "Keys changed")
+        case .updateNeeded: String(localized: "May use a newer TablePro. Update this Mac to share keys with this person.")
         }
     }
 
@@ -211,9 +223,44 @@ internal enum TeamKeysPresentation {
     }
 
     static func rotationMessage(encrypted: Bool) -> String {
-        encrypted
+        let change = encrypted
             ? String(localized: "Every confirmed member gets the new key. Changes to this team's library go up again once it is done.")
             : String(localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
+        let check = String(localized: "A lost computer may have confirmed someone, so check who is marked Confirmed first.")
+        return change + "\n\n" + check
+    }
+
+    static func rotationWaitsText(for members: [TeamMemberKeys], managesKeys: Bool) -> String {
+        let unconfirmed = members.filter { $0.status == .awaitingConfirmation }
+        if !unconfirmed.isEmpty {
+            guard managesKeys else {
+                return String(localized: "A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs.")
+            }
+            return String(
+                format: String(
+                    localized: """
+                        Confirm %@ again, so the team key can change. That's needed after you or another owner or admin used a \
+                        recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove \
+                        anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can \
+                        still open what the team shares.
+                        """
+                ),
+                names(unconfirmed)
+            )
+        }
+        return String(
+            format: String(
+                localized: """
+                    A team key change is due, but this version of TablePro can't read the newest keys of %@. Update TablePro on \
+                    this Mac. If it's already up to date, an owner or admin can rotate the key without them.
+                    """
+            ),
+            names(members)
+        )
+    }
+
+    static func names(_ members: [TeamMemberKeys]) -> String {
+        members.map(\.displayName).formatted(.list(type: .and))
     }
 
     // What someone standing in for the member would get. `sharesKey` is false on a Mac that only pins the keys.
@@ -274,6 +321,33 @@ internal enum TeamKeysFailureText {
         return message(code: info.code)
     }
 
+    static var updateNeeded: String {
+        String(
+            localized: """
+                Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this Mac. If it's \
+                already up to date, use Check Again in Settings > Account > Teams.
+                """
+        )
+    }
+
+    nonisolated static var rotationBlocked: String {
+        String(
+            localized: """
+                The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update \
+                TablePro. If it's already up to date, Team Settings says who it waits for, and what to do.
+                """
+        )
+    }
+
+    nonisolated static var accountChoice: String {
+        String(
+            localized: """
+                Another account's data on this Mac waits for your choice, so your own data stays on this Mac. Choose Move My Data or \
+                Start Empty in Settings > Sync.
+                """
+        )
+    }
+
     private static var generic: String {
         String(localized: "Something went wrong. Try again.")
     }
@@ -298,10 +372,22 @@ internal enum TeamKeysFailureText {
             return String(localized: "Approve this Mac from another of your devices first.")
         case "sync.locked":
             return String(localized: "This Mac is locked. Approve it again from another of your devices.")
+        case "sync.update_needed":
+            return AccountKeysText.lockMessage(.updateNeeded)
+        case "sync.account_choice":
+            return accountChoice
         case "sync.not_allowed":
             return String(localized: "This Mac can't do that right now.")
         case "sync.team_not_read":
             return String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
+        case "sync.team_key_change_first":
+            return String(
+                localized: """
+                    Nothing changed, because the team key has to change first. If you used your recovery key on another \
+                    computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the \
+                    key has changed.
+                    """
+            )
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":
@@ -315,12 +401,59 @@ internal enum TeamKeysFailureText {
         case "keys.recovery_key":
             return String(localized: "That isn't a valid recovery key. Check it and try again.")
         case "sync.wrong_recovery_key":
-            return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
+            return String(localized: """
+                That isn't the recovery key the server has for your account. If you replaced it, enter the new one. \
+                After a server restore, it may be the one you had when the backup was made.
+                """)
+        case "keys.suite", "sync.team_library.update_needed":
+            return updateNeeded
         default:
+            if let reason = queryMove(code) {
+                return reason
+            }
             if code.hasPrefix("keys.") {
                 return String(localized: "The keys the server sent didn't check out, so nothing changed.")
             }
             return generic
+        }
+    }
+
+    // Why a query stays where it is, or came back (core ADR 0157).
+    private static func queryMove(_ code: String) -> String? {
+        switch code {
+        case "sync.team_library.rotation_blocked":
+            rotationBlocked
+        case "sync.team_library.malformed":
+            String(localized: "Team Library holds an item this version can't read.")
+        case "sync.team_library.only_on_this_computer":
+            String(
+                localized: """
+                    This query wouldn't sync outside the team, because its connection isn't in your list or stays on this Mac. The \
+                    team keeps its copy.
+                    """
+            )
+        case "sync.team_library.not_in_icloud":
+            String(localized: "The team keeps its copy until iCloud has this query too.")
+        case "sync.team_library.my_queries_not_synced":
+            String(localized: "The team keeps its copy until your own queries sync again.")
+        case "sync.team_library.came_back":
+            String(localized: "This query was deleted in the other place, so TablePro put it back.")
+        case "sync.team_library.item_gone":
+            String(localized: "This item isn't there anymore. Someone may have moved or deleted it.")
+        case "sync.team_library.item_differs":
+            String(localized: "A different version of this item is already there, so nothing changed.")
+        case "sync.team_library.still_moving":
+            String(localized: "This item is still being moved. Try again once it has arrived.")
+        case "sync.team_library.in_conflict":
+            String(localized: "This item was changed in two places. Choose which version to keep, then try again.")
+        case "sync.team_library.id_case_collision", "id_case_collision":
+            String(localized: "The team has two items under this id, so TablePro can't move it.")
+        case "too_large":
+            String(localized: "This item is too large for the team library.")
+        case "quota_exceeded":
+            String(localized: "The team library is full.")
+        default:
+            nil
         }
     }
 

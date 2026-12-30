@@ -48,6 +48,26 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void SqlServerTakesAnAccessTokenInPlaceOfAUserAndPassword(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_mssql", form), () => app.TryFind("HostBox", form) is not null, form);
+        var auth = app.Find("AuthBox", form).AsComboBox();
+        auth.Select("Microsoft Entra ID access token");
+        auth.Collapse();
+        Assert.True(Retry.WhileFalse(
+            () => (app.TryFind("UserBox", form) is null or { IsOffscreen: true })
+                && app.TryFind("PasswordInput", form) is { IsOffscreen: false, Name: "Access token" },
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+        app.Screenshot("34-sql-server-access-token", form);
+        app.Find("CancelButton", form).AsButton().Invoke();
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void PostgresDoesNotOfferSqlServerStrictEncryption(string theme)
     {
         using var app = AppSession.Launch(theme);

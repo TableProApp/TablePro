@@ -33,6 +33,47 @@ public sealed class QueryTabTests
     }
 
     [Fact]
+    public async Task StopWhileALostConnectionIsLetGoOpensAndSendsNothing()
+    {
+        await _tab.RunAsync();
+        var lost = Assert.Single(_session.Editors);
+        var closing = new Gate();
+        lost.Loss = new SessionLoss(false, []);
+        lost.Disposing = closing;
+
+        var running = _tab.RunAsync();
+        await closing.Reached;
+        _tab.Stop();
+        closing.Open();
+        await running;
+
+        Assert.False(_tab.IsRunning);
+        Assert.Single(_session.Editors);
+    }
+
+    [Fact]
+    public async Task StopWhileTheConnectionOpensSendsNothingAndTheNextRunUsesIt()
+    {
+        var opening = new Gate(honorsCancel: false);
+        _session.Opening = opening;
+
+        var running = _tab.RunAsync();
+        await opening.Reached;
+        _tab.Stop();
+        opening.Open();
+        await running;
+
+        var editor = Assert.Single(_session.Editors);
+        Assert.Empty(editor.Runs);
+        Assert.False(_tab.IsRunning);
+
+        await _tab.RunAsync();
+
+        Assert.Same(editor, Assert.Single(_session.Editors));
+        Assert.Single(editor.Runs);
+    }
+
+    [Fact]
     public async Task AnEditorThatOpensAsTheTabClosesIsDisposedOnceAndRunsNothing()
     {
         var opening = new Gate(honorsCancel: false);
@@ -157,6 +198,72 @@ public sealed class QueryTabTests
 
         Assert.Equal(2, _session.Editors.Count);
         Assert.Single(_session.Editors[1].Runs);
+    }
+
+    [Fact]
+    public async Task ATransactionLostWhileTheTabIsIdleStopsShowingAndTheNextRunSaysSo()
+    {
+        _session.Script = _ => FakeRun.Rows(1, TransactionState.InTransaction);
+        await _tab.RunAsync();
+        var lost = Assert.Single(_session.Editors);
+        var noticed = new TaskCompletionSource();
+        _tab.StateChanged += (_, _) => noticed.TrySetResult();
+
+        lost.Lose(new SessionLoss(true, []));
+        await noticed.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Equal(TransactionState.Idle, _tab.Transaction);
+        Assert.Equal("transaction Idle", _view.Shown[^1]);
+        Assert.Equal(1, lost.Disposals);
+
+        await _tab.RunAsync();
+
+        Assert.Single(lost.Runs);
+        Assert.Single(_session.Editors);
+        Assert.Contains("stopped, lost transaction", _view.Shown);
+    }
+
+    [Fact]
+    public async Task ALossDuringARunIsSaidOnce()
+    {
+        var reading = new Gate();
+        var run = FakeRun.Rows(1, TransactionState.InTransaction);
+        run.Reading = reading;
+        _session.Script = _ => run;
+        var running = _tab.RunAsync();
+        await reading.Reached;
+        var lost = Assert.Single(_session.Editors);
+
+        lost.Lose(new SessionLoss(true, []));
+        reading.Open();
+        await running;
+        _session.Script = _ => FakeRun.Rows(1);
+        await _tab.RunAsync();
+        await _tab.RunAsync();
+
+        Assert.Equal(1, lost.Disposals);
+        Assert.Equal(TransactionState.Idle, _tab.Transaction);
+        Assert.Single(_view.Shown, shown => shown.Contains("lost", StringComparison.Ordinal));
+        Assert.Single(_session.Editors[1].Runs);
+    }
+
+    // The run ends without looking at its connection, and the watch found the tab running.
+    [Fact]
+    public async Task ARunThatThrowsOnALostConnectionLeavesNoTransactionShown()
+    {
+        _session.Script = _ => FakeRun.Rows(1, TransactionState.InTransaction);
+        await _tab.RunAsync();
+        var lost = Assert.Single(_session.Editors);
+        _session.Script = _ =>
+        {
+            lost.Lose(new SessionLoss(true, []));
+            throw new TableProException(Errors.Of("driver.connection_lost"));
+        };
+
+        await _tab.RunAsync();
+
+        Assert.Equal(TransactionState.Idle, _tab.Transaction);
+        Assert.Equal(1, lost.Disposals);
     }
 
     [Fact]

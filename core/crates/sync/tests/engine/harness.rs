@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -15,6 +16,7 @@ use tablepro_sync::api::adapter::{LocalChange, LocalRecord, LocalRecords, Record
 use tablepro_sync::api::control::{ConflictChoice, RecordApproval, SyncControl};
 use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::{AdapterError, StateError, SyncError};
+use tablepro_sync::api::events::{EventStream, NoStream};
 use tablepro_sync::api::ids::{ChangeTag, DeviceRowId, IdempotencyKey, KindName, RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{
     AccountDevice, AccountFlows, ApprovalFlows, ApprovalRequest, ArrivalOrder, DeviceFlows, KeyApplied, KeyArrival,
@@ -29,7 +31,7 @@ use tablepro_sync::api::transport::{
     Change, ChangeOp, ChangeOutcome, ClearedKeyDevice, DeletedReason, DpopKey, Proof, PullRequest, PulledPage,
     PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
-use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, StopSignal, Wake};
+use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, QueryCarrier, StopSignal, Wake};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -354,7 +356,11 @@ impl Clock for TestClock {
 pub struct Wire {
     pub client: FakeClient,
     drop_next_push: AtomicBool,
-    lose_next_answer: AtomicBool,
+    // How many more pushes the network carries.
+    pub pushes_left: AtomicUsize,
+    pub lose_next_answer: AtomicBool,
+    // No call reaches the server.
+    pub offline: AtomicBool,
     expire_next_cursor: AtomicBool,
     new_epoch_before_push: AtomicBool,
     new_epoch_before_pull: AtomicBool,
@@ -365,6 +371,10 @@ pub struct Wire {
     cut_next_pull: Mutex<Option<ScopeName>>,
     // A proxy's body limit: a push over it is answered 413 before it reaches the server.
     proxy_body_bytes: AtomicUsize,
+    // When the scopes body was asked for, which every pass does first.
+    pub polls: Mutex<Vec<tokio::time::Instant>>,
+    // The team key versions reported as stopped, in order.
+    pub stop_reports: Mutex<Vec<Version>>,
     // The `limit` of each pull asked for.
     pub limits: Mutex<Vec<Option<u32>>>,
 }
@@ -381,7 +391,9 @@ impl Wire {
         Arc::new(Self {
             client,
             drop_next_push: AtomicBool::new(false),
+            pushes_left: AtomicUsize::new(usize::MAX),
             lose_next_answer: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             expire_next_cursor: AtomicBool::new(false),
             new_epoch_before_push: AtomicBool::new(false),
             new_epoch_before_pull: AtomicBool::new(false),
@@ -391,6 +403,8 @@ impl Wire {
             held_pull: Mutex::default(),
             cut_next_pull: Mutex::default(),
             proxy_body_bytes: AtomicUsize::new(usize::MAX),
+            polls: Mutex::default(),
+            stop_reports: Mutex::default(),
             limits: Mutex::default(),
         })
     }
@@ -455,6 +469,9 @@ fn network() -> TransportError {
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.pulls.fetch_add(1, Ordering::SeqCst);
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(network());
+        }
         if self.new_epoch_before_pull.swap(false, Ordering::SeqCst) {
             self.client.server().new_epoch();
         }
@@ -498,6 +515,10 @@ impl Transport for Wire {
         if self.drop_next_push.swap(false, Ordering::SeqCst) {
             return Err(network());
         }
+        if self.offline.load(Ordering::SeqCst) || self.pushes_left.load(Ordering::SeqCst) == 0 {
+            return Err(network());
+        }
+        self.pushes_left.fetch_sub(1, Ordering::SeqCst);
         let body: usize = batch.changes.iter().map(tablepro_sync::engine::change_bytes).sum();
         if body > self.proxy_body_bytes.load(Ordering::SeqCst) {
             return Err(TransportError::Server {
@@ -525,7 +546,15 @@ impl Transport for Wire {
 #[async_trait]
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
+        lock(&self.polls).push(tokio::time::Instant::now());
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(network());
+        }
         self.client.scopes(if_none_match, proof).await
+    }
+
+    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+        self.client.events(first_comment_within).await
     }
 
     async fn revoke_key_device(&self, proof: DpopKey) -> Result<(), TransportError> {
@@ -533,6 +562,7 @@ impl ServiceTransport for Wire {
     }
 
     async fn report_stopped(&self, team: TeamId, version: Version, proof: DpopKey) -> Result<(), TransportError> {
+        lock(&self.stop_reports).push(version);
         self.client.report_stopped(team, version, proof).await
     }
 
@@ -566,11 +596,13 @@ pub struct KeyLog {
     answered: Mutex<Vec<Vec<ChangeOutcome>>>,
     verdict: Mutex<Option<PushBackVerdict>>,
     newest: Mutex<BTreeMap<String, u32>>,
-    waiting_for_approval: AtomicBool,
+    pub waiting_for_approval: AtomicBool,
     rebuilding: AtomicBool,
     // A lock the flows report, and whether this device's own approval session runs meanwhile.
     locked: Mutex<Option<LockCause>>,
     asking: AtomicBool,
+    // The teams stopped here with the version each stopped at. A report stays queued once sent, as in the real flows.
+    stopped: Mutex<BTreeMap<TeamId, Version>>,
     // The device's key, which the builder sets.
     proof: Mutex<Option<DpopKey>>,
     // The key devices the account certifies, as another device's approval or removal leaves them.
@@ -582,6 +614,8 @@ pub struct KeyLog {
     // The newest PK version and the root of the PK chain, 1 until a test moves them (0114).
     pk_newest: AtomicU32,
     pk_root: AtomicU32,
+    // Whether this account opens every team's key, for a server that calls a team encrypted.
+    pub team_opens: Mutex<Option<bool>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -599,6 +633,10 @@ pub enum KeyEvent {
 }
 
 impl KeyLog {
+    pub fn stop_team(&self, team: TeamId, version: Version) {
+        lock(&self.stopped).insert(team, version);
+    }
+
     // The device holds no keys until `approved`.
     pub fn waiting_for_approval() -> Self {
         let keys = Self::default();
@@ -904,6 +942,12 @@ impl ResetFlows for KeyLog {
 
 #[async_trait]
 impl TeamFlows for KeyLog {
+    async fn team_opens(&self, _team: TeamId) -> Result<bool, SyncError> {
+        lock(&self.team_opens).ok_or(SyncError::Unimplemented {
+            what: "keys.team_opens",
+        })
+    }
+
     async fn apply_team_objects(&self, arrival: KeyArrival) -> Result<KeyApplied, SyncError> {
         Ok(self.applied(&arrival, "team"))
     }
@@ -951,7 +995,21 @@ impl RestoreFlows for KeyLog {
 #[async_trait]
 impl StopFlows for KeyLog {
     async fn stop_actions(&self) -> Result<Vec<StopAction>, SyncError> {
-        Ok(Vec::new())
+        Ok(lock(&self.stopped)
+            .iter()
+            .map(|(team, version)| StopAction::Report {
+                team: *team,
+                version: *version,
+            })
+            .collect())
+    }
+
+    async fn stop_action_sent(&self, _: StopAction) -> Result<(), SyncError> {
+        Ok(())
+    }
+
+    async fn resume_withdrawal(&self, _: TeamId) -> Result<(), SyncError> {
+        Ok(())
     }
 }
 
@@ -959,6 +1017,8 @@ impl StopFlows for KeyLog {
 pub struct Crashing {
     inner: Arc<dyn StateStore>,
     pub armed: Arc<AtomicBool>,
+    // While set, no commit that asks about a conflict lands.
+    pub asks_nothing: Arc<AtomicBool>,
 }
 
 impl Crashing {
@@ -966,6 +1026,7 @@ impl Crashing {
         Arc::new(Self {
             inner,
             armed: Arc::new(AtomicBool::new(false)),
+            asks_nothing: Arc::new(AtomicBool::new(false)),
         })
     }
 }
@@ -984,6 +1045,8 @@ impl StateStore for Crashing {
         Ok(Box::new(CrashingTxn {
             inner: self.inner.begin().await?,
             armed: Arc::clone(&self.armed),
+            asks_nothing: Arc::clone(&self.asks_nothing),
+            asks: false,
         }))
     }
 
@@ -995,6 +1058,8 @@ impl StateStore for Crashing {
 struct CrashingTxn {
     inner: Box<dyn StateTxn>,
     armed: Arc<AtomicBool>,
+    asks_nothing: Arc<AtomicBool>,
+    asks: bool,
 }
 
 #[async_trait]
@@ -1008,6 +1073,7 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn put(&mut self, row: Row) -> Result<(), StateError> {
+        self.asks |= matches!(row, Row::Conflict(_));
         self.inner.put(row).await
     }
 
@@ -1024,7 +1090,8 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError> {
-        if self.armed.swap(false, Ordering::SeqCst) {
+        let cut = self.asks && self.asks_nothing.load(Ordering::SeqCst);
+        if cut || self.armed.swap(false, Ordering::SeqCst) {
             return Err(StateError::Io {
                 detail: "the process ended before the commit".to_owned(),
             });
@@ -1042,6 +1109,7 @@ pub struct Device {
     pub connections_file: Arc<StoreFile>,
     pub keys: Arc<KeyLog>,
     pub hooks: Arc<EngineHooks>,
+    pub wake: Wake,
     pub stop: StopSignal,
     pub clock: Arc<TestClock>,
     pub sync: Arc<ServiceSync>,
@@ -1051,8 +1119,11 @@ pub struct Device {
 pub struct DeviceBuilder {
     server: Arc<FakeServer>,
     row: String,
+    // Another person's, for a test of a team two people are in.
+    pub signed_in_as: AccountId,
     approved: bool,
     mode: ServiceMode,
+    carrier: QueryCarrier,
     state: Option<Arc<dyn StateStore>>,
     connections: Option<(Arc<MemoryAdapter>, Arc<StoreFile>)>,
     extra: Vec<(ScopeName, Arc<MemoryAdapter>)>,
@@ -1081,8 +1152,10 @@ impl DeviceBuilder {
         Self {
             server: Arc::clone(server),
             row: row.to_owned(),
+            signed_in_as: account(),
             approved: true,
             mode: ServiceMode::Personal,
+            carrier: QueryCarrier::nobody(),
             state: None,
             connections: None,
             extra: Vec::new(),
@@ -1134,8 +1207,9 @@ impl DeviceBuilder {
     }
 
     // A device whose personal provider is iCloud or Off: Team Library and the key objects only.
-    pub fn teams_only(mut self) -> Self {
+    pub fn teams_only(mut self, carrier: QueryCarrier) -> Self {
         self.mode = ServiceMode::TeamsOnly;
+        self.carrier = carrier;
         self
     }
 
@@ -1204,7 +1278,7 @@ impl DeviceBuilder {
                 );
             }
         }
-        let wire = Wire::new(self.server.client(account(), row));
+        let wire = Wire::new(self.server.client(self.signed_in_as, row));
         let state = match self.state {
             Some(state) => state,
             None => MemoryStateFiles::new().open(identity(&self.row)).await.unwrap(),
@@ -1239,13 +1313,14 @@ impl DeviceBuilder {
             hooks: Arc::clone(&hooks),
             clock: Arc::clone(&clock) as Arc<dyn Clock>,
             stop: stop.clone(),
-            journal: Journal::new(wake),
+            journal: Journal::new(wake.clone()),
             events: self.events,
             categories: tablepro_sync::api::control::SyncCategories {
                 off: Vec::new(),
                 passwords: true,
             },
             mode: self.mode,
+            carrier: self.carrier,
             follows: self.follows,
         }));
         sync.read_last_synced().await;
@@ -1257,6 +1332,7 @@ impl DeviceBuilder {
             connections_file,
             keys,
             hooks,
+            wake,
             stop,
             clock,
             sync,

@@ -9,9 +9,9 @@ pub(crate) const DEFAULT_PORT: u16 = 1433;
 /// Integrated login needs GSSAPI at build time on Linux and macOS, so a
 /// build without it never offers the mode. Windows signs in through SSPI.
 #[cfg(any(all(unix, feature = "kerberos"), windows))]
-const AUTH_MODES: &[AuthMode] = &[AuthMode::Password, AuthMode::Kerberos];
+const AUTH_MODES: &[AuthMode] = &[AuthMode::Password, AuthMode::Kerberos, AuthMode::EntraToken];
 #[cfg(not(any(all(unix, feature = "kerberos"), windows)))]
-const AUTH_MODES: &[AuthMode] = &[AuthMode::Password];
+const AUTH_MODES: &[AuthMode] = &[AuthMode::Password, AuthMode::EntraToken];
 
 pub(crate) static CAPABILITIES: DriverCapabilities = DriverCapabilities {
     data_model: tablepro_core::DataModel::Relational,
@@ -62,6 +62,7 @@ mod tests {
             CAPABILITIES.supports(AuthMode::Kerberos),
             cfg!(any(all(unix, feature = "kerberos"), windows))
         );
+        assert!(CAPABILITIES.supports(AuthMode::EntraToken));
     }
 
     #[test]

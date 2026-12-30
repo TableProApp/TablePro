@@ -241,4 +241,32 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task<int> RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId) =>
         sync.RemoveUnreadableTeamItemsAsync(owner, teamId);
+
+    public Task<QueryMoveAnswer> MoveSavedQueriesAsync(
+        TeamLibraryOwner owner,
+        QueryPlace source,
+        QueryPlace target,
+        string? toFolder,
+        IReadOnlyList<TeamItemRef> items) => sync.MoveSavedQueriesAsync(owner, source, target, toFolder, items);
+
+    public Task<IReadOnlyList<QueryMoveStatus>> GetQueryMovesAsync(TeamLibraryOwner owner) => sync.GetQueryMovesAsync(owner);
+
+    public Task<bool> AnswerQueryMoveAsync(
+        TeamLibraryOwner owner,
+        QueryMoveStatus move,
+        QueryMoveState.Differs? seen,
+        QueryMoveKeep keep) => sync.AnswerQueryMoveAsync(owner, move, seen, keep);
+
+    public Task DismissQueryMoveAsync(TeamLibraryOwner owner, QueryMoveStatus move) => sync.DismissQueryMoveAsync(owner, move);
+
+    public Task<TeamPublish> SaveTeamQueryAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        TeamQueryEdit opened,
+        TeamQueryEdit edited) => sync.SaveTeamQueryAsync(owner, teamId, opened, edited);
+
+    public Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemRef> items) => sync.CopyTeamItemsToMyQueriesAsync(owner, teamId, items);
 }

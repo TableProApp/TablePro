@@ -98,6 +98,7 @@ internal final class JoinBuilderViewModel: ObservableObject {
 
     internal var sql: String? {
         guard let dialect = try? resolveSQLDialect(for: connection.type) else { return nil }
+        let driver = services.databaseManager.driver(for: connection.id)
         return JoinQuerySQLWriter(
             graph: graph,
             columnTypes: columnTypes,
@@ -107,8 +108,9 @@ internal final class JoinBuilderViewModel: ObservableObject {
             quote: quoteIdentifier(dialect: dialect),
             stringEscapes: SQLLexicalResolver.stringEscapes(
                 for: connection.type,
-                session: services.databaseManager.driver(for: connection.id)?.sessionLexicalState
-            )
+                session: driver?.sessionLexicalState
+            ),
+            server: driver?.serverIdentity
         ).sql(for: draft)
     }
 

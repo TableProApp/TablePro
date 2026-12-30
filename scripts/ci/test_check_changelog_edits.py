@@ -20,7 +20,7 @@ class CheckChangelogEditsTests(unittest.TestCase):
         (self.repo / "scripts/ci").mkdir(parents=True)
         shutil.copy(SCRIPT, self.repo / "scripts/ci/check-changelog-edits.sh")
         self.base = self.commit(
-            ["apple/CHANGELOG.md", "linux/CHANGELOG.md", "windows/CHANGELOG.md", "README.md"]
+            ["apple/CHANGELOG.md", "linux/CHANGELOG.md", "windows/CHANGELOG.md", "android/CHANGELOG.md", "README.md"]
         )
 
     def tearDown(self):
@@ -55,7 +55,7 @@ class CheckChangelogEditsTests(unittest.TestCase):
         self.assertEqual(self.check("fix(editor): keep the caret")[0], 0)
 
     def test_a_changelog_edit_fails_outside_a_release_title(self):
-        for path in ["apple/CHANGELOG.md", "linux/CHANGELOG.md", "windows/CHANGELOG.md"]:
+        for path in ["apple/CHANGELOG.md", "linux/CHANGELOG.md", "windows/CHANGELOG.md", "android/CHANGELOG.md"]:
             with self.subTest(path=path):
                 self.git("reset", "-q", "--hard", self.base)
                 self.commit([path])
@@ -64,11 +64,12 @@ class CheckChangelogEditsTests(unittest.TestCase):
                 self.assertIn(f"::error title=Changelog::Only a chore(release) pull request edits {path}", out)
 
     def test_every_changelog_is_named_in_one_line(self):
-        self.commit(["apple/CHANGELOG.md", "linux/CHANGELOG.md", "windows/CHANGELOG.md"])
+        self.commit(["apple/CHANGELOG.md", "linux/CHANGELOG.md", "windows/CHANGELOG.md", "android/CHANGELOG.md"])
         status, out = self.check("docs: notes")
         self.assertEqual(status, 1)
         self.assertEqual(len(out.splitlines()), 1)
-        self.assertIn("apple/CHANGELOG.md or linux/CHANGELOG.md or windows/CHANGELOG.md", out)
+        self.assertIn(
+            "android/CHANGELOG.md or apple/CHANGELOG.md or linux/CHANGELOG.md or windows/CHANGELOG.md", out)
 
     def test_a_release_title_may_edit_a_changelog(self):
         self.commit(["apple/CHANGELOG.md"])

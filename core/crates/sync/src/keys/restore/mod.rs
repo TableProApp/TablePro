@@ -5,7 +5,7 @@
 // A refusal is final, except a lone wrap or `key.member`, and a set refused only for `key_dependency` (0064).
 
 mod plan;
-mod server;
+pub(super) mod server;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use serde_json::Value;
-use tablepro_keys::encoding::{KeyDeviceId, KeyPurpose, TeamId, WrapPurpose};
+use tablepro_keys::encoding::{KeyDeviceId, KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::Recipient;
 
@@ -22,7 +22,7 @@ use self::server::BaseView;
 use super::team::TeamJudged;
 use super::{HeldObject, KeyService};
 use crate::api::error::SyncError;
-use crate::api::ids::{EpochId, KindName, ScopeName};
+use crate::api::ids::{EpochId, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{KeyChangeSet, KeyNoticeKind, LockCause, PushBackVerdict, RestoreFlows};
 use crate::api::scopes::{ScopeInfo, ScopesAnswer, ScopesBody};
 use crate::api::state::{KeyVersionRow, KeyVersionState, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
@@ -42,6 +42,9 @@ impl RestoreFlows for KeyService {
         }
         let rows = self.transport().rows_with_key_devices().await?;
         let on_rows = self.on_rows(epoch, &rows);
+        if let Some(personal) = scope_info(&body, ScopeName::Personal) {
+            self.end_lost_requests(&personal.epochs).await?;
+        }
         let mut txn = self.begin().await?;
         let Some(own) = self.own_account(&mut *txn).await? else {
             return Ok(Vec::new());
@@ -81,6 +84,7 @@ impl RestoreFlows for KeyService {
         let effects = self.apply_verdicts(&mut *txn, &gathered, &plan, epoch).await?;
         txn.commit().await?;
         self.announce(&effects).await?;
+        self.set_approval_lost(plan.approval_lost);
         // An account certificate this device never held leaves nothing of its own to push back: another device of the
         // account puts that set back. Each team's wait or end above still stands.
         if plan.blind {
@@ -388,6 +392,67 @@ impl KeyService {
             ScopesAnswer::Body { body, .. } => Ok(*body),
             ScopesAnswer::NotModified => Err(SyncError::Malformed { what: "scopes answer" }),
         }
+    }
+
+    // Before a device that holds no open keys builds on the newest `av` it read: whether the server still has it. An
+    // approved one puts its own back.
+    pub(crate) async fn check_keys_restored(&self, av: Version) -> Result<(), SyncError> {
+        let body = match self.scopes_body().await {
+            Ok(body) => body,
+            // The key change's own push meets the same failure and says it.
+            Err(SyncError::Transport(_)) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let Some(personal) = scope_info(&body, ScopeName::Personal) else {
+            return Ok(());
+        };
+        let id = KeyRecordId::Account {
+            account: self.account(),
+            av,
+        };
+        let key = RecordKey::new(ScopeName::Personal, KindName::parse(id.kind().name())?, id.to_wire());
+        let mut txn = self.begin().await?;
+        match txn.get(&RowKey::Base(key)).await? {
+            // Another device may have put them back since this one last read, so a pass reads what the server has now.
+            Some(Row::Base(base)) if !server::survives(&base, &personal.epochs) => {
+                self.hooks().pass_soon();
+                Err(SyncError::KeysNotRestored)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    // Whether the next key change after the one at `av` may take an `av` the server already gave out before it went back,
+    // which a teammate may follow under other keys. Only an epoch opened since that certificate was written says so; one
+    // whose epoch can't be read counts as older, which costs one `av` (0051, Restore).
+    pub(crate) async fn may_repeat_an_av(&self, av: Version) -> Result<bool, SyncError> {
+        match self.epoch_opened_since(av).await {
+            Err(SyncError::Transport(_)) => Ok(true),
+            answer => answer,
+        }
+    }
+
+    // Whether the server opened an epoch, as a restore and a failover do, after the certificate at `av` was written.
+    pub(crate) async fn epoch_opened_since(&self, av: Version) -> Result<bool, SyncError> {
+        let body = self.scopes_body().await?;
+        if scope_info(&body, ScopeName::Personal).is_none_or(|personal| personal.epochs.len() < 2) {
+            return Ok(false);
+        }
+        let id = KeyRecordId::Account {
+            account: self.account(),
+            av,
+        };
+        let key = RecordKey::new(ScopeName::Personal, KindName::parse(id.kind().name())?, id.to_wire());
+        let mut txn = self.begin().await?;
+        let written = match txn.get(&RowKey::Base(key)).await? {
+            Some(Row::Base(base)) => base.epoch,
+            // This device wrote it and has not pulled it back yet.
+            _ => match txn.get(&RowKey::Scope(ScopeName::Personal)).await? {
+                Some(Row::Scope(row)) => row.epoch,
+                _ => None,
+            },
+        };
+        Ok(written != Some(body.epoch))
     }
 
     // The key objects of the personal scope and of each team this sign-in still reaches, with the team rows, each

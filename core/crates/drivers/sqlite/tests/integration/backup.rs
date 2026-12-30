@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 use sqlx::{Connection as _, Executor as _};
-use tablepro_core::{CallOptions, DriverError, FileEndpoint, RowLimit, Value, WorkspaceSettings};
+use tablepro_core::{CallOptions, DriverError, EditorSessionOptions, FileEndpoint, RowLimit, Value, WorkspaceSettings};
 use tokio_util::sync::CancellationToken;
 
-use crate::support::{TestFile, apply, call, connect, query, statement, writable};
+use crate::support::{TestFile, apply, call, connect, query, run, statement, writable};
 
 const ENDLESS: &str = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r";
 
@@ -323,6 +323,106 @@ async fn back_up_under_a_size_limit() {
     };
     assert_eq!(outcome, Err(DriverError::FileIo { path: backup, kind }));
     connection.close().await.unwrap();
+}
+
+/// A database that keeps 12 bytes at the end of each page, as every one
+/// macOS and iOS make does.
+async fn filled_with_reserved_bytes() -> TestFile {
+    let file = TestFile::new().await;
+    std::fs::remove_file(&file.path).unwrap();
+    let mut writer =
+        SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&file.path).create_if_missing(true))
+            .await
+            .unwrap();
+    {
+        let mut handle = writer.lock_handle().await.unwrap();
+        let mut reserved: std::ffi::c_int = 12;
+        // SAFETY: the locked handle's connection is open, and SQLite reads and writes one `int`.
+        let code = unsafe {
+            libsqlite3_sys::sqlite3_file_control(
+                handle.as_raw_handle().as_ptr(),
+                c"main".as_ptr(),
+                libsqlite3_sys::SQLITE_FCNTL_RESERVE_BYTES,
+                (&raw mut reserved).cast(),
+            )
+        };
+        assert_eq!(code, libsqlite3_sys::SQLITE_OK);
+    }
+    writer
+        .execute(
+            "CREATE TABLE t (name TEXT); CREATE VIEW names AS SELECT name FROM t; \
+             INSERT INTO t VALUES ('alpha'), ('beta')",
+        )
+        .await
+        .unwrap();
+    writer.close().await.unwrap();
+    assert_eq!(std::fs::read(&file.path).unwrap()[20], 12, "no byte was reserved");
+    file
+}
+
+#[tokio::test]
+async fn a_backup_of_a_file_with_reserved_bytes_holds_its_rows() {
+    let file = filled_with_reserved_bytes().await;
+    let backup = file.directory().join("backup.db");
+
+    let connection = file.open().await;
+    connection.backup_to_file(&backup, call()).await.unwrap();
+    connection.close().await.unwrap();
+
+    assert_eq!(names_at(&backup).await, names(&["alpha", "beta"]));
+}
+
+#[tokio::test]
+async fn a_file_with_reserved_bytes_and_one_without_restore_each_other() {
+    let (reserved, plain) = (filled_with_reserved_bytes().await, filled().await);
+    for (database, backup) in [(&plain, &reserved), (&reserved, &plain)] {
+        let connection = database.open().await;
+        apply(connection.as_ref(), &["DELETE FROM t"]).await.unwrap();
+
+        connection.restore_from_file(&backup.path, call()).await.unwrap();
+
+        connection.close().await.unwrap();
+        assert_eq!(names_at(&database.path).await, names(&["alpha", "beta"]));
+    }
+}
+
+#[tokio::test]
+async fn sql_copies_and_attaches_beside_a_file_with_reserved_bytes() {
+    let file = filled_with_reserved_bytes().await;
+    let other = filled().await;
+    let typed = file.directory().join("typed.db");
+
+    let connection = file.open().await;
+    let session = connection
+        .open_editor_session(EditorSessionOptions::default(), CancellationToken::new())
+        .await
+        .unwrap();
+    let (copied, _) = run(session.as_ref(), &format!("VACUUM INTO '{}'", typed.display())).await;
+    let (attached, read) = run(
+        session.as_ref(),
+        &format!("ATTACH '{}' AS other; SELECT name FROM other.t", other.path.display()),
+    )
+    .await;
+    session.close().await;
+    connection.close().await.unwrap();
+
+    assert!(copied.succeeded(), "{:?}", copied.end);
+    assert!(attached.succeeded(), "{:?}", attached.end);
+    assert_eq!(read.rows(), names(&["alpha", "beta"]));
+    assert_eq!(names_at(&typed).await, names(&["alpha", "beta"]));
+}
+
+#[tokio::test]
+async fn an_empty_database_backs_up_to_one_that_opens() {
+    let file = TestFile::new().await;
+    let backup = file.directory().join("backup.db");
+
+    let connection = file.open().await;
+    connection.backup_to_file(&backup, call()).await.unwrap();
+    connection.close().await.unwrap();
+
+    let endpoint = FileEndpoint::open_existing(backup).unwrap();
+    connect(endpoint, writable()).await.unwrap().close().await.unwrap();
 }
 
 /// What a copy over 4 GB meets on a FAT32 disk. The limit is the

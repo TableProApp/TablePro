@@ -4,17 +4,19 @@ use std::collections::BTreeMap;
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
-use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
+use tablepro_keys::encoding::{KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
-use tablepro_keys::wrap::Recipient;
+use tablepro_keys::wrap::{Recipient, device_target};
 
 use super::book::{Progress, TeamBook, TeamEvent, record_signed};
-use super::roster;
 use super::service_facts::{FactsCache, ServiceFacts};
+use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, ScopeName};
 use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster};
-use crate::api::state::{KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
+use crate::api::state::{
+    KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table,
+};
 use crate::api::transport::{PulledRecord, RejectedCode};
 use crate::engine::Backoff;
 use crate::keys::KeyService;
@@ -171,14 +173,14 @@ impl KeyService {
                 _ => pending = true,
             }
         }
-        if arrival.order == ArrivalOrder::Snapshot {
-            in_force = self
-                .replay(&mut *txn, &mut cache, arrival.scope, in_force, &served)
-                .await?;
-        }
         if !rebuilding {
             let step = self.advance_team(&mut *txn, &mut book, &mut cache).await?;
             merge(&mut progress, step);
+        }
+        if arrival.order == ArrivalOrder::Snapshot {
+            in_force = self
+                .replay_past_refused(&mut *txn, &mut cache, arrival.scope, in_force, &served, book.row())
+                .await?;
         }
         let mut applied = self
             .commit_team(txn, team, before.as_ref(), book, &mut outcome, progress)
@@ -206,8 +208,36 @@ impl KeyService {
                 _ => None,
             })
             .collect();
+        let book = self.load_team(&mut *txn, team).await?;
         let mut cache = FactsCache::default();
-        self.replay(&mut *txn, &mut cache, scope, from, &served).await
+        self.replay_past_refused(&mut *txn, &mut cache, scope, from, &served, book.row())
+            .await
+    }
+
+    // As `replay`, and past a version this device refuses for good, as one signed under another certificate after a
+    // restore: up to the version it holds as current, where the server served the very record it verified, and on from
+    // there. Only for a set, which is read as a snapshot: in a page's order a jump would leave what the page served
+    // before it held apart (0119).
+    async fn replay_past_refused(
+        &self,
+        txn: &mut dyn StateTxn,
+        cache: &mut FactsCache,
+        scope: ScopeName,
+        in_force: Option<Version>,
+        served: &BTreeMap<Version, KeyObject>,
+        current: Option<&KeyVersionRow>,
+    ) -> Result<Option<Version>, SyncError> {
+        let in_force = self.replay(&mut *txn, &mut *cache, scope, in_force, served).await?;
+        let Some(current) = current.filter(|row| Some(row.version) > in_force) else {
+            return Ok(in_force);
+        };
+        let Some(record) = served.get(&current.version).and_then(KeyObject::version_record) else {
+            return Ok(in_force);
+        };
+        if record.digest(self.origin())? != current.record {
+            return Ok(in_force);
+        }
+        self.replay(txn, cache, scope, Some(current.version), served).await
     }
 
     // The replay position moves one version at a time, to each next version record served that verifies under its
@@ -275,8 +305,10 @@ impl KeyService {
         let before = book.row().cloned();
         let mut cache = FactsCache::default();
         let progress = self.advance_team(txn, &mut book, &mut cache).await?;
+        let unproven = book.unproven();
         if let Some(row) = book.into_row() {
             self.put_team_row(txn, before.as_ref(), &row).await?;
+            self.keep_unproven(txn, team, &row, unproven).await?;
         }
         Ok(TeamJudged {
             team,
@@ -326,7 +358,24 @@ impl KeyService {
             scope,
             cache,
         };
-        book.advance(&mut facts).await
+        let mut progress = Progress::default();
+        if book.row().is_none() {
+            book.join(&mut facts, &mut progress).await?;
+        }
+        // One it joined can be out of reach too, and a version above that one start over, which Advancing judges.
+        while secrets::out_of_reach(self, book, &mut facts).await? {
+            let held = book.row().map(|row| row.version);
+            let Some(rejoined) = book.rejoin(&mut facts).await? else {
+                break;
+            };
+            merge(&mut progress, rejoined);
+            if book.row().map(|row| row.version) == held {
+                return Ok(progress);
+            }
+        }
+        let step = book.advance(&mut facts).await?;
+        merge(&mut progress, step);
+        Ok(progress)
     }
 
     async fn take_object(
@@ -394,7 +443,7 @@ impl KeyService {
         &self,
         mut txn: Box<dyn StateTxn>,
         team: TeamId,
-        before: Option<&crate::api::state::KeyVersionRow>,
+        before: Option<&KeyVersionRow>,
         book: TeamBook,
         outcome: &mut Outcome,
         progress: Progress,
@@ -417,12 +466,13 @@ impl KeyService {
         &self,
         txn: &mut dyn StateTxn,
         team: TeamId,
-        before: Option<&crate::api::state::KeyVersionRow>,
+        before: Option<&KeyVersionRow>,
         book: TeamBook,
         outcome: &mut Outcome,
         progress: Progress,
     ) -> Result<Progress, SyncError> {
         let scope = ScopeName::Team(team);
+        let mut unproven = book.unproven();
         let mut after = book.into_row();
         let mut progress = progress;
         let mut prior = before.cloned();
@@ -438,6 +488,7 @@ impl KeyService {
                     tracing::debug!(%scope, "a re-confirmation the stop check did not take");
                     progress.events.truncate(clearing.event);
                     after = Some(clearing.stopped);
+                    unproven.clear();
                     break;
                 }
                 Err(other) => return Err(other),
@@ -448,6 +499,7 @@ impl KeyService {
                 row.epoch = self.scope_row(&mut *txn, scope).await?.epoch;
             }
             self.put_team_row(&mut *txn, prior.as_ref(), row).await?;
+            self.keep_unproven(&mut *txn, team, row, unproven).await?;
             outcome.epoch = row.epoch;
         }
         Ok(progress)
@@ -524,15 +576,30 @@ impl KeyService {
             return Ok(());
         }
         self.end_unconfirmable_stop(team, &roster).await?;
+        {
+            let mut txn = self.begin().await?;
+            if self.second_change_waits(&mut *txn).await? {
+                return Ok(());
+            }
+        }
         if self.own_account_in_team_missing(team).await? {
             self.publish_certificates(team, false).await?;
         }
-        if roster.rotation_due && self.may_rotate_unprompted(team, &roster).await? {
+        let owed = {
+            let mut txn = self.begin().await?;
+            self.owes_rotation(&mut *txn, team).await?
+        };
+        if (owed || roster.rotation_due) && self.may_rotate_unprompted(team, &roster).await? {
             let version = self.team_version(team).await?;
             if self.rotation_backs_off(team, version) {
                 return Ok(());
             }
-            match self.rotate(team, &[]).await {
+            let written = if self.awaits_proof(team, &[]).await? {
+                self.copy_to_new_keys(team).await
+            } else {
+                self.rotate(team, &[]).await
+            };
+            match written {
                 // Another holder's rotation landed first and met the mark.
                 Ok(())
                 | Err(SyncError::Rejected {
@@ -669,6 +736,9 @@ impl KeyService {
     // Any holder rotates while the team is due, unless a removal review still has to choose whom the rotation leaves
     // out: this device's own account rotation that has not written this team yet, or another member's, which that
     // member's app writes. A team the flow already wrote waits for nothing, whatever other team keeps the flow open.
+    // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates. So
+    // does one that waited for the person at this version, whom only they could tell that nobody is left (0108). One
+    // that cannot open the version in force leaves the team to an owner or admin, who reads its report (0100).
     async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let pending = txn.scan(&RowRange::Table(Table::KeyPending)).await?;
@@ -682,8 +752,13 @@ impl KeyService {
             return Ok(false);
         }
         let book = self.load_team(&mut *txn, team).await?;
-        if book.row().is_none_or(|row| row.state != KeyVersionState::Ok) {
+        let Some(row) = book.row().filter(|row| row.state == KeyVersionState::Ok) else {
             return Ok(false);
+        };
+        let waited = self.waited_here(&mut *txn, team, row.version).await?.is_some();
+        let mut others = roster.clone();
+        if waited || self.rotated_here(&mut *txn).await? {
+            others.members.retain(|member| member.account != self.account());
         }
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
@@ -692,10 +767,28 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, roster).await? {
+        if roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
             return Ok(false);
         }
-        book.own_holds(&mut facts).await
+        Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)
+    }
+
+    // The device that rotated the account wrapped the new keys to itself, under its own DSK. Every other device has that
+    // wrap from the one that rotated or approved it, so a certificate a server hides changes nothing here.
+    pub(crate) async fn rotated_here(&self, txn: &mut dyn StateTxn) -> Result<bool, SyncError> {
+        let (Some(own), Some(device)) = (self.own_account(txn).await?, self.device_keys().await?.current) else {
+            return Ok(false);
+        };
+        let target = device_target(self.account(), WrapPurpose::Account, own.av, device.key_device);
+        let id = KeyRecordId::Wrap(target).to_wire();
+        let wrap = self
+            .applied_object(txn, ScopeName::Personal, KeyKind::Wrap, &id)
+            .await?
+            .and_then(|object| object.wrap());
+        let (dek, dsk) = (device.dek.public()?, device.dsk.public()?);
+        Ok(wrap.is_some_and(|wrap| {
+            wrap.wrapper.key_device == device.key_device && wrap.verify(self.origin(), &dek, &dsk).is_ok()
+        }))
     }
 
     pub(super) async fn roster_of(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<Roster, SyncError> {

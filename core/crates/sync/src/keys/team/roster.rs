@@ -145,42 +145,92 @@ pub(crate) async fn rotation_recipients(
     Ok(recipients)
 }
 
+// The members on the roster a rotation would drop for want of proof: they may hold the version, no holder this device
+// can count confirmed them, and `remove` does not name them (0108).
+pub(crate) async fn unproven_members(
+    origin: &Origin,
+    facts: &mut dyn TeamFacts,
+    roster: &Roster,
+    book: &TeamBook,
+    remove: &[AccountId],
+) -> Result<Vec<AccountId>, SyncError> {
+    let unproven = book.unproven();
+    let Some(row) = book.row().filter(|_| !unproven.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let mut members = Vec::new();
+    for member in &roster.members {
+        let account = member.account;
+        if !remove.contains(&account)
+            && !known_pin(facts, account).await?.is_some_and(|pin| pin.alert)
+            && account_holds(origin, facts, &unproven, account).await?
+            && !account_holds(origin, facts, &row.holders, account).await?
+        {
+            members.push(account);
+        }
+    }
+    Ok(members)
+}
+
 // A team due a rotation because a member's account rotated after a device removal or a recovery is rotated by the
 // device of that member that ran the review of whom to leave out, through its own pending flow; any other holder,
 // another device of the same account included, would keep them. A replace, a reset or a member's removal leaves it to
-// any holder (0056, Teams, Removing a member; A member's account keys rotate). Only certificates the pins accept
-// count, so one a server makes up for a member cannot hold the rotation back.
+// any holder (0056, Teams, Removing a member; A member's account keys rotate), and so does a member whose device
+// reported that it cannot open the version in force or reach it from an older one (0100). Only certificates the pins
+// accept count, so one a server makes up for a member under a suite this build reads cannot hold the rotation back. One
+// of a suite it does not read can, until an owner or admin rotates without that member (0051, Key suites). A copy the
+// member made for their own new keys ends nothing: their device still waits for the person (0108).
 pub(crate) async fn rotation_left_to_a_member(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,
     roster: &Roster,
 ) -> Result<bool, SyncError> {
     let Some(row) = book.row() else { return Ok(false) };
-    for member in &roster.members {
-        let signed = book
-            .version_record(row.version)
-            .filter(|record| record.signer == member.account)
-            .map(|record| record.signer_av);
-        let wrapped = book
-            .wraps_of(row.version)
-            .filter(|wrap| wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(member.account))
-            .map(|wrap| wrap.target.recipient_version)
-            .max();
-        let Some(held_at) = signed.max(wrapped) else { continue };
-        let later: Vec<Version> = facts
-            .chain(member.account)
-            .await?
+    let given_up = |account: AccountId| {
+        roster
+            .stopped
             .iter()
-            .filter(|certificate| certificate.av > held_at && certificate.kind == CertKind::GenesisOrRotation)
-            .map(|certificate| certificate.av)
-            .collect();
-        for av in later {
-            if matches!(
-                facts.certificate(member.account, av).await?,
-                Some(Certificate::Usable(_))
-            ) {
-                return Ok(true);
-            }
+            .any(|report| report.account == account && report.version <= row.version)
+    };
+    for member in roster.members.iter().filter(|member| !given_up(member.account)) {
+        if keys_moved_since(book, facts, row.version, member.account).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+// Whether the account rotated its keys after a removal or a recovery since it signed `version` or was given it.
+pub(crate) async fn keys_moved_since(
+    book: &TeamBook,
+    facts: &mut dyn TeamFacts,
+    version: Version,
+    account: AccountId,
+) -> Result<bool, SyncError> {
+    let signed = book
+        .version_record(version)
+        .filter(|record| record.signer == account)
+        .map(|record| record.signer_av);
+    let wrapped = book
+        .wraps_of(version)
+        .filter(|wrap| {
+            wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(account) && wrap.wrapper.account != account
+        })
+        .map(|wrap| wrap.target.recipient_version)
+        .max();
+    let Some(held_at) = signed.max(wrapped) else {
+        return Ok(false);
+    };
+    let later: Vec<Version> = facts
+        .chain(account)
+        .await?
+        .iter()
+        .filter(|certificate| certificate.av > held_at && certificate.kind == CertKind::GenesisOrRotation)
+        .map(|certificate| certificate.av)
+        .collect();
+    for av in later {
+        if matches!(facts.certificate(account, av).await?, Some(Certificate::Usable(_))) {
+            return Ok(true);
         }
     }
     Ok(false)

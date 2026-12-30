@@ -80,6 +80,7 @@ jobs:
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
           python3 -m unittest discover -s scripts/ai-models -p 'test_*.py'
           python3 -m unittest discover -s windows/ci -p 'test_*.py'
+          python3 -m unittest discover -s android/ci -p 'test_*.py'
           python3 -m unittest discover -s apple/scripts/ci -p 'test_*.py'
           python3 -m unittest discover -s apple/scripts/lib -p 'test_*.py'
           python3 -m unittest discover -s apple/scripts -p 'test_localization.py'
@@ -113,6 +114,7 @@ jobs:
           "$RUNNER_TEMP/release-venv/bin/towncrier" build --draft --dir apple --version 0.0.0
           "$RUNNER_TEMP/release-venv/bin/towncrier" build --draft --dir linux --version 0.0.0
           "$RUNNER_TEMP/release-venv/bin/towncrier" build --draft --dir windows --version 0.0.0
+          "$RUNNER_TEMP/release-venv/bin/towncrier" build --draft --dir android --version 0.0.0
 
       # pr-title.yml runs the same check on a title edit, which starts no CI run. The title is read now, not from the
       # event, so a re-run after a retitle sees the current one.

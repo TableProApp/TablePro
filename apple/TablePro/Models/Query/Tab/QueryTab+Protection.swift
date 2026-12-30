@@ -13,7 +13,7 @@ extension QueryTab {
     // Never reused in place. An empty file counts: a table that took its tab over kept the file, and Save wrote its query there.
     var holdsQueryWork: Bool {
         guard tabType == .query else { return false }
-        return hasQueryText || hasExecutedQuery || content.sourceFileURL != nil || isNamedByUser
+        return hasQueryText || hasExecutedQuery || content.hasDocument || isNamedByUser
     }
 
     // Only a query tab's text or name and a table tab's browse context can be rebuilt; utility tabs hold nothing the user wrote.
@@ -28,12 +28,10 @@ extension QueryTab {
         }
     }
 
-    /// Drives the native unsaved-changes dot in the window's close button. A file-backed tab is
-    /// dirty when it diverges from disk; a scratch query tab is dirty whenever it holds text,
-    /// because that text lives nowhere else.
+    // The dot in the window's close button. A scratch tab shows it for any text, which lives nowhere else.
     var showsUnsavedIndicator: Bool {
-        if content.sourceFileURL != nil {
-            return content.isFileDirty
+        if content.hasDocument {
+            return content.isDocumentDirty
         }
         return tabType == .query && hasQueryText
     }

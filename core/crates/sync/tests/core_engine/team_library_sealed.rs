@@ -10,19 +10,25 @@ use tablepro_records::Kind;
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
-use tablepro_sync::api::state::{FloorCopy, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
+use tablepro_sync::api::state::{
+    FloorCopy, HeldReason, HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table,
+};
 use tablepro_sync::api::team_library::{
-    TeamConnection, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
+    LibraryPlace, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveState, TeamConnection, TeamEdit, TeamFolder,
+    TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
 };
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
 use uuid::Uuid;
 
-use super::device::{Call, Device};
+use super::device::{Call, Device, PersonalLibrary};
 use super::harness::new_account;
+use super::stores::MemoryAdapter;
+use super::team_encryption::key_is;
 
 pub(super) const FIRST: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A1;
 pub(super) const SECOND: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A2;
@@ -701,7 +707,7 @@ async fn a_push_under_a_version_a_rotation_just_ended_seals_again_in_the_same_pa
 #[tokio::test]
 async fn items_wait_while_the_team_is_due_a_rotation() {
     let world = shared_world().await;
-    world.server.set_rotation_due(world.team, true);
+    world.server.keep_rotation_due(world.team);
     let before = world.row(QUERY, &id(FIRST));
 
     let published = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]).await;
@@ -728,7 +734,7 @@ async fn an_edit_a_rotation_falls_due_under_waits_and_goes_up_after_it() {
     let edit = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 2")]);
     let (published, ()) = tokio::join!(edit, async {
         reached.notified().await;
-        world.server.set_rotation_due(world.team, true);
+        world.server.keep_rotation_due(world.team);
         release.notify_one();
     });
     assert_eq!(published.unsent, 1);
@@ -1739,4 +1745,261 @@ async fn an_edit_of_an_editor_made_a_viewer_waits_for_the_role() {
     editor.pass().await;
     assert!(is_sealed(&world.body(FIRST)));
     assert_eq!(problem(&editor, world.team).await, None);
+}
+
+// An editor of the team with `SECOND` in its own My Queries.
+pub(super) async fn mover(world: &World) -> (Device, Arc<MemoryAdapter>) {
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let library = PersonalLibrary::with_saved_queries();
+    let queries = Arc::clone(&library.saved_queries[0]);
+    let editor =
+        Device::with_team_library_over(&world.server, account, "dev_mover", world.dir.path(), Some(library)).await;
+    editor.genesis().await;
+    editor.pass().await;
+    world.owner.pass().await;
+    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    queries.put(
+        &id(SECOND).to_uppercase(),
+        json!({"name": "Revenue", "query": "select 2", "sort_order": 0}),
+    );
+    editor.pass().await;
+    (editor, queries)
+}
+
+pub(super) fn moving(from: LibraryPlace, to: LibraryPlace, query: u128) -> QueryMove {
+    QueryMove {
+        from,
+        to,
+        folder: None,
+        items: vec![TeamItemRef {
+            kind: TeamLibraryKind::Query,
+            id: id(query),
+        }],
+    }
+}
+
+// Moved in it is only ciphertext to the server, and moved out the team's copy is a sealed deletion (0157).
+#[tokio::test]
+async fn a_query_moves_in_and_out_of_an_encrypted_team_sealed() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    let mine = id(SECOND).to_uppercase();
+    let request = |from, to| moving(from, to, SECOND);
+    let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+
+    let into = editor.sync.move_queries(request(personal, team)).await.unwrap();
+    let sealed = is_sealed(&world.body(SECOND));
+    world.viewer.pass().await;
+    let shown = sql(&world.viewer, world.team, SECOND);
+    let left = queries.get(&mine);
+    let out = editor.sync.move_queries(request(team, personal)).await.unwrap();
+    editor.pass().await;
+    world.viewer.pass().await;
+
+    assert_eq!((into.moved, into.waiting, into.refused), (1, 0, Vec::new()));
+    assert!(sealed);
+    assert_eq!(shown.as_deref(), Some("select 2"));
+    assert_eq!(left, None);
+    assert_eq!((out.moved, out.waiting, out.refused), (1, 0, Vec::new()));
+    assert_eq!(sql(&world.viewer, world.team, SECOND), None);
+    assert_eq!(queries.get(&mine).unwrap()["query"], json!("select 2"));
+}
+
+async fn save_first(device: &Device, team: TeamId, sql: &str) -> Result<TeamPublish, SyncError> {
+    let edit = TeamEdit {
+        opened: Some(query(FIRST, "Users", "select 1")),
+        edited: query(FIRST, "Users", sql),
+    };
+    device.sync.save_team_queries(team, Vec::new(), vec![edit]).await
+}
+
+// The device that moved it has the query in My Queries. The owner sees only a sealed deletion.
+#[tokio::test]
+async fn a_save_of_a_query_that_left_an_encrypted_team_is_refused_or_asks() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    let out = moving(LibraryPlace::Team(world.team), LibraryPlace::Personal, FIRST);
+    editor.sync.move_queries(out).await.unwrap();
+    editor.pass().await;
+
+    let refused = save_first(&editor, world.team, "select 'mover'").await;
+    let gone = world.open(FIRST).await.2;
+    let asked = save_first(&world.owner, world.team, "select 'owner'").await.unwrap();
+    let conflict = world.owner.sync.conflicts().await.unwrap().remove(0);
+    world
+        .owner
+        .sync
+        .resolve_conflict(conflict.key, conflict.digest, ConflictChoice::KeepMine)
+        .await
+        .unwrap();
+    world.owner.pass().await;
+
+    assert_eq!(refused.unwrap_err().code(), "sync.team_library.item_gone");
+    assert_eq!(gone, RecordBody::Deleted);
+    assert_eq!(asked.conflicts, 1);
+    assert_eq!(sql(&world.owner, world.team, FIRST).as_deref(), Some("select 'owner'"));
+    assert_eq!(
+        queries.get(&id(FIRST).to_uppercase()).unwrap()["query"],
+        json!("select 1")
+    );
+    world.assert_sealed();
+}
+
+#[tokio::test]
+async fn keep_mine_over_a_query_that_left_an_encrypted_team_goes_up_sealed_under_a_new_id() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    editor.wire.cut_next_push();
+    save_first(&editor, world.team, "select 'edited'").await.unwrap();
+    // As another device of this account moved it.
+    queries.put(
+        &id(FIRST).to_uppercase(),
+        json!({"name": "Users", "query": "select 1", "sort_order": 0}),
+    );
+    publish(&world.owner, world.team, Vec::new()).await;
+    editor.pass().await;
+
+    let conflict = editor.sync.conflicts().await.unwrap().remove(0);
+    editor
+        .sync
+        .resolve_conflict(conflict.key, conflict.digest, ConflictChoice::KeepMine)
+        .await
+        .unwrap();
+    editor.pass().await;
+    world.viewer.pass().await;
+
+    assert_eq!(world.open(FIRST).await.2, RecordBody::Deleted);
+    let team = ScopeName::Team(world.team).wire();
+    let held = world
+        .viewer
+        .store
+        .as_ref()
+        .unwrap()
+        .team_blocking(&team)
+        .unwrap()
+        .unwrap();
+    let texts: Vec<&str> = held
+        .items
+        .iter()
+        .filter_map(|item| item.fields["query"].as_str())
+        .collect();
+    assert_eq!(texts, ["select 'edited'"]);
+    assert_ne!(held.items[0].id, id(FIRST));
+    world.assert_sealed();
+}
+
+// The team's copy is hidden without the key, so a move that only waited would show the query nowhere.
+#[tokio::test]
+async fn a_move_into_a_team_whose_key_this_device_lost_is_blocked_and_can_be_taken_back() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    let mine = id(SECOND).to_uppercase();
+    let request = |from, to| moving(from, to, SECOND);
+    let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+    editor.wire.set_offline(true);
+    let into = editor.sync.move_queries(request(personal, team)).await.unwrap();
+    let editor = editor.without_its_keys().await;
+    editor.wire.set_offline(false);
+    editor.try_pass().await.ok();
+
+    let shown = editor.sync.query_moves().await.unwrap();
+    let undone = editor.sync.move_queries(request(team, personal)).await.unwrap();
+
+    assert_eq!((into.moved, into.waiting), (0, 1));
+    let code = "sync.team_library.not_confirmed".to_owned();
+    assert_eq!(shown[0].state, QueryMoveState::Blocked { code });
+    assert_eq!((undone.moved, undone.refused), (1, Vec::new()));
+    assert!(editor.sync.query_moves().await.unwrap().is_empty());
+    assert_eq!(queries.get(&mine).unwrap()["query"], json!("select 2"));
+    assert_eq!(sql(&editor, world.team, SECOND), None);
+}
+
+#[tokio::test]
+async fn a_move_out_of_a_team_the_account_left_without_its_key_finds_the_item_gone() {
+    let world = shared_world().await;
+    let editor = &world.editor;
+    let left_out = vec![editor.account];
+    world.owner.keys.rotate_team(world.team, left_out).await.unwrap();
+    editor.pass().await;
+    world.server.set_role(world.team, editor.account, None);
+    editor.pass().await;
+
+    let out = moving(LibraryPlace::Team(world.team), LibraryPlace::Personal, FIRST);
+    let done = editor.sync.move_queries(out).await.unwrap();
+
+    assert_eq!(done.refused.len(), 1);
+    assert_eq!(done.refused[0].1, "sync.team_library.item_gone");
+}
+
+// The team's copy is hidden now, so the one in My Queries is the only one the person can read.
+#[tokio::test]
+async fn a_move_out_of_a_team_whose_key_this_device_lost_keeps_both_when_taken_back() {
+    for answered in [true, false] {
+        let world = shared_world().await;
+        let (editor, queries) = mover(&world).await;
+        let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+        editor.wire.cut_next_push();
+        let out = editor.sync.move_queries(moving(team, personal, FIRST)).await.unwrap();
+        let editor = editor.without_its_keys().await;
+        editor.try_pass().await.ok();
+
+        let both = if answered {
+            let answer = QueryMoveAnswer {
+                item: TeamItemRef {
+                    kind: TeamLibraryKind::Query,
+                    id: id(FIRST),
+                },
+                from: team,
+                to: personal,
+                seen: None,
+                keep: QueryMoveKeep::Source,
+            };
+            editor.sync.answer_query_move(answer).await.unwrap()
+        } else {
+            let undone = editor.sync.move_queries(moving(personal, team, FIRST)).await.unwrap();
+            undone.kept_both.len() == 1
+        };
+
+        assert_eq!((out.moved, out.waiting), (0, 1));
+        assert!(both, "answered: {answered}");
+        assert_eq!(
+            queries.get(&id(FIRST).to_uppercase()).unwrap()["query"],
+            json!("select 1")
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_move_into_a_team_whose_key_needs_someone_names_what_it_waits_for() {
+    let rotation = |world: &World| world.server.keep_rotation_due(world.team);
+    let cases = [
+        ("rotation_due", None),
+        (
+            "key_stopped",
+            Some((KeyVersionState::Stopped, Some(StoppedCause::CatchUp))),
+        ),
+        ("key_ended", Some((KeyVersionState::Ended, None))),
+    ];
+    for (name, key) in cases {
+        let world = shared_world().await;
+        let (editor, _queries) = mover(&world).await;
+        match key {
+            Some((state, cause)) => key_is(&editor, &world, state, cause).await,
+            None => rotation(&world),
+        }
+        let (personal, team) = (LibraryPlace::Personal, LibraryPlace::Team(world.team));
+
+        let into = editor.sync.move_queries(moving(personal, team, SECOND)).await.unwrap();
+        let shown = editor.sync.query_moves().await.unwrap();
+        let editor = editor.restarted().await;
+        let after_a_restart = editor.sync.query_moves().await.unwrap();
+
+        let code = format!("sync.team_library.{name}");
+        assert_eq!((into.waiting, into.problem.as_ref()), (1, Some(&code)));
+        assert_eq!(shown[0].state, QueryMoveState::Blocked { code: code.clone() });
+        if key.is_some() {
+            assert_eq!(after_a_restart[0].state, QueryMoveState::Blocked { code });
+        }
+    }
 }

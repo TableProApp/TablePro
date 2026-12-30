@@ -202,10 +202,13 @@ impl ResetFlows for KeyService {
         let mut record = {
             let _serial = self.serialized().await;
             self.finish_cut_off_sign_out().await?;
+            self.check_account_suite(self.begin().await?.as_mut()).await?;
             self.activate(reset).await?
         };
+        let teams_waiting = self.publish_after_reset(&mut record).await?;
         Ok(ResetActivated {
-            teams_waiting: self.publish_after_reset(&mut record).await?,
+            teams_waiting,
+            replace_recovery_key: self.teammates_may_refuse(&record).await,
         })
     }
 
@@ -315,7 +318,7 @@ impl KeyService {
         let wrong_kind = SyncError::NotAllowed {
             what: "propose a reset of that kind from this device",
         };
-        match (kind, self.state_of_keys(txn.as_mut()).await?) {
+        let start = match (kind, self.state_of_keys(txn.as_mut()).await?) {
             (ResetKind::KeepScopeKeys, KeyState::Approved { .. }) => {
                 let own = self.own_account(txn.as_mut()).await?.ok_or(wrong_kind)?;
                 Ok(ResetStart {
@@ -342,7 +345,12 @@ impl KeyService {
             ) => Err(wrong_kind),
             (_, KeyState::Locked { cause }) => Err(SyncError::Locked { cause }),
             _ => Err(wrong_kind),
+        }?;
+        drop(txn);
+        if kind == ResetKind::StartEmpty {
+            self.check_keys_restored(start.av).await?;
         }
+        Ok(start)
     }
 
     // A cancel signed by IK is carried by any device of the account; the signature authorizes it.
@@ -761,6 +769,30 @@ impl KeyService {
             txn.commit().await?;
         }
         Ok(waiting)
+    }
+}
+
+impl KeyService {
+    // The reset is done, so a read that fails here only leaves the hint out.
+    async fn teammates_may_refuse(&self, record: &ResetRecord) -> bool {
+        let judged = async {
+            let Some(before) = record.av.previous() else {
+                return Ok(false);
+            };
+            let mut txn = self.begin().await?;
+            if self.team_scopes(txn.as_mut()).await?.is_empty() {
+                return Ok(false);
+            }
+            drop(txn);
+            self.epoch_opened_since(before).await
+        };
+        judged.await.unwrap_or_else(|error: SyncError| {
+            tracing::warn!(
+                code = error.code(),
+                "a finished reset can't tell whether the server went back before it"
+            );
+            false
+        })
     }
 }
 

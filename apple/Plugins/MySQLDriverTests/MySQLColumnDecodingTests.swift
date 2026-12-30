@@ -24,10 +24,18 @@ struct MySQLColumnDecodingTests {
         bytes.withUnsafeBytes { decoding.decode($0, encoding: encoding) }
     }
 
+    @Test("The four bytes of a prepared FLOAT read in full, padded where the column is ZEROFILL")
+    func preparedFloat() {
+        let bytes = withUnsafeBytes(of: Float(16_777_216)) { Array($0) }
+        #expect(decode(bytes, with: .float(zerofillWidth: 0)) == .text("16777216"))
+        #expect(decode(bytes, with: .float(zerofillWidth: 12)) == .text("000016777216"))
+    }
+
     @Test("Each column kind gets its own decoding")
     func columnKinds() {
         #expect(decoding(type: 255, charset: 63) == .geometry)
         #expect(decoding(type: 16, charset: 63) == .bit)
+        #expect(decoding(type: 242, charset: 63) == .bytes)
         #expect(decoding(type: 252, charset: 63) == .bytes)
         #expect(decoding(type: 253, charset: 63) == .bytes)
         #expect(decoding(type: 253, charset: 8, name: "latin1") == .text(.latin1))

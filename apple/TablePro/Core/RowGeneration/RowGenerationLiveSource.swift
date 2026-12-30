@@ -329,16 +329,20 @@ internal final class RowGenerationLiveSource: RowGenerationDataSource {
 
     // MARK: - Script
 
-    internal func insertScript(columns: [String], rows: [[PluginCellValue]]) throws -> String {
+    internal func insertScript(
+        columns: [String], columnTypeNames: [String?], rows: [[PluginCellValue]]
+    ) throws -> String {
         let driver = manager.driver(for: connection.id)
         let converter = try SQLRowToStatementConverter(
             tableName: tableName,
             schemaName: SchemaQualifiedName.explicitSchema(scope.schema, databaseType: connection.type),
             columns: columns,
+            columnTypeNames: columnTypeNames,
             primaryKeyColumns: [],
             databaseType: connection.type,
             quoteIdentifier: driver?.quoteIdentifier,
-            escapeStringLiteral: driver?.escapeStringLiteral
+            escapeStringLiteral: driver?.escapeStringLiteral,
+            typedLiteral: driver?.literal
         )
         let perStatement = min(
             Self.batchRowCount,

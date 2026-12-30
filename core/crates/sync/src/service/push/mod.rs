@@ -35,7 +35,7 @@ use crate::api::transport::{
 };
 use crate::engine::{
     Diffed, JournalIds, KeptOff, Pending, PendingOp, change_bytes, diff, forget_kept_off, hold_kept_off,
-    hold_left_behind, kept_off_connections, split,
+    hold_left_behind, kept_off_connections, last_fields, split,
 };
 
 pub(super) use seal::{next_rv, sent_floor};
@@ -407,7 +407,7 @@ impl ServiceSync {
                 ctx.report.team_problems.insert(scope, code);
                 return Ok(AfterPush::Done);
             }
-            TeamPush::Plain | TeamPush::Sealed(_) => {}
+            TeamPush::Plain | TeamPush::Sealed(_) => self.tell_unreadable(ctx, scope, mode).await?,
         }
         // Past grace or after a lapse only key-object writes are taken (0051, Gates).
         if !info.writable {
@@ -509,6 +509,7 @@ impl ServiceSync {
         }
         let waiting = envelopes_after_connections(&mut pending) | self.leaves_envelopes(row.scope, &pending).await?;
         pending.retain(|pending| connections.lets(pending));
+        self.drop_strays(row.scope, &mut pending).await?;
         deletes_last(&mut pending);
         // Ordered as plaintext, since a sealed deletion is a write on the wire.
         if let TeamPush::Sealed(kv) = mode {
@@ -534,7 +535,7 @@ impl ServiceSync {
         mut removed: Vec<Pending>,
     ) -> Result<Vec<Pending>, SyncError> {
         let scope = row.scope;
-        let skip = self.skipped(scope).await?;
+        let mut skip = self.skipped(scope).await?;
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         let (refused, lapsed) = standing_refusals(self.refused_in(scope).await?, row);
         let categories = ctx.categories_in(scope);
@@ -556,17 +557,23 @@ impl ServiceSync {
         let kept_off = self.kept_off(scope).await?;
         let left = self.left_behind(scope).await?;
         let mut left_drops = Vec::new();
+        // A team this device can't rotate yet is as due as one the server says is (0108).
+        let unrotated = self.waits_for_rotation(scope).await?;
         for adapter in self.adapters.in_scope(scope) {
             let kind = adapter.kind();
             let sealed = super::sealed::is_sealed(scope, &KindName::of(kind));
             if kind_off(row.policies, scope, kind)
                 || !categories.syncs(kind)
-                || (kind == Kind::SecretEnvelope && !self.seals(ctx, row))
+                || (kind == Kind::SecretEnvelope && (unrotated || !self.seals(ctx, row)))
                 || (sealed && (ctx.sealing.is_none() || writing.is_none()))
                 // `team_pending` reads an encrypted team's items, and one that waits sends none.
                 || (matches!(mode, TeamPush::Sealed(_) | TeamPush::Waits(_)) && library_kind(kind).is_some())
             {
                 continue;
+            }
+            if kind == Kind::SecretEnvelope {
+                let out_of_place = self.envelopes_out_of_place(scope).await?;
+                skip.entry(KindName::of(kind)).or_default().extend(out_of_place);
             }
             // A journal pass diffs only what the journal named, and a kind it named nothing of not at all (0060).
             let named = match &ctx.named {
@@ -638,7 +645,7 @@ impl ServiceSync {
                 standing.insert(key.clone());
                 refusals.keep(&refused, key, [0; 32], code);
             }
-            let pending: Vec<Pending> = diffed
+            let mut pending: Vec<Pending> = diffed
                 .pending
                 .into_iter()
                 .filter(|pending| {
@@ -664,6 +671,9 @@ impl ServiceSync {
                     .map(|id| RecordKey::new(scope, kind, id.clone())),
             );
             refusals.drop_unless(&refused, scope, kind, named.as_ref(), &standing);
+            if unrotated && kind == Kind::LibraryConnection {
+                self.hold_for_passwords(ctx, row, &mut pending).await?;
+            }
             if kind == Kind::HistoryEntry {
                 out.extend(self.sealed(ctx, pending).await?);
             } else if let (Some(kv), true) = (writing, sealed) {
@@ -828,6 +838,27 @@ impl ServiceSync {
             out.push(pending);
         }
         Ok(out)
+    }
+
+    // A team this device can't rotate can wait for days, and a connection sent ahead of its password would have every
+    // teammate asked for one (0079).
+    async fn hold_for_passwords(
+        &self,
+        ctx: &PassCtx,
+        row: &ScopeRow,
+        pending: &mut Vec<Pending>,
+    ) -> Result<(), SyncError> {
+        if pending.is_empty()
+            || kind_off(row.policies, row.scope, Kind::SecretEnvelope)
+            || !ctx.categories_in(row.scope).syncs(Kind::SecretEnvelope)
+        {
+            return Ok(());
+        }
+        let waiting = self.connections_with_waiting_passwords(row.scope).await?;
+        pending.retain(|pending| {
+            pending.op == PendingOp::Delete || !waiting.contains(&pending.key.record_id.to_lowercase())
+        });
+        Ok(())
     }
 
     // Whether the scope's envelopes go up now: never from a locked or unapproved device, nor under a key version that
@@ -1201,7 +1232,7 @@ impl ServiceSync {
                             revision: service.map(|stamp| stamp.revision),
                             epoch: Some(epoch),
                             deleted: Some(DeletedReason::User),
-                            fields: None,
+                            fields: kind.and_then(|kind| last_fields(kind, pending.base.as_ref())),
                             created_ms: None,
                         }),
                         (PendingOp::Delete, None) => drops.push(pending.key.clone()),
@@ -1304,6 +1335,7 @@ impl ServiceSync {
                 .any(|pending| pending.key.kind.known() == Some(Kind::SecretEnvelope))
         {
             self.drop_removed_envelopes(scope).await?;
+            self.drop_agreed(scope, batch).await?;
         }
         Ok(Sent::Answered { conflicts, again })
     }

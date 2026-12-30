@@ -1,20 +1,24 @@
 // What the engine does the same way for both providers (0054, The engine): the diff that decides what goes up, the
-// settle step that meets a pulled copy, pushes split to the server's limits, the provider stop, backoff and the
-// scheduler. `service` runs the TablePro Sync pass over them.
+// settle step that meets a pulled copy, pushes split to the server's limits, the provider stop, backoff, the
+// scheduler and the change signal that wakes it. `service` runs the TablePro Sync pass over them.
 
 mod backoff;
 mod batch;
+mod carrier;
 mod diff;
 mod held;
 mod hooks;
 mod scheduler;
 mod settle;
+mod signal;
 mod stop;
 
 use std::sync::Arc;
 
 pub use backoff::{Backoff, offline, retry_after_ms, retryable};
 pub use batch::{change_bytes, split};
+pub use carrier::QueryCarrier;
+pub(crate) use carrier::{MY_QUERIES, Word, of_mine};
 pub(crate) use diff::owner;
 pub use diff::{
     Diffed, KeptOff, Pending, PendingOp, diff, forget_kept_off, hold_kept_off, hold_left_behind, kept_off_connections,
@@ -22,8 +26,9 @@ pub use diff::{
 };
 pub use held::Waiting;
 pub use hooks::{EngineEvents, EngineHooks};
-pub use scheduler::{Journal, JournalEntry, JournalIds, JournalObserver, Pass, SchedulerHandle, Wake, spawn};
-pub use settle::{Judgement, Settled, base_of, key_base, mode, settle, settle_moved};
+pub use scheduler::{EngineTask, Journal, JournalEntry, JournalIds, JournalObserver, Pass, Wake, spawn};
+pub use settle::{Judgement, Settled, base_of, key_base, last_fields, mode, settle, settle_moved};
+pub use signal::{ChangeSignal, listen};
 pub use stop::{Fence, StopSignal};
 
 use crate::api::adapter::RecordAdapter;

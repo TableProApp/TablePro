@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The list -->
+    <string name="connections_title">Connections</string>
+    <string name="connections_empty_title">No connections yet</string>
+    <string name="connections_empty_body">Add a server, or open a database file.</string>
+    <string name="connections_failed">Couldn’t read your connections</string>
+    <string name="connections_search">Search connections</string>
+    <string name="connections_choose">Choose a connection</string>
+    <!-- %1$s is the database engine, %2$s its address or file. -->
+    <string name="connection_engine_and_address">%1$s · %2$s</string>
+    <plurals name="connections_selected">
+        <item quantity="one">%1$d selected</item>
+        <item quantity="other">%1$d selected</item>
+    </plurals>
+
+    <!-- Commands on a connection -->
+    <string name="connection_new">New connection</string>
+    <string name="connection_edit">Edit connection</string>
+    <string name="connection_duplicate">Duplicate</string>
+    <string name="connection_select">Select</string>
+    <string name="connection_save_copy">Save a copy</string>
+    <string name="connection_save_back">Save back to the original</string>
+    <!-- The name of a duplicate. %1$s is the original's name. -->
+    <string name="connection_copy_name">%1$s copy</string>
+
+    <!-- %1$s is the connection's name. -->
+    <string name="delete_connection_title">Delete “%1$s”?</string>
+    <plurals name="delete_connections_title">
+        <item quantity="one">Delete %1$d connection?</item>
+        <item quantity="other">Delete %1$d connections?</item>
+    </plurals>
+    <plurals name="delete_connections_body">
+        <item quantity="one">Its saved password, its queries and its history are deleted too.</item>
+        <item quantity="other">Their saved passwords, queries and history are deleted too.</item>
+    </plurals>
+    <plurals name="delete_connections_files">
+        <item quantity="one">So is the database file of “%2$s” in this app. If you still need what’s in it, save a copy first.</item>
+        <item quantity="other">So are %1$d database files in this app. If you still need what’s in them, save copies first.</item>
+    </plurals>
+    <string name="delete_connections_undo">You can’t undo this.</string>
+    <plurals name="delete_connections_action">
+        <item quantity="one">Delete connection</item>
+        <item quantity="other">Delete %1$d connections</item>
+    </plurals>
+
+    <!-- What came of a command. %1$s is the connection's name. -->
+    <string name="copy_saved">Copy of “%1$s” saved</string>
+    <string name="save_back_instead">Nothing in this app is lost. You can save a copy to another file.</string>
+    <string name="saved_back">“%1$s” saved back to the original file</string>
+    <string name="saving_file">Saving the file</string>
+    <string name="duplicate_failed">Couldn’t duplicate “%1$s”</string>
+    <string name="delete_connection_failed">Couldn’t delete “%1$s”</string>
+    <string name="save_copy_failed">Couldn’t save a copy of “%1$s”</string>
+    <string name="save_back_failed">Couldn’t save “%1$s” back</string>
+    <string name="save_back_title">Replace the original file?</string>
+    <string name="save_back_body">The original of “%1$s” becomes what this app has now. Close it in other apps first.</string>
+    <string name="save_back_action">Replace file</string>
+    <string name="original_changed_title">The original file has changed</string>
+    <string name="original_changed_body">Another app changed the original of “%1$s” after TablePro copied it. If you replace it, those changes are lost.</string>
+    <string name="original_unfinished_title">The original file is incomplete</string>
+    <string name="original_unfinished_body">TablePro stopped while it was saving “%1$s” back, so the original has only part of it. All of it is still in this app. Save it back again to repair the original.</string>
+    <string name="original_unfinished_action">Save back again</string>
+    <string name="connection_saved">“%1$s” saved</string>
+    <string name="connection_saved_open">“%1$s” saved. The open connection still uses the old settings.</string>
+
+    <!-- What a connection is for -->
+    <string name="environment">Environment</string>
+    <string name="environment_none">None</string>
+    <string name="environment_production">Production</string>
+    <string name="environment_staging">Staging</string>
+    <string name="environment_development">Development</string>
+    <string name="environment_local">Local</string>
+
+    <string name="color">Color</string>
+    <string name="color_none">None</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_teal">Teal</string>
+    <string name="color_green">Green</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_red">Red</string>
+    <string name="color_pink">Pink</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_slate">Slate</string>
+
+    <!-- The pane beside the list -->
+    <string name="details_file_note">This file is inside TablePro. Other apps see your changes once you save them out.</string>
+    <string name="details_ssh">SSH tunnel</string>
+
+    <!-- The form -->
+    <string name="form_new_engine">What do you want to open?</string>
+    <string name="engine_file_hint">A database file on this device</string>
+    <string name="engine_server_hint">A server on your network or in the cloud</string>
+    <string name="form_edit_title">Edit connection</string>
+    <string name="form_failed">Couldn’t open this connection</string>
+    <string name="form_gone">This connection was deleted</string>
+    <string name="form_save_failed">Couldn’t save the connection</string>
+    <string name="form_lost_secrets">Android closed TablePro in the background. Passwords and keys you entered weren’t kept, so enter them again.</string>
+    <string name="form_discard_title">Discard your changes?</string>
+    <string name="form_discard_body">What you entered here isn’t saved.</string>
+
+    <string name="section_server">Server</string>
+    <string name="section_encryption">Encryption</string>
+    <string name="section_file">Database file</string>
+    <string name="section_options">Options</string>
+
+    <string name="field_name">Name</string>
+    <!-- %1$s is the name the connection gets when the field stays empty. -->
+    <string name="field_name_suggested">Leave empty to call it “%1$s”</string>
+    <string name="field_host">Host</string>
+    <string name="field_port">Port</string>
+    <string name="field_database">Database</string>
+    <string name="field_username">User</string>
+    <string name="field_password">Password</string>
+    <string name="field_passphrase">Passphrase</string>
+    <string name="field_file_key">Encryption key</string>
+    <string name="field_ssh_host">SSH host</string>
+    <string name="field_ssh_port">SSH port</string>
+    <string name="ssh_port_hint">Leave empty for 22</string>
+    <string name="field_ssh_username">SSH user</string>
+    <string name="field_ssh_password">SSH password</string>
+    <string name="password_new_hint">Leave empty to be asked when you connect</string>
+    <string name="password_saved_hint">Leave empty to change nothing</string>
+    <string name="password_show">Show password</string>
+    <string name="password_hide">Hide password</string>
+    <string name="optional">Optional</string>
+
+    <string name="problem_required">Fill this in</string>
+    <string name="problem_port">Enter a number from 1 to 65535</string>
+    <string name="problem_host">Enter only a host name or an IP address</string>
+    <string name="problem_file">Choose a file, or create a new database</string>
+    <string name="problem_ssh_key">Choose a private key</string>
+    <string name="problem_new_name">Enter a name for the new database</string>
+
+    <string name="file_choose">Choose file</string>
+    <string name="file_choose_other">Choose another file</string>
+    <string name="file_new">New database</string>
+    <string name="file_new_note">TablePro creates an empty database in the app when you save.</string>
+    <string name="file_copying">Copying the file into TablePro</string>
+    <string name="file_copy_note">This is TablePro’s own copy. Your changes stay in it until you save them back to the original.</string>
+    <string name="file_copy_note_read_only">This is TablePro’s own copy. The app that has the original doesn’t let others change it, so save a copy to get your changes out.</string>
+    <string name="file_log_note">The app that made this file may keep its newest changes in a second file, ending in -wal, which isn’t here. Close the database in that app, then choose the file again to have everything.</string>
+    <string name="file_locked_note">This file is encrypted, or it isn’t a database. If it’s encrypted, enter its key.</string>
+
+    <string name="encryption_mode">Mode</string>
+    <string name="tls_disable">Off</string>
+    <string name="tls_prefer">Preferred, any certificate</string>
+    <string name="tls_require">Required, any certificate</string>
+    <string name="tls_verify_ca">Required, trusted certificate</string>
+    <string name="tls_verify_full">Required, trusted certificate for this host</string>
+    <string name="tls_strict">Strict, trusted certificate for this host</string>
+    <string name="tls_disable_note">Anyone on the way can read what you send and get.</string>
+    <string name="tls_prefer_note">Falls back to no encryption when the server has none.</string>
+    <string name="tls_require_note">Encrypted, but the server isn’t checked.</string>
+    <string name="ca_certificate">CA certificate</string>
+    <string name="ca_system">Certificates Android trusts</string>
+    <string name="ca_paste">Paste certificate</string>
+    <string name="ca_remove">Remove certificate</string>
+
+    <string name="ssh_tunnel">Connect through SSH</string>
+    <string name="ssh_tunnel_note">For a database only the SSH server can reach. Host and port above are as that server sees them.</string>
+    <string name="ssh_login">Sign in with</string>
+    <string name="ssh_login_password">Password</string>
+    <string name="ssh_login_key">Private key</string>
+    <string name="ssh_key">Private key</string>
+    <string name="ssh_key_none">No key chosen</string>
+    <string name="ssh_key_paste">Paste key</string>
+    <string name="paste_empty">There’s no text to paste.</string>
+
+    <string name="safe_mode">Safe Mode</string>
+    <string name="safe_mode_off">Off</string>
+    <string name="safe_mode_confirm">Confirm changes</string>
+    <string name="safe_mode_read_only">Read only</string>
+    <string name="safe_mode_off_note">Every statement runs at once.</string>
+    <string name="safe_mode_confirm_note">TablePro asks before a statement that changes something.</string>
+    <string name="safe_mode_read_only_note">Nothing in this database can be changed from here.</string>
+
+    <string name="test">Test connection</string>
+    <string name="test_running">Testing the connection</string>
+    <string name="test_passed">Connected. These settings work.</string>
+    <string name="test_warning_tls">The server doesn’t encrypt the connection.</string>
+    <string name="test_warning_key">The file isn’t encrypted, so its key isn’t used.</string>
+    <string name="test_warning_expired">The password has expired or expires today.</string>
+    <plurals name="test_warning_expires">
+        <item quantity="one">The password expires in %1$d day.</item>
+        <item quantity="other">The password expires in %1$d days.</item>
+    </plurals>
+
+    <!-- Questions while connecting. %1$s is a login such as app@db.example.com. -->
+    <string name="prompt_password">Password needed</string>
+    <string name="prompt_file_key">Encryption key needed</string>
+    <string name="prompt_ssh_password">SSH password needed</string>
+    <string name="prompt_ssh_passphrase">Unlock the SSH key</string>
+    <string name="prompt_ssh_code">The SSH server asks</string>
+    <string name="prompt_ssh_asks">The SSH server asks</string>
+    <string name="prompt_for">For %1$s</string>
+    <string name="prompt_rejected">That didn’t work for %1$s. Try again.</string>
+    <string name="prompt_not_readable">The one saved for %1$s can’t be read right now.</string>
+    <string name="prompt_remember">Save it on this device</string>
+
+    <string name="host_key_unknown_title">Trust this SSH server?</string>
+    <!-- %1$s is a host. -->
+    <string name="host_key_unknown_body">You haven’t connected to %1$s before. Check that this is its key, for example with whoever runs the server.</string>
+    <string name="host_key_trust">Trust and connect</string>
+    <string name="host_key_changed_title">This SSH server has a new key</string>
+    <string name="host_key_changed_body">%1$s isn’t showing the key it had before. The server may have been set up again, or someone may be in between, reading what you send. Ask whoever runs it whether this is the new key.</string>
+    <string name="host_key_accept">Accept the new key</string>
+
+    <!-- The local network. %1$s is an address such as 192.168.1.20:5432. -->
+    <string name="local_network_title">Allow access to your local network</string>
+    <string name="local_network_body">%1$s is on your local network. TablePro can connect once you allow it to reach nearby devices.</string>
+    <string name="local_network_settings_body">%1$s is on your local network, and TablePro isn’t allowed to reach it. In Settings, open Permissions and allow nearby devices.</string>
+    <string name="local_network_allow">Allow</string>
+    <string name="local_network_open_settings">Open Settings</string>
+</resources>

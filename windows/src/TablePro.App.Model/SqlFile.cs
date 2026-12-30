@@ -73,6 +73,9 @@ public sealed class SqlFileEncodingException : IOException
     public string Character { get; }
 }
 
+// Another program wrote the file while it was being saved, so its text was left in place.
+public sealed class SqlFileChangedException(string filePath) : IOException($"{filePath} changed while it was being saved.");
+
 // The encoding comes from the byte order mark, else strict UTF-8, else Latin-1, which takes any bytes.
 public static class SqlFile
 {
@@ -91,9 +94,17 @@ public static class SqlFile
     public static SqlFileRead Read(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        // Taken before the bytes, so a write in between reads as a change later rather than going unseen.
-        var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
-        var (text, format) = Decode(File.ReadAllBytes(path));
+        var (stamp, bytes) = HeldFile.Retry(() =>
+        {
+            // Windows lets no program write or replace the file while this is open, so the stamp is that of these bytes.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            // Taken before the bytes, so elsewhere a write in between reads as a change later rather than going unseen.
+            var stamp = Stamp(path) ?? throw new FileNotFoundException(null, path);
+            using var bytes = new MemoryStream();
+            stream.CopyTo(bytes);
+            return (stamp, bytes.ToArray());
+        });
+        var (text, format) = Decode(bytes);
         return new SqlFileRead(text, format, stamp);
     }
 
@@ -118,8 +129,9 @@ public static class SqlFile
         }
     }
 
-    // Written beside the file, then moved over it, so a failed write leaves the old file whole.
-    public static SqlFileStamp Write(string path, string text, SqlFileFormat format)
+    // Written beside the file, then moved over it, so a failed write leaves the old file whole. `replaces` is the version
+    // the caller means to overwrite; without it, the one there now.
+    public static SqlFileStamp Write(string path, string text, SqlFileFormat format, SqlFileStamp? replaces = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(text);
@@ -138,6 +150,7 @@ public static class SqlFile
         var temporary = Path.Combine(
             Path.GetDirectoryName(full) ?? string.Empty,
             $".{Path.GetFileName(full)}.{Path.GetRandomFileName()}.tmp");
+        var replaced = replaces ?? Stamp(full);
         var moved = false;
         try
         {
@@ -153,21 +166,13 @@ public static class SqlFile
                 stream.Flush(flushToDisk: true);
             }
 
-            // Replace keeps the file's own attributes and access list, which a move would swap for the folder's.
-            if (File.Exists(full))
-            {
-                File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
-            }
-            else
-            {
-                File.Move(temporary, full);
-            }
-
+            Place(temporary, full, replaced);
             moved = true;
         }
         finally
         {
-            if (!moved)
+            // A replace that fails halfway can leave the new file as the only copy.
+            if (!moved && (replaced is null || File.Exists(full)))
             {
                 TryDelete(temporary);
             }
@@ -175,6 +180,28 @@ public static class SqlFile
 
         return Stamp(full) ?? throw new FileNotFoundException(null, full);
     }
+
+    // Moves the file written beside `full` over it. A `full` that no longer has the stamp `replaced` was written by another
+    // program since, so it stays: the save fails, and the next one asks.
+    public static void Place(string temporary, string full, SqlFileStamp? replaced) => HeldFile.Retry(() =>
+    {
+        if (Stamp(full) is not null)
+        {
+            // Lets no program write the file between the check and the replace, which needs the delete shared.
+            using var unwritten = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (Stamp(full) != replaced)
+            {
+                throw new SqlFileChangedException(full);
+            }
+
+            // Keeps the file's own attributes and access list, which a move would swap for the folder's.
+            File.Replace(temporary, full, destinationBackupFileName: null, ignoreMetadataErrors: false);
+        }
+        else
+        {
+            File.Move(temporary, full);
+        }
+    });
 
     // On Windows the new bytes take the access list of the file they replace from the first write, not the folder's.
     private static FileStream CreateBeside(string temporary, string destination)

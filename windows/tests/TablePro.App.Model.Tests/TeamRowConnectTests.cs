@@ -121,6 +121,43 @@ public sealed class TeamRowConnectTests : IDisposable
     }
 
     [Fact]
+    public async Task ATeamsRefusedTokenIsAskedForAgainOnlyByThePerson()
+    {
+        _rows.Secrets = new ConnectionSecrets(DatabasePassword: "expired");
+        _connector.Failures.Enqueue(Errors.Of("driver.access_token_refused"));
+        _view.Answer = _ => new SecretAnswer("fresh", Save: true);
+        var life = New();
+
+        await life.ConnectAsync();
+        var failed = _view.Shown.ToList();
+        await life.ConnectAsync(byPerson: true);
+
+        Assert.Contains("failed driver.access_token_refused", failed);
+        Assert.DoesNotContain("asked DatabasePassword, Rejected", failed);
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.Equal<string?>(
+            ["expired", "fresh"],
+            _connector.SharedRows.Select(connect => connect.Secrets.DatabasePassword));
+        Assert.Empty(_connector.Kept);
+    }
+
+    [Fact]
+    public async Task ATokenATeammateReplacedIsUsedWithoutAsking()
+    {
+        _rows.Secrets = new ConnectionSecrets(DatabasePassword: "expired");
+        _connector.Failures.Enqueue(Errors.Of("driver.access_token_refused"));
+        var life = New();
+        await life.ConnectAsync();
+
+        _rows.Secrets = new ConnectionSecrets(DatabasePassword: "renewed");
+        await life.ConnectAsync(byPerson: true);
+
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.Equal("renewed", _connector.SharedRows[^1].Secrets.DatabasePassword);
+        Assert.DoesNotContain("asked DatabasePassword, Rejected", _view.Shown);
+    }
+
+    [Fact]
     public async Task ARowTheTeamNoLongerListsFailsWithWhy()
     {
         _rows.Rows.Clear();

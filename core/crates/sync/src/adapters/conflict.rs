@@ -8,14 +8,15 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tablepro_records::Kind;
+use tablepro_records::schema::schema;
 
 use super::approval::{self, Contest, Split, split_under};
 use crate::api::adapter::{LocalChange, LocalRecord, RecordAdapter};
 use crate::api::control::{ConflictChoice, TeamConflict, conflict_digest};
 use crate::api::error::SyncError;
-use crate::api::ids::RecordKey;
+use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::state::{
     ApprovalRow, BaseRow, ConflictRow, HeldReason, HeldRow, Row, RowKey, RowRange, Standing, StateStore, Table,
 };
@@ -40,18 +41,36 @@ fn over_members(row: &ConflictRow) -> bool {
     row.mine.is_some() && row.theirs.is_some()
 }
 
+// Whether a team's conflict has no copy both sides agreed on: a question over a removal stands against an empty base,
+// and a save over an open question drops the base it had.
+pub fn lacks_base(row: &ConflictRow) -> bool {
+    matches!(row.key.scope, ScopeName::Team(_))
+        && row.base.as_ref().and_then(Value::as_object).is_none_or(Map::is_empty)
+}
+
+// Whether this device writes the member at all. One a newer build wrote, or one a team drops, stays as the team has it.
+fn is_written_here(row: &ConflictRow, name: &str) -> bool {
+    row.key
+        .kind
+        .known()
+        .and_then(|kind| schema(kind).field(name))
+        .is_some_and(|field| field.class.is_pushed())
+}
+
 // The members the person decides: changed on both sides to different values, or, against a deletion, changed on the
-// side that kept the record.
+// side that kept the record. With no base, a member only one side has is asked about too: nothing says which side
+// changed it, and a tunnel from one side beside the other's password opens for nobody.
 pub fn contested(row: &ConflictRow) -> Vec<String> {
     let base = row.base.as_ref();
     let (mine, theirs) = (row.mine.as_ref(), row.theirs.as_ref());
+    let lacks_base = lacks_base(row);
     names([base, mine, theirs])
         .into_iter()
         .filter(|name| {
             let held = member(base, name);
             let (left, right) = (member(mine, name), member(theirs, name));
             if over_members(row) {
-                left != held && right != held && left != right
+                left != right && ((left != held && right != held) || (lacks_base && is_written_here(row, name)))
             } else {
                 left.or(right) != held
             }
@@ -124,15 +143,16 @@ pub fn overlay(onto: &Value, from: Option<&Value>, names: &[String]) -> Value {
 }
 
 // What a pull of a record with an open conflict merges: the base it had before the conflict in the contested members,
-// and the device's own values in them, beside the store's copy and the base for the rest. Against a deletion the row
-// alone has the device's side: the store may still show the team's last copy, or nothing. A row with no base stands
-// against one with no members, or a deletion would end the conflict unasked.
+// and the device's own values in them, beside the store's copy and the base for the rest. Against a deletion, and while
+// the store has no copy of a team's item, the row alone has the device's side: the store may still show the team's last
+// copy, or nothing. A row with no base stands against one with no members, or a deletion would end the conflict unasked
+// and a later pull would take a member only one side has as agreed.
 pub fn sides(
     row: &ConflictRow,
     base: Option<&BaseRow>,
     stored: Option<&LocalRecord>,
 ) -> (Option<BaseRow>, Option<LocalRecord>) {
-    if !over_members(row) {
+    if !over_members(row) || (stored.is_none() && matches!(row.key.scope, ScopeName::Team(_))) {
         let base = base.map(|base| BaseRow {
             deleted: None,
             fields: Some(row.base.clone().unwrap_or_else(|| Value::Object(Default::default()))),
@@ -147,10 +167,13 @@ pub fn sides(
     }
     let names = contested(row);
     let base = base.map(|base| BaseRow {
-        fields: base
-            .fields
-            .as_ref()
-            .map(|fields| overlay(fields, row.base.as_ref(), &names)),
+        fields: base.fields.as_ref().map(|fields| {
+            if lacks_base(row) {
+                Value::Object(Default::default())
+            } else {
+                overlay(fields, row.base.as_ref(), &names)
+            }
+        }),
         ..base.clone()
     });
     let stored = stored.map(|stored| LocalRecord {
@@ -339,8 +362,12 @@ fn outcome(
                     Contest::None
                 }
             };
-            let split = split_under(kind, key, stored, &fields, rows, &contest);
+            let mut split = split_under(kind, key, stored, &fields, rows, &contest);
             if split.hold {
+                // Taking the team's side takes back a refusal of it, or the record would stay out with nothing asking.
+                if shown {
+                    approval::ask_again(&mut split, rows);
+                }
                 Outcome::Hold(split, fields)
             } else {
                 Outcome::Put(split.fields.clone(), Some(split))
@@ -373,7 +400,7 @@ mod tests {
     use tablepro_records::Kind;
 
     use super::*;
-    use crate::api::ids::{ChangeTag, ScopeName};
+    use crate::api::ids::ChangeTag;
 
     fn key() -> RecordKey {
         RecordKey::new(
@@ -444,6 +471,25 @@ mod tests {
             stored.unwrap().fields,
             json!({"name": "mine", "query": "q", "keyword": "k"})
         );
+    }
+
+    // A teammate added the item back, so its copy waits whole for the review, or is held for a colliding id. Read as the
+    // device's deletion, Keep Mine would delete it for the team. In a personal record nothing waits: the person deleted it.
+    #[test]
+    fn a_team_s_item_the_store_lacks_has_the_device_s_side_in_the_open_conflict() {
+        let mine = json!({"name": "mine", "query": "q"});
+        for (scope, side) in [(key().scope, Some(&mine)), (ScopeName::Personal, None)] {
+            let mut conflict = row(
+                json!({"name": "a", "query": "q"}),
+                Some(mine.clone()),
+                Some(json!({"name": "theirs", "query": "q"})),
+            );
+            conflict.key.scope = scope;
+
+            let (_, held) = sides(&conflict, None, None);
+
+            assert_eq!(held.map(|held| held.fields).as_ref(), side, "{scope}");
+        }
     }
 
     fn waiting(field: &str, pulled: Value, kept: Value) -> ApprovalRow {
@@ -581,5 +627,76 @@ mod tests {
         assert!(!taken.hold);
         assert!(taken.put.is_empty());
         assert_eq!(taken.fields, merged);
+    }
+
+    fn over_connection(base: Option<Value>, mine: &Value, theirs: &Value) -> ConflictRow {
+        ConflictRow {
+            key: connection(),
+            base,
+            mine: Some(mine.clone()),
+            theirs: Some(theirs.clone()),
+        }
+    }
+
+    #[test]
+    fn with_no_base_a_member_only_one_side_has_goes_with_the_choice() {
+        let plain = json!({"name": "Shop", "host": "db.internal"});
+        let tunneled =
+            json!({"name": "Again", "host": "db.internal", "sshConfig": {"enabled": true, "host": "bastion"}});
+        for base in [None, Some(json!({}))] {
+            for (mine, theirs) in [(&tunneled, &plain), (&plain, &tunneled)] {
+                let conflict = over_connection(base.clone(), mine, theirs);
+
+                assert_eq!(contested(&conflict), ["name", "sshConfig"], "{base:?}");
+                assert_eq!(settled(&conflict, ConflictChoice::KeepMine).as_ref(), Some(mine));
+                assert_eq!(settled(&conflict, ConflictChoice::KeepTheirs).as_ref(), Some(theirs));
+            }
+        }
+        let agreed = over_connection(
+            Some(plain.clone()),
+            &tunneled,
+            &json!({"name": "Theirs", "host": "db.internal"}),
+        );
+        assert_eq!(contested(&agreed), ["name"]);
+    }
+
+    // The question would offer a choice this device cannot carry out.
+    #[test]
+    fn with_no_base_a_member_this_device_never_writes_is_not_asked_about() {
+        let mine = json!({"name": "Mine"});
+        let theirs = json!({"name": "Theirs", "startupCommands": "SET x = 1", "newer": {"a": 1}});
+        let conflict = over_connection(None, &mine, &theirs);
+
+        assert_eq!(contested(&conflict), ["name"]);
+        assert_eq!(
+            settled(&conflict, ConflictChoice::KeepMine),
+            Some(json!({"name": "Mine", "startupCommands": "SET x = 1", "newer": {"a": 1}}))
+        );
+    }
+
+    #[test]
+    fn a_later_pull_finds_a_conflict_with_no_base_as_it_was() {
+        let mine = json!({"name": "Mine", "host": "db.internal", "color": "Red"});
+        let theirs = json!({"name": "Theirs", "host": "db.internal"});
+        let base = BaseRow {
+            key: connection(),
+            tag: ChangeTag::Service("t1".to_owned()),
+            version: Some(2),
+            revision: Some(2),
+            epoch: None,
+            deleted: None,
+            fields: Some(theirs.clone()),
+            created_ms: None,
+        };
+        let stored = LocalRecord {
+            record_id: connection().record_id,
+            fields: json!({"name": "Theirs", "host": "db.internal"}),
+            standing: Standing::Syncs,
+        };
+
+        let (base, stored) = sides(&over_connection(None, &mine, &theirs), Some(&base), Some(&stored));
+
+        assert_eq!(base.unwrap().fields, Some(json!({})));
+        assert_eq!(stored.unwrap().fields, mine);
     }
 }

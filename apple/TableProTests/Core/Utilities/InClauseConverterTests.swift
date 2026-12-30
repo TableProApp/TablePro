@@ -172,4 +172,13 @@ struct InClauseConverterTests {
         let converter = makeConverter(columnIndex: 0, columnTypes: [.blob(rawType: "blob")])
         #expect(converter.generateInClause(rows: [["AB"], [.bytes(Data([0xFF]))]]) == "('AB', X'FF')")
     }
+
+    @Test("The driver writes the values of a type it knows, and any it does not stay text")
+    func typedValues() {
+        let converter = InClauseConverter(
+            columnIndex: 0, columnTypes: [.timestamp(rawType: "TIMESTAMP(0)")], escapeStringLiteral: nil,
+            typedLiteral: { value, type in value.asText == "x" ? nil : "\(type)<\(value.asText ?? "")>" }
+        )
+        #expect(converter.generateInClause(rows: [["2020"], [nil], ["x"]]) == "(TIMESTAMP(0)<2020>, 'x')")
+    }
 }

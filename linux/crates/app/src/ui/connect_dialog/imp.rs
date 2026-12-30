@@ -1,4 +1,5 @@
 use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use glib::subclass::Signal;
@@ -153,7 +154,7 @@ pub struct ConnectDialog {
     /// What the password row holds: a server's password, or a file's key.
     pub shown_secret: Cell<Option<LoginSecret>>,
     // What was typed in the password row as the other one of the two, to give back when the engine changes back.
-    pub other_password: RefCell<SecretString>,
+    pub other_passwords: RefCell<HashMap<LoginSecret, SecretString>>,
     /// Set while the code writes rows, so its writes are not taken for
     /// the user's.
     pub updating: Cell<bool>,

@@ -10,8 +10,8 @@ use tablepro_core::credentials::{
     CredentialInteraction, CredentialPrompter, SecretError, SecretItems, SecretKind, SecretLookup, SecretVault,
 };
 use tablepro_core::{
-    ConnectEnvironment, ConnectionWarning, Credentials, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint,
-    FileKey, LivenessPolicy, SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
+    ConnectEnvironment, ConnectionWarning, DatabaseDriver, DriverError, DriverRegistry, FileEndpoint, FileKey,
+    LivenessPolicy, SafeModeLevel, UnsupportedFeature, WorkspaceSettings,
 };
 use tablepro_mcp::TokenVault;
 use tablepro_session::runtime::Tasks;
@@ -41,6 +41,7 @@ use crate::library::{
     library_icon, parse_id, refuse_moved_file, tls_config,
 };
 use crate::library_contents::{LibraryConnectionRecord, stored_connection};
+use crate::login_answers::{HeldSecrets, LoginPrompter};
 use crate::mcp::open_sessions::OpenSessions;
 use crate::mcp::{HistoryAccess, StoredTokens};
 use crate::prompter::{HostPrompter, HostPrompterBridge};
@@ -314,7 +315,11 @@ impl Core {
                 read: saved.clone(),
             });
             let credentials = Arc::new(Prefilled::new(&saved, dialed, secrets));
-            let pending = log_in(
+            let asking = prompter.map(|app| LoginPrompter::new(app, saved.clone(), credentials.typed.clone()));
+            let prompter = asking
+                .clone()
+                .map(|asking| Arc::new(asking) as Arc<dyn CredentialPrompter>);
+            let logged_in = log_in(
                 &saved,
                 database.as_deref(),
                 &registry,
@@ -323,9 +328,22 @@ impl Core {
                 prompter.as_ref(),
                 cancel,
             )
-            .await?;
+            .await;
+            let answers = asking.map(|asking| asking.end()).unwrap_or_default();
+            let mut keep = keep.into_typed();
+            keep.retain(|(kind, _)| answers.iter().all(|answer| answer.kind != *kind));
+            // A login the database refused went through the SSH server first.
+            if logged_in.as_ref().map_or_else(
+                |error| matches!(error.code(), "driver.auth" | "driver.access_token_refused"),
+                |_| true,
+            ) {
+                let accepted = answers.into_iter().filter(|answer| answer.remember);
+                let accepted = accepted.map(|answer| (answer.kind, answer.secret)).collect();
+                keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, accepted, true).await;
+            }
+            let pending = logged_in?;
             let opened_file = opened_with_key(&registry, &saved, &pending);
-            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep.into_typed(), opened_file).await;
+            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, keep, opened_file).await;
             let session = Session::start(
                 pending,
                 SessionDeps {
@@ -762,7 +780,7 @@ impl SecretVault for DialedVault {
 
 // Secrets the form or a prompt holds go into the request first; the rest come from the vault.
 struct Prefilled {
-    typed: Arc<Mutex<Vec<(SecretKind, SecretString)>>>,
+    typed: HeldSecrets,
     keyring: KeyringCredentials,
 }
 
@@ -827,7 +845,7 @@ fn request_secret(request: &ConnectRequest, kind: SecretKind) -> Option<&SecretS
         }
     };
     match (kind, credentials, ssh.as_ref().map(|ssh| &ssh.auth)) {
-        (SecretKind::DatabasePassword, Credentials::Password { password, .. }, _) => Some(password),
+        (SecretKind::DatabasePassword, login, _) => login.secret(),
         (SecretKind::SshPassword, _, Some(SshAuth::Password { password })) => Some(password),
         (SecretKind::SshPassphrase, _, Some(SshAuth::PrivateKey { passphrase, .. })) => passphrase.as_ref(),
         _ => None,
@@ -847,7 +865,11 @@ fn fill(request: &mut ConnectRequest, typed: &[(SecretKind, SecretString)]) {
     for (kind, secret) in typed {
         let secret = secret.clone();
         match (kind, &mut *credentials, ssh.as_mut().map(|ssh| &mut ssh.auth)) {
-            (SecretKind::DatabasePassword, Credentials::Password { password, .. }, _) => *password = secret,
+            (SecretKind::DatabasePassword, login, _) => {
+                if let Some(slot) = login.secret_mut() {
+                    *slot = secret;
+                }
+            }
             (SecretKind::SshPassword, _, Some(SshAuth::Password { password })) => *password = secret,
             (SecretKind::SshPassphrase, _, Some(SshAuth::PrivateKey { passphrase, .. })) => {
                 *passphrase = Some(secret);
@@ -1484,6 +1506,52 @@ mod tests {
         assert_eq!(after_save.as_deref(), Some("saved since"));
     }
 
+    // The app asks for a token again once the server refused the stored one, so the one that logged in replaces it.
+    #[tokio::test]
+    async fn a_token_a_connect_proved_replaces_the_stored_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = ConnectionStore::new(&storage_paths(dir.path()));
+        let vault: Arc<dyn SecretVault> = Arc::new(Vault::default());
+        let tasks = runtime::tasks().unwrap();
+        let writes = LibraryWrites::default();
+        for (mode, expected) in [
+            (tablepro_core::AuthMode::EntraToken, "typed"),
+            (tablepro_core::AuthMode::Password, "stored"),
+        ] {
+            let mut saved = blank(Uuid::new_v4());
+            saved.driver_id = "mssql".to_owned();
+            saved.host = "db.internal".to_owned();
+            saved.set_login_mode(mode);
+            store.upsert_blocking(saved.clone()).unwrap();
+            for kind in [SecretKind::DatabasePassword, SecretKind::SshPassword] {
+                vault
+                    .store(saved.id, kind, &SecretString::from("stored"), "label")
+                    .await
+                    .unwrap();
+            }
+            let typed = [SecretKind::DatabasePassword, SecretKind::SshPassword]
+                .map(|kind| (kind, SecretString::from("typed")))
+                .to_vec();
+
+            keep_proved_secrets(&store, &vault, &writes, &tasks, &saved, typed, false).await;
+
+            let held = |kind| {
+                let vault = vault.clone();
+                async move { vault.load(saved.id, kind).await.unwrap().found().unwrap() }
+            };
+            assert_eq!(
+                held(SecretKind::DatabasePassword).await.expose_secret(),
+                expected,
+                "{mode:?}"
+            );
+            assert_eq!(
+                held(SecretKind::SshPassword).await.expose_secret(),
+                "stored",
+                "{mode:?}"
+            );
+        }
+    }
+
     // A key replaces a stored one, so a connect that ends after its file became a server must not reach that rule.
     #[tokio::test]
     async fn a_file_s_key_is_not_kept_for_the_server_its_connection_became() {
@@ -1592,7 +1660,7 @@ mod tests {
 
     fn value(request: &ConnectRequest, kind: SecretKind) -> &str {
         let RequestTarget::Network {
-            credentials: Credentials::Password { password, .. },
+            credentials: tablepro_core::Credentials::Password { password, .. },
             ssh: Some(ssh),
             ..
         } = &request.target

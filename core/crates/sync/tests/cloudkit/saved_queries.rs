@@ -73,6 +73,7 @@ fn icloud(rig: &Rig, history: &SavedQueryDatabase) -> CloudKitSync {
         journal: Journal::default(),
         events: None,
         last_account: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     })
 }
 

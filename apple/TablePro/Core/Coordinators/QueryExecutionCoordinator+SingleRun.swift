@@ -58,7 +58,9 @@ extension QueryExecutionCoordinator {
     }
 
     func startSingleRun(_ request: SingleRunRequest, onTab tabId: UUID) {
-        guard let run = TabRun.begin(onTab: tabId, parameters: request.bound?.parameters ?? [], in: parent) else { return }
+        guard let run = TabRun.begin(
+            onTab: tabId, parameters: request.bound?.parameters ?? [], trigger: request.trigger, in: parent
+        ) else { return }
         runSingle(request, in: run)
     }
 
@@ -98,6 +100,7 @@ extension QueryExecutionCoordinator {
         let safeModeIsReadOnly = parent.runsAtReadOnly
         let held = parent.manualCommitRun(skipped: isTableTab || isAutoLoad)
         let bound = request.bound
+        let expectsFloats = parent.tableReadExpectsFloats(for: tab, sql: sql)
         let failureOutput = ServerOutputBox()
 
         run.launch { [weak self] run in
@@ -146,7 +149,7 @@ extension QueryExecutionCoordinator {
                             return try await queryExecutor.executeQuery(
                                 driver: driver,
                                 sql: sent.sql,
-                                parameters: bound?.values ?? keyValues?.map { $0 as Any? },
+                                parameters: bound?.values ?? keyValues?.map { $0 as Any? } ?? (expectsFloats ? [] : nil),
                                 rowCap: sent.rowCap,
                                 safeModeIsReadOnly: safeModeIsReadOnly,
                                 // The sink path is byte-identical only where no post-fetch pass rewrites the rows: it
@@ -202,8 +205,8 @@ extension QueryExecutionCoordinator {
                     schemaTask?.cancel()
                     return
                 }
-                // A menu or value window opened during the read names rows by position, so a tick's rows wait for the next one.
-                guard trigger != .autoRefresh || !parent.autoRefreshHeldByTransientUI(tabId) else {
+                // The tab may have changed since the tick, so its rows go in only if a refresh may still run.
+                guard trigger != .autoRefresh || parent.autoRefreshMayInstallRows(tabId) else {
                     schemaTask?.cancel()
                     return
                 }

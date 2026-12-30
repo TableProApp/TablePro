@@ -33,7 +33,7 @@ public sealed partial class ShellTests
             "SELECT i AS id, DATE '2024-12-31' + i::INTEGER AS day, TIMESTAMP '2024-12-31 23:59:58' AS stamp, "
             + "'2024-12-31' AS note FROM range(12) AS t(i)");
         app.Chord(
-            () => app.Find("QueryStatus").Name.StartsWith("Rows: ", StringComparison.Ordinal),
+            () => AppSession.TextOf(app.Find("QueryStatus")).StartsWith("Rows: ", StringComparison.Ordinal),
             VirtualKeyShort.CONTROL,
             VirtualKeyShort.ENTER);
         var grid = app.Find("ResultsGrid");

@@ -263,6 +263,13 @@ impl DataGrid {
         self.refresh_actions();
     }
 
+    // The page on screen read again on a timer, which must not move it under the user.
+    pub(crate) fn refresh_rows(&self, rows: Vec<RowData>, row_base: u64) {
+        let view = selection::ViewStart::capture(self);
+        self.replace_rows(rows, row_base);
+        view.apply(self);
+    }
+
     /// Add rows under the ones the grid holds, as Load More does.
     pub fn append_rows(&self, rows: Vec<RowData>) {
         self.store().append(rows);
@@ -285,6 +292,14 @@ impl DataGrid {
 
     pub fn selected_count(&self) -> u32 {
         self.selection().selection().size() as u32
+    }
+
+    // Something open acts on the row it was opened at.
+    pub(crate) fn holds_transient_ui(&self) -> bool {
+        let imp = self.imp();
+        imp.menu_target.borrow().is_some()
+            || imp.highlight_dialog.upgrade().is_some()
+            || imp.menus.get().is_some_and(grid_menu::GridMenus::has_open_popover)
     }
 
     pub(crate) fn row_base(&self) -> u64 {

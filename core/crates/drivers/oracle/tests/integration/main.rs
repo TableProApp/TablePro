@@ -8,6 +8,7 @@ mod catalog;
 mod cells;
 mod column_defaults;
 mod conformance_engine;
+mod date_text;
 mod debugger;
 mod debugger_ends;
 mod debugger_routines;

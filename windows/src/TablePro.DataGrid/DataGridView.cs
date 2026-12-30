@@ -404,6 +404,10 @@ public sealed partial class DataGridView : UserControl, IGridWindow
 
     public double HeaderHeight => _headerHeight;
 
+    // A drag, a turn of the wheel or a copy under way, which new data would cut short.
+    public bool IsTrackingInteraction =>
+        _dragging || _copy is not null || IsMovingColumn || IsGliding || HeaderCells().Any(header => header.IsResizing);
+
     public static bool IsSoftwareRendering => s_device?.IsSoftware ?? false;
 
     public event EventHandler<GridSort>? SortRequested;
@@ -576,36 +580,58 @@ public sealed partial class DataGridView : UserControl, IGridWindow
         RaiseStatusChanges();
     }
 
+    // Where the grid stands now, for a host that replaces its data and says where these rows went.
+    public GridPlace Place => new(
+        _viewY <= 0 ? null : FirstRowAnchor().Row, _selection.AnchorRow, _selection.FocusRow, _selection.Kind);
+
     // For a list read on a timer: the view, sort and selection stay, the selection on row where the host names one.
-    public void ReplaceData(IGridData data, int? row)
+    // Everything, kept as such, would take in the rows that are new beside the one named.
+    public void ReplaceData(IGridData data, int? row) => ReplaceData(data, row is { } named
+        ? Place with
+        {
+            AnchorRow = named,
+            FocusRow = named,
+            Kind = _selection.Kind == SelectionKind.All ? SelectionKind.Rows : _selection.Kind,
+        }
+        : Place);
+
+    // Data read again in place: the sort, the widths and the columns stay, and the view and the selection go to place.
+    public void ReplaceData(IGridData data, GridPlace place)
     {
         ArgumentNullException.ThrowIfNull(data);
-        var (x, y, sort, kind) = (_viewX, _viewY, _sort, _selection.Kind);
-        var (anchorRow, anchorColumn) = (row ?? _selection.AnchorRow, _selection.AnchorColumn);
-        var (focusRow, focusColumn) = (row ?? _selection.FocusRow, _selection.FocusColumn);
+        ArgumentNullException.ThrowIfNull(place);
+        var (x, part, sort) = (_viewX, FirstRowAnchor().Part, _sort);
+        var (anchorColumn, focusColumn) = (_selection.AnchorColumn, _selection.FocusColumn);
         SetData(data);
         // Not through Sort, which says the order out loud on every read.
         _sort = sort;
         RebindHeaders();
-        // Everything, kept as such, would take in the rows that are new beside the one named.
-        if (kind == SelectionKind.Rows || (kind == SelectionKind.All && row is not null))
+        if (place.AnchorRow is not { } anchorRow)
+        {
+            _selection.Select(place.FocusRow, focusColumn, extend: false);
+        }
+        else if (place.Kind == SelectionKind.Rows)
         {
             _selection.SelectRows(anchorRow, extend: false, anchorColumn);
-            _selection.SelectRows(focusRow, extend: true, focusColumn);
+            _selection.SelectRows(place.FocusRow, extend: true, focusColumn);
         }
         else
         {
             _selection.Select(anchorRow, anchorColumn, extend: false);
-            _selection.Select(focusRow, focusColumn, extend: true);
-            if (kind == SelectionKind.All)
+            _selection.Select(place.FocusRow, focusColumn, extend: true);
+            if (place.Kind == SelectionKind.All)
             {
                 _selection.SelectAll();
             }
         }
         _selection.Clamp(RowCount, ColumnCount);
-        // ScrollTo clamps to the ScrollViewer's extent, which takes the new height in a layout pass.
+        // The view is clamped to the ScrollViewer's extent, which takes the new height in a layout pass.
         _scroller.UpdateLayout();
-        ScrollTo(x, y);
+        PlaceFirstRow(place.FirstRow is { } first ? (first, part) : (0, 0.0));
+        var y = _viewY;
+        UpdateExtent();
+        _scroller.UpdateLayout();
+        MoveView(x, y);
         UpdateSelectionBoxes();
         UpdateFocusBox();
     }

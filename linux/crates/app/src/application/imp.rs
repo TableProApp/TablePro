@@ -187,6 +187,7 @@ impl ApplicationImpl for TableProApplication {
             services.open_sessions().freeze_for_quit();
             // Bounded by the request timeout; without a PostHog key there is nothing to flush.
             services.telemetry().flush();
+            services.finish_account_refresh();
         }
         self.obj().stop_mcp();
         self.windows.clear();

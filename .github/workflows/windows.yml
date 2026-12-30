@@ -122,6 +122,9 @@ jobs:
       - name: Test the interop library
         # The test build runs cargo for the core first (windows/CONTRIBUTING.md).
         working-directory: windows
+        env:
+          # A test whose failure XAML raised leaves a minidump here (windows/tests/Shared/WinUiApp.cs).
+          TABLEPRO_CRASH_DUMPS: ${{ runner.temp }}/crash-dumps
         run: dotnet test --solution TablePro.slnx
 
       # The app and its UI tests build on Windows only (windows/CONTRIBUTING.md). The UI tests run the
@@ -214,7 +217,7 @@ jobs:
           Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Id = 1000, 1001, 1026 } -ErrorAction SilentlyContinue |
             Where-Object { $_.Message -match 'TablePro' } |
             Format-List TimeCreated, Id, Message | Out-File "$folder/events.txt"
-          if (Get-ChildItem $folder -Filter '*.dmp') {
+          if (Get-ChildItem $folder -Filter 'TablePro.exe.*.dmp') {
             Copy-Item "$env:RUNNER_TEMP/app/TablePro.exe" $folder
             Get-ChildItem windows/src/TablePro.App/bin -Recurse -Filter TablePro.pdb |
               Where-Object { $_.Directory.Name -eq 'native' } | Copy-Item -Destination $folder

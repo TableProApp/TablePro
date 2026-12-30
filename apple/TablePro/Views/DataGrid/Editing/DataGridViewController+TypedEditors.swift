@@ -41,6 +41,7 @@ extension DataGridViewController {
         if columnType.isBooleanType { return .boolean }
         if columnType.supportsElementEditing { return listsArrayElements(cell, columnType: columnType) ? .array : .inlineText }
         if columnType.isVectorType {
+            if cell.value.asBytes != nil { return .blob }
             return cell.value.asText.map(VectorLiteral.isVectorText) == true ? .vector : .inlineText
         }
         if !allowedValues.isEmpty { return columnType.isSetType ? .set : .enumeration }

@@ -38,6 +38,8 @@ struct FilterSQLGenerator {
     private let stringEscapes: SQLStringEscapes
     private let databaseType: DatabaseType?
     private let regexFilters: RegexFilterSyntax
+    private let castsJSON: Bool
+    private let widensFloats: Bool
 
     init(
         dialect: SQLDialectDescriptor,
@@ -46,10 +48,13 @@ struct FilterSQLGenerator {
         quoteIdentifier: ((String) -> String)? = nil,
         stringLiteralPrefix: String = "",
         databaseType: DatabaseType? = nil,
-        stringEscapes: SQLStringEscapes? = nil
+        stringEscapes: SQLStringEscapes? = nil,
+        server: PluginServerIdentity? = nil
     ) {
         self.dialect = dialect
         self.databaseType = databaseType
+        self.widensFloats = databaseType.map { MySQLServerValues.sendsWholeFloats($0, server: server) } ?? false
+        self.castsJSON = databaseType.map { MySQLServerValues.comparesJSONByValue($0, server: server) } ?? false
         self.regexFilters = databaseType
             .flatMap { PluginMetadataRegistry.shared.snapshot(for: $0) }?.capabilities.regexFilters ?? .dialect
         self.quoteIdentifierFn = quoteIdentifier ?? quoteIdentifierFromDialect(dialect, databaseType: databaseType)
@@ -220,12 +225,15 @@ struct FilterSQLGenerator {
             guard let secondValue = filter.secondValue, !secondValue.isEmpty else { return nil }
             let lower = renderLiteral(filter.value, columnType: columnType).sqlText
             let upper = renderLiteral(secondValue, columnType: columnType).sqlText
+            // MySQL's BETWEEN reads both ends of a JSON range as strings.
+            if comparesJSONByValue(columnType) { return "(\(quotedColumn) >= \(lower) AND \(quotedColumn) <= \(upper))" }
             return "\(quotedColumn) BETWEEN \(lower) AND \(upper)"
 
         case .regex:
             let operand = patternOperand(quotedColumn, columnType: columnType)
             return generateRegexCondition(
-                column: operand, pattern: filter.value, ignoresCase: !filter.isCaseSensitive
+                column: operand, pattern: filter.value,
+                ignoresCase: !filter.isCaseSensitive || showsOracleRegion(columnType)
             )
         }
     }
@@ -270,18 +278,37 @@ struct FilterSQLGenerator {
     /// to text is valid on every column and a bare operand is not. A plain `=` keeps the
     /// column's own type and its index.
     private func patternOperand(_ column: String, columnType: ColumnType?) -> String {
+        if let shown = oracleTemporalText(column, columnType: columnType) { return shown }
         guard let castType = dialect.textCastTypeName,
               !ColumnTypeSQLQuoting.isCharacterType(columnType) else { return column }
         return "CAST(\(column) AS \(castType))"
     }
 
+    private func oracleTemporalText(_ column: String, columnType: ColumnType?) -> String? {
+        Self.oracleTemporalText(column, columnType: columnType, databaseType: databaseType)
+    }
+
+    private func showsOracleRegion(_ columnType: ColumnType?) -> Bool {
+        guard databaseType == .oracle, let typeName = columnType?.rawType else { return false }
+        return OracleTemporalText.ignoresCase(typeName: typeName)
+    }
+
+    // Oracle alone: its type family also holds engines that show a date another way.
+    static func oracleTemporalText(_ column: String, columnType: ColumnType?, databaseType: DatabaseType?) -> String? {
+        guard databaseType == .oracle, let columnType, columnType.isDateType, let typeName = columnType.rawType else { return nil }
+        return OracleTemporalText.expression(column, typeName: typeName)
+    }
+
     // MARK: - Case Sensitivity
 
     private func caseFolding(for filter: TableFilter, columnType: ColumnType?) -> PluginSQLCaseFolding {
-        let matchesCase = filter.isCaseSensitive
+        let compares = Self.comparisonOperators.contains(filter.filterOperator)
+        // A date matched as text can hold a region's name.
+        let matchesDateText = !compares && oracleTemporalText("", columnType: columnType) != nil
+        let matchesCase = filter.isCaseSensitive && !(matchesDateText && showsOracleRegion(columnType))
             || !filter.filterOperator.supportsCaseSensitivity
-            || !allowsCaseFolding(columnType)
-            || Self.comparisonOperators.contains(filter.filterOperator) && hasNoCase(columnType)
+            || !(allowsCaseFolding(columnType) || matchesDateText)
+            || compares && hasNoCase(columnType)
         return PluginSQLCaseFolding.resolve(
             style: dialect.caseSensitivityStyle,
             foldFunction: dialect.caseFoldFunction,
@@ -328,7 +355,9 @@ struct FilterSQLGenerator {
         negated: Bool,
         folding: PluginSQLCaseFolding
     ) -> String? {
-        let parsed = FilterOperand.listItems(values)
+        let parsed = comparesJSONByValue(columnType)
+            ? MySQLJSONLiteral.listItems(values)
+            : FilterOperand.listItems(values)
         guard !parsed.isEmpty else { return nil }
 
         var literals: [String] = []
@@ -522,11 +551,19 @@ struct FilterSQLGenerator {
     // MARK: - Value Escaping
 
     private func renderLiteral(_ value: String, columnType: ColumnType?) -> RenderedLiteral {
-        guard !FilterOperand.readsAsNullLiteral(value, columnType: columnType) else { return .null }
         let trimmed = value.trimmingCharacters(in: .whitespaces)
+        // Ahead of the NULL keyword: `null` is a JSON value, and not the same as a column that holds NULL.
+        if comparesJSONByValue(columnType), MySQLJSONLiteral.isJSON(trimmed) {
+            return .value(MySQLJSONLiteral.cast(quotedLiteral(escapeStringValue(trimmed))))
+        }
+        guard !FilterOperand.readsAsNullLiteral(value, columnType: columnType) else { return .null }
 
         if let booleanLiteral = booleanLiteral(for: trimmed, columnType: columnType) {
             return .value(booleanLiteral)
+        }
+
+        if let compared = comparedFloat(trimmed, columnType: columnType) {
+            return .value(quotedLiteral(compared))
         }
 
         if ColumnTypeSQLQuoting.isNumericLiteral(trimmed, for: columnType) && !quotesNumbers(of: columnType) {
@@ -544,10 +581,25 @@ struct FilterSQLGenerator {
         return .value(quotedLiteral(escapeStringValue(trimmed)))
     }
 
+    // Only a number spelled as the grid shows a FLOAT: 16777217 is not one, and rounding it would move a range's end.
+    private func comparedFloat(_ value: String, columnType: ColumnType?) -> String? {
+        guard widensFloats, let type = columnType?.rawType, MySQLServerValues.isFloatWithoutDecimals(type),
+              let float = Float(value),
+              Double(float.description) == Double(value) || float.magnitude == .greatestFiniteMagnitude
+        else { return nil }
+        return MySQLServerValues.comparedFloat(value)
+    }
+
+    private func comparesJSONByValue(_ columnType: ColumnType?) -> Bool {
+        guard castsJSON, case .json? = columnType else { return false }
+        return true
+    }
+
     // Oracle reads a quoted date through NLS_DATE_FORMAT, `DD-MON-RR` by default, and rejects
     // `'2024-01-05'` with ORA-01861; its ANSI literals take exactly these shapes, the time with seconds.
     private func oracleTemporalLiteral(_ value: String, columnType: ColumnType?) -> String? {
         guard family == .oracle, let columnType, columnType.isDateType, !columnType.isTimeOnly else { return nil }
+        if databaseType == .oracle, let zoned = OracleTemporalText.zonedLiteral(value) { return zoned }
         let characters = Array(value)
         let isDigit: (Int) -> Bool = { characters[$0].isASCII && characters[$0].isNumber }
         guard characters.count >= 10, [0, 1, 2, 3, 5, 6, 8, 9].allSatisfy(isDigit),

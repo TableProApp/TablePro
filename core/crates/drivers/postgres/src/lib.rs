@@ -11,6 +11,7 @@ mod cancel;
 mod capabilities;
 mod catalog;
 mod catalog_release;
+mod cockroach_activity;
 mod codec;
 mod commit_resolution;
 mod connection;

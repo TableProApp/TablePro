@@ -131,6 +131,14 @@ impl GridMenus {
         }
     }
 
+    pub fn has_open_popover(&self) -> bool {
+        self.cell.is_visible()
+            || self.row_numbers.is_visible()
+            || self.empty.as_ref().is_some_and(|popover| popover.is_visible())
+            || self.reference_chooser.is_visible()
+            || self.choices.as_ref().is_some_and(|popover| popover.is_visible())
+    }
+
     /// The popovers are the grid's children beside its template's, which
     /// the grid lets go of itself.
     pub fn unparent(&self) {

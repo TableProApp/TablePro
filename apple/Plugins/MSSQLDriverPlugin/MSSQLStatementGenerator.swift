@@ -100,7 +100,7 @@ struct MSSQLStatementGenerator {
         var parameters: [PluginCellValue] = []
         let valueList = try written.map { cell -> String in
             if let sql = Self.expression(cell.value, isMarked: expressionColumns.contains(cell.index)) { return sql }
-            if let sql = copiedVariant(cell.value, type: valueTypes[cell.index], column: cell.column) { return sql }
+            if let sql = typedVariant(cell.value, type: valueTypes[cell.index], column: cell.column) { return sql }
             parameters.append(cell.value)
             return try placeholder(for: cell.column, value: cell.value, rowIndex: rowIndex)
         }
@@ -128,6 +128,11 @@ struct MSSQLStatementGenerator {
             if let sql = Self.expression(
                 cellChange.newValue,
                 isMarked: expressionColumns.contains(cellChange.columnIndex)
+            ) {
+                return "\(column) = \(sql)"
+            }
+            if let sql = typedVariant(
+                cellChange.newValue, type: change.valueTypes?[cellChange.columnIndex], column: cellChange.columnName
             ) {
                 return "\(column) = \(sql)"
             }
@@ -184,19 +189,25 @@ struct MSSQLStatementGenerator {
 
     private func placeholder(for column: String, value: PluginCellValue, rowIndex: Int) throws -> String {
         guard let typeName = typeName(of: column), MSSQLVariantValue.isVariant(typeName: typeName) else { return "?" }
-        let placeholder = value.asBytes.map { MSSQLVariantValue.placeholder(isBinary: true, length: $0.count) }
-            ?? MSSQLVariantValue.placeholder(isBinary: false, length: value.asText?.utf16.count ?? 0)
-        guard let placeholder else {
+        guard let placeholder = MSSQLVariantValue.placeholder(for: Self.parameter(value)) else {
             throw PluginRowWriteRefusal(rowIndex: rowIndex, reason: Self.variantTooLongReason(column))
         }
         return placeholder
     }
 
-    // A bound value is text, so one copied from another row is written as the type it had there.
-    private func copiedVariant(_ value: PluginCellValue, type: String?, column: String) -> String? {
-        guard let type, let text = value.asText, let typeName = typeName(of: column),
+    // A bound value is text or bytes, so one copied from another row, or put back, is written as the type it had.
+    private func typedVariant(_ value: PluginCellValue, type: String?, column: String) -> String? {
+        guard let type, let typeName = typeName(of: column),
               MSSQLVariantValue.isVariant(typeName: typeName) else { return nil }
-        return MSSQLVariantType.storing(text, properties: type)
+        return Self.literal(for: value, valueType: type)
+    }
+
+    static func literal(for value: PluginCellValue, valueType: String) -> String? {
+        switch value {
+        case .null: return nil
+        case .text(let text): return MSSQLVariantType.storing(text, properties: valueType)
+        case .bytes(let data): return MSSQLVariantType.storing(data, properties: valueType)
+        }
     }
 
     // Nil for a value the row's own type has no say in: a NULL, another column type, or a table with no key, where a row

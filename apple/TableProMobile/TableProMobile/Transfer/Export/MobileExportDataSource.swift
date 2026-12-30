@@ -1,7 +1,10 @@
 import Foundation
+import os
 import TableProDatabase
 import TableProModels
 import TableProPluginKit
+import TableProQuery
+import TableProSQLQuoting
 
 // The iOS counterpart of macOS `ExportDataSourceAdapter`: the engine's catalog answers every question about an object,
 // and the driver streams its rows.
@@ -14,6 +17,15 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
     private let readOnly: Bool
     private let skipsSnapshotStatements: Bool
     private let unreadableText: UnreadableTextTally
+    // From the column reads of this run.
+    private let knownStarGaps = OSAllocatedUnfairLock<[CatalogName: StarGaps]>(initialState: [:])
+
+    // What a table's `*` leaves out. `names` are every column to name instead, empty where `*` returns them all;
+    // `cutFloats` are the FLOAT columns it returns as six digits.
+    private struct StarGaps {
+        var names: [String] = []
+        var cutFloats: [String] = []
+    }
 
     // `readOnly`: the connection runs at Read-Only. `skipsSnapshotStatements`: the rows are read on the session that
     // holds the user's transaction.
@@ -79,9 +91,31 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         guard let rows = driver as? any ExportRowStreaming else {
             return MobileExportStreams.failing(DatabaseDriverCapabilityError.unsupported(.exportRows))
         }
+        let chosen = object.rowScope.columns
+        guard starLeavesGaps else {
+            return queriedRows(for: object, from: source, columns: chosen, cutFloats: [], on: rows)
+        }
+        return DeferredExportRows.opening { [self] in
+            let gaps = try await starGaps(of: object)
+            guard !chosen.isEmpty else {
+                return queriedRows(for: object, from: source, columns: gaps.names, cutFloats: gaps.cutFloats, on: rows)
+            }
+            let names = Set(chosen.map { CatalogName($0) })
+            let cutFloats = gaps.cutFloats.filter { names.contains(CatalogName($0)) }
+            return queriedRows(for: object, from: source, columns: chosen, cutFloats: cutFloats, on: rows)
+        }
+    }
+
+    private func queriedRows(
+        for object: PluginExportTable,
+        from source: PluginRowSource?,
+        columns: [String],
+        cutFloats: [String],
+        on rows: any ExportRowStreaming
+    ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         let query: String
         do {
-            query = try rowsQuery(for: object, from: source)
+            query = try rowsQuery(for: object, from: source, columns: columns, cutFloats: cutFloats)
         } catch {
             return MobileExportStreams.failing(error)
         }
@@ -91,11 +125,53 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
         )
     }
 
-    // The engine's own statement when it has one; otherwise every column of the object by its qualified name, narrowed
-    // to the row scope the way the macOS adapter narrows it. `source` replaces that name, and the engine's statement.
-    func rowsQuery(for object: PluginExportTable, from source: PluginRowSource? = nil) throws -> String {
+    private var starLeavesGaps: Bool {
+        databaseType == .mysql || databaseType == .mariadb || databaseType == .tidb
+    }
+
+    // Asked of the driver, whose `SHOW FULL COLUMNS` DBLE, MyCat and ShardingSphere-Proxy answer where their
+    // INFORMATION_SCHEMA does not. A failed read fails the table's export, so no file is written with a column missing.
+    private func starGaps(of object: PluginExportTable) async throws -> StarGaps {
+        let key = Self.columnNamesKey(table: object.name, databaseName: object.databaseName)
+        if let known = knownStarGaps.withLock({ $0[key] }) { return known }
+        let columns = try await driver.fetchColumns(table: object.name, schema: container(of: object))
+        let gaps = StarGaps(
+            names: SQLBuilder.namesEveryColumn(columns) ? columns.map(\.name) : [],
+            cutFloats: FilterColumnKind.cutFloatNames(columns, databaseType: databaseType)
+        )
+        knownStarGaps.withLock { $0[key] = gaps }
+        return gaps
+    }
+
+    // A catalog describes the permanent table where the session has a temporary one of its name, so a table whose `*`
+    // leaves something out is read again through the driver.
+    private func rememberTablesReadByStar(_ columnsByTable: [String: [PluginColumnInfo]], databaseName: String) {
+        guard starLeavesGaps else { return }
+        knownStarGaps.withLock { known in
+            for (table, columns) in columnsByTable where !columns.isEmpty && !columns.contains(where: {
+                $0.isInvisible == true || MySQLFloatColumn.isCut(typeName: $0.dataType)
+            }) {
+                known[Self.columnNamesKey(table: table, databaseName: databaseName)] = StarGaps()
+            }
+        }
+    }
+
+    private static func columnNamesKey(table: String, databaseName: String) -> CatalogName {
+        CatalogName("\(databaseName)\u{1F}\(table)")
+    }
+
+    // The engine's own statement when it has one; otherwise the `columns` of the object by its qualified name, or `*`
+    // with none, narrowed to the row scope the way the macOS adapter narrows it. `source` replaces that name, and the
+    // engine's statement. The whole values of `cutFloats` come last, where the driver takes them out of the result.
+    func rowsQuery(
+        for object: PluginExportTable,
+        from source: PluginRowSource? = nil,
+        columns selected: [String]? = nil,
+        cutFloats: [String] = []
+    ) throws -> String {
         let scope = object.rowScope
-        if scope.isUnrestricted, source == nil, let custom = catalog.rowsQuery(for: object) {
+        let selected = selected ?? scope.columns
+        if scope.isUnrestricted, source == nil, selected.isEmpty, let custom = catalog.rowsQuery(for: object) {
             return custom
         }
         guard databaseType.speaksSQL else {
@@ -104,8 +180,9 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
                 object.name
             ))
         }
-        let columns = scope.columns.isEmpty ? ["*"] : scope.columns.map { catalog.quoteIdentifier($0) }
-        let projection = (columns + object.addedSelectItems).joined(separator: ", ")
+        let columns = selected.isEmpty ? ["*"] : selected.map { catalog.quoteIdentifier($0) }
+        let wholeFloats = SQLBuilder.wholeFloatItems(cutFloats, for: databaseType)
+        let projection = (columns + object.addedSelectItems + wholeFloats).joined(separator: ", ")
         var sql = "SELECT \(projection) FROM \(source?.from ?? qualifiedName(of: object))"
         let conditions = [source?.condition, scope.sanitizedFilter.isEmpty ? nil : scope.sanitizedFilter].compactMap { $0 }
         if conditions.count > 1 {
@@ -123,10 +200,13 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
 
     // The container the catalog named the object in: its schema, or the database on an engine with no schema layer.
     func qualifiedName(of object: PluginExportTable) -> String {
-        let container = [object.schema, object.databaseName].compactMap { $0 }.first { !$0.isEmpty }
         let name = catalog.quoteIdentifier(object.name)
-        guard let container else { return name }
+        guard let container = self.container(of: object) else { return name }
         return "\(catalog.quoteIdentifier(container)).\(name)"
+    }
+
+    private func container(of object: PluginExportTable) -> String? {
+        [object.schema, object.databaseName].compactMap { $0 }.first { !$0.isEmpty }
     }
 
     // A statement that counts what `rowsQuery` reads, or nil where only the catalog can say.
@@ -174,11 +254,15 @@ nonisolated final class MobileExportDataSource: PluginExportDataSource, @uncheck
     }
 
     func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
-        try await catalog.fetchColumns(table: table, databaseName: databaseName)
+        let columns = try await catalog.fetchColumns(table: table, databaseName: databaseName)
+        rememberTablesReadByStar([table: columns], databaseName: databaseName)
+        return columns
     }
 
     func fetchAllColumns(databaseName: String) async throws -> [String: [PluginColumnInfo]] {
-        try await catalog.fetchAllColumns(databaseName: databaseName)
+        let columns = try await catalog.fetchAllColumns(databaseName: databaseName)
+        rememberTablesReadByStar(columns, databaseName: databaseName)
+        return columns
     }
 
     func fetchForeignKeys(table: String, databaseName: String) async throws -> [PluginForeignKeyInfo] {

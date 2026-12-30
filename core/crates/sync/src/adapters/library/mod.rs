@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 pub use bundle::{team_bundle, team_connection};
 pub use connection::DriverNames;
+pub(super) use connection::password_kind;
 pub use favourites::FavouriteAdapter;
 pub use folders::TableFolderAdapter;
 pub use local_uses::{LocalUse, shared_row_local_uses};

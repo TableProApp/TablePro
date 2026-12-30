@@ -16,7 +16,7 @@ final class ChatGPTCodexOAuthClient: ChatGPTCodexTokenRefreshing {
         self.session = session
     }
 
-    func authorizeURL(pkce: ChatGPTCodexPKCE) -> URL? {
+    func authorizeURL(pkce: OAuthPKCE) -> URL? {
         var components = URLComponents(string: ChatGPTCodex.authorizeEndpoint)
         components?.queryItems = [
             URLQueryItem(name: "response_type", value: "code"),

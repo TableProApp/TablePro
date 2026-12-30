@@ -9,7 +9,7 @@ import Testing
 @testable import TableProMobile
 
 @MainActor
-private final class FakeSessionHost: TransferSessionHost {
+final class FakeSessionHost: TransferSessionHost {
     let driver: any DatabaseDriver
     private(set) var trackedRuns = 0
     private(set) var sessionChecks = 0
@@ -56,7 +56,11 @@ private final class FakeSessionHost: TransferSessionHost {
         placementFollows.append([movesDatabase, movesSchema])
     }
 
-    func abandonTransferSession() async {}
+    private(set) var abandonedSessions = 0
+
+    func abandonTransferSession() async {
+        abandonedSessions += 1
+    }
 
     private(set) var catalogHolds = 0
     private(set) var catalogReleases = 0

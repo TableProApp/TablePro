@@ -84,6 +84,19 @@ internal final class TeamLibrary: ObservableObject {
     // Each team's encryption, by its scope name; a team the core has said nothing about is missing.
     @Published private(set) var encryption: [String: TeamEncryptionStatus] = [:]
     @Published private(set) var waits: [TeamLibraryWait] = []
+    @Published private(set) var moves = QueryMoveList()
+    // The writable teams whose plan still takes changes.
+    @Published private(set) var editableTeamIDs: Set<String> = []
+    // Of those, the ones that take a move now: nothing of theirs waits for a key, an approval or an update.
+    @Published private(set) var moveTeams: [TeamLibraryTeam] = []
+    private(set) var ownedTeamIDs: Set<String> = []
+    // False from a change of the library until a read of it commits, so nobody takes the text from before for news.
+    private(set) var isContentCurrent = false
+    private var roles: [String: TeamRoleTag?] = [:]
+    private var readFailure: TeamLibraryFailure?
+    // Why `unsent` is an older reading, when it is one: nobody knows then whether the team took a save.
+    private(set) var unsentFailure: TeamLibraryFailure?
+    private var blockedSaveRead: Task<Void, Never>?
     let conflicts: TeamLibraryConflictsModel
 
     private let source: any TeamLibraryEngineSource
@@ -91,6 +104,8 @@ internal final class TeamLibrary: ObservableObject {
     private let legacy: TeamLibraryLegacyImport
     private let reportDiscarded: @MainActor ([String]) -> Void
     private let forgetSecrets: @MainActor () -> Void
+    private let forgetRowSecrets: @MainActor ([UUID]) -> Void
+    private let pushSavedQueries: @MainActor () async -> Bool
     private let stepUp: StepUpRetry
     private var teamNames: [String: String] = [:]
     private var lastStatuses: [TeamScopeStatusInfo] = []
@@ -102,6 +117,7 @@ internal final class TeamLibrary: ObservableObject {
     private var owner: TeamLibraryOwnerArg?
     private var ownerUnsent: [String] = []
     private var publishing = 0
+    private var moveWaiters: [CheckedContinuation<Void, Never>] = []
     private var hasRestored = false
     // Each change of the sign-in or of the owner takes the next one. The account publishes its state before the host
     // opens the next sign-in's service, so work that sees the same value after an await still holds that sign-in's
@@ -117,6 +133,12 @@ internal final class TeamLibrary: ObservableObject {
             ConnectionStorage.shared.removeSharedRowSecrets()
             ConnectionEditorSheetController.closeTeamCopyEditors()
         },
+        forgetRowSecrets: @escaping @MainActor ([UUID]) -> Void = { rows in
+            for row in rows {
+                ConnectionStorage.shared.setSharedRowSecrets([:], for: row)
+            }
+        },
+        pushSavedQueries: @escaping @MainActor () async -> Bool = { await SQLFavoriteManager.shared.pushToCore() },
         stepUp: StepUpRetry = .live
     ) {
         self.source = source
@@ -124,6 +146,8 @@ internal final class TeamLibrary: ObservableObject {
         self.legacy = legacy
         self.reportDiscarded = reportDiscarded
         self.forgetSecrets = forgetSecrets
+        self.forgetRowSecrets = forgetRowSecrets
+        self.pushSavedQueries = pushSavedQueries
         self.stepUp = stepUp
         conflicts = TeamLibraryConflictsModel(engine: { try await source.engine() })
     }
@@ -195,7 +219,8 @@ internal final class TeamLibrary: ObservableObject {
             let teams = try await engine.teamLibrary(expectedOwner: owner)
             // The teams show whatever else fails to read; the status and the edits keep their last reading.
             let statuses = (try? await engine.teamScopeStatus(expectedOwner: owner)) ?? lastStatuses
-            let unsent = (try? await engine.unsentTeamEdits(expectedOwner: owner)) ?? self.unsent
+            let unsent = await Self.unsentEdits(of: engine, for: owner)
+            let moves = (try? await engine.queryMoves(expectedOwner: owner))?.map(QueryMoveEntry.init) ?? self.moves.entries
             var encryption: [String: TeamEncryptionStatus] = [:]
             for team in teams {
                 var state = Self.encryption(engine.encryptionStatus(of: team), problem: Self.problem(of: team.teamId, in: statuses))
@@ -209,7 +234,8 @@ internal final class TeamLibrary: ObservableObject {
                 teams: teams,
                 statuses: statuses,
                 unsent: unsent,
-                encryption: encryption
+                encryption: encryption,
+                moves: moves
             )
             // From the same service: one read while another provider's service opens would wait for the state file
             // this one still holds (E2E F17).
@@ -217,9 +243,22 @@ internal final class TeamLibrary: ObservableObject {
         } catch {
             guard started == generation, session == shownSession else { return }
             Self.logger.error("Reading the team library failed: \(error.publicLogShape, privacy: .public)")
+            readFailure = TeamLibraryFailure(error)
             if publishing == 0 {
                 status = .failed(TeamLibraryFailure(error))
             }
+        }
+    }
+
+    private static func unsentEdits(
+        of engine: any TeamLibraryEngine,
+        for owner: TeamLibraryOwnerArg
+    ) async -> Result<[UnsentTeamEditInfo], TeamLibraryFailure> {
+        do {
+            return .success(try await engine.unsentTeamEdits(expectedOwner: owner))
+        } catch {
+            logger.error("Reading the unsent Team Library edits failed: \(error.publicLogShape, privacy: .public)")
+            return .failure(TeamLibraryFailure(error))
         }
     }
 
@@ -295,38 +334,141 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
-    // Every saved query and folder this Mac holds: the core removes what this Mac published and no longer holds.
+    // Every saved query and folder this Mac holds, but for the ones on the move: the core removes what this Mac published
+    // and no longer holds. `read` runs once the team's keys exist, which can take a trip to the browser.
     func publishSavedQueries(
-        favorites: [SQLFavorite],
-        folders: [SQLFavoriteFolder],
-        to destination: TeamLibraryDestination
+        to destination: TeamLibraryDestination,
+        _ read: @MainActor () async -> SavedQueryList
     ) async throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
-        let folderArguments = folders.map {
-            TeamFolderArg(
-                id: TeamLibraryID.of($0.id),
-                name: $0.name,
-                parentId: $0.parentId.map(TeamLibraryID.of),
-                sortOrder: Int64($0.sortOrder)
-            )
-        }
-        let queryArguments = favorites.map {
-            TeamQueryArg(
-                id: TeamLibraryID.of($0.id),
-                name: $0.name,
-                query: $0.query,
-                keyword: $0.keyword.flatMap { $0.isEmpty ? nil : $0 },
-                folderId: $0.folderId.map(TeamLibraryID.of),
-                connectionId: $0.connectionId.map(TeamLibraryID.of),
-                sortOrder: Int64($0.sortOrder)
-            )
-        }
-        return try await publish(to: destination) { engine, owner in
-            try await engine.publishTeamSavedQueries(
+        try await publish(to: destination) { engine, owner in
+            var moving: Set<QueryItemKey>
+            var saved: SavedQueryList
+            repeat {
+                await movesFinished()
+                // Before the list: a move that ends in between left the list by then, and is only left out twice.
+                moving = QueryMoveList(entries: try await engine.queryMoves(expectedOwner: owner).map(QueryMoveEntry.init))
+                    .leftOutOfPublish
+                saved = await read()
+            } while !moves.running.isEmpty
+            return try await engine.publishTeamSavedQueries(
                 expectedOwner: owner,
                 teamId: destination.teamID,
-                folders: folderArguments,
-                queries: queryArguments
+                folders: saved.folderArguments.filter { !moving.contains(QueryItemKey(kind: .folder, id: $0.id)) },
+                queries: saved.queryArguments.filter { !moving.contains(QueryItemKey(kind: .query, id: $0.id)) }
             )
+        }
+    }
+
+    // MARK: - Saved queries
+
+    func handOverSavedQueries() async -> Bool {
+        await pushSavedQueries()
+    }
+
+    func beginMove(_ places: Set<QueryItemPlace>) {
+        moves.begin(places)
+    }
+
+    func endMove(_ places: Set<QueryItemPlace>) {
+        moves.end(places)
+        guard moves.running.isEmpty else { return }
+        let waiters = moveWaiters
+        moveWaiters = []
+        for waiter in waiters {
+            waiter.resume()
+        }
+    }
+
+    // A publish of everything reads this Mac's list only once no move is half done in it.
+    func movesFinished() async {
+        while !moves.running.isEmpty {
+            await withCheckedContinuation { moveWaiters.append($0) }
+        }
+    }
+
+    // A call on saved queries for the sign-in `destination` was picked in, and the library read again after it.
+    func onSavedQueries<Value: Sendable>(
+        for destination: TeamLibraryDestination,
+        creatingKeysOf team: TeamLibraryTeam? = nil,
+        _ call: (any TeamLibraryEngine, TeamLibraryOwnerArg) async throws -> Value
+    ) async throws -> Value {
+        guard let session = destination.sessionID, let owner = destination.owner, session == shownSession,
+              account.access.state.sessionID == session else {
+            throw TeamLibraryFailure.signedOut
+        }
+        publishing += 1
+        status = .syncing
+        defer {
+            publishing -= 1
+            if publishing == 0 {
+                status = currentStatus
+            }
+        }
+        do {
+            let engine = try await source.engine()
+            guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+            if let team {
+                try await createKeys(for: team, through: engine)
+                guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+            }
+            let value = try await call(engine, owner)
+            isContentCurrent = false
+            await refresh()
+            return value
+        } catch {
+            Self.logger.error("A call on the team's saved queries failed: \(error.publicLogShape, privacy: .public)")
+            isContentCurrent = false
+            await refresh()
+            throw error
+        }
+    }
+
+    // Nil when this account can save to the team. The roles come from the first read of the teams, so it reads once more
+    // before it says no.
+    func saveBlock(of teamID: String) async -> TeamSaveBlock? {
+        if writableTeams.contains(where: { $0.id == teamID }) { return nil }
+        await readForBlockedSaves()
+        if writableTeams.contains(where: { $0.id == teamID }) { return nil }
+        guard account.access.state.isSignedIn else { return .signedOut }
+        guard shownSession != nil else { return .noSeat }
+        guard isContentCurrent else { return .unread(readFailure ?? .offline) }
+        guard let role = roles[teamID] else { return .noSeat }
+        return role == nil ? .unread(.offline) : .viewer
+    }
+
+    // Nil once `content` is what the core holds now, read again when it wasn't.
+    func unreadFailure() async -> TeamLibraryFailure? {
+        guard !isContentCurrent else { return nil }
+        await readForBlockedSaves()
+        return isContentCurrent ? nil : readFailure ?? .offline
+    }
+
+    // One read for every save that waits on it: a read each would drop the other's answer.
+    private func readForBlockedSaves() async {
+        if let blockedSaveRead {
+            await blockedSaveRead.value
+            return
+        }
+        let read = Task { @MainActor in
+            defer { blockedSaveRead = nil }
+            var reading: Int
+            repeat {
+                reading = generation + 1
+                await refresh()
+                // A read the engine's signal started meanwhile drops this one's answer.
+            } while shownSession != nil && reading != generation
+        }
+        blockedSaveRead = read
+        await read.value
+    }
+
+    // The core leaves an item whose id the team holds twice, in another case, so one still listed was not deleted.
+    func removeItems(
+        _ items: [TeamLibraryItemRef],
+        from destination: TeamLibraryDestination
+    ) async throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
+        try await publish(to: destination) { engine, owner in
+            try await engine.removeTeamItems(expectedOwner: owner, teamId: destination.teamID, items: items)
         }
     }
 
@@ -608,6 +750,14 @@ internal final class TeamLibrary: ObservableObject {
         lastStatuses = []
         encryption = [:]
         waits = []
+        moves.entries = []
+        editableTeamIDs = []
+        moveTeams = []
+        ownedTeamIDs = []
+        roles = [:]
+        readFailure = nil
+        unsentFailure = nil
+        isContentCurrent = false
         teamNames = [:]
         status = .idle
         conflicts.end()
@@ -617,12 +767,35 @@ internal final class TeamLibrary: ObservableObject {
     private func commit(
         teams: [TeamLibraryTeamInfo],
         statuses: [TeamScopeStatusInfo],
-        unsent: [UnsentTeamEditInfo],
-        encryption: [String: TeamEncryptionStatus]
+        unsent reading: Result<[UnsentTeamEditInfo], TeamLibraryFailure>,
+        encryption: [String: TeamEncryptionStatus],
+        moves: [QueryMoveEntry]
     ) {
         let next = TeamLibraryContent(teams: teams)
+        var unsent = self.unsent
+        var unsentFailure: TeamLibraryFailure?
+        switch reading {
+        case .success(let edits): unsent = edits
+        case .failure(let failure): unsentFailure = failure
+        }
+        // An open tab follows the content and what holds its own save back, so the two are set before it hears of either.
+        let isNews = next != content || unsent != self.unsent || unsentFailure != self.unsentFailure || !isContentCurrent
+        self.unsentFailure = unsentFailure
+        isContentCurrent = true
+        readFailure = nil
+        roles = Dictionary(teams.map { ($0.teamId, $0.role) }, uniquingKeysWith: { first, _ in first })
+        if unsent != self.unsent {
+            self.unsent = unsent
+        }
         if next != content {
+            // An open window keeps no password to reconnect with once its connection left the library.
+            let gone = Set(content.connections.map(\.connection.id)).subtracting(next.connections.map(\.connection.id))
             content = next
+            if !gone.isEmpty {
+                forgetRowSecrets(Array(gone))
+            }
+        }
+        if isNews {
             AppEvents.shared.teamLibraryDidUpdate.send()
         }
         teamNames = Dictionary(
@@ -653,15 +826,26 @@ internal final class TeamLibrary: ObservableObject {
         if writable != writableTeams {
             writableTeams = writable
         }
-        if unsent != self.unsent {
-            self.unsent = unsent
-        }
         if encryption != self.encryption {
             self.encryption = encryption
         }
         let waiting = Self.waits(teams: teams, statuses: statuses, encryption: encryption)
         if waiting != waits {
             waits = waiting
+        }
+        if moves != self.moves.entries {
+            self.moves.entries = moves
+        }
+        ownedTeamIDs = Set(teams.filter { $0.role == .owner }.map(\.teamId))
+        let pullOnly = Set(statuses.filter(\.pullOnly).map(\.teamId))
+        let editable = Set(writable.map(\.id)).subtracting(pullOnly)
+        if editable != editableTeamIDs {
+            editableTeamIDs = editable
+        }
+        let held = Set(waiting.filter(\.reason.holdsMoves).map(\.teamID))
+        let movable = writable.filter { editable.contains($0.id) && ($0.createsKeys || !held.contains($0.id)) }
+        if movable != moveTeams {
+            moveTeams = movable
         }
         lastStatuses = statuses
         if publishing == 0 {

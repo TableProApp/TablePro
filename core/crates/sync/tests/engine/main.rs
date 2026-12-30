@@ -9,6 +9,7 @@
 mod approvals;
 mod destinations;
 mod epochs;
+mod events;
 mod fixtures;
 mod harness;
 mod history_db;

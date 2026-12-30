@@ -8,10 +8,13 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::scope_key::{KeyRef, Start};
 use tablepro_sync::api::error::SyncError;
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     AccountFlows, CancelWith, KeyNoticeKind, LockCause, ResetFlows, ResetKind, ResetState, TypedBack,
 };
-use tablepro_sync::api::transport::{PulledRecord, RejectedCode, StepUpChallenge, TransportError};
+use tablepro_sync::api::transport::{
+    Proof, PullRequest, PulledRecord, RejectedCode, StepUpChallenge, Transport, TransportError,
+};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
 
@@ -509,16 +512,17 @@ async fn an_own_activation_whose_adoption_failed_is_adopted_on_resume_even_late(
     server.advance_clock(7 * DAY_US);
     a.wire.lose_next_answer();
     a.service.activate_reset(proposed.reset).await.unwrap_err();
-    a.pull().await;
-    let id = KeyRecordId::Reset {
-        account,
-        reset: proposed.reset,
+    let request = PullRequest {
+        scope: ScopeName::Personal,
+        cursor: None,
+        limit: None,
+        proof: Proof::Dpop(a.proof().await),
     };
+    let page = a.wire.pull(request).await.unwrap();
+    let arrival = crate::harness::arrival(page.records);
+    a.service.apply_account_objects(arrival.clone()).await.unwrap();
     a.fail_next_device_keys_write();
-    let failed = a
-        .service
-        .apply_reset_objects(crate::harness::arrival(vec![tombstone("key.reset", &id.to_wire())]))
-        .await;
+    let failed = a.service.apply_reset_objects(arrival).await;
     server.advance_clock(14 * DAY_US);
 
     a.service.resume_reset(proposed.reset).await.unwrap();

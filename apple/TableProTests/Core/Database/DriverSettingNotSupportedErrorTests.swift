@@ -113,7 +113,42 @@ private final class BeancountDriverWithLedgerPlugins: NSObject, TableProPlugin, 
     }
 }
 
+// A SQL Server driver from before Sign In With, which signs in with the browser's token whatever the row says.
+private final class MSSQLDriverBeforeAccessTokens: NSObject, TableProPlugin, DriverPlugin {
+    static let pluginName = "SQL Server Driver"
+    static let pluginVersion = "1.0.0"
+    static let pluginDescription = "SQL Server as it shipped before access tokens"
+    static let capabilities: [PluginCapability] = [.databaseDriver]
+
+    static let databaseTypeId = "SQL Server"
+    static let databaseDisplayName = "SQL Server"
+    static let iconName = "mssql-icon"
+    static let defaultPort = 1_433
+    static let additionalConnectionFields: [ConnectionField] = [ConnectionField(id: "mssqlAuthMethod", label: "Method")]
+        + EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra")
+
+    func createDriver(config: DriverConnectionConfig) -> any PluginDatabaseDriver {
+        fatalError("Not used in tests")
+    }
+}
+
 struct DriverSettingNotSupportedErrorTests {
+    @Test("A SQL Server driver from before access tokens is refused for a token and still signs in with the browser")
+    func olderSQLServerDriverRefusesAToken() {
+        func refusal(_ fields: [String: String]) -> DriverSettingNotSupportedError? {
+            DriverSettingNotSupportedError.refusal(
+                for: DatabaseConnection(name: "Azure", host: "azure.example.com", type: .mssql, additionalFields: fields),
+                pluginType: MSSQLDriverBeforeAccessTokens.self
+            )
+        }
+
+        #expect(refusal(["mssqlAuthMethod": "entra", "entraSignIn": "token"])?.setting
+            == .field(label: String(localized: "Sign In With")))
+        #expect(refusal(["mssqlAuthMethod": "entra", "entraSignIn": "browser"]) == nil)
+        #expect(refusal(["mssqlAuthMethod": "entra"]) == nil)
+        #expect(refusal(["mssqlAuthMethod": "sql", "entraSignIn": "token"]) == nil)
+    }
+
     private func remote(sslMode: String?, mode: String = "remote", ssh: SSHConfiguration = SSHConfiguration()) -> DatabaseConnection {
         var fields = ["duckdbMode": mode, "duckdbHost": "quack.internal", "duckdbPort": "9494"]
         fields["duckdbSSLMode"] = sslMode
