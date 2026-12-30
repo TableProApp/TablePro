@@ -2885,6 +2885,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -12248,6 +12252,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_library_connection_with_auth_mode(RustBuffer @record,RustBuffer @mode,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_library_icon_for_symbol(RustBuffer @symbol,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -13756,6 +13771,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_library_connection_form(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_library_connection_with_auth_mode(
     );
 
     #if NET8_0_OR_GREATER
@@ -22254,6 +22280,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_library_connection_form();
             if (checksum != 39554) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_library_connection_form` checksum `39554`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_library_connection_with_auth_mode();
+            if (checksum != 34470) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_library_connection_with_auth_mode` checksum `34470`, library returned `{checksum}`");
             }
         }
         {
@@ -46952,7 +46984,7 @@ internal record ConnectionRecord (
     ushort Port, 
     string Database, 
     string Username, 
-    bool IntegratedAuth, 
+    AuthModeTag AuthMode, 
     TlsSettings Tls, 
     SshSettings? Ssh, 
     SafeModeTag SafeMode, 
@@ -46986,7 +47018,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             Port: FfiConverterUInt16.INSTANCE.Read(stream),
             Database: FfiConverterString.INSTANCE.Read(stream),
             Username: FfiConverterString.INSTANCE.Read(stream),
-            IntegratedAuth: FfiConverterBoolean.INSTANCE.Read(stream),
+            AuthMode: FfiConverterTypeAuthModeTag.INSTANCE.Read(stream),
             Tls: FfiConverterTypeTlsSettings.INSTANCE.Read(stream),
             Ssh: FfiConverterOptionalTypeSshSettings.INSTANCE.Read(stream),
             SafeMode: FfiConverterTypeSafeModeTag.INSTANCE.Read(stream),
@@ -47017,7 +47049,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             + FfiConverterUInt16.INSTANCE.AllocationSize(value.Port)
             + FfiConverterString.INSTANCE.AllocationSize(value.Database)
             + FfiConverterString.INSTANCE.AllocationSize(value.Username)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IntegratedAuth)
+            + FfiConverterTypeAuthModeTag.INSTANCE.AllocationSize(value.AuthMode)
             + FfiConverterTypeTlsSettings.INSTANCE.AllocationSize(value.Tls)
             + FfiConverterOptionalTypeSshSettings.INSTANCE.AllocationSize(value.Ssh)
             + FfiConverterTypeSafeModeTag.INSTANCE.AllocationSize(value.SafeMode)
@@ -47046,7 +47078,7 @@ class FfiConverterTypeConnectionRecord: FfiConverterRustBuffer<ConnectionRecord>
             FfiConverterUInt16.INSTANCE.Write(value.Port, stream);
             FfiConverterString.INSTANCE.Write(value.Database, stream);
             FfiConverterString.INSTANCE.Write(value.Username, stream);
-            FfiConverterBoolean.INSTANCE.Write(value.IntegratedAuth, stream);
+            FfiConverterTypeAuthModeTag.INSTANCE.Write(value.AuthMode, stream);
             FfiConverterTypeTlsSettings.INSTANCE.Write(value.Tls, stream);
             FfiConverterOptionalTypeSshSettings.INSTANCE.Write(value.Ssh, stream);
             FfiConverterTypeSafeModeTag.INSTANCE.Write(value.SafeMode, stream);
@@ -48671,7 +48703,7 @@ internal record DriverInfo (
     TlsModeTag DefaultTlsMode, 
     ushort[] TlsPorts, 
     ServerNameOverrideTag ServerNameOverride, 
-    bool SupportsIntegratedAuth, 
+    AuthModeTag[] AuthModes, 
     bool SupportsClientIdentity, 
     bool OffersFileAccess, 
     bool DatabaseRequired, 
@@ -48693,7 +48725,7 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             DefaultTlsMode: FfiConverterTypeTlsModeTag.INSTANCE.Read(stream),
             TlsPorts: FfiConverterSequenceUInt16.INSTANCE.Read(stream),
             ServerNameOverride: FfiConverterTypeServerNameOverrideTag.INSTANCE.Read(stream),
-            SupportsIntegratedAuth: FfiConverterBoolean.INSTANCE.Read(stream),
+            AuthModes: FfiConverterSequenceTypeAuthModeTag.INSTANCE.Read(stream),
             SupportsClientIdentity: FfiConverterBoolean.INSTANCE.Read(stream),
             OffersFileAccess: FfiConverterBoolean.INSTANCE.Read(stream),
             DatabaseRequired: FfiConverterBoolean.INSTANCE.Read(stream),
@@ -48712,7 +48744,7 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(value.DefaultTlsMode)
             + FfiConverterSequenceUInt16.INSTANCE.AllocationSize(value.TlsPorts)
             + FfiConverterTypeServerNameOverrideTag.INSTANCE.AllocationSize(value.ServerNameOverride)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsIntegratedAuth)
+            + FfiConverterSequenceTypeAuthModeTag.INSTANCE.AllocationSize(value.AuthModes)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SupportsClientIdentity)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.OffersFileAccess)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.DatabaseRequired)
@@ -48729,7 +48761,7 @@ class FfiConverterTypeDriverInfo: FfiConverterRustBuffer<DriverInfo> {
             FfiConverterTypeTlsModeTag.INSTANCE.Write(value.DefaultTlsMode, stream);
             FfiConverterSequenceUInt16.INSTANCE.Write(value.TlsPorts, stream);
             FfiConverterTypeServerNameOverrideTag.INSTANCE.Write(value.ServerNameOverride, stream);
-            FfiConverterBoolean.INSTANCE.Write(value.SupportsIntegratedAuth, stream);
+            FfiConverterSequenceTypeAuthModeTag.INSTANCE.Write(value.AuthModes, stream);
             FfiConverterBoolean.INSTANCE.Write(value.SupportsClientIdentity, stream);
             FfiConverterBoolean.INSTANCE.Write(value.OffersFileAccess, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DatabaseRequired, stream);
@@ -62721,6 +62753,45 @@ class FfiConverterTypeAppLinkInfo : FfiConverterRustBuffer<AppLinkInfo>{
 
 
 
+internal enum AuthModeTag: int {
+    Password,
+    Integrated,
+    EntraToken
+}
+
+class FfiConverterTypeAuthModeTag: FfiConverterRustBuffer<AuthModeTag> {
+    public static FfiConverterTypeAuthModeTag INSTANCE = new FfiConverterTypeAuthModeTag();
+
+    public override AuthModeTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return AuthModeTag.Password;
+            case 2: return AuthModeTag.Integrated;
+            case 3: return AuthModeTag.EntraToken;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeAuthModeTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(AuthModeTag value) {
+        return 4;
+    }
+
+    public override void Write(AuthModeTag value, BigEndianStream stream) {
+        switch (value) {
+            case AuthModeTag.Password: stream.WriteInt(1); break;
+            case AuthModeTag.Integrated: stream.WriteInt(2); break;
+            case AuthModeTag.EntraToken: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeAuthModeTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal enum AwsTargetKindTag: int {
     Instance,
     Tag
@@ -74187,6 +74258,10 @@ internal record PromptPurposeTag {
         PromptReasonTag Reason
     ) : PromptPurposeTag {}
     
+    public record AccessToken (
+        PromptReasonTag Reason
+    ) : PromptPurposeTag {}
+    
     public record FileKey (
         string Path,
         PromptReasonTag Reason
@@ -74231,31 +74306,35 @@ class FfiConverterTypePromptPurposeTag : FfiConverterRustBuffer<PromptPurposeTag
                     FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
                 );
             case 2:
+                return new PromptPurposeTag.AccessToken(
+                    FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
+                );
+            case 3:
                 return new PromptPurposeTag.FileKey(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
                 );
-            case 3:
+            case 4:
                 return new PromptPurposeTag.SshPassword(
                     FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
                 );
-            case 4:
+            case 5:
                 return new PromptPurposeTag.SshPassphrase(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterTypePromptReasonTag.INSTANCE.Read(stream)
                 );
-            case 5:
+            case 6:
                 return new PromptPurposeTag.SshKeyboardInteractive(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 6:
+            case 7:
                 return new PromptPurposeTag.SshHostKey(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream)
                 );
-            case 7:
+            case 8:
                 return new PromptPurposeTag.SshConfirmation(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
@@ -74267,6 +74346,9 @@ class FfiConverterTypePromptPurposeTag : FfiConverterRustBuffer<PromptPurposeTag
     public override int AllocationSize(PromptPurposeTag value) {
         switch (value) {
             case PromptPurposeTag.DatabasePassword variant_value:
+                return 4
+                    + FfiConverterTypePromptReasonTag.INSTANCE.AllocationSize(variant_value.Reason);
+            case PromptPurposeTag.AccessToken variant_value:
                 return 4
                     + FfiConverterTypePromptReasonTag.INSTANCE.AllocationSize(variant_value.Reason);
             case PromptPurposeTag.FileKey variant_value:
@@ -74303,33 +74385,37 @@ class FfiConverterTypePromptPurposeTag : FfiConverterRustBuffer<PromptPurposeTag
                 stream.WriteInt(1);
                 FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
-            case PromptPurposeTag.FileKey variant_value:
+            case PromptPurposeTag.AccessToken variant_value:
                 stream.WriteInt(2);
+                FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
+                break;
+            case PromptPurposeTag.FileKey variant_value:
+                stream.WriteInt(3);
                 FfiConverterString.INSTANCE.Write(variant_value.Path, stream);
                 FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
             case PromptPurposeTag.SshPassword variant_value:
-                stream.WriteInt(3);
+                stream.WriteInt(4);
                 FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
             case PromptPurposeTag.SshPassphrase variant_value:
-                stream.WriteInt(4);
+                stream.WriteInt(5);
                 FfiConverterString.INSTANCE.Write(variant_value.Path, stream);
                 FfiConverterTypePromptReasonTag.INSTANCE.Write(variant_value.Reason, stream);
                 break;
             case PromptPurposeTag.SshKeyboardInteractive variant_value:
-                stream.WriteInt(5);
+                stream.WriteInt(6);
                 FfiConverterString.INSTANCE.Write(variant_value.Name, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Instructions, stream);
                 break;
             case PromptPurposeTag.SshHostKey variant_value:
-                stream.WriteInt(6);
+                stream.WriteInt(7);
                 FfiConverterString.INSTANCE.Write(variant_value.Host, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Algorithm, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Fingerprint, stream);
                 break;
             case PromptPurposeTag.SshConfirmation variant_value:
-                stream.WriteInt(7);
+                stream.WriteInt(8);
                 FfiConverterString.INSTANCE.Write(variant_value.Text, stream);
                 break;
             default:
@@ -99740,6 +99826,52 @@ class FfiConverterSequenceTypeAiReplyEvent: FfiConverterRustBuffer<AiReplyEvent[
 
 
 
+class FfiConverterSequenceTypeAuthModeTag: FfiConverterRustBuffer<AuthModeTag[]> {
+    public static FfiConverterSequenceTypeAuthModeTag INSTANCE = new FfiConverterSequenceTypeAuthModeTag();
+
+    public override AuthModeTag[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new AuthModeTag[length];
+        var readFn = FfiConverterTypeAuthModeTag.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(AuthModeTag[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeAuthModeTag.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(AuthModeTag[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeAuthModeTag.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeCatalogOperation: FfiConverterRustBuffer<CatalogOperation[]> {
     public static FfiConverterSequenceTypeCatalogOperation INSTANCE = new FfiConverterSequenceTypeCatalogOperation();
 
@@ -102549,6 +102681,15 @@ internal static class CoreMethods {
         return FfiConverterTypeConnectionRecord.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_library_connection_form(FfiConverterTypeLibraryConnectionRecord.INSTANCE.Lower(@record), ref _status)
+));
+    }
+
+
+    /// <exception cref="CoreException"></exception>
+    public static LibraryConnectionRecord LibraryConnectionWithAuthMode(LibraryConnectionRecord @record, AuthModeTag @mode) {
+        return FfiConverterTypeLibraryConnectionRecord.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_library_connection_with_auth_mode(FfiConverterTypeLibraryConnectionRecord.INSTANCE.Lower(@record), FfiConverterTypeAuthModeTag.INSTANCE.Lower(@mode), ref _status)
 ));
     }
 

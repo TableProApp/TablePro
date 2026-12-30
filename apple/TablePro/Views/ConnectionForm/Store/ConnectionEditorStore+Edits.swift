@@ -101,13 +101,26 @@ extension ConnectionEditorStore {
     func setFieldValue(_ value: String, for fieldID: String) {
         let fields = traits.fields
         let takesToken = { (draft: ConnectionDraft) in fields.takesEntraAccessToken(forValues: draft.fieldValues) }
-        update { next in
-            let tookToken = takesToken(next)
-            next.setFieldValue(value, for: fieldID)
-            guard takesToken(next) != tookToken else { return }
-            // A password is no access token, nor the other way round. Going back brings back the one that was saved.
-            let bringsBackSaved = baseline.type == next.type && takesToken(baseline) == takesToken(next)
-            next.credentials.password = bringsBackSaved ? baseline.credentials.password : ""
+        let current = SetAsidePassword(
+            value: draft.credentials.password,
+            isToken: takesToken(draft),
+            type: draft.type,
+            reading: secretReadings[.password]
+        )
+        var next = draft
+        next.setFieldValue(value, for: fieldID)
+        guard takesToken(next) != current.isToken else {
+            commit(next)
+            return
+        }
+        // A password is no access token, nor the other way round, so each waits while the other is on.
+        let waiting = setAsidePassword.flatMap { $0.type == next.type && $0.isToken != current.isToken ? $0 : nil }
+        next.credentials.password = waiting?.value ?? ""
+        setAsidePassword = current
+        commit(next)
+        if let reading = waiting?.reading {
+            secretReadings[.password] = reading
+            clearSecretsReadingAsMissing()
         }
     }
 

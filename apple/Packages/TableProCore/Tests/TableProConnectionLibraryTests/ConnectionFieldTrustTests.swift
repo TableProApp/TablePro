@@ -117,6 +117,7 @@ struct ConnectionFieldTrustTests {
     func portableKeepsTheAccessTokenMethod() {
         let token = ["mssqlAuthMethod": "entra", "entraSignIn": "token"]
         #expect(ConnectionFieldCatalog.portable(token, keepingLocalCredentials: false) == token)
+        #expect(ConnectionFieldCatalog.localCredentialUses(in: token).isEmpty)
 
         let browser = ["mssqlAuthMethod": "entra", "entraSignIn": "browser"]
         #expect(ConnectionFieldCatalog.portable(browser, keepingLocalCredentials: false) == ["entraSignIn": "browser"])
