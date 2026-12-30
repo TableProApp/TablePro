@@ -1,11 +1,13 @@
 // What a hostile server serves a team member, straight to the key layer in order: S3-C1 and S5-M2 of gate G0, with
 // the pins and certificates the real account flows keep. Each must fail closed.
 
-use tablepro_keys::body::{KeyBody, KeyObject, VersionBody, WrapBody};
+use tablepro_keys::body::{AccountBody, KeyBody, KeyObject, VersionBody, WrapBody};
+use tablepro_keys::cert::{AccountCertificate, CertKind};
 use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
-use tablepro_keys::keys::{AccountKeys, ScopeKey};
+use tablepro_keys::keys::{AccountKeys, Ed25519Seed, ScopeKey};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
+use tablepro_keys::trust::PinHow;
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyApplied, KeyArrival, TeamFlows};
@@ -14,7 +16,7 @@ use tablepro_sync::api::state::{KeyObjectRow, KeyVersionState, Row, RowKey, Stop
 use tablepro_sync::api::transport::{PulledRecord, ServiceMeta};
 
 use super::flows::{Team, created, team_pass, v};
-use super::harness::{Device, new_account, record_of, refused_codes, typed_back};
+use super::harness::{Device, new_account, record_of, refused_codes, stored, typed_back};
 
 struct Signer {
     account: AccountId,
@@ -39,6 +41,28 @@ fn team_key(team: TeamId, version: u32) -> KeyRef {
         owner: team.0,
         purpose: KeyPurpose::Team,
         version: v(version),
+    }
+}
+
+fn certificate(by: &Signer, at: u32, ik: &Ed25519Seed) -> KeyObject {
+    let public = by.keys.public().unwrap();
+    let origin = super::harness::origin();
+    let certificate = AccountCertificate::sign(
+        &origin,
+        by.account,
+        v(at),
+        CertKind::GenesisOrRotation,
+        ik,
+        public,
+        None,
+    )
+    .unwrap();
+    KeyObject {
+        id: KeyRecordId::Member {
+            account: by.account,
+            av: v(at),
+        },
+        body: KeyBody::Member(AccountBody::of(&certificate)),
     }
 }
 
@@ -485,8 +509,46 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
     );
     assert!(taken.holder);
     let pin = s.p.pin(s.m.account).await.unwrap();
+    assert_eq!((pin.ik, pin.how), (shown.signer_ik, PinHow::Compared));
+}
+
+// First use looks at every certificate of someone new, so it must leave alone a person this account compared: in another
+// scope too, whatever that scope shows first.
+#[tokio::test]
+async fn a_compared_teammate_keeps_their_pin_whatever_certificate_another_vault_shows_first() {
+    let Stage { t, p, m, .. } = staged().await;
+    let known = p.pin(m.account).await.unwrap();
+    let words = p.service.fingerprint(m.account).await.unwrap();
+    assert!(p.service.compare_qr(m.account, words.qr.clone()).await.unwrap());
+    let compared = p.pin(m.account).await.unwrap();
+    assert_eq!((compared.ik, compared.how), (known.ik, PinHow::Compared));
+    let unrelated = Ed25519Seed::generate().unwrap();
+
+    let older = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    let real = KeyObject::parse(
+        "key.member",
+        &format!("{}/1", m.account.to_wire()),
+        stored(
+            &t.server,
+            m.account,
+            "key.account",
+            &format!("{}/1", m.account.to_wire()),
+        )
+        .fields_json()
+        .as_bytes(),
+    )
+    .unwrap();
+    let applied = served(&p, older, &[real, certificate(&m, 2, &unrelated)]).await;
+    assert!(applied.refused.is_empty(), "{:?}", refused_codes(&applied));
+    let alerted = p.pin(m.account).await.unwrap();
     assert_eq!(
-        (pin.ik, pin.how),
-        (shown.signer_ik, tablepro_keys::trust::PinHow::Compared)
+        (alerted.ik, alerted.av, alerted.alert, alerted.replaced),
+        (compared.ik, v(1), true, Vec::new())
     );
+
+    p.put(vec![Row::KeyPin(compared.clone())]).await;
+    let first = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    let applied = served(&p, first, &[certificate(&m, 1, &unrelated)]).await;
+    assert_eq!(refused_codes(&applied), ["keys.signature"]);
+    assert_eq!(p.pin(m.account).await.unwrap(), compared);
 }

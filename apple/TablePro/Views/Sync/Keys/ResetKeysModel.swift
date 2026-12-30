@@ -28,6 +28,8 @@ internal struct ResetCancelRequest: Identifiable, Equatable {
 internal struct ResetNotice: Identifiable, Equatable {
     enum Kind: Equatable {
         case ended(ResetStateTag)
+        // The server may have gone back to a backup before the reset, so a teammate may refuse the new keys (core ADR 0051).
+        case endedAfterRestore
         // A kind 3 reset a server restore lost, which goes up again only after a fresh step-up (core ADR 0065).
         case waitsForStepUp(reset: String)
     }
@@ -41,6 +43,13 @@ internal struct ResetNotice: Identifiable, Equatable {
         case .ended(.superseded): String(localized: "The key reset ended without changing your keys.")
         case .ended(.active): String(localized: "Your keys were reset.")
         case .ended(.pending): String(localized: "A key reset is waiting.")
+        case .endedAfterRestore:
+            [
+                String(localized: "Your keys were reset."),
+                String(
+                    localized: "The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key."
+                ),
+            ].joined(separator: "\n\n")
         case .waitsForStepUp: String(localized: "A server restore lost your key reset. Confirm it's you to ask for it again.")
         }
     }
@@ -49,7 +58,7 @@ internal struct ResetNotice: Identifiable, Equatable {
         switch kind {
         case .ended(.active): .success
         case .ended: .info
-        case .waitsForStepUp: .warning
+        case .endedAfterRestore, .waitsForStepUp: .warning
         }
     }
 }
@@ -82,8 +91,8 @@ internal final class ResetKeysModel: ObservableObject {
     @Published var pendingActivation: PendingResetInfo?
     @Published var pendingCancel: PendingResetInfo?
     @Published var failure: AccountActionFailure?
-    // What a finished reset leaves: teams that have not taken the new certificate yet, or a recovery key to replace.
-    @Published var resetFollowUp: AccountActionFailure?
+    // A finished reset whose new certificate some teams have not taken yet.
+    @Published var teamsWaiting: AccountActionFailure?
 
     let service: any ResetKeysService
     let stepUp: StepUpRetry
@@ -145,7 +154,7 @@ internal final class ResetKeysModel: ObservableObject {
         pendingActivation = nil
         pendingCancel = nil
         failure = nil
-        resetFollowUp = nil
+        teamsWaiting = nil
     }
 
     // Kind 2 keeps the scope keys and starts from an approved device; kind 3 starts empty from one waiting for
@@ -215,7 +224,8 @@ internal final class ResetKeysModel: ObservableObject {
             guard current == generation else { return }
             self.notices = notices.compactMap { notice -> ResetNotice? in
                 switch notice.kind {
-                case .resetEnded(_, let state): ResetNotice(id: notice.id, kind: .ended(state))
+                case .resetEnded(_, .active, true): ResetNotice(id: notice.id, kind: .endedAfterRestore)
+                case .resetEnded(_, let state, _): ResetNotice(id: notice.id, kind: .ended(state))
                 case .resetWaitsForStepUp(let reset): ResetNotice(id: notice.id, kind: .waitsForStepUp(reset: reset))
                 default: nil
                 }
@@ -241,18 +251,20 @@ internal final class ResetKeysModel: ObservableObject {
 
     func activate(_ reset: PendingResetInfo) async {
         let started = account
-        var activated: ResetActivatedInfo?
+        var waiting: [TeamWaitingInfo] = []
         let finished = await perform(.activating, failureTitle: String(localized: "Couldn't Finish the Reset")) { [service] in
-            activated = try await service.activateReset(reset: reset.reset)
+            waiting = try await service.activateReset(reset: reset.reset).teamsWaiting
         }
         // The account may have changed while the page read again after the call.
-        if finished, started == account, let activated, let message = Self.followUpText(activated) {
-            resetFollowUp = AccountActionFailure(title: String(localized: "Your Keys Were Reset"), message: message)
+        if finished, started == account, !waiting.isEmpty {
+            teamsWaiting = AccountActionFailure(
+                title: String(localized: "Your Keys Were Reset"),
+                message: Self.waitingText(waiting)
+            )
         }
     }
 
-    static func followUpText(_ activated: ResetActivatedInfo) -> String? {
-        let waiting = activated.teamsWaiting
+    static func waitingText(_ waiting: [TeamWaitingInfo]) -> String {
         let name = { (team: TeamWaitingInfo) in team.teamName ?? String(localized: "A team") }
         let seatless = waiting.filter { $0.code == "sync.seat_required" }.map(name)
         let later = waiting.filter { $0.code != "sync.seat_required" }.map(name)
@@ -271,12 +283,7 @@ internal final class ResetKeysModel: ObservableObject {
                 later.formatted(.list(type: .and))
             ))
         }
-        if activated.replaceRecoveryKey {
-            lines.append(String(
-                localized: "The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key."
-            ))
-        }
-        return lines.isEmpty ? nil : lines.joined(separator: "\n\n")
+        return lines.joined(separator: "\n\n")
     }
 
     // A refusal of a reset because of this Mac's lock says what to do: sign out, then sign in again.

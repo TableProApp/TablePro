@@ -205,10 +205,8 @@ impl ResetFlows for KeyService {
             self.check_account_suite(self.begin().await?.as_mut()).await?;
             self.activate(reset).await?
         };
-        let teams_waiting = self.publish_after_reset(&mut record).await?;
         Ok(ResetActivated {
-            teams_waiting,
-            replace_recovery_key: self.teammates_may_refuse(&record).await,
+            teams_waiting: self.publish_after_reset(&mut record).await?,
         })
     }
 
@@ -597,6 +595,7 @@ impl KeyService {
     // committed before the device keys switch; a resume after a crash between the two makes the switch.
     async fn activation_applied(&self, record: &mut ResetRecord, objects: &[KeyObject]) -> Result<(), SyncError> {
         let mut txn = self.begin().await?;
+        let replace_recovery_key = self.teammates_may_refuse(txn.as_mut(), record).await?;
         self.adopt_account_change_set(txn.as_mut(), objects).await?;
         for row in txn.scan(&RowRange::Table(Table::KeyDevicePins)).await? {
             if let Row::KeyDevicePin(pin) = row {
@@ -613,11 +612,26 @@ impl KeyService {
             self.raise_notice(KeyNoticeKind::ResetEnded {
                 reset: record.reset,
                 state: ResetState::Active,
+                replace_recovery_key,
             })?;
         }
         self.finish_activation(record).await?;
         self.hooks().pass_soon();
         Ok(())
+    }
+
+    // Whether the server may have gone back between the certificate before the reset and the reset's own, so a teammate
+    // may follow another certificate at its `av` (0051, Restore). An epoch the file doesn't hold leaves the hint out.
+    async fn teammates_may_refuse(&self, txn: &mut dyn StateTxn, record: &ResetRecord) -> Result<bool, SyncError> {
+        let Some(before) = record.av.previous() else {
+            return Ok(false);
+        };
+        if self.team_scopes(txn).await?.is_empty() {
+            return Ok(false);
+        }
+        let before = self.written_epoch(txn, before).await?;
+        let reset = self.written_epoch(txn, record.av).await?;
+        Ok(before.is_some() && reset.is_some() && before != reset)
     }
 
     // The reset's keys in force once its activation committed, and their waiting copy gone.
@@ -769,30 +783,6 @@ impl KeyService {
             txn.commit().await?;
         }
         Ok(waiting)
-    }
-}
-
-impl KeyService {
-    // The reset is done, so a read that fails here only leaves the hint out.
-    async fn teammates_may_refuse(&self, record: &ResetRecord) -> bool {
-        let judged = async {
-            let Some(before) = record.av.previous() else {
-                return Ok(false);
-            };
-            let mut txn = self.begin().await?;
-            if self.team_scopes(txn.as_mut()).await?.is_empty() {
-                return Ok(false);
-            }
-            drop(txn);
-            self.epoch_opened_since(before).await
-        };
-        judged.await.unwrap_or_else(|error: SyncError| {
-            tracing::warn!(
-                code = error.code(),
-                "a finished reset can't tell whether the server went back before it"
-            );
-            false
-        })
     }
 }
 

@@ -74,8 +74,7 @@ internal static partial class Mapping
         Microseconds(reset.HeldUntilUs));
 
     public static ResetActivation Activation(Native.ResetActivatedInfo activated) => new(
-        [.. activated.TeamsWaiting.Select(waiting => new TeamWaiting(waiting.Team, waiting.TeamName, waiting.Code))],
-        activated.ReplaceRecoveryKey);
+        [.. activated.TeamsWaiting.Select(waiting => new TeamWaiting(waiting.Team, waiting.TeamName, waiting.Code))]);
 
     public static Native.ResetKindTag Reset(ResetKind kind) => kind switch
     {
@@ -98,7 +97,10 @@ internal static partial class Mapping
         Native.KeyNoticeKindTag.RestartHeld held => new KeyNoticeKind.RestartHeld(held.Team, held.Signer),
         Native.KeyNoticeKindTag.ResetPending pending => new KeyNoticeKind.ResetPending(pending.Reset),
         Native.KeyNoticeKindTag.ResetWaitsForStepUp waits => new KeyNoticeKind.ResetWaitsForStepUp(waits.Reset),
-        Native.KeyNoticeKindTag.ResetEnded ended => new KeyNoticeKind.ResetEnded(ended.Reset, State(ended.State)),
+        Native.KeyNoticeKindTag.ResetEnded ended => new KeyNoticeKind.ResetEnded(
+            ended.Reset,
+            State(ended.State),
+            ended.ReplaceRecoveryKey),
         Native.KeyNoticeKindTag.DeviceRemoved removed => new KeyNoticeKind.DeviceRemoved(removed.Device),
         Native.KeyNoticeKindTag.SupersededWrap superseded => new KeyNoticeKind.SupersededWrap(superseded.Team),
         Native.KeyNoticeKindTag.Conflict conflict => new KeyNoticeKind.Conflict(conflict.Scope),

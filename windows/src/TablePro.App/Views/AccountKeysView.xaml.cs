@@ -366,8 +366,8 @@ public sealed partial class AccountKeysView : UserControl
         {
             var bar = Bar(
                 KeysText.ResetNoticeText(notice),
-                notice.Ended == ResetState.Active ? InfoBarSeverity.Success
-                    : notice.WaitsForStepUp is not null ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
+                notice.WaitsForStepUp is not null || notice.ReplaceRecoveryKey ? InfoBarSeverity.Warning
+                    : notice.Ended == ResetState.Active ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
                 notice.WaitsForStepUp is { } reset
                     ? ActionButton("KeysResetAskAgain", "KeysResetAskAgain", () => _resets.ProposeAgainAsync(reset))
                     : null,
@@ -387,18 +387,6 @@ public sealed partial class AccountKeysView : UserControl
             waiting.IsClosable = true;
             waiting.CloseButtonClick += (_, _) => _resets.DismissTeamsWaiting();
             ResetHost.Children.Add(waiting);
-        }
-
-        if (_resets.ReplacesRecoveryKey)
-        {
-            var replace = Bar(
-                Strings.Get("KeysResetReplaceRecoveryKey"),
-                InfoBarSeverity.Warning,
-                null,
-                "KeysResetReplaceRecoveryKey");
-            replace.IsClosable = true;
-            replace.CloseButtonClick += (_, _) => _resets.DismissReplacesRecoveryKey();
-            ResetHost.Children.Add(replace);
         }
 
         if (_resets.Pending is { } pending)

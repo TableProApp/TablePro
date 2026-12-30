@@ -159,9 +159,8 @@ public sealed record PendingReset(
     DateTimeOffset HeldUntil);
 
 // A finished reset, with each team that has not taken the account's new certificate yet; the core sends it there again
-// on later passes (core ADR 0106). After a restore teammates may refuse the new keys until the recovery key is replaced
-// (core ADR 0051, Restore).
-public sealed record ResetActivation(IReadOnlyList<TeamWaiting> TeamsWaiting, bool ReplaceRecoveryKey);
+// on later passes (core ADR 0106).
+public sealed record ResetActivation(IReadOnlyList<TeamWaiting> TeamsWaiting);
 
 // Code is the core's: sync.seat_required for a team this account has no seat in.
 public sealed record TeamWaiting(string Team, string? TeamName, string Code);
@@ -207,7 +206,9 @@ public abstract record KeyNoticeKind
     // A reset a server restore lost, proposed again only after a fresh step-up (core ADR 0065).
     public sealed record ResetWaitsForStepUp(string Reset) : KeyNoticeKind;
 
-    public sealed record ResetEnded(string Reset, ResetState State) : KeyNoticeKind;
+    // With ReplaceRecoveryKey teammates may refuse the new keys until the recovery key is replaced (core ADR 0051,
+    // Restore).
+    public sealed record ResetEnded(string Reset, ResetState State, bool ReplaceRecoveryKey) : KeyNoticeKind;
 
     public sealed record DeviceRemoved(string Device) : KeyNoticeKind;
 

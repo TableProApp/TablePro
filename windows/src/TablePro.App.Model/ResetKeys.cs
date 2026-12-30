@@ -3,7 +3,9 @@ using TablePro.Interop;
 namespace TablePro.App.Model;
 
 // A reset that ended, or one a server restore lost, which goes up again only after a fresh step-up (core ADR 0065).
-public sealed record ResetNotice(string Id, ResetState? Ended, string? WaitsForStepUp);
+// ReplaceRecoveryKey: the server may have gone back to a backup before the reset, so a teammate may refuse the new keys
+// (core ADR 0051).
+public sealed record ResetNotice(string Id, ResetState? Ended, string? WaitsForStepUp, bool ReplaceRecoveryKey = false);
 
 public enum ResetWork
 {
@@ -55,9 +57,6 @@ public sealed class ResetKeys
     // A finished reset's teams that have not taken the new certificate yet, until the page says so once.
     public IReadOnlyList<TeamWaiting> TeamsWaiting { get; private set; } = [];
 
-    // The same for a recovery key to replace, as the server may have gone back to a backup before the reset.
-    public bool ReplacesRecoveryKey { get; private set; }
-
     // Kind 2 from an approved PC, kind 3 from one waiting for approval or one a key change left out. Any other lock
     // refuses both (core ADR 0106).
     public ResetKind? OfferedKind => KeyState switch
@@ -103,7 +102,6 @@ public sealed class ResetKeys
         Work = null;
         Failure = null;
         TeamsWaiting = [];
-        ReplacesRecoveryKey = false;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -152,16 +150,15 @@ public sealed class ResetKeys
     {
         ArgumentNullException.ThrowIfNull(reset);
         var account = _account;
-        ResetActivation? activated = null;
+        IReadOnlyList<TeamWaiting> waiting = [];
         var done = await PerformAsync(ResetWork.Activating, async flows =>
         {
-            activated = await flows.ActivateResetAsync(reset.Reset).ConfigureAwait(true);
+            waiting = (await flows.ActivateResetAsync(reset.Reset).ConfigureAwait(true)).TeamsWaiting;
         }).ConfigureAwait(true);
         // The account may have changed while the page read again after the call.
-        if (done && account == _account && activated is not null)
+        if (done && account == _account && waiting.Count > 0)
         {
-            TeamsWaiting = activated.TeamsWaiting;
-            ReplacesRecoveryKey = activated.ReplaceRecoveryKey;
+            TeamsWaiting = waiting;
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
@@ -171,12 +168,6 @@ public sealed class ResetKeys
     public void DismissTeamsWaiting()
     {
         TeamsWaiting = [];
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
-
-    public void DismissReplacesRecoveryKey()
-    {
-        ReplacesRecoveryKey = false;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -191,7 +182,7 @@ public sealed class ResetKeys
 
     private static ResetNotice? Notice(KeyNotice notice) => notice.Kind switch
     {
-        KeyNoticeKind.ResetEnded ended => new ResetNotice(notice.Id, ended.State, null),
+        KeyNoticeKind.ResetEnded ended => new ResetNotice(notice.Id, ended.State, null, ended.ReplaceRecoveryKey),
         KeyNoticeKind.ResetWaitsForStepUp waits => new ResetNotice(notice.Id, null, waits.Reset),
         _ => null,
     };

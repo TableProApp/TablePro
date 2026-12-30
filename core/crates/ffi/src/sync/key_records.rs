@@ -206,9 +206,14 @@ impl From<KeyNoticeKind> for KeyNoticeKindTag {
             },
             KeyNoticeKind::ResetPending { reset } => Self::ResetPending { reset: reset.to_wire() },
             KeyNoticeKind::ResetWaitsForStepUp { reset } => Self::ResetWaitsForStepUp { reset: reset.to_wire() },
-            KeyNoticeKind::ResetEnded { reset, state } => Self::ResetEnded {
+            KeyNoticeKind::ResetEnded {
+                reset,
+                state,
+                replace_recovery_key,
+            } => Self::ResetEnded {
                 reset: reset.to_wire(),
                 state: state.into(),
+                replace_recovery_key,
             },
             KeyNoticeKind::DeviceRemoved { device } => Self::DeviceRemoved { device: device.0 },
             KeyNoticeKind::SupersededWrap { team } => Self::SupersededWrap { team: team_text(team) },

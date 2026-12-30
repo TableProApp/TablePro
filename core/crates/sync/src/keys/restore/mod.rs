@@ -426,33 +426,37 @@ impl KeyService {
     // which a teammate may follow under other keys. Only an epoch opened since that certificate was written says so; one
     // whose epoch can't be read counts as older, which costs one `av` (0051, Restore).
     pub(crate) async fn may_repeat_an_av(&self, av: Version) -> Result<bool, SyncError> {
-        match self.epoch_opened_since(av).await {
-            Err(SyncError::Transport(_)) => Ok(true),
-            answer => answer,
-        }
-    }
-
-    // Whether the server opened an epoch, as a restore and a failover do, after the certificate at `av` was written.
-    pub(crate) async fn epoch_opened_since(&self, av: Version) -> Result<bool, SyncError> {
-        let body = self.scopes_body().await?;
+        let body = match self.scopes_body().await {
+            Ok(body) => body,
+            Err(SyncError::Transport(_)) => return Ok(true),
+            Err(error) => return Err(error),
+        };
         if scope_info(&body, ScopeName::Personal).is_none_or(|personal| personal.epochs.len() < 2) {
             return Ok(false);
         }
+        let mut txn = self.begin().await?;
+        Ok(self.written_epoch(txn.as_mut(), av).await? != Some(body.epoch))
+    }
+
+    // The epoch the own certificate at `av` was written in, None when it can't be read.
+    pub(crate) async fn written_epoch(
+        &self,
+        txn: &mut dyn StateTxn,
+        av: Version,
+    ) -> Result<Option<EpochId>, SyncError> {
         let id = KeyRecordId::Account {
             account: self.account(),
             av,
         };
         let key = RecordKey::new(ScopeName::Personal, KindName::parse(id.kind().name())?, id.to_wire());
-        let mut txn = self.begin().await?;
-        let written = match txn.get(&RowKey::Base(key)).await? {
+        Ok(match txn.get(&RowKey::Base(key)).await? {
             Some(Row::Base(base)) => base.epoch,
             // This device wrote it and has not pulled it back yet.
             _ => match txn.get(&RowKey::Scope(ScopeName::Personal)).await? {
                 Some(Row::Scope(row)) => row.epoch,
                 _ => None,
             },
-        };
-        Ok(written != Some(body.epoch))
+        })
     }
 
     // The key objects of the personal scope and of each team this sign-in still reaches, with the team rows, each

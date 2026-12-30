@@ -10,8 +10,8 @@ use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, KeyState, LockCause, ResetActivated, ResetFlows, ResetKind,
-    TeamFlows,
+    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, KeyNoticeKind, KeyState, LockCause, MemberKeyStatus,
+    ResetFlows, ResetKind, ResetState, TeamFlows,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldReason, Row, RowKey, RowRange, Table};
@@ -26,7 +26,7 @@ use super::device::Device;
 use super::harness::{new_account, typed_back};
 use super::restored_approval::approve;
 use super::team_library_sealed::{FIRST, SECOND, World, holds, id, problem, publish, query, sql, v};
-use super::team_recovers::{all_read, confirm, holds_version, keys, owned, settle};
+use super::team_recovers::{all_read, confirm, holds_version, keys, owned, settle, status};
 use super::team_rejoin::{AFTER, BEFORE, password, recovered_on, share};
 
 // The `av`s the server holds a certificate of the account at.
@@ -751,32 +751,65 @@ async fn proposes_reset(device: &Device, world: &World, kind: ResetKind) -> (Res
     (proposed.reset, key)
 }
 
-async fn resets(device: &Device, world: &World, kind: ResetKind) -> (ResetActivated, SecretString) {
+async fn resets(device: &Device, world: &World, kind: ResetKind) -> SecretString {
     let (reset, key) = proposes_reset(device, world, kind).await;
-    let done = device.keys.activate_reset(reset).await.unwrap();
+    device.keys.activate_reset(reset).await.unwrap();
     device.approve().await;
-    (done, key)
+    key
 }
 
-// Losing the network says nothing about what the server went back to.
+// The hint of each notice that this device's reset is done.
+async fn asked_for_a_new_recovery_key(device: &Device) -> Vec<bool> {
+    let notices = device.keys.notices().await.unwrap();
+    notices
+        .into_iter()
+        .filter_map(|notice| match notice.kind {
+            KeyNoticeKind::ResetEnded {
+                state: ResetState::Active,
+                replace_recovery_key,
+                ..
+            } => Some(replace_recovery_key),
+            _ => None,
+        })
+        .collect()
+}
+
+// The device tells it from what it holds, whether the network goes right after the reset or its answer never comes and
+// a later pass finishes it.
 #[tokio::test]
-async fn a_reset_that_loses_the_network_once_it_applied_asks_for_no_new_recovery_key() {
-    let (world, _) = owned(true).await;
-    settle(&[&world.owner]).await;
-    let (reset, _) = proposes_reset(&world.owner, &world, ResetKind::KeepScopeKeys).await;
-    let (reached, release) = world.owner.wire.hold_next_push();
-    let meanwhile = async {
-        reached.notified().await;
-        world.owner.wire.set_offline(true);
-        release.notify_one();
-    };
+async fn a_reset_says_whether_a_restore_came_before_it_with_no_network_and_from_a_later_pass() {
+    for restored in [false, true] {
+        for answered in [false, true] {
+            let case = format!("restored {restored}, answered {answered}");
+            let (world, _) = owned(true).await;
+            let owner = &world.owner;
+            settle(&[owner]).await;
+            if restored {
+                let backup = world.server.backup();
+                world.server.restore(&backup);
+                settle(&[owner]).await;
+            }
+            let (reset, _) = proposes_reset(owner, &world, ResetKind::KeepScopeKeys).await;
+            if answered {
+                let (reached, release) = owner.wire.hold_next_push();
+                let meanwhile = async {
+                    reached.notified().await;
+                    owner.wire.set_offline(true);
+                    release.notify_one();
+                };
+                let (done, ()) = tokio::join!(owner.keys.activate_reset(reset), meanwhile);
+                assert_eq!(done.unwrap().teams_waiting.len(), 1, "{case}");
+            } else {
+                owner.wire.lose_next_answer();
+                owner.keys.activate_reset(reset).await.unwrap_err();
+                assert!(asked_for_a_new_recovery_key(owner).await.is_empty(), "{case}");
+                settle(&[owner]).await;
+            }
 
-    let (done, ()) = tokio::join!(world.owner.keys.activate_reset(reset), meanwhile);
-
-    let done = done.unwrap();
-    assert_eq!(certificates(&world, world.owner.account), [1, 2]);
-    assert_eq!(done.teams_waiting.len(), 1);
-    assert!(!done.replace_recovery_key);
+            assert_eq!(certificates(&world, owner.account), [1, 2], "{case}");
+            assert_eq!(asked_for_a_new_recovery_key(owner).await, [restored], "{case}");
+        }
+    }
 }
 
 // A reset has one `av`, which the owner may follow under the keys the server lost. The reset says so, and a new recovery
@@ -792,7 +825,7 @@ async fn a_reset_after_a_restore_asks_for_a_new_recovery_key() {
         let member_key = old.genesis().await;
         settle(&[&old, &world.owner]).await;
         confirm(&world.owner, &world, &[&old]).await;
-        settle(&[&old, &world.owner]).await;
+        settle(&[&old, &world.owner, &world.editor, &world.viewer]).await;
         if restored {
             let backup = world.server.backup();
             let lost = recovered_on(&world, member, member_key, "dev_lost").await;
@@ -804,8 +837,8 @@ async fn a_reset_after_a_restore_asks_for_a_new_recovery_key() {
         }
         settle(&[&old]).await;
 
-        let (done, key) = resets(&old, &world, ResetKind::KeepScopeKeys).await;
-        assert_eq!(done.replace_recovery_key, restored, "{case}");
+        let key = resets(&old, &world, ResetKind::KeepScopeKeys).await;
+        assert_eq!(asked_for_a_new_recovery_key(&old).await, [restored], "{case}");
         let everyone = [&world.owner, &old, &world.editor, &world.viewer];
         settle(&everyone).await;
         if restored {
@@ -822,6 +855,55 @@ async fn a_reset_after_a_restore_asks_for_a_new_recovery_key() {
         confirm(&world.owner, &world, &[&old]).await;
         settle(&everyone).await;
         all_read(&world, &everyone, &case).await;
+    }
+}
+
+// Someone who joins after a teammate's reset meets them at the keys they have now, and still trusts the team versions
+// they signed before it. Whoever knew them is asked to compare, as after any reset.
+#[tokio::test]
+async fn a_reset_from_before_two_people_met_asks_for_no_comparison() {
+    for kind in [ResetKind::KeepScopeKeys, ResetKind::StartEmpty] {
+        let case = format!("{kind:?}");
+        let (world, _) = owned(true).await;
+        let owner = &world.owner;
+        settle(&[owner, &world.editor, &world.viewer]).await;
+        // Starting empty is for a computer that waits for approval.
+        let waiting =
+            Device::with_team_library(&world.server, world.editor.account, "dev_waiting", world.dir.path()).await;
+        waiting.pass().await;
+        let editor = match kind {
+            ResetKind::KeepScopeKeys => &world.editor,
+            ResetKind::StartEmpty => &waiting,
+        };
+        resets(editor, &world, kind).await;
+        settle(&[owner, editor, &world.viewer]).await;
+        let change = owner.keys.key_change(editor.account).await.unwrap().unwrap();
+        let compared = owner
+            .keys
+            .accept_key_change(editor.account, change.offered_ik, Acceptance::Compared);
+        compared.await.unwrap();
+        confirm(owner, &world, &[editor]).await;
+        settle(&[owner, editor]).await;
+
+        let member = new_account();
+        world.server.set_role(world.team, member, Some(Role::Editor));
+        let new = Device::with_team_library(&world.server, member, "dev_later", world.dir.path()).await;
+        new.genesis().await;
+        settle(&[&new, owner]).await;
+        confirm(owner, &world, &[&new]).await;
+        settle(&[&new, owner, editor]).await;
+
+        assert!(new.keys.key_change(editor.account).await.unwrap().is_none(), "{case}");
+        assert_eq!(
+            status(&new, &world, editor.account).await,
+            MemberKeyStatus::Holder,
+            "{case}"
+        );
+        assert!(
+            world.viewer.keys.key_change(editor.account).await.unwrap().is_some(),
+            "{case}"
+        );
+        assert!(keys(&new, &world).await.holder, "{case}");
     }
 }
 

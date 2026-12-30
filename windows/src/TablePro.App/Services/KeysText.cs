@@ -158,9 +158,13 @@ internal static class KeysText
     public static string ResetNoticeText(ResetNotice notice)
     {
         ArgumentNullException.ThrowIfNull(notice);
-        return notice.WaitsForStepUp is not null
-            ? Strings.Get("KeysResetWaitsForStepUp")
-            : Strings.Get("KeysResetEnded_" + (notice.Ended ?? ResetState.Pending));
+        if (notice.WaitsForStepUp is not null)
+        {
+            return Strings.Get("KeysResetWaitsForStepUp");
+        }
+
+        var ended = Strings.Get("KeysResetEnded_" + (notice.Ended ?? ResetState.Pending));
+        return notice.ReplaceRecoveryKey ? ended + "\n" + Strings.Get("KeysResetReplaceRecoveryKey") : ended;
     }
 
     // A finished reset's teams that have not taken the new keys, a seat first where one is missing (core ADR 0106).
