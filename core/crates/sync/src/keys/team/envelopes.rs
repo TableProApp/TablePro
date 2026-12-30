@@ -132,7 +132,7 @@ impl KeyService {
         let sealing = self.holding_book(&mut *txn, team).await?;
         // A computer that is gone may read this version until the person's confirmations end it, whatever the server
         // says of it (0108).
-        if !self.unproven_in(&mut *txn, team, &[]).await?.is_empty() {
+        if self.waits_or_owes(&mut *txn, team).await? {
             return Err(SyncError::Rejected {
                 code: RejectedCode::RotationDue,
             });

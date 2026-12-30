@@ -278,7 +278,7 @@ impl KeyService {
         let unproven = book.unproven();
         if let Some(row) = book.into_row() {
             self.put_team_row(txn, before.as_ref(), &row).await?;
-            self.keep_unproven(txn, team, row.version, unproven).await?;
+            self.keep_unproven(txn, team, &row, unproven).await?;
         }
         Ok(TeamJudged {
             team,
@@ -469,7 +469,7 @@ impl KeyService {
                 row.epoch = self.scope_row(&mut *txn, scope).await?.epoch;
             }
             self.put_team_row(&mut *txn, prior.as_ref(), row).await?;
-            self.keep_unproven(&mut *txn, team, row.version, unproven).await?;
+            self.keep_unproven(&mut *txn, team, row, unproven).await?;
             outcome.epoch = row.epoch;
         }
         Ok(progress)
@@ -549,7 +549,11 @@ impl KeyService {
         if self.own_account_in_team_missing(team).await? {
             self.publish_certificates(team, false).await?;
         }
-        if roster.rotation_due && self.may_rotate_unprompted(team, &roster).await? {
+        let owed = {
+            let mut txn = self.begin().await?;
+            self.owes_rotation(&mut *txn, team).await?
+        };
+        if (owed || roster.rotation_due) && self.may_rotate_unprompted(team, &roster).await? {
             let version = self.team_version(team).await?;
             if self.rotation_backs_off(team, version) {
                 return Ok(());

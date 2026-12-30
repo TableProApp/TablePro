@@ -20,7 +20,8 @@ impl KeyService {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
         let book = self.load_team(&mut *txn, team).await?;
-        let rotation_due = self.scope_row(&mut *txn, scope).await?.rotation_due;
+        let rotation_due =
+            self.scope_row(&mut *txn, scope).await?.rotation_due || self.owes_rotation(&mut *txn, team).await?;
         let roster = self.current_roster(&mut *txn, team).await?;
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {

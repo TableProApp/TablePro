@@ -130,6 +130,19 @@ fn wraps_to(world: &World, account: AccountId) -> Vec<(u32, AccountId, u32)> {
     wraps
 }
 
+// The version of the team's key each password of the connection is sealed under on the server.
+fn sealed_under(world: &World, id: u128) -> Vec<u64> {
+    let connection = Uuid::from_u128(id).simple().to_string();
+    world
+        .server
+        .records(ScopeOwner::Team(world.team))
+        .into_iter()
+        .filter(|record| record.kind.as_str() == "secret_envelope")
+        .filter(|record| record.record_id.replace('-', "").to_lowercase().contains(&connection))
+        .filter_map(|record| record.fields?.get("kv")?.as_u64())
+        .collect()
+}
+
 fn holds_version(world: &World, version: u32) -> bool {
     let id = format!("{}/team/{version}", uuid_to_wire(world.team.0));
     world
@@ -650,6 +663,74 @@ async fn a_computer_approved_meanwhile_sends_the_rotation_again_when_it_failed()
         assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
         all_read(&world, &all, &case).await;
     }
+}
+
+// The last word may prove whoever that member confirmed too. And the server clears its mark with nothing rotated, so
+// only this computer knows that one is still to come.
+#[tokio::test]
+async fn a_rotation_that_failed_stays_due_on_the_computer_that_took_the_last_word() {
+    for sealed in [false, true] {
+        let case = format!("sealed {sealed}");
+        let (world, key) = owned(sealed).await;
+        let (admin, _, guest) = with_admin(&world).await;
+        let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&new]).await;
+        let second = Device::with_team_library(&world.server, new.account, "dev_second", world.dir.path()).await;
+        approve(&new, &second).await;
+        settle(&[&second, &new]).await;
+        confirm(&second, &world, &[&world.editor, &world.viewer]).await;
+        assert_eq!(
+            status(&second, &world, guest.account).await,
+            MemberKeyStatus::AwaitingConfirmation,
+            "{case}"
+        );
+
+        second.wire.cut_next_push();
+        confirm(&second, &world, &[&admin]).await;
+        world.server.set_rotation_due(world.team, false);
+        assert!(!holds_version(&world, 2), "{case}");
+        let waiting = keys(&second, &world).await;
+        assert!(waiting.rotation_due, "{case}: {waiting:?}");
+        assert!(second.keys.team_writing_version(world.team).await.is_err(), "{case}");
+
+        // Whatever pass sends the password, the lost computer's key never seals it.
+        share(&second, &world, AFTER, "after").await;
+        let all = [&second, &new, &admin, &guest, &world.editor, &world.viewer];
+        settle(&all).await;
+
+        assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
+        assert_eq!(sealed_under(&world, AFTER), [2], "{case}");
+        for device in all {
+            assert_eq!(
+                password(device, &world, AFTER).await.as_deref(),
+                Some("after"),
+                "{case}"
+            );
+        }
+    }
+}
+
+// Both computers take everyone's word, and the second sends its rotation when the first one's has landed.
+#[tokio::test]
+async fn two_computers_that_rotate_at_once_write_one_version() {
+    let (world, key) = owned(false).await;
+    let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+    world.server.set_rotation_due(world.team, true);
+    settle(&[&new]).await;
+    let second = Device::with_team_library(&world.server, new.account, "dev_second", world.dir.path()).await;
+    approve(&new, &second).await;
+    settle(&[&second, &new]).await;
+
+    for device in [&new, &second] {
+        confirm(device, &world, &[&world.editor, &world.viewer]).await;
+    }
+    let all = [&second, &new, &world.editor, &world.viewer];
+    settle(&all).await;
+
+    assert_eq!(keys(&second, &world).await.version, Some(v(2)));
+    assert!(!holds_version(&world, 3));
+    all_read(&world, &all, "at once").await;
 }
 
 // An admin, and an editor that admin confirmed. The owner confirmed the others.
