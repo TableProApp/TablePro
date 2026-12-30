@@ -159,7 +159,7 @@ fn free(cursor: u64) {
 fn every_engine_is_listed_and_sqlite_opens_files() {
     let drivers = core().drivers();
 
-    assert_eq!(drivers.len(), 15);
+    assert_eq!(drivers.len(), 32);
     let sqlite = drivers.iter().find(|driver| driver.id == "sqlite").unwrap();
     assert!(
         matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.contains(&"sqlite3".to_owned()))

@@ -31,6 +31,7 @@ members = [
     "core/crates/drivers/cloudflared1",
     "core/crates/drivers/cloudflarer2sql",
     "core/crates/drivers/duckdb",
+    "core/crates/drivers/dynamodb",
     "core/crates/drivers/elasticsearch",
     "core/crates/drivers/etcd",
     "core/crates/drivers/gcp/gcp-auth",
@@ -80,6 +81,7 @@ tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
 tablepro-driver-cloudflared1 = { path = "core/crates/drivers/cloudflared1" }
 tablepro-driver-cloudflarer2sql = { path = "core/crates/drivers/cloudflarer2sql" }
 tablepro-driver-duckdb = { path = "core/crates/drivers/duckdb" }
+tablepro-driver-dynamodb = { path = "core/crates/drivers/dynamodb" }
 tablepro-driver-elasticsearch = { path = "core/crates/drivers/elasticsearch" }
 tablepro-driver-etcd = { path = "core/crates/drivers/etcd" }
 tablepro-driver-firestore = { path = "core/crates/drivers/gcp/firestore" }
