@@ -22,7 +22,7 @@ fn library() -> Library {
     for name in ["Orders", "Signups", "Refunds"] {
         library.add_query(name, Some(folder));
     }
-    library.add_connection("Production", false);
+    library.add_connection("Production");
     library
 }
 

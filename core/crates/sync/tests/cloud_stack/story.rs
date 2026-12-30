@@ -77,8 +77,8 @@ async fn before_encryption(team: &mut Rehearsal) {
     let all = [&team.ana, &team.ben, &team.chi];
     check_unencrypted(team.team, &team.library, "the old app's library", &all).await;
 
-    // Chi reads the connection and not its password, which went up sealed.
-    let id = team.library.add_connection("Billing", true);
+    // Chi reads the connection and not its secrets, which went up sealed.
+    let id = team.library.add_connection_with_secrets("Billing");
     let connection = team.library.connection(id).saved();
     let published = team
         .ana
@@ -87,13 +87,13 @@ async fn before_encryption(team: &mut Rehearsal) {
         .await
         .expect("a publish");
     went_up(&published);
-    check_unencrypted(team.team, &team.library, "a password", &[&team.ana, &team.ben]).await;
+    check_unencrypted(team.team, &team.library, "secrets", &[&team.ana, &team.ben]).await;
     settle(&[&team.chi]).await;
-    let mut without_password = team.library.clone();
-    for connection in &mut without_password.connections {
-        connection.password = None;
+    let mut without_secrets = team.library.clone();
+    for connection in &mut without_secrets.connections {
+        connection.secrets.clear();
     }
-    shows("a password", team.team, &without_password, &[&team.chi]).await;
+    shows("secrets", team.team, &without_secrets, &[&team.chi]).await;
 }
 
 // The audit log keeps the name of what the portal deletes, until the encryption makes it forget.
@@ -265,8 +265,8 @@ async fn two_people_edit(team: &mut Rehearsal) {
         .library
         .connections
         .iter()
-        .find(|connection| connection.password.is_some())
-        .expect("the connection with a password")
+        .find(|connection| !connection.secrets.is_empty())
+        .expect("the connection with secrets")
         .id;
     let anas = team.library.change_query(first);
     let bens = team.library.change_query(second);
@@ -282,14 +282,14 @@ async fn two_people_edit(team: &mut Rehearsal) {
     went_up(&anas.expect("Ana's edit"));
     went_up(&bens.expect("Ben's edits"));
 
-    let password = team.library.change_password(production);
+    let secrets = team.library.change_secrets(production);
     let gone = team.library.remove_query(third);
     let changed = team
         .ben
         .sync()
-        .publish_team_connections(team.team, vec![password])
+        .publish_team_connections(team.team, vec![secrets])
         .await
-        .expect("a new password");
+        .expect("new secrets");
     went_up(&changed);
     let removed = team
         .ana
@@ -388,11 +388,11 @@ async fn write_under_the_new_key(team: &mut Rehearsal) {
         .library
         .connections
         .iter()
-        .find(|connection| connection.password.is_some())
-        .expect("the connection with a password")
+        .find(|connection| !connection.secrets.is_empty())
+        .expect("the connection with secrets")
         .id;
     let query = team.library.change_query(query);
-    let password = team.library.change_password(connection);
+    let secrets = team.library.change_secrets(connection);
     let saved = team
         .ben
         .sync()
@@ -403,9 +403,9 @@ async fn write_under_the_new_key(team: &mut Rehearsal) {
     let changed = team
         .ana
         .sync()
-        .publish_team_connections(team.team, vec![password])
+        .publish_team_connections(team.team, vec![secrets])
         .await
-        .expect("a new password");
+        .expect("new secrets");
     went_up(&changed);
 }
 

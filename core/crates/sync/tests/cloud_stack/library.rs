@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use secrecy::SecretString;
 use serde_json::{Map, Value, json};
+use tablepro_records::Kind;
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::team_library::{
@@ -15,6 +16,9 @@ use crate::way_in::random_hex;
 
 // The members a team never gives a person (0044): the server's copy carries them and no app shows them.
 const NEVER_SHOWN: [&str; 1] = ["startupCommands"];
+
+// It opens a key file on the computer that published, so a team never gets it (0056).
+const NEVER_SHARED: SecretKind = SecretKind::SshKeyPassphrase;
 
 // The most JSON a record of 1 MiB holds once sealed: 191 steps of 4,096 bytes, less the frame an app counts around it.
 const LARGEST: usize = 191 * 4_096 - 257;
@@ -44,11 +48,14 @@ pub struct Folder {
 pub struct Connection {
     pub id: Uuid,
     pub settings: Map<String, Value>,
-    pub password: Option<String>,
+    pub secrets: Secrets,
 }
 
-// Item by `kind id`: its whole `fields`, and a connection's password.
-pub type Contents = BTreeMap<String, (Value, Option<String>)>;
+// Secret by the name of its kind.
+pub type Secrets = BTreeMap<String, String>;
+
+// Item by `kind id`: its whole `fields`, and a connection's secrets.
+pub type Contents = BTreeMap<String, (Value, Secrets)>;
 
 #[derive(Debug, Clone)]
 pub struct Library {
@@ -59,8 +66,8 @@ pub struct Library {
     pub mark: String,
     // The marks of what was written before `new_mark`.
     older_marks: Vec<String>,
-    // The same of the passwords, which are sealed from the first.
-    pub password_mark: String,
+    // The same of the secrets, which are sealed from the first.
+    pub secret_mark: String,
 }
 
 impl Library {
@@ -72,7 +79,7 @@ impl Library {
             connections: Vec::new(),
             mark: format!("zq{}", random_hex(8)),
             older_marks: Vec::new(),
-            password_mark: format!("zp{}", random_hex(8)),
+            secret_mark: format!("zp{}", random_hex(8)),
         }
     }
 
@@ -85,7 +92,7 @@ impl Library {
     pub fn marks(&self) -> Vec<String> {
         let mut marks = self.older_marks.clone();
         marks.push(self.mark.clone());
-        marks.push(self.password_mark.clone());
+        marks.push(self.secret_mark.clone());
         marks
     }
 
@@ -105,8 +112,21 @@ impl Library {
         )
     }
 
-    fn new_password(&self) -> String {
-        format!("{}{} pä$$\"\\'", self.password_mark, random_hex(4))
+    // What a connection through SSH asks for: its password, the server's and the code's.
+    fn new_secrets(&self) -> Secrets {
+        [
+            SecretKind::Password,
+            SecretKind::SshPassword,
+            SecretKind::SshTotpSecret,
+            NEVER_SHARED,
+        ]
+        .map(|kind| {
+            (
+                kind.to_string(),
+                format!("{}{} pä$$\"\\'", self.secret_mark, random_hex(4)),
+            )
+        })
+        .into()
     }
 
     pub fn add_folder(&mut self, what: &str, parent: Option<Uuid>) -> Uuid {
@@ -149,7 +169,7 @@ impl Library {
         id
     }
 
-    pub fn add_connection(&mut self, what: &str, with_password: bool) -> Uuid {
+    pub fn add_connection(&mut self, what: &str) -> Uuid {
         let id = Uuid::new_v4();
         let settings = json!({
             "name": self.new_name(what),
@@ -162,14 +182,31 @@ impl Library {
         self.connections.push(Connection {
             id,
             settings: members(settings),
-            password: with_password.then(|| self.new_password()),
+            secrets: Secrets::new(),
         });
+        id
+    }
+
+    pub fn add_connection_with_secrets(&mut self, what: &str) -> Uuid {
+        let id = self.add_connection(what);
+        let tunnel = json!({
+            "enabled": true,
+            "host": format!("{}.bastion", self.word()),
+            "port": 22,
+            "username": self.word(),
+            "authMethod": "Password",
+            "totpMode": "Auto Generate",
+        });
+        let secrets = self.new_secrets();
+        let connection = self.connections.last_mut().expect("the connection added");
+        connection.settings.insert("sshConfig".to_owned(), tunnel);
+        connection.secrets = secrets;
         id
     }
 
     // With everything a shared connection can carry.
     pub fn add_full_connection(&mut self, what: &str) -> Uuid {
-        let id = self.add_connection(what, false);
+        let id = self.add_connection(what);
         let more = json!({
             "sshConfig": {
                 "enabled": true,
@@ -218,14 +255,14 @@ impl Library {
         }
     }
 
-    pub fn change_password(&mut self, id: Uuid) -> TeamConnection {
-        let password = self.new_password();
+    pub fn change_secrets(&mut self, id: Uuid) -> TeamConnection {
+        let secrets = self.new_secrets();
         let connection = self
             .connections
             .iter_mut()
             .find(|connection| connection.id == id)
             .expect("a connection of the library");
-        connection.password = Some(password);
+        connection.secrets = secrets;
         connection.saved()
     }
 
@@ -263,20 +300,21 @@ impl Library {
         let queries = self
             .queries
             .iter()
-            .map(|query| (TeamLibraryKind::Query, query.id, query.fields(), None));
+            .map(|query| (TeamLibraryKind::Query, query.id, query.fields(), Secrets::new()));
         let folders = self
             .folders
             .iter()
-            .map(|folder| (TeamLibraryKind::Folder, folder.id, folder.fields(), None));
+            .map(|folder| (TeamLibraryKind::Folder, folder.id, folder.fields(), Secrets::new()));
         let connections = self.connections.iter().map(|connection| {
             let fields = Value::Object(connection.settings.clone());
-            let password = connection.password.clone();
-            (TeamLibraryKind::Connection, connection.id, fields, password)
+            let mut secrets = connection.secrets.clone();
+            secrets.remove(&NEVER_SHARED.to_string());
+            (TeamLibraryKind::Connection, connection.id, fields, secrets)
         });
         queries
             .chain(folders)
             .chain(connections)
-            .map(|(kind, id, fields, password)| (key(kind, &id.hyphenated().to_string()), (fields, password)))
+            .map(|(kind, id, fields, secrets)| (key(kind, &id.hyphenated().to_string()), (fields, secrets)))
             .collect()
     }
 
@@ -379,12 +417,14 @@ impl Connection {
         TeamConnection {
             id: self.id,
             settings: Value::Object(self.settings.clone()),
-            secrets: match &self.password {
-                Some(password) => TeamSecrets::Set(vec![TeamSecret {
-                    kind: SecretKind::Password,
-                    value: SecretString::from(password.clone()),
-                }]),
-                None => TeamSecrets::Keep,
+            secrets: if self.secrets.is_empty() {
+                TeamSecrets::Keep
+            } else {
+                let secret = |(kind, value): (&String, &String)| TeamSecret {
+                    kind: SecretKind::parse(Kind::LibraryConnection, kind).expect("a kind of secret"),
+                    value: SecretString::from(value.clone()),
+                };
+                TeamSecrets::Set(self.secrets.iter().map(secret).collect())
             },
         }
     }

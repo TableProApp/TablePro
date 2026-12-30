@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use secrecy::ExposeSecret;
 use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, TeamId, Version};
-use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{TeamFlows, TeamKeys};
@@ -17,7 +16,7 @@ use tablepro_sync::api::team_library::{TeamLibraryControl, TeamLibraryTeam, Team
 
 use crate::computer::Computer;
 use crate::in_hand::{self, Opened};
-use crate::library::{Contents, Library, key};
+use crate::library::{Contents, Library, Secrets, key};
 use crate::old_app::{facade_changes, scope_changes};
 use crate::stack::{StoredRecord, in_the_database, portal_answers, stored};
 
@@ -59,7 +58,8 @@ pub async fn check(team: TeamId, library: &Library, step: Step<'_>) {
     assert!(found.is_empty(), "{name}: the database holds {found:?}");
 }
 
-// Of a team that is not encrypted yet, only the passwords are, and the server keeps what a deleted item said. That the rest is found says the search finds it.
+// Of a team that is not encrypted yet, only the secrets are, and the server keeps what a deleted item said. That
+// the rest is found says the search finds it.
 pub async fn check_unencrypted(team: TeamId, library: &Library, name: &str, reads: &[&Computer]) {
     settle(reads).await;
     shows(name, team, library, reads).await;
@@ -75,7 +75,7 @@ pub async fn check_unencrypted(team: TeamId, library: &Library, name: &str, read
         .map(|(id, (fields, _))| (id, fields))
         .collect();
     assert_eq!(clear, expected, "{name}: what the server's rows say");
-    let found = in_the_database(&[library.mark.clone(), library.password_mark.clone()]).await;
+    let found = in_the_database(&[library.mark.clone(), library.secret_mark.clone()]).await;
     for place in ["public.sync_records", "pg_dump"] {
         assert!(
             found.contains(&format!("{place} {}", library.mark)),
@@ -83,7 +83,7 @@ pub async fn check_unencrypted(team: TeamId, library: &Library, name: &str, read
         );
     }
     assert!(
-        !found.iter().any(|line| line.ends_with(&library.password_mark)),
+        !found.iter().any(|line| line.ends_with(&library.secret_mark)),
         "{name}: the database holds {found:?}"
     );
 }
@@ -110,7 +110,7 @@ fn item_key(kind: &str, id: &str) -> Option<String> {
     Some(key(kind, id))
 }
 
-// Every row has to open, a deletion's too, and each item is read with its connection's password.
+// Every row has to open, a deletion's too, and each item is read with its connection's secrets.
 fn on_the_server(records: &[StoredRecord], opened: &Opened) -> Contents {
     let mut contents = Contents::new();
     for record in records.iter().filter(|record| !record.kind.starts_with("key.")) {
@@ -119,14 +119,13 @@ fn on_the_server(records: &[StoredRecord], opened: &Opened) -> Contents {
         let (Some(item), Some(fields)) = (item_key(&record.kind, &record.record_id), &text.fields) else {
             continue;
         };
-        let envelope = format!(
-            "secret_envelope {}/{}/password",
-            record.kind,
-            record.record_id.to_lowercase()
-        );
-        let password = opened.texts.get(&envelope).and_then(|text| text.fields.as_ref());
-        let password = password.and_then(Value::as_str).map(str::to_owned);
-        contents.insert(item, (fields.clone(), password));
+        let envelopes = format!("secret_envelope {}/{}/", record.kind, record.record_id.to_lowercase());
+        let secrets = opened.texts.iter().filter_map(|(row, text)| {
+            let kind = row.strip_prefix(&envelopes)?;
+            let secret = text.fields.as_ref()?.as_str().expect("a secret's text");
+            Some((kind.to_owned(), secret.to_owned()))
+        });
+        contents.insert(item, (fields.clone(), secrets.collect()));
     }
     contents
 }
@@ -153,13 +152,13 @@ pub async fn contents(computer: &Computer, team: TeamId) -> Contents {
     };
     for item in seen_team.items {
         let item = item.item;
-        let password = match item.kind {
-            TeamLibraryKind::Connection => password(computer, team, &item.id).await,
-            TeamLibraryKind::Folder | TeamLibraryKind::Query => None,
+        let secrets = match item.kind {
+            TeamLibraryKind::Connection => secrets(computer, team, &item.id).await,
+            TeamLibraryKind::Folder | TeamLibraryKind::Query => Secrets::new(),
         };
         let id = key(item.kind, &item.id);
         assert!(
-            read.insert(id.clone(), (item.fields, password)).is_none(),
+            read.insert(id.clone(), (item.fields, secrets)).is_none(),
             "{} has {id} twice",
             computer.user.email
         );
@@ -167,15 +166,15 @@ pub async fn contents(computer: &Computer, team: TeamId) -> Contents {
     read
 }
 
-async fn password(computer: &Computer, team: TeamId, connection: &str) -> Option<String> {
+async fn secrets(computer: &Computer, team: TeamId, connection: &str) -> Secrets {
     computer
         .sync()
         .team_connection_secrets(team, connection.to_owned())
         .await
         .expect("the connection's secrets")
         .into_iter()
-        .find(|secret| secret.kind == SecretKind::Password)
-        .map(|secret| secret.value.expose_secret().to_owned())
+        .map(|secret| (secret.kind.to_string(), secret.value.expose_secret().to_owned()))
+        .collect()
 }
 
 async fn reads_nothing(name: &str, team: TeamId, library: &Library, person: &KeptOut<'_>, records: &[StoredRecord]) {
@@ -262,7 +261,7 @@ async fn shows_nothing(name: &str, team: TeamId, library: &Library, computer: &C
         let secrets = computer.sync().team_connection_secrets(team, id).await;
         assert!(
             secrets.is_ok_and(|secrets| secrets.is_empty()),
-            "{name}: {who} still opens a password"
+            "{name}: {who} still opens a secret"
         );
     }
 }

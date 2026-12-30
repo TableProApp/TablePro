@@ -25,6 +25,26 @@ impl Stack {
     pub fn from_env() -> Self {
         let read =
             |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; see core/docs/testing.md"));
+        // The tests sign people in, change teams and kill the server, so every address has to be this machine's.
+        for name in [
+            "TABLEPRO_CLOUD_ACCOUNT_URL",
+            "TABLEPRO_CLOUD_API_URL",
+            "TABLEPRO_CLOUD_MAIL_URL",
+            "TABLEPRO_CLOUD_DATABASE_URL",
+        ] {
+            let url = Url::parse(&read(name)).expect("a URL");
+            let host = url.host_str().unwrap_or_default();
+            assert!(
+                host == "localhost" || host.ends_with(".localhost") || host == "127.0.0.1" || host == "[::1]",
+                "{name}: {host} is not this machine, and these tests run only against a private stack"
+            );
+            // A localhost address can be a tunnel, so the database has to have the name the stack gives it too.
+            assert!(
+                name != "TABLEPRO_CLOUD_DATABASE_URL" || url.path().starts_with("/tablepro_cloud_e2e_"),
+                "{} is not a private stack's database",
+                url.path()
+            );
+        }
         Self {
             account_url: read("TABLEPRO_CLOUD_ACCOUNT_URL"),
             api_url: read("TABLEPRO_CLOUD_API_URL"),

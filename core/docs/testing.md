@@ -282,7 +282,7 @@ The share link cases cover a Free account that holds five links and is refused a
 
 The Free account's share case lists each link's URL, which the server builds only with a `share-token` key. `make e2e-stack` makes none: run `openssl rand -base64 32 > web/e2e/.stack/tablepro/keys/share-token.1` in the clone, then restart the server with `server.mjs stop` and `server.mjs start`.
 
-The scripts and the rehearsal refuse a database that is not on this machine or whose name does not start with `tablepro_cloud_e2e_`, which is the name the stack gives it: a localhost address can be a tunnel.
+Both test binaries refuse to start when the account page, the API, the mail server or the database is not on this machine, and they and the scripts refuse a database whose name does not start with `tablepro_cloud_e2e_`, which is the name the stack gives it: a localhost address can be a tunnel.
 
 They read the stack from the environment:
 
@@ -322,7 +322,9 @@ No CI job runs them. They never point at a production host.
 - `story.rs`: a library an old app wrote, encrypted, edited, with a member confirmed and removed and two lost computers, to the end of the plan.
 - `faults.rs`: the start, the conversion and two key changes cut off, with their answers lost or the app gone, and the server killed between two requests.
 - `restored.rs`: a server that says the encryption is off, then one restored from a `pg_dump` of before it with a new sync epoch, and turning it on again. The server names one team in `SEALED_LIBRARY_TEAMS`.
-- `conversion.rs`: what blocks the start, a pause, Keep and Remove, a teammate's edit against a push on its way, and the team changing owner halfway.
+  - A computer that saw the team encrypted sends nothing until the encryption is on again. That holds for one that signed in after the backup and has to sign in again.
+  - A computer signed in after the restore, and an old app, know nothing of the encryption and sync in the clear until the owner turns it on again. The test shows this as it is ([0152](decisions/0152-team-library-items-go-up-sealed-under-the-team-key.md)). The owner is then asked to keep or remove what they wrote.
+- `conversion.rs`: what blocks the start, a pause, Keep and Remove, the team changing owner during it so the new owner's app converts the rest, and a teammate's edit against a push on its way.
 - `people.rs`: an editor nobody confirmed, a role taken and given back, an owner's second computer, and a member who leaves while only an editor is there to change the key.
 
 After each step `team.rs` checks:
@@ -340,7 +342,12 @@ It does not cover:
 - any screen of an app, and a real old build: `old_app.rs` sends that build's requests;
 - a killed app process: the test drops the engine and opens its files again;
 - the server killed inside a request or a transaction;
-- a server that lies about members or keys: `core/crates/sync/tests/core_engine/` has those;
+- a server that lies about members or keys: `core/crates/sync/tests/team_keys/hostile.rs` and `core/crates/sync/tests/account_keys/hostile.rs` have most of those, and `core/crates/sync/tests/core_engine/` the rest;
+- a connection's change refused: every approval is accepted;
+- comparing the words when a member is confirmed: the test confirms by account;
+- resetting an account and restarting a team key;
+- a search for keys: only words of the library and its secrets are searched for;
+- an SSL key passphrase and a driver's own secret fields. The database password, the SSH password and the SSH code's secret are covered, and an SSH key passphrase that must never go up;
 - a conversion blocked by a stopped device or an owner without the key;
 - the WAL, dead rows and the server's logs.
 

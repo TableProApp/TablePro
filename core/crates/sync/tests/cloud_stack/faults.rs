@@ -24,7 +24,7 @@ fn long_library() -> Library {
     for index in 0..QUERIES {
         library.add_query(&format!("Report {index}"), None);
     }
-    library.add_connection("Production", false);
+    library.add_connection("Production");
     library
 }
 

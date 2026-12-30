@@ -5,42 +5,11 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
-use tablepro_account::Url;
 use tablepro_keys::encoding::TeamId;
 use tablepro_sync::api::ids::ScopeName;
 use uuid::Uuid;
 
-use crate::way_in::{Browser, Stack, User, node, random_hex};
-
-// Every address the rehearsal reaches has to be this machine's: it makes teams, removes people and kills the server.
-pub fn private_stack() -> Stack {
-    let stack = Stack::from_env();
-    for url in [
-        stack.account_url.clone(),
-        stack.api_url.clone(),
-        variable("TABLEPRO_CLOUD_MAIL_URL"),
-        variable("TABLEPRO_CLOUD_DATABASE_URL"),
-    ] {
-        let parsed = Url::parse(&url).expect("a URL");
-        let host = parsed.host_str().unwrap_or_default().to_owned();
-        assert!(
-            host == "localhost" || host.ends_with(".localhost") || host == "127.0.0.1" || host == "[::1]",
-            "{host} is not this machine, and the rehearsal runs only against a private stack"
-        );
-    }
-    // A localhost address can be a tunnel, so the database has to have the name the stack gives it too.
-    let database = Url::parse(&variable("TABLEPRO_CLOUD_DATABASE_URL")).expect("a URL");
-    assert!(
-        database.path().starts_with("/tablepro_cloud_e2e_"),
-        "{} is not a private stack's database",
-        database.path()
-    );
-    stack
-}
-
-fn variable(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set; see core/docs/testing.md"))
-}
+use crate::way_in::{Browser, User, node, random_hex};
 
 async fn run(script: &str, step: &str, variables: &[(&str, &str)]) {
     let status = node(script)
@@ -224,5 +193,16 @@ impl Drop for ServerDown {
         }
         // It says so itself when the server does not start.
         let _ = node("server.mjs").arg("start").as_std_mut().status();
+    }
+}
+
+// Starts the server again with the stack's own settings when a test that gave it others ends, or fails.
+pub struct SettingsPutBack;
+
+impl Drop for SettingsPutBack {
+    fn drop(&mut self) {
+        for step in ["stop", "start"] {
+            let _ = node("server.mjs").arg(step).as_std_mut().status();
+        }
     }
 }

@@ -27,7 +27,7 @@ fn library() -> Library {
     for name in ["Orders", "Signups", "Refunds", "Churn"] {
         library.add_query(name, Some(folder));
     }
-    library.add_connection("Production", false);
+    library.add_connection("Production");
     library
 }
 
@@ -52,8 +52,9 @@ async fn an_owner_clears_the_way_pauses_decides_and_hands_the_team_over_halfway(
     team.turn_on_naming(people).await;
 
     Box::pin(a_pause_sends_nothing(&mut team)).await;
+    Box::pin(the_team_changes_hands_halfway(&team)).await;
     Box::pin(a_teammate_edits_what_is_on_its_way(&mut team)).await;
-    Box::pin(the_team_changes_hands_halfway(&mut team, kept, removed)).await;
+    Box::pin(the_new_owner_decides(&mut team, kept, removed)).await;
     old_app.is_shut_out("handed over", team.team, &team.library).await;
     Box::pin(is_encrypted(&team, "handed over", held)).await;
     is_turned_away(&team.chi, team.team).await;
@@ -178,17 +179,34 @@ async fn a_pause_sends_nothing(team: &mut Rehearsal) {
     assert_eq!(sealed_items(team).await, 1);
 }
 
-// Ana's app sends the old copy of a query as Ben changes it: Ben's change stands, and nobody is asked.
+// Ana hands the team over with one item encrypted and the rest still to do, so Ben's app has to convert those.
+async fn the_team_changes_hands_halfway(team: &Rehearsal) {
+    change_member(&team.ana.browser, team.team, &team.ben.user, MemberChange::Owner).await;
+    settle(&[&team.ana, &team.ben]).await;
+    let refused = team.ana.sync().resume_team_conversion(team.team).await;
+    assert_eq!(
+        refused.expect_err("Ana owns it no more").code(),
+        "sync.team_library.not_owner"
+    );
+    assert_eq!(
+        conversion(&team.ben, team.team).await.phase,
+        TeamConversionPhase::Paused,
+        "the new owner's app went on without them"
+    );
+    assert_eq!(sealed_items(team).await, 1);
+}
+
+// Ben's app sends the old copy of a query as Ana changes it: Ana's change stands, and nobody is asked.
 async fn a_teammate_edits_what_is_on_its_way(team: &mut Rehearsal) {
-    let resumed = team.ana.sync().resume_team_conversion(team.team).await;
+    let resumed = team.ben.sync().resume_team_conversion(team.team).await;
     assert_eq!(resumed.expect("the conversion").phase, TeamConversionPhase::Converting);
     let edit = team.library.change_query(team.library.queries[3].id);
-    team.ana.wire().arm(Call::Conversion, Fault::Held);
+    team.ben.wire().arm(Call::Conversion, Fault::Held);
     let team = &*team;
-    tokio::join!(team.ana.pass(), async {
-        team.ana.wire().reached().await;
-        went_up(&save(&team.ben, team, edit).await);
-        team.ana.wire().release();
+    tokio::join!(team.ben.pass(), async {
+        team.ben.wire().reached().await;
+        went_up(&save(&team.ana, team, edit).await);
+        team.ben.wire().release();
     });
     settle(&[&team.ana, &team.ben]).await;
     for computer in [&team.ana, &team.ben] {
@@ -202,8 +220,8 @@ fn named(undecided: &[TeamUndecidedItem], id: Uuid) -> &TeamUndecidedItem {
     item.unwrap_or_else(|| panic!("{id} is not asked about: {undecided:?}"))
 }
 
-async fn the_team_changes_hands_halfway(team: &mut Rehearsal, kept: Uuid, removed: Uuid) {
-    let undecided = convert_until_asked(&team.ana, team.team).await;
+async fn the_new_owner_decides(team: &mut Rehearsal, kept: Uuid, removed: Uuid) {
+    let undecided = convert_until_asked(&team.ben, team.team).await;
     assert_eq!(undecided.len(), 2, "{undecided:?}");
     for id in [kept, removed] {
         let item = named(&undecided, id);
@@ -211,23 +229,6 @@ async fn the_team_changes_hands_halfway(team: &mut Rehearsal, kept: Uuid, remove
         assert_eq!(item.query.as_deref(), Some(team.library.query(id).sql.as_str()));
     }
     assert_eq!(sealed_items(team).await, 4, "the others go on");
-
-    change_member(&team.ana.browser, team.team, &team.ben.user, MemberChange::Owner).await;
-    settle(&[&team.ana, &team.ben]).await;
-    let refused = team.ana.sync().resume_team_conversion(team.team).await;
-    assert_eq!(
-        refused.expect_err("Ana owns it no more").code(),
-        "sync.team_library.not_owner"
-    );
-    assert_eq!(
-        conversion(&team.ben, team.team).await.phase,
-        TeamConversionPhase::Paused,
-        "the new owner's app went on without them"
-    );
-    let resumed = team.ben.sync().resume_team_conversion(team.team).await;
-    resumed.expect("the conversion taken over");
-    let undecided = convert_until_asked(&team.ben, team.team).await;
-    assert_eq!(undecided.len(), 2, "{undecided:?}");
     decide(&team.ben, team.team, named(&undecided, kept), true).await;
     decide(&team.ben, team.team, named(&undecided, removed), false).await;
     team.library.remove_query(removed);

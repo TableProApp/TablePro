@@ -99,7 +99,9 @@ impl Wire {
 
     // The armed fault met its call and holds it.
     pub async fn reached(&self) {
-        self.reached.notified().await;
+        tokio::time::timeout(Duration::from_secs(60), self.reached.notified())
+            .await
+            .expect("the armed call was never made");
     }
 
     pub fn release(&self) {

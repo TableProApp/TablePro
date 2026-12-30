@@ -9,7 +9,7 @@ use tablepro_sync::api::team_library::TeamLibraryControl;
 use crate::computer::Computer;
 use crate::library::Library;
 use crate::old_app::OldApp;
-use crate::stack::{MemberChange, change_member, kill_server, private_stack, team_of};
+use crate::stack::{MemberChange, change_member, kill_server, team_of};
 use crate::team::{at_risk, keys, settle, version};
 use crate::way_in::{Stack, User};
 
@@ -26,7 +26,7 @@ pub struct Rehearsal {
 
 impl Rehearsal {
     pub async fn started(library: Library) -> Self {
-        let stack = private_stack();
+        let stack = Stack::from_env();
         // The server counts 20 sign-in emails an hour of one address, in its memory, and one test takes most of them.
         kill_server().await.start().await;
         let [ana, ben, chi] = ["ana", "ben", "chi"].map(|name| User::new(&stack, name));
