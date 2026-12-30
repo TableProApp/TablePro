@@ -332,6 +332,8 @@ targets:
           # The tablepro shim, copied below to Contents/SharedSupport/bin. Contents/MacOS
           # cannot hold it: the volume is case-insensitive and TablePro already lives there.
           - CLI/tablepro
+          # Dev doc for putting an engine on the core, not a build input.
+          - Core/CoreEngine/README.md
       - path: TablePro/Resources/ThirdPartyLicenses
         type: folder
         buildPhase: resources
