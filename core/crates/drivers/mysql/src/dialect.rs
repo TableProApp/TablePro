@@ -242,7 +242,13 @@ impl SqlDialect for MySqlDialect {
     }
 
     fn ddl(&self) -> Option<&dyn DdlDialect> {
-        Some(self)
+        // StarRocks structure is OLAP-shaped (DISTRIBUTED BY, table models),
+        // so the MySQL ALTER grammar does not edit it. The structure tab
+        // stays read-only until StarRocks has its own DDL.
+        match self.flavour().is_starrocks() {
+            true => None,
+            false => Some(self),
+        }
     }
 
     fn activity(&self) -> Option<&dyn ActivityDialect> {
@@ -557,6 +563,15 @@ mod tests {
             .mysql_at_least((8, 0, 13)),
             "MariaDB's version is not on MySQL's line"
         );
+    }
+
+    #[test]
+    fn starrocks_offers_no_structure_editing_yet() {
+        assert!(dialect(MySqlFlavour::StarRocks).ddl().is_none());
+        assert!(dialect(MySqlFlavour::MySql).ddl().is_some());
+        assert!(dialect(MySqlFlavour::MariaDb).ddl().is_some());
+        // The MySQL version gates never fire for StarRocks.
+        assert!(!dialect(MySqlFlavour::StarRocks).mysql_at_least((5, 0, 0)));
     }
 
     fn column(kind: ColumnKind) -> ColumnInfo {
