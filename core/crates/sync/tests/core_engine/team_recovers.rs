@@ -16,6 +16,7 @@ use tablepro_sync::api::team_encryption::TeamAccess;
 use tablepro_sync::api::team_library::TeamLibraryControl;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
+use uuid::Uuid;
 
 use super::device::Device;
 use super::harness::{new_account, origin};
@@ -218,16 +219,20 @@ async fn access(device: &Device) -> Option<TeamAccess> {
 }
 
 async fn lists(device: &Device, id: u128) -> bool {
-    let id = uuid::Uuid::from_u128(id);
+    let id = Uuid::from_u128(id);
     let teams = device.sync.team_library().await.unwrap();
     teams
         .iter()
         .flat_map(|team| &team.items)
-        .any(|held| uuid::Uuid::parse_str(&held.item.id) == Ok(id))
+        .any(|held| Uuid::parse_str(&held.item.id) == Ok(id))
 }
 
-async fn unsent(device: &Device) -> usize {
-    device.sync.unsent_team_edits().await.unwrap().len()
+async fn unsent(device: &Device) -> Vec<Uuid> {
+    let edits = device.sync.unsent_team_edits().await.unwrap();
+    edits
+        .iter()
+        .map(|edit| Uuid::parse_str(&edit.item.id).unwrap())
+        .collect()
 }
 
 // The app shows whom the change waits for, keeps an edit made meanwhile, and says it all again after a restart.
@@ -275,7 +280,7 @@ async fn an_edit_made_during_the_wait_outlives_a_restart_and_goes_up_after_the_c
             if sealed {
                 assert_eq!(access(&new).await, Some(TeamAccess::RotationBlocked), "{case}");
             }
-            assert_eq!(unsent(&new).await, 1, "{case}");
+            assert!(unsent(&new).await.contains(&Uuid::from_u128(AFTER)), "{case}");
             // Teammates get the connection and its password together, never one that asks for a password.
             assert_eq!(password(&world.editor, &world, BEFORE).await.as_deref(), Some("before"));
             assert!(lists(&world.editor, BEFORE).await, "{case}");
@@ -286,7 +291,7 @@ async fn an_edit_made_during_the_wait_outlives_a_restart_and_goes_up_after_the_c
         confirm(&new, &world, &[&world.editor, &world.viewer]).await;
         settle(&[&new, &world.editor, &world.viewer]).await;
 
-        assert_eq!(unsent(&new).await, 0, "{case}");
+        assert_eq!(unsent(&new).await, Vec::<Uuid>::new(), "{case}");
         for device in [&new, &world.editor, &world.viewer] {
             assert_eq!(
                 password(device, &world, AFTER).await.as_deref(),

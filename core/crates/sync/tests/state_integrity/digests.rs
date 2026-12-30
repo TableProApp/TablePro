@@ -151,6 +151,17 @@ fn the_key_digest_frames_each_table_its_rows_and_their_values_as_0054_writes_the
     assert_eq!(key_digest(Provider::ICloud, &rows), sha256(&[]));
 }
 
+fn joined() -> Row {
+    Row::TeamJoin(TeamJoinRow {
+        team: TeamId(Uuid::from_u128(9)),
+        version: v(3),
+        unproven: vec![Holder {
+            account: id(4),
+            ik: ik(6),
+        }],
+    })
+}
+
 // 0108, 0114 and 0152: a sealed record's floor, a wire id, the mark, who may hold a version a device joined at, and a
 // scope's owning team and name frame as every sync table does, after the tables of format 2.
 #[test]
@@ -159,14 +170,7 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
     let team = ScopeName::Team(TeamId(Uuid::from_u128(9)));
     let owner = ScopeName::Team(TeamId(Uuid::from_u128(8)));
     let rows = vec![
-        Row::TeamJoin(TeamJoinRow {
-            team: TeamId(Uuid::from_u128(9)),
-            version: v(3),
-            unproven: vec![Holder {
-                account: id(4),
-                ik: ik(6),
-            }],
-        }),
+        joined(),
         Row::TeamScope(TeamScopeRow {
             scope: team,
             team: Some(TeamId(Uuid::from_u128(8))),
