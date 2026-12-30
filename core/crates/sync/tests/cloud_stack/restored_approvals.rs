@@ -195,14 +195,17 @@ pub async fn another(team: &Rehearsal, label: &str) -> Computer {
     computer
 }
 
-// The recovery key makes new account keys, which leaves Ana's other computers out until each is approved again. What it
-// does to the teammates is `recovered.rs`'s.
+// The recovery key makes new account keys, which leaves Ana's other computers out until each is approved again, and
+// nothing of the library goes up from the new one before Ana confirmed everyone there again (`recovered.rs`).
 async fn recovers(team: &Rehearsal, computer: &Computer, name: &str) {
     computer.recover(&team.ana).await;
     settle(&[computer, &team.ana]).await;
     assert!(!team.ana.is_approved().await, "{name}");
+    for teammate in [&team.ben, &team.chi] {
+        team.confirm_on(computer, teammate).await;
+    }
     team.ana.approved_by(computer).await;
-    reads(team, name, &[computer, &team.ana]).await;
+    reads(team, name, &[computer, &team.ana, &team.ben, &team.chi]).await;
 }
 
 async fn reads(team: &Rehearsal, name: &str, computers: &[&Computer]) {

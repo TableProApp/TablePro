@@ -58,14 +58,19 @@ impl Rehearsal {
     }
 
     pub async fn confirm(&self, member: &Computer) {
+        self.confirm_on(&self.ana, member).await;
+    }
+
+    // `owner` is one of Ana's computers.
+    pub async fn confirm_on(&self, owner: &Computer, member: &Computer) {
         member.pass().await;
-        self.ana.pass().await;
-        self.ana
+        owner.pass().await;
+        owner
             .keys()
             .confirm_member(self.team, member.account_id())
             .await
             .expect("the member confirmed");
-        settle(&[&self.ana, member]).await;
+        settle(&[owner, member]).await;
         assert!(keys(member, self.team).await.holder);
     }
 
