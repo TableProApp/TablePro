@@ -193,33 +193,44 @@ pub(crate) async fn rotation_left_to_a_member(
             .any(|report| report.account == account && report.version <= row.version)
     };
     for member in roster.members.iter().filter(|member| !given_up(member.account)) {
-        let signed = book
-            .version_record(row.version)
-            .filter(|record| record.signer == member.account)
-            .map(|record| record.signer_av);
-        let wrapped = book
-            .wraps_of(row.version)
-            .filter(|wrap| {
-                wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(member.account)
-                    && wrap.wrapper.account != member.account
-            })
-            .map(|wrap| wrap.target.recipient_version)
-            .max();
-        let Some(held_at) = signed.max(wrapped) else { continue };
-        let later: Vec<Version> = facts
-            .chain(member.account)
-            .await?
-            .iter()
-            .filter(|certificate| certificate.av > held_at && certificate.kind == CertKind::GenesisOrRotation)
-            .map(|certificate| certificate.av)
-            .collect();
-        for av in later {
-            if matches!(
-                facts.certificate(member.account, av).await?,
-                Some(Certificate::Usable(_))
-            ) {
-                return Ok(true);
-            }
+        if keys_moved_since(book, facts, row.version, member.account).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+// Whether the account rotated its keys after a removal or a recovery since it signed `version` or was given it.
+pub(crate) async fn keys_moved_since(
+    book: &TeamBook,
+    facts: &mut dyn TeamFacts,
+    version: Version,
+    account: AccountId,
+) -> Result<bool, SyncError> {
+    let signed = book
+        .version_record(version)
+        .filter(|record| record.signer == account)
+        .map(|record| record.signer_av);
+    let wrapped = book
+        .wraps_of(version)
+        .filter(|wrap| {
+            wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(account) && wrap.wrapper.account != account
+        })
+        .map(|wrap| wrap.target.recipient_version)
+        .max();
+    let Some(held_at) = signed.max(wrapped) else {
+        return Ok(false);
+    };
+    let later: Vec<Version> = facts
+        .chain(account)
+        .await?
+        .iter()
+        .filter(|certificate| certificate.av > held_at && certificate.kind == CertKind::GenesisOrRotation)
+        .map(|certificate| certificate.av)
+        .collect();
+    for av in later {
+        if matches!(facts.certificate(account, av).await?, Some(Certificate::Usable(_))) {
+            return Ok(true);
         }
     }
     Ok(false)

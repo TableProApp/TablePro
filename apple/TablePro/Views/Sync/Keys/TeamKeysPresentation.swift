@@ -328,6 +328,24 @@ internal enum TeamKeysFailureText {
         )
     }
 
+    nonisolated static var rotationBlocked: String {
+        String(
+            localized: """
+                The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update \
+                TablePro. If it's already up to date, Team Settings says who it waits for, and what to do.
+                """
+        )
+    }
+
+    nonisolated static var accountChoice: String {
+        String(
+            localized: """
+                Another account's data on this Mac waits for your choice, so your own data stays on this Mac. Choose Move My Data or \
+                Start Empty in Settings > Sync.
+                """
+        )
+    }
+
     private static var generic: String {
         String(localized: "Something went wrong. Try again.")
     }
@@ -352,10 +370,22 @@ internal enum TeamKeysFailureText {
             return String(localized: "Approve this Mac from another of your devices first.")
         case "sync.locked":
             return String(localized: "This Mac is locked. Approve it again from another of your devices.")
+        case "sync.update_needed":
+            return AccountKeysText.lockMessage(.updateNeeded)
+        case "sync.account_choice":
+            return accountChoice
         case "sync.not_allowed":
             return String(localized: "This Mac can't do that right now.")
         case "sync.team_not_read":
             return String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
+        case "sync.team_key_change_first":
+            return String(
+                localized: """
+                    Nothing changed, because the team key has to change first. If you used your recovery key on another \
+                    computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the \
+                    key has changed.
+                    """
+            )
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":
@@ -373,13 +403,49 @@ internal enum TeamKeysFailureText {
                 That isn't the recovery key the server has for your account. If you replaced it, enter the new one. \
                 After a server restore, it may be the one you had when the backup was made.
                 """)
-        case "keys.suite":
+        case "keys.suite", "sync.team_library.update_needed":
             return updateNeeded
         default:
+            if let reason = queryMove(code) {
+                return reason
+            }
             if code.hasPrefix("keys.") {
                 return String(localized: "The keys the server sent didn't check out, so nothing changed.")
             }
             return generic
+        }
+    }
+
+    // Why a query stays where it is, or came back (core ADR 0157).
+    private static func queryMove(_ code: String) -> String? {
+        switch code {
+        case "sync.team_library.rotation_blocked":
+            rotationBlocked
+        case "sync.team_library.malformed":
+            String(localized: "Team Library holds an item this version can't read.")
+        case "sync.team_library.only_on_this_computer":
+            String(
+                localized: """
+                    This query wouldn't sync outside the team, because its connection isn't in your list or stays on this Mac. The \
+                    team keeps its copy.
+                    """
+            )
+        case "sync.team_library.not_in_icloud":
+            String(localized: "The team keeps its copy until iCloud has this query too.")
+        case "sync.team_library.my_queries_not_synced":
+            String(localized: "The team keeps its copy until your own queries sync again.")
+        case "sync.team_library.came_back":
+            String(localized: "This query was deleted in the other place, so TablePro put it back.")
+        case "sync.team_library.item_gone":
+            String(localized: "This item isn't there anymore. Someone may have moved or deleted it.")
+        case "sync.team_library.item_differs":
+            String(localized: "A different version of this item is already there, so nothing changed.")
+        case "sync.team_library.still_moving":
+            String(localized: "This item is still being moved. Try again once it has arrived.")
+        case "sync.team_library.in_conflict":
+            String(localized: "This item was changed in two places. Choose which version to keep, then try again.")
+        default:
+            nil
         }
     }
 

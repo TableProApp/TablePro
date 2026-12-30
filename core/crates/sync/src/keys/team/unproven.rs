@@ -1,7 +1,7 @@
 // A device that joined a team where it can't prove every member's hold on the key (0108): it rotates nothing that would
 // drop them, and nothing that would keep them, before the person confirms each.
 
-use tablepro_keys::encoding::{AccountId, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
 use tablepro_keys::wrap::Recipient;
 
 use super::service_facts::{FactsCache, ServiceFacts};
@@ -9,27 +9,25 @@ use super::{build, roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::scopes::Role;
-use crate::api::state::{Holder, KeyVersionState, Row, RowKey, StateTxn, TeamJoinRow};
+use crate::api::state::{Holder, KeyVersionRow, KeyVersionState, Row, RowKey, StateTxn, TeamJoinRow};
 use crate::api::transport::RejectedCode;
 use crate::keys::KeyService;
 
 impl KeyService {
+    // Once nobody is left, the row of a device that waited at this version stays, empty, until the team moves on: the
+    // rotation is still to come, and may fail the first time.
     pub(super) async fn keep_unproven(
         &self,
         txn: &mut dyn StateTxn,
         team: TeamId,
-        version: Version,
+        row: &KeyVersionRow,
         unproven: Vec<Holder>,
     ) -> Result<(), SyncError> {
-        if unproven.is_empty() {
-            // The row a last confirmation left stays until the team moves on.
-            if !self
-                .waited_here(&mut *txn, team, version)
-                .await?
-                .is_some_and(|left| left.is_empty())
-            {
-                txn.delete(&RowKey::TeamJoin(team)).await?;
-            }
+        let version = row.version;
+        if unproven.is_empty()
+            && (row.state != KeyVersionState::Ok || self.waited_here(&mut *txn, team, version).await?.is_none())
+        {
+            txn.delete(&RowKey::TeamJoin(team)).await?;
         } else {
             txn.put(Row::TeamJoin(TeamJoinRow {
                 team,
@@ -41,8 +39,7 @@ impl KeyService {
         Ok(())
     }
 
-    // Who is still unproven at `version`, None when this device never had to wait there. The person may have ended the
-    // wait on a computer that has no flow to rotate the team in, so the row outlives the last confirmation.
+    // Who is still unproven at `version`, None when this device never had to wait there.
     pub(super) async fn waited_here(
         &self,
         txn: &mut dyn StateTxn,
@@ -55,22 +52,26 @@ impl KeyService {
         })
     }
 
-    pub(super) async fn keep_confirmed(
-        &self,
-        txn: &mut dyn StateTxn,
-        team: TeamId,
-        version: Version,
-        unproven: Vec<Holder>,
-    ) -> Result<(), SyncError> {
-        if self.waited_here(&mut *txn, team, version).await?.is_some() {
-            txn.put(Row::TeamJoin(TeamJoinRow {
-                team,
-                version,
-                unproven,
-            }))
-            .await?;
-        }
-        Ok(())
+    // Whether the wait ended here and the rotation it was for has not landed, whatever the server says is due.
+    pub(super) async fn owes_rotation(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<bool, SyncError> {
+        let Some(Row::KeyVersion(row)) = txn
+            .get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team))
+            .await?
+        else {
+            return Ok(false);
+        };
+        let ended = row.state == KeyVersionState::Ok
+            && self
+                .waited_here(&mut *txn, team, row.version)
+                .await?
+                .is_some_and(|left| left.is_empty());
+        let roster = self.current_roster(txn, team).await?;
+        Ok(ended && roster.and_then(|roster| roster.role).is_some_and(Role::manages_keys))
+    }
+
+    // Whether a rotation this device knows of has to come before anything is sealed.
+    pub(super) async fn waits_or_owes(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<bool, SyncError> {
+        Ok(self.owes_rotation(&mut *txn, team).await? || !self.unproven_in(txn, team, &[]).await?.is_empty())
     }
 
     // The team moved to another version, so nobody is unproven at the one before. True when this device may have

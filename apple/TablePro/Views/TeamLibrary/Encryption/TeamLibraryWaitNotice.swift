@@ -127,9 +127,7 @@ internal struct TeamLibraryWaitPresentation: Equatable {
         case .rotationBlocked:
             severity = .warning
             title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
-            detail = String(
-                localized: "The team key has to change first, and that waits for someone who holds it. Team Settings says who, and what to do."
-            )
+            detail = TeamKeysFailureText.rotationBlocked
             action = team
         case .itemsInTheClear(let count):
             severity = .info

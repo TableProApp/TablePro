@@ -9037,6 +9037,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_not_read" xml:space="preserve">
     <value>This computer is still reading the team from the server. Try again in a moment.</value>
   </data>
+  <data name="Error_sync_team_key_change_first" xml:space="preserve">
+    <value>Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed.</value>
+  </data>
   <data name="Error_sync_changed" xml:space="preserve">
     <value>This changed while you were deciding. Look again, then choose.</value>
   </data>
@@ -9063,6 +9066,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_step_up_required" xml:space="preserve">
     <value>Confirm it's you, then try again.</value>
+  </data>
+  <data name="Error_sync_update_needed" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Nothing on this computer is lost. Update TablePro on this computer to sync again. If it is already up to date, select Check again under Settings &gt; Sync &gt; End-to-end encryption.</value>
+  </data>
+  <data name="Error_sync_account_choice" xml:space="preserve">
+    <value>Another account's data on this computer waits for your choice, so your queries stay on this computer. Choose Move my data or Start empty in Settings &gt; Sync.</value>
   </data>
   <data name="Error_sync_device_not_approved" xml:space="preserve">
     <value>This computer isn't approved for your keys yet. Approve it from another device, or use your recovery key.</value>
@@ -9155,10 +9164,10 @@ New fingerprint: {2}</value>
     <value>The connections went to the team without their passwords, because password sync is off for this team or on this computer.</value>
   </data>
   <data name="Error_sync_team_library_not_confirmed" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
+    <value>Passwords and encrypted items didn't go to the team, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
   </data>
   <data name="Error_sync_team_library_rotation_due" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because the team key is being changed. Publish them again once a computer that holds the key has synced.</value>
+    <value>Passwords, connections with a new password and encrypted items wait on this computer, because the team key is being changed. They go to the team by themselves once a computer that holds the key has finished that.</value>
   </data>
   <data name="Error_sync_team_library_passwords_role" xml:space="preserve">
     <value>The connections went to the team without their passwords, because your role on this team doesn't share passwords.</value>
@@ -9193,6 +9202,15 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_only_on_this_computer" xml:space="preserve">
     <value>This query wouldn't sync outside the team, because its connection isn't in your list or stays on this computer. The team keeps its copy.</value>
   </data>
+  <data name="Error_sync_team_library_not_in_icloud" xml:space="preserve">
+    <value>The team keeps its copy until iCloud has this query too.</value>
+  </data>
+  <data name="Error_sync_team_library_my_queries_not_synced" xml:space="preserve">
+    <value>The team keeps its copy until your own queries sync again.</value>
+  </data>
+  <data name="Error_sync_team_library_came_back" xml:space="preserve">
+    <value>This query was deleted in the other place, so TablePro put it back.</value>
+  </data>
   <data name="Error_sync_team_library_encryption_off" xml:space="preserve">
     <value>Turn on encryption for this team before you share anything with it.</value>
   </data>
@@ -9219,6 +9237,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_key_ended" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. The team's owner needs to create a new team and share the items there.</value>
+  </data>
+  <data name="Error_sync_team_library_rotation_blocked" xml:space="preserve">
+    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it waits for, and what to do.</value>
   </data>
   <data name="Error_sync_team_library_update_needed" xml:space="preserve">
     <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
@@ -10495,6 +10516,9 @@ New fingerprint: {2}</value>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
   </data>
+  <data name="TeamKeyStatus_RotationDueManager" xml:space="preserve">
+    <value>If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. To change it from here instead, check who is on this team first.</value>
+  </data>
   <data name="TeamKeyStatus_RotationWaits" xml:space="preserve">
     <value>A team key rotation is due, but this version of TablePro can't read the newest keys of {0}. Update TablePro on this computer. If it is already up to date, an owner or admin can rotate the key without them.</value>
   </data>
@@ -11723,7 +11747,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the count.</comment>
   </data>
   <data name="TeamLibraryNotice_RotationBlocked" xml:space="preserve">
-    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Settings &gt; Sync &gt; Team keys says who, and what to do.</value>
+    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it waits for, and what to do.</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>

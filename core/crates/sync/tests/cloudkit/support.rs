@@ -516,6 +516,7 @@ impl Rig {
             journal: Journal::default(),
             events: None,
             last_account: last_account.map(str::to_owned),
+            carrier: tablepro_sync::engine::QueryCarrier::icloud(),
         })
     }
 

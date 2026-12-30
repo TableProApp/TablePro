@@ -7,6 +7,7 @@ mod again;
 mod arrivals;
 mod convert;
 mod delete;
+mod departed;
 mod encryption;
 mod envelope_life;
 mod import;
@@ -32,7 +33,8 @@ use async_trait::async_trait;
 use tablepro_keys::encoding::{AccountId, Origin, TeamId};
 use tablepro_records::Kind;
 use tablepro_storage::{
-    StorageError, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryStore, TeamLibraryWriter,
+    StorageError, TeamLibraryDeparted, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryStore,
+    TeamLibraryWriter,
 };
 use uuid::Uuid;
 
@@ -57,6 +59,7 @@ use crate::api::team_library::{
 use crate::engine::Fence;
 
 pub use delete::keep_team_pins;
+pub use departed::keep_departed_queries;
 pub(in crate::service) use plan::with_unknown_members;
 
 pub(crate) const LIBRARY_KINDS: [TeamLibraryKind; 3] = [
@@ -112,6 +115,8 @@ pub(crate) struct TeamLibrarySlot {
     named_at_ms: Mutex<Option<i64>>,
     // The connections of each publish under way, from before its first pass.
     publishing: Mutex<Vec<(ScopeName, String)>>,
+    // How many iCloud passes had begun when each deletion of a move was first seen to be taken.
+    taken_at: Mutex<Vec<(TeamLibraryDeparted, u64)>>,
 }
 
 // As often as the Swift app read the profile.

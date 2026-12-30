@@ -13,10 +13,11 @@ use super::commit::PageWrites;
 use super::waiting::held;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::SyncError;
-use crate::api::ids::{RecordKey, ScopeName};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::ScopeInfo;
 use crate::api::state::{HeldReason, Row, RowRange, ScopeRow, Table};
 use crate::api::transport::PulledRecord;
+use crate::engine::MY_QUERIES;
 
 impl ServiceSync {
     // Caught up: the key objects as one set, then the envelopes, then the bases the server no longer holds go, so what
@@ -120,6 +121,7 @@ impl ServiceSync {
                 }));
             }
             writes.undeferred.extend(self.deferred_unseen(pull).await?);
+            writes.cut_short = self.removals_read_again(pull).await?;
         }
         meet_epoch(ctx, pull, row, info, whole, unchecked);
         if !writes.is_empty() || *row != before {
@@ -129,6 +131,21 @@ impl ServiceSync {
             ctx.snapshots_done.insert(pull.scope);
         }
         Ok(())
+    }
+
+    // A pull that read a kind to its end has settled each removal an earlier one left. A row kept past it would make the
+    // person's own deletion of a query saved again later read as the pull's.
+    pub(super) async fn removals_read_again(&self, pull: &Pull) -> Result<Vec<RecordKey>, SyncError> {
+        let mut keys = Vec::new();
+        if pull.scope == ScopeName::Personal {
+            for kind in MY_QUERIES {
+                if pull.reading.contains(&KindName::of(kind)) {
+                    let left = self.removals_cut_short(kind).await?;
+                    keys.extend(left.into_iter().map(|base| base.key));
+                }
+            }
+        }
+        Ok(keys)
     }
 
     // Copies a refill kept for a kind that was off, which a snapshot reading that kind no longer serves: what they

@@ -31,6 +31,7 @@ use tablepro_keys::scope_key::{KeyRef, Start};
 
 pub(crate) use self::apply::{RefusedRotation, TeamJudged};
 use self::book::TeamBook;
+use self::write::Confirmed;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
@@ -62,16 +63,23 @@ impl TeamFlows for KeyService {
 
     async fn confirm_member(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
-        if self.confirm(team, account).await?
-            && let Err(error) = self.rotate(team, &self.owed_marks(team).await?).await
-        {
-            tracing::debug!(
-                code = error.code(),
-                "the rotation the last confirmation ended the wait for goes up again next pass"
-            );
-            self.hooks().pass_soon();
+        let confirmed = self.confirm(team, account).await?;
+        if confirmed == Confirmed::Stays {
+            return Ok(());
         }
-        Ok(())
+        let Err(error) = self.rotate(team, &self.owed_marks(team).await?).await else {
+            return Ok(());
+        };
+        tracing::debug!(
+            code = error.code(),
+            "the rotation the last confirmation ended the wait for goes up again next pass"
+        );
+        self.hooks().pass_soon();
+        if confirmed == Confirmed::Owed {
+            Err(error)
+        } else {
+            Ok(())
+        }
     }
 
     // A removal's marks this device still owes the team are left out too, so a rotation by hand never gives them the
@@ -205,8 +213,7 @@ impl TeamFlows for KeyService {
     async fn team_rotation_blocked(&self, team: TeamId) -> Result<bool, SyncError> {
         let _serial = self.serialized().await;
         let mut txn = self.begin().await?;
-        Ok(self.rotation_needs_update(&mut *txn, team).await?
-            || !self.unproven_in(&mut *txn, team, &[]).await?.is_empty())
+        Ok(self.rotation_needs_update(&mut *txn, team).await? || self.waits_or_owes(&mut *txn, team).await?)
     }
 
     async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {

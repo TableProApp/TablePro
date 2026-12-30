@@ -104,7 +104,7 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.action(for: bo, in: due, team: owner) == .confirm)
         let text = TeamKeysPresentation.rotationWaitsText(for: [bo], managesKeys: true)
         #expect(text.contains("Bo"))
-        #expect(text.contains("Compare the words"))
+        #expect(text.contains("compare the words"))
         #expect(!TeamKeysPresentation.rotationWaitsText(for: [bo], managesKeys: false).contains("Bo"))
     }
 
@@ -260,6 +260,33 @@ struct TeamKeysPresentationTests {
 
         #expect(member.displayName == String(localized: "Unknown person"))
         #expect(!TeamKeysPresentation.memberTitle(member).contains(F.ana))
+    }
+
+    @Test("A key change this version can't finish says to update TablePro, where it fails and in the notice")
+    func rotationBlockedSaysToUpdate() {
+        let wait = TeamLibraryWait(teamID: "t1", teamName: "Acme", role: .editor, reason: .rotationBlocked)
+
+        for text in [
+            TeamKeysFailureText.message(code: "sync.team_library.rotation_blocked"),
+            TeamLibraryWaitPresentation(wait).detail,
+        ] {
+            #expect(text.contains("Update TablePro."))
+        }
+    }
+
+    @Test("Each reason a query move waits, stops or came back has words of its own")
+    func queryMoveWords() {
+        let codes = [
+            "sync.update_needed", "sync.account_choice", "sync.team_library.update_needed", "sync.team_library.rotation_blocked",
+            "sync.team_library.only_on_this_computer", "sync.team_library.not_in_icloud",
+            "sync.team_library.my_queries_not_synced", "sync.team_library.came_back", "sync.team_library.item_gone",
+            "sync.team_library.item_differs", "sync.team_library.malformed",
+            "sync.team_library.still_moving", "sync.team_library.in_conflict", "sync.locked",
+        ]
+        let words = Set(codes.map { TeamKeysFailureText.message(code: $0) })
+
+        #expect(words.count == codes.count)
+        #expect(!words.contains(TeamKeysFailureText.message(code: "sync.cancelled")))
     }
 
     @Test("Failures read by the server's code, a step-up the person closed shows nothing")

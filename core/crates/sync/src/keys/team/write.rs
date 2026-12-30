@@ -26,6 +26,16 @@ use crate::api::transport::{ChangeOutcome, RejectedCode};
 use crate::keys::newer_suite::needs_update;
 use crate::keys::{KeyService, MetRotation, OwnAccount, create_change};
 
+// What a confirmation leaves to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Confirmed {
+    Stays,
+    // It ended the wait, so the rotation goes up now (0108).
+    Last,
+    // It changed nothing, but the rotation an earlier one ended the wait for has not landed.
+    Owed,
+}
+
 fn rejected(code: RejectedCode) -> SyncError {
     SyncError::Rejected { code }
 }
@@ -259,8 +269,9 @@ impl KeyService {
     // first use. A member under an alert is re-confirmed only after the person compares or accepts its new key. While
     // members are unproven it writes nothing: the lost computer may have this version, and a wrap signed under the new
     // `av` would make the account's older ones read as made after it (0108). The rotation the last confirmation starts
-    // brings the member the next version. True when this was that confirmation.
-    pub(super) async fn confirm(&self, team: TeamId, account: AccountId) -> Result<bool, SyncError> {
+    // brings the member the next version. Nor does it write one where another computer of this account holds that wait:
+    // this one can't tell the person's own confirmations from the lost computer's, so it adds nobody.
+    pub(super) async fn confirm(&self, team: TeamId, account: AccountId) -> Result<Confirmed, SyncError> {
         self.publish_certificates(team, false).await?;
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
@@ -294,14 +305,23 @@ impl KeyService {
         .ok_or(SyncError::NotAllowed {
             what: "confirm a member under an alert",
         })?;
+        let owed = self.owes_rotation(&mut *facts.txn, team).await?;
+        let waited = owed
+            || !roster::unproven_members(self.origin(), &mut facts, &roster, &book, &[])
+                .await?
+                .is_empty();
+        let due = waited || roster.rotation_due;
         if account_holds(self.origin(), &mut facts, &row.holders, account).await? {
+            if due && !owed {
+                return Err(SyncError::TeamKeyChangeFirst);
+            }
             txn.commit().await?;
-            return Ok(false);
+            return Ok(if owed { Confirmed::Owed } else { Confirmed::Stays });
+        }
+        if due && !waited && roster::keys_moved_since(&book, &mut facts, row.version, self.account()).await? {
+            return Err(SyncError::TeamKeyChangeFirst);
         }
         roster::check_room(&roster, &row.holders, account)?;
-        let waited = !roster::unproven_members(self.origin(), &mut facts, &roster, &book, &[])
-            .await?
-            .is_empty();
         let mut txn = if waited {
             txn
         } else {
@@ -319,7 +339,10 @@ impl KeyService {
                 // Another owner or admin confirmed the member first, at the same wrap id.
                 Err(SyncError::Rejected {
                     code: RejectedCode::CreateOnly,
-                }) => return Ok(false),
+                }) if due => return Err(SyncError::TeamKeyChangeFirst),
+                Err(SyncError::Rejected {
+                    code: RejectedCode::CreateOnly,
+                }) => return Ok(Confirmed::Stays),
                 Err(other) => return Err(other),
             }
         };
@@ -334,22 +357,34 @@ impl KeyService {
         };
         self.put_team_row(&mut *txn, Some(&row), &after).await?;
         let unproven = book.unproven().into_iter().filter(|holder| holder.account != account);
-        self.keep_confirmed(&mut *txn, team, row.version, unproven.collect())
-            .await?;
+        self.keep_unproven(&mut *txn, team, &after, unproven.collect()).await?;
         if !waited {
             txn.commit().await?;
-            return Ok(false);
+            return Ok(Confirmed::Stays);
         }
-        // Whoever this member confirmed is proven with them, and a version they signed may be the next.
+        self.after_confirming(txn, team, row.version).await
+    }
+
+    // Whoever the member just proven confirmed is proven with them, and a version they signed may be the next.
+    async fn after_confirming(
+        &self,
+        mut txn: Box<dyn StateTxn + '_>,
+        team: TeamId,
+        version: Version,
+    ) -> Result<Confirmed, SyncError> {
         let judged = self.judge_team(&mut *txn, team).await?;
         let stays = matches!(
-            txn.get(&RowKey::KeyVersion(scope, KeyPurpose::Team)).await?,
-            Some(Row::KeyVersion(now)) if now.version == row.version
+            txn.get(&RowKey::KeyVersion(ScopeName::Team(team), KeyPurpose::Team)).await?,
+            Some(Row::KeyVersion(now)) if now.version == version
         );
         let proven = self.unproven_in(&mut *txn, team, &[]).await?.is_empty();
         txn.commit().await?;
         self.tell_judged(&judged).await?;
-        Ok(stays && proven)
+        Ok(if stays && proven {
+            Confirmed::Last
+        } else {
+            Confirmed::Stays
+        })
     }
 
     // The next version, its ring and a wrap to each holder on the roster without an open alert, less `remove`. An
