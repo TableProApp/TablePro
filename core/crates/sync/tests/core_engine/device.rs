@@ -528,6 +528,8 @@ pub struct Device {
     pub account: AccountId,
     // Set, the next page of a team's items is in the stores and its commit does not land.
     pub kill: Arc<AtomicBool>,
+    // The next commit that gives the personal scope another epoch does not land.
+    pub kill_adoption: Arc<AtomicBool>,
     // What asked for a pass since the last `take`, which no scheduler answers here.
     pub wake: Wake,
     mode: ServiceMode,
@@ -650,7 +652,8 @@ impl Device {
             ),
         };
         let kill = Arc::new(AtomicBool::new(false));
-        let state: Arc<dyn StateStore> = Arc::new(Killable::new(state, Arc::clone(&kill)));
+        let kill_adoption = Arc::new(AtomicBool::new(false));
+        let state: Arc<dyn StateStore> = Arc::new(Killable::new(state, Arc::clone(&kill), Arc::clone(&kill_adoption)));
         let wake = Wake::new();
         let hooks = Arc::new(EngineHooks::new(wake.clone(), None));
         let keys = Arc::new(KeyService::new(KeyServiceParts {
@@ -705,6 +708,7 @@ impl Device {
             policy_gate: Arc::default(),
             account,
             kill,
+            kill_adoption,
             wake,
             mode,
             device_store,

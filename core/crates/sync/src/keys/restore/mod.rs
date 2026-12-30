@@ -13,7 +13,7 @@ use std::collections::HashSet;
 
 use async_trait::async_trait;
 use serde_json::Value;
-use tablepro_keys::encoding::{KeyDeviceId, KeyPurpose, TeamId, WrapPurpose};
+use tablepro_keys::encoding::{KeyDeviceId, KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::Recipient;
 
@@ -22,7 +22,7 @@ use self::server::BaseView;
 use super::team::TeamJudged;
 use super::{HeldObject, KeyService};
 use crate::api::error::SyncError;
-use crate::api::ids::{EpochId, KindName, ScopeName};
+use crate::api::ids::{EpochId, KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{KeyChangeSet, KeyNoticeKind, LockCause, PushBackVerdict, RestoreFlows};
 use crate::api::scopes::{ScopeInfo, ScopesAnswer, ScopesBody};
 use crate::api::state::{KeyVersionRow, KeyVersionState, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
@@ -84,6 +84,7 @@ impl RestoreFlows for KeyService {
         let effects = self.apply_verdicts(&mut *txn, &gathered, &plan, epoch).await?;
         txn.commit().await?;
         self.announce(&effects).await?;
+        self.set_approval_lost(plan.approval_lost);
         // An account certificate this device never held leaves nothing of its own to push back: another device of the
         // account puts that set back. Each team's wait or end above still stands.
         if plan.blind {
@@ -390,6 +391,30 @@ impl KeyService {
         match self.transport().scopes(None, proof).await? {
             ScopesAnswer::Body { body, .. } => Ok(*body),
             ScopesAnswer::NotModified => Err(SyncError::Malformed { what: "scopes answer" }),
+        }
+    }
+
+    // Before a device that holds no open keys builds on the newest `av` it read: whether the server still has it. An
+    // approved one puts its own back.
+    pub(crate) async fn check_keys_restored(&self, av: Version) -> Result<(), SyncError> {
+        let body = match self.scopes_body().await {
+            Ok(body) => body,
+            // The key change's own push meets the same failure and says it.
+            Err(SyncError::Transport(_)) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let Some(personal) = scope_info(&body, ScopeName::Personal) else {
+            return Ok(());
+        };
+        let id = KeyRecordId::Account {
+            account: self.account(),
+            av,
+        };
+        let key = RecordKey::new(ScopeName::Personal, KindName::parse(id.kind().name())?, id.to_wire());
+        let mut txn = self.begin().await?;
+        match txn.get(&RowKey::Base(key)).await? {
+            Some(Row::Base(base)) if !server::survives(&base, &personal.epochs) => Err(SyncError::KeysNotRestored),
+            _ => Ok(()),
         }
     }
 

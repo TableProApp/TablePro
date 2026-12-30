@@ -6,6 +6,7 @@ use tablepro_keys::keys::DeviceKeys;
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::trust::TrustPlaintext;
 use tablepro_keys::wrap::{Wrap, Wrapper, device_target};
+use tablepro_records::Kind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{ChangeTag, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
@@ -14,6 +15,7 @@ use tablepro_sync::api::key_flows::{
 use tablepro_sync::api::transport::{PulledRecord, RejectedCode};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
+use tablepro_sync_testing::service::ScopeOwner;
 
 use crate::harness::{Device, approve, new_account, stored};
 
@@ -1241,6 +1243,13 @@ async fn a_revoke_answered_device_removed_is_met() {
     let account = new_account();
     let (n, request, dsk) = approval_under_an_uncompared_dsk(&server, account, false).await;
     server.approve(&n.row, dsk);
+    let key_device = n.service.device_keys().await.unwrap().pending.unwrap().key_device;
+    server.plant(
+        ScopeOwner::Personal(account),
+        Kind::KeyDevice,
+        &format!("{}/{}/1", account.to_wire(), key_device.to_wire()),
+        serde_json::Value::Null,
+    );
     n.wire
         .fail_next_revoke(tablepro_sync::api::transport::TransportError::DeviceRemoved);
 

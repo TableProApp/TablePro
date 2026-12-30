@@ -91,15 +91,14 @@ impl KeyService {
     }
 
     // A request the server took and a restore lost was never purged, so its session ends here as a purged one does and
-    // the person can ask again. N, once its person confirmed, waits for the approval its approver may put back until
-    // the request's own time is over.
+    // the person can ask again. No approval can answer it any more, so N, once its person confirmed, merges the one a
+    // pull already brought or ends too.
     pub(crate) async fn end_lost_requests(&self, lineage: &[LineageEpoch]) -> Result<(), SyncError> {
-        let now = self.now_us();
         let mut ended = Vec::new();
+        let mut merge_or_end = false;
         let mut txn = self.begin().await?;
         for mut record in self.session_records(txn.as_mut()).await? {
-            let confirmed = record.role == Role::NewDevice && record.state == SessionState::Confirmed;
-            if !record.live() || (confirmed && now < record.expires_at_us) {
+            if !record.live() {
                 continue;
             }
             let request = request_object(&record).id;
@@ -115,7 +114,8 @@ impl KeyService {
             if !lost {
                 continue;
             }
-            if confirmed {
+            if record.role == Role::NewDevice && record.state == SessionState::Confirmed {
+                merge_or_end |= !record.sent.purged;
                 record.sent.purged = true;
             } else {
                 record.purged_unapproved();
@@ -124,6 +124,9 @@ impl KeyService {
             self.put_session(txn.as_mut(), &record).await?;
         }
         txn.commit().await?;
+        if merge_or_end {
+            self.hooks().pass_soon();
+        }
         for request in ended {
             self.settle_comparison(request, false);
         }

@@ -125,7 +125,6 @@ impl ResetFlows for KeyService {
             // the row stay and `resume_reset` sends the same proposal again.
             Err(SyncError::Transport(error)) if crate::keys::approval::transient(&error) => self.hooks().pass_soon(),
             Err(error) => {
-                self.read_epoch_soon(&error);
                 self.erase_reset_keys(reset).await?;
                 let mut txn = self.begin().await?;
                 self.drop_candidates(txn.as_mut(), ScopeName::Personal, std::slice::from_ref(&object))
@@ -317,7 +316,7 @@ impl KeyService {
         let wrong_kind = SyncError::NotAllowed {
             what: "propose a reset of that kind from this device",
         };
-        match (kind, self.state_of_keys(txn.as_mut()).await?) {
+        let start = match (kind, self.state_of_keys(txn.as_mut()).await?) {
             (ResetKind::KeepScopeKeys, KeyState::Approved { .. }) => {
                 let own = self.own_account(txn.as_mut()).await?.ok_or(wrong_kind)?;
                 Ok(ResetStart {
@@ -344,7 +343,12 @@ impl KeyService {
             ) => Err(wrong_kind),
             (_, KeyState::Locked { cause }) => Err(SyncError::Locked { cause }),
             _ => Err(wrong_kind),
+        }?;
+        drop(txn);
+        if kind == ResetKind::StartEmpty {
+            self.check_keys_restored(start.av).await?;
         }
+        Ok(start)
     }
 
     // A cancel signed by IK is carried by any device of the account; the signature authorizes it.
