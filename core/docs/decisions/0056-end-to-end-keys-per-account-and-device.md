@@ -473,7 +473,6 @@ JSON in `core/crates/keys/vectors/`, one file per area, with every random input 
 | A genesis, rotation, approval, reset or team rotation change set with one bad object | that object's error | that object's code, `change_set` for the rest; nothing applies |
 | Two genesis change sets; an identical retry after a timeout | none | `create_only` for the loser; `applied` for the retry |
 | A device left out of a rotation, shown the certificate but not yet the whole change set; then all of it | waits; then locks, erases nothing | none |
-| Two rotations while a device was off, the first one's blob deleted; the same with no later certificate, one under another identity, or one past a gap | follows both, or locks when left out; waits | none |
 | Recovery from zero devices that reads the old PK and HK versions and rings before approval and carries them into the new rings | succeeds | `applied` |
 | A cancel signed for one reset, replayed against a later reset at the same `av` | `keys.signature` | `bad_statement` |
 | A cancel from a removed row's device | none | `device_removed` |
