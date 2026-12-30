@@ -82,11 +82,16 @@ The rest of a refused set is `change_set`.
   - So once joining checks a vault's creator, it refuses a signer whose key reaches the pin only through a step nobody endorsed. That check comes with the creator's first key.
 - **Not covered:** a page that ends between two certificates of a person can still raise the alert.
 
+### A new device gets the 16 newest replaced keys of a person
+
+- **The trust wrap carries at most 16 replaced identity keys of each pin,** those with the highest `av`. A server can make up as many as it likes for one person. Without an end the wrap passes the record limit, and every approval fails with `too_large`.
+- **16 leaves room.** 500 people with full lists and 1,000 scope keys fit in one record, at the highest numbers an `av` can have.
+- **Only the wrap is cut.** The approving device keeps its whole list.
+- **What the new device loses with an older one:** it refuses what that key signed, instead of taking it as history. If the key ever comes back, that is a change like any other: followed when the pinned key endorsed it, an alert when not. Neither trusts more than at first use.
+
 ### A comparison is of one identity key
 
-Not in the code yet: it comes with the pull request after this record's. Until then an endorsed replace turns `compared` into `replaced`, and only a scanned code or an accepted change counts as a comparison.
-
-- **An endorsed replace keeps it.** The key the person compared signed the new one. A pin that was `compared` stays so; any other becomes `replaced`, as before.
+- **An endorsed replace keeps it.** The key the person compared signed the new one. A teammate's pin that was `compared` stays so; any other becomes `replaced`, as before.
 - **An unendorsed change doesn't.** A comparison counts only with no alert open, and accepting the change says anew how the person did it.
 - **Words read aloud count too,** in a call that names the identity key that was shown.
 - **The file and the trust wrap keep their format.** Apps through 0.94.0-beta.2 already write `compared` beside replaced keys. One of them that follows a later replace writes `replaced`, so the person compares again.
@@ -102,6 +107,7 @@ Not in the code yet: it comes with the pull request after this record's. Until t
 |---|---|
 | 0056, Pins, First use | The newest certificate held, not the first to arrive |
 | 0056, Pins, Replace | A compared pin stays compared |
+| 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin |
 | 0056, Teams | Version 1 comes from the vault's creator, and the server writes certificates into a vault |
 | 0160, Making a vault | The rules for version 1, and what happens when it is refused |
 | 0160, People and roles | The first vault's roles are always the team's, and what goes on after the plan ends |

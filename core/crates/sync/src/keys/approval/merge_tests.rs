@@ -330,7 +330,7 @@ fn a_pinned_ik_the_trust_lists_as_replaced_is_followed_only_with_an_endorsement(
     let alerted = merged(&held, &trust, 2, &facts_av2());
 
     let a = pin_of(&followed, A);
-    assert_eq!((a.ik, a.how, a.alert), (ik(0xa2), PinHow::Replaced, false));
+    assert_eq!((a.ik, a.how, a.alert), (ik(0xa2), PinHow::Compared, false));
     assert_eq!(a.replaced, vec![retired(0xa1, 2)]);
     assert_eq!(followed.replaced, vec![A]);
     let a = pin_of(&alerted, A);

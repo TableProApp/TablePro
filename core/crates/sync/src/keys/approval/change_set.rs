@@ -35,7 +35,7 @@ pub(crate) fn wrap_object(wrap: &Wrap) -> KeyObject {
 }
 
 // A, at its own current `av`. A trust plaintext that still passes the record limit once every droppable first-use
-// pin is left out fails the approval with `too_large`; no alert, comparison or replaced IK is dropped.
+// pin is left out fails the approval with `too_large`; no alert or comparison is dropped.
 pub(crate) fn build(
     origin: &Origin,
     account: AccountId,

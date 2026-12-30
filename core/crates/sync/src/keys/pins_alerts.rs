@@ -15,6 +15,19 @@ use crate::api::error::SyncError;
 use crate::api::key_flows::{Acceptance, Fingerprint, KeyChange, KeyNoticeKind};
 use crate::api::state::{KeyPinRow, Row, RowRange, StateTxn, Table};
 
+async fn mark_compared(mut txn: Box<dyn StateTxn>, pin: KeyPinRow) -> Result<(), SyncError> {
+    if pin.how == PinHow::Compared {
+        return Ok(());
+    }
+    txn.put(Row::KeyPin(KeyPinRow {
+        how: PinHow::Compared,
+        ..pin
+    }))
+    .await?;
+    txn.commit().await?;
+    Ok(())
+}
+
 impl KeyService {
     pub(crate) async fn fingerprint_of_account(&self, account: AccountId) -> Result<Fingerprint, SyncError> {
         let _serial = self.serialized().await;
@@ -39,15 +52,27 @@ impl KeyService {
             .ok_or(SyncError::Unknown { what: "pin" })?;
         let scanned = parse_qr(text)?;
         let matches = scanned == fingerprint(self.origin(), account, &pin.ik)?;
-        if matches && !pin.alert && pin.how != PinHow::Compared {
-            txn.put(Row::KeyPin(KeyPinRow {
-                how: PinHow::Compared,
-                ..pin
-            }))
-            .await?;
-            txn.commit().await?;
+        if matches && !pin.alert {
+            mark_compared(txn, pin).await?;
         }
         Ok(matches)
+    }
+
+    pub(crate) async fn compare_shown(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        if account == self.account() {
+            return Err(SyncError::NotAllowed {
+                what: "compare this device's own account with itself",
+            });
+        }
+        let _serial = self.serialized().await;
+        self.finish_cut_off_sign_out().await?;
+        let mut txn = self.begin().await?;
+        let pin = self
+            .pin(txn.as_mut(), account)
+            .await?
+            .filter(|pin| pin.ik == shown && !pin.alert)
+            .ok_or(SyncError::Unknown { what: "words shown" })?;
+        mark_compared(txn, pin).await
     }
 
     pub(crate) async fn open_key_change(
