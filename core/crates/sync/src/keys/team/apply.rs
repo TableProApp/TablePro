@@ -275,8 +275,10 @@ impl KeyService {
         let before = book.row().cloned();
         let mut cache = FactsCache::default();
         let progress = self.advance_team(txn, &mut book, &mut cache).await?;
+        let unproven = book.unproven();
         if let Some(row) = book.into_row() {
             self.put_team_row(txn, before.as_ref(), &row).await?;
+            self.keep_unproven(txn, team, row.version, unproven).await?;
         }
         Ok(TeamJudged {
             team,
@@ -440,6 +442,7 @@ impl KeyService {
         progress: Progress,
     ) -> Result<Progress, SyncError> {
         let scope = ScopeName::Team(team);
+        let mut unproven = book.unproven();
         let mut after = book.into_row();
         let mut progress = progress;
         let mut prior = before.cloned();
@@ -455,6 +458,7 @@ impl KeyService {
                     tracing::debug!(%scope, "a re-confirmation the stop check did not take");
                     progress.events.truncate(clearing.event);
                     after = Some(clearing.stopped);
+                    unproven.clear();
                     break;
                 }
                 Err(other) => return Err(other),
@@ -465,6 +469,7 @@ impl KeyService {
                 row.epoch = self.scope_row(&mut *txn, scope).await?.epoch;
             }
             self.put_team_row(&mut *txn, prior.as_ref(), row).await?;
+            self.keep_unproven(&mut *txn, team, row.version, unproven).await?;
             outcome.epoch = row.epoch;
         }
         Ok(progress)
@@ -546,7 +551,7 @@ impl KeyService {
         }
         if roster.rotation_due && self.may_rotate_unprompted(team, &roster).await? {
             let version = self.team_version(team).await?;
-            if self.rotation_backs_off(team, version) {
+            if self.rotation_backs_off(team, version) || self.hand_over(team, &[]).await? {
                 return Ok(());
             }
             match self.rotate(team, &[]).await {
@@ -715,7 +720,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
+        if roster::rotation_left_to_a_member(&book, &mut facts, &others, self.account()).await? {
             return Ok(false);
         }
         Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)

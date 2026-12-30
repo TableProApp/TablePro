@@ -34,11 +34,11 @@ fn refusal(progress: &Progress, objects: &[KeyObject], kind: &str) -> Option<&'s
         .map(|refused| refused.error.code())
 }
 
-fn key() -> ScopeKey {
+pub(super) fn key() -> ScopeKey {
     ScopeKey::generate().unwrap()
 }
 
-fn members(entries: &[(&Account, Role)]) -> Roster {
+pub(super) fn members(entries: &[(&Account, Role)]) -> Roster {
     let members = entries
         .iter()
         .map(|(account, role)| TeamMember {
@@ -1213,7 +1213,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     let on_roster = members(&[(&t.a, Role::Admin), (&t.m, Role::Member), (&t.me, Role::Editor)]);
 
     assert!(
-        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
+        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster, t.me.id)
             .await
             .unwrap()
     );
@@ -1224,7 +1224,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     t.m.sign_rotation(2);
     t.facts.know(&t.m, 2);
     assert!(
-        roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
+        roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster, t.me.id)
             .await
             .unwrap()
     );
@@ -1244,7 +1244,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
         let mut roster = on_roster.clone();
         roster.stopped = reports;
         assert_eq!(
-            roster::rotation_left_to_a_member(&team, &mut t.facts, &roster)
+            roster::rotation_left_to_a_member(&team, &mut t.facts, &roster, t.me.id)
                 .await
                 .unwrap(),
             left,
@@ -1255,7 +1255,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     // M's other devices wait for the one that ran the review too; the pins refusing the certificate holds nothing back.
     t.facts.alert(&t.m, 2);
     assert!(
-        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
+        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster, t.me.id)
             .await
             .unwrap()
     );
@@ -1278,7 +1278,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     );
     let on_roster = members(&[(&replaced.a, Role::Admin), (&replaced.me, Role::Editor)]);
     assert!(
-        !roster::rotation_left_to_a_member(&team, &mut replaced.facts, &on_roster)
+        !roster::rotation_left_to_a_member(&team, &mut replaced.facts, &on_roster, replaced.me.id)
             .await
             .unwrap()
     );

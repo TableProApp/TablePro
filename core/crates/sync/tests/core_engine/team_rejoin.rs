@@ -17,8 +17,8 @@ use super::harness::new_account;
 use super::newer_suite::{held, newer_version, relabel_newer};
 use super::team_library_sealed::{World, approve_all, joined, sealed_world, unsealed_world, v};
 
-const BEFORE: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00D1;
-const AFTER: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00D2;
+pub(super) const BEFORE: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00D1;
+pub(super) const AFTER: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00D2;
 
 async fn world(sealed: bool) -> World {
     if sealed {
@@ -28,7 +28,7 @@ async fn world(sealed: bool) -> World {
     }
 }
 
-async fn share(device: &Device, world: &World, id: u128, password: &str) {
+pub(super) async fn share(device: &Device, world: &World, id: u128, password: &str) {
     let connection = TeamConnection {
         id: Uuid::from_u128(id),
         settings: json!({"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432,
@@ -50,7 +50,7 @@ async fn share(device: &Device, world: &World, id: u128, password: &str) {
     );
 }
 
-async fn password(device: &Device, world: &World, id: u128) -> Option<String> {
+pub(super) async fn password(device: &Device, world: &World, id: u128) -> Option<String> {
     device.pass().await;
     approve_all(device).await;
     let connection = Uuid::from_u128(id).hyphenated().to_string();
@@ -80,7 +80,7 @@ async fn recovered(world: &World, account: AccountId, key: SecretString) -> Devi
     recovered_on(world, account, key, "dev_new").await
 }
 
-async fn recovered_on(world: &World, account: AccountId, key: SecretString, row: &str) -> Device {
+pub(super) async fn recovered_on(world: &World, account: AccountId, key: SecretString, row: &str) -> Device {
     let new = Device::with_team_library(&world.server, account, row, world.dir.path()).await;
     new.pass().await;
     new.keys.recover(key).await.unwrap();

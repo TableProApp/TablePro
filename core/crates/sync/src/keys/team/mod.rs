@@ -8,6 +8,7 @@ mod build;
 mod chain;
 mod envelopes;
 mod facts;
+mod handover;
 mod records;
 mod restart;
 mod roster;
@@ -61,7 +62,16 @@ impl TeamFlows for KeyService {
 
     async fn confirm_member(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
-        self.confirm(team, account).await
+        if self.confirm(team, account).await?
+            && let Err(error) = self.rotate(team, &self.owed_marks(team).await?).await
+        {
+            tracing::debug!(
+                code = error.code(),
+                "the rotation the last confirmation ended the wait for goes up again next pass"
+            );
+            self.hooks().pass_soon();
+        }
+        Ok(())
     }
 
     // A removal's marks this device still owes the team are left out too, so a rotation by hand never gives them the
@@ -206,7 +216,13 @@ impl KeyService {
             Some(Row::KeyVersion(row)) => Some(row),
             _ => None,
         };
+        let version = row.as_ref().map(|row| row.version);
         let mut book = TeamBook::new(self.origin().clone(), team, self.account(), row);
+        if let Some(Row::TeamJoin(join)) = txn.get(&RowKey::TeamJoin(team)).await?
+            && Some(join.version) == version
+        {
+            book = book.with_unproven(&join.unproven);
+        }
         for kind in [KeyKind::Version, KeyKind::Ring, KeyKind::Wrap] {
             for held in self.held_objects(txn, scope, kind).await? {
                 // An object of another team or purpose was refused when it came and is never one of this team's.
@@ -332,6 +348,14 @@ impl KeyService {
         self.rotate(team, &remove).await
     }
 
+    // As `hand_over`, for a flow whose review marked `remove`.
+    pub(crate) async fn handed_over(&self, team: TeamId, remove: &[AccountId]) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        let mut remove = remove.to_vec();
+        remove.extend(self.owed_marks(team).await?);
+        self.hand_over(team, &remove).await
+    }
+
     async fn rotation_met(&self, team: TeamId, av: Version, marked: &[AccountId]) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let book = self.load_team(&mut *txn, team).await?;
@@ -441,7 +465,9 @@ impl KeyService {
             }
             _ => false,
         };
-        if reported && !still_reported {
+        let moved = before.is_none_or(|before| before.version != row.version);
+        let handed_over = moved && self.end_handover(&mut *txn, team).await?;
+        if (reported || handed_over) && !still_reported {
             txn.put(Row::KeyPending(KeyPendingRow {
                 flow: PendingFlow::StopWithdrawal { team },
                 state: Vec::new(),

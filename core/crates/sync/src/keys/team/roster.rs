@@ -145,17 +145,47 @@ pub(crate) async fn rotation_recipients(
     Ok(recipients)
 }
 
+// The members on the roster a rotation would drop for want of proof: they may hold the version, no holder this device
+// can count confirmed them, and `remove` does not name them (0108).
+pub(crate) async fn unproven_members(
+    origin: &Origin,
+    facts: &mut dyn TeamFacts,
+    roster: &Roster,
+    book: &TeamBook,
+    remove: &[AccountId],
+) -> Result<Vec<AccountId>, SyncError> {
+    let unproven = book.unproven();
+    let Some(row) = book.row().filter(|_| !unproven.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let mut members = Vec::new();
+    for member in &roster.members {
+        let account = member.account;
+        if !remove.contains(&account)
+            && !known_pin(facts, account).await?.is_some_and(|pin| pin.alert)
+            && account_holds(origin, facts, &unproven, account).await?
+            && !account_holds(origin, facts, &row.holders, account).await?
+        {
+            members.push(account);
+        }
+    }
+    Ok(members)
+}
+
 // A team due a rotation because a member's account rotated after a device removal or a recovery is rotated by the
 // device of that member that ran the review of whom to leave out, through its own pending flow; any other holder,
 // another device of the same account included, would keep them. A replace, a reset or a member's removal leaves it to
 // any holder (0056, Teams, Removing a member; A member's account keys rotate), and so does a member whose device
 // reported that it cannot open the version in force or reach it from an older one (0100). Only certificates the pins
 // accept count, so one a server makes up for a member under a suite this build reads cannot hold the rotation back. One
-// of a suite it does not read can, until an owner or admin rotates without that member (0051, Key suites).
+// of a suite it does not read can, until an owner or admin rotates without that member (0051, Key suites). An owner or
+// admin whose new device can't prove who holds the version wraps it to their own new keys, which hands the rotation to
+// a teammate (0108) and not to another device of `me`, as unable to.
 pub(crate) async fn rotation_left_to_a_member(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,
     roster: &Roster,
+    me: AccountId,
 ) -> Result<bool, SyncError> {
     let Some(row) = book.row() else { return Ok(false) };
     let given_up = |account: AccountId| {
@@ -171,7 +201,10 @@ pub(crate) async fn rotation_left_to_a_member(
             .map(|record| record.signer_av);
         let wrapped = book
             .wraps_of(row.version)
-            .filter(|wrap| wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(member.account))
+            .filter(|wrap| {
+                wrap.target.recipient == tablepro_keys::wrap::Recipient::Account(member.account)
+                    && (member.account != me || wrap.wrapper.account != me)
+            })
             .map(|wrap| wrap.target.recipient_version)
             .max();
         let Some(held_at) = signed.max(wrapped) else { continue };

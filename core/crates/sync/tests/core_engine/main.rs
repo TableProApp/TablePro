@@ -27,6 +27,7 @@ mod device;
 mod envelope_life;
 mod key_state;
 mod newer_suite;
+mod owner_recovers;
 mod password_review;
 mod personal_secrets;
 mod push_back;

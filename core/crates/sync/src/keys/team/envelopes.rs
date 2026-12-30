@@ -168,6 +168,13 @@ impl KeyService {
                 code: RejectedCode::Role,
             });
         }
+        // A computer that is gone may read this version until a teammate's app replaces it, whatever the server says of
+        // it (0108).
+        if !self.unproven_in(&mut *txn, team, &[]).await?.is_empty() {
+            return Err(SyncError::Rejected {
+                code: RejectedCode::RotationDue,
+            });
+        }
         Ok((book, version))
     }
 

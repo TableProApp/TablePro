@@ -231,6 +231,9 @@ impl KeyService {
         if self.team_key_lost(team).await? {
             return Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST)));
         }
+        if self.handed_over(team, &marked).await? {
+            return Ok(Step::Wait);
+        }
         match self.rotate_team_owed(team, av, &marked).await {
             Err(SyncError::Rejected {
                 code: RejectedCode::CreateOnly,
