@@ -22,6 +22,7 @@ mod in_hand;
 mod library;
 mod off_meanwhile;
 mod old_app;
+mod out_of_the_team;
 mod people;
 mod recovered;
 mod rehearsal;
