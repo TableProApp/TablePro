@@ -11,6 +11,7 @@ use crate::restored::small_library;
 use crate::restored_approvals::{another, encrypted};
 use crate::stack::{StoredRecord, stored};
 use crate::team::{Step, check, check_unencrypted, keys, settle, shows, version, went_up};
+use crate::wire::{Call, Fault};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires a tablepro-cloud stack"]
@@ -56,10 +57,13 @@ async fn a_computer_approved_meanwhile_takes_the_confirmations() {
     team.ana.approved_by(&new).await;
     let everyone = [&team.ana, &new, &team.ben, &team.chi];
     Box::pin(nothing_is_lost(&team, "approved meanwhile", &everyone, before)).await;
+    // No other computer can send the rotation the last confirmation starts, so a later pass of this one does.
     Box::pin(everyone_is_confirmed_again(&team, &team.ana, async || {
         Box::pin(nothing_is_lost(&team, "one confirmed again", &everyone, before)).await;
+        team.ana.wire().arm(Call::Rotation, Fault::Cut);
     }))
     .await;
+    assert!(!team.ana.wire().is_armed(), "the rotation was never cut");
     Box::pin(all_of_it_is_there(&team, &everyone)).await;
 }
 
