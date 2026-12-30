@@ -202,6 +202,49 @@ public sealed class InteractionTests
         Assert.Equal(new CellRange(0, 0, 0, 11), grid.SelectionRange);
     });
 
+    // A host that found the rows by key says where the first one in view and the selection went.
+    [Fact]
+    public Task DataReadAgainMovesTheViewAndTheSelectionToWhereTheHostFoundTheirRows() => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await WinUiHost.ShowAsync(new SyntheticData(5_000, 12));
+        grid.SelectCell(510, 4, extend: false);
+        grid.SelectCell(512, 5, extend: true);
+        await GridChecks.JumpAsync(grid, 0, 500.5 * grid.RowHeight);
+        var place = grid.Place;
+        Assert.Equal(new GridPlace(500, 510, 512, SelectionKind.Cells), place);
+
+        grid.ReplaceData(
+            new SyntheticData(5_007, 12), place with { FirstRow = 507, AnchorRow = 517, FocusRow = 519 });
+        grid.UpdateLayout();
+        await WinUiHost.NextFrameAsync();
+
+        Assert.Equal(507.5 * grid.RowHeight, grid.VisibleArea().Top, 1.5);
+        Assert.Equal(new CellRange(517, 4, 519, 5), grid.SelectionRange);
+
+        grid.ReplaceData(new SyntheticData(5_007, 12), grid.Place.FocusOnly(519));
+        Assert.Equal(new CellRange(519, 5, 519, 5), grid.SelectionRange);
+
+        await GridChecks.JumpAsync(grid, 0, 0);
+        Assert.Null(grid.Place.FirstRow);
+    });
+
+    [Fact]
+    public Task WrappedRowsReadAgainKeepTheFirstOneInViewWhereItWas() => WinUiHost.RunAsync(async () =>
+    {
+        var grid = await WrapChecks.ShowAsync(new WrapData());
+        await GridChecks.JumpAsync(grid, 0, grid.RowTop(2_000));
+        await WrapChecks.SettleAsync(grid);
+        var first = grid.RowWindow.First;
+        var part = grid.VisibleArea().Top - grid.RowTop(first);
+
+        grid.ReplaceData(new WrapData(), grid.Place);
+        await WrapChecks.SettleAsync(grid);
+
+        Assert.Equal(first, grid.RowWindow.First);
+        Assert.Equal(part, grid.VisibleArea().Top - grid.RowTop(first), 1.5);
+        WrapChecks.AssertPlaced(grid, "read again");
+    });
+
     [Fact]
     public Task ShiftExtendsTheSelectionAndControlASelectsEverything() => WinUiHost.RunAsync(async () =>
     {

@@ -28,11 +28,11 @@ extension MainContentCoordinator {
         )
     }
 
-    /// A dirty file buffer lives in `content` and moves with the tab, so it is the one kind of
-    /// unsaved work `savability` counts that does not block a move.
+    // An edited file or team query lives in `content` and moves with the tab, so it doesn't block a move.
     private func holdsWorkThatStaysBehind(_ tab: QueryTab) -> Bool {
-        var withoutFile = tab
-        withoutFile.content.sourceFileURL = nil
-        return savability(of: withoutFile) != .nothingAtRisk
+        var withoutDocument = tab
+        withoutDocument.content.sourceFileURL = nil
+        withoutDocument.content.teamOrigin = nil
+        return savability(of: withoutDocument) != .nothingAtRisk
     }
 }

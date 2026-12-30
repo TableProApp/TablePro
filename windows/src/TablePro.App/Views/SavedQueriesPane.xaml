@@ -9,14 +9,18 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <!-- The overflow, and Select, show once a team does. -->
         <CommandBar
+            x:Name="PaneCommands"
             x:Uid="SavedQueriesCommands"
             AutomationProperties.AutomationId="SavedQueriesCommands"
             DefaultLabelPosition="Collapsed"
+            Opening="OnCommandsOpening"
             OverflowButtonVisibility="Collapsed"
             VerticalContentAlignment="Center">
             <CommandBar.Content>
@@ -28,7 +32,22 @@
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
             </CommandBar.Content>
             <AppBarButton x:Uid="NewSavedFolderButton" x:Name="NewFolderButton" AutomationProperties.AutomationId="NewSavedFolderButton" Icon="NewFolder" Click="OnNewFolder" />
+            <AppBarToggleButton x:Uid="SelectQueriesButton" x:Name="SelectQueriesButton" AutomationProperties.AutomationId="SelectQueriesButton" Icon="Bullets" Click="OnSelectQueries" Visibility="Collapsed" />
             <AppBarButton x:Uid="CloseSavedQueriesButton" x:Name="CloseSavedQueriesButton" AutomationProperties.AutomationId="CloseSavedQueriesButton" Icon="Cancel" Click="OnClose" />
+            <CommandBar.SecondaryCommands>
+                <AppBarButton x:Name="EditQueryCommand" AutomationProperties.AutomationId="EditQueryCommand" Icon="Edit" Click="OnEditCommand" />
+                <AppBarButton x:Name="CopyToMineCommand" AutomationProperties.AutomationId="CopyToMineCommand" Icon="Copy" Click="OnCopyToMineCommand" />
+                <AppBarButton x:Name="MoveQueriesCommand" AutomationProperties.AutomationId="MoveQueriesCommand" Icon="MoveToFolder">
+                    <AppBarButton.Flyout>
+                        <MenuFlyout x:Name="MoveCommandMenu" Opening="OnMoveCommandOpening" />
+                    </AppBarButton.Flyout>
+                </AppBarButton>
+                <AppBarButton x:Name="MoveStatusCommand" AutomationProperties.AutomationId="MoveStatusCommand" Click="OnMoveStatusCommand" />
+                <AppBarButton x:Name="CancelMoveCommand" AutomationProperties.AutomationId="CancelMoveCommand" Click="OnCancelMoveCommand" />
+                <AppBarSeparator />
+                <AppBarButton x:Uid="UndoMoveCommand" x:Name="UndoMoveCommand" AutomationProperties.AutomationId="UndoMoveCommand" Icon="Undo" Click="OnUndoMoveCommand" />
+                <AppBarButton x:Uid="RedoMoveCommand" x:Name="RedoMoveCommand" AutomationProperties.AutomationId="RedoMoveCommand" Icon="Redo" Click="OnRedoMoveCommand" />
+            </CommandBar.SecondaryCommands>
         </CommandBar>
 
         <InfoBar
@@ -42,15 +61,28 @@
             Visibility="Collapsed"
             Severity="Error" />
 
-        <!-- A click opens or closes a folder; double-click or Enter puts a query in the editor. -->
+        <!-- What the last move left to know, else the first move that needs a person. -->
+        <InfoBar
+            x:Name="MoveBar"
+            Grid.Row="2"
+            Margin="8,0,8,4"
+            AutomationProperties.AutomationId="QueryMoveBar"
+            Closed="OnMoveBarClosed"
+            IsOpen="False"
+            Visibility="Collapsed" />
+
+        <!-- A click opens or closes a folder; double-click or Enter puts a query in the editor, or opens a team's. The
+             rows take the drops instead of the tree's own reorder, so each move goes through the core. -->
         <TreeView
             x:Name="QueryTree"
             x:Uid="SavedQueriesTree"
-            Grid.Row="2"
+            Grid.Row="3"
             AutomationProperties.AutomationId="SavedQueriesTree"
             CanDragItems="False"
             CanReorderItems="False"
             Collapsed="OnFolderCollapsed"
+            DragItemsCompleted="OnDragItemsCompleted"
+            DragItemsStarting="OnDragItemsStarting"
             Expanding="OnFolderExpanding"
             ItemInvoked="OnItemInvoked"
             ItemsSource="{x:Bind Items}"
@@ -62,12 +94,23 @@
                         AutomationProperties.Name="{x:Bind AccessibleName}"
                         ContextRequested="OnRowContextRequested"
                         DoubleTapped="OnRowDoubleTapped"
+                        HorizontalContentAlignment="Stretch"
                         Loaded="OnRowLoaded"
                         ItemsSource="{x:Bind Children}">
-                        <Grid Padding="0,6" ColumnSpacing="8" RowSpacing="2">
+                        <Grid
+                            Padding="0,6,8,6"
+                            AllowDrop="True"
+                            Background="Transparent"
+                            ColumnSpacing="8"
+                            DragEnter="OnRowDragOver"
+                            DragLeave="OnRowDragLeave"
+                            DragOver="OnRowDragOver"
+                            Drop="OnRowDrop"
+                            RowSpacing="2">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
@@ -78,14 +121,24 @@
                             </Viewbox>
                             <TextBlock
                                 Grid.Column="1"
+                                FontWeight="{x:Bind TitleWeight}"
                                 Text="{x:Bind Title}"
                                 TextTrimming="CharacterEllipsis"
                                 TextWrapping="NoWrap"
                                 VerticalAlignment="Center" />
                             <TextBlock
+                                Grid.Column="2"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind Mark}"
+                                TextWrapping="NoWrap"
+                                VerticalAlignment="Center"
+                                Visibility="{x:Bind MarkVisibility}" />
+                            <TextBlock
                                 Grid.Row="1"
                                 Grid.Column="1"
-                                FontFamily="Cascadia Mono, Consolas, Courier New"
+                                Grid.ColumnSpan="2"
+                                FontFamily="{x:Bind DetailFont}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Text="{x:Bind Detail}"
@@ -101,7 +154,7 @@
         <TextBlock
             x:Name="EmptyText"
             x:Uid="SavedQueriesEmpty"
-            Grid.Row="2"
+            Grid.Row="3"
             Margin="16"
             HorizontalAlignment="Center"
             AutomationProperties.AutomationId="SavedQueriesEmpty"
@@ -111,31 +164,14 @@
             TextWrapping="Wrap"
             Visibility="Collapsed" />
 
-        <!-- Team Library: the teams' queries, read only here, and the publish of this computer's saved queries. -->
+        <!-- What the teams wait for, and the publish of this computer's saved queries. -->
         <Border
             x:Name="TeamSection"
-            Grid.Row="3"
+            Grid.Row="4"
             BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
             BorderThickness="0,1,0,0"
             Visibility="Collapsed">
-            <StackPanel Padding="0,4,0,8" Spacing="4">
-                <Grid Margin="12,0,4,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock
-                        x:Uid="TeamLibraryHeader"
-                        VerticalAlignment="Center"
-                        AutomationProperties.HeadingLevel="Level2"
-                        Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    <Button
-                        x:Name="PublishButton"
-                        x:Uid="TeamPublishToTeamButton"
-                        Grid.Column="1"
-                        AutomationProperties.AutomationId="TeamPublishToTeamButton"
-                        Click="OnPublishToTeam" />
-                </Grid>
+            <StackPanel Padding="0,8" Spacing="4">
                 <InfoBar
                     x:Name="TeamBar"
                     Margin="8,0"
@@ -146,6 +182,12 @@
                 <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
                     <StackPanel x:Name="TeamsHost" AutomationProperties.AutomationId="TeamLibraryTeams" Spacing="4" />
                 </ScrollViewer>
+                <Button
+                    x:Name="PublishButton"
+                    x:Uid="TeamPublishToTeamButton"
+                    Margin="12,0"
+                    AutomationProperties.AutomationId="TeamPublishToTeamButton"
+                    Click="OnPublishToTeam" />
             </StackPanel>
         </Border>
     </Grid>

@@ -35,6 +35,13 @@ internal enum TeamLibraryDeletion {
             )
         }
 
+        // Nil once the query is gone or its team takes no changes, as when its plan ended.
+        @MainActor
+        static func query(rowID: String, in library: TeamLibrary) -> Self? {
+            guard let query = library.content.query(rowID: rowID), library.editableTeamIDs.contains(query.teamID) else { return nil }
+            return .query(query, teamName: { library.teamName(of: $0) })
+        }
+
         static func query(_ query: TeamLibraryQuery, teamName: (String) -> String?) -> Self {
             Self(
                 items: [Item(teamID: query.teamID, reference: TeamLibraryItemRef(kind: .query, id: query.id))],
@@ -101,7 +108,8 @@ internal enum TeamLibraryDeletion {
             return TeamLibraryPublishing.Message(
                 title: String(localized: "Deletion Not Finished Yet"),
                 text: String(format: format, TeamLibraryPublishing.failureText(failure)),
-                isError: false
+                isError: false,
+                wait: .edits
             )
         case .failed(let error):
             return TeamLibraryPublishing.Message(
@@ -134,7 +142,8 @@ internal enum TeamLibraryDeletion {
         let notice = TeamLibraryPublishing.Message(
             title: first.title,
             text: waiting.map(\.text).joined(separator: "\n"),
-            isError: false
+            isError: false,
+            wait: first.wait
         )
         return [notice] + messages.filter(\.isError)
     }

@@ -93,7 +93,7 @@ extension MainContentView {
                 || coordinator.selectedDiagramHasStagedEdits,
             hasCreateTablePending: toolbarState.hasCreateTablePending,
             hasPrincipalChanges: toolbarState.hasPrincipalChanges,
-            isFileDirty: selectedTab?.content.isFileDirty ?? false
+            isFileDirty: selectedTab?.content.isDocumentDirty ?? false
         )
         let hasPending = kind != nil
         let hasDataPending = PendingChangeKind.offersPreview(

@@ -34,6 +34,14 @@ extension MainContentCommandActions {
         return responder.undoManager === windowHistory
     }
 
+    // A move of saved queries registers on the window whatever tab is in front, and leaves the keyboard in the list.
+    private func sidebarHistory(_ canAct: (UndoManager) -> Bool) -> UndoManager? {
+        guard let windowHistory = windowUndoManager,
+              let list = coordinator?.contentWindow?.firstResponder as? SidebarOutlineView,
+              list.undoManager === windowHistory, canAct(windowHistory) else { return nil }
+        return windowHistory
+    }
+
     private func history(using canAct: (UndoManager) -> Bool) -> UndoManager? {
         if focusRegistersOnWindow, let windowHistory = windowUndoManager, canAct(windowHistory) {
             return windowHistory
@@ -70,6 +78,7 @@ extension MainContentCommandActions {
 
     // A field still being typed into has its step waiting rather than registered; the command ends the run first.
     var canUndo: Bool {
+        if sidebarHistory({ $0.canUndo }) != nil { return true }
         if isUsersRolesTab { return coordinator?.usersRolesActions?.canUndo() ?? false }
         if isDiagramTab { return selectedDiagram?.canUndoStagedEdit ?? false }
         if showsStructureEditor { return structureHistory?.canUndo ?? false }
@@ -79,6 +88,7 @@ extension MainContentCommandActions {
     }
 
     var canRedo: Bool {
+        if sidebarHistory({ $0.canRedo }) != nil { return true }
         if isUsersRolesTab { return coordinator?.usersRolesActions?.canRedo() ?? false }
         if isDiagramTab { return selectedDiagram?.canRedoStagedEdit ?? false }
         if showsStructureEditor { return structureHistory?.canRedo ?? false }
@@ -87,6 +97,7 @@ extension MainContentCommandActions {
     }
 
     var resolvedUndoTitle: String {
+        if let history = sidebarHistory({ $0.canUndo }) { return history.undoMenuItemTitle }
         if isUsersRolesTab { return undoMenuTitle }
         if isDiagramTab { return String(localized: "Undo") }
         if showsStructureEditor {
@@ -101,6 +112,7 @@ extension MainContentCommandActions {
     }
 
     var resolvedRedoTitle: String {
+        if let history = sidebarHistory({ $0.canRedo }) { return history.redoMenuItemTitle }
         if isUsersRolesTab { return redoMenuTitle }
         if isDiagramTab { return String(localized: "Redo") }
         if showsStructureEditor {
@@ -115,6 +127,10 @@ extension MainContentCommandActions {
 
     func undoChange() {
         coordinator?.endInspectorEditRun()
+        if let history = sidebarHistory({ $0.canUndo }) {
+            history.undo()
+            return
+        }
         if isUsersRolesTab {
             coordinator?.usersRolesActions?.undo()
             return
@@ -133,6 +149,10 @@ extension MainContentCommandActions {
 
     func redoChange() {
         coordinator?.endInspectorEditRun()
+        if let history = sidebarHistory({ $0.canRedo }) {
+            history.redo()
+            return
+        }
         if isUsersRolesTab {
             coordinator?.usersRolesActions?.redo()
             return

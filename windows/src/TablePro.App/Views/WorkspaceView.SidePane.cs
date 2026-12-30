@@ -69,6 +69,11 @@ public sealed partial class WorkspaceView
             UncoverTabs();
             InsertQuery(sql);
         };
+        SidePane.TeamQueryRequested += (_, query) =>
+        {
+            UncoverTabs();
+            OpenTeamQuery(query);
+        };
         SidePane.SaveRequested += async (_, sql) => await SaveQueryAsync(sql).ConfigureAwait(true);
     }
 }

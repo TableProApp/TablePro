@@ -74,6 +74,7 @@ internal enum EditorTabOpener {
                 sourceFileURL: payload.sourceFileURL,
                 sourceFileStamp: payload.sourceFileStamp,
                 sourceFileEncoding: payload.sourceFileEncoding,
+                teamOrigin: payload.teamOrigin,
                 claimFocus: true
             )
         case .createTable:

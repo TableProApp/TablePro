@@ -23,11 +23,12 @@ internal sealed record AssistantRequest(AiAction Action, string Statement, strin
 // The editor over the run's results; the run, the close, the transaction and the result's edits are QueryTab's.
 public sealed partial class QueryTabView
     : UserControl, IPaneContent, IQueryTabView, IQueryFileView, IResultEditView, IShareSource, IExportSource,
-        IFileAccessSource
+        IFileAccessSource, ITeamQueryView
 {
     // In the order macOS lists them, after the editor's own commands.
     private static readonly AiAction[] EditorActions = [AiAction.Review, AiAction.Explain, AiAction.Optimize];
 
+    private readonly Workbench _workbench;
     private readonly QueryTab _model;
     private readonly GridRowsClipboard _rows;
     private readonly SessionShare<DatabaseSession> _share;
@@ -59,8 +60,10 @@ public sealed partial class QueryTabView
         SqlFileRead? onDisk = null,
         IReadOnlyList<int>? foldedLines = null,
         string? customTitle = null,
-        bool? wrapText = null)
+        bool? wrapText = null,
+        TeamQueryOrigin? teamQuery = null)
     {
+        _workbench = workbench;
         _share = share;
         _connectionContext = connectionContext;
         var engineId = share.Session.EngineId;
@@ -93,7 +96,10 @@ public sealed partial class QueryTabView
             restoring: restoring,
             resultEdits: this,
             customTitle: customTitle,
-            wrapText: wrapText);
+            wrapText: wrapText,
+            teamQuery: teamQuery,
+            teams: teamQuery is null ? null : workbench.TeamLibrary,
+            teamView: this);
         Results.WrapsText = _model.WrapsText;
         SqlText.CompletionSource = new SessionCompletion(share.Session, () => _model.Database, workbench.GetSavedQueriesAsync);
         AutomationProperties.SetName(SqlText, Strings.Format("EditorName", _model.Title));
@@ -145,6 +151,10 @@ public sealed partial class QueryTabView
         }
 
         UpdateEditing();
+        if (teamQuery is not null)
+        {
+            FollowTeamLibrary();
+        }
     }
 
     private async void LoadRestoredFile(SqlFileStamp? stamp, bool unsaved) =>
@@ -514,6 +524,7 @@ public sealed partial class QueryTabView
     void IQueryTabView.CloseEditor()
     {
         _closed = true;
+        _workbench.TeamLibraryChanged -= OnTeamLibraryChanged;
         _explainCancel?.Cancel();
         _explainCancel?.Dispose();
         _explainCancel = null;
@@ -690,7 +701,7 @@ public sealed partial class QueryTabView
     // Once per burst of typing, since a file tab tells its unsaved state by comparing its whole text.
     private void OnTextChanged(object? sender, EventArgs e)
     {
-        if (_editQueued || _closed || _model.FilePath is null)
+        if (_editQueued || _closed || (_model.FilePath is null && _model.TeamQuery is null))
         {
             return;
         }
