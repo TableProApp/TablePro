@@ -435,6 +435,25 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.create_team_keys")
     }
 
+    // The person made this vault here, or pressed Set Up in one without a key: this device starts the key, now or in a
+    // later pass, and remembers that across a restart (0163).
+    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
+        let _ = vault;
+        unimplemented("keys.request_vault_key")
+    }
+
+    // None for a team's first vault, whose key 0056 covers.
+    async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
+        let _ = vault;
+        unimplemented("keys.vault_key")
+    }
+
+    // Whether the next roster has to say who made the vault: until the device holds a version of its key (0163).
+    async fn wants_vault_maker(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let _ = vault;
+        Ok(false)
+    }
+
     // This account's current certificate as `key.member`: on joining, with every replace, and after every `av` change.
     async fn publish_member_certificate(&self, team: TeamId) -> Result<(), SyncError> {
         let _ = team;
@@ -1151,6 +1170,47 @@ impl TeamKeys {
     }
 }
 
+// What a vault's row says about its key on this device (0163). `TeamKeys` says the rest once the device holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultKey {
+    // The next pass reads the vault's people, its maker and its key objects. Nobody can do anything meanwhile.
+    Reading,
+    // `by` starts the key: this account with `request_vault_key`, or the person named in their app.
+    NoKey { by: AccountId },
+    // This device was asked to start the key, and starts it once `wait` ends.
+    Starting { wait: VaultKeyWait },
+    // An Owner or Admin who holds the key confirms this account.
+    Unconfirmed,
+    // This person accepts the new key of `account`, who started the vault's key or confirmed this account.
+    KeysChanged { account: AccountId },
+    // Nobody whose key this device can check stands behind the vault's key, so it takes none of it.
+    Refused { ends: VaultKeyEnd },
+    // With `newcomers_wait`, the same refusal waits for whoever is added, until it ends that way.
+    Held { newcomers_wait: Option<VaultKeyEnd> },
+}
+
+// How a refused key ends. Both are empty while nobody in the vault can do it: the next holder whose app opens changes
+// the key first, as after any member who left.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct VaultKeyEnd {
+    // The app of any of these changes the key on its own the next time it opens.
+    pub opens: Vec<AccountId>,
+    // Only when nobody's app does: the person who compares the words of this one takes the key they signed.
+    pub compare: Option<AccountId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultKeyWait {
+    // The next pass sends it.
+    Pass,
+    // This person compares the Owner's six words.
+    CompareOwner { owner: AccountId },
+    // The Owner's key changed: this person compares the new words.
+    OwnerKeysChanged { owner: AccountId },
+    // The vault hasn't got the Owner's newest certificate. The server or the Owner's app brings it.
+    OwnerKeys { owner: AccountId },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoppedDevice {
     pub account: AccountId,
@@ -1198,6 +1258,19 @@ pub struct Roster {
     // The epoch of the body it came from, the last of the scope's lineage (0051, Epochs). A roster decides nothing
     // in another epoch than the one the device synced the team in.
     epoch: Option<EpochId>,
+    // The vault the roster is of, None for a team's first one.
+    vault: Option<VaultMaker>,
+}
+
+// Who made a vault, as the server lists its vaults (0163). The server can name anyone; what counts is that person's
+// pinned key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VaultMaker {
+    #[default]
+    Unread,
+    // The account is deleted, or the answer names nobody.
+    Gone,
+    Account(AccountId),
 }
 
 impl Roster {
@@ -1211,7 +1284,34 @@ impl Roster {
             stopped: scope.stopped.clone(),
             caught_up: pull.is_some_and(|pull| pull.scope == scope.scope),
             epoch: scope.epochs.last().map(|epoch| epoch.id),
+            vault: scope.is_vault().then(VaultMaker::default),
         }
+    }
+
+    pub fn made_by(mut self, maker: VaultMaker) -> Self {
+        self.vault = self.vault.map(|_| maker);
+        self
+    }
+
+    pub fn vault(&self) -> Option<VaultMaker> {
+        self.vault
+    }
+
+    pub fn owner(&self) -> Option<AccountId> {
+        self.members
+            .iter()
+            .find(|member| member.role == Role::Owner)
+            .map(|member| member.account)
+    }
+
+    // The maker while they manage the vault: one who left, was taken out or got another role founds nothing (0163).
+    pub fn creator(&self) -> Option<&TeamMember> {
+        let Some(VaultMaker::Account(maker)) = self.vault else {
+            return None;
+        };
+        self.members
+            .iter()
+            .find(|member| member.account == maker && member.role.manages_keys())
     }
 
     pub fn caught_up(&self) -> bool {

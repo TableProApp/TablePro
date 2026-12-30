@@ -124,6 +124,8 @@ pub(crate) struct Team {
     // The `team` and `name` members of its scope, which no server sends yet.
     pub(crate) owned_by: Option<TeamId>,
     pub(crate) name: Option<String>,
+    // Who made the scope as a vault of `owned_by`, as `GET vaults` says.
+    pub(crate) creator: Option<AccountId>,
     // How many live items the team's plan takes.
     pub(crate) item_limit: Option<usize>,
 }
@@ -495,6 +497,14 @@ impl FakeServer {
         }
     }
 
+    // The scope as a vault `creator` made in `owner`, None once their account is deleted.
+    pub fn set_vault(&self, vault: TeamId, owner: TeamId, creator: Option<AccountId>) {
+        if let Some(data) = self.lock().teams.get_mut(&vault) {
+            data.owned_by = Some(owner);
+            data.creator = creator;
+        }
+    }
+
     pub fn set_listed(&self, team: TeamId, listed: bool) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.unlisted = !listed;
@@ -582,6 +592,7 @@ impl FakeServer {
                 unlisted: false,
                 owned_by: None,
                 name: None,
+                creator: None,
                 item_limit: None,
             },
         );

@@ -3,6 +3,7 @@
 
 mod joins;
 mod rules;
+mod vaults;
 mod vectors;
 
 use std::collections::{BTreeMap, HashMap};
@@ -132,6 +133,7 @@ impl TestFacts {
                 ik: account.certificates[&av].ik,
                 av: v(av),
                 alert: false,
+                compared: false,
             },
         );
     }

@@ -39,6 +39,8 @@ pub(crate) struct PinFacts {
     // The newest `av` verified under the pin: what "its signer's newest `av` the client knows" reads (0056, Advancing).
     pub(crate) av: Version,
     pub(crate) alert: bool,
+    // The person compared the words of this IK.
+    pub(crate) compared: bool,
 }
 
 #[async_trait]

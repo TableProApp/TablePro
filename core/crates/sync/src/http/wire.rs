@@ -299,6 +299,35 @@ pub(super) fn extras(body: &mut serde_json::Value) -> Result<HashMap<String, Sco
 }
 
 #[derive(Deserialize)]
+struct Vaults {
+    vaults: Vec<Vault>,
+}
+
+#[derive(Deserialize)]
+struct Vault {
+    id: String,
+    #[serde(default)]
+    creator: Option<String>,
+}
+
+// A creator this build can't read fails the answer, and is never read as nobody: that would let the Owner's version in
+// alone (0163).
+pub(super) fn vault_makers(body: &[u8]) -> Result<Vec<(TeamId, Option<AccountId>)>, Malformed> {
+    let answer: Vaults = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    answer
+        .vaults
+        .into_iter()
+        .map(|vault| {
+            let Ok(ScopeName::Team(id)) = ScopeName::parse(&vault.id) else {
+                return Err(Malformed);
+            };
+            let creator = vault.creator.map(|text| account(&text).ok_or(Malformed)).transpose()?;
+            Ok((id, creator))
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
 struct Readiness {
     state: String,
     #[serde(default)]

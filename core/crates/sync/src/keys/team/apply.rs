@@ -14,7 +14,7 @@ use super::service_facts::{FactsCache, ServiceFacts};
 use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, ScopeName};
-use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster};
+use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster, VaultMaker};
 use crate::api::state::{
     KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table,
 };
@@ -594,10 +594,20 @@ impl KeyService {
             }
             scope
         };
+        if roster.vault() == Some(VaultMaker::Unread)
+            && let Some(maker) = self
+                .rosters()
+                .get(team)
+                .filter(|before| before.epoch() == roster.epoch())
+                .and_then(|before| before.vault())
+        {
+            roster = roster.made_by(maker);
+        }
         self.rosters().put(team, roster.clone());
         if !crate::keys::roster_in_epoch(&roster, &scope) {
             return Ok(());
         }
+        self.judge_unjoined_vault(team).await?;
         self.end_unconfirmable_stop(team, &roster).await?;
         {
             let mut txn = self.begin().await?;
@@ -608,11 +618,13 @@ impl KeyService {
         if self.own_account_in_team_missing(team).await? {
             self.publish_certificates(team, false).await?;
         }
+        self.start_requested(team).await?;
         let owed = {
             let mut txn = self.begin().await?;
             self.owes_rotation(&mut *txn, team).await?
         };
-        if (owed || roster.rotation_due) && self.may_rotate_unprompted(team, &roster).await? {
+        let due = owed || roster.rotation_due || self.founds_anew(team, &roster).await?;
+        if due && self.may_rotate_unprompted(team, &roster).await? {
             let version = self.team_version(team).await?;
             if self.rotation_backs_off(team, version) {
                 return Ok(());

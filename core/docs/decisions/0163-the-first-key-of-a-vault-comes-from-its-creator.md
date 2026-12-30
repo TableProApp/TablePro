@@ -45,10 +45,67 @@ The rest of a refused set is `change_set`.
 
 - **A device starts a key only for a vault it asked for itself.** It remembers the request across a restart of the app. A vault that shows no key is not enough, or a server could show an existing vault as empty and have it forked.
 - **The Owner's device does it for someone else's vault only when the person asks there,** and never when it holds a version of that vault.
-- **On `role` or `create_only` it drops the request** and waits to be confirmed like anyone else.
+- **On `role` or `create_only` it drops the request** and waits to be confirmed like anyone else. It drops it too when the vault is gone from the scopes it was in.
 - **On `change_set` for a version 1 it already sees stored,** it sends the new wraps alone. The version wasn't refused, so it drops nothing.
 - **Before the wrap to the owner,** the owner's newest certificate verifies, no alert is open, and this account compared the owner's words. The core refuses without them.
 - **Nothing about vaults shows until the server offers it.**
+
+### Whose key a new device takes
+
+This is for every vault but a team's first, where 0056 stays as it is.
+
+- **The version has to go back to someone this device can check: the vault's creator, its Owner, or one of its people whose words this person compared.** One of them signed it, or signed an earlier version, and from there each next one is signed by someone who held the one before. The wrap to this account comes from a holder too. Anything else is refused with `keys.not_holder`.
+- **Only under the key pinned for them now.** A key on the replaced list signs history, and founds no vault, even when the step after it is endorsed. A replace certificate doesn't name the key it replaces: only the old key signs that step, and the new key's own signature leaves it out. So a server can put its own key before Ana's real one and add an endorsement that verifies.
+- **Any version founds, not only the first.** One the creator or the Owner signs with a new key is as good as version 1.
+- **A creator counts while they are an Admin of the vault,** or its Owner. When the account is gone, is out of the vault, has another role, or the answer leaves them out, only the Owner's version counts.
+- **Someone compared counts on this device alone,** while they are in the vault and have no open alert. The words prove whose key it is, which is more than the server's word for who made the vault.
+- **The creator is the server's word** (`GET /v2/sync/teams/{team}/vaults`), and so is the Owner. No signature of a person covers either.
+  - The server can name anyone. It still needs a version signed by the key this device pinned for that person, and it can't make one.
+  - It can name someone who works with it, or an account it made up and put in the vault. Then a new device takes that person's key. This check doesn't stop that. The Owner sees the account among the vault's people, and holds another key.
+  - It can hide that the scope is a vault of a team. Then 0056's joining rule applies, as in a first vault.
+- **It is asked in each pass while the device holds no version of the vault,** and once after a start of the app for the vault's row. A failed call isn't an answer: the device waits and asks in the next pass. A list without this vault, or a vault without a creator, is an answer.
+- **A device that holds a version follows 0056** (Verifying and advancing). Who made the vault changes nothing for it.
+
+### The founders' apps change a key nobody new can check
+
+Replacing a recovery key is ordinary, and so is leaving. Neither should make the next person wait for someone to act.
+
+- **When:** the vault's key goes back to no version that its creator or its Owner signed with the newest key they have. The founder replaced their key, left, or has another role.
+- **Who:** the app of the Owner, or of the creator while they are an Admin, in its next sync, if it holds the key. It is the rotation of a `rotation_due` vault (0056, Teams), with the same recipients, back-off and rule for a member who rotates first. Someone confirmed meanwhile gets a wrap of the new version.
+- **Once.** The new version carries the founder's own newest key, so nothing is left to change, however many people are added. When two apps go at the same time, the server takes one, and the other reads it and stops.
+- **The server's rules allow it already:** an Owner or Admin who holds the version in force writes the next one, marked or not.
+- **It isn't a new way to keep apps busy.** One of these rotations needs a founder's key change, or a server that lies about who the founders are and hides versions from their devices. Such a server can set `rotation_due` after each rotation today, and gets the same.
+- **It waits** while a member may hold the key without a proof this device can check (0108), since a rotation would leave them out.
+- **An older app doesn't do it.** The row then waits until that person updates.
+
+### What a vault's row says
+
+The core answers one of these for each vault but the first (`vault_key`), and the apps show it. They make up no state of their own.
+
+| State | What it means | Who ends it |
+|---|---|---|
+| `Reading` | The people, the creator or the key objects aren't read yet | The next pass |
+| `NoKey { by }` | No key yet | `by`: this person starts it, or the one it names does |
+| `Starting { Pass }` | This device was asked, and sends the key | The next pass |
+| `Starting { CompareOwner }` | The key would go to a key nobody compared | This person compares the Owner's words |
+| `Starting { OwnerKeysChanged }` | The Owner's key changed | This person compares the new words |
+| `Starting { OwnerKeys }` | The vault lacks the Owner's certificate | The server, or the Owner's app |
+| `Unconfirmed` | There is a key, and none of it is for this account | The Owner or an Admin who holds it |
+| `KeysChanged { person }` | The key hangs on a person whose key changed | This person accepts the change |
+| `Refused { opens }` | The key goes back to nobody this device can check | On its own, once one of `opens` opens TablePro |
+| `Refused { compare }` | The same, and no founder has the key | This person compares words with `compare`, who signed it |
+| `Held` | This device has the key | |
+| `Held { newcomers_wait }` | This device has it, and someone new would be refused | The same two ways |
+
+- **`opens` names the creator, the Owner or both,** each only while they have the key.
+- **`compare` is there only when `opens` is empty,** as with an Owner who has no keys yet, or a creator who left before the Owner's app ever read the key. When it is the Owner who compares, their app then changes the key, and everyone else is in.
+- **Both are empty** when whoever signed the key has left too. The server marks the vault `rotation_due`, the next holder's app changes the key, and `compare` names that person.
+
+### What the device remembers
+
+- **State format 8 adds `vault_requests`:** the vault this device was asked to start a key for, and the epoch it was in. It is a new table in the standard shape, so the oldest reader stays what it was (0105).
+- **A request of another epoch starts nothing.** After a restore, another device may hold a key the server lost.
+- **Back in an older app the request is gone.** 0.93.1 and later open the file, sum the table with the rest and leave it alone. Their first write makes the file their own format, and the next newer build clears the table. The vault still has no key then, and the row says `NoKey`. The creator asks again, or the Owner starts it when they may. Nothing is taken for started, so nothing forks.
 
 ### After a restore
 
@@ -78,8 +135,8 @@ The rest of a refused set is `change_set`.
 - **It moves no pin that exists.** A pin the person compared, or any other, takes an older, a newer or an unrelated certificate only as 0056 says (Pins).
 - **What a server can do at first use.** It could always show only the certificate it wants pinned, and only the six words tell. Now it can also show a key of its own as Ana's at `av` 1 and her real one at `av` 2. The device pins the real one and lists the other as replaced, with no alert.
   - What the server's key signed at `av` 1 then verifies as history. That is enough to sign the version and the wrap a new device joins on.
-  - A server can do that without this rule too, under an account it makes up, since joining checks neither the roster nor the creator (0056, Teams, Joining). New is only that the version carries Ana's name.
-  - So once joining checks a vault's creator, it refuses a signer whose key reaches the pin only through a step nobody endorsed. That check comes with the creator's first key.
+  - In a team's first vault a server can do that without this rule too, under an account it makes up, since joining checks neither the roster nor the creator there (0056, Teams, Joining). New is only that the version carries Ana's name.
+  - In any other vault a key from before the pinned one founds nothing (Whose key a new device takes).
 - **Not covered:** a page that ends between two certificates of a person can still raise the alert.
 
 ### A new device gets the 16 newest replaced keys of a person
@@ -98,7 +155,7 @@ The rest of a refused set is `change_set`.
 
 ## Older apps
 
-- **0.93** doesn't read the library of a second vault and rotates none of its keys.
+- **0.93** doesn't read the library of a second vault and rotates none of its keys. It opens a state file of format 8 and keeps working.
 - **0.94.0-beta.1 and beta.2** show a second vault as another team, with no name. They can offer to set up its key, and the server refuses unless the rule above allows it. They can show "keys changed" for a teammate who once reset.
 
 ## What this changes in earlier records
@@ -109,6 +166,8 @@ The rest of a refused set is `change_set`.
 | 0056, Pins, Replace | A compared pin stays compared |
 | 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin |
 | 0056, Teams | Version 1 comes from the vault's creator, and the server writes certificates into a vault |
+| 0056, Teams, Joining | In a vault but the first, the version joined at goes back to the creator or the Owner |
+| 0105, Formats | Format 8 adds `vault_requests` |
 | 0160, Making a vault | The rules for version 1, and what happens when it is refused |
 | 0160, People and roles | The first vault's roles are always the team's, and what goes on after the plan ends |
 | 0160, Leaving and deleting | A vault that never got a key can be deleted by its creator |
@@ -118,4 +177,6 @@ The rest of a refused set is `change_set`.
 - **Each person's own device writes their certificate into a new vault.** The creator would wait for the owner to open their computer, and couldn't share anything until then.
 - **Any Admin may write version 1.** Two people would race, and a server could pick whose key everyone gets.
 - **The Owner may always write it.** The Owner's older app would offer it and take the key over while the creator is still asking for the words.
+- **Take a founder's older key when every step to the pinned one is endorsed.** A server can add such a step in front of a real one, as above.
+- **Have the creator sign who made the vault.** The server would still pick which creator it names, and what counts is whose key signed version 1, which is signed already.
 - **Keep the pin at the first certificate and hide the alert.** The pin would then name a key the person no longer has, and nothing could be wrapped to them.

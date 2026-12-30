@@ -13,7 +13,7 @@ use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
-    ReviewedMember, TeamFlows, TeamKeys,
+    ReviewedMember, TeamFlows, TeamKeys, VaultKey, VaultKeyEnd, VaultKeyWait,
 };
 use tablepro_sync::keys::KeyService;
 use tablepro_sync_host::engines::ServiceEngine;
@@ -402,6 +402,54 @@ pub struct CredentialToRotateInfo {
     pub field: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VaultPersonInfo {
+    pub account: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub is_self: bool,
+}
+
+// What a vault's row says about its key on this device, and who can move it on (0163).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyInfo {
+    // The next pass answers. Nobody can do anything meanwhile.
+    Reading,
+    // `by` starts the key, with `request_vault_key` when that is this account.
+    NoKey { by: VaultPersonInfo },
+    // This device was asked to start the key, and does once `wait` ends.
+    Starting { wait: VaultKeyWaitInfo },
+    // An Owner or Admin who holds the key confirms this account.
+    Unconfirmed,
+    // This person accepts the new key of `person` first.
+    KeysChanged { person: VaultPersonInfo },
+    // Nobody whose key this device can check stands behind the vault's key.
+    Refused { ends: VaultKeyEndInfo },
+    // With `newcomers_wait`, whoever is added is refused until it ends that way.
+    Held { newcomers_wait: Option<VaultKeyEndInfo> },
+}
+
+// How a refused key ends. With both empty, the next person who has the key and opens TablePro moves it on.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VaultKeyEndInfo {
+    // It ends on its own once any of these opens TablePro.
+    pub opens: Vec<VaultPersonInfo>,
+    // Only when nobody's app does it: this person compares words with this one.
+    pub compare: Option<VaultPersonInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyWaitInfo {
+    // The next pass sends it.
+    Pass,
+    // This person compares the Owner's six words: `words_compared`, or their code with `compare_fingerprint_qr`.
+    CompareOwner { owner: VaultPersonInfo },
+    // The Owner's key changed, and this person answers that first: `account_key_change`.
+    OwnerKeysChanged { owner: VaultPersonInfo },
+    // The vault lacks the Owner's newest certificate, which the server or the Owner's app brings.
+    OwnerKeys { owner: VaultPersonInfo },
+}
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct RotationDraftInfo {
     pub recovery: RecoveryKeyDraftInfo,
@@ -445,6 +493,42 @@ impl SyncService {
 
     pub(super) fn names_account(&self) -> Option<tablepro_account::Account> {
         self.host.account().cloned()
+    }
+}
+
+pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: AccountId) -> VaultKeyInfo {
+    let person = |account: AccountId| {
+        let person = names.person(vault, account);
+        VaultPersonInfo {
+            account: account.to_wire(),
+            name: person.name,
+            email: person.email,
+            is_self: account == me,
+        }
+    };
+    let ends = |end: VaultKeyEnd| VaultKeyEndInfo {
+        opens: end.opens.into_iter().map(person).collect(),
+        compare: end.compare.map(person),
+    };
+    match key {
+        VaultKey::Reading => VaultKeyInfo::Reading,
+        VaultKey::NoKey { by } => VaultKeyInfo::NoKey { by: person(by) },
+        VaultKey::Starting { wait } => VaultKeyInfo::Starting {
+            wait: match wait {
+                VaultKeyWait::Pass => VaultKeyWaitInfo::Pass,
+                VaultKeyWait::CompareOwner { owner } => VaultKeyWaitInfo::CompareOwner { owner: person(owner) },
+                VaultKeyWait::OwnerKeysChanged { owner } => VaultKeyWaitInfo::OwnerKeysChanged { owner: person(owner) },
+                VaultKeyWait::OwnerKeys { owner } => VaultKeyWaitInfo::OwnerKeys { owner: person(owner) },
+            },
+        },
+        VaultKey::Unconfirmed => VaultKeyInfo::Unconfirmed,
+        VaultKey::KeysChanged { account } => VaultKeyInfo::KeysChanged {
+            person: person(account),
+        },
+        VaultKey::Refused { ends: how } => VaultKeyInfo::Refused { ends: ends(how) },
+        VaultKey::Held { newcomers_wait } => VaultKeyInfo::Held {
+            newcomers_wait: newcomers_wait.map(ends),
+        },
     }
 }
 
@@ -638,6 +722,20 @@ impl SyncService {
         let account = account_arg(&account)?;
         self.on_keys(move |keys| async move { keys.compare_qr(account, text).await })
             .await
+    }
+
+    // The person read the words aloud with `account`. `qr` is of the fingerprint that was shown, so words of a key that
+    // changed meanwhile count for nothing.
+    pub async fn words_compared(&self, account: String, qr: String) -> Result<(), CoreError> {
+        let account = account_arg(&account)?;
+        self.on_keys(move |keys| async move {
+            let current = keys.fingerprint(account).await?;
+            if current.qr != qr {
+                return Err(SyncError::Unknown { what: "words shown" });
+            }
+            keys.words_compared(account, current.ik).await
+        })
+        .await
     }
 
     // The pinned and the offered identity of an account under a key-change alert, to compare.
@@ -898,6 +996,32 @@ impl SyncService {
             let team_keys = engine.keys.team_keys(team).await?;
             let names = engine.names(account.as_ref(), &[team]).await;
             Ok(team_keys_info(team_keys, &names, engine.keys.account()))
+        })
+        .await
+    }
+
+    // None for a team's first vault, whose key `team_keys` tells about.
+    pub async fn vault_key(&self, vault: String) -> Result<Option<VaultKeyInfo>, CoreError> {
+        let vault = team_arg(&vault)?;
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let Some(key) = engine.keys.vault_key(vault).await? else {
+                return Ok(None);
+            };
+            let names = engine.names(account.as_ref(), &[vault]).await;
+            Ok(Some(vault_key_info(key, vault, &names, engine.keys.account())))
+        })
+        .await
+    }
+
+    // Asks this device to start the vault's key. It remembers that until the key is there or someone else may start it.
+    pub async fn request_vault_key(&self, vault: String) -> Result<VaultKeyInfo, CoreError> {
+        let vault = team_arg(&vault)?;
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let key = engine.keys.request_vault_key(vault).await?;
+            let names = engine.names(account.as_ref(), &[vault]).await;
+            Ok(vault_key_info(key, vault, &names, engine.keys.account()))
         })
         .await
     }

@@ -59,6 +59,13 @@ pub trait ServiceTransport: Transport {
         Err(NoStream::Refused(TransportError::NotFound))
     }
 
+    // Who made each vault `GET /v2/sync/teams/{team}/vaults` lists, None where it names nobody (0163). `not_found` from a
+    // server that keeps vaults closed to the team.
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+        let _ = team;
+        Err(TransportError::NotFound)
+    }
+
     // `GET /v2/sync/scopes/{team}/library`, for the team's owner (0152, Turning it on).
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
         let _ = (team, proof);

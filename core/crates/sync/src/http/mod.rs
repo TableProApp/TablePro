@@ -664,6 +664,20 @@ impl ServiceTransport for HttpTransport {
         Err(errors::malformed(StatusCode::OK))
     }
 
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+        let call = Call {
+            method: Method::GET,
+            path: format!("/sync/teams/{}/vaults", ScopeName::Team(team).wire()),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: None,
+            proof: None,
+            transfer: None,
+        };
+        let body = self.answered(&call, ANSWER_BYTES).await?;
+        wire::vault_makers(&body).map_err(|_| errors::malformed(StatusCode::OK))
+    }
+
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
         let call = Call {
             method: Method::GET,

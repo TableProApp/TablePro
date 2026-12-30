@@ -131,6 +131,10 @@ impl ServiceTransport for Recorded {
         self.client.remove_device_row(device, expected, proof).await
     }
 
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+        self.client.vault_makers(team).await
+    }
+
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError> {
         self.client.rows_with_key_devices().await
     }

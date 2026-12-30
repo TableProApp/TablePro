@@ -25,7 +25,7 @@ use tablepro_sync_testing::service::ScopeOwner;
 
 use super::harness::{Device, new_account};
 
-fn new_team() -> TeamId {
+pub(super) fn new_team() -> TeamId {
     TeamId(random_uuid().unwrap())
 }
 
@@ -57,7 +57,7 @@ async fn team_pass_read(device: &Device, team: TeamId) -> (KeyApplied, Result<()
 }
 
 // The team's pages pulled until caught up, their key objects applied in order.
-async fn pull_team(device: &Device, team: TeamId) -> (KeyApplied, Option<CaughtUp>) {
+pub(super) async fn pull_team(device: &Device, team: TeamId) -> (KeyApplied, Option<CaughtUp>) {
     let scope = ScopeName::Team(team);
     let proof = Proof::Dpop(device.proof().await);
     let mut row = match device.get(RowKey::Scope(scope)).await {
@@ -181,7 +181,7 @@ impl Team {
     }
 }
 
-fn wrapped_to(server: &FakeServer, team: TeamId, version: u32, account: AccountId) -> bool {
+pub(super) fn wrapped_to(server: &FakeServer, team: TeamId, version: u32, account: AccountId) -> bool {
     let prefix = format!(
         "{}/team/{version}/account/{}/",
         tablepro_keys::encoding::uuid_to_wire(team.0),

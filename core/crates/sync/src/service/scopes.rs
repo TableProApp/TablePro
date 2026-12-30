@@ -91,6 +91,10 @@ impl ServiceSync {
             }
             row.role = None;
             changed = true;
+            // Only a vault that was listed: one made a moment ago isn't yet.
+            if let ScopeName::Team(vault) = row.scope {
+                txn.delete(&RowKey::VaultRequest(vault)).await?;
+            }
             txn.put(Row::Scope(row)).await?;
         }
         if changed {

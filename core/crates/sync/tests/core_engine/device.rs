@@ -62,6 +62,7 @@ pub struct Wire {
     marker_refused: AtomicBool,
     items_refused: Mutex<Option<RejectedCode>>,
     envelopes_refused: Mutex<Option<RejectedCode>>,
+    vaults_unanswered: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -79,6 +80,7 @@ pub enum Call {
     Push(ScopeName),
     ReportStopped(TeamId),
     WithdrawStopped(TeamId),
+    VaultMakers(TeamId),
     RevokeKeyDevice,
     RemoveDeviceRow,
     RowsWithKeyDevices,
@@ -100,6 +102,7 @@ impl Wire {
             marker_refused: AtomicBool::new(false),
             items_refused: Mutex::new(None),
             envelopes_refused: Mutex::new(None),
+            vaults_unanswered: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -166,6 +169,10 @@ impl Wire {
     }
 
     // The same of every envelope. Items land.
+    pub fn fail_next_vault_list(&self) {
+        self.vaults_unanswered.store(true, Ordering::SeqCst);
+    }
+
     pub fn refuse_envelopes(&self, code: Option<RejectedCode>) {
         *self.envelopes_refused.lock().unwrap() = code;
     }
@@ -376,6 +383,17 @@ impl ServiceTransport for Wire {
     async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         self.sent(Call::WithdrawStopped(team));
         self.client.withdraw_stopped(team, proof).await
+    }
+
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+        self.sent(Call::VaultMakers(team));
+        self.link()?;
+        if self.vaults_unanswered.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the list did not load".to_owned(),
+            });
+        }
+        self.client.vault_makers(team).await
     }
 
     async fn remove_device_row(

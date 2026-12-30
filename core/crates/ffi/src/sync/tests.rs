@@ -6,7 +6,9 @@ use secrecy::{ExposeSecret as _, SecretString};
 use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version};
 use tablepro_session::runtime::Tasks;
 use tablepro_sync::SyncError;
-use tablepro_sync::api::key_flows::{MemberKeyStatus, MemberKeys, ReviewedMember, TeamKeys};
+use tablepro_sync::api::key_flows::{
+    MemberKeyStatus, MemberKeys, ReviewedMember, TeamKeys, VaultKey, VaultKeyEnd, VaultKeyWait,
+};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::KeyVersionState;
 use tablepro_sync::api::transport::{ClearedKeyDevice, RowKeyDevice};
@@ -21,7 +23,8 @@ use tablepro_sync_testing::{FakeCloudKit, FakeDeviceStore, FakeServer};
 use uuid::Uuid;
 
 use super::keys::{
-    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, reviewed_member_info, team_keys_info,
+    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, VaultKeyInfo, VaultKeyWaitInfo,
+    reviewed_member_info, team_keys_info, vault_key_info,
 };
 use super::open::OpenParts;
 use super::service::{
@@ -911,6 +914,41 @@ fn a_team_s_rows_carry_the_names_the_account_could_read_and_none_for_the_rest() 
     assert_eq!(
         (info.members[1].name.clone(), info.members[1].email.clone()),
         (None, None)
+    );
+}
+
+#[test]
+fn a_vault_s_key_names_who_moves_it_on() {
+    let vault = TeamId(Uuid::from_u128(7));
+    let (ana, bo) = (AccountId(Uuid::from_u128(1)), AccountId(Uuid::from_u128(2)));
+    let names = names(vault, ana);
+    let info = |key| vault_key_info(key, vault, &names, bo);
+
+    let refused = info(VaultKey::Refused {
+        ends: VaultKeyEnd {
+            opens: vec![ana],
+            compare: None,
+        },
+    });
+    let VaultKeyInfo::Refused { ends } = refused else {
+        panic!("another state")
+    };
+    assert_eq!(ends.compare, None);
+    let by = ends.opens.into_iter().next().unwrap();
+    assert_eq!(
+        (by.account, by.name.as_deref(), by.is_self),
+        (ana.to_wire(), Some("Ana"), false)
+    );
+    let VaultKeyInfo::NoKey { by } = info(VaultKey::NoKey { by: bo }) else {
+        panic!("another state")
+    };
+    assert_eq!((by.name, by.is_self), (None, true));
+    let waits = info(VaultKey::Starting {
+        wait: VaultKeyWait::CompareOwner { owner: ana },
+    });
+    assert!(
+        matches!(&waits, VaultKeyInfo::Starting { wait: VaultKeyWaitInfo::CompareOwner { owner } } if !owner.is_self),
+        "{waits:?}"
     );
 }
 

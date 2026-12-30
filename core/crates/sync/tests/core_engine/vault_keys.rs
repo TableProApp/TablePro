@@ -1,0 +1,151 @@
+// A vault's first key through the engine's passes (0163): asked for before a pass read the vault, sent once the Owner's
+// words are compared, and taken by someone new once the server said who made the vault.
+
+use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
+use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey, VaultKeyWait};
+use tablepro_sync::api::scopes::Role;
+use tablepro_sync_testing::FakeServer;
+
+use super::device::{Call, Device};
+use super::harness::new_account;
+
+async fn said(device: &Device, vault: TeamId) -> VaultKey {
+    device.keys.vault_key(vault).await.unwrap().unwrap()
+}
+
+async fn signed_in(server: &std::sync::Arc<FakeServer>, account: AccountId, row: &str) -> Device {
+    let device = Device::new(server, account, row).await;
+    device.genesis().await;
+    device.pass().await;
+    device
+}
+
+fn lists_read(device: &Device, team: TeamId) -> usize {
+    device
+        .wire
+        .calls()
+        .into_iter()
+        .filter(|call| *call == Call::VaultMakers(team))
+        .count()
+}
+
+#[tokio::test]
+async fn a_new_vault_gets_its_key_from_its_creator_and_the_people_in_it_take_that_one() {
+    let server = FakeServer::new();
+    let (owner_id, creator_id, editor_id) = (new_account(), new_account(), new_account());
+    let (team, vault) = (TeamId(random_uuid().unwrap()), TeamId(random_uuid().unwrap()));
+    server.add_team(
+        team,
+        &[
+            (owner_id, Role::Owner),
+            (creator_id, Role::Editor),
+            (editor_id, Role::Editor),
+        ],
+    );
+    let owner = signed_in(&server, owner_id, "dev_owner").await;
+    let creator = signed_in(&server, creator_id, "dev_creator").await;
+    let editor = signed_in(&server, editor_id, "dev_editor").await;
+    server.add_team(
+        vault,
+        &[
+            (owner_id, Role::Owner),
+            (creator_id, Role::Admin),
+            (editor_id, Role::Editor),
+        ],
+    );
+    server.set_vault(vault, team, Some(creator_id));
+
+    let asked = creator.keys.request_vault_key(vault).await.unwrap();
+    assert_eq!(
+        asked,
+        VaultKey::Starting {
+            wait: VaultKeyWait::Pass
+        }
+    );
+    for device in [&owner, &editor, &creator] {
+        device.pass().await;
+    }
+    assert_eq!(
+        said(&creator, vault).await,
+        VaultKey::Starting {
+            wait: VaultKeyWait::CompareOwner { owner: owner_id }
+        }
+    );
+
+    let creator = creator.restarted().await;
+    let shown = creator.keys.fingerprint(owner_id).await.unwrap();
+    creator.keys.words_compared(owner_id, shown.ik).await.unwrap();
+    creator.pass().await;
+    creator.keys.confirm_member(vault, editor_id).await.unwrap();
+    editor.wire.fail_next_vault_list();
+    editor.pass().await;
+    assert_eq!(said(&editor, vault).await, VaultKey::Held { newcomers_wait: None });
+    let editor = editor.restarted().await;
+    editor.wire.fail_next_vault_list();
+    editor.pass().await;
+    assert!(editor.keys.team_keys(vault).await.unwrap().holder);
+    editor.pass().await;
+    owner.pass().await;
+
+    for device in [&owner, &creator, &editor] {
+        assert_eq!(said(device, vault).await, VaultKey::Held { newcomers_wait: None });
+        let keys = device.keys.team_keys(vault).await.unwrap();
+        assert!(keys.holder);
+        let before = lists_read(device, team);
+        device.pass().await;
+        assert_eq!(lists_read(device, team), before);
+    }
+}
+
+// The device doesn't know yet who made the vault, so it takes no key, and says so without calling it wrong.
+#[tokio::test]
+async fn a_key_waits_while_the_list_of_vaults_does_not_load() {
+    let server = FakeServer::new();
+    let (owner_id, editor_id) = (new_account(), new_account());
+    let (team, vault) = (TeamId(random_uuid().unwrap()), TeamId(random_uuid().unwrap()));
+    server.add_team(team, &[(owner_id, Role::Owner), (editor_id, Role::Editor)]);
+    server.add_team(vault, &[(owner_id, Role::Owner)]);
+    server.set_vault(vault, team, Some(owner_id));
+    let owner = signed_in(&server, owner_id, "dev_owner").await;
+    owner.keys.request_vault_key(vault).await.unwrap();
+    owner.pass().await;
+    let editor = signed_in(&server, editor_id, "dev_editor").await;
+    server.set_role(vault, editor_id, Some(Role::Editor));
+    editor.wire.fail_next_vault_list();
+    editor.pass().await;
+    owner.pass().await;
+    owner.keys.confirm_member(vault, editor_id).await.unwrap();
+    let editor = editor.restarted().await;
+
+    editor.wire.fail_next_vault_list();
+    editor.pass().await;
+    assert_eq!(said(&editor, vault).await, VaultKey::Reading);
+
+    editor.pass().await;
+    assert_eq!(said(&editor, vault).await, VaultKey::Held { newcomers_wait: None });
+}
+
+#[tokio::test]
+async fn a_request_ends_with_the_vault_and_not_before_the_server_lists_it() {
+    let server = FakeServer::new();
+    let (owner_id, creator_id) = (new_account(), new_account());
+    let (team, vault) = (TeamId(random_uuid().unwrap()), TeamId(random_uuid().unwrap()));
+    server.add_team(team, &[(owner_id, Role::Owner), (creator_id, Role::Editor)]);
+    let creator = signed_in(&server, creator_id, "dev_creator").await;
+
+    creator.keys.request_vault_key(vault).await.unwrap();
+    creator.pass().await;
+    let waits = VaultKey::Starting {
+        wait: VaultKeyWait::Pass,
+    };
+    assert_eq!(said(&creator, vault).await, waits);
+
+    server.add_team(vault, &[(owner_id, Role::Owner), (creator_id, Role::Admin)]);
+    server.set_vault(vault, team, Some(creator_id));
+    creator.pass().await;
+    assert!(matches!(said(&creator, vault).await, VaultKey::Starting { .. }));
+
+    server.set_listed(vault, false);
+    creator.pass().await;
+    assert_eq!(creator.keys.vault_key(vault).await.unwrap(), None);
+}

@@ -18,3 +18,4 @@ mod harness;
 mod confirmers;
 mod flows;
 mod hostile;
+mod vaults;

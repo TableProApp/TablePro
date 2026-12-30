@@ -13,8 +13,7 @@ use tablepro_sync::api::ids::{ChangeTag, EpochId, KindName, RecordKey, ScopeName
 use tablepro_sync::api::state::{
     BaseRow, DeletedHistoryRow, FloorCopy, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow,
     KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, PendingFlow, Provider, Row, RowKey, SealedFloorRow,
-    SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table, TeamJoinRow, TeamScopeRow,
-    VaultRequestRow,
+    SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table, TeamJoinRow, TeamScopeRow, VaultRequestRow,
 };
 use tablepro_sync::state::integrity::{key_digest, sync_digest};
 use tablepro_sync::state::state_name;

@@ -17,6 +17,7 @@ mod status;
 #[cfg(test)]
 mod tests;
 mod unproven;
+mod vault;
 mod write;
 
 use async_trait::async_trait;
@@ -36,7 +37,7 @@ use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
     HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, OpenedRecords, RecordToOpen, RecordToSeal,
-    Roster, SealedOut, TeamFlows, TeamKeys,
+    Roster, SealedOut, TeamFlows, TeamKeys, VaultKey,
 };
 use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn,
@@ -54,6 +55,21 @@ impl TeamFlows for KeyService {
     async fn create_team_keys(&self, team: TeamId) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
         self.create_team(team).await
+    }
+
+    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
+        let _serial = self.serialized().await;
+        self.request_key(vault).await
+    }
+
+    async fn wants_vault_maker(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        self.needs_maker(vault).await
+    }
+
+    async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
+        let _serial = self.serialized().await;
+        self.vault_status(vault).await
     }
 
     async fn publish_member_certificate(&self, team: TeamId) -> Result<(), SyncError> {
@@ -231,7 +247,8 @@ impl KeyService {
             _ => None,
         };
         let version = row.as_ref().map(|row| row.version);
-        let mut book = TeamBook::new(self.origin().clone(), team, self.account(), row);
+        let founders = self.founders_of(txn, team).await?;
+        let mut book = TeamBook::new(self.origin().clone(), team, self.account(), row).founded_by(founders);
         if let Some(Row::TeamJoin(join)) = txn.get(&RowKey::TeamJoin(team)).await?
             && Some(join.version) == version
         {

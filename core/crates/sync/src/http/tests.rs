@@ -329,6 +329,50 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn who_made_each_vault_reads_and_an_odd_creator_fails_the_answer() {
+    let (team, first, second) = (
+        TeamId(Uuid::from_u128(7)),
+        TeamId(Uuid::from_u128(8)),
+        TeamId(Uuid::from_u128(9)),
+    );
+    let id = |vault| ScopeName::Team(vault).wire();
+    let vaults = |creator: &str| {
+        format!(
+            r#"{{"vaults":[{{"id":"{}","name":"Main","people":[],"has_key":true}},
+                {{"id":"{}","name":"Billing"{creator}}}],"limits":{{"vaults":50}}}}"#,
+            id(first),
+            id(second)
+        )
+    };
+    let answers = [
+        vaults(&format!(r#","creator":"{ACCOUNT_TYPEID}""#)),
+        vaults(r#","creator":null"#),
+        vaults(r#","creator":"somebody""#),
+        "{}".to_owned(),
+    ];
+    let (api, log) = server(move |index, _| ok(answers[index].clone()));
+    let (transport, _) = transport(&api).await;
+
+    let creator = wire::account(ACCOUNT_TYPEID);
+    assert!(creator.is_some());
+    let named = transport.vault_makers(team).await.unwrap();
+    let gone = transport.vault_makers(team).await.unwrap();
+    let odd = transport.vault_makers(team).await;
+    let empty = transport.vault_makers(team).await;
+
+    assert_eq!(named, [(first, None), (second, creator)]);
+    assert_eq!(gone, [(first, None), (second, None)]);
+    assert!(odd.is_err(), "{odd:?}");
+    assert!(empty.is_err(), "{empty:?}");
+    let log = log.lock().unwrap();
+    assert_eq!(
+        (log[0].method.as_str(), log[0].target.as_str()),
+        ("GET", format!("/v2/sync/teams/{}/vaults", id(team)).as_str())
+    );
+    assert_eq!(log[0].header("tablepro-sealed-library"), Some("1"));
+}
+
 // 0152, Turning it on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() {

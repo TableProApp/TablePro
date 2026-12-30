@@ -427,6 +427,17 @@ impl ServiceTransport for FakeClient {
         Ok(rows)
     }
 
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+        let mut state = self.server.lock();
+        self.admit(&mut state, None)?;
+        Ok(state
+            .teams
+            .iter()
+            .filter(|(_, vault)| vault.owned_by == Some(team))
+            .map(|(id, vault)| (*id, vault.creator))
+            .collect())
+    }
+
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
         let mut state = self.server.lock();
         self.library_gate(&mut state, team, &proof)?;
