@@ -60,6 +60,13 @@ final class MainContentCommandActions: ObservableObject {
         await AlertHelper.confirmSaveChanges(message: message, window: window)
     }
 
+    // The query's name, why its save failed, and the button; true when the person wants a copy of their own.
+    var offerQueryCopy: (String, String, String, NSWindow?) async -> Bool = { name, reason, button, window in
+        await MainContentCommandActions.askToKeepCopy(of: name, reason: reason, button: button, in: window)
+    }
+
+    var teamQuerySaves: [UUID: Task<Bool, Never>] = [:]
+
     var runningWork: (RunningWorkScope) -> [RunningWork] = { RunningWorkRegistry.shared.items(in: $0) }
 
     var confirmStoppingWork: (RunningWorkPrompt, NSWindow?) async -> Bool = { prompt, window in
@@ -889,10 +896,10 @@ final class MainContentCommandActions: ObservableObject {
         let selectedTab = coordinator?.tabManager.selectedTab
         if let session = stagedStructureSession, let coordinator {
             Task { _ = await session.applyStagedChanges(coordinator: coordinator) }
-        } else if hasDataWork || trailingPaneState.inspector.editState.hasEdits || selectedTab?.content.isFileDirty == true {
+        } else if hasDataWork || trailingPaneState.inspector.editState.hasEdits || selectedTab?.content.isDocumentDirty == true {
             let tabId = selectedTab?.id
             Task { await saveRowsThenFile(onTab: tabId) }
-        } else if let selectedTab, selectedTab.tabType == .query, selectedTab.content.sourceFileURL == nil,
+        } else if let selectedTab, selectedTab.tabType == .query, !selectedTab.content.hasDocument,
                   selectedTab.hasQueryText {
             saveFileAs()
         }
@@ -942,6 +949,7 @@ final class MainContentCommandActions: ObservableObject {
         }
         coordinator?.tabManager.mutate(tabId: tabId) { mutTab in
             mutTab.content.sourceFileURL = url
+            mutTab.content.teamOrigin = nil
             FileTabBaseline.recordWrite(of: content, to: url, as: .utf8, in: &mutTab.content)
             // The file names the tab from now on, as Open would name it.
             mutTab.title = QueryTab.fileDisplayTitle(for: url)

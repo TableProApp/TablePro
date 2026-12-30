@@ -3,7 +3,7 @@
 //  TablePro
 //
 
-import Foundation
+import AppKit
 
 // A class: NSOutlineView tracks rows by identity, which keeps expansion and selection across a reload.
 internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
@@ -13,7 +13,7 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
         case database(FavoriteDatabaseEntry)
         case table(FavoriteTableRow)
         case query(FavoriteNode)
-        case teamQuery(id: String, name: String, detail: String?)
+        case team(TeamLibraryNode)
     }
 
     internal let id: String
@@ -31,7 +31,9 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
             return true
         case .query(let node):
             return node.isFolder
-        case .header, .database, .table, .teamQuery:
+        case .team(let node):
+            return node.isFolder
+        case .header, .database, .table:
             return false
         }
     }
@@ -45,7 +47,8 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
     internal static let tablesHeaderId = "favorites\u{1}header\u{1}tables"
     internal static let databasesHeaderId = "favorites\u{1}header\u{1}databases"
     internal static let queriesHeaderId = "favorites\u{1}header\u{1}queries"
-    internal static let teamHeaderId = "favorites\u{1}header\u{1}team"
+
+    internal static func teamHeaderId(_ teamID: String) -> String { "favorites\u{1}header\u{1}team\u{1}\(teamID)" }
 
     // From the persisted selection's strings, so a selection restores without a live row.
     internal static func tableId(database: String?, schema: String?, name: String) -> String {
@@ -60,7 +63,9 @@ internal final class FavoritesOutlineNode: NSObject, SidebarOutlineNode {
         "favdatabase\u{1}\(entry.id)"
     }
 
-    internal static func teamQueryId(_ clientId: String) -> String { "favteam\u{1}\(clientId)" }
+    internal static func teamQueryId(_ rowID: String) -> String { "favteam\u{1}\(rowID)" }
+
+    internal static func teamFolderId(_ rowID: String) -> String { "favteamfolder\u{1}\(rowID)" }
 }
 
 // Starred tables moved to the Objects navigator; the outline keeps the kind until its table rows go.
@@ -77,4 +82,8 @@ internal struct FavoriteTableRow: Equatable, Identifiable {
     internal var table: TableInfo {
         listedTable ?? TableInfo(name: entry.name, type: .table, rowCount: nil, schema: entry.schema)
     }
+}
+
+extension NSPasteboard.PasteboardType {
+    static let tableProSavedQuery = NSPasteboard.PasteboardType("com.tablepro.saved-query")
 }

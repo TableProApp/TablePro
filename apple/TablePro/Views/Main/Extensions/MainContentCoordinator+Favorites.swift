@@ -125,9 +125,7 @@ extension MainContentCoordinator {
             return
         }
 
-        if let (tab, tabIndex) = tabManager.selectedTabAndIndex,
-           tab.tabType == .query,
-           tab.content.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        if let (tab, tabIndex) = tabManager.selectedTabAndIndex, tab.isBlankQueryTab {
             tabManager.mutate(at: tabIndex) { $0.content.query = favorite.query }
             return
         }

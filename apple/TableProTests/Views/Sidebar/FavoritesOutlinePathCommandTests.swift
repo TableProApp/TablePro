@@ -15,6 +15,7 @@ struct FavoritesOutlinePathCommandTests {
         var selectedShareCommand: FavoritesMenuCommand?
         var performed: [FavoritesMenuCommand] = []
 
+        func command(for action: SavedQueryAction) -> FavoritesMenuCommand? { nil }
         func performPrimaryAction() {}
         func performDelete() {}
 
