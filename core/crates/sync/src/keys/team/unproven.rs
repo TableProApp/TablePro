@@ -22,8 +22,47 @@ impl KeyService {
         unproven: Vec<Holder>,
     ) -> Result<(), SyncError> {
         if unproven.is_empty() {
-            txn.delete(&RowKey::TeamJoin(team)).await?;
+            // The row a last confirmation left stays until the team moves on.
+            if !self
+                .waited_here(&mut *txn, team, version)
+                .await?
+                .is_some_and(|left| left.is_empty())
+            {
+                txn.delete(&RowKey::TeamJoin(team)).await?;
+            }
         } else {
+            txn.put(Row::TeamJoin(TeamJoinRow {
+                team,
+                version,
+                unproven,
+            }))
+            .await?;
+        }
+        Ok(())
+    }
+
+    // Who is still unproven at `version`, None when this device never had to wait there. The person may have ended the
+    // wait on a computer that has no flow to rotate the team in, so the row outlives the last confirmation.
+    pub(super) async fn waited_here(
+        &self,
+        txn: &mut dyn StateTxn,
+        team: TeamId,
+        version: Version,
+    ) -> Result<Option<Vec<Holder>>, SyncError> {
+        Ok(match txn.get(&RowKey::TeamJoin(team)).await? {
+            Some(Row::TeamJoin(join)) if join.version == version => Some(join.unproven),
+            _ => None,
+        })
+    }
+
+    pub(super) async fn keep_confirmed(
+        &self,
+        txn: &mut dyn StateTxn,
+        team: TeamId,
+        version: Version,
+        unproven: Vec<Holder>,
+    ) -> Result<(), SyncError> {
+        if self.waited_here(&mut *txn, team, version).await?.is_some() {
             txn.put(Row::TeamJoin(TeamJoinRow {
                 team,
                 version,
@@ -89,9 +128,8 @@ impl KeyService {
 
     // The version wrapped to this account's own new keys while its rotation waits. The next computer it approves or
     // recovers on gets those alone (0100), and could open nothing of the team otherwise. Outside a rotation the server
-    // takes a wrap from an owner or admin only.
+    // takes a wrap from an owner or admin only. The caller holds the serial lock.
     pub(crate) async fn copy_to_new_keys(&self, team: TeamId) -> Result<(), SyncError> {
-        let _serial = self.serialized().await;
         let mut txn = self.begin().await?;
         let (own, roster, book, row) = self.held_team(&mut *txn, team).await?;
         let copied = book.wraps_of(row.version).any(|wrap| {

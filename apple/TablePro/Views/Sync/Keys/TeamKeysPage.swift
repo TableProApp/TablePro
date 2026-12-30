@@ -309,8 +309,9 @@ private struct TeamKeyStatusSection: View {
         }
         return String(
             format: String(localized: """
-                This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin who held version \
-                %lld needs to confirm this Mac again. TablePro has let them know.
+                This Mac stopped using the team key at version %lld: it couldn't verify a newer one. It goes on once the key is \
+                rotated by someone it trusted at that version, usually the person who made it, or by you on another computer. \
+                TablePro has let the owners and admins know.
                 """),
             Int64(version)
         )

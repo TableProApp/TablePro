@@ -232,6 +232,7 @@ impl KeyService {
             return Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST)));
         }
         if self.awaits_proof(team, &marked).await? {
+            let _serial = self.serialized().await;
             self.copy_to_new_keys(team).await?;
             return Ok(Step::Wait);
         }

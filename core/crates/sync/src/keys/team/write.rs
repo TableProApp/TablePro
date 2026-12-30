@@ -334,7 +334,7 @@ impl KeyService {
         };
         self.put_team_row(&mut *txn, Some(&row), &after).await?;
         let unproven = book.unproven().into_iter().filter(|holder| holder.account != account);
-        self.keep_unproven(&mut *txn, team, row.version, unproven.collect())
+        self.keep_confirmed(&mut *txn, team, row.version, unproven.collect())
             .await?;
         if !waited {
             txn.commit().await?;

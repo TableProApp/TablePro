@@ -635,7 +635,8 @@ pub struct TeamScopeRow {
 }
 
 // The accounts whose standing at `version` rests on a confirmation signed under account keys since replaced, which a
-// device with no record of the team can't tell from one a lost computer signed (0108). Of no use at another version.
+// device with no record of the team can't tell from one a lost computer signed (0108). Empty once the person confirmed the
+// last of them, and of no use at another version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TeamJoinRow {
     pub team: TeamId,

@@ -437,6 +437,60 @@ async fn keys_that_move_again_during_the_wait_get_a_copy_of_their_own() {
     }
 }
 
+// A replace leaves the rotation to any holder (0056), so a teammate's app answers for the person, by what it counted.
+#[tokio::test]
+async fn a_new_recovery_key_during_the_wait_lets_a_teammate_rotate_to_everyone() {
+    for sealed in [false, true] {
+        let case = format!("sealed {sealed}");
+        let (world, key) = owned(sealed).await;
+        let new = recovered_on(&world, world.owner.account, key.clone(), "dev_new").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&new, &world.editor, &world.viewer]).await;
+        assert!(!holds_version(&world, 2), "{case}");
+
+        new.replace(key).await;
+        world.server.set_rotation_due(world.team, true);
+        let all = [&new, &world.editor, &world.viewer];
+        settle(&all).await;
+
+        let signers: Vec<_> = wraps_to(&world, world.viewer.account)
+            .into_iter()
+            .filter(|(version, ..)| *version == 2)
+            .map(|(_, signer, _)| signer)
+            .collect();
+        assert!(!signers.is_empty(), "{case}");
+        assert!(!signers.contains(&world.owner.account), "{case}");
+        all_read(&world, &all, &case).await;
+    }
+}
+
+// The recovering computer read no team before its recovery was done, so nothing of that recovery is left to run.
+#[tokio::test]
+async fn a_team_listed_after_the_recovery_ended_gets_its_copy_too() {
+    for sealed in [false, true] {
+        let case = format!("sealed {sealed}");
+        let (world, key) = owned(sealed).await;
+        let owner = world.owner.account;
+        world.server.set_listed(world.team, false);
+        let first = recovered_on(&world, owner, key.clone(), "dev_first").await;
+        settle(&[&first]).await;
+        world.server.set_listed(world.team, true);
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&first]).await;
+        assert!(!holds_version(&world, 2), "{case}");
+        assert_eq!(wraps_to(&world, owner), [(1, owner, 1), (1, owner, 2)], "{case}");
+
+        let second = recovered_on(&world, owner, key, "dev_second").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&second]).await;
+        confirm(&second, &world, &[&world.editor, &world.viewer]).await;
+        let all = [&second, &world.editor, &world.viewer];
+        settle(&all).await;
+
+        all_read(&world, &all, &case).await;
+    }
+}
+
 // The first computer was gone before it read the team, so nothing wrapped the key to the account's newest keys. A
 // teammate the person makes an admin rotates (0100).
 #[tokio::test]
@@ -560,6 +614,41 @@ async fn a_second_computer_approved_meanwhile_waits_too_and_either_takes_the_con
 
         assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
         all_read(&world, &[&second, &new, &world.editor, &world.viewer], &case).await;
+    }
+}
+
+// The computer that took the last word has no recovery of its own to finish, and the first one still waits.
+#[tokio::test]
+async fn a_computer_approved_meanwhile_sends_the_rotation_again_when_it_failed() {
+    for (sealed, viewer_leaves) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("sealed {sealed}, viewer leaves {viewer_leaves}");
+        let (world, key) = owned(sealed).await;
+        let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&new]).await;
+        let second = Device::with_team_library(&world.server, new.account, "dev_second", world.dir.path()).await;
+        approve(&new, &second).await;
+        settle(&[&second, &new]).await;
+
+        confirm(&second, &world, &[&world.editor]).await;
+        if viewer_leaves {
+            world.server.set_role(world.team, world.viewer.account, None);
+        } else {
+            second.wire.cut_next_push();
+            confirm(&second, &world, &[&world.viewer]).await;
+        }
+        assert!(!holds_version(&world, 2), "{case}");
+        settle(&[&new]).await;
+        assert!(!holds_version(&world, 2), "{case}");
+
+        let mut all = vec![&second, &new, &world.editor];
+        if !viewer_leaves {
+            all.push(&world.viewer);
+        }
+        settle(&all).await;
+
+        assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
+        all_read(&world, &all, &case).await;
     }
 }
 

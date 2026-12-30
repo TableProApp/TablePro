@@ -124834,7 +124834,7 @@
         }
       }
     },
-    "Confirm %@ again, so the team key can change. That's needed once after you use your recovery key. Compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares." : {
+    "Confirm %@ again, so the team key can change. That's needed after you or another owner or admin used a recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares." : {
 
     },
     "Confirm Again…" : {
@@ -503572,6 +503572,9 @@
         }
       }
     },
+    "This Mac stopped using the team key at version %lld: it couldn't verify a newer one. It goes on once the key is rotated by someone it trusted at that version, usually the person who made it, or by you on another computer. TablePro has let the owners and admins know." : {
+
+    },
     "This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin needs to confirm this Mac again." : {
       "localizations" : {
         "fr" : {
@@ -503608,46 +503611,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這台 Mac 已停止使用團隊金鑰：無法驗證較新的版本。需要由擁有者或管理員再次確認這台 Mac。"
-          }
-        }
-      }
-    },
-    "This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin who held version %lld needs to confirm this Mac again. TablePro has let them know." : {
-      "localizations" : {
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce Mac a cessé d’utiliser la clé d’équipe : il n’a pas pu vérifier une version plus récente. Un propriétaire ou un administrateur qui détenait la version %lld doit confirmer ce Mac à nouveau. TablePro l’en a informé."
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 Mac이 최신 버전을 확인할 수 없어 팀 키 사용을 중지했습니다. 버전 %lld을(를) 가졌던 소유자나 관리자가 이 Mac을 다시 확인해야 합니다. TablePro가 해당 사용자에게 알렸습니다."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu Mac takım anahtarını kullanmayı bıraktı: daha yeni bir sürümü doğrulayamadı. %lld. sürüme sahip olan bir sahibin veya yöneticinin bu Mac'i yeniden onaylaması gerekiyor. TablePro onlara haber verdi."
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Máy Mac này đã ngừng dùng khóa nhóm: máy không xác minh được một phiên bản mới hơn. Cần một chủ sở hữu hoặc quản trị viên từng giữ phiên bản %lld xác nhận lại máy Mac này. TablePro đã báo cho họ."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此 Mac 已停止使用团队密钥：它无法验证较新的版本。需要由持有过版本 %lld 的拥有者或管理员再次确认此 Mac。TablePro 已通知他们。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這台 Mac 已停止使用團隊金鑰：無法驗證較新的版本。需要由持有過版本 %lld 的擁有者或管理員再次確認這台 Mac。TablePro 已通知他們。"
           }
         }
       }
