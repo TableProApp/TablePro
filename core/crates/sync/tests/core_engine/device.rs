@@ -57,9 +57,17 @@ pub struct Wire {
     offline: AtomicBool,
     untagged: AtomicBool,
     unanswered: AtomicBool,
+    after_page: Mutex<Option<AfterPage>>,
     marker_refused: AtomicBool,
     items_refused: Mutex<Option<RejectedCode>>,
     calls: Mutex<Vec<Call>>,
+}
+
+// What happens once the next personal page is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterPage {
+    NewEpoch,
+    LinkDown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +94,7 @@ impl Wire {
             offline: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             unanswered: AtomicBool::new(false),
+            after_page: Mutex::new(None),
             marker_refused: AtomicBool::new(false),
             items_refused: Mutex::new(None),
             calls: Mutex::new(Vec::new()),
@@ -118,6 +127,10 @@ impl Wire {
     // No pull reaches the server.
     pub fn set_offline(&self, offline: bool) {
         self.offline.store(offline, Ordering::SeqCst);
+    }
+
+    pub fn after_next_page(&self, then: AfterPage) {
+        *self.after_page.lock().unwrap() = Some(then);
     }
 
     // The next push never reaches the server.
@@ -230,7 +243,21 @@ impl Transport for Wire {
                 detail: "the link is down".to_owned(),
             });
         }
-        self.client.pull(request).await
+        let personal = request.scope == ScopeName::Personal;
+        let page = self.client.pull(request).await?;
+        let then = if personal {
+            self.after_page.lock().unwrap().take()
+        } else {
+            None
+        };
+        match then {
+            Some(AfterPage::NewEpoch) => {
+                self.client.server().new_epoch();
+            }
+            Some(AfterPage::LinkDown) => self.set_offline(true),
+            None => {}
+        }
+        Ok(page)
     }
 
     async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {

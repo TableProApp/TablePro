@@ -57,8 +57,8 @@ struct Pull {
     // A locked or unapproved device holds no key to check an envelope with: it keeps each one until it can.
     can_open: bool,
     // Such a device reads only the personal scope's key objects, whatever the server serves it: it takes no record, no
-    // refill and no held record again, counts no kind as read and settles no base, store or epoch, so the first pull
-    // once it can open reads the records again (0056, A locked device; 0051, Before approval).
+    // refill and no held record again, counts no kind as read and settles no base or store, so the first pull once it
+    // can open reads the records again (0056, A locked device; 0051, Before approval).
     keys_only: bool,
     // The bytes of key objects and envelopes a snapshot keeps until it is caught up.
     buffered: usize,

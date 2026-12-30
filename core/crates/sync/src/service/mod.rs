@@ -176,6 +176,16 @@ struct StoreSeen {
     scopes: HashSet<ScopeName>,
 }
 
+// The epoch a scope's snapshot refilled against.
+struct Adoption {
+    scope: ScopeName,
+    epoch: EpochId,
+    // None after a snapshot of key objects alone. The refill then stays open, and so does the lineage its lost writes
+    // are judged by; the epoch serves this device's own key calls, as the request or the recovery that opens its keys
+    // (0051, Refill).
+    whole: Option<Vec<LineageEpoch>>,
+}
+
 struct PassCtx {
     body: ScopesBody,
     mode: ServiceMode,
@@ -188,12 +198,12 @@ struct PassCtx {
     // A refill against a new epoch was pulled, and the key objects still have to go back before anything else.
     new_epoch: bool,
     pushed_back: Option<EpochId>,
-    // The scopes whose refill snapshot is done, with the epoch they refilled against: each adopts it and its lineage
-    // once the push-back for that epoch answered.
-    adopt: Vec<(ScopeName, EpochId, Vec<LineageEpoch>)>,
+    // The scopes whose refill snapshot is done: each adopts its epoch once the push-back for that epoch answered.
+    adopt: Vec<Adoption>,
     // Nothing personal syncs while the device is locked, and no secret goes up under a stopped or ended key.
     locked: bool,
-    // A locked device that asks to be approved again pulls the personal scope for its session's steps.
+    // A locked device that asks to be approved again pulls the personal scope for its session's steps, and one that
+    // missed a new epoch pulls it for that.
     asking: bool,
     approved: bool,
     // This device's own key state says it holds its keys, whatever the server says: only then is an envelope checked
@@ -782,6 +792,10 @@ impl ServiceSync {
             }
         }
         let waits_for_update = holds_keys_back(txn.as_mut(), ScopeName::Personal).await?;
+        let missed_epoch = matches!(
+            txn.get(&RowKey::Scope(ScopeName::Personal)).await?,
+            Some(Row::Scope(row)) if row.epoch.is_some_and(|held| held != ctx.body.epoch)
+        );
         drop(txn);
         // A key state that could not be read, as with a locked device store, keeps the lock the hooks hold.
         let lock = match &state {
@@ -792,12 +806,13 @@ impl ServiceSync {
         self.hooks.refresh(lock, stopped, ended);
         ctx.locked = self.hooks.locked().is_some();
         ctx.keys_ready = !ctx.locked && matches!(state, Ok(KeyState::Approved { .. }));
-        // The personal scope is where a key object that holds a locked device back goes, or comes to be read.
+        // The personal scope is where a key object that holds a locked device back goes, or comes to be read, and its
+        // row's epoch is the one a recovery names.
         let clears = !matches!(
             self.hooks.locked(),
             Some(LockCause::DeviceRemoved | LockCause::AccountEnded)
         );
-        ctx.asking = (waits_for_update && clears)
+        ctx.asking = ((waits_for_update || missed_epoch) && clears)
             || ctx.locked
                 && match self.keys.asks_for_approval().await {
                     Ok(asking) => asking,
@@ -862,8 +877,9 @@ impl ServiceSync {
 
     // Personal and history calls need this device's key, and nothing personal syncs on a locked device. One that asks to
     // be approved again still pulls the personal scope, since its session's steps and the approval arrive there and
-    // nowhere else (0056, Rotation, A device left out). It opens no record there: each waits, or is read again once it
-    // can. The history scope takes no call before approval (0051, Whole-request refusals).
+    // nowhere else (0056, Rotation, A device left out), and so does one that missed a new epoch (0051, Refill). It
+    // opens no record there: each waits, or is read again once it can. The history scope takes no call before approval
+    // (0051, Whole-request refusals).
     fn reachable(&self, ctx: &PassCtx) -> Vec<ScopeInfo> {
         let locked = ctx.locked;
         ctx.body

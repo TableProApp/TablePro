@@ -7,7 +7,7 @@ use tablepro_records::Kind;
 
 use super::super::keys::Opens;
 use super::super::sealed::{Place, is_sealed};
-use super::super::{PassCtx, ServiceSync, begin};
+use super::super::{Adoption, PassCtx, ServiceSync, begin};
 use super::Pull;
 use super::commit::PageWrites;
 use super::waiting::held;
@@ -68,7 +68,8 @@ impl ServiceSync {
             .collect();
         self.take_sealed(pull, adapters, sealed, &mut writes, &mut opened)
             .await?;
-        // Before approval a personal pull serves key objects only: it settles no base, store or epoch.
+        // Before approval a personal pull serves key objects only: it settles no base or store, and leaves the refill
+        // open.
         let whole = (pull.scope != ScopeName::Personal || info.approved == Some(true)) && !pull.keys_only;
         if whole {
             self.refill_from_floors(pull, adapters, &mut writes).await?;
@@ -121,12 +122,22 @@ impl ServiceSync {
             writes.undeferred.extend(self.deferred_unseen(pull).await?);
             if row.refill {
                 if !unchecked {
-                    ctx.adopt.push((pull.scope, ctx.body.epoch, info.epochs.clone()));
+                    ctx.adopt.push(Adoption {
+                        scope: pull.scope,
+                        epoch: ctx.body.epoch,
+                        whole: Some(info.epochs.clone()),
+                    });
                 }
             } else {
                 row.epoch = Some(ctx.body.epoch);
                 row.lineage.clone_from(&info.epochs);
             }
+        } else if pull.keys_only && row.refill && row.epoch != Some(ctx.body.epoch) {
+            ctx.adopt.push(Adoption {
+                scope: pull.scope,
+                epoch: ctx.body.epoch,
+                whole: None,
+            });
         }
         if !writes.is_empty() || *row != before {
             self.commit_page(writes, Some(row)).await?;

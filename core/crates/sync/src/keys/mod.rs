@@ -46,7 +46,7 @@ use crate::api::state::{
     KeyObjectRow, KeyTrust, KeysSettled, Row, RowKey, RowRange, ScopeRow, Served, StateStore, StateTxn, Table,
 };
 use crate::api::transport::{
-    Change, ChangeOp, ChangeOutcome, DpopKey, Proof, PulledRecord, PushBatch, ServiceTransport,
+    Change, ChangeOp, ChangeOutcome, DpopKey, Proof, PulledRecord, PushBatch, ServiceTransport, TransportError,
 };
 use crate::engine::key_base;
 use crate::state::integrity::{Reading, rebuild_shown};
@@ -557,6 +557,13 @@ impl KeyService {
             }
         }
         Ok(())
+    }
+
+    // A person's key call named an epoch the server has left: a pass reads the new one, and the next try names it.
+    pub(crate) fn read_epoch_soon(&self, error: &SyncError) {
+        if matches!(error, SyncError::Transport(TransportError::EpochChanged)) {
+            self.hooks().pass_soon();
+        }
     }
 
     // One change set as one push, applied whole or not at all (0051, Change sets), under the epoch the scope holds.

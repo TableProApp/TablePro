@@ -69,7 +69,10 @@ impl KeyService {
                 Err(SyncError::Rejected { code })
             }
             // Not answered: the candidates stay, and `resume_rotation` sends them again.
-            Err(error) => Err(error),
+            Err(error) => {
+                self.read_epoch_soon(&error);
+                Err(error)
+            }
         }
     }
 
