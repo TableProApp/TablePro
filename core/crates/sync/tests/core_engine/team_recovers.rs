@@ -27,7 +27,7 @@ use super::team_library_sealed::{FIRST, QUERY, SECOND, World, id, joined, moving
 use super::team_rejoin::{AFTER, BEFORE, password, recovered_on, share, shop};
 
 // An owner's old computer that made the team's key and confirmed an editor and a viewer, and the owner's recovery key.
-async fn owned(sealed: bool) -> (World, SecretString) {
+pub(super) async fn owned(sealed: bool) -> (World, SecretString) {
     let server = FakeServer::new();
     let (owner_id, editor_id, viewer_id) = (new_account(), new_account(), new_account());
     let team = TeamId(random_uuid().unwrap());
@@ -65,22 +65,22 @@ async fn owned(sealed: bool) -> (World, SecretString) {
     (world, key)
 }
 
-async fn keys(device: &Device, world: &World) -> TeamKeys {
+pub(super) async fn keys(device: &Device, world: &World) -> TeamKeys {
     device.keys.team_keys(world.team).await.unwrap()
 }
 
-async fn status(device: &Device, world: &World, of: AccountId) -> MemberKeyStatus {
+pub(super) async fn status(device: &Device, world: &World, of: AccountId) -> MemberKeyStatus {
     let keys = keys(device, world).await;
     keys.members.iter().find(|member| member.account == of).unwrap().status
 }
 
-async fn confirm(device: &Device, world: &World, members: &[&Device]) {
+pub(super) async fn confirm(device: &Device, world: &World, members: &[&Device]) {
     for member in members {
         device.keys.confirm_member(world.team, member.account).await.unwrap();
     }
 }
 
-async fn settle(devices: &[&Device]) {
+pub(super) async fn settle(devices: &[&Device]) {
     for _ in 0..4 {
         for device in devices {
             device.pass().await;
@@ -89,7 +89,7 @@ async fn settle(devices: &[&Device]) {
 }
 
 // Every device holds the version in force, no rotation is owed, and each reads what was shared before and after.
-async fn all_read(world: &World, devices: &[&Device], case: &str) {
+pub(super) async fn all_read(world: &World, devices: &[&Device], case: &str) {
     let version = keys(devices[0], world).await.version;
     for device in devices {
         let keys = keys(device, world).await;
@@ -146,7 +146,7 @@ fn sealed_under(world: &World, id: u128) -> Vec<u64> {
         .collect()
 }
 
-fn holds_version(world: &World, version: u32) -> bool {
+pub(super) fn holds_version(world: &World, version: u32) -> bool {
     let id = format!("{}/team/{version}", uuid_to_wire(world.team.0));
     world
         .server

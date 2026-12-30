@@ -58553,7 +58553,8 @@ internal record StoppedDeviceInfo (
     bool IsSelf, 
     string Device, 
     uint Version, 
-    bool CanReconfirm
+    bool CanReconfirm, 
+    bool ConfirmedAgain
 ) {
 }
 
@@ -58568,7 +58569,8 @@ class FfiConverterTypeStoppedDeviceInfo: FfiConverterRustBuffer<StoppedDeviceInf
             IsSelf: FfiConverterBoolean.INSTANCE.Read(stream),
             Device: FfiConverterString.INSTANCE.Read(stream),
             Version: FfiConverterUInt32.INSTANCE.Read(stream),
-            CanReconfirm: FfiConverterBoolean.INSTANCE.Read(stream)
+            CanReconfirm: FfiConverterBoolean.INSTANCE.Read(stream),
+            ConfirmedAgain: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -58580,7 +58582,8 @@ class FfiConverterTypeStoppedDeviceInfo: FfiConverterRustBuffer<StoppedDeviceInf
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsSelf)
             + FfiConverterString.INSTANCE.AllocationSize(value.Device)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Version)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CanReconfirm);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CanReconfirm)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.ConfirmedAgain);
     }
 
     public override void Write(StoppedDeviceInfo value, BigEndianStream stream) {
@@ -58591,6 +58594,7 @@ class FfiConverterTypeStoppedDeviceInfo: FfiConverterRustBuffer<StoppedDeviceInf
             FfiConverterString.INSTANCE.Write(value.Device, stream);
             FfiConverterUInt32.INSTANCE.Write(value.Version, stream);
             FfiConverterBoolean.INSTANCE.Write(value.CanReconfirm, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.ConfirmedAgain, stream);
     }
 }
 

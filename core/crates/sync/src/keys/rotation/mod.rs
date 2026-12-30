@@ -7,6 +7,7 @@ mod plan;
 mod recovery;
 mod removal;
 mod review;
+mod second_change;
 mod team_steps;
 
 use async_trait::async_trait;
@@ -242,7 +243,7 @@ impl KeyService {
         // An earlier recovery whose answer was lost goes up again, the same objects, before a new one; one a pull
         // already brought back is adopted. Either way no second rotation stands in for it.
         if let Resent::Applied = self.push_own_candidates(av).await? {
-            return Ok(av);
+            return self.second_change(av).await;
         }
         let flow = PendingFlow::AccountRotation { av };
         let earlier = {
@@ -255,7 +256,7 @@ impl KeyService {
         if let Some(steps) = &earlier
             && self.rotation_standing_locked(av, steps).await? == Standing::Ours
         {
-            return Ok(av);
+            return self.second_change(av).await;
         }
         // A recovery that stopped after storing the keys R opened still names them.
         let opened_before = earlier.as_ref().and_then(|steps| steps.opened);

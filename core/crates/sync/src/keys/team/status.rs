@@ -2,6 +2,7 @@
 // the roster, and the stop reports, each with whether this account's rotation would confirm that device again.
 
 use tablepro_keys::encoding::{AccountId, TeamId, Version};
+use tablepro_keys::scope_key::Start;
 use tablepro_keys::wrap::Recipient;
 
 use super::book::{TeamBook, account_holds};
@@ -11,7 +12,7 @@ use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{MemberKeyStatus, MemberKeys, Roster, StoppedDevice, TeamKeys};
-use crate::api::scopes::Role;
+use crate::api::scopes::{Role, StopReport};
 use crate::api::state::{Holder, KeyVersionState, StateTxn};
 use crate::keys::KeyService;
 
@@ -39,6 +40,7 @@ impl KeyService {
             .as_ref()
             .and_then(|roster| roster.role)
             .is_some_and(Role::manages_keys);
+        let own_av = self.own_account(&mut *facts.txn).await?.map(|own| own.av);
         let mut stopped = Vec::new();
         // This device's own report of a version it cannot open is for another owner or admin: a rotation from here
         // cannot answer it.
@@ -47,8 +49,10 @@ impl KeyService {
             .flat_map(|roster| &roster.stopped)
             .filter(|report| !(working && report.device == *self.device_row()))
         {
+            let confirmed_again = confirmed_again(&book, &mut facts, self.account(), own_av, report).await?;
             // A rotation opens the version in force first.
             let can_reconfirm = manages
+                && !confirmed_again
                 && !lost
                 && held_version(self.origin(), &book, &mut facts, self.account(), report.version).await?;
             stopped.push(StoppedDevice {
@@ -56,6 +60,7 @@ impl KeyService {
                 device: report.device.clone(),
                 version: report.version,
                 can_reconfirm,
+                confirmed_again: manages && confirmed_again,
             });
         }
         let unproven = match &roster {
@@ -151,6 +156,31 @@ impl KeyService {
             .await?;
         Ok(!waits_for.is_empty())
     }
+}
+
+// Whether this account already wrote a version past the reported one that the device would take: signed under the `av` it
+// stands at, which is what the device refuses if it follows another certificate there, and wrapped to the member's
+// newest keys.
+pub(super) async fn confirmed_again(
+    book: &TeamBook,
+    facts: &mut dyn TeamFacts,
+    me: AccountId,
+    own_av: Option<Version>,
+    report: &StopReport,
+) -> Result<bool, SyncError> {
+    let member = roster::current_certificate(facts, report.account)
+        .await?
+        .map(|newest| newest.av);
+    Ok(book.versions().any(|record| {
+        record.key.version > report.version
+            && record.start == Start::Next
+            && record.signer == me
+            && Some(record.signer_av) == own_av
+            && book.wraps_of(record.key.version).any(|wrap| {
+                wrap.target.recipient == Recipient::Account(report.account)
+                    && Some(wrap.target.recipient_version) == member
+            })
+    }))
 }
 
 // Whether this account held `version`: it signed the version's record, or a wrap of it to this account verifies under

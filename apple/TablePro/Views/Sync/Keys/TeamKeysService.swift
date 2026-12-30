@@ -62,6 +62,8 @@ nonisolated internal struct TeamStoppedDevice: Equatable, Sendable, Identifiable
     let deviceName: String?
     let version: UInt32
     let canReconfirm: Bool
+    // Your account confirmed it again already, so once more changes nothing.
+    let isConfirmedAgain: Bool
 
     var id: String { device }
 }
