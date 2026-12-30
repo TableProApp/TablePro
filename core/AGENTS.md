@@ -16,7 +16,7 @@ Storage, errors and tests each have a page in `docs/`.
 
 ## Commands
 
-The Linux steps in `linux/AGENTS.md` build and test the whole workspace. For another system, name the packages, because the workspace also has the GTK app:
+The Linux steps in `linux/AGENTS.md` build the whole workspace and test all of it but `tablepro-ffi`, which CI tests on Linux in a step of its own. For another system, name the packages, because the workspace also has the GTK app:
 
 ```bash
 cargo test --locked -p tablepro-core --lib
@@ -38,7 +38,7 @@ A Mac links the system's SQLite, which reads no encrypted file. To test those th
 ```bash
 cargo test --locked -p tablepro-driver-sqlite --features sqlcipher
 cargo test --locked -p sqlcipher-sys --features on-apple
-cargo test --locked -p tablepro-ffi --features sqlcipher --test encrypted_file
+cargo test --locked -p tablepro-ffi --features sqlcipher --test api encrypted_file::
 ```
 
 ## Every change

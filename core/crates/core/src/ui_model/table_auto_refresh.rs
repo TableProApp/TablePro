@@ -218,7 +218,8 @@ mod tests {
 
     #[test]
     fn each_pause_state_waits_with_its_own_reason() {
-        let cases: [(&str, fn(&mut TableAutoRefreshGate), TableAutoRefreshPause); 17] = [
+        type Hold = fn(&mut TableAutoRefreshGate);
+        let cases: [(&str, Hold, TableAutoRefreshPause); 17] = [
             (
                 "window hidden",
                 |gate| gate.window_is_visible = false,

@@ -391,7 +391,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "core/crates/drivers/duckdb/src/lib.rs",
             "core/crates/drivers/oracle/Cargo.toml",
             "core/crates/drivers/postgres/tests/integration/main.rs",
-            "core/crates/ffi/tests/encrypted_file.rs",
+            "core/crates/ffi/tests/api/encrypted_file.rs",
             "core/crates/terminal/src/lib.rs",
             "core/crates/keys/vectors/encoding.json",
             "deny.toml",

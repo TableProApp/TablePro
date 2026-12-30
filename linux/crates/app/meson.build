@@ -69,7 +69,7 @@ endif
 # start are not built with cfg(test), so they get no key from here.
 test_env.set('TABLEPRO_POSTHOG_KEY', '')
 
-# windows.yml tests tablepro-ffi, whose binaries each link every engine and filled a package builder's disk.
+# build-linux.yml tests tablepro-ffi on its own: its binaries link every engine and filled a package builder's disk.
 # tablepro-bindgen is the macOS build's generator, and uniffi's CLI changes the build dependencies'
 # features, so the tests then built DuckDB's C++ again.
 # Both tests select the same packages: Cargo unifies features over the selected packages, and a
