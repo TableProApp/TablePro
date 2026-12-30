@@ -7,7 +7,7 @@ use tablepro_sync::api::team_library::TeamLibraryControl;
 use crate::computer::Computer;
 use crate::rehearsal::Rehearsal;
 use crate::restored::small_library;
-use crate::stack::{Backup, in_the_database, kill_server};
+use crate::stack::{Backup, StoredRecord, in_the_database, kill_server, stored, stored_of};
 use crate::team::{Step, check, convert_to_the_end, settle};
 
 enum Way {
@@ -28,6 +28,63 @@ async fn a_computer_approved_after_the_backup_recovers() {
 }
 
 async fn approved_after_the_backup(way: Way) {
+    let (team, second) = Box::pin(lost_its_approval()).await;
+    match way {
+        Way::Asks => {
+            second.approved_by(&team.ana).await;
+            reads(&team, "approved again", &[&second, &team.ana, &team.ben, &team.chi]).await;
+        }
+        Way::Recovers => recovers(&team, &second, "recovered").await,
+    }
+}
+
+// The app starts again and the person works before its first pass, which alone can tell it that the approval is gone.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_restart_after_the_approval_was_lost_sends_nothing() {
+    let (mut team, mut second) = Box::pin(lost_its_approval()).await;
+    let before = on_the_server(&team).await;
+    second.crash_and_start(&team.stack).await;
+    let edit = team.library.change_query(team.library.queries[1].id);
+    let saved = second
+        .sync()
+        .save_team_queries(team.team, Vec::new(), vec![edit])
+        .await
+        .expect("an edit kept");
+    assert!(saved.unsent > 0, "{saved:?}");
+    assert_eq!(on_the_server(&team).await, before, "an edit");
+
+    second.crash_and_start(&team.stack).await;
+    let id = team.library.add_connection_with_secrets("Before the first pass");
+    let connection = team.library.connection(id).saved();
+    let published = second
+        .sync()
+        .publish_team_connections(team.team, vec![connection])
+        .await
+        .expect("a connection kept");
+    assert!(published.unsent > 0, "{published:?}");
+    assert_eq!(on_the_server(&team).await, before, "a connection");
+
+    second.crash_and_start(&team.stack).await;
+    second.pass().await;
+    assert!(!second.is_approved().await, "the first pass left it approved");
+    assert_eq!(on_the_server(&team).await, before, "the first pass");
+
+    second.approved_by(&team.ana).await;
+    reads(
+        &team,
+        "approved after a restart",
+        &[&second, &team.ana, &team.ben, &team.chi],
+    )
+    .await;
+}
+
+async fn on_the_server(team: &Rehearsal) -> [Vec<StoredRecord>; 2] {
+    [stored(team.team).await, stored_of(&team.ana.user).await]
+}
+
+// Approved after the backup, with an edit made while the server was away.
+async fn lost_its_approval() -> (Rehearsal, Computer) {
     let mut team = Box::pin(encrypted()).await;
     let second = another(&team, "Second").await;
     let backup = Backup::taken().await;
@@ -48,14 +105,7 @@ async fn approved_after_the_backup(way: Way) {
     down.start().await;
     settle(&[&team.ana, &team.ben, &team.chi, &second]).await;
     assert!(!second.is_approved().await, "the server knows of no approval");
-
-    match way {
-        Way::Asks => {
-            second.approved_by(&team.ana).await;
-            reads(&team, "approved again", &[&second, &team.ana, &team.ben, &team.chi]).await;
-        }
-        Way::Recovers => recovers(&team, &second, "recovered").await,
-    }
+    (team, second)
 }
 
 // One asked just before the restore and hears of both new epochs. The other was off all along.

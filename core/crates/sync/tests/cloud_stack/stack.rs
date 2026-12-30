@@ -110,7 +110,7 @@ pub async fn in_the_database(needles: &[String]) -> Vec<String> {
     found.lines().map(str::to_owned).collect()
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct StoredRecord {
     pub kind: String,
     pub record_id: String,
