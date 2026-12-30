@@ -22,7 +22,15 @@ internal enum AccountKeysText {
         case "keys.recovery_key":
             return String(localized: "That isn't your recovery key. Check each group and try again.")
         case "sync.wrong_recovery_key":
-            return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
+            return String(localized: """
+                That isn't the recovery key the server has for your account. If you replaced it, enter the new one. \
+                After a server restore, it may be the one you had when the backup was made.
+                """)
+        case "sync.keys_not_restored":
+            return String(localized: """
+                The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. \
+                If you have none, sign out, sign in again and use the recovery key you had when the backup was made.
+                """)
         case "sync.key_device_held":
             return String(localized: "That device is still signed in to your account. Remove it from the list first.")
         case "sync.earlier_change_applied":

@@ -131,6 +131,11 @@ internal final class AccountServices: AccountBackendListener {
         }
     }
 
+    // Once sync has closed, whose pass can be what started the refresh.
+    func finishRefreshBeforeQuit() async {
+        await backend.finishRefresh()
+    }
+
     func stop() {
         expiryTask?.cancel()
         expiryTask = nil

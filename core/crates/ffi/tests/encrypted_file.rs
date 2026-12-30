@@ -13,9 +13,9 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
-    ConnectionRecord, ConnectionSecrets, ConnectionWarningTag, Core, CoreError, DatabaseSession, EndpointInfo,
-    FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, RunListener, RunOutcome, RunSettings,
-    SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
+    AuthModeTag, ConnectionRecord, ConnectionSecrets, ConnectionWarningTag, Core, CoreError, DatabaseSession,
+    EndpointInfo, FileOpenRequest, HostConfig, HostSecretError, HostSecrets, ProfileKindTag, RunListener, RunOutcome,
+    RunSettings, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag, TlsSettings,
 };
 
 #[derive(Default, Clone)]
@@ -179,7 +179,7 @@ fn saved(path: &Path) -> ConnectionRecord {
         port: 0,
         database: path.display().to_string(),
         username: String::new(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

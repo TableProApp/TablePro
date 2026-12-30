@@ -75,8 +75,8 @@ pub enum TeamAccessTag {
     KeyEnded,
     // The items it opens show and edits wait: the team's key, or this account's, is of a kind only a newer app reads.
     UpdateNeeded,
-    // The items show and edits wait: the rotation that is due waits for the members the team's keys name as past what
-    // this app reads.
+    // The items show and edits wait: the rotation that is due waits for the members the team's keys name as holders
+    // past what this app reads, or to be confirmed again (0108).
     RotationBlocked,
 }
 

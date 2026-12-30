@@ -74,4 +74,65 @@ final class MSSQLDriverEntraAuthTests: XCTestCase {
             // Any non-DatabaseError means it got past the platform rejection, which is the point.
         }
     }
+
+    func testTokenSignInNeverAsksForABrowser() async {
+        let driver = MSSQLDriver(
+            connection: connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"]),
+            password: nil
+        )
+        do {
+            try await driver.connect()
+            XCTFail("A connection with no token should not reach the server")
+        } catch let error as DatabaseError {
+            XCTAssertTrue(error.message.contains("access token"), "Got: \(error.message)")
+        } catch {
+            XCTFail("Expected the missing token to be named, got \(error)")
+        }
+    }
+
+    @MainActor
+    func testTheFormFollowsTheSignIn() {
+        let browser = ConnectionFormViewModel(editing: connection(fields: ["mssqlAuthMethod": "entra"]))
+        XCTAssertEqual(browser.entraSignIn, .browser)
+        let token = ConnectionFormViewModel(
+            editing: connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"])
+        )
+        XCTAssertEqual(token.entraSignIn, .token)
+        let password = ConnectionFormViewModel(
+            editing: connection(fields: ["mssqlAuthMethod": "sql", "entraSignIn": "token"])
+        )
+        XCTAssertNil(password.entraSignIn)
+        XCTAssertNil(ConnectionFormViewModel().entraSignIn)
+    }
+
+    @MainActor
+    func testATokenIsNotCarriedToAnotherEngine() {
+        let form = ConnectionFormViewModel(
+            editing: connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"])
+        )
+        form.password = "eyJ0.eyJh.c2ln"
+        form.type = .postgresql
+        XCTAssertEqual(form.password, "")
+        XCTAssertTrue(form.leavesPasswordBehind)
+        XCTAssertNil(form.entraSignIn)
+
+        form.type = .mssql
+        XCTAssertFalse(form.leavesPasswordBehind)
+        XCTAssertEqual(form.entraSignIn, .token)
+    }
+
+    @MainActor
+    func testTheFormShowsTheTokenSignInAnotherEngineKept() {
+        var saved = connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"])
+        saved.type = .redis
+        let form = ConnectionFormViewModel(editing: saved)
+        form.password = "redis-password"
+        XCTAssertNil(form.entraSignIn)
+        XCTAssertFalse(form.leavesPasswordBehind)
+
+        form.type = .mssql
+        XCTAssertEqual(form.entraSignIn, .token)
+        XCTAssertEqual(form.password, "")
+        XCTAssertTrue(form.leavesPasswordBehind)
+    }
 }

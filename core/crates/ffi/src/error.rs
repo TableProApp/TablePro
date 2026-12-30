@@ -453,6 +453,9 @@ fn server_message(error: &DriverError) -> Option<ServerMessage> {
         DriverError::Server(diagnostics) | DriverError::LoginRefused(diagnostics) => diagnostics,
         DriverError::Auth {
             diagnostics: Some(diagnostics),
+        }
+        | DriverError::AccessTokenRefused {
+            diagnostics: Some(diagnostics),
         } => diagnostics,
         DriverError::ReadOnly(ReadOnlyRefusal::ServerRejected(diagnostics)) => diagnostics,
         // The variant keeps only the name, which an app shows after its

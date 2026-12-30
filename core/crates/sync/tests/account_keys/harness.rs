@@ -530,6 +530,7 @@ impl Device {
         ];
         let changes = objects.iter().map(|object| create_change(object).unwrap()).collect();
         approver.pull().await;
+        approver.server.take_unasked_approvals();
         let outcomes = approver
             .service
             .push_change_set(ScopeName::Personal, changes, approver.proof().await)

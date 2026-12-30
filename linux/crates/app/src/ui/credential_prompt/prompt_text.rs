@@ -27,6 +27,18 @@ impl PromptText {
                 ),
                 crate::i18n::gettext("C_onnect"),
             ),
+            PromptPurpose::AccessToken { reason } => (
+                crate::i18n::gettext("Access Token Required"),
+                with_reason(
+                    crate::i18n::gettext_f(
+                        "Enter a Microsoft Entra ID access token for {target}.",
+                        &[("target", target)],
+                    ),
+                    reason,
+                    Asked::AccessToken,
+                ),
+                crate::i18n::gettext("C_onnect"),
+            ),
             PromptPurpose::FileKey { path, reason } => (
                 crate::i18n::gettext_f("Encryption Key for “{file}”", &[("file", &file_name(path))]),
                 with_reason(
@@ -92,6 +104,7 @@ impl PromptText {
         let remember = match prompt.purpose {
             PromptPurpose::SshPassphrase { .. } => crate::i18n::gettext("Remember Passphrase"),
             PromptPurpose::FileKey { .. } => crate::i18n::gettext("Remember Encryption Key"),
+            PromptPurpose::AccessToken { .. } => crate::i18n::gettext("Remember Access Token"),
             _ => crate::i18n::gettext("Remember Password"),
         };
         Self {
@@ -114,6 +127,7 @@ fn file_name(path: &Path) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
     Password,
+    AccessToken,
     Passphrase,
     FileKey,
 }
@@ -123,6 +137,9 @@ enum Asked {
 fn with_reason(request: String, reason: &PromptReason, asked: Asked) -> String {
     let because = match (reason, asked) {
         (PromptReason::NotStored, Asked::Password) => crate::i18n::gettext("No password is saved for this connection."),
+        (PromptReason::NotStored, Asked::AccessToken) => {
+            crate::i18n::gettext("No access token is saved for this connection.")
+        }
         (PromptReason::NotStored, Asked::Passphrase) => crate::i18n::gettext("No passphrase is saved for this key."),
         (PromptReason::NotStored, Asked::FileKey) => crate::i18n::gettext("No encryption key is saved for this file."),
         (PromptReason::KeyringLocked, _) => {
@@ -132,6 +149,9 @@ fn with_reason(request: String, reason: &PromptReason, asked: Asked) -> String {
             crate::i18n::gettext("No keyring is available, so it cannot be read or saved.")
         }
         (PromptReason::Rejected, Asked::Password) => crate::i18n::gettext("The server refused the one it was given."),
+        (PromptReason::Rejected, Asked::AccessToken) => {
+            crate::i18n::gettext("The one given before was not accepted. It may have expired.")
+        }
         (PromptReason::Rejected, Asked::Passphrase) => {
             crate::i18n::gettext("The one given before did not unlock the key.")
         }
@@ -169,6 +189,17 @@ mod tests {
         assert_eq!(text.heading, "Password Required");
         assert!(text.body.contains("app@db.example.com:5432/shop"), "{}", text.body);
         assert!(text.body.contains("refused"), "{}", text.body);
+    }
+
+    #[test]
+    fn a_token_prompt_never_asks_for_a_password() {
+        for reason in [PromptReason::NotStored, PromptReason::Rejected] {
+            let text = PromptText::for_prompt(&prompt(PromptPurpose::AccessToken { reason }));
+
+            assert_eq!(text.heading, "Access Token Required");
+            assert_eq!(text.remember, "Remember Access Token");
+            assert!(!text.body.contains("password"), "{}", text.body);
+        }
     }
 
     #[test]

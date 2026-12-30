@@ -233,9 +233,10 @@ pub struct TeamLibraryWriter {
 // yet, the copies Keep Theirs turned down, 0.88's edits still to apply, who last wrote each item, and the team's
 // envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
 // 0085), the value both sides last had of each password that waits here while the team has a newer one (core ADR 0152),
-// the passwords a save that moved their connection left for the old place, the questions a save raised that the state
-// file does not have yet, whether sync already asked about the tunnel commands a build before core ADR 0126 kept out of
-// the store, and the items a move put there, which a publish of everything leaves alone.
+// the passwords a save that moved their connection left for the old place, those the person set here that the team does
+// not have yet, the questions a save raised that the state file does not have yet, whether sync already asked about the
+// tunnel commands a build before core ADR 0126 kept out of the store, and the items a move put there, which a publish of
+// everything leaves alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryLocal {
     pub team_id: String,
@@ -259,6 +260,8 @@ pub struct TeamLibraryLocal {
     pub agreed_envelopes: Vec<TeamLibraryAgreed>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left_envelopes: Vec<TeamLibraryLeft>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set_envelopes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<TeamLibraryQuestion>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

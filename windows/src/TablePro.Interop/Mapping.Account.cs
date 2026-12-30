@@ -39,6 +39,7 @@ internal static partial class Mapping
         Native.SignOutCauseTag.Refused => SignOutCause.Refused,
         Native.SignOutCauseTag.DeviceRevoked => SignOutCause.DeviceRevoked,
         Native.SignOutCauseTag.ServerChanged => SignOutCause.ServerChanged,
+        Native.SignOutCauseTag.OtherCopy => SignOutCause.OtherCopy,
         _ => SignOutCause.Requested,
     };
 

@@ -56,12 +56,13 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
             .map(ssh_config)
             .transpose()
             .map_err(|problem| DriverError::from(tablepro_core::TransportError::Ssh(problem.into())))?;
-        let credentials = match saved.auth_mode {
+        let credentials = match saved.login_mode() {
             AuthMode::Password => Credentials::Password {
                 username: saved.username.clone(),
                 password: SecretString::from(String::new()),
             },
             AuthMode::Kerberos => Credentials::Integrated,
+            AuthMode::EntraToken => Credentials::AccessToken(SecretString::from(String::new())),
         };
         RequestTarget::Network {
             endpoint,
@@ -646,6 +647,42 @@ mod tests {
             );
             assert_eq!(loaded.recorded_database(), database, "{mode:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_token_connection_logs_in_with_the_stored_secret_as_its_token() {
+        let mut token = saved(None);
+        token.driver_id = "mssql".to_owned();
+        token.set_login_mode(AuthMode::EntraToken);
+        let vault = Arc::new(FakeSecretVault::new());
+        vault
+            .store(
+                token.id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("eyJ0.eyJh.c2ln"),
+                "Sales",
+            )
+            .await
+            .unwrap();
+        let mut registry = DriverRegistry::new();
+        registry.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::NETWORK_CAPABILITIES, ConnectionScript::default()).with_id("mssql"),
+        ));
+
+        let resolved = resolve_saved(
+            &token,
+            &registry,
+            &KeyringCredentials::for_saved(vault, &token),
+            CredentialInteraction::Unattended,
+            CredentialDemand::default(),
+        )
+        .await
+        .unwrap();
+
+        let RequestTarget::Network { credentials, .. } = resolved.request.target else {
+            panic!("expected a server");
+        };
+        assert!(matches!(&credentials, Credentials::AccessToken(token) if token.expose_secret() == "eyJ0.eyJh.c2ln"));
     }
 
     #[test]

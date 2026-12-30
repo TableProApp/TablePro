@@ -46,7 +46,7 @@ use crate::api::state::{
     KeyObjectRow, KeyTrust, KeysSettled, Row, RowKey, RowRange, ScopeRow, Served, StateStore, StateTxn, Table,
 };
 use crate::api::transport::{
-    Change, ChangeOp, ChangeOutcome, DpopKey, Proof, PulledRecord, PushBatch, ServiceTransport,
+    Change, ChangeOp, ChangeOutcome, DpopKey, Proof, PulledRecord, PushBatch, ServiceTransport, TransportError,
 };
 use crate::engine::key_base;
 use crate::state::integrity::{Reading, rebuild_shown};
@@ -128,6 +128,10 @@ pub struct KeyService {
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
     personal_unlisted: AtomicBool,
+    // A restore lost this device's approval, which nothing puts back (0051, After a restore). Each push-back says so
+    // again, since the refill stays open while it holds.
+    approval_lost: AtomicBool,
+    epochs_left: Mutex<HashMap<ScopeName, EpochId>>,
     // The last scopes body was served to a license key's sign-in (0112).
     license_key_sign_in: AtomicBool,
     // The key devices a push-back set kept that the server refused once their rows released them, in the epoch it
@@ -164,6 +168,8 @@ impl KeyService {
             taken_back: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
             personal_unlisted: AtomicBool::new(false),
+            approval_lost: AtomicBool::new(false),
+            epochs_left: Mutex::default(),
             license_key_sign_in: AtomicBool::new(false),
             released_key_devices: Mutex::new((None, HashSet::new())),
             step_up_asks: Mutex::new(HashMap::new()),
@@ -265,6 +271,7 @@ impl KeyService {
     // This device adopted its own recovery, approval, genesis or reset activation: the lock notices a pull raised
     // before the adoption no longer hold.
     pub(crate) fn withdraw_lock_notices(&self) {
+        self.approval_lost.store(false, Ordering::SeqCst);
         let withdrawn = {
             let mut notices = lock(&self.notices);
             let before = notices.len();
@@ -273,6 +280,16 @@ impl KeyService {
         };
         if withdrawn {
             self.hooks.resume_scope(ScopeName::Personal);
+        }
+    }
+
+    pub(crate) fn approval_lost(&self) -> bool {
+        self.approval_lost.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_approval_lost(&self, lost: bool) {
+        if self.approval_lost.swap(lost, Ordering::SeqCst) != lost {
+            self.hooks.pass_soon();
         }
     }
 
@@ -559,6 +576,14 @@ impl KeyService {
         Ok(())
     }
 
+    // A key call named an epoch the server has left: a pass reads the new one, and the next try names it. One pass per
+    // epoch left, since a pass that could not read the new one sends its queued calls in the same epoch again.
+    fn read_epoch_soon(&self, scope: ScopeName, left: EpochId) {
+        if lock(&self.epochs_left).insert(scope, left) != Some(left) {
+            self.hooks().pass_soon();
+        }
+    }
+
     // One change set as one push, applied whole or not at all (0051, Change sets), under the epoch the scope holds.
     // What applied keeps its base, so a push-back after a restore judges what the server holds by it (0051, After a
     // restore).
@@ -585,7 +610,11 @@ impl KeyService {
             changes: changes.clone(),
             proof: Proof::Dpop(proof),
         };
-        let answer = self.transport.push(batch).await?;
+        let answer = self.transport.push(batch).await.inspect_err(|error| {
+            if *error == TransportError::EpochChanged {
+                self.read_epoch_soon(scope, epoch);
+            }
+        })?;
         if answer.outcomes.len() != changes.len() {
             return Err(SyncError::Malformed { what: "push answer" });
         }

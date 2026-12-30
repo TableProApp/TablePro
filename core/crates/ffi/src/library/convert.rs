@@ -1,9 +1,7 @@
 use std::path::Path;
 
 use chrono::{DateTime, Utc};
-use tablepro_core::{
-    AiPolicy, AuthMode, ExternalAccess, OracleEncryption, OracleLogin, OracleRole, SafeModeLevel, TlsMode,
-};
+use tablepro_core::{AiPolicy, ExternalAccess, OracleEncryption, OracleLogin, OracleRole, SafeModeLevel, TlsMode};
 use tablepro_storage::{
     ConnectionGroup, ConnectionProject, ConnectionTag, LibraryIcon, ProjectMembership, SavedConnection,
     offers_file_access,
@@ -177,7 +175,7 @@ impl From<&SavedConnection> for ConnectionRecord {
             port: saved.port,
             database: saved.database_to_open().to_owned(),
             username: saved.username.clone(),
-            integrated_auth: saved.auth_mode == AuthMode::Kerberos,
+            auth_mode: saved.login_mode().into(),
             tls: TlsSettings {
                 mode: saved.tls.mode.into(),
                 ca_file: saved.tls.ca_file.as_deref().map(shown),

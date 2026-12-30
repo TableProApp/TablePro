@@ -348,6 +348,7 @@ extension PluginMetadataRegistry {
                     defaultSSLMode: .preferred,
                     verifiesServerWithSystemTrust: true,
                     supportsClientCertificates: false,
+                    fieldsRequiringDriverSupport: ["entraSignIn"],
                     supportsPrincipalConnectionLimit: false,
                     supportsRoleLogin: false,
                     readsCheckListsFromDDL: false,
@@ -406,7 +407,7 @@ extension PluginMetadataRegistry {
                         ConnectionField(
                             id: "mssqlSchema", label: "Schema", placeholder: "dbo", defaultValue: "dbo"
                         )
-                    ] + EntraAuthFields.standard(gatedBy: "mssqlAuthMethod", value: "entra"),
+                    ] + EntraAuthFields.browserOrToken(gatedBy: "mssqlAuthMethod", value: "entra"),
                     category: .relational,
                     tagline: String(localized: "Microsoft's enterprise SQL database")
                 )

@@ -557,12 +557,14 @@ impl ServiceSync {
         let kept_off = self.kept_off(scope).await?;
         let left = self.left_behind(scope).await?;
         let mut left_drops = Vec::new();
+        // A team this device can't rotate yet is as due as one the server says is (0108).
+        let unrotated = self.waits_for_rotation(scope).await?;
         for adapter in self.adapters.in_scope(scope) {
             let kind = adapter.kind();
             let sealed = super::sealed::is_sealed(scope, &KindName::of(kind));
             if kind_off(row.policies, scope, kind)
                 || !categories.syncs(kind)
-                || (kind == Kind::SecretEnvelope && !self.seals(ctx, row))
+                || (kind == Kind::SecretEnvelope && (unrotated || !self.seals(ctx, row)))
                 || (sealed && (ctx.sealing.is_none() || writing.is_none()))
                 // `team_pending` reads an encrypted team's items, and one that waits sends none.
                 || (matches!(mode, TeamPush::Sealed(_) | TeamPush::Waits(_)) && library_kind(kind).is_some())
@@ -643,7 +645,7 @@ impl ServiceSync {
                 standing.insert(key.clone());
                 refusals.keep(&refused, key, [0; 32], code);
             }
-            let pending: Vec<Pending> = diffed
+            let mut pending: Vec<Pending> = diffed
                 .pending
                 .into_iter()
                 .filter(|pending| {
@@ -669,6 +671,9 @@ impl ServiceSync {
                     .map(|id| RecordKey::new(scope, kind, id.clone())),
             );
             refusals.drop_unless(&refused, scope, kind, named.as_ref(), &standing);
+            if unrotated && kind == Kind::LibraryConnection {
+                self.hold_for_passwords(ctx, row, &mut pending).await?;
+            }
             if kind == Kind::HistoryEntry {
                 out.extend(self.sealed(ctx, pending).await?);
             } else if let (Some(kv), true) = (writing, sealed) {
@@ -833,6 +838,27 @@ impl ServiceSync {
             out.push(pending);
         }
         Ok(out)
+    }
+
+    // A team this device can't rotate can wait for days, and a connection sent ahead of its password would have every
+    // teammate asked for one (0079).
+    async fn hold_for_passwords(
+        &self,
+        ctx: &PassCtx,
+        row: &ScopeRow,
+        pending: &mut Vec<Pending>,
+    ) -> Result<(), SyncError> {
+        if pending.is_empty()
+            || kind_off(row.policies, row.scope, Kind::SecretEnvelope)
+            || !ctx.categories_in(row.scope).syncs(Kind::SecretEnvelope)
+        {
+            return Ok(());
+        }
+        let waiting = self.connections_with_waiting_passwords(row.scope).await?;
+        pending.retain(|pending| {
+            pending.op == PendingOp::Delete || !waiting.contains(&pending.key.record_id.to_lowercase())
+        });
+        Ok(())
     }
 
     // Whether the scope's envelopes go up now: never from a locked or unapproved device, nor under a key version that

@@ -583,6 +583,17 @@ fn a_move_that_waits_is_read_back_and_a_file_without_moves_opens() {
 }
 
 #[test]
+fn a_file_that_names_no_set_passwords_opens_and_keeps_its_waiting_ones() {
+    let old = json!({"team_id": "team_a", "agreed_envelopes": [{"id": "e1"}], "left_envelopes": [{"id": "e2"}]});
+
+    let local: TeamLibraryLocal = serde_json::from_value(old.clone()).expect("an older file");
+
+    assert!(local.set_envelopes.is_empty());
+    assert_eq!((local.agreed_envelopes.len(), local.left_envelopes.len()), (1, 1));
+    assert_eq!(serde_json::to_value(&local).expect("written"), old);
+}
+
+#[test]
 fn a_deletion_a_move_made_is_kept_for_its_own_account_and_outlives_the_team() {
     let root = tempfile::tempdir().expect("tempdir");
     let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
@@ -686,6 +697,7 @@ fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
         .save_blocking("team_a", TeamLibrarySave::default(), |local| {
             local.agreed_envelopes.push(agreed.clone());
             local.left_envelopes.push(left.clone());
+            local.set_envelopes.push("e3".to_owned());
         })
         .expect("a password");
     store
@@ -697,8 +709,8 @@ fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
     let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
     let local = reopened.local_blocking("team_a").expect("read");
     assert_eq!(
-        (local.agreed_envelopes, local.left_envelopes),
-        (vec![agreed], vec![left])
+        (local.agreed_envelopes, local.left_envelopes, local.set_envelopes),
+        (vec![agreed], vec![left], vec!["e3".to_owned()])
     );
     assert_eq!(local.moved_in, [moved_in]);
     let row = TeamLibraryMove {

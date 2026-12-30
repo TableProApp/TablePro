@@ -130,7 +130,7 @@ struct GeneralCredentialsRows: View {
 @MainActor
 private func passwordTitle(_ store: ConnectionEditorStore) -> String {
     if store.traits.takesFileEncryptionKey { return String(localized: "Encryption Key") }
-    return store.traits.connectionMode == .apiOnly ? String(localized: "API Token") : String(localized: "Password")
+    return store.passwordKind.title
 }
 
 // The field takes the row's width; where the password is kept is the row above it, and Ask Every Time drops the field.
@@ -157,9 +157,7 @@ struct GeneralPasswordModeRow: View {
         if store.draft.credentials.passwordSource != nil {
             Toggle(isOn: store.tracking(store.passwordPromptBinding, row: .builtIn(.passwordMode))) {
                 EditorRowLabel(
-                    store.traits.connectionMode == .apiOnly
-                        ? String(localized: "Prompt for API Token")
-                        : String(localized: "Prompt for Password"),
+                    store.passwordKind.askTitle,
                     row: .builtIn(.passwordMode),
                     store: store
                 )
@@ -176,16 +174,12 @@ struct GeneralPasswordModeRow: View {
 struct GeneralPasswordStoragePicker: View {
     @ObservedObject var store: ConnectionEditorStore
 
-    private var title: String {
-        store.traits.connectionMode == .apiOnly ? String(localized: "Save API Token") : String(localized: "Save Password")
-    }
-
     var body: some View {
         Picker(selection: store.tracking(store.passwordPromptBinding, row: .builtIn(.passwordMode))) {
             Text(String(localized: "In Keychain")).tag(false)
             Text(String(localized: "Ask Every Time")).tag(true)
         } label: {
-            EditorRowLabel(title, row: .builtIn(.passwordMode), store: store)
+            EditorRowLabel(store.passwordKind.storageTitle, row: .builtIn(.passwordMode), store: store)
         }
         .accessibilityIdentifier(BuiltInRow.passwordMode.accessibilityIdentifier)
     }

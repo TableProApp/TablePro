@@ -19,6 +19,7 @@ use tablepro_sync::api::team_library::{
     LibraryPlace, QueryCopy, QueryMove, QueryMoveAnswer, QueryMoveKeep, QueryMoveSeen, QueryMoveState, QueryMoveStatus,
     QueryMoved, TeamEdit, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery,
 };
+use tablepro_sync::api::transport::TransportError;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
 use uuid::Uuid;
@@ -466,6 +467,23 @@ async fn a_member_s_move_is_refused_before_anything_is_written() {
     assert_eq!(refused.unwrap_err().code(), "sync.team_library.not_writable");
     assert_eq!(mine(&mac).await.len(), 1);
     assert!(mac.items(QUERY).is_empty());
+    assert!(rows(&mac).is_empty());
+}
+
+#[tokio::test]
+async fn a_move_the_server_refuses_at_the_start_changes_nothing() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = mac_with_query(&server, dir.path()).await;
+    plant(&server, team(), Kind::LibraryQuery, 4, revenue("select 4"));
+    mac.device.sync().await;
+    let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
+    server.fail_next(TransportError::SeatRequired);
+
+    let refused = mac.device.sync.move_queries(moving(MINE, ours(), &[(QUERY, 3)])).await;
+
+    assert_eq!(refused.unwrap_err().code(), "sync.seat_required");
+    assert_eq!(mine(&mac).await.len(), 1);
     assert!(rows(&mac).is_empty());
 }
 

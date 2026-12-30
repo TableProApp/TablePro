@@ -1,4 +1,5 @@
 use serde_json::json;
+use tablepro_core::AuthMode;
 use tablepro_storage::{
     ConnectionColor, ConnectionGroup, ConnectionGroupName, ConnectionProject, ConnectionProjectName, ConnectionTag,
     StoragePaths,
@@ -543,6 +544,28 @@ fn a_store_that_names_drivers_by_the_core_s_ids_sends_the_mac_s_names_and_reads_
     assert_eq!(
         connection::to_wire(&plugin, favorite, None, DriverNames::Core)["type"],
         json!("Oracle")
+    );
+}
+
+#[test]
+fn a_token_sign_in_goes_from_a_mac_to_the_other_apps_and_back() {
+    let (mut mac, favorite) = stored(&mac_connection());
+    mac.driver_id = "SQL Server".to_owned();
+    mac.set_login_mode(AuthMode::EntraToken);
+
+    let sent = connection::to_wire(&mac, favorite, None, DriverNames::Mac);
+    let (pulled, _) = connection::model(id(), &sent, None, DriverNames::Core);
+    let back = connection::to_wire(&pulled, favorite, None, DriverNames::Core);
+    let (returned, _) = connection::model(id(), &back, None, DriverNames::Mac);
+
+    assert_eq!(sent["auth_mode"], json!("password"));
+    assert_eq!(
+        (pulled.driver_id.as_str(), pulled.login_mode()),
+        ("mssql", AuthMode::EntraToken)
+    );
+    assert_eq!(
+        (returned.driver_id.as_str(), returned.login_mode()),
+        ("SQL Server", AuthMode::EntraToken)
     );
 }
 

@@ -627,8 +627,9 @@ pub enum TeamLibraryError {
     UpdateNeeded,
     #[error("the team's key has to change first")]
     RotationDue,
-    // No sync ends the wait: this build cannot read the newest keys of someone who holds the team's.
-    #[error("the team's key has to change first, and a newer app has to change it")]
+    // No sync ends the wait: this build cannot read the newest keys of someone who holds the team's, or the person has
+    // to confirm someone again after a recovery (0108).
+    #[error("the team's key has to change first, and that waits for the person")]
     RotationBlocked,
     // Something stands in the way of turning encryption on, or someone new would lose the library: read it again.
     #[error("the team is not ready to be encrypted")]

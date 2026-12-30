@@ -254,4 +254,6 @@ final class DatabaseManager: ObservableObject {
 internal struct PromptedPasswordKey: Hashable, Sendable {
     let owner: UUID
     let destination: String
+    // One profile can serve a connection that takes a token and one that takes a password.
+    let kind: ConnectionPasswordKind
 }

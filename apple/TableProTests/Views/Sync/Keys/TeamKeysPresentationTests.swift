@@ -90,7 +90,22 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.status(due, team: owner) == .rotationWaits(for: [newer]))
         #expect(TeamKeysPresentation.status(fine, team: owner) == .holder(version: 3))
         #expect(TeamKeysPresentation.status(left, team: owner) == .awaitingConfirmation)
-        #expect(TeamKeysPresentation.rotationWaitsText(for: [newer]).contains("Bo"))
+        #expect(TeamKeysPresentation.rotationWaitsText(for: [newer], managesKeys: true).contains("Bo"))
+    }
+
+    @Test("A due rotation names whom this Mac can't prove after a recovery, apart from members who never had the key")
+    func rotationWaitsForMembersToConfirmAgain() {
+        let bo = F.member(F.bo, name: "Bo", status: .awaitingConfirmation, isHolder: true)
+        let newcomer = F.member(F.ana, name: "Ana", status: .awaitingConfirmation)
+        let owner = F.keysTeam(role: .owner)
+        let due = F.snapshot(rotationDue: true, members: [bo, newcomer])
+
+        #expect(TeamKeysPresentation.status(due, team: owner) == .rotationWaits(for: [bo]))
+        #expect(TeamKeysPresentation.action(for: bo, in: due, team: owner) == .confirm)
+        let text = TeamKeysPresentation.rotationWaitsText(for: [bo], managesKeys: true)
+        #expect(text.contains("Bo"))
+        #expect(text.contains("compare the words"))
+        #expect(!TeamKeysPresentation.rotationWaitsText(for: [bo], managesKeys: false).contains("Bo"))
     }
 
     @Test("With no holder on the roster only an owner is offered the restart")

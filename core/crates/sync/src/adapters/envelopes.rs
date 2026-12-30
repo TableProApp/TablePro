@@ -18,11 +18,10 @@ use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind as SealedKind};
 use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::{parse_envelope_id, parse_uuid};
-use tablepro_records::schema::opens_a_file;
 use tablepro_storage::ConnectionStore;
 use uuid::Uuid;
 
-use super::library::{DriverNames, LibraryAdapter, Provider};
+use super::library::{DriverNames, LibraryAdapter, Provider, password_kind};
 use crate::api::adapter::{LocalChange, LocalRecord, LocalRecords, RecordAdapter, StoreStamp};
 use crate::api::error::{AdapterError, SyncError};
 use crate::api::ids::{ChangeTag, KindName, RecordKey, ScopeName};
@@ -112,7 +111,7 @@ pub struct EnvelopeAdapter {
     // Secrets a pulled destination change took out, each with where its record pointed, so a move the store refuses
     // gets back the device's own value rather than the synced one.
     taken: Mutex<HashMap<SecretRef, Vec<Taken>>>,
-    // Passwords no envelope holds that left for a move between a server and a file, until that move landed.
+    // Passwords no envelope holds that left as their record's password became one of another kind, until that landed.
     dropped: Mutex<HashMap<SecretRef, Taken>>,
     // The envelopes this run marked as landing and has not settled, with their marks.
     marking: Mutex<Marks>,
@@ -129,13 +128,6 @@ struct Moving {
 struct Taken {
     dest: Value,
     value: SecretString,
-}
-
-// Whether a record that turns from `from` into `to` makes a password a key or a key a password. A connection of a type
-// this build does not know counts as a server's.
-fn turns_password_to_key(from: &Value, to: &Value) -> bool {
-    let opens = |fields: &Value| fields.get("type").and_then(Value::as_str).is_some_and(opens_a_file);
-    opens(from) != opens(to)
 }
 
 // A landing, kept in the state file before any secret leaves the store: a held row beside the envelope's own id, which
@@ -1200,11 +1192,11 @@ impl RecordAdapter for EnvelopeAdapter {
         let bases = self.bases_of(&ids).await?;
         let retyped = current
             .as_ref()
-            .is_some_and(|current| turns_password_to_key(&current.fields, fields));
+            .is_some_and(|current| password_kind(&current.fields) != password_kind(fields));
         // Marked only where something goes back: a secret the store holds now, which a refused write or a crash
         // returns, or a move back to where its envelope was sealed for. A secret never synced stays with its record,
-        // as on 0.88, but for a password that would become a file's key or the reverse (0150), and one the person
-        // removed stays removed.
+        // as on 0.88, but for a password that would become a file's key or an access token, or the reverse (0150), and
+        // one the person removed stays removed.
         let mut plan = Vec::new();
         let mut unsynced = Vec::new();
         for Moving {
@@ -1307,7 +1299,7 @@ impl RecordAdapter for EnvelopeAdapter {
         }
         let Some(current) = stored(adapter, scope, record_id)
             .await?
-            .filter(|current| turns_password_to_key(&current.fields, fields))
+            .filter(|current| password_kind(&current.fields) != password_kind(fields))
         else {
             return Ok(());
         };

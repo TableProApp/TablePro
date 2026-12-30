@@ -326,6 +326,90 @@ public sealed class ConnectionLifeTests
         Assert.Equal(ConnectionState.NotConnected, life.State);
     }
 
+    [Theory]
+    [InlineData("driver.access_token_refused")]
+    [InlineData("config.access_token_missing")]
+    [InlineData("config.access_token_invalid")]
+    public async Task ATokenTurnedDownIsAskedForAgainWhenThePersonConnects(string code)
+    {
+        _connector.Failures.Enqueue(Errors.Of(code));
+        _view.Answer = _ => new SecretAnswer("fresh", Save: true);
+        var life = New();
+
+        await life.ConnectAsync(byPerson: true);
+
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.Contains("asked DatabasePassword, Rejected", _view.Shown);
+        Assert.Equal<ConnectionSecrets>(
+            [ConnectionSecrets.None, new ConnectionSecrets(DatabasePassword: "fresh")],
+            _connector.Attempts);
+        Assert.Equal(new ConnectionSecrets(DatabasePassword: "fresh"), _connector.Kept[^1]);
+    }
+
+    [Fact]
+    public async Task ATokenRefusedInTheBackgroundAsksNothingUntilThePersonRetries()
+    {
+        _connector.Failures.Enqueue(Errors.Of("driver.access_token_refused"));
+        _view.Answer = _ => new SecretAnswer("fresh", Save: false);
+        var life = New();
+
+        await life.ConnectAsync();
+        var failed = _view.Shown.ToList();
+        await life.ConnectAsync(byPerson: true);
+
+        Assert.Contains("failed driver.access_token_refused", failed);
+        Assert.DoesNotContain(failed, shown => shown.StartsWith("asked", StringComparison.Ordinal));
+        Assert.Equal(ConnectionState.Connected, life.State);
+        // The refused token went out once: Retry asked before it connected.
+        Assert.Equal<ConnectionSecrets>(
+            [ConnectionSecrets.None, new ConnectionSecrets(DatabasePassword: "fresh")],
+            _connector.Attempts);
+        Assert.Equal(ConnectionSecrets.None, _connector.Kept[^1]);
+    }
+
+    [Fact]
+    public async Task ATypedTokenRefusedTooShowsWhyAndRetryAsksForAnother()
+    {
+        _connector.Failures.Enqueue(Errors.Of("driver.access_token_refused"));
+        _connector.Failures.Enqueue(Errors.Of("driver.access_token_refused"));
+        var answers = new Queue<string>(["expired", "fresh"]);
+        _view.Answer = _ => new SecretAnswer(answers.Dequeue(), Save: false);
+        var life = New();
+
+        await life.ConnectAsync(byPerson: true);
+        Assert.Equal(ConnectionState.Failed, life.State);
+        await life.ConnectAsync(byPerson: true);
+
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.Equal<string?>([null, "expired", "fresh"], _connector.Attempts.Select(sent => sent.DatabasePassword));
+    }
+
+    [Fact]
+    public async Task ATokenSavedSinceTheRefusalIsUsedWithoutAsking()
+    {
+        _connector.Failures.Enqueue(Errors.Of("driver.access_token_refused"));
+        var life = New();
+        await life.ConnectAsync();
+
+        await life.RestartConnectAsync();
+        await life.ConnectAsync(byPerson: true);
+
+        Assert.Equal(ConnectionState.Connected, life.State);
+        Assert.DoesNotContain(_view.Shown, shown => shown.StartsWith("asked", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ARefusedPasswordIsStillShownWithoutAsking()
+    {
+        _connector.Failures.Enqueue(Errors.Of("driver.auth"));
+        var life = New();
+
+        await life.ConnectAsync(byPerson: true);
+
+        Assert.Equal(ConnectionState.Failed, life.State);
+        Assert.DoesNotContain(_view.Shown, shown => shown.StartsWith("asked", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task AChangedHostKeyIsForgottenOnceAskedAndTheConnectTriedAgain()
     {

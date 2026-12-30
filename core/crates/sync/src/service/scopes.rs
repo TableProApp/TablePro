@@ -19,7 +19,7 @@ impl ServiceSync {
         match self.transport.scopes(held, proof).await? {
             ScopesAnswer::Body { body, etag, served_to } => {
                 self.keep_team_scopes(&body).await?;
-                self.forget_keys_of_left_teams(&body).await?;
+                self.leave_teams(&body).await?;
                 self.saw_scopes(&body, served_to);
                 session.etag = Some(etag);
                 session.body = Some(*body);
@@ -70,23 +70,32 @@ impl ServiceSync {
         Ok(())
     }
 
-    // A team that lists this account again is read from a snapshot, so nothing it still serves is missed.
-    async fn forget_keys_of_left_teams(&self, body: &ScopesBody) -> Result<(), SyncError> {
+    // A team that no longer lists this account gives it no role, also after a start offline, while its row stays for
+    // the edits still here. One whose waiting keys go is read from a snapshot once it lists the account again, so nothing
+    // it still serves is missed.
+    async fn leave_teams(&self, body: &ScopesBody) -> Result<(), SyncError> {
         let left = |scope: ScopeName| {
             matches!(scope, ScopeName::Team(_)) && !body.scopes.iter().any(|info| info.scope == scope)
         };
         let mut txn = begin(&self.state).await?;
         let forgotten = forget_held_keys(txn.as_mut(), left).await?;
-        if forgotten.is_empty() {
-            return Ok(());
-        }
-        for scope in forgotten {
-            if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
-                row.cursor = None;
-                txn.put(Row::Scope(row)).await?;
+        let mut changed = !forgotten.is_empty();
+        for row in txn.scan(&RowRange::Table(Table::Scopes)).await? {
+            let Row::Scope(mut row) = row else { continue };
+            let forgets = forgotten.contains(&row.scope);
+            if !forgets && (row.role.is_none() || !left(row.scope)) {
+                continue;
             }
+            if forgets {
+                row.cursor = None;
+            }
+            row.role = None;
+            changed = true;
+            txn.put(Row::Scope(row)).await?;
         }
-        txn.commit().await?;
+        if changed {
+            txn.commit().await?;
+        }
         Ok(())
     }
 

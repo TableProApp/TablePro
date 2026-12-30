@@ -159,6 +159,7 @@ public sealed class UsageDataTests : IDisposable
     [InlineData(SignOutCause.Refused, false)]
     [InlineData(SignOutCause.DeviceRevoked, false)]
     [InlineData(SignOutCause.ServerChanged, false)]
+    [InlineData(SignOutCause.OtherCopy, false)]
     public async Task OnlyThePersonsOwnSignOutIsSentAsTheAccountAndEverySignOutResets(SignOutCause cause, bool told)
     {
         var usage = Start();

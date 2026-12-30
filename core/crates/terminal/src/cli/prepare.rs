@@ -87,6 +87,8 @@ pub fn target_from_request(driver_id: &str, source: CliSource<'_>) -> Option<(Cl
             let user = match credentials {
                 Credentials::Password { username, .. } => username.clone(),
                 Credentials::Integrated => String::new(),
+                // sqlcmd takes no ready-made token, and any other login would be someone else's.
+                Credentials::AccessToken(_) => return None,
             };
             let named = database.filter(|name| !name.trim().is_empty());
             let (database, redis_database) = match engine {

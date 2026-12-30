@@ -57,7 +57,8 @@ public struct MSSQLConnectionOptions: Sendable, Equatable {
         }
         self.database = database
         self.schema = schema
-        self.encryptionLevel = encryptionLevel
+        // Whoever reads an access token can sign in with it, so it never goes to a server that can't encrypt.
+        self.encryptionLevel = authMethod == .entra ? .require : encryptionLevel
         self.certificateVerification = certificateVerification
         self.applicationName = applicationName
         self.loginTimeoutSeconds = loginTimeoutSeconds
