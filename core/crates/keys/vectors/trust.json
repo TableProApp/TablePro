@@ -139,7 +139,6 @@
     {
       "name": "first-use pins with no alert and no replaced IK are left out first, from the end",
       "op": "trust_fit",
-      "row": "A trust record whose alerts, comparisons and replaced IKs alone pass the record limit; a first-use pin with a replaced IK, kept",
       "input": {
         "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000001\",\"ik\":\"-WwsWNRKndCF10y1ym0kpn2F7PpOrFXC5xYUzHj2pl8\",\"av\":1,\"how\":\"first_use\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000002\",\"ik\":\"4L41VF0wrnFdpCfAEVlbwQgQ4Qv-KklXYetPk4FTi8U\",\"av\":2,\"how\":\"first_use\",\"alert\":false,\"replaced\":[{\"ik\":\"ssTgOMErUpgQiKNzMY3p5nTkNXyyruwO-BHf0twN5MY\",\"av\":2}]},{\"account\":\"019A6B40-0000-7000-8000-000000000003\",\"ik\":\"sjereq3RwoEcrcXyGZv1ezPeG6RM0u4iAS71vp9xFyo\",\"av\":1,\"how\":\"first_use\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}",
         "record_limit": 1677,
@@ -149,9 +148,7 @@
         "record_len": 1677,
         "fits": true,
         "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000001\",\"ik\":\"-WwsWNRKndCF10y1ym0kpn2F7PpOrFXC5xYUzHj2pl8\",\"av\":1,\"how\":\"first_use\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000002\",\"ik\":\"4L41VF0wrnFdpCfAEVlbwQgQ4Qv-KklXYetPk4FTi8U\",\"av\":2,\"how\":\"first_use\",\"alert\":false,\"replaced\":[{\"ik\":\"ssTgOMErUpgQiKNzMY3p5nTkNXyyruwO-BHf0twN5MY\",\"av\":2}]},{\"account\":\"019A6B40-0000-7000-8000-000000000003\",\"ik\":\"sjereq3RwoEcrcXyGZv1ezPeG6RM0u4iAS71vp9xFyo\",\"av\":1,\"how\":\"first_use\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}"
-      },
-      "server": null,
-      "clause": "a first-use pin with a replaced IK, kept"
+      }
     },
     {
       "name": "only the alert and the replaced IK are left",
@@ -168,20 +165,64 @@
       }
     },
     {
-      "name": "alerts and replaced IKs alone pass the limit: nothing is dropped and the approval fails, as the server's too_large would",
+      "name": "then the older half of a replaced list goes",
       "op": "trust_fit",
-      "row": "A trust record whose alerts, comparisons and replaced IKs alone pass the record limit; a first-use pin with a replaced IK, kept",
       "input": {
-        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000001\",\"ik\":\"-WwsWNRKndCF10y1ym0kpn2F7PpOrFXC5xYUzHj2pl8\",\"av\":1,\"how\":\"first_use\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000002\",\"ik\":\"4L41VF0wrnFdpCfAEVlbwQgQ4Qv-KklXYetPk4FTi8U\",\"av\":2,\"how\":\"first_use\",\"alert\":false,\"replaced\":[{\"ik\":\"ssTgOMErUpgQiKNzMY3p5nTkNXyyruwO-BHf0twN5MY\",\"av\":2}]},{\"account\":\"019A6B40-0000-7000-8000-000000000003\",\"ik\":\"sjereq3RwoEcrcXyGZv1ezPeG6RM0u4iAS71vp9xFyo\",\"av\":1,\"how\":\"first_use\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}",
-        "record_limit": 993,
+        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000005\",\"ik\":\"-ek2dt94t3bmEzZMNVNV0aOo5SAcFxUIcM4lrxOKIPk\",\"av\":17,\"how\":\"replaced\",\"alert\":false,\"replaced\":[{\"ik\":\"VeFC7NQxGBHxNAf-XYNNvRFoKHRCBqucmFhZ6PYwrys\",\"av\":2},{\"ik\":\"o4kq8j_llaD-rM9SeEwhirlkfzCxe56miAEuDo5CmHE\",\"av\":3},{\"ik\":\"h12bKsDaK5-v8XefLV2zSQNHMJIu_jiIdeQ9zBHUJM0\",\"av\":4},{\"ik\":\"Bjhb7oHwzURnqNXeZFNTr1yu8b16dtgf8dcpVwfCm7M\",\"av\":5},{\"ik\":\"CEnbVQFsRO1u2CMhlWiRllDxP1xndqBoGspWj5imGzM\",\"av\":6},{\"ik\":\"-iY61URDrCikhsQXAtWBRK-wT6Id1N37Y8HydugsjX8\",\"av\":7},{\"ik\":\"6NUHRM2o22LfbHFAwz-JMm181hwVxRK3pRi0PDQwRIM\",\"av\":8},{\"ik\":\"4dlG88nkJcFeWe3WholzjlsbY3ip1a2O4CP7jYfmIpU\",\"av\":9},{\"ik\":\"GpQ8xAyvtJJ62c8wtK_bpxy0w342hZBD37VaovXD-Po\",\"av\":10},{\"ik\":\"GLHgwvUtlpuCwwzh38-3ZcyCYfal48mVCjUTfZwCZKM\",\"av\":11},{\"ik\":\"Bbypo1zEcCWz0YyjIXeHg8jpvGhWpuluuvSuB8h9yaU\",\"av\":12},{\"ik\":\"6lZcg9dQ8005Ai1TAeB1JVuNxSw5OP44cbQ1QI_hfJ0\",\"av\":13},{\"ik\":\"wYHMGjn7zJYQL75qAjRFJ6gg3xYO7veX-LbjbFelk2U\",\"av\":14},{\"ik\":\"PMeAQxc6w_DmYR4j8UbUm4cNcEygIeWbem7sWpWuiDM\",\"av\":15},{\"ik\":\"sQUtJ4jNYgPt2EX8f39k25dkL3OelRstO9qtJg1Ho_k\",\"av\":16},{\"ik\":\"yF3fEG7s5X-213rZYJzrpEeCRSG9qiMBweWUis8goNA\",\"av\":17}]},{\"account\":\"019A6B40-0000-7000-8000-000000000006\",\"ik\":\"EjHm0lfRS12EeY8tg2cCLs3bqfWcgyPUcluwxi-Ts9E\",\"av\":2,\"how\":\"replaced\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}",
+        "record_limit": 1677,
         "wrapper_av": 2
       },
       "output": {
-        "record_len": 1677,
+        "record_len": 3042,
+        "fits": true,
+        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000005\",\"ik\":\"-ek2dt94t3bmEzZMNVNV0aOo5SAcFxUIcM4lrxOKIPk\",\"av\":17,\"how\":\"replaced\",\"alert\":false,\"replaced\":[{\"ik\":\"GpQ8xAyvtJJ62c8wtK_bpxy0w342hZBD37VaovXD-Po\",\"av\":10},{\"ik\":\"GLHgwvUtlpuCwwzh38-3ZcyCYfal48mVCjUTfZwCZKM\",\"av\":11},{\"ik\":\"Bbypo1zEcCWz0YyjIXeHg8jpvGhWpuluuvSuB8h9yaU\",\"av\":12},{\"ik\":\"6lZcg9dQ8005Ai1TAeB1JVuNxSw5OP44cbQ1QI_hfJ0\",\"av\":13},{\"ik\":\"wYHMGjn7zJYQL75qAjRFJ6gg3xYO7veX-LbjbFelk2U\",\"av\":14},{\"ik\":\"PMeAQxc6w_DmYR4j8UbUm4cNcEygIeWbem7sWpWuiDM\",\"av\":15},{\"ik\":\"sQUtJ4jNYgPt2EX8f39k25dkL3OelRstO9qtJg1Ho_k\",\"av\":16},{\"ik\":\"yF3fEG7s5X-213rZYJzrpEeCRSG9qiMBweWUis8goNA\",\"av\":17}]},{\"account\":\"019A6B40-0000-7000-8000-000000000006\",\"ik\":\"EjHm0lfRS12EeY8tg2cCLs3bqfWcgyPUcluwxi-Ts9E\",\"av\":2,\"how\":\"replaced\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}"
+      }
+    },
+    {
+      "name": "and so on, down to none",
+      "op": "trust_fit",
+      "input": {
+        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000005\",\"ik\":\"-ek2dt94t3bmEzZMNVNV0aOo5SAcFxUIcM4lrxOKIPk\",\"av\":17,\"how\":\"replaced\",\"alert\":false,\"replaced\":[{\"ik\":\"VeFC7NQxGBHxNAf-XYNNvRFoKHRCBqucmFhZ6PYwrys\",\"av\":2},{\"ik\":\"o4kq8j_llaD-rM9SeEwhirlkfzCxe56miAEuDo5CmHE\",\"av\":3},{\"ik\":\"h12bKsDaK5-v8XefLV2zSQNHMJIu_jiIdeQ9zBHUJM0\",\"av\":4},{\"ik\":\"Bjhb7oHwzURnqNXeZFNTr1yu8b16dtgf8dcpVwfCm7M\",\"av\":5},{\"ik\":\"CEnbVQFsRO1u2CMhlWiRllDxP1xndqBoGspWj5imGzM\",\"av\":6},{\"ik\":\"-iY61URDrCikhsQXAtWBRK-wT6Id1N37Y8HydugsjX8\",\"av\":7},{\"ik\":\"6NUHRM2o22LfbHFAwz-JMm181hwVxRK3pRi0PDQwRIM\",\"av\":8},{\"ik\":\"4dlG88nkJcFeWe3WholzjlsbY3ip1a2O4CP7jYfmIpU\",\"av\":9},{\"ik\":\"GpQ8xAyvtJJ62c8wtK_bpxy0w342hZBD37VaovXD-Po\",\"av\":10},{\"ik\":\"GLHgwvUtlpuCwwzh38-3ZcyCYfal48mVCjUTfZwCZKM\",\"av\":11},{\"ik\":\"Bbypo1zEcCWz0YyjIXeHg8jpvGhWpuluuvSuB8h9yaU\",\"av\":12},{\"ik\":\"6lZcg9dQ8005Ai1TAeB1JVuNxSw5OP44cbQ1QI_hfJ0\",\"av\":13},{\"ik\":\"wYHMGjn7zJYQL75qAjRFJ6gg3xYO7veX-LbjbFelk2U\",\"av\":14},{\"ik\":\"PMeAQxc6w_DmYR4j8UbUm4cNcEygIeWbem7sWpWuiDM\",\"av\":15},{\"ik\":\"sQUtJ4jNYgPt2EX8f39k25dkL3OelRstO9qtJg1Ho_k\",\"av\":16},{\"ik\":\"yF3fEG7s5X-213rZYJzrpEeCRSG9qiMBweWUis8goNA\",\"av\":17}]},{\"account\":\"019A6B40-0000-7000-8000-000000000006\",\"ik\":\"EjHm0lfRS12EeY8tg2cCLs3bqfWcgyPUcluwxi-Ts9E\",\"av\":2,\"how\":\"replaced\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}",
+        "record_limit": 994,
+        "wrapper_av": 2
+      },
+      "output": {
+        "record_len": 3042,
+        "fits": true,
+        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000005\",\"ik\":\"-ek2dt94t3bmEzZMNVNV0aOo5SAcFxUIcM4lrxOKIPk\",\"av\":17,\"how\":\"replaced\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000006\",\"ik\":\"EjHm0lfRS12EeY8tg2cCLs3bqfWcgyPUcluwxi-Ts9E\",\"av\":2,\"how\":\"replaced\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}"
+      }
+    },
+    {
+      "name": "then people who left go, but for an alert",
+      "op": "trust_fit",
+      "input": {
+        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000005\",\"ik\":\"-ek2dt94t3bmEzZMNVNV0aOo5SAcFxUIcM4lrxOKIPk\",\"av\":17,\"how\":\"replaced\",\"alert\":false,\"replaced\":[{\"ik\":\"VeFC7NQxGBHxNAf-XYNNvRFoKHRCBqucmFhZ6PYwrys\",\"av\":2},{\"ik\":\"o4kq8j_llaD-rM9SeEwhirlkfzCxe56miAEuDo5CmHE\",\"av\":3},{\"ik\":\"h12bKsDaK5-v8XefLV2zSQNHMJIu_jiIdeQ9zBHUJM0\",\"av\":4},{\"ik\":\"Bjhb7oHwzURnqNXeZFNTr1yu8b16dtgf8dcpVwfCm7M\",\"av\":5},{\"ik\":\"CEnbVQFsRO1u2CMhlWiRllDxP1xndqBoGspWj5imGzM\",\"av\":6},{\"ik\":\"-iY61URDrCikhsQXAtWBRK-wT6Id1N37Y8HydugsjX8\",\"av\":7},{\"ik\":\"6NUHRM2o22LfbHFAwz-JMm181hwVxRK3pRi0PDQwRIM\",\"av\":8},{\"ik\":\"4dlG88nkJcFeWe3WholzjlsbY3ip1a2O4CP7jYfmIpU\",\"av\":9},{\"ik\":\"GpQ8xAyvtJJ62c8wtK_bpxy0w342hZBD37VaovXD-Po\",\"av\":10},{\"ik\":\"GLHgwvUtlpuCwwzh38-3ZcyCYfal48mVCjUTfZwCZKM\",\"av\":11},{\"ik\":\"Bbypo1zEcCWz0YyjIXeHg8jpvGhWpuluuvSuB8h9yaU\",\"av\":12},{\"ik\":\"6lZcg9dQ8005Ai1TAeB1JVuNxSw5OP44cbQ1QI_hfJ0\",\"av\":13},{\"ik\":\"wYHMGjn7zJYQL75qAjRFJ6gg3xYO7veX-LbjbFelk2U\",\"av\":14},{\"ik\":\"PMeAQxc6w_DmYR4j8UbUm4cNcEygIeWbem7sWpWuiDM\",\"av\":15},{\"ik\":\"sQUtJ4jNYgPt2EX8f39k25dkL3OelRstO9qtJg1Ho_k\",\"av\":16},{\"ik\":\"yF3fEG7s5X-213rZYJzrpEeCRSG9qiMBweWUis8goNA\",\"av\":17}]},{\"account\":\"019A6B40-0000-7000-8000-000000000006\",\"ik\":\"EjHm0lfRS12EeY8tg2cCLs3bqfWcgyPUcluwxi-Ts9E\",\"av\":2,\"how\":\"replaced\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}",
+        "record_limit": 653,
+        "wrapper_av": 2,
+        "gone": ["019A6B40-0000-7000-8000-000000000005","019A6B40-0000-7000-8000-000000000006","019A6B40-0000-7000-8000-000000000004"]
+      },
+      "output": {
+        "record_len": 3042,
+        "fits": true,
+        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}"
+      }
+    },
+    {
+      "name": "an alert alone passes the limit: it isn't dropped and the approval fails, as the server's too_large would",
+      "op": "trust_fit",
+      "row": "A trust record whose alerts and comparisons alone pass the record limit",
+      "input": {
+        "text": "{\"v\":1,\"pins\":[{\"account\":\"019A6B40-0000-7000-8000-000000000005\",\"ik\":\"-ek2dt94t3bmEzZMNVNV0aOo5SAcFxUIcM4lrxOKIPk\",\"av\":17,\"how\":\"replaced\",\"alert\":false,\"replaced\":[{\"ik\":\"VeFC7NQxGBHxNAf-XYNNvRFoKHRCBqucmFhZ6PYwrys\",\"av\":2},{\"ik\":\"o4kq8j_llaD-rM9SeEwhirlkfzCxe56miAEuDo5CmHE\",\"av\":3},{\"ik\":\"h12bKsDaK5-v8XefLV2zSQNHMJIu_jiIdeQ9zBHUJM0\",\"av\":4},{\"ik\":\"Bjhb7oHwzURnqNXeZFNTr1yu8b16dtgf8dcpVwfCm7M\",\"av\":5},{\"ik\":\"CEnbVQFsRO1u2CMhlWiRllDxP1xndqBoGspWj5imGzM\",\"av\":6},{\"ik\":\"-iY61URDrCikhsQXAtWBRK-wT6Id1N37Y8HydugsjX8\",\"av\":7},{\"ik\":\"6NUHRM2o22LfbHFAwz-JMm181hwVxRK3pRi0PDQwRIM\",\"av\":8},{\"ik\":\"4dlG88nkJcFeWe3WholzjlsbY3ip1a2O4CP7jYfmIpU\",\"av\":9},{\"ik\":\"GpQ8xAyvtJJ62c8wtK_bpxy0w342hZBD37VaovXD-Po\",\"av\":10},{\"ik\":\"GLHgwvUtlpuCwwzh38-3ZcyCYfal48mVCjUTfZwCZKM\",\"av\":11},{\"ik\":\"Bbypo1zEcCWz0YyjIXeHg8jpvGhWpuluuvSuB8h9yaU\",\"av\":12},{\"ik\":\"6lZcg9dQ8005Ai1TAeB1JVuNxSw5OP44cbQ1QI_hfJ0\",\"av\":13},{\"ik\":\"wYHMGjn7zJYQL75qAjRFJ6gg3xYO7veX-LbjbFelk2U\",\"av\":14},{\"ik\":\"PMeAQxc6w_DmYR4j8UbUm4cNcEygIeWbem7sWpWuiDM\",\"av\":15},{\"ik\":\"sQUtJ4jNYgPt2EX8f39k25dkL3OelRstO9qtJg1Ho_k\",\"av\":16},{\"ik\":\"yF3fEG7s5X-213rZYJzrpEeCRSG9qiMBweWUis8goNA\",\"av\":17}]},{\"account\":\"019A6B40-0000-7000-8000-000000000006\",\"ik\":\"EjHm0lfRS12EeY8tg2cCLs3bqfWcgyPUcluwxi-Ts9E\",\"av\":2,\"how\":\"replaced\",\"alert\":false,\"replaced\":[]},{\"account\":\"019A6B40-0000-7000-8000-000000000004\",\"ik\":\"cMI_oMmAkof47o2_Rnzqfs5WA2MiCm8egq2vjIPiXzY\",\"av\":1,\"how\":\"first_use\",\"alert\":true,\"replaced\":[]}],\"versions\":[]}",
+        "record_limit": 652,
+        "wrapper_av": 2,
+        "gone": ["019A6B40-0000-7000-8000-000000000005","019A6B40-0000-7000-8000-000000000006","019A6B40-0000-7000-8000-000000000004"]
+      },
+      "output": {
+        "record_len": 3042,
         "fits": false
       },
       "server": "too_large",
-      "clause": "A trust record whose alerts, comparisons and replaced IKs alone pass the record limit"
+      "clause": "A trust record whose alerts and comparisons alone pass the record limit"
     },
     {
       "name": "the most compared pins that fit 1 MiB",

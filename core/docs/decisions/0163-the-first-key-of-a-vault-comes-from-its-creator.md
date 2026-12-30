@@ -165,6 +165,11 @@ A creator can leave before the Owner's app ever read the key. The Owner then has
 
 - **The trust wrap carries at most 16 replaced identity keys of each pin,** those with the highest `av`. A server can make up as many as it likes for one person. Without an end the wrap passes the record limit, and every approval fails with `too_large`.
 - **16 leaves room.** 500 people with full lists and 1,000 scope keys fit in one record, at the highest numbers an `av` can have.
+- **A wrap that is still too large gives up more,** each step only when the one before wasn't enough:
+  1. pins of first use with no alert and no replaced key, from the end, as before;
+  2. half of the 16 replaced keys, and half again, down to none;
+  3. pins of people who left: on no roster of any team or vault the person is in, and neither a holder nor a signer of anything the device holds there. Rosters live only as long as the app runs, so while one is unread nobody counts as gone. Nor while the device holds a key object it can't read.
+- **An alert or a comparison never goes.** If those alone are too large, the approval fails with `too_large`, as before. The server writes the rosters, so it could otherwise hide someone, make up accounts until the wrap is full, and get the alert dropped.
 - **Only the wrap is cut.** The approving device keeps its whole list.
 - **What the new device loses with an older one:** it refuses what that key signed, instead of taking it as history. If the key ever comes back, that is a change like any other: followed when the pinned key endorsed it, an alert when not. Neither trusts more than at first use.
 
@@ -199,7 +204,7 @@ A creator can leave before the Owner's app ever read the key. The Owner then has
 |---|---|
 | 0056, Pins, First use | The newest certificate held, not the first to arrive |
 | 0056, Pins, Replace | A compared pin stays compared |
-| 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin |
+| 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin, and fewer or none, then nobody who left, when it's too large |
 | 0056, Pins, Any other change | Words that don't match open the alert too |
 | 0056, Teams | Version 1 comes from the vault's creator, and the server writes certificates into a vault |
 | 0056, Teams, Joining | In a vault but the first, the version joined at goes back to the creator or the Owner |

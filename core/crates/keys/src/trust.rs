@@ -81,11 +81,11 @@ pub fn merge_replaced(own: &[Replaced], offered: &[Replaced]) -> Vec<Replaced> {
 // keeps room for 1,000 scope keys; a list without an end would let a server fail every approval (ADR 0163).
 pub const REPLACED_IN_A_WRAP: usize = 16;
 
-// The entries of a replaced list with the highest replace points, in the order they had.
-fn newest_replaced(replaced: &[Replaced]) -> Vec<Replaced> {
+// The `most` entries of a replaced list with the highest replace points, in the order they had.
+fn newest_replaced(replaced: &[Replaced], most: usize) -> Vec<Replaced> {
     let mut newest: Vec<(usize, &Replaced)> = replaced.iter().enumerate().collect();
     newest.sort_unstable_by_key(|(index, entry)| Reverse((entry.av, *index)));
-    newest.truncate(REPLACED_IN_A_WRAP);
+    newest.truncate(most);
     newest.sort_unstable_by_key(|(index, _)| *index);
     newest.into_iter().map(|(_, entry)| *entry).collect()
 }
@@ -293,58 +293,85 @@ impl TrustPlaintext {
         Ok(())
     }
 
-    // The plaintext whose `trust` wrap record fits `limit`: each replaced list with its newest entries only, then
-    // without as many pins from the end as it takes with `how` `first_use`, no alert and no replaced IK. None when it
-    // still does not fit, since no alert or comparison is dropped (ADR 0056, Pins).
-    pub fn fit_record(&self, limit: usize, wrapper_av: Version) -> Result<Option<Self>, KeysError> {
-        let mut empty = Count::default();
+    // The plaintext whose `trust` wrap record fits `limit`, giving up in this order only what it must (ADR 0163): plain
+    // first-use pins from the end, then the older half of the replaced lists and so on down to none, then from the end
+    // pins of accounts `gone` names that nobody compared. None when it still does not fit: no alert or comparison is
+    // dropped.
+    pub fn fit_record(
+        &self,
+        limit: usize,
+        wrapper_av: Version,
+        gone: &HashSet<AccountId>,
+    ) -> Result<Option<Self>, KeysError> {
+        let mut most = REPLACED_IN_A_WRAP;
+        let mut kept = self.shortened(most);
+        if kept.leave_out(limit, wrapper_av, TrustPin::droppable)? {
+            return Ok(Some(kept));
+        }
+        while most > 0 {
+            most /= 2;
+            kept = kept.shortened(most);
+            if kept.record_len(wrapper_av)? <= limit {
+                return Ok(Some(kept));
+            }
+        }
+        let fits = kept.leave_out(limit, wrapper_av, |pin| {
+            !pin.alert && pin.how != PinHow::Compared && gone.contains(&pin.account)
+        })?;
+        Ok(fits.then_some(kept))
+    }
+
+    fn shortened(&self, most: usize) -> Self {
         Self {
-            pins: Vec::new(),
+            pins: self
+                .pins
+                .iter()
+                .map(|pin| TrustPin {
+                    replaced: newest_replaced(&pin.replaced, most),
+                    ..pin.clone()
+                })
+                .collect(),
             versions: self.versions.clone(),
         }
-        .encode_into(&mut empty);
-        let empty = empty.0;
-        let pins: Vec<TrustPin> = self
-            .pins
-            .iter()
-            .map(|pin| TrustPin {
-                replaced: newest_replaced(&pin.replaced),
-                ..pin.clone()
-            })
-            .collect();
-        let pin_lens: Vec<usize> = pins
-            .iter()
-            .map(|pin| {
-                let mut count = Count::default();
-                encode_pin(pin, &mut count);
-                count.0
-            })
-            .collect();
-        let mut kept = vec![true; pins.len()];
-        let mut kept_len: usize = pin_lens.iter().sum();
-        let mut kept_count = pins.len();
-        // Each pass leaves out the next droppable pin from the end, so the whole fit is one walk.
-        let mut droppable = (0..pins.len()).rev().filter(|index| pins[*index].droppable());
-        loop {
-            let plaintext_len = empty + kept_len + kept_count.saturating_sub(1);
-            if trust_wrap_record_len(plaintext_len, wrapper_av)? <= limit {
-                let pins = pins
-                    .into_iter()
-                    .zip(kept)
-                    .filter_map(|(pin, keep)| keep.then_some(pin))
-                    .collect();
-                return Ok(Some(Self {
-                    pins,
-                    versions: self.versions.clone(),
-                }));
+    }
+
+    fn record_len(&self, wrapper_av: Version) -> Result<usize, KeysError> {
+        let mut count = Count::default();
+        self.encode_into(&mut count);
+        trust_wrap_record_len(count.0, wrapper_av)
+    }
+
+    // Leaves out pins `spare` allows, from the end and no more than it takes, in one walk. False when it still does not
+    // fit without any of them.
+    fn leave_out(
+        &mut self,
+        limit: usize,
+        wrapper_av: Version,
+        spare: impl Fn(&TrustPin) -> bool,
+    ) -> Result<bool, KeysError> {
+        let mut plaintext = Count::default();
+        self.encode_into(&mut plaintext);
+        let mut plaintext = plaintext.0;
+        let mut count = self.pins.len();
+        let mut out = HashSet::new();
+        let mut spares = self.pins.iter().rev().filter(|pin| spare(pin));
+        let fits = loop {
+            if trust_wrap_record_len(plaintext, wrapper_av)? <= limit {
+                break true;
             }
-            let Some(last) = droppable.next() else {
-                return Ok(None);
+            let Some(pin) = spares.next() else {
+                break false;
             };
-            kept[last] = false;
-            kept_len -= pin_lens[last];
-            kept_count -= 1;
-        }
+            let mut len = Count::default();
+            encode_pin(pin, &mut len);
+            // Its comma goes with it, but for the last pin left.
+            plaintext -= len.0 + usize::from(count > 1);
+            count -= 1;
+            out.insert(pin.account);
+        };
+        drop(spares);
+        self.pins.retain(|pin| !out.contains(&pin.account));
+        Ok(fits)
     }
 }
 
@@ -404,6 +431,8 @@ pub(crate) fn parse_version(value: &JsonValue) -> Result<TrustVersion, KeysError
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use uuid::Uuid;
 
     use super::{
@@ -535,11 +564,62 @@ mod tests {
             pins: trust.pins.iter().filter(|pin| !pin.droppable()).cloned().collect(),
             versions: Vec::new(),
         };
-        for limit in (size(&floor) - 2)..=(size(&trust) + 2) {
-            assert_eq!(trust.fit_record(limit, av).unwrap(), naive(limit), "limit {limit}");
+        for limit in size(&floor)..=(size(&trust) + 2) {
+            assert_eq!(
+                trust.fit_record(limit, av, &nobody()).unwrap(),
+                naive(limit),
+                "limit {limit}"
+            );
         }
-        assert_eq!(trust.fit_record(size(&floor) - 1, av).unwrap(), None);
-        assert!(trust.fit_record(size(&floor), av).unwrap().is_some());
+    }
+
+    fn nobody() -> HashSet<AccountId> {
+        HashSet::new()
+    }
+
+    #[test]
+    fn a_wrap_too_large_gives_up_old_replaced_iks_before_people_who_left_and_never_an_alert_or_a_comparison() {
+        let av = Version::new(3).unwrap();
+        let with = |pin: TrustPin, count: usize| TrustPin {
+            replaced: long_list(count),
+            ..pin
+        };
+        let trust = TrustPlaintext {
+            pins: vec![
+                with(pin(1, PinHow::Compared, false, 0), 16),
+                with(pin(2, PinHow::Replaced, false, 0), 16),
+                with(pin(3, PinHow::Replaced, true, 0), 16),
+                with(pin(4, PinHow::FirstUse, false, 0), 16),
+                with(pin(5, PinHow::Replaced, false, 0), 1),
+            ],
+            versions: Vec::new(),
+        };
+        let everyone: HashSet<AccountId> = trust.pins.iter().map(|pin| pin.account).collect();
+        let size = |trust: &TrustPlaintext| trust_wrap_record_len(trust.encode().len(), av).unwrap();
+        let without = |out: &[u128]| {
+            let mut left = trust.shortened(0);
+            left.pins.retain(|pin| {
+                !out.iter()
+                    .any(|account| pin.account == AccountId(Uuid::from_u128(*account)))
+            });
+            left
+        };
+
+        // Every wrap it may end as, the fullest first. Padding gives several the same size: the first that fits counts.
+        let mut steps: Vec<TrustPlaintext> = [16, 8, 4, 2, 1, 0].map(|most| trust.shortened(most)).into();
+        steps.extend([&[5][..], &[5, 4], &[5, 4, 2]].map(without));
+        let mut reached = HashSet::new();
+        for limit in steps.iter().flat_map(|step| [size(step) - 1, size(step)]) {
+            let expected = steps.iter().position(|step| size(step) <= limit);
+            assert_eq!(
+                trust.fit_record(limit, av, &everyone).unwrap().as_ref(),
+                expected.map(|index| &steps[index]),
+                "limit {limit}"
+            );
+            reached.insert(expected);
+        }
+        assert!(reached.contains(&None) && reached.contains(&Some(1)) && reached.contains(&Some(7)));
+        assert_eq!(trust.fit_record(size(&without(&[])) - 1, av, &nobody()).unwrap(), None);
     }
 
     // `count` replaced IKs, the newest first, so the order alone doesn't tell which are the newest.
@@ -566,7 +646,10 @@ mod tests {
             versions: Vec::new(),
         };
 
-        let fitted = trust.fit_record(RECORD_LIMIT, Version::FIRST).unwrap().unwrap();
+        let fitted = trust
+            .fit_record(RECORD_LIMIT, Version::FIRST, &nobody())
+            .unwrap()
+            .unwrap();
 
         assert_eq!(fitted.pins[0].replaced, long.replaced[..REPLACED_IN_A_WRAP]);
         assert!(fitted.pins[0].alert && fitted.pins[0].how == PinHow::Compared);
@@ -596,7 +679,7 @@ mod tests {
         };
         assert!(trust_wrap_record_len(trust.encode().len(), av).unwrap() > RECORD_LIMIT);
 
-        let fitted = trust.fit_record(RECORD_LIMIT, av).unwrap().unwrap();
+        let fitted = trust.fit_record(RECORD_LIMIT, av, &nobody()).unwrap().unwrap();
 
         assert_eq!(fitted.pins.len(), 500);
         assert!(fitted.pins.iter().all(|pin| pin.replaced.len() == REPLACED_IN_A_WRAP));

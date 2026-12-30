@@ -1,10 +1,10 @@
 // Approving a device (0056): the session as both people run it, and each refusal with its code.
 
 use tablepro_keys::body::{KeyBody, KeyObject, WrapBody};
-use tablepro_keys::encoding::WrapPurpose;
-use tablepro_keys::keys::DeviceKeys;
+use tablepro_keys::encoding::{AccountId, TeamId, Version, WrapPurpose, random_uuid};
+use tablepro_keys::keys::{DeviceKeys, Ed25519Public};
 use tablepro_keys::record_id::KeyRecordId;
-use tablepro_keys::trust::TrustPlaintext;
+use tablepro_keys::trust::{PinHow, TrustPlaintext};
 use tablepro_keys::wrap::{Wrap, Wrapper, device_target};
 use tablepro_records::Kind;
 use tablepro_sync::api::error::SyncError;
@@ -12,12 +12,14 @@ use tablepro_sync::api::ids::{ChangeTag, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
     AccountFlows, ApprovalFlows, ArrivalOrder, DeviceFlows, KeyArrival, KeyState, SessionEnd, SessionPhase,
 };
+use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow};
 use tablepro_sync::api::transport::{PulledRecord, RejectedCode};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
 use tablepro_sync_testing::service::ScopeOwner;
 
-use crate::harness::{Device, approve, new_account, stored};
+use crate::harness::{Device, approve, new_account, owned_team, put_rows, stored};
 
 fn pulled(object: &KeyObject) -> PulledRecord {
     let fields = object.fields_json();
@@ -1620,4 +1622,67 @@ async fn a_late_cancel_whose_revoke_keeps_failing_still_reads_withdrawn() {
     assert!(server.is_approved(&n.row));
     n.service.resume_approval(request).await.unwrap();
     assert!(!server.is_approved(&n.row));
+}
+
+// More people than a trust wrap holds, all replaced their key once. Those on no team go, but only once this device has
+// read every roster; a teammate, an alert and a comparison stay.
+#[tokio::test]
+async fn an_approver_who_met_too_many_people_leaves_out_those_who_left_every_team() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let (teammate, alerted, compared) = (new_account(), new_account(), new_account());
+    let team = owned_team(&a).await;
+    a.join_team(team, &[(account, Role::Owner), (teammate, Role::Member)])
+        .await;
+    let person = |account: AccountId, how: PinHow, alert: bool| {
+        Row::KeyPin(KeyPinRow {
+            account,
+            ik: Ed25519Public([7; 32]),
+            av: Version::FIRST,
+            how,
+            alert,
+            replaced: Vec::new(),
+        })
+    };
+    let mut rows = vec![
+        person(teammate, PinHow::Replaced, false),
+        person(alerted, PinHow::FirstUse, true),
+        person(compared, PinHow::Compared, false),
+    ];
+    for _ in 0..7_000 {
+        rows.push(person(new_account(), PinHow::Replaced, false));
+    }
+    put_rows(&a, rows).await;
+    let unread = ScopeName::Team(TeamId(random_uuid().unwrap()));
+    put_rows(&a, vec![Row::Scope(ScopeRow::new(unread))]).await;
+
+    let n = Device::new(&server, account, "dev_n").await;
+    n.pull().await;
+    let request = n.service.request_approval().await.unwrap();
+    a.pull().await;
+    a.service.choose_request(request).await.unwrap();
+    n.pull().await;
+    n.words(request).await;
+    a.pull().await;
+    a.words(request).await;
+    let refused = a.service.confirm_session(request).await;
+    let mut txn = a.txn().await;
+    txn.delete(&RowKey::Scope(unread)).await.unwrap();
+    txn.commit().await.unwrap();
+    a.service.confirm_session(request).await.unwrap();
+    n.pull().await;
+    let session = n.service.confirm_session(request).await.unwrap();
+
+    assert_eq!(
+        refused.unwrap_err(),
+        SyncError::Rejected {
+            code: RejectedCode::TooLarge
+        }
+    );
+    assert_eq!(session.phase, SessionPhase::Approved);
+    assert!(n.pin(teammate).await.is_some());
+    assert!(n.pin(alerted).await.unwrap().alert);
+    assert_eq!(n.pin(compared).await.unwrap().how, PinHow::Compared);
 }

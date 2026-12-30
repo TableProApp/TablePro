@@ -1,13 +1,13 @@
 // Once its person confirmed: A pushes the approval change set, and N takes it under the keys it compared and merges
 // the trust plaintext into its key tables in one commit (0056, Approving a device, steps 6 to 8; 0054, `key_versions`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::{AccountCertificate, CertKind, DeviceCertificate, IkChange};
-use tablepro_keys::encoding::{AccountId, KeyPurpose, Origin, Version, WrapPurpose};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, Origin, TeamId, Version, WrapPurpose};
 use tablepro_keys::keys::{DeviceKeys, Ed25519Public};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::scope_key::VersionRecord;
@@ -21,7 +21,7 @@ use super::steps::{Pushed, pushed};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{KeyNoticeKind, SessionEnd, SessionPhase};
-use crate::api::state::{KeyDevicePinRow, KeysSettled, Row, RowKey, RowRange, StateTxn, Table};
+use crate::api::state::{KeyDevicePinRow, KeyVersionState, KeysSettled, Row, RowKey, RowRange, StateTxn, Table};
 use crate::api::transport::{DpopKey, RejectedCode, TransportError};
 use crate::keys::{HeldDeviceKeys, HeldObject, KeyService, OwnAccount, create_change, key_teams};
 
@@ -225,6 +225,68 @@ impl KeyService {
         self.approval_answered(record, &own, objects, answer).await
     }
 
+    // The people whose pins the new device can do without: on no roster of this account's teams, and neither a holder nor
+    // a signer of anything this device holds there. Rosters live only as long as the app runs, so while one is unread
+    // nobody counts as gone (0163).
+    async fn gone_from_every_team(
+        &self,
+        txn: &mut dyn StateTxn,
+        held: &HeldTables,
+    ) -> Result<HashSet<AccountId>, SyncError> {
+        let mut known = HashSet::from([self.account()]);
+        let mut teams: HashSet<TeamId> = key_teams(txn).await?.into_iter().collect();
+        for row in scan_rows(txn, Table::Scopes).await? {
+            if let Row::Scope(row) = row
+                && let ScopeName::Team(team) = row.scope
+            {
+                teams.insert(team);
+            }
+        }
+        for row in &held.versions {
+            known.extend(row.holders.iter().map(|holder| holder.account));
+            // A team this account left has no roster, and its holders are all it still needs.
+            if row.state == KeyVersionState::Ended
+                && let ScopeName::Team(team) = row.scope
+            {
+                teams.remove(&team);
+            }
+        }
+        for team in teams {
+            let Some(roster) = self.current_roster(txn, team).await? else {
+                return Ok(HashSet::new());
+            };
+            known.extend(roster.members.iter().map(|member| member.account));
+        }
+        for row in scan_rows(txn, Table::KeyObjects).await? {
+            let Row::KeyObject(row) = row else { continue };
+            if !matches!(row.scope, ScopeName::Team(_)) || !matches!(row.kind.as_str(), "key.version" | "key.wrap") {
+                continue;
+            }
+            // One this build can't read may name anyone.
+            let Ok(object) = KeyObject::parse(row.kind.as_str(), &row.record_id, row.fields.as_bytes()) else {
+                return Ok(HashSet::new());
+            };
+            match (&object.id, &object.body) {
+                (_, KeyBody::Version(version)) => {
+                    known.insert(version.signer);
+                }
+                (KeyRecordId::Wrap(target), KeyBody::Wrap(wrap)) => {
+                    known.insert(wrap.wrapper.account);
+                    if let Recipient::Account(account) = target.recipient {
+                        known.insert(account);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(held
+            .pins
+            .iter()
+            .map(|pin| pin.account)
+            .filter(|account| !known.contains(account))
+            .collect())
+    }
+
     // What A has to push, read and sealed in one transaction that ends before the push. An approval already applied
     // is finished here, in that same transaction.
     async fn approval_to_send(&self, record: &mut SessionRecord) -> Result<ToSend, SyncError> {
@@ -250,8 +312,10 @@ impl KeyService {
             Held::Candidates(objects) => objects,
             Held::Foreign => return Ok(ToSend::Cancel(KeysError::Conflict)),
             Held::None => {
-                let trust = trust_of(&held_tables(txn.as_mut()).await?, self.account());
-                let objects = change_set::build(self.origin(), self.account(), &own, &record.n, &trust)?;
+                let held = held_tables(txn.as_mut()).await?;
+                let gone = self.gone_from_every_team(txn.as_mut(), &held).await?;
+                let trust = trust_of(&held, self.account());
+                let objects = change_set::build(self.origin(), self.account(), &own, &record.n, &trust, &gone)?;
                 for object in &objects {
                     self.hold_object(txn.as_mut(), ScopeName::Personal, object, false)
                         .await?;
