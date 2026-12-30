@@ -9,6 +9,8 @@
 //! dials by URL so an SSH forward cannot hand it a stream, and does TLS
 //! on ring rather than aws-lc-rs (see `docs/drivers/surrealdb.md`).
 
+#![expect(dead_code, reason = "first pass; cancel_grace is wired as stop handling lands")]
+
 mod capabilities;
 mod catalog;
 mod client;

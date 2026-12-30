@@ -108,6 +108,7 @@ fn headers_cell(headers: &std::collections::BTreeMap<String, Vec<u8>>) -> Value 
     if headers.is_empty() {
         return Value::Null;
     }
+    #[expect(clippy::disallowed_types, reason = "builds a JSON object from headers, then normalizes through JsonText")]
     let object: serde_json::Map<String, serde_json::Value> = headers
         .iter()
         .map(|(name, value)| {

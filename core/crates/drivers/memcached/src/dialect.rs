@@ -7,7 +7,8 @@ use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
 use tablepro_core::sql_syntax::{ExpressionSyntaxError, HistoryRecording, SqlGrammar, TypeSyntaxError};
 use tablepro_core::value::Value;
 
-use crate::protocol::{is_valid_key, quoted_argument};
+use crate::command::tokenize;
+use crate::protocol::quoted_argument;
 
 /// Memcached has no SQL. The connection still hands out a dialect,
 /// because the editor reads its grammar and history check from one, and
@@ -40,7 +41,7 @@ impl SqlDialect for MemcachedDialect {
     /// A key as one command argument: as it is where the tokenizer would
     /// read it back whole, in double quotes otherwise.
     fn quote_identifier(&self, name: &str) -> String {
-        if is_valid_key(name.as_bytes()) && !name.starts_with('"') {
+        if matches!(tokenize(name), Ok(tokens) if tokens.len() == 1) {
             return name.to_owned();
         }
         quoted_argument(name.as_bytes())

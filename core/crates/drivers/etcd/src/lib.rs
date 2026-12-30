@@ -9,6 +9,8 @@
 //! key-value engine meets the contract is in
 //! [adding-drivers.md, Engines without SQL](../adding-drivers.md#engines-without-sql).
 
+#![expect(dead_code, reason = "first pass; some wire fields and helpers are wired as more of the API lands")]
+
 mod capabilities;
 mod client;
 mod command;

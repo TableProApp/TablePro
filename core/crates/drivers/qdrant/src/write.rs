@@ -114,7 +114,7 @@ fn body_bytes(body: &Option<Json>) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::foreign_key_mode::ForeignKeyMode;
+    use tablepro_core::ForeignKeyMode;
     use tablepro_core::meta::TableRef;
     use tablepro_core::statement::{GuardedStatement, StatementBuilder};
     use tablepro_core::{WriteBatch, WriteKind};

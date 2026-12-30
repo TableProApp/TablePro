@@ -124,7 +124,8 @@ mod tests {
         )
         .expect("parsed");
         let first = response.first().expect("a statement");
-        let names: Vec<&str> = first.columns().iter().map(|column| column.name.as_str()).collect();
+        let columns = first.columns();
+        let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         assert_eq!(names, ["time", "host", "usage", "up"]);
         let rows = first.rows();
         assert_eq!(rows[0], vec![

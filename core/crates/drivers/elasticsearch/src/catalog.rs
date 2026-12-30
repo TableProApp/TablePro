@@ -6,7 +6,7 @@
 
 use http::Method;
 use hyper::body::Bytes;
-use serde_json::{Map, Value};
+use serde_json::Value;
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnType};
 use tablepro_core::meta::{ObjectInfo, ObjectKind, RowCountEstimate, SchemaInfo, TableEstimate, TableInfo};
 use tablepro_core::{DriverError, LossPhase};
@@ -146,6 +146,7 @@ fn meta_column(name: &str, es_type: &str, primary_key: bool) -> ColumnInfo {
 /// The leaf fields of every mapping in a `_mapping` answer, flattened to
 /// dotted paths and sorted. A single value's type is each document's own,
 /// so the mapping's declared type is the column's user-facing name only.
+#[expect(clippy::disallowed_methods, reason = "reads named mapping fields; key order is irrelevant")]
 fn mapping_columns(root: &Value) -> Vec<ColumnInfo> {
     let mut names: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
     if let Some(indices) = root.as_object() {
@@ -165,7 +166,16 @@ fn mapping_columns(root: &Value) -> Vec<ColumnInfo> {
         .collect()
 }
 
-fn flatten(prefix: &str, properties: &Map<String, Value>, out: &mut std::collections::BTreeSet<(String, String)>) {
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "reads named mapping fields into a sorted set; key order is irrelevant"
+)]
+fn flatten(
+    prefix: &str,
+    properties: &serde_json::Map<String, Value>,
+    out: &mut std::collections::BTreeSet<(String, String)>,
+) {
     for (name, spec) in properties {
         let path = match prefix.is_empty() {
             true => name.clone(),

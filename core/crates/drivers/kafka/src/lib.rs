@@ -11,6 +11,8 @@
 //! goes through a relay on the connection's transport (`relay`), the way
 //! the MongoDB driver relays the mongodb crate.
 
+#![expect(dead_code, reason = "first pass; error and metadata helpers are wired as writes and admin land")]
+
 mod capabilities;
 mod client;
 mod connection;

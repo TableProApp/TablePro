@@ -1,7 +1,7 @@
 //! A round trip of the editor and the keyspace against a real etcd.
 
 use tablepro_core::keyspace::{KeyScan, KeyWindow};
-use tablepro_core::{Connection, Value};
+use tablepro_core::Value;
 
 use crate::support::{self, CALL, editor, run, within};
 

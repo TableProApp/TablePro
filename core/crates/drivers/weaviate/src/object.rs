@@ -83,6 +83,7 @@ pub(crate) async fn count(client: &WeaviateClient, class: &str) -> Result<u64, D
 /// Run a GraphQL query and return its `data`, turning any `errors` the
 /// answer carries into a `DriverError`.
 pub(crate) async fn graphql(client: &WeaviateClient, query: &str) -> Result<serde_json::Value, DriverError> {
+    #[expect(clippy::disallowed_types, reason = "outgoing GraphQL request body; key order is irrelevant")]
     let body = serde_json::json!({ "query": query });
     let body = Bytes::from(
         serde_json::to_vec(&body)

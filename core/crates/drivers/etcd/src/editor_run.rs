@@ -262,7 +262,7 @@ mod tests {
     fn a_refused_statement_is_told_apart_from_a_broken_session() {
         assert!(is_statement_failure(&DriverError::server("bad")));
         assert!(is_statement_failure(&DriverError::Unsupported {
-            feature: UnsupportedFeature::EditorCommand { command: "watch".to_owned() },
+            feature: UnsupportedFeature::EditorCommand { command: "watch" },
         }));
         assert!(!is_statement_failure(&DriverError::ConnectionLost {
             during: tablepro_core::LossPhase::Statement

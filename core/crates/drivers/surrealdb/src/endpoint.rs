@@ -85,6 +85,7 @@ impl SurrealEndpoint {
 
     /// A trivial query on a request of its own, for the health probe.
     pub(crate) async fn check(&self, bound: Duration) -> Result<(), DriverError> {
+        #[expect(clippy::disallowed_types, reason = "empty bindings object; the probe takes no parameters")]
         let checking = self
             .client
             .query(RequestStage::Statement, &self.scope, "RETURN 1;", serde_json::json!({}));

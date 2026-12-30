@@ -24,7 +24,7 @@ use tokio_util::sync::CancellationToken;
 ///   reports.
 /// - A dropped caller or `shutdown` ends the run; a stop reaches the server
 ///   over Bolt RESET.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments, reason = "mirrors the other drivers' run signature; wired once the Cypher grammar lands")]
 pub(crate) async fn run(
     _graph: &Graph,
     _database: Option<&str>,

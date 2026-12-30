@@ -54,6 +54,7 @@ impl EditorRun {
             .deadline
             .map(|bound| started + bound)
             .or_else(|| self.statement_timeout.map(|bound| Instant::now() + bound));
+        #[expect(clippy::disallowed_types, reason = "empty bindings object; the query takes no parameters")]
         let sending = self
             .endpoint
             .client()

@@ -67,9 +67,11 @@ impl EtcdEndpoint {
         self.client.authenticate(stage).await?;
         // Maintenance is a root-only operation on most servers, so a user
         // who may not read the status still connects, without a version.
+        #[expect(clippy::disallowed_types, reason = "empty request body; the status call takes no arguments")]
+        let body = serde_json::json!({});
         match self
             .client
-            .post::<_, StatusResponse>(stage, "maintenance/status", &serde_json::json!({}))
+            .post::<_, StatusResponse>(stage, "maintenance/status", &body)
             .await
         {
             Ok(status) => Ok(server_info(status.version.as_deref())),

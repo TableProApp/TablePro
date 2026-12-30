@@ -14,6 +14,8 @@
 //! so the connection is a `ClientGuard`: a console request that is not a
 //! read is refused before it is sent.
 
+#![expect(dead_code, reason = "first pass; connection getters are wired as more calls land")]
+
 mod api;
 mod capabilities;
 mod catalog;

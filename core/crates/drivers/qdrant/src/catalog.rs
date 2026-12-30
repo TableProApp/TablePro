@@ -51,6 +51,7 @@ pub(crate) async fn columns(
     collection: &str,
     stop: &StopRequest,
 ) -> Result<Vec<ColumnInfo>, DriverError> {
+    #[expect(clippy::disallowed_types, reason = "outgoing scroll request body; key order is irrelevant")]
     let body = json!({ "limit": SAMPLE_POINTS, "with_payload": true, "with_vector": true });
     let answer = http
         .send(

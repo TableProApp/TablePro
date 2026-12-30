@@ -373,7 +373,7 @@ mod tests {
     #[test]
     fn a_bad_line_names_what_is_wrong() {
         assert_eq!(parse(&args("set k 0 v")), Err(CommandError::WrongArguments { usage: "set <key> <flags> <exptime> <value>".to_owned() }));
-        assert!(matches!(parse(&args("set  0 0 v")), Ok(Command::Store { .. }) | Err(CommandError::InvalidKey(_))));
+        assert!(matches!(parse(&args(r#"set "" 0 0 v"#)), Ok(Command::Store { .. }) | Err(CommandError::InvalidKey(_))));
         assert_eq!(parse(&args("incr k x")), Err(CommandError::InvalidNumber("x".to_owned())));
         assert_eq!(parse(&args("nosuch a")), Err(CommandError::Unknown("nosuch".to_owned())));
     }

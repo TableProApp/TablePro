@@ -16,6 +16,8 @@
 //! itself, so it would honour neither the aws-lc-rs rule nor the SSH
 //! transport (`core/docs/adding-drivers.md`, section 1).
 
+#![expect(dead_code, reason = "first pass; paging helpers are wired as larger reads land")]
+
 mod capabilities;
 mod client;
 mod connection;

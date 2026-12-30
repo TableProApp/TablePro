@@ -24,7 +24,7 @@ use crate::dialect::InfluxDialect;
 use crate::editor_session::InfluxEditorSession;
 use crate::endpoint::InfluxEndpoint;
 use crate::influxql;
-use crate::response::{QueryResponse, StatementResult};
+use crate::response::StatementResult;
 
 /// A workspace's link to one InfluxDB server. Every call is a fresh HTTP
 /// request over a pooled connection, so a slow read holds nothing else up.
