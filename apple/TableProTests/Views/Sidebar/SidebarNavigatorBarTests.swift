@@ -182,6 +182,7 @@ struct SidebarNavigatorBarTests {
     private final class QueriesHandler: FavoritesOutlineKeyHandling {
         var selectedFilePath: FavoriteFilePath? { nil }
         var selectedShareCommand: FavoritesMenuCommand? { nil }
+        func command(for action: SavedQueryAction) -> FavoritesMenuCommand? { nil }
         func performPrimaryAction() {}
         func performDelete() {}
         func performMenuCommand(_ command: FavoritesMenuCommand) {}

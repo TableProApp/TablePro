@@ -91,7 +91,7 @@ struct FavoritesOutlineDropTests {
 
         func slideDraggedImage(to screenPoint: NSPoint) {}
         func resetSpringLoading() {}
-        nonisolated func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
+        override nonisolated func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
         func enumerateDraggingItems(
             options enumOpts: NSDraggingItemEnumerationOptions,
             for view: NSView?,
