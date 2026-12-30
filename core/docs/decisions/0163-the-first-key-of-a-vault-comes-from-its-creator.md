@@ -111,7 +111,6 @@ The rest of a refused set is `change_set`.
 ## Older apps
 
 - **The file keeps its format.** 0.93.0, 0.93.1, 0.94.0-beta.1 and beta.2 open one with such a pin and refuse to confirm the person. Their row says "Keys changed", and their sheet that the change was already settled. Only a newer app, or other keys, ends it.
-
 - **0.93** doesn't read the library of a second vault and rotates none of its keys.
 - **0.94.0-beta.1 and beta.2** show a second vault as another team, with no name. They can offer to set up its key, and the server refuses unless the rule above allows it. They can show "keys changed" for a teammate who once reset.
 
