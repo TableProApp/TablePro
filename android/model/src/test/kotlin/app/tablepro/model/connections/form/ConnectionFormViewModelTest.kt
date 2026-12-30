@@ -16,6 +16,7 @@ import app.tablepro.model.files.DatabaseCopies
 import app.tablepro.model.files.FileException
 import app.tablepro.model.files.FileProblem
 import app.tablepro.model.files.FolderDocuments
+import app.tablepro.model.onMain
 import app.tablepro.model.prompts.PromptQueue
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CompletableDeferred
@@ -25,7 +26,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,7 +74,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a server is saved once its fields are right`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_SERVER)
             form.editing()
 
@@ -92,7 +92,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a picked database is copied into the app and opens from there`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_FILE)
             val document = database("Shop.db")
 
@@ -111,7 +111,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a second copy of a file gets a name of its own`() =
-        runBlocking<Unit> {
+        onMain {
             val document = database("Shop.db")
 
             repeat(2) {
@@ -127,7 +127,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `an encrypted database is saved with the key that opens it, and no other`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_FILE)
             form.pickDatabase(database("Secret.db", key = "right"))
             form.reach { (it.draft.file as? DraftDatabase.Picked)?.needsKey == true }
@@ -145,7 +145,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a new database is named after its connection`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_FILE)
             form.editing()
 
@@ -159,7 +159,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a file that is no database says so at its field`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_FILE)
 
             form.pickDatabase(folder.newFile("notes.txt").apply { writeText("notes") }.path)
@@ -171,7 +171,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a certificate must be one`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_SERVER)
 
             form.pasteCaFile("hello")
@@ -184,7 +184,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `an edit that was thrown away leaves no file`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_FILE)
             form.pickDatabase(database("Shop.db"))
             form.reach { it.draft.file != null }
@@ -196,7 +196,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `text comes back after Android ends the app, and passwords do not`() =
-        runBlocking<Unit> {
+        onMain {
             val savedState = SavedStateHandle()
             val before = form(NEW_SERVER, savedState)
             before.editing()
@@ -214,7 +214,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `the port changes the encryption only until someone picks one`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_SERVER)
             form.editing()
 
@@ -226,7 +226,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a test says what the server's address did, and any change clears it`() =
-        runBlocking<Unit> {
+        onMain {
             val closedPort = ServerSocket(0).use { it.localPort }
             val form = form(NEW_SERVER)
             form.editing()
@@ -243,7 +243,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a database file passes a test before it is saved`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(NEW_FILE)
             form.pickDatabase(database("Shop.db"))
             form.reach { it.draft.file != null }
@@ -255,7 +255,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `an edit starts from what is saved and never shows the password`() =
-        runBlocking<Unit> {
+        onMain {
             val new = form(NEW_SERVER)
             new.editing()
             new.change { it.copy(name = "Shop", host = "db.example.com") }
@@ -276,7 +276,7 @@ class ConnectionFormViewModelTest {
 
     @Test
     fun `a connection that was deleted is gone`() =
-        runBlocking<Unit> {
+        onMain {
             val form = form(FormTarget.Edit("0b7cb1a5-3f3c-4f0a-a3f0-9d1f8f0f6a51"))
 
             withTimeout(10.seconds) { form.uiState.first { it == ConnectionFormUiState.Gone } }
