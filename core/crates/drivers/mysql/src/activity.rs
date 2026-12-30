@@ -27,11 +27,7 @@ impl ActivityDialect for MySqlDialect {
             MySqlFlavour::MariaDb => "QUERY_ID",
             MySqlFlavour::MySql => "UNIX_TIMESTAMP() - TIME",
         };
-        let status = if self.mysql_at_least((5, 7, 6)) {
-            "performance_schema.global_status"
-        } else {
-            "information_schema.GLOBAL_STATUS"
-        };
+        let status = self.status_table();
         format!(
             "SELECT ID AS process_id, \
              IF(LENGTH(HOST) > 0, CONCAT(HOST, ' ', @@hostname, ':', @@port, ' ', UNIX_TIMESTAMP() - \
@@ -76,6 +72,75 @@ impl ActivityDialect for MySqlDialect {
             _ => ProcessActivity::Other,
         }
     }
+
+    // MySQL 8.0 removed information_schema.INNODB_LOCKS and INNODB_LOCK_WAITS in favor of performance_schema.
+    // Group solely by requesting thread id so every waiting session yields one row even under ONLY_FULL_GROUP_BY.
+    fn lock_waits_sql(&self) -> Option<String> {
+        if self.mysql_at_least((8, 0, 0)) {
+            Some(format!(
+                "SELECT rt.trx_mysql_thread_id, \
+                 CAST(GROUP_CONCAT(DISTINCT bt.trx_mysql_thread_id ORDER BY bt.trx_mysql_thread_id SEPARATOR ',') AS CHAR), \
+                 MIN(CONCAT_WS('.', dl.OBJECT_SCHEMA, dl.OBJECT_NAME)), \
+                 MIN(dl.LOCK_TYPE), \
+                 MIN(dl.LOCK_MODE), \
+                 TIMESTAMPDIFF(SECOND, MIN(rt.trx_wait_started), CONVERT_TZ(NOW(), @@session.time_zone, 'SYSTEM')), \
+                 MIN(p.USER), \
+                 MIN(p.DB), \
+                 LEFT(COALESCE(MIN(p.INFO), MIN(rt.trx_query)), {QUERY_TEXT_LIMIT}) \
+                 FROM performance_schema.data_lock_waits w \
+                 JOIN information_schema.INNODB_TRX rt ON rt.trx_id = w.REQUESTING_ENGINE_TRANSACTION_ID \
+                 JOIN information_schema.INNODB_TRX bt ON bt.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID \
+                 LEFT JOIN performance_schema.data_locks dl \
+                 ON dl.ENGINE = w.ENGINE \
+                 AND dl.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
+                 AND dl.ENGINE_TRANSACTION_ID = w.REQUESTING_ENGINE_TRANSACTION_ID \
+                 LEFT JOIN information_schema.PROCESSLIST p ON p.ID = rt.trx_mysql_thread_id \
+                 WHERE rt.trx_mysql_thread_id <> CONNECTION_ID() \
+                 AND bt.trx_mysql_thread_id > 0 \
+                 GROUP BY rt.trx_mysql_thread_id \
+                 ORDER BY MIN(rt.trx_wait_started) IS NULL, MIN(rt.trx_wait_started) ASC, rt.trx_mysql_thread_id"
+            ))
+        } else {
+            Some(format!(
+                "SELECT rt.trx_mysql_thread_id, \
+                 CAST(GROUP_CONCAT(DISTINCT bt.trx_mysql_thread_id ORDER BY bt.trx_mysql_thread_id SEPARATOR ',') AS CHAR), \
+                 MIN(dl.lock_table), \
+                 MIN(dl.lock_type), \
+                 MIN(dl.lock_mode), \
+                 TIMESTAMPDIFF(SECOND, MIN(rt.trx_wait_started), CONVERT_TZ(NOW(), @@session.time_zone, 'SYSTEM')), \
+                 MIN(p.USER), \
+                 MIN(p.DB), \
+                 LEFT(COALESCE(MIN(p.INFO), MIN(rt.trx_query)), {QUERY_TEXT_LIMIT}) \
+                 FROM information_schema.INNODB_LOCK_WAITS w \
+                 JOIN information_schema.INNODB_TRX rt ON rt.trx_id = w.requesting_trx_id \
+                 JOIN information_schema.INNODB_TRX bt ON bt.trx_id = w.blocking_trx_id \
+                 LEFT JOIN information_schema.INNODB_LOCKS dl ON dl.lock_id = w.requested_lock_id \
+                 LEFT JOIN information_schema.PROCESSLIST p ON p.ID = rt.trx_mysql_thread_id \
+                 WHERE rt.trx_mysql_thread_id <> CONNECTION_ID() \
+                 AND bt.trx_mysql_thread_id > 0 \
+                 GROUP BY rt.trx_mysql_thread_id \
+                 ORDER BY MIN(rt.trx_wait_started) IS NULL, MIN(rt.trx_wait_started) ASC, rt.trx_mysql_thread_id"
+            ))
+        }
+    }
+
+    fn uptime_sql(&self) -> Option<&'static str> {
+        Some(if self.mysql_at_least((5, 7, 6)) {
+            "SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'"
+        } else {
+            "SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Uptime'"
+        })
+    }
+}
+
+impl MySqlDialect {
+    fn status_table(&self) -> &'static str {
+        if self.mysql_at_least((5, 7, 6)) {
+            "performance_schema.global_status"
+        } else {
+            "information_schema.GLOBAL_STATUS"
+        }
+    }
 }
 
 #[cfg(test)]
@@ -104,14 +169,43 @@ mod tests {
 
     #[test]
     fn the_uptime_is_read_where_the_release_keeps_it() {
-        let sql = |flavour, (major, minor, patch)| {
-            MySqlDialect::new(flavour, &ServerInfo::new("", "", major, minor, patch)).processes_sql()
-        };
+        let dialect =
+            |flavour, (major, minor, patch)| MySqlDialect::new(flavour, &ServerInfo::new("", "", major, minor, patch));
         for version in [(5, 7, 6), (8, 4, 0)] {
-            assert!(sql(MySqlFlavour::MySql, version).contains("performance_schema.global_status"));
+            let d = dialect(MySqlFlavour::MySql, version);
+            assert!(d.processes_sql().contains("performance_schema.global_status"));
+            assert_eq!(
+                d.uptime_sql(),
+                Some("SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'")
+            );
         }
-        assert!(sql(MySqlFlavour::MySql, (5, 6, 51)).contains("information_schema.GLOBAL_STATUS"));
-        assert!(sql(MySqlFlavour::MariaDb, (11, 4, 0)).contains("information_schema.GLOBAL_STATUS"));
+        for (flavour, version) in [(MySqlFlavour::MySql, (5, 6, 51)), (MySqlFlavour::MariaDb, (11, 4, 0))] {
+            let d = dialect(flavour, version);
+            assert!(d.processes_sql().contains("information_schema.GLOBAL_STATUS"));
+            assert_eq!(
+                d.uptime_sql(),
+                Some("SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Uptime'")
+            );
+        }
+    }
+
+    #[test]
+    fn lock_waits_use_data_lock_waits_on_mysql_8_and_innodb_lock_waits_otherwise() {
+        let mysql8 = MySqlDialect::new(MySqlFlavour::MySql, &ServerInfo::new("", "", 8, 0, 36))
+            .lock_waits_sql()
+            .expect("lock waits sql");
+        assert!(mysql8.contains("performance_schema.data_lock_waits"));
+        assert!(mysql8.contains("dl.ENGINE = w.ENGINE"));
+        assert!(mysql8.contains("CONVERT_TZ(NOW(), @@session.time_zone, 'SYSTEM')"));
+        assert!(mysql8.contains("GROUP BY rt.trx_mysql_thread_id"));
+
+        for (flavour, version) in [(MySqlFlavour::MySql, (5, 7, 44)), (MySqlFlavour::MariaDb, (11, 4, 0))] {
+            let sql = MySqlDialect::new(flavour, &ServerInfo::new("", "", version.0, version.1, version.2))
+                .lock_waits_sql()
+                .expect("lock waits sql");
+            assert!(sql.contains("information_schema.INNODB_LOCK_WAITS"), "{flavour:?}");
+            assert!(sql.contains("GROUP BY rt.trx_mysql_thread_id"), "{flavour:?}");
+        }
     }
 
     #[test]

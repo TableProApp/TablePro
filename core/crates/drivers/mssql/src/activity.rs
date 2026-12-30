@@ -72,6 +72,60 @@ impl ActivityDialect for MssqlDialect {
             _ => ProcessActivity::Other,
         }
     }
+
+    // Only positive blocking_session_id values are kept: 0 means prepared transaction in the Linux UI, and negative
+    // values are internal latches. Grouping by session_id plus OUTER APPLY TOP (1) guarantees one row per waiter.
+    fn lock_waits_sql(&self) -> Option<String> {
+        let blocked_by = if self.major_version() >= 14 {
+            "SELECT STRING_AGG(CONVERT(nvarchar(max), d.blocking_session_id), N',') \
+             FROM (SELECT DISTINCT wt2.blocking_session_id FROM sys.dm_os_waiting_tasks AS wt2 \
+             WHERE wt2.session_id = w.session_id AND wt2.blocking_session_id > 0 \
+             AND wt2.blocking_session_id <> wt2.session_id) AS d"
+        } else {
+            "SELECT STUFF((SELECT DISTINCT N',' + CONVERT(nvarchar(20), wt2.blocking_session_id) \
+             FROM sys.dm_os_waiting_tasks AS wt2 \
+             WHERE wt2.session_id = w.session_id AND wt2.blocking_session_id > 0 \
+             AND wt2.blocking_session_id <> wt2.session_id \
+             FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 1, N'')"
+        };
+        Some(format!(
+            "SELECT w.session_id, \
+             b.blocked_by, \
+             CASE WHEN tl.resource_type = N'OBJECT' \
+             THEN OBJECT_NAME(tl.resource_associated_entity_id, tl.resource_database_id) END, \
+             COALESCE(tl.resource_type, w.wait_type), \
+             tl.request_mode, \
+             w.wait_duration_ms / 1000, \
+             s.login_name, \
+             DB_NAME(COALESCE(r.database_id, s.database_id)), \
+             CASE WHEN r.sql_handle IS NULL THEN NULL \
+             ELSE LEFT(SUBSTRING(t.text, r.statement_start_offset / 2 + 1, \
+             CASE WHEN r.statement_end_offset > r.statement_start_offset \
+             THEN (r.statement_end_offset - r.statement_start_offset) / 2 + 1 \
+             ELSE {QUERY_TEXT_LIMIT} END), {QUERY_TEXT_LIMIT}) END \
+             FROM (SELECT wt.session_id, MAX(wt.wait_duration_ms) AS wait_duration_ms, \
+             MIN(wt.wait_type) AS wait_type \
+             FROM sys.dm_os_waiting_tasks AS wt \
+             WHERE wt.blocking_session_id > 0 AND wt.blocking_session_id <> wt.session_id \
+             AND wt.session_id <> @@SPID \
+             GROUP BY wt.session_id) AS w \
+             CROSS APPLY ({blocked_by}) AS b(blocked_by) \
+             LEFT JOIN sys.dm_exec_sessions AS s ON s.session_id = w.session_id \
+             OUTER APPLY (SELECT TOP (1) q.database_id, q.sql_handle, q.statement_start_offset, \
+             q.statement_end_offset FROM sys.dm_exec_requests AS q WHERE q.session_id = w.session_id \
+             ORDER BY q.start_time) AS r \
+             OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) AS t \
+             OUTER APPLY (SELECT TOP (1) l.resource_type, l.resource_associated_entity_id, \
+             l.resource_database_id, l.request_mode FROM sys.dm_tran_locks AS l \
+             WHERE l.request_session_id = w.session_id AND l.request_status = N'WAIT' \
+             ORDER BY l.resource_type, l.resource_associated_entity_id, l.request_mode) AS tl \
+             ORDER BY w.wait_duration_ms DESC, w.session_id"
+        ))
+    }
+
+    fn uptime_sql(&self) -> Option<&'static str> {
+        Some("SELECT DATEDIFF(SECOND, sqlserver_start_time, GETDATE()) FROM sys.dm_os_sys_info")
+    }
 }
 
 #[cfg(test)]
@@ -118,5 +172,23 @@ mod tests {
         assert_eq!(activity("running"), ProcessActivity::Running);
         assert_eq!(activity("suspended"), ProcessActivity::Waiting);
         assert_eq!(activity("sleeping"), ProcessActivity::Idle);
+    }
+
+    #[test]
+    fn lock_waits_aggregate_blockers_per_version_and_uptime_reads_sys_info() {
+        let modern = MssqlDialect::new(16).lock_waits_sql().expect("lock waits sql");
+        assert!(modern.contains("STRING_AGG"));
+        assert!(modern.contains("wt.blocking_session_id > 0"));
+        assert!(modern.contains("wt.blocking_session_id <> wt.session_id"));
+        assert!(modern.contains("GROUP BY wt.session_id"));
+
+        let legacy = MssqlDialect::new(13).lock_waits_sql().expect("lock waits sql");
+        assert!(legacy.contains("FOR XML PATH"));
+        assert!(!legacy.contains("STRING_AGG"));
+
+        assert_eq!(
+            dialect().uptime_sql(),
+            Some("SELECT DATEDIFF(SECOND, sqlserver_start_time, GETDATE()) FROM sys.dm_os_sys_info")
+        );
     }
 }

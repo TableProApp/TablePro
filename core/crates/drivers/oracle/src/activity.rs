@@ -84,6 +84,35 @@ impl ActivityDialect for OracleDialect {
             Some(_) => ProcessActivity::Waiting,
         }
     }
+
+    // Wrap numeric columns in TO_CHAR so Oracle's unprecised NUMBER values do not decode as Decimal, which integer_of
+    // ignores.
+    fn lock_waits_sql(&self) -> Option<String> {
+        Some(format!(
+            "SELECT TO_CHAR(s.sid), \
+             TO_CHAR(s.blocking_session), \
+             CASE WHEN s.row_wait_obj# > 0 THEN o.object_name END, \
+             s.wait_class, \
+             s.event, \
+             TO_CHAR(s.seconds_in_wait), \
+             s.username, \
+             s.schemaname, \
+             (SELECT SUBSTR(q.sql_fulltext, 1, {QUERY_TEXT_LIMIT}) FROM sys.v_$sql q \
+             WHERE q.sql_id = s.sql_id AND ROWNUM = 1) \
+             FROM sys.v_$session s \
+             LEFT JOIN sys.all_objects o ON o.object_id = s.row_wait_obj# AND s.row_wait_obj# > 0 \
+             WHERE s.type = 'USER' \
+             AND s.blocking_session IS NOT NULL \
+             AND s.blocking_session > 0 \
+             AND s.blocking_session_status = 'VALID' \
+             AND s.sid <> SYS_CONTEXT('USERENV', 'SID') \
+             ORDER BY s.seconds_in_wait DESC, s.sid"
+        ))
+    }
+
+    fn uptime_sql(&self) -> Option<&'static str> {
+        Some("SELECT TO_CHAR(FLOOR((SYSDATE - startup_time) * 86400)) FROM sys.v_$instance")
+    }
 }
 
 fn first_word(key: Option<&str>) -> Option<&str> {
@@ -175,5 +204,24 @@ mod tests {
         );
         assert_eq!(activity(Some("KILLED")), ProcessActivity::Other);
         assert_eq!(activity(None), ProcessActivity::Other);
+    }
+
+    #[test]
+    fn lock_waits_and_uptime_qualify_views_and_format_numbers_as_text() {
+        let dialect = OracleDialect::new(19);
+        let locks = dialect.lock_waits_sql().expect("lock waits sql");
+        assert!(locks.contains("sys.v_$session"));
+        assert!(locks.contains("sys.v_$sql"));
+        assert!(locks.contains("sys.all_objects"));
+        assert!(locks.contains("s.blocking_session_status = 'VALID'"));
+        assert!(locks.contains("TO_CHAR(s.sid)"));
+        assert!(locks.contains("TO_CHAR(s.blocking_session)"));
+        assert!(locks.contains("TO_CHAR(s.seconds_in_wait)"));
+        assert!(locks.contains("s.blocking_session > 0"));
+
+        assert_eq!(
+            dialect.uptime_sql(),
+            Some("SELECT TO_CHAR(FLOOR((SYSDATE - startup_time) * 86400)) FROM sys.v_$instance")
+        );
     }
 }
