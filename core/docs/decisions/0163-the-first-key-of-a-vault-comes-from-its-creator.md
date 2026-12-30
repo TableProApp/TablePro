@@ -76,8 +76,18 @@ The rest of a refused set is `change_set`.
 - **Each identity key before the newest goes on the replaced list,** at the `av` of the certificate that took its place, endorsed or not. So what the person signed before a reset still verifies, and that key never comes back. A certificate under a key already on the list ends the walk.
 - **It raises no notice and no alert.** The change came before the two met.
 - **It moves no pin that exists.** A pin the person compared, or any other, takes an older, a newer or an unrelated certificate only as 0056 says (Pins).
-- **This gives a server nothing.** At first use it could always show only the certificate it wants pinned. The six words are what tells.
+- **What a server can do at first use.** It could always show only the certificate it wants pinned, and only the six words tell. Now it can also show a key of its own as Ana's at `av` 1 and her real one at `av` 2. The device pins the real one and lists the other as replaced, with no alert.
+  - What the server's key signed at `av` 1 then verifies as history. That is enough to sign the version and the wrap a new device joins on.
+  - A server can do that without this rule too, under an account it makes up, since joining checks neither the roster nor the creator (0056, Teams, Joining). New is only that the version carries Ana's name.
+  - So once joining checks a vault's creator, it refuses a signer whose key reaches the pin only through a step nobody endorsed. That check comes with the creator's first key.
 - **Not covered:** a page that ends between two certificates of a person can still raise the alert.
+
+### A new device gets the 16 newest replaced keys of a person
+
+- **The trust wrap carries at most 16 replaced identity keys of each pin,** those with the highest `av`. A server can make up as many as it likes for one person. Without an end the wrap passes the record limit, and every approval fails with `too_large`.
+- **16 leaves room.** 500 people with full lists and 1,000 scope keys fit in one record, at the highest numbers an `av` can have.
+- **Only the wrap is cut.** The approving device keeps its whole list.
+- **What the new device loses with an older one:** it refuses what that key signed, instead of taking it as history. If the key ever comes back, that is a change like any other: followed when the pinned key endorsed it, an alert when not. Neither trusts more than at first use.
 
 ### A comparison is of one identity key
 

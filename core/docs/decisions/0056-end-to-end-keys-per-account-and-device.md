@@ -210,7 +210,8 @@ A client keeps, per account it meets, its own included, a pin: the IK, the newes
 ```
 
 - `pins` holds one entry per account the approver pinned, its own included, and `versions` one per scope key it holds: the owner is the account for `personal` and `history` and the team for `team`, and `record` is the SHA-256 of that version record's signed bytes (Rollback). UUIDs are upper-case text as 0052 writes them.
-- When the encoded `trust` wrap would pass 0051's record limit, the approver leaves out pins with `how` `first_use`, no alert and no replaced IK, which the new device pins on first use again. If it still does not fit, the approval fails with `too_large`; no alert, comparison or replaced IK is dropped.
+- Of each pin's replaced IKs the wrap carries the 16 newest ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)).
+- When the encoded `trust` wrap would still pass 0051's record limit, the approver leaves out pins with `how` `first_use`, no alert and no replaced IK, which the new device pins on first use again. If it still does not fit, the approval fails with `too_large`; no alert, comparison or other replaced IK is dropped.
 
 Bitwarden's fingerprint phrase is five EFF words over the public key. The sixth word here adds margin, since a teammate's pin lasts and the words are compared remotely.
 
