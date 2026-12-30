@@ -15,10 +15,14 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_cassandra::CassandraDriver),
         #[cfg(feature = "clickhouse")]
         Arc::new(tablepro_driver_clickhouse::ClickhouseDriver),
+        #[cfg(feature = "cloudflared1")]
+        Arc::new(tablepro_driver_cloudflared1::CloudflareD1Driver),
         #[cfg(feature = "duckdb")]
         Arc::new(tablepro_driver_duckdb::DuckDbDriver),
         #[cfg(feature = "hana")]
         Arc::new(tablepro_driver_hana::HanaDriver),
+        #[cfg(feature = "kingbasees")]
+        Arc::new(tablepro_driver_postgres::KingbaseDriver),
         #[cfg(feature = "libsql")]
         Arc::new(tablepro_driver_libsql::LibsqlDriver),
         #[cfg(feature = "mongodb")]
@@ -35,6 +39,8 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_redis::RedisDriver),
         #[cfg(feature = "sqlite")]
         Arc::new(tablepro_driver_sqlite::SqliteDriver),
+        #[cfg(feature = "starrocks")]
+        Arc::new(tablepro_driver_mysql::StarRocksDriver),
     ];
     let mut registry = DriverRegistry::new();
     for driver in drivers {
@@ -200,8 +206,10 @@ mod linked_engines {
         let named = [
             ("cassandra", cfg!(feature = "cassandra")),
             ("clickhouse", cfg!(feature = "clickhouse")),
+            ("cloudflared1", cfg!(feature = "cloudflared1")),
             ("duckdb", cfg!(feature = "duckdb")),
             ("hana", cfg!(feature = "hana")),
+            ("kingbasees", cfg!(feature = "kingbasees")),
             ("libsql", cfg!(feature = "libsql")),
             ("mongodb", cfg!(feature = "mongodb")),
             ("mssql", cfg!(feature = "mssql")),
@@ -210,6 +218,7 @@ mod linked_engines {
             ("postgres", cfg!(feature = "postgres")),
             ("redis", cfg!(feature = "redis")),
             ("sqlite", cfg!(feature = "sqlite")),
+            ("starrocks", cfg!(feature = "starrocks")),
         ];
         let named: Vec<&str> = named.into_iter().filter(|(_, on)| *on).map(|(id, _)| id).collect();
         let registry = registry();
@@ -235,8 +244,10 @@ mod tests {
             [
                 "cassandra",
                 "clickhouse",
+                "cloudflared1",
                 "duckdb",
                 "hana",
+                "kingbasees",
                 "libsql",
                 "mongodb",
                 "mssql",
@@ -244,7 +255,8 @@ mod tests {
                 "oracle",
                 "postgres",
                 "redis",
-                "sqlite"
+                "sqlite",
+                "starrocks"
             ]
         );
     }
@@ -259,13 +271,24 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in ["hana", "libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
+        for id in [
+            "cloudflared1",
+            "hana",
+            "kingbasees",
+            "libsql",
+            "mssql",
+            "mysql",
+            "oracle",
+            "postgres",
+            "sqlite",
+        ] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
         assert_eq!(category("mongodb"), Some(EngineCategoryTag::Document));
         assert_eq!(category("redis"), Some(EngineCategoryTag::KeyValue));
         assert_eq!(category("clickhouse"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("duckdb"), Some(EngineCategoryTag::Analytical));
+        assert_eq!(category("starrocks"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
     }
 
@@ -282,7 +305,7 @@ mod tests {
     }
 
     #[test]
-    fn only_mysql_and_oracle_need_a_database_named_before_they_connect() {
+    fn the_engines_that_need_a_database_named_before_they_connect() {
         let mut needing: Vec<String> = registry()
             .iter()
             .map(|driver| DriverInfo::of(driver.as_ref()))
@@ -291,7 +314,7 @@ mod tests {
             .collect();
 
         needing.sort();
-        assert_eq!(needing, ["mysql", "oracle"]);
+        assert_eq!(needing, ["cloudflared1", "mysql", "oracle"]);
     }
 
     #[test]
@@ -348,8 +371,10 @@ mod tests {
         let expected = [
             ("cassandra", TlsModeTag::Disable),
             ("clickhouse", TlsModeTag::Disable),
+            ("cloudflared1", TlsModeTag::VerifyFull),
             ("duckdb", TlsModeTag::Disable),
             ("hana", TlsModeTag::VerifyFull),
+            ("kingbasees", TlsModeTag::Prefer),
             ("libsql", TlsModeTag::VerifyFull),
             ("mongodb", TlsModeTag::Disable),
             ("mssql", TlsModeTag::VerifyFull),
@@ -358,6 +383,7 @@ mod tests {
             ("postgres", TlsModeTag::Prefer),
             ("redis", TlsModeTag::Disable),
             ("sqlite", TlsModeTag::Disable),
+            ("starrocks", TlsModeTag::Prefer),
         ];
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());
@@ -370,7 +396,10 @@ mod tests {
             );
             assert_eq!(
                 info.supported_tls_modes.contains(&TlsModeTag::Prefer),
-                matches!(info.id.as_str(), "hana" | "mysql" | "postgres"),
+                matches!(
+                    info.id.as_str(),
+                    "hana" | "kingbasees" | "mysql" | "postgres" | "starrocks"
+                ),
                 "{}",
                 info.id
             );

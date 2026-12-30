@@ -66,6 +66,7 @@ tablepro-cli.workspace = true
 tablepro-core.workspace = true
 tablepro-driver-cassandra.workspace = true
 tablepro-driver-clickhouse.workspace = true
+tablepro-driver-cloudflared1.workspace = true
 tablepro-driver-duckdb.workspace = true
 tablepro-driver-libsql.workspace = true
 tablepro-driver-mongodb.workspace = true
