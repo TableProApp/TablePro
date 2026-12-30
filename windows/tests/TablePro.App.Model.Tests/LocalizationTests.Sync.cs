@@ -123,7 +123,6 @@ public sealed partial class LocalizationTests
     [InlineData(TeamProblems.KeyEnded)]
     [InlineData(TeamProblems.UpdateNeeded)]
     [InlineData(TeamProblems.LeftInTheClear)]
-    [InlineData(TeamProblems.ItemUnreadable)]
     public void EveryTeamProblemIsWordedAsAProblem(string code)
     {
         var text = s_strings.Value.GetValueOrDefault(TeamProblems.TextKey(code) ?? "Error_" + code.Replace('.', '_'));

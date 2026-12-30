@@ -7,11 +7,10 @@ use tablepro_keys::keys::{AccountKeys, ScopeKey};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
-use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyApplied, KeyArrival, TeamFlows};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{KeyObjectRow, KeyVersionState, Row, RowKey, StoppedCause};
-use tablepro_sync::api::transport::{PulledRecord, ServiceMeta};
+use tablepro_sync::api::state::{KeyVersionState, StoppedCause};
 
 use super::flows::{Team, created, team_pass, v};
 use super::harness::{Device, new_account, record_of, refused_codes, typed_back};
@@ -80,30 +79,12 @@ fn wrap_object(team: TeamId, number: u32, key: &ScopeKey, by: &Signer, to: &Sign
     }
 }
 
-fn pulled(object: &KeyObject) -> PulledRecord {
-    PulledRecord {
-        service: Some(ServiceMeta {
-            version: 1,
-            revision: 1,
-            epoch: EpochId(uuid::Uuid::nil()),
-            updated_at_us: 1,
-            taken_at_us: 1,
-            held_until_us: None,
-            expires_at_us: None,
-            updated_by: None,
-            updated_device: None,
-            updated_by_name: None,
-        }),
-        ..record_of(object)
-    }
-}
-
 async fn served(device: &Device, team: TeamId, objects: &[KeyObject]) -> KeyApplied {
     device
         .service
         .apply_team_objects(KeyArrival {
             scope: ScopeName::Team(team),
-            records: objects.iter().map(pulled).collect(),
+            records: objects.iter().map(record_of).collect(),
             order: ArrivalOrder::InOrder,
             in_force: None,
         })
@@ -316,73 +297,6 @@ async fn a_stopped_member_takes_a_holding_owners_re_confirmation_and_withdraws_i
             team: s.t.team,
         });
     assert!(s.p.txn().await.get(&withdrawal).await.unwrap().is_some());
-}
-
-// The replay position goes past a version this device refuses for good only to the version it holds, by the record it
-// verified and the server served, and only in a set: nothing else a server puts there moves it.
-#[tokio::test]
-async fn the_version_in_force_passes_a_refused_one_only_to_the_record_the_device_verified() {
-    let s = staged().await;
-    let p_signer = signer(&s.p).await;
-    let owner = signer(&s.t.owner).await;
-    // The keys of a certificate at `av` 2 P doesn't follow.
-    let refused = Signer { av: v(2), ..s.a_before };
-    let (two, three) = (ScopeKey::generate().unwrap(), ScopeKey::generate().unwrap());
-    let second = version_object(s.t.team, 2, &two, &refused);
-    served(&s.p, s.t.team, std::slice::from_ref(&second)).await;
-    let replay = async || s.p.service.team_replay(s.t.team, Some(v(1))).await.unwrap();
-    assert_eq!(replay().await, Some(v(1)));
-
-    let applied = served(
-        &s.p,
-        s.t.team,
-        &[
-            version_object(s.t.team, 3, &three, &owner),
-            wrap_object(s.t.team, 3, &three, &owner, &p_signer),
-        ],
-    )
-    .await;
-    let keys = s.p.service.team_keys(s.t.team).await.unwrap();
-    assert_eq!((keys.version, keys.state), (Some(v(3)), KeyVersionState::Ok));
-    assert_eq!(applied.in_force, Some(v(1)));
-    assert_eq!(replay().await, Some(v(3)));
-
-    let four = ScopeKey::generate().unwrap();
-    served(&s.p, s.t.team, &[version_object(s.t.team, 4, &four, &refused)]).await;
-    assert_eq!(replay().await, Some(v(3)), "a version above the one held");
-
-    served(&s.p, s.t.team, &[second]).await;
-    let again = s.p.service.team_replay(s.t.team, Some(v(3))).await.unwrap();
-    assert_eq!(again, Some(v(3)), "an older version served again");
-
-    let id = version_object(s.t.team, 3, &three, &owner).id;
-    let place = RowKey::KeyObject(
-        ScopeName::Team(s.t.team),
-        KindName::parse(id.kind().name()).unwrap(),
-        id.to_wire(),
-    );
-    let Some(Row::KeyObject(verified)) = s.p.get(place.clone()).await else {
-        panic!("no record of version 3")
-    };
-    let other = version_object(s.t.team, 3, &four, &owner);
-    s.p.put(vec![Row::KeyObject(KeyObjectRow {
-        fields: other.fields_json(),
-        ..verified.clone()
-    })])
-    .await;
-    assert_eq!(replay().await, Some(v(1)), "another record at its place");
-
-    s.p.put(vec![Row::KeyObject(KeyObjectRow {
-        served: None,
-        ..verified
-    })])
-    .await;
-    assert_eq!(replay().await, Some(v(1)), "a record the server never served");
-
-    let mut txn = s.p.txn().await;
-    txn.delete(&place).await.unwrap();
-    txn.commit().await.unwrap();
-    assert_eq!(replay().await, Some(v(1)), "no record there");
 }
 
 fn restart_object(team: TeamId, number: u32, key: &ScopeKey, by: &Signer) -> KeyObject {

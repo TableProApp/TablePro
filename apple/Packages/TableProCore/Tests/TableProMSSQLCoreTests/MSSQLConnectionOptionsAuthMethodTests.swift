@@ -103,3 +103,45 @@ struct MSSQLConnectionOptionsAuthMethodTests {
         #expect(second < first)
     }
 }
+
+@Suite("MSSQL access token")
+struct MSSQLAccessTokenTests {
+    @Test("A token is taken without the line break a command prints after it")
+    func trimsTheToken() throws {
+        #expect(try MSSQLAccessToken.validated("  eyJ0.eyJh.c2ln\n") == "eyJ0.eyJh.c2ln")
+    }
+
+    @Test("Anything that isn't one bare token is refused", arguments: [
+        "",
+        " \n",
+        "eyJ0.eyJh c2ln",
+        "\"eyJ0.eyJh.c2ln\"",
+        "{\"accessToken\":\"eyJ0.eyJh.c2ln\"}",
+        "eyJ0.eyJh.\u{00E9}"
+    ])
+    func refusesWhatIsNotAToken(raw: String) {
+        #expect(throws: MSSQLCoreError.self) { try MSSQLAccessToken.validated(raw) }
+    }
+
+    @Test("A refusal never repeats what was typed")
+    func refusalHidesTheValue() {
+        do {
+            _ = try MSSQLAccessToken.validated("{\"accessToken\":\"sentinel-secret\"}")
+            Issue.record("The value isn't a token")
+        } catch {
+            #expect(!error.localizedDescription.contains("sentinel-secret"))
+        }
+    }
+
+    @Test("A token is only sent over an encrypted connection, whatever the SSL mode asks for")
+    func tokenRequiresEncryption() {
+        func level(_ method: MSSQLAuthMethod) -> MSSQLEncryptionLevel {
+            MSSQLConnectionOptions(
+                host: "h", user: "", password: "", database: "d",
+                encryptionLevel: .request, certificateVerification: .none, authMethod: method
+            ).encryptionLevel
+        }
+        #expect(level(.entra) == .require)
+        #expect(level(.sqlServer) == .request)
+    }
+}

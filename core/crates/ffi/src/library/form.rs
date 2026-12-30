@@ -97,10 +97,7 @@ pub(crate) fn apply(
         saved.set_allows_file_access(false);
     }
     saved.username = record.username.trim().to_owned();
-    saved.auth_mode = match record.integrated_auth {
-        true => AuthMode::Kerberos,
-        false => AuthMode::Password,
-    };
+    saved.set_login_mode(record.auth_mode.into());
     let unknown = std::mem::take(&mut saved.tls.unknown);
     saved.tls = TlsConfig {
         mode,

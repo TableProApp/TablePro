@@ -449,14 +449,6 @@ private struct TeamStoppedDevicesSection: View {
         if device.canReconfirm {
             return String(format: String(localized: "Stopped at version %lld"), Int64(device.version))
         }
-        if device.isConfirmedAgain {
-            return String(
-                format: String(
-                    localized: "Stopped at version %lld. You confirmed it again. If it stays here after it syncs, replace your recovery key."
-                ),
-                Int64(device.version)
-            )
-        }
         return String(
             format: String(localized: "Stopped at version %lld. Only an owner or admin who held it can confirm it again."),
             Int64(device.version)

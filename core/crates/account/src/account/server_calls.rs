@@ -65,7 +65,7 @@ impl Account {
         self.reachable()?;
         let loopback = loopback_http_allowed();
         let chosen = url.map(|text| parse_origin(text, loopback)).transpose()?;
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let current = self.current();
         // The values the host passed last, so a profile installed since the launch holds the person to its server.
         let policy = self.policy();
@@ -270,7 +270,7 @@ impl Account {
     // rather than wait as long again behind it (E2E S14).
     pub async fn access_token(&self) -> Result<AccessToken, AccountError> {
         let asked = Instant::now();
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let taken = match session.unanswered_since(asked) {
             Some(unanswered) if !self.bearer_at_hand(&session) => Err(unanswered),
             _ => match self.vouched(&mut session).await {
@@ -307,7 +307,7 @@ impl Account {
         if let Some(held) = held.filter(|held| held.account_id.is_some() && held.device_id.is_some()) {
             return Ok(held);
         }
-        let session = self.inner.session.lock().await;
+        let session = self.session().await;
         if session.refresh.is_none() {
             return Err(AccountError::SignedOut);
         }
@@ -333,7 +333,7 @@ impl Account {
 
     // The API answered 401 to this token, so the next call refreshes it, whatever its expiry says.
     pub async fn access_token_rejected(&self, token: &SecretString) {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         if session
             .access
             .as_ref()
@@ -346,7 +346,7 @@ impl Account {
     // TablePro Sync answered `device_removed` to this token: the row was removed, so the sign-in ends as it does when
     // the account's own calls meet `device_revoked`. An answer to an earlier sign-in's token ends nothing.
     pub async fn device_removed(&self, token: &SecretString) {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let held = session
             .access
             .as_ref()
@@ -362,7 +362,7 @@ impl Account {
     pub async fn use_license_key(&self, key: &SecretString) -> Result<(), AccountError> {
         let attempt = self.inner.attempts.fetch_add(1, Ordering::SeqCst) + 1;
         let (server, install) = {
-            let mut session = self.inner.session.lock().await;
+            let mut session = self.session().await;
             session.waited(Call::LicenseKey)?;
             let server = self.connection(&mut session, false).await?;
             if server.is_company() {
@@ -378,7 +378,7 @@ impl Account {
             .oauth
             .exchange_license_key(key, &settings.machine_id, install.as_ref(), &settings.device)
             .await;
-        let tokens = self.inner.session.lock().await.answered(Call::LicenseKey, exchanged)?;
+        let tokens = self.session().await.answered(Call::LicenseKey, exchanged)?;
         tracing::info!("exchanged a license key for a sign-in");
         self.commit_sign_in(attempt, &server, tokens).await
     }
@@ -413,8 +413,8 @@ impl Account {
             }
         };
         *session = Session {
+            saved: Some(refresh.clone()),
             refresh: Some(refresh),
-            remembered: true,
             id: Some(super::new_session_id()),
             ..Session::default()
         };
@@ -588,17 +588,21 @@ pub(super) fn audience_check(server: &Server, access: &SecretString) -> Result<(
 // A step-up's tokens must be for the account signed in: the browser may hold another account's session. tablepro-cloud
 // names the account in `sub` (its api.md, OAuth).
 pub(super) fn subject_check(access: &SecretString, account_id: &str) -> Result<(), AccountError> {
-    #[derive(Deserialize)]
-    struct Claims {
-        sub: String,
-    }
-    match claims::<Claims>(access) {
-        Some(claims) if claims.sub == account_id => Ok(()),
+    match subject(access) {
+        Some(sub) if sub == account_id => Ok(()),
         Some(_) => Err(AccountError::StepUpOtherAccount),
         None => Err(AccountError::Protocol(
             "the step-up's access token names no account".to_owned(),
         )),
     }
+}
+
+pub(super) fn subject(access: &SecretString) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Claims {
+        sub: String,
+    }
+    claims::<Claims>(access).map(|claims| claims.sub)
 }
 
 async fn read_legacy(path: &std::path::Path) -> Option<String> {

@@ -543,10 +543,9 @@ extension DatabaseManager {
                !pluginManager.hidesPassword(for: session.connection),
                passwordOverride == nil
             {
-                let isApiOnly = pluginManager.connectionMode(for: session.connection.type) == .apiOnly
                 guard let prompted = await PasswordPromptHelper.prompt(
                     connectionName: session.connection.name,
-                    isAPIToken: isApiOnly,
+                    kind: pluginManager.passwordKind(for: session.connection),
                     window: NSApp.keyWindow
                 ) else {
                     throw CancellationError()
@@ -731,7 +730,7 @@ extension DatabaseManager {
         error: Error,
         currentPassword: String?,
         allowsCredentialPrompt: Bool = true,
-        prompt: @escaping @MainActor (_ connectionName: String, _ isAPIToken: Bool, _ window: NSWindow?) async -> String? = PasswordPromptHelper.prompt,
+        prompt: @escaping @MainActor (_ connectionName: String, _ kind: ConnectionPasswordKind, _ window: NSWindow?) async -> String? = PasswordPromptHelper.prompt,
         askForFileKey: @MainActor (SecretPromptRequest, NSWindow?) async -> PasswordPromptAnswer? = PasswordPromptHelper.ask
     ) async -> ReconnectCredentialResolution {
         // An unattended reconnect never asks.
@@ -753,10 +752,9 @@ extension DatabaseManager {
             return .fail
         }
 
-        let isApiOnly = pluginManager.connectionMode(for: session.connection.type) == .apiOnly
         guard let prompted = await prompt(
             session.connection.name,
-            isApiOnly,
+            pluginManager.passwordKind(for: session.connection),
             NSApp.keyWindow
         ) else {
             return .abort

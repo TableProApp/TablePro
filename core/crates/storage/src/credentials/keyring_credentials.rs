@@ -2,11 +2,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use secrecy::{ExposeSecret, SecretString};
-use tablepro_core::FileKey;
 use tablepro_core::credentials::{
     CredentialInteraction, CredentialPrompt, CredentialPrompter, PromptField, PromptPurpose, PromptReason, PromptReply,
     SecretError, SecretKind, SecretLookup, SecretSave, SecretVault,
 };
+use tablepro_core::{AuthMode, FileKey};
 use uuid::Uuid;
 
 use super::{CredentialDemand, CredentialError, KeyringError, ResolvedSecret, SecretLabeler, english_secret_label};
@@ -21,6 +21,7 @@ use crate::SavedConnection;
 pub struct KeyringCredentials {
     secrets: Arc<dyn SecretVault>,
     connection_id: Uuid,
+    signs_in_with_token: bool,
     passphrase_stored: bool,
     targets: [String; 3],
     key_path: Option<PathBuf>,
@@ -33,6 +34,7 @@ impl KeyringCredentials {
         Self {
             secrets,
             connection_id: saved.id,
+            signs_in_with_token: saved.login_mode() == AuthMode::EntraToken,
             passphrase_stored: saved.has_stored_passphrase(),
             targets: SecretKind::ALL.map(|kind| saved.secret_target(kind)),
             key_path: saved.ssh_key_path().map(PathBuf::from),
@@ -149,6 +151,9 @@ impl KeyringCredentials {
         offer_remember: bool,
     ) -> Result<ResolvedSecret, CredentialError> {
         let (purpose, label) = match kind {
+            SecretKind::DatabasePassword if self.signs_in_with_token => {
+                (PromptPurpose::AccessToken { reason }, "Access token")
+            }
             SecretKind::DatabasePassword => (PromptPurpose::DatabasePassword { reason }, "Password"),
             SecretKind::SshPassword => (PromptPurpose::SshPassword { reason }, "Password"),
             SecretKind::SshPassphrase => (
@@ -238,7 +243,7 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use tablepro_core::{AuthMode, TlsConfig};
+    use tablepro_core::TlsConfig;
 
     use super::*;
     use crate::{SavedSshAuth, SavedSshConfig};
@@ -505,6 +510,47 @@ mod tests {
             remember.label,
             "TablePro database password for app@db.example.com:5432/shop"
         );
+    }
+
+    #[tokio::test]
+    async fn an_access_token_is_asked_for_and_kept_where_the_password_is() {
+        let prompter = Prompter::answering([typed("eyJ0", true), typed("eyJ1", true)]);
+        let mut sales = SavedConnection {
+            driver_id: "mssql".to_owned(),
+            username: "sa".to_owned(),
+            ..saved(None)
+        };
+        sales.set_login_mode(AuthMode::EntraToken);
+        let credentials = KeyringCredentials::for_saved(Arc::new(Vault::default()), &sales);
+
+        let first = resolve(&credentials, SecretKind::DatabasePassword, &attended(&prompter))
+            .await
+            .unwrap()
+            .unwrap();
+        credentials
+            .resolve(
+                SecretKind::DatabasePassword,
+                Some(&first.secret),
+                &attended(&prompter),
+                CredentialDemand::reenter(SecretKind::DatabasePassword),
+            )
+            .await
+            .unwrap();
+
+        let requests = prompter.requests();
+        assert_eq!(
+            requests.iter().map(|asked| &asked.purpose).collect::<Vec<_>>(),
+            [
+                &PromptPurpose::AccessToken {
+                    reason: PromptReason::NotStored
+                },
+                &PromptPurpose::AccessToken {
+                    reason: PromptReason::Rejected
+                },
+            ]
+        );
+        assert_eq!(requests[0].target, "db.example.com:5432/shop");
+        assert_eq!(first.remember.unwrap().kind, SecretKind::DatabasePassword);
     }
 
     #[tokio::test]

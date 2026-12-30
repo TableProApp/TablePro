@@ -547,6 +547,24 @@ struct IOSConnectionImportServiceTests {
         #expect(DatabaseConnection(importedSettings: entra).additionalFields == ["mssqlSchema": "dbo"])
     }
 
+    @Test("A row that signs in with an access token keeps its sign-in, so the token never goes out as a password")
+    func accessTokenSignInIsKept() async throws {
+        let fields = ["mssqlAuthMethod": "entra", "entraSignIn": "token"]
+        let token = ExportableConnection(
+            name: "Reports",
+            host: "reports.example.com",
+            port: 1_433,
+            database: "reports",
+            username: "",
+            type: DatabaseType.mssql.rawValue,
+            additionalFields: fields
+        )
+
+        let connection = try await importedConnection(token)
+
+        #expect(connection.additionalFields == fields)
+    }
+
     @Test("A row that signs in with this device's credentials is still offered Replace, and keeps its sign-in and scripts")
     func replaceKeepsTheLocalSignIn() async throws {
         let existing = DatabaseConnection(

@@ -16,8 +16,8 @@ use crate::api::state::{Row, RowRange, StateTxn, Table};
 use crate::keys::KeyService;
 
 // Format 1 carried no certificate; format 2 no IK, refused or retried teams and no opened `av`; format 3 no drawn key
-// device; format 4 no held teams; format 5 no change it comes after.
-const FORMAT: u8 = 6;
+// device; format 4 no held teams.
+const FORMAT: u8 = 5;
 
 // The team steps an account rotation still owes: the members marked for removal per team, the teams done, the
 // signature of this flow's own certificate at that `av`, and the IK the account was under when it began. The
@@ -26,8 +26,7 @@ const FORMAT: u8 = 6;
 // a team that met `create_only` waits for a pull past the version this device held then. A recovery names the `av`
 // whose account keys R opened on a device that did not hold them, and the key device it drew, both of which go if the
 // recovery never applies. The teams where the account held the key just before the rotation are named when the flow
-// begins, since the key tables may lose their rows before a step runs; a state an earlier build wrote names none. The
-// second of two changes made in a row names the first one's certificate, and goes up only once that one stands.
+// begins, since the key tables may lose their rows before a step runs; a state an earlier build wrote names none.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct TeamSteps {
     pub remove: Vec<(TeamId, AccountId)>,
@@ -39,7 +38,6 @@ pub(crate) struct TeamSteps {
     pub opened: Option<Version>,
     pub drawn: Option<KeyDeviceId>,
     pub held: Option<Vec<TeamId>>,
-    pub after: Option<Signature>,
 }
 
 fn push_count(out: &mut Vec<u8>, count: usize) {
@@ -106,7 +104,6 @@ impl TeamSteps {
             }
             None => out.push(0),
         }
-        push_optional(&mut out, self.after.as_ref().map(|signature| signature.0.as_slice()));
         out
     }
 
@@ -233,13 +230,6 @@ fn decode(bytes: &[u8]) -> Option<TeamSteps> {
                 }
                 Some(held)
             }
-            _ => return None,
-        };
-    }
-    if format >= 6 {
-        steps.after = match take(1)? {
-            [0] => None,
-            [1] => Some(Signature(take(64)?.try_into().ok()?)),
             _ => return None,
         };
     }
@@ -433,30 +423,22 @@ mod tests {
             opened: Some(v(2)),
             drawn: Some(KeyDeviceId(Uuid::from_u128(8))),
             held: Some(vec![TeamId(Uuid::from_u128(1)), TeamId(Uuid::from_u128(9))]),
-            after: Some(Signature([6; 64])),
         };
         // States earlier builds wrote name no held teams, and before that no drawn key device.
-        let before_after = TeamSteps {
-            after: None,
-            ..steps.clone()
-        };
-        let mut format_5 = before_after.encode();
-        format_5[0] = 5;
-        format_5.pop();
         let before_held = TeamSteps {
             held: None,
-            ..before_after.clone()
+            ..steps.clone()
         };
         let mut format_4 = before_held.encode();
         format_4[0] = 4;
-        format_4.truncate(format_4.len() - 2);
+        format_4.pop();
         let before_drawn = TeamSteps {
             drawn: None,
             ..before_held.clone()
         };
         let mut format_3 = before_drawn.encode();
         format_3[0] = 3;
-        format_3.truncate(format_3.len() - 3);
+        format_3.truncate(format_3.len() - 2);
         let marker_only = TeamSteps {
             certificate: Some(Signature([8; 64])),
             ..TeamSteps::default()
@@ -465,7 +447,6 @@ mod tests {
         assert_eq!(TeamSteps::decode(&[]).unwrap(), TeamSteps::default());
         assert!(TeamSteps::default().encode().is_empty());
         assert_eq!(TeamSteps::decode(&steps.encode()).unwrap(), steps);
-        assert_eq!(TeamSteps::decode(&format_5).unwrap(), before_after);
         assert_eq!(TeamSteps::decode(&format_4).unwrap(), before_held);
         assert_eq!(TeamSteps::decode(&format_3).unwrap(), before_drawn);
         assert_eq!(TeamSteps::decode(&marker_only.encode()).unwrap(), marker_only);
@@ -488,7 +469,6 @@ mod tests {
         assert!(TeamSteps::decode(&[3]).is_err());
         assert!(TeamSteps::decode(&[4]).is_err());
         assert!(TeamSteps::decode(&[5]).is_err());
-        assert!(TeamSteps::decode(&[6]).is_err());
     }
 
     #[test]

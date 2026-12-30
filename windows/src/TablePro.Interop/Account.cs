@@ -89,6 +89,9 @@ public enum SignOutCause
     Refused,
     DeviceRevoked,
     ServerChanged,
+
+    // Another copy of the app signed out, or signed in to another account.
+    OtherCopy,
 }
 
 public abstract record EntitlementProblem
@@ -254,6 +257,10 @@ public sealed class TableProAccount : IDisposable
             challenge.MaxAge is { } age ? (ulong)age.TotalSeconds : null);
         return CoreCall.RunAsync(token => _service.StepUp(native, token), cancellationToken);
     }
+
+    // For the quit, once sync has closed: no refresh of the sign-in starts from now on, and the one in flight gets up
+    // to two seconds to reach Credential Manager, or the next launch would start signed out.
+    public Task FinishRefreshAsync() => CoreCall.RunAsync(() => _service.FinishRefresh());
 
     // Signs out here even when the server could not be told, which the error then says.
     public Task SignOutAsync() => CoreCall.RunAsync(() => _service.SignOut());

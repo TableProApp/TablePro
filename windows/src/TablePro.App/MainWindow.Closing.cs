@@ -226,6 +226,7 @@ public sealed partial class MainWindow
         var usageDataSent = _workbench.CloseUsageDataAsync();
         await CloseConnectionsAsync(windows);
         await CloseSyncAsync();
+        await _workbench.FinishAccountRefreshAsync();
         await usageDataSent;
         foreach (var window in _tabWindows.ToList())
         {

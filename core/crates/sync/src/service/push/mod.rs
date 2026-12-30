@@ -407,7 +407,7 @@ impl ServiceSync {
                 ctx.report.team_problems.insert(scope, code);
                 return Ok(AfterPush::Done);
             }
-            TeamPush::Plain | TeamPush::Sealed(_) => self.tell_unreadable(ctx, scope, mode).await?,
+            TeamPush::Plain | TeamPush::Sealed(_) => {}
         }
         // Past grace or after a lapse only key-object writes are taken (0051, Gates).
         if !info.writable {

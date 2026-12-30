@@ -841,7 +841,11 @@ async fn a_statement_is_cancelled_then_its_open_transaction_ended() {
 
     let cancelling = async {
         let running = listed_as(connection, &id, ProcessActivity::Running).await;
-        assert_eq!(running.query.as_deref(), Some("SELECT pg_sleep(60)"));
+        // The editor reads a SELECT through a cursor, so the server lists the DECLARE.
+        assert_eq!(
+            running.query.as_deref(),
+            Some("DECLARE tablepro_cursor NO SCROLL CURSOR FOR SELECT pg_sleep(60)")
+        );
         assert!(running.seconds.is_some() && running.takes(ProcessAction::Cancel));
         run_ok(admin.as_ref(), &order(ProcessAction::Cancel, &running)).await;
         running
@@ -889,7 +893,6 @@ async fn a_function_ahead_of_the_catalog_does_not_change_the_session_list() {
     let dialect = connection.dialect();
     let activity = dialect.activity().expect("a session list");
     let admin = session(connection).await;
-    let own = text(&run_ok(admin.as_ref(), "SHOW session_id").await.rows()[0][0]);
     let worker = session(connection).await;
     let other = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
     for sql in [
@@ -907,8 +910,34 @@ async fn a_function_ahead_of_the_catalog_does_not_change_the_session_list() {
         .find(|row| text(&row[0]) == other)
         .expect("the other session");
     assert_ne!(text(row.last().expect("the statement")), "ahead");
-    assert!(
-        !rows.iter().any(|row| text(&row[0]) == own),
-        "the reading session is left out"
-    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn the_reading_session_and_the_one_behind_a_cursor_are_not_listed() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let connection = connection.as_ref();
+    let dialect = connection.dialect();
+    let activity = dialect.activity().expect("a session list");
+    let worker = session(connection).await;
+    let id = text(&run_ok(worker.as_ref(), "SHOW session_id").await.rows()[0][0]);
+
+    let reading = async {
+        let running = listed_as(connection, &id, ProcessActivity::Running).await;
+        let listed = sessions(connection, activity).await;
+        let order = activity
+            .process_action_sql(ProcessAction::Cancel, &running)
+            .expect("a statement");
+        run_ok(session(connection).await.as_ref(), &order).await;
+        listed
+    };
+    let (_, listed) = tokio::join!(run(worker.as_ref(), "SELECT pg_sleep(60)"), reading);
+
+    let running: Vec<_> = listed
+        .iter()
+        .filter(|process| process.activity == ProcessActivity::Running)
+        .map(|process| process.id.as_str())
+        .collect();
+    assert_eq!(running, [id.as_str()]);
 }

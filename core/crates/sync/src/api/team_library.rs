@@ -645,9 +645,6 @@ pub enum TeamLibraryError {
     // It calls the team encrypted and still holds items in the clear.
     #[error("the server says the team is encrypted, and holds items that are not")]
     LeftInTheClear,
-    // The team's key works here, and the team's copy of the item is under a version of it this device can't open.
-    #[error("this device can't open the team's copy of the item, so its edit waits")]
-    ItemUnreadable,
 }
 
 impl TeamLibraryError {
@@ -683,7 +680,6 @@ impl TeamLibraryError {
             Self::EncryptionUnavailable => "sync.team_library.encryption_unavailable",
             Self::ConversionStalled => "sync.team_library.conversion_stalled",
             Self::LeftInTheClear => "sync.team_library.left_in_the_clear",
-            Self::ItemUnreadable => "sync.team_library.item_unreadable",
             Self::KeyStopped => "sync.team_library.key_stopped",
             Self::KeyEnded => "sync.team_library.key_ended",
         }

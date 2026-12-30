@@ -17,7 +17,6 @@ use super::facts::known_pin;
 use super::roster;
 use super::secrets;
 use super::service_facts::{FactsCache, ServiceFacts};
-use super::status::confirmed_again;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::Roster;
@@ -85,7 +84,6 @@ fn team_row(team: TeamId, version: Version, record: [u8; 32], holders: BTreeSet<
 impl KeyService {
     async fn acting(&self, txn: &mut dyn StateTxn) -> Result<OwnAccount, SyncError> {
         self.may_handle_secrets()?;
-        self.no_second_change_waiting(txn).await?;
         self.own_account(txn).await?.ok_or(SyncError::NotAllowed {
             what: "use team keys before this device holds the account's keys",
         })
@@ -144,7 +142,6 @@ impl KeyService {
     pub(super) async fn publish_certificates(&self, team: TeamId, again: bool) -> Result<(), SyncError> {
         let scope = ScopeName::Team(team);
         let mut txn = self.begin().await?;
-        self.no_second_change_waiting(&mut *txn).await?;
         // Certificates are public, so this needs the account's keys held but no check on the key tables' secrets.
         let own = self.own_account(&mut *txn).await?.ok_or(SyncError::NotAllowed {
             what: "copy a certificate into a team before this device holds the account's keys",
@@ -317,13 +314,6 @@ impl KeyService {
         if account_holds(self.origin(), &mut facts, &row.holders, account).await? {
             if due && !owed {
                 return Err(SyncError::TeamKeyChangeFirst);
-            }
-            for report in roster.stopped.iter().filter(|report| report.account == account) {
-                if confirmed_again(&book, &mut facts, self.account(), Some(own.av), report).await? {
-                    return Err(SyncError::NotAllowed {
-                        what: "confirm a stopped device again under the same keys",
-                    });
-                }
             }
             txn.commit().await?;
             return Ok(if owed { Confirmed::Owed } else { Confirmed::Stays });

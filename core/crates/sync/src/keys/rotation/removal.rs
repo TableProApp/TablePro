@@ -78,7 +78,7 @@ impl KeyService {
                 .removal_done_by(earlier, own.device.key_device, keep, remove)
                 .await?
             {
-                return self.second_change(earlier).await;
+                return Ok(earlier);
             }
             return Err(SyncError::EarlierChangeApplied);
         }

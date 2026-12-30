@@ -1112,9 +1112,6 @@ pub struct StoppedDevice {
     pub version: Version,
     // This account held that version, so its rotation confirms the device again; the app offers it only then.
     pub can_reconfirm: bool,
-    // This account already did, under the keys it has now, so once more changes nothing. A device that stays stopped
-    // after it synced refuses those keys, and takes new ones: this account replaces its recovery key (0051, Restore).
-    pub confirmed_again: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

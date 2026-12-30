@@ -8,9 +8,7 @@ use std::sync::Arc;
 use tablepro_keys::encoding::{TeamId, Version};
 use tablepro_records::Kind;
 
-use super::super::library_seal::{
-    ROTATION_DUE, TeamPush, has_copy, is_team_data, marker_fields, marker_key, writes_back,
-};
+use super::super::library_seal::{ROTATION_DUE, has_copy, is_team_data, marker_fields, marker_key, writes_back};
 use super::super::scopes::kind_off;
 use super::super::sealed::{self, SentPlain, store_fields};
 use super::super::team_library::{UnsentState, library_kind, with_unknown_members, writes};
@@ -252,19 +250,6 @@ impl ServiceSync {
             absent,
             owed,
         })
-    }
-
-    pub(super) async fn tell_unreadable(
-        &self,
-        ctx: &mut PassCtx,
-        scope: ScopeName,
-        mode: TeamPush,
-    ) -> Result<(), SyncError> {
-        if matches!(mode, TeamPush::Sealed(_)) && !self.edits_on_unreadable(scope).await?.is_empty() {
-            let code = TeamLibraryError::ItemUnreadable.code().to_owned();
-            ctx.report.team_problems.insert(scope, code);
-        }
-        Ok(())
     }
 
     // Sends nothing of a team whose items cannot go up now, and says why: with edits waiting, or `always`.

@@ -192,7 +192,6 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamProblems.KeyStopped)]
     [InlineData(TeamProblems.KeyEnded)]
     [InlineData(TeamProblems.UpdateNeeded)]
-    [InlineData(TeamProblems.ItemUnreadable)]
     public void AKeyThisComputerCanNotUseHoldsTheEditsHere(string code) => Assert.True(TeamProblems.Holds(code));
 
     [Theory]

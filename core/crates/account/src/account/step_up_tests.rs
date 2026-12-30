@@ -225,7 +225,12 @@ impl Server {
                 } else {
                     "old"
                 };
-                (family, format!("{presented}+"), ACCOUNT)
+                let subject = if presented.starts_with("theirs") {
+                    OTHER_ACCOUNT
+                } else {
+                    ACCOUNT
+                };
+                (family, format!("{presented}+"), subject)
             }
             _ => return (400, String::new(), r#"{"error":"unsupported_grant_type"}"#.to_owned()),
         };
@@ -504,6 +509,35 @@ async fn a_step_up_of_another_account_is_revoked_and_the_sign_in_stays_as_it_was
     assert!(!server.log().iter().any(|entry| entry.starts_with("POST /v2/devices")));
     assert_eq!(stored(dir.path()).await.device_id.as_deref(), Some(DEVICE));
     assert_eq!(AccountError::StepUpOtherAccount.code(), "account.step_up_other_account");
+}
+
+// Another copy of the app signed in to the other account while the page was open.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_up_is_not_written_over_another_copys_sign_in() {
+    let server = Server::new(SAAS_CHALLENGE);
+    let (_dir, keyring, account) = restored_mac(&server, Authenticator::answering(confirmed)).await;
+    *keyring.token.lock().await = Some("theirs".into());
+
+    let renewed = account.renew_sign_in(std::future::pending()).await;
+
+    assert!(matches!(renewed, Err(AccountError::SignedOut)), "{renewed:?}");
+    assert_eq!(server.revoked(), ["stepped-refresh"]);
+    assert_eq!(held(&keyring).await.as_deref(), Some("theirs+"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_step_up_of_a_sign_in_never_saved_is_not_written_over_another_one() {
+    let server = Server::new(SAAS_CHALLENGE);
+    let (dir, keyring, account) = restored_mac(&server, Authenticator::answering(confirmed)).await;
+    account.inner.session.lock().await.saved = None;
+    *keyring.token.lock().await = Some("theirs".into());
+    let file = stored(dir.path()).await;
+
+    let renewed = account.renew_sign_in(std::future::pending()).await;
+
+    assert!(renewed.is_ok(), "{renewed:?}");
+    assert_eq!(held(&keyring).await.as_deref(), Some("theirs"));
+    assert_eq!(stored(dir.path()).await, file);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

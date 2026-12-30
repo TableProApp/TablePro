@@ -622,11 +622,6 @@ fn outcome(
         .iter()
         .filter(|unsent| unsent.state == UnsentState::Conflict)
         .count();
-    // Another edit's wait is nothing this publish has to say.
-    let waits = waits.filter(|code| {
-        code != TeamLibraryError::ItemUnreadable.code()
-            || mine.iter().any(|unsent| unsent.state == UnsentState::Waiting)
-    });
     let refused = mine.iter().find_map(|unsent| match &unsent.state {
         UnsentState::Refused { code } => Some(code.clone()),
         _ => None,

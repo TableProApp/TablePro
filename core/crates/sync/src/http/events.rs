@@ -1,13 +1,11 @@
 // The event stream over HTTP (0159): one long answer in the Server-Sent Events format, read a line at a time.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap};
 use reqwest::{Method, Response, StatusCode};
-use secrecy::SecretString;
 use tablepro_cloud_api::StepUpChallenge;
 
 use super::{ANSWER_BYTES, Call, HttpTransport, errors};
@@ -42,7 +40,7 @@ impl HttpTransport {
         let mut token_retried = false;
         loop {
             self.waited()?;
-            let token = self.token_kept().await?;
+            let token = self.token().await?;
             let request = self.request(&call, &token)?.timeout(LONGEST);
             let opening = async {
                 let answer = request.send().await.map_err(network)?;
@@ -78,16 +76,6 @@ impl HttpTransport {
                 }
             }
         }
-    }
-
-    // A stream's opening is dropped whenever the network comes back or the app leaves the front. A refresh dropped with
-    // it could lose the rotated refresh token, and the sign-in with it, so it runs to its end on its own.
-    async fn token_kept(&self) -> Result<SecretString, TransportError> {
-        let sign_in = Arc::clone(&self.sign_in);
-        let refreshed = tokio::spawn(async move { sign_in.signed_in().await }).await;
-        self.bound(refreshed.map_err(|_| TransportError::Network {
-            detail: "the token refresh ended early".to_owned(),
-        })??)
     }
 }
 

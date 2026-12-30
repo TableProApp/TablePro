@@ -22,6 +22,7 @@ public enum ApprovalLabel
     File,
     UserName,
     Authentication,
+    EntraSignIn,
     CredentialProfile,
     PasswordSource,
     DatabaseIndex,
@@ -97,6 +98,9 @@ public enum ApprovalWord
     TlsVerifyFull,
     AuthPassword,
     AuthWindows,
+    AuthEntraId,
+    EntraAccessToken,
+    EntraBrowser,
     TunnelKubectl,
     TunnelAwsSsm,
     TunnelCustomNotFromTeam,
@@ -363,17 +367,20 @@ public static class SyncApprovalItems
         {
             "host" or "port" or "network_options" => network,
             "username" => network && state.Integrated != true,
-            "auth_mode" => engine.SupportsIntegratedAuth,
+            "auth_mode" => engine.AuthModes.Contains(AuthMode.Integrated),
             "redis_database" => engine.Id == "redis",
             "ssh_config" => network && SshShows(sub, state),
             "ssh_profile_id" or "ssh_route" => network && state.SshEnabled != false,
             "ssl_config" => network && SslShows(sub, state, engine),
             "tunnel_command" => network && TunnelShows(sub, state),
-            // The macOS drivers' own fields: the core's drivers read none of them.
-            "additional_fields" => false,
+            // The macOS drivers' own fields: of them, the core reads SQL Server's sign-in.
+            "additional_fields" => IsSignIn(path) && engine.AuthModes.Contains(AuthMode.EntraToken),
             _ => true,
         };
     }
+
+    private static bool IsSignIn(IReadOnlyList<string> path) =>
+        path is ["additional_fields", "mssqlAuthMethod" or "entraSignIn"];
 
     private static bool SshShows(string? sub, ConnectionState state)
     {
@@ -445,6 +452,8 @@ public static class SyncApprovalItems
             "database" => engine is { DefaultPort: null } ? ApprovalLabel.File : ApprovalLabel.Database,
             "username" => ApprovalLabel.UserName,
             "auth_mode" => ApprovalLabel.Authentication,
+            "additional_fields" when sub == "mssqlAuthMethod" => ApprovalLabel.Authentication,
+            "additional_fields" when sub == "entraSignIn" => ApprovalLabel.EntraSignIn,
             "safe_mode_level" => ApprovalLabel.SafeMode,
             "ai_policy" => ApprovalLabel.AiAssistant,
             "ai_rules" => ApprovalLabel.AiRules,
@@ -563,6 +572,7 @@ public static class SyncApprovalItems
         {
             return EntryValue(parsed) switch
             {
+                { Length: > 0 } entry when SignInWord(path[1], entry) is { } word => Word(word),
                 { Length: > 0 } entry => new ApprovalValue.Text(Visible(entry)),
                 { } => Word(ApprovalWord.Empty),
                 null => Word(ApprovalWord.NotSet),
@@ -584,6 +594,16 @@ public static class SyncApprovalItems
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
     }
+
+    private static ApprovalWord? SignInWord(string field, string value) => (field, value) switch
+    {
+        ("mssqlAuthMethod", "sql") => ApprovalWord.AuthPassword,
+        ("mssqlAuthMethod", "windows") => ApprovalWord.AuthWindows,
+        ("mssqlAuthMethod", "entra") => ApprovalWord.AuthEntraId,
+        ("entraSignIn", "token") => ApprovalWord.EntraAccessToken,
+        ("entraSignIn", "browser") => ApprovalWord.EntraBrowser,
+        _ => null,
+    };
 
     private static ApprovalValue TextValue(string text, string key, bool fileEngine)
     {

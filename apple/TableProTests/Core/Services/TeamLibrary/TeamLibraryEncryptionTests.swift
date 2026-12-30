@@ -376,7 +376,7 @@ struct TeamLibraryEncryptionTests {
     @Test("Edits that wait for the team's encryption or keys are queued, never thrown away as refused", arguments: [
         "sync.team_library.no_team_key", "sync.team_library.not_confirmed", "sync.team_library.rotation_due",
         "sync.team_library.sealing_undone", "sync.server_too_old", "sync.device_not_approved",
-        "sync.team_library.key_stopped", "sync.team_library.encryption_off", "sync.team_library.item_unreadable",
+        "sync.team_library.key_stopped", "sync.team_library.encryption_off",
     ])
     func heldEditsAreQueued(code: String) throws {
         let failure = TeamLibraryFailure(code: code)

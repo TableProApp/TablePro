@@ -31,7 +31,6 @@ mod offline_start;
 mod password_review;
 mod personal_secrets;
 mod push_back;
-mod recovers_after_restore;
 mod replay;
 mod restored_approval;
 mod team_encryption;

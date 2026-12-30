@@ -9,7 +9,7 @@ use tablepro_records::Kind;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::TeamLibraryKind;
 
-use super::super::library_seal::{holds_back, is_sealed_body};
+use super::super::library_seal::holds_back;
 use super::super::push::{fingerprint, going_up, waits_since};
 use super::super::{ServiceSync, Session, begin};
 use super::settling::UnsentPassword;
@@ -21,7 +21,7 @@ use crate::api::control::conflict_digest;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::state::{BaseRow, HeldReason, HeldRow, Row, RowKey, RowRange, Table};
-use crate::api::team_library::{TeamItemRef, TeamLibraryError, UnsentState, UnsentTeamEdit};
+use crate::api::team_library::{TeamItemRef, UnsentState, UnsentTeamEdit};
 use crate::api::transport::PulledRecord;
 use crate::engine::{PendingOp, diff};
 
@@ -169,40 +169,6 @@ impl ServiceSync {
             .collect())
     }
 
-    // The edits that wait because the team's copy of their item is under a key this device can't reach or place, while
-    // the key it seals under works: only a new copy of the item, the older keys or the version's place end that wait.
-    pub(in crate::service) async fn edits_on_unreadable(
-        &self,
-        scope: ScopeName,
-    ) -> Result<HashSet<RecordKey>, SyncError> {
-        let rows = begin(&self.state)
-            .await?
-            .scan(&RowRange::Scope(Table::Held, scope))
-            .await?;
-        let unreadable: HashSet<RecordKey> = rows
-            .into_iter()
-            .filter_map(|row| match row {
-                Row::Held(row)
-                    if matches!(row.reason, HeldReason::AwaitingDeviceApproval | HeldReason::Unreadable)
-                        && row.record.fields.as_ref().is_some_and(is_sealed_body) =>
-                {
-                    Some(row.key)
-                }
-                _ => None,
-            })
-            .collect();
-        if unreadable.is_empty() {
-            return Ok(unreadable);
-        }
-        Ok(self
-            .team_diff(scope)
-            .await?
-            .into_iter()
-            .filter(|unsent| unsent.state == UnsentState::Waiting && unreadable.contains(&unsent.key))
-            .map(|unsent| unsent.key)
-            .collect())
-    }
-
     // Each as an edit of its connection.
     async fn password_edits(
         &self,
@@ -269,11 +235,6 @@ impl ServiceSync {
             // The team's own copy names nothing to someone who may not open it, and a deletion has no other.
             let hidden = self.team_hidden(scope).await?;
             let diff = self.team_diff(scope).await?;
-            let unreadable = if self.problem(scope).as_deref() == Some(TeamLibraryError::ItemUnreadable.code()) {
-                self.edits_on_unreadable(scope).await?
-            } else {
-                HashSet::new()
-            };
             for (item, name, state) in self.password_edits(scope, &diff, hidden).await? {
                 out.push(UnsentTeamEdit {
                     team,
@@ -287,13 +248,6 @@ impl ServiceSync {
                 let mine = unsent.fields.as_ref().filter(|_| !(hidden && unsent.deletion));
                 let team_s = unsent.base.as_ref().and_then(|base| base.fields.as_ref());
                 let name = name_of(mine).or_else(|| name_of(team_s.filter(|_| !hidden)));
-                let state = if unreadable.contains(&unsent.key) {
-                    UnsentState::Refused {
-                        code: TeamLibraryError::ItemUnreadable.code().to_owned(),
-                    }
-                } else {
-                    unsent.state
-                };
                 out.push(UnsentTeamEdit {
                     team,
                     item: TeamItemRef {
@@ -302,7 +256,7 @@ impl ServiceSync {
                     },
                     name,
                     deletion: unsent.deletion,
-                    state: if reached { state } else { unreached() },
+                    state: if reached { unsent.state } else { unreached() },
                 });
             }
             for imported in self.team_local(scope).await?.imports {
@@ -473,7 +427,9 @@ impl ServiceSync {
 // A team this sign-in no longer reaches takes nothing: its edits stay listed until they are discarded.
 fn unreached() -> UnsentState {
     UnsentState::Refused {
-        code: TeamLibraryError::UnknownTeam.code().to_owned(),
+        code: crate::api::team_library::TeamLibraryError::UnknownTeam
+            .code()
+            .to_owned(),
     }
 }
 

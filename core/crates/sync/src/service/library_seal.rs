@@ -107,11 +107,9 @@ fn did_not_count(row: &HeldRow) -> bool {
 
 // A held copy keeps the record out of the push, but for a sealed one that did not count and whose tag the base already
 // took: the device kept its own copy of that record, and the person's next change goes up over the held one. Every other
-// reason can mean that the store never got the record, whose absence would read as a deletion. One under a team key past
-// the version in force at the cursor is a teammate's newer copy whose place this device has yet to find, which the next
-// snapshot does, so an edit waits rather than replace what the person never saw.
+// reason can mean that the store never got the record, whose absence would read as a deletion.
 pub(super) async fn holds_back(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
-    if !did_not_count(row) || past_in_force(txn, row).await? {
+    if !did_not_count(row) {
         return Ok(true);
     }
     let own = sealed::floor(txn, &row.key).await?.and_then(|floor| floor.copy);
@@ -122,20 +120,6 @@ pub(super) async fn holds_back(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<
         Some(Row::Base(base)) => base.tag != row.record.tag,
         _ => true,
     })
-}
-
-async fn past_in_force(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
-    let kv = row
-        .record
-        .fields
-        .as_ref()
-        .and_then(|fields| fields.get("kv"))
-        .and_then(Value::as_u64);
-    let in_force = match txn.get(&RowKey::Scope(row.key.scope)).await? {
-        Some(Row::Scope(row)) => row.key_version,
-        _ => None,
-    };
-    Ok(kv > in_force.map(|version| u64::from(version.get())))
 }
 
 // How a team's items go up this pass.

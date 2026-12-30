@@ -111,7 +111,7 @@ pub(super) fn connect_saved(
             }),
             Err(error) => Err(match attempt_error(&error, server_name_shown) {
                 AttemptError::Failed(failure) => AttemptError::Failed(ConnectFailure {
-                    reenter: secret_retry::refused_secret(&error, &saved),
+                    reenter: secret_retry::RefusedSecret::of(&error, &saved),
                     ..failure
                 }),
                 cancelled => cancelled,

@@ -102,6 +102,7 @@ nonisolated internal enum CoreAccountMapping {
         case .refused: .refreshRefused
         case .deviceRevoked: .deviceRevoked
         case .serverChanged: .serverChanged
+        case .otherCopy: .otherCopy
         }
     }
 

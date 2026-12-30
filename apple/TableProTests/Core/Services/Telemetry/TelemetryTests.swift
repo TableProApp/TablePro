@@ -330,8 +330,8 @@ struct TelemetryTests {
             case .deviceRevoked:
                 await fixture.account.server.set { $0.deviceRevoked = true }
                 await fixture.account.services.refreshEntitlement()
-            case .serverChanged:
-                Issue.record("The app changes the server only signed out")
+            case .serverChanged, .otherCopy:
+                Issue.record("Neither ends a sign-in here")
             }
 
             #expect(!fixture.account.access.state.isSignedIn, "\(cause)")

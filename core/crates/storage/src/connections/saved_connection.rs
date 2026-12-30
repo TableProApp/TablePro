@@ -153,7 +153,7 @@ impl SavedConnection {
             ssh.unknown.clear();
             ssh
         });
-        Self {
+        let mut carried = Self {
             tls,
             ssh,
             details: ConnectionDetails {
@@ -167,12 +167,17 @@ impl SavedConnection {
             device: DeviceOnly::default(),
             unknown: BTreeMap::new(),
             ..self.clone()
+        };
+        // The reader types the token, so unlike a browser sign-in it uses no account of theirs.
+        if self.login_mode() == AuthMode::EntraToken {
+            carried.set_login_mode(AuthMode::EntraToken);
         }
+        carried
     }
 
     fn database_target(&self) -> String {
         let mut target = String::new();
-        if !self.username.is_empty() {
+        if !self.username.is_empty() && self.login_mode() != AuthMode::EntraToken {
             target.push_str(&self.username);
             target.push('@');
         }

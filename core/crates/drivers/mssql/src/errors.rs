@@ -58,6 +58,9 @@ pub(crate) fn tds_number(error: &DriverError) -> Option<u32> {
         DriverError::Server(diagnostics) => diagnostics,
         DriverError::Auth {
             diagnostics: Some(diagnostics),
+        }
+        | DriverError::AccessTokenRefused {
+            diagnostics: Some(diagnostics),
         } => diagnostics,
         DriverError::ReadOnly(ReadOnlyRefusal::ServerRejected(diagnostics)) => diagnostics,
         _ => return None,
