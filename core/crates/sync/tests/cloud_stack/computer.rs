@@ -19,8 +19,8 @@ use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::{StateError, SyncError};
 use tablepro_sync::api::ids::DeviceRowId;
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ApprovalFlows, DeviceFlows, GenesisOutcome, KeyFlows, KeyHooks, KeyState, RecoveryKeyDraft,
-    SessionPhase, TypedBack,
+    AccountFlows, ApprovalFlows, DeviceFlows, FinishOutcome, GenesisOutcome, KeyFlows, KeyHooks, KeyState,
+    RecoveryKeyDraft, SessionPhase, TypedBack,
 };
 use tablepro_sync::api::state::{StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
@@ -343,6 +343,26 @@ impl Computer {
         self.stepping_up(async || self.keys().recover(lost.recovery_key()).await)
             .await
             .map(|_| ())
+    }
+
+    // Replace Recovery Key, which keeps no other computer.
+    pub async fn replaces_recovery_key(&self) {
+        let draft = self
+            .stepping_up(async || self.keys().begin_replace(self.recovery_key()).await)
+            .await
+            .expect("a new recovery key");
+        let recovery = &draft.recovery;
+        let done = self
+            .stepping_up(async || {
+                self.keys()
+                    .finish_replace(recovery.draft, typed_back(recovery), Vec::new())
+                    .await
+            })
+            .await
+            .expect("the recovery key replaced");
+        assert_eq!(done, FinishOutcome::Applied);
+        self.pass().await;
+        self.wrote_down(recovery.text.clone()).await;
     }
 
     // From another computer of the same person, who compares the words on both.
