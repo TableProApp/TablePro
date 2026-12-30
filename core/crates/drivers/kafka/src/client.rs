@@ -55,7 +55,8 @@ impl KafkaClient {
             .into_iter()
             .map(|topic| TopicMeta {
                 name: topic.name,
-                partitions: topic.partitions,
+                // rskafka gives the partitions as a sorted BTreeSet.
+                partitions: topic.partitions.into_iter().collect(),
             })
             .collect())
     }

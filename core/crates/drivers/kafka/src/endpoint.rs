@@ -106,10 +106,12 @@ fn sasl_config(credentials: &Credentials) -> Result<Option<SaslConfig>, DriverEr
     if username.is_empty() {
         return Ok(None);
     }
-    Ok(Some(SaslConfig::Plain {
-        username: username.to_owned(),
-        password: password.expose_secret().to_owned(),
-    }))
+    // rskafka's own Credentials; the crate's SaslConfig::Plain is a tuple
+    // variant. The full path keeps it apart from tablepro_core::Credentials.
+    Ok(Some(SaslConfig::Plain(rskafka::client::Credentials::new(
+        username.to_owned(),
+        password.expose_secret().to_owned(),
+    ))))
 }
 
 fn setup_error(error: TlsSetupError) -> DriverError {
