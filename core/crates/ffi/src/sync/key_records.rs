@@ -402,6 +402,7 @@ impl From<HeldRestart> for HeldRestartInfo {
             signer: restart.signer.to_wire(),
             signer_ik: b64::encode(&restart.signer_ik.0),
             words: restart.words.into(),
+            words_differed: restart.words_differed,
         }
     }
 }

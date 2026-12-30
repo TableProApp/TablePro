@@ -52491,7 +52491,8 @@ internal record HeldRestartInfo (
     uint Version, 
     string Signer, 
     string SignerIk, 
-    FingerprintInfo Words
+    FingerprintInfo Words, 
+    bool WordsDiffered
 ) {
 }
 
@@ -52504,7 +52505,8 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             Version: FfiConverterUInt32.INSTANCE.Read(stream),
             Signer: FfiConverterString.INSTANCE.Read(stream),
             SignerIk: FfiConverterString.INSTANCE.Read(stream),
-            Words: FfiConverterTypeFingerprintInfo.INSTANCE.Read(stream)
+            Words: FfiConverterTypeFingerprintInfo.INSTANCE.Read(stream),
+            WordsDiffered: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -52514,7 +52516,8 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Version)
             + FfiConverterString.INSTANCE.AllocationSize(value.Signer)
             + FfiConverterString.INSTANCE.AllocationSize(value.SignerIk)
-            + FfiConverterTypeFingerprintInfo.INSTANCE.AllocationSize(value.Words);
+            + FfiConverterTypeFingerprintInfo.INSTANCE.AllocationSize(value.Words)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.WordsDiffered);
     }
 
     public override void Write(HeldRestartInfo value, BigEndianStream stream) {
@@ -52523,6 +52526,7 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             FfiConverterString.INSTANCE.Write(value.Signer, stream);
             FfiConverterString.INSTANCE.Write(value.SignerIk, stream);
             FfiConverterTypeFingerprintInfo.INSTANCE.Write(value.Words, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.WordsDiffered, stream);
     }
 }
 

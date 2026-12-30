@@ -63,7 +63,8 @@ impl KeyService {
         Ok(ScannedCode::Differs)
     }
 
-    // A fingerprint covers its account, so a server can't make one person's code read as another's.
+    // A fingerprint covers its account, so a code names one account and no other. Whether that account is the person its
+    // name says is what the server claims.
     async fn owner_of_code(
         &self,
         txn: &mut dyn StateTxn,
@@ -130,7 +131,7 @@ impl KeyService {
         if pin.how == PinHow::Compared && !pin.alert {
             return Ok(());
         }
-        let waited = pin.alert;
+        let (account, waited) = (pin.account, pin.alert);
         txn.put(Row::KeyPin(KeyPinRow {
             how: PinHow::Compared,
             alert: false,
@@ -138,7 +139,9 @@ impl KeyService {
         }))
         .await?;
         if waited {
-            return self.judge_after_alert(txn).await;
+            self.judge_after_alert(txn).await?;
+            self.dismiss_keys_changed(account);
+            return Ok(());
         }
         txn.commit().await?;
         Ok(())
@@ -242,12 +245,16 @@ impl KeyService {
         }))
         .await?;
         self.judge_after_alert(txn).await?;
+        self.dismiss_keys_changed(account);
+        Ok(())
+    }
+
+    pub(crate) fn dismiss_keys_changed(&self, account: AccountId) {
         for notice in self.held_notices() {
             if notice.kind == (KeyNoticeKind::KeysChanged { account }) {
                 self.dismiss(notice.id);
             }
         }
-        Ok(())
     }
 
     // The newest certificate any scope holds for an account under an IK other than its pin's: what an alert offers.

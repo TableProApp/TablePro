@@ -105,7 +105,7 @@ internal struct TeamMemberConfirmSheet: View {
     private var codeCheckLabel: some View {
         if let codeCheck {
             NoticeLabel(text(of: codeCheck), severity: Self.severity(of: codeCheck))
-            if codeCheck == .differs, let lastPhoto, lastPhoto != .differs {
+            if let lastPhoto, lastPhoto != codeCheck {
                 NoticeLabel(
                     lastPhoto == .unreadable
                         ? String(localized: "The last photo had no TablePro code in it.")
@@ -152,7 +152,7 @@ internal struct TeamMemberConfirmSheet: View {
 
     // A code still being read may yet differ, so Confirm waits for its answer.
     private var canConfirm: Bool {
-        shown != nil && !isReadingCode && codeCheck != .differs && model.work == nil
+        shown != nil && !isReadingCode && codeCheck?.allowsConfirming != false && model.work == nil
     }
 
     private func loadWords() async {

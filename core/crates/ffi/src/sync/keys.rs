@@ -387,6 +387,7 @@ pub struct HeldRestartInfo {
     pub signer: String,
     pub signer_ik: String,
     pub words: FingerprintInfo,
+    pub words_differed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

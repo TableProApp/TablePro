@@ -90,7 +90,7 @@ internal struct TeamRestartHeldSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if signer?.status == .wordsDiffer {
+            if info.wordsDiffered {
                 NoticeLabel(String(localized: "Their words or keys didn't match on one of your devices"))
             }
 

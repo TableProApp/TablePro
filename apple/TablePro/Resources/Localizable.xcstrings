@@ -122276,9 +122276,6 @@
         }
       }
     },
-    "Compare Words with %@" : {
-
-    },
     "Compare again, or exclude the tables not compared yet: %@." : {
       "localizations" : {
         "fr" : {
@@ -122841,6 +122838,9 @@
           }
         }
       }
+    },
+    "Compare Words with %@" : {
+
     },
     "Compare Words…" : {
       "localizations" : {
@@ -438618,10 +438618,10 @@
         }
       }
     },
-    "That code is %1$@'s. Ask %2$@ to show theirs." : {
+    "That code is %1$@'s. Ask %2$@ to show theirs. If this is on %2$@'s own screen, click Words Don't Match." : {
 
     },
-    "That code is someone else's. Ask %@ to show theirs." : {
+    "That code is someone else's. Ask %1$@ to show theirs. If this is on %1$@'s own screen, click Words Don't Match." : {
 
     },
     "That connection is no longer open." : {

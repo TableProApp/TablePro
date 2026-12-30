@@ -35,6 +35,7 @@ impl KeyService {
             signer: signer.account,
             signer_ik: signer.ik,
             words: self.fingerprint_of(signer.account, &signer.ik)?,
+            words_differed: self.words_differed(&mut *txn, signer.account).await?,
         }))
     }
 
@@ -102,6 +103,7 @@ impl KeyService {
         self.put_team_row(&mut *txn, Some(&before), &row).await?;
         if differed {
             self.judge_after_alert(txn).await?;
+            self.dismiss_keys_changed(signer.account);
         } else {
             txn.commit().await?;
         }

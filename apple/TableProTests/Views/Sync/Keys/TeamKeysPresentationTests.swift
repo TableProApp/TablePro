@@ -261,6 +261,19 @@ struct TeamKeysPresentationTests {
         #expect(TeamCodeComparison.settled(after: .matches, reading: .unreadable) == .unreadable)
     }
 
+    @Test("After someone else's code only a code that matches lets the person confirm")
+    func anothersCodeKeepsConfirmOff() {
+        let bos = TeamCodeComparison.someoneElse(account: F.bo)
+        for blocks in [TeamCodeComparison.own, bos, .differs] {
+            #expect(!blocks.allowsConfirming)
+            #expect(!TeamCodeComparison.settled(after: blocks, reading: .unreadable).allowsConfirming)
+            #expect(TeamCodeComparison.settled(after: blocks, reading: .matches).allowsConfirming)
+        }
+        #expect(TeamCodeComparison.settled(after: bos, reading: .own) == .own)
+        #expect(TeamCodeComparison.settled(after: bos, reading: .differs) == .differs)
+        #expect(TeamCodeComparison.unreadable.allowsConfirming)
+    }
+
     @Test("Each secret kind a team envelope carries reads by its name, a driver's own by that driver's label")
     func credentialsToRotate() {
         #expect(TeamKeysPresentation.secretName("ssh_password") { _ in nil } == String(localized: "SSH password"))

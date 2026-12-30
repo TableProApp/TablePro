@@ -319,10 +319,17 @@ internal enum TeamKeysPresentation {
             return String(format: String(localized: "That's your own code. Ask %@ to show theirs."), member.displayName)
         case .someoneElse(let account):
             guard let owner = snapshot?.member(account) else {
-                return String(format: String(localized: "That code is someone else's. Ask %@ to show theirs."), member.displayName)
+                return String(
+                    format: String(localized: """
+                        That code is someone else's. Ask %1$@ to show theirs. If this is on %1$@'s own screen, click Words Don't Match.
+                        """),
+                    member.displayName
+                )
             }
             return String(
-                format: String(localized: "That code is %1$@'s. Ask %2$@ to show theirs."),
+                format: String(localized: """
+                    That code is %1$@'s. Ask %2$@ to show theirs. If this is on %2$@'s own screen, click Words Don't Match.
+                    """),
                 owner.displayName,
                 member.displayName
             )

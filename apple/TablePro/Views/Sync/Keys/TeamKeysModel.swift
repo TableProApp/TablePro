@@ -15,10 +15,20 @@ internal enum TeamCodeComparison: Equatable {
     case someoneElse(account: String)
     case unreadable
 
-    // A mismatch stands until a code that matches: a photo with no code in it, anyone else's code, or a check that failed,
-    // proves nothing.
+    // The person looked at one screen and this Mac at another account's code. The server names the accounts, so it could be
+    // the right person under a wrong name: only a code that matches settles it.
+    var allowsConfirming: Bool {
+        switch self {
+        case .matches, .unreadable: true
+        case .differs, .own, .someoneElse: false
+        }
+    }
+
+    // A mismatch stands until a code that matches, and someone else's code until one that can be judged: a photo with no
+    // code in it, or a check that failed, proves nothing.
     static func settled(after previous: TeamCodeComparison?, reading next: TeamCodeComparison) -> TeamCodeComparison {
-        next != .matches && previous == .differs ? .differs : next
+        guard let previous, !previous.allowsConfirming, next != .matches else { return next }
+        return previous == .differs || next == .unreadable ? previous : next
     }
 }
 

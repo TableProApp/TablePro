@@ -508,7 +508,7 @@ internal static class TeamDialogs
                         signer is null ? Strings.Get("TeamTheOwner") : TeamText.MemberName(signer),
                         TeamText.Team(model.Team.Name))));
                     body.Children.Add(KeyDialogs.Words(held.Words.Words));
-                    if (signer is { Status: MemberKeyStatus.WordsDiffer })
+                    if (held.WordsDiffered)
                     {
                         body.Children.Add(Caption(TeamText.MemberStatus(MemberKeyStatus.WordsDiffer)));
                     }

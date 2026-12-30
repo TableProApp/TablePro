@@ -773,6 +773,8 @@ pub struct HeldRestart {
     pub signer: AccountId,
     pub signer_ik: Ed25519Public,
     pub words: Fingerprint,
+    // The signer may be on no roster, so their row can't say it.
+    pub words_differed: bool,
 }
 
 // R' as a draft, with the devices a rotation can keep, ticked by default when they can be kept.

@@ -10,7 +10,9 @@ use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use tablepro_keys::trust::PinHow;
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyApplied, KeyArrival, ScannedCode, TeamFlows};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, ArrivalOrder, HeldRestart, KeyApplied, KeyArrival, KeyNoticeKind, ScannedCode, TeamFlows,
+};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyObjectRow, KeyVersionState, Row, RowKey, StoppedCause};
 use tablepro_sync::api::transport::{PulledRecord, ServiceMeta};
@@ -506,7 +508,14 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
         .await
         .unwrap();
     team_pass(&s.p, s.t.team).await;
-    assert_eq!(s.p.service.held_restart(s.t.team).await.unwrap().unwrap(), shown);
+    assert!(!shown.words_differed);
+    assert_eq!(
+        s.p.service.held_restart(s.t.team).await.unwrap().unwrap(),
+        HeldRestart {
+            words_differed: true,
+            ..shown.clone()
+        }
+    );
     assert_eq!(
         s.p.service.team_keys(s.t.team).await.unwrap().stopped_cause,
         Some(StoppedCause::RestartHeld)
@@ -514,8 +523,14 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
     let wrong = s.p.service.accept_restart(s.t.team, other).await;
     assert_eq!(wrong.unwrap_err().code(), "keys.restart_held");
     assert!(s.p.pin(s.m.account).await.unwrap().alert);
+    // An approval's merge raises it for the alert it opens.
+    let changed = KeyNoticeKind::KeysChanged { account: s.m.account };
+    s.p.service.raise_notice(changed.clone()).unwrap();
 
     s.p.service.accept_restart(s.t.team, shown.signer_ik).await.unwrap();
+
+    let notices = s.p.service.notices().await.unwrap();
+    assert!(notices.iter().all(|notice| notice.kind != changed));
 
     let taken = s.p.service.team_keys(s.t.team).await.unwrap();
     assert_eq!(

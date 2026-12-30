@@ -248,6 +248,7 @@ struct TeamKeysModelTests {
         #expect(own == .own)
         #expect(bos == .someoneElse(account: F.bo))
         #expect(TeamKeysPresentation.codeText(bos, of: ana, in: model.snapshot).contains("Bo"))
+        #expect(TeamKeysPresentation.codeText(bos, of: ana, in: model.snapshot).contains("Ana's own screen"))
         #expect(TeamKeysPresentation.codeText(bos, of: ana, in: nil) != TeamKeysPresentation.codeText(own, of: ana, in: nil))
     }
 

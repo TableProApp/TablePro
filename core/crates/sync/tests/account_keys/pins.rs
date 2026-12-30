@@ -750,8 +750,17 @@ async fn words_that_differ_keep_the_account_under_an_alert_until_a_comparison_ma
     offer(&device, scope, &member.replace(2, &next)).await.unwrap();
     let replaced = device.pin(member.account).await.unwrap();
     let late = device.service.words_compared(member.account, shown.ik).await;
+    // An approval's merge raises one for each alert it opens. Only the person compared is settled.
+    let [settled, other] =
+        [member.account, Member::new().account].map(|account| KeyNoticeKind::KeysChanged { account });
+    for changed in [&settled, &other] {
+        device.service.raise_notice(changed.clone()).unwrap();
+    }
     compared(&device, member.account).await;
     let matched = device.pin(member.account).await.unwrap();
+    let notices = device.service.notices().await.unwrap();
+    let left: Vec<KeyNoticeKind> = notices.into_iter().map(|notice| notice.kind).collect();
+    assert!(left.contains(&other) && !left.contains(&settled), "{left:?}");
 
     assert_eq!(
         (differed.ik, differed.how, differed.alert),
