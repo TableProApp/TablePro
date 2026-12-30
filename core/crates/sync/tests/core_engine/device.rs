@@ -57,10 +57,18 @@ pub struct Wire {
     offline: AtomicBool,
     untagged: AtomicBool,
     unanswered: AtomicBool,
+    after_page: Mutex<Option<AfterPage>>,
     marker_refused: AtomicBool,
     items_refused: Mutex<Option<RejectedCode>>,
     envelopes_refused: Mutex<Option<RejectedCode>>,
     calls: Mutex<Vec<Call>>,
+}
+
+// What happens once the next personal page is in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AfterPage {
+    NewEpoch,
+    LinkDown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,6 +95,7 @@ impl Wire {
             offline: AtomicBool::new(false),
             untagged: AtomicBool::new(false),
             unanswered: AtomicBool::new(false),
+            after_page: Mutex::new(None),
             marker_refused: AtomicBool::new(false),
             items_refused: Mutex::new(None),
             envelopes_refused: Mutex::new(None),
@@ -129,6 +138,10 @@ impl Wire {
             });
         }
         Ok(())
+    }
+
+    pub fn after_next_page(&self, then: AfterPage) {
+        *self.after_page.lock().unwrap() = Some(then);
     }
 
     // The next push never reaches the server.
@@ -242,7 +255,21 @@ impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.sent(Call::Pull(request.scope));
         self.link()?;
-        self.client.pull(request).await
+        let personal = request.scope == ScopeName::Personal;
+        let page = self.client.pull(request).await?;
+        let then = if personal {
+            self.after_page.lock().unwrap().take()
+        } else {
+            None
+        };
+        match then {
+            Some(AfterPage::NewEpoch) => {
+                self.client.server().new_epoch();
+            }
+            Some(AfterPage::LinkDown) => self.set_offline(true),
+            None => {}
+        }
+        Ok(page)
     }
 
     async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {
@@ -516,6 +543,8 @@ pub struct Device {
     pub account: AccountId,
     // Set, the next page of a team's items is in the stores and its commit does not land.
     pub kill: Arc<AtomicBool>,
+    // The next commit that gives the personal scope another epoch does not land.
+    pub kill_adoption: Arc<AtomicBool>,
     // What asked for a pass since the last `take`, which no scheduler answers here.
     pub wake: Wake,
     mode: ServiceMode,
@@ -638,7 +667,8 @@ impl Device {
             ),
         };
         let kill = Arc::new(AtomicBool::new(false));
-        let state: Arc<dyn StateStore> = Arc::new(Killable::new(state, Arc::clone(&kill)));
+        let kill_adoption = Arc::new(AtomicBool::new(false));
+        let state: Arc<dyn StateStore> = Arc::new(Killable::new(state, Arc::clone(&kill), Arc::clone(&kill_adoption)));
         let wake = Wake::new();
         let hooks = Arc::new(EngineHooks::new(wake.clone(), None));
         let keys = Arc::new(KeyService::new(KeyServiceParts {
@@ -694,6 +724,7 @@ impl Device {
             policy_gate: Arc::default(),
             account,
             kill,
+            kill_adoption,
             wake,
             mode,
             device_store,

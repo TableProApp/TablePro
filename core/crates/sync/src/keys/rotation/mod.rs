@@ -237,6 +237,7 @@ impl KeyService {
         }
         let recovered = self.read_with_recovery_key(txn.as_mut(), &recovery).await?;
         txn.commit().await?;
+        self.check_keys_restored(recovered.certificate.av).await?;
         let av = recovered.certificate.av.next()?;
         // An earlier recovery whose answer was lost goes up again, the same objects, before a new one; one a pull
         // already brought back is adopted. Either way no second rotation stands in for it.

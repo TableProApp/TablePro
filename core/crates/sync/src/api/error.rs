@@ -41,6 +41,11 @@ pub enum SyncError {
     // retired (0102).
     #[error("the recovery key is not this account's current one")]
     WrongRecoveryKey,
+    // A restore took the server's copy of the account's keys back below the ones this device read, so a key change here
+    // names a version the server does not take. A device that holds them puts them back, or a new sign-in reads what the
+    // server has (0051, After a restore).
+    #[error("the server lost the account's newest keys in a restore")]
+    KeysNotRestored,
     // A key device a flow was asked to take as lost is still held by a device row, which goes first (0102).
     #[error("a device row still holds that key device")]
     KeyDeviceHeld,
@@ -96,6 +101,7 @@ impl SyncError {
             Self::Locked { .. } => "sync.locked",
             Self::TypedBackWrong => "sync.typed_back_wrong",
             Self::WrongRecoveryKey => "sync.wrong_recovery_key",
+            Self::KeysNotRestored => "sync.keys_not_restored",
             Self::KeyDeviceHeld => "sync.key_device_held",
             Self::EarlierChangeApplied => "sync.earlier_change_applied",
             Self::Unknown { .. } => "sync.unknown",

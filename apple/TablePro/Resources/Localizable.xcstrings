@@ -438783,42 +438783,42 @@
         }
       }
     },
-    "That isn't your account's current recovery key. If you replaced it, enter the new one." : {
+    "That isn't the recovery key the server has for your account. If you replaced it, enter the new one. After a server restore, it may be the one you had when the backup was made." : {
       "localizations" : {
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ce n’est pas la clé de secours actuelle de votre compte. Si vous l’avez remplacée, saisissez la nouvelle."
+            "value" : "Ce n’est pas la clé de secours que le serveur connaît pour votre compte. Si vous l’avez remplacée, saisissez la nouvelle. Après une restauration du serveur, il peut s’agir de celle que vous aviez au moment de la sauvegarde."
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "계정의 현재 복구 키가 아닙니다. 복구 키를 교체했다면 새 키를 입력하십시오."
+            "value" : "서버에 있는 계정의 복구 키가 아닙니다. 복구 키를 교체했다면 새 키를 입력하십시오. 서버를 복원한 뒤라면 백업 당시의 복구 키일 수 있습니다."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu, hesabınızın geçerli kurtarma anahtarı değil. Anahtarı değiştirdiyseniz yenisini girin."
+            "value" : "Bu, sunucunun hesabınız için tuttuğu kurtarma anahtarı değil. Anahtarı değiştirdiyseniz yenisini girin. Sunucu geri yüklendiyse bu, yedek alındığı sırada sahip olduğunuz anahtar olabilir."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Đó không phải khóa khôi phục hiện tại của tài khoản. Nếu bạn đã thay khóa, hãy nhập khóa mới."
+            "value" : "Đó không phải khóa khôi phục mà máy chủ đang giữ cho tài khoản của bạn. Nếu bạn đã thay khóa, hãy nhập khóa mới. Nếu máy chủ vừa được khôi phục, đó có thể là khóa bạn có vào lúc tạo bản sao lưu."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这不是你账户当前的恢复密钥。如果你替换过它，请输入新的恢复密钥。"
+            "value" : "这不是服务器上你账户的恢复密钥。如果你替换过它，请输入新的恢复密钥。如果服务器刚恢复过，则可能是备份时使用的恢复密钥。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "這不是你帳號目前的復原密鑰。如果你更換過，請輸入新的密鑰。"
+            "value" : "這不是伺服器上你帳號的復原密鑰。如果你更換過，請輸入新的密鑰。如果伺服器剛還原過，則可能是備份時使用的密鑰。"
           }
         }
       }
@@ -473566,6 +473566,9 @@
           }
         }
       }
+    },
+    "The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. If you have none, sign out, sign in again and use the recovery key you had when the backup was made." : {
+
     },
     "The server may keep part of what it had already done." : {
       "localizations" : {

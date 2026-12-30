@@ -8,12 +8,14 @@ use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::sas::{Comparison, Role, SasDevice, SessionState};
 
 use super::session::SessionRecord;
-use super::steps::SESSION_US;
+use super::steps::{SESSION_US, request_object};
 use crate::api::error::SyncError;
-use crate::api::ids::{KindName, ScopeName};
+use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{KeyApplied, KeyArrival, RefusedObject, SessionEnd};
-use crate::api::state::{PendingFlow, RowKey, StateTxn};
+use crate::api::scopes::LineageEpoch;
+use crate::api::state::{PendingFlow, Row, RowKey, StateTxn};
 use crate::api::transport::PulledRecord;
+use crate::keys::restore::server::survives;
 use crate::keys::{KeyService, OwnAccount};
 
 // What the comparisons kept in memory take once the arrival's rows commit: one a step moved on, and the ones whose
@@ -86,6 +88,49 @@ impl KeyService {
             self.hooks().pass_soon();
         }
         Ok(applied)
+    }
+
+    // A request the server took and a restore lost was never purged, so its session ends here as a purged one does and
+    // the person can ask again. No approval can answer it any more, so N, once its person confirmed, merges the one a
+    // pull already brought or ends too.
+    pub(crate) async fn end_lost_requests(&self, lineage: &[LineageEpoch]) -> Result<(), SyncError> {
+        let mut ended = Vec::new();
+        let mut merge_or_end = false;
+        let mut txn = self.begin().await?;
+        for mut record in self.session_records(txn.as_mut()).await? {
+            if !record.live() {
+                continue;
+            }
+            let request = request_object(&record).id;
+            let key = RecordKey::new(
+                ScopeName::Personal,
+                KindName::parse(request.kind().name())?,
+                request.to_wire(),
+            );
+            let lost = matches!(
+                txn.get(&RowKey::Base(key)).await?,
+                Some(Row::Base(base)) if !survives(&base, lineage)
+            );
+            if !lost {
+                continue;
+            }
+            if record.role == Role::NewDevice && record.state == SessionState::Confirmed {
+                merge_or_end |= !record.sent.purged;
+                record.sent.purged = true;
+            } else {
+                record.purged_unapproved();
+                ended.push(record.request);
+            }
+            self.put_session(txn.as_mut(), &record).await?;
+        }
+        txn.commit().await?;
+        if merge_or_end {
+            self.hooks().pass_soon();
+        }
+        for request in ended {
+            self.settle_comparison(request, false);
+        }
+        Ok(())
     }
 
     // Whether the session moved so this side has a step to send, and the step's refusal. A refused step still

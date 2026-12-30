@@ -129,6 +129,10 @@ impl KeyService {
             return Ok(locked(LockCause::UpdateNeeded));
         }
         match self.own_account(txn).await? {
+            // It keeps its keys and what it pinned, which the new approval or R merges into.
+            Some(_) if self.approval_lost() => Ok(KeyState::NeedsApproval {
+                request: pending_request(txn).await?,
+            }),
             Some(own) => Ok(KeyState::Approved {
                 av: own.av,
                 key_device: own.device.key_device,

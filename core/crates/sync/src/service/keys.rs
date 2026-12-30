@@ -377,18 +377,20 @@ impl ServiceSync {
         };
         let adopt: Vec<_> = std::mem::take(&mut ctx.adopt)
             .into_iter()
-            .filter(|(_, against, _)| *against == epoch)
+            .filter(|adoption| adoption.epoch == epoch)
             .collect();
         if adopt.is_empty() {
             return Ok(());
         }
         self.check_stop()?;
         let mut txn = begin(&self.state).await?;
-        for (scope, against, lineage) in adopt {
-            if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(scope)).await? {
-                row.refill = false;
-                row.epoch = Some(against);
-                row.lineage = lineage;
+        for adoption in adopt {
+            if let Some(Row::Scope(mut row)) = txn.get(&RowKey::Scope(adoption.scope)).await? {
+                row.epoch = Some(adoption.epoch);
+                if let Some(lineage) = adoption.whole {
+                    row.refill = false;
+                    row.lineage = lineage;
+                }
                 txn.put(Row::Scope(row)).await?;
             }
         }
