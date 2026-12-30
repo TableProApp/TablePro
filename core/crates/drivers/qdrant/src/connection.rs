@@ -10,7 +10,7 @@ use tablepro_core::meta::{IndexInfo, ObjectInfo, ObjectScope, RowIdentity, Schem
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, QueryResult, ReadStatement, ResultSink, RowLimit,
+    ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit,
     ServerInfo, StopRequest, StreamSummary, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteLedger, WriteReport,
     send_query_result,
 };

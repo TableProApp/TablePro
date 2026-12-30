@@ -178,6 +178,31 @@ pub(crate) fn is_read(command: &Command) -> bool {
     matches!(tier(command), Some(Tier::Read)) && !is_streaming(command)
 }
 
+/// The verb as a static string, for the editor-refusal error, whose field
+/// holds no borrowed input. An unrecognized verb is named plainly.
+pub(crate) fn static_name(command: &Command) -> &'static str {
+    match command.name.as_str() {
+        "get" => "get",
+        "put" => "put",
+        "del" => "del",
+        "delete" => "delete",
+        "txn" => "txn",
+        "watch" => "watch",
+        "compaction" => "compaction",
+        "compact" => "compact",
+        "snapshot" => "snapshot",
+        "move-leader" => "move-leader",
+        "lease" => "lease",
+        "member" => "member",
+        "endpoint" => "endpoint",
+        "alarm" => "alarm",
+        "auth" => "auth",
+        "user" => "user",
+        "role" => "role",
+        _ => "this command",
+    }
+}
+
 /// Whether the command sets a password, so its text stays out of the
 /// history.
 pub(crate) fn carries_credential(command: &Command) -> bool {

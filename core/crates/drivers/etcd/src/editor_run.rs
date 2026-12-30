@@ -51,7 +51,9 @@ impl EtcdEditorRun {
                 return Ok(summary(
                     started,
                     RunEnd::Failed(DriverError::Unsupported {
-                        feature: UnsupportedFeature::EditorCommand { command: command.name },
+                        feature: UnsupportedFeature::EditorCommand {
+                            command: command::static_name(&command),
+                        },
                     }),
                 ));
             }

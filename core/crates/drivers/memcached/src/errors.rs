@@ -3,7 +3,7 @@ use std::io;
 use tablepro_core::{DriverError, LossPhase, ServerDiagnostics, TimeoutPhase};
 
 use crate::command::{CommandError, CommandSyntaxError};
-use crate::protocol::{ProtocolError, ServerError, ServerErrorKind};
+use crate::protocol::{ProtocolError, ServerError};
 
 /// An error reply as a driver error. `CLIENT_ERROR unauthenticated` is
 /// the server refusing a login it has not had; every other reply keeps

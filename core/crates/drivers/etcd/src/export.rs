@@ -42,7 +42,9 @@ pub(crate) async fn stream(
         }
         if cmd.name != "get" {
             return Err(DriverError::Unsupported {
-                feature: UnsupportedFeature::EditorCommand { command: cmd.name },
+                feature: UnsupportedFeature::EditorCommand {
+                    command: command::static_name(&cmd),
+                },
             });
         }
         gets.push(cmd);
