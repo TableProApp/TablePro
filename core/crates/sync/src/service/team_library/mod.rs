@@ -44,7 +44,7 @@ use crate::api::adapter::RecordAdapter;
 use crate::api::error::{AdapterError, StateError, SyncError};
 use crate::api::ids::ScopeName;
 use crate::api::scopes::{Role, ScopePolicies, ScopesBody};
-use crate::api::state::{BaseRow, Row, RowRange, StateIdentity, Table};
+use crate::api::state::{BaseRow, Row, RowRange, ScopeRow, StateIdentity, Table};
 use crate::api::team_encryption::{
     TeamAccess, TeamConversion, TeamEncryption, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem,
     TeamRestartPreview,
@@ -449,6 +449,11 @@ fn rotation_due(body: &ScopesBody, scope: ScopeName) -> bool {
     body.scopes.iter().any(|info| info.scope == scope && info.rotation_due)
 }
 
+// Whether the team listed this account when the server last answered, by the row that stays for its unsent edits.
+fn listed(row: &ScopeRow) -> bool {
+    row.epoch.is_none() || row.role.is_some()
+}
+
 // Owners, admins and editors write the library (0051, Roles in a team scope).
 pub(in crate::service) fn writes(role: Option<Role>) -> bool {
     role.is_some_and(|role| role != Role::Member)
@@ -769,7 +774,9 @@ impl ServiceSync {
         Ok(rows
             .into_iter()
             .filter_map(|row| match row {
-                Row::Scope(row) if matches!(row.scope, ScopeName::Team(_)) => Some((row.scope, row.role, row.policies)),
+                Row::Scope(row) if matches!(row.scope, ScopeName::Team(_)) && listed(&row) => {
+                    Some((row.scope, row.role, row.policies))
+                }
                 _ => None,
             })
             .collect())

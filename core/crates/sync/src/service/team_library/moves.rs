@@ -17,7 +17,7 @@ use super::ledger::Ledger;
 use super::placed::{self, Landing, Placed, personal_kind};
 use super::plan::TeamView;
 use super::secrets::EnvelopeWrites;
-use super::{library_kind, with_writers, writes};
+use super::{library_kind, with_writers};
 use crate::api::adapter::LocalChange;
 use crate::api::control::PassReason;
 use crate::api::error::{AdapterError, SyncError};
@@ -122,28 +122,20 @@ impl ServiceSync {
         self.moved(&session, &request, begun, &second).await
     }
 
-    // As `writable_team`, but a move also starts offline: after a launch with no answer yet, the last pull says what
-    // this account may write.
     async fn may_move(&self, session: &Session, team: TeamId, failed: Option<&SyncError>) -> Result<(), SyncError> {
         let scope = ScopeName::Team(team);
-        if session.body.is_some() {
-            let info = self.writable_team(session, scope, failed).await?;
+        self.writable_team(session, scope, failed).await?;
+        if let Some(info) = session.info(scope) {
             // The source would wait out of sight until the plan is paid for again.
             if !info.writable {
                 return Err(TeamLibraryError::PullOnly.into());
             }
-            self.may_start_library(session, &info).await?;
+            self.may_start_library(session, scope).await?;
         } else {
-            let unread = || failed.cloned().unwrap_or_else(|| TeamLibraryError::NotPulled.into());
-            let Some(row) = self.scope_row(scope).await? else {
-                return Err(unread());
-            };
-            if !writes(row.role) {
-                return Err(TeamLibraryError::NotWritable.into());
-            }
+            // Nor may it wait out of sight for a team that has yet to turn encryption on.
             let pinned = pinned(begin(&self.state).await?.as_mut(), scope).await?;
-            if !self.team_pulled(scope).await? || (!pinned && self.library_empty(scope).await?) {
-                return Err(unread());
+            if !pinned && self.library_empty(scope).await? {
+                return Err(failed.cloned().unwrap_or_else(|| TeamLibraryError::NotPulled.into()));
             }
         }
         if self.team_hidden(scope).await? {

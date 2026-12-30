@@ -142,6 +142,12 @@ struct Session {
     looked: HashMap<ScopeName, pull::Look>,
 }
 
+impl Session {
+    fn info(&self, scope: ScopeName) -> Option<&ScopeInfo> {
+        self.body.as_ref()?.scopes.iter().find(|info| info.scope == scope)
+    }
+}
+
 // What one pass did, for the status and for tests.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PassReport {

@@ -59,6 +59,10 @@ impl TeamConnections {
         self.ended(id) && !self.open.contains(id)
     }
 
+    pub(super) fn is_here(&self, id: &str) -> bool {
+        self.here.contains(&id.to_lowercase())
+    }
+
     // Here again over the deletion the team took, which another device may still delete the envelopes for. Its id in any
     // case.
     pub(in crate::service) fn comes_back(&self, id: &str) -> bool {
