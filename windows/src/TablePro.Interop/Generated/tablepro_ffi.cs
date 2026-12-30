@@ -56077,7 +56077,8 @@ class FfiConverterTypeRemovalReviewInfo: FfiConverterRustBuffer<RemovalReviewInf
 
 
 internal record ResetActivatedInfo (
-    TeamWaitingInfo[] TeamsWaiting
+    TeamWaitingInfo[] TeamsWaiting, 
+    bool ReplaceRecoveryKey
 ) {
 }
 
@@ -56086,17 +56087,20 @@ class FfiConverterTypeResetActivatedInfo: FfiConverterRustBuffer<ResetActivatedI
 
     public override ResetActivatedInfo Read(BigEndianStream stream) {
         return new ResetActivatedInfo(
-            TeamsWaiting: FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Read(stream)
+            TeamsWaiting: FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Read(stream),
+            ReplaceRecoveryKey: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
     public override int AllocationSize(ResetActivatedInfo value) {
         return 0
-            + FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.AllocationSize(value.TeamsWaiting);
+            + FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.AllocationSize(value.TeamsWaiting)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.ReplaceRecoveryKey);
     }
 
     public override void Write(ResetActivatedInfo value, BigEndianStream stream) {
             FfiConverterSequenceTypeTeamWaitingInfo.INSTANCE.Write(value.TeamsWaiting, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.ReplaceRecoveryKey, stream);
     }
 }
 

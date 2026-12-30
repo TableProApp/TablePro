@@ -102,7 +102,8 @@ Where this ADR is silent, 0114's rules for a personal record hold for a sealed t
 2. **Its key version.** This differs from 0114, since a team's writer and the person who rotates are different people:
    - in a delta, a copy counts only under the version in force at its place in the revision order (0056, Rollback, In order);
    - in a snapshot, a copy counts under any version up to the newest.
-   - a copy that doesn't count is held, and the device keeps its own. An edit goes up over a held copy that never opened, that is under a version below the one in force, or that is older than the floor. Nobody loses anything they could have read, and one bad copy doesn't block the item for ever. A copy under a version past the one in force at the cursor is a teammate's newer one this device can't place yet: the edit waits, the next snapshot takes the copy, and a member both changed becomes a question.
+   - a copy that doesn't count is held, and the device keeps its own. An edit goes up over a held copy that never opened, that is under a version below the one in force, or that is older than the floor. Nobody loses anything they could have read, and one bad copy doesn't block the item for ever.
+   - a copy that opens under a version past the one in force at its place is a teammate's newer one this device can't place yet. It is held as one that waits for its key, and stays so when the version's record arrives. An edit or a deletion of it waits, the next snapshot judges the copy, and a member both changed becomes a question.
 3. **Its revision** against the floor's: above is taken, equal and the same changes nothing, below is refused as `keys.stale`.
 4. **A write-back** of a refused older copy, of a record a snapshot leaves out, or over a server tombstone, needs 0114's vouching and a role that writes. Vouching: the device wrote the copy, or took it under the newest TK version it holds.
 5. **Equal revision, another value.** Only a restore or a dishonest server makes this. A device that wrote its copy opens a conflict on every differing member, since taking its own would overwrite a teammate unasked. Any other device takes the served copy, and so does one whose floor has no fields (On the device).
@@ -359,7 +360,7 @@ The threats are in the [sync threat model](../security/sync-threat-model.md).
 | `sync.team_library.conversion_stalled` | client | The server asks for a row this run already sealed, or a row's write never lands |
 | `sync.team_library.left_in_the_clear` | client | The server calls the team `sealed` and still serves a live item in the clear |
 | `sync.team_library.key_stopped`, `sync.team_library.key_ended` | client | An item write on a device whose team key stopped or ended (0056) |
-| `sync.team_library.item_unreadable` | client | An item edit on a device that holds the team key and can't open the team's copy of that item, as after a stop it came out of past the version that copy is under (0051, Account keys after a restore), or can't place it yet (Reading, 2). The edit waits |
+| `sync.team_library.item_unreadable` | client | An item edit on a device that holds the team key and can't open the team's copy of that item, as after a stop it came out of past the version that copy is under (0051, Account keys after a restore). The edit or deletion waits. One whose copy opens and only waits for its place (Reading, 2) has no code, since the next pass finds it |
 | `sync.team_library.not_confirmed` | client | An item write from a device that does not hold TK |
 | `sync.team_library.not_writable` | client | An unsent item edit of an account whose role no longer writes |
 | `sync.team_library.rotation_due` | client | An item write while the team is `rotation_due`, as for envelopes today |

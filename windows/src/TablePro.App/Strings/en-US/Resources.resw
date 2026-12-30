@@ -9823,6 +9823,9 @@ New fingerprint: {2}</value>
   <data name="KeysResetTeamsLater" xml:space="preserve">
     <value>{0} didn't get your new keys yet. TablePro sends them the next time it syncs.</value>
   </data>
+  <data name="KeysResetReplaceRecoveryKey" xml:space="preserve">
+    <value>The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key.</value>
+  </data>
   <data name="KeysResetButton" xml:space="preserve">
     <value>Reset...</value>
   </data>
@@ -10810,7 +10813,7 @@ New fingerprint: {2}</value>
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
   </data>
   <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
-    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate team key... for this team.</value>
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If you got back in with your recovery key, you don't need an admin. Remove anyone you don't know from the team, then replace your recovery key. You get the team key the next time a teammate who holds it syncs.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>

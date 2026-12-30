@@ -682,6 +682,9 @@ impl ServiceSync {
             read_to_end: HashSet::new(),
             report: PassReport::default(),
         };
+        if let Err(error) = self.keys.settle_held().await {
+            tracing::debug!(code = error.code(), "the held account keys wait for the next pass");
+        }
         self.read_key_state(&mut ctx).await?;
         self.read_sealing(&mut ctx).await?;
         ctx.report.unsealed_server = ctx.unsealed_server;

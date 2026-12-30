@@ -9,9 +9,10 @@ use tablepro_records::Kind;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::TeamLibraryKind;
 
-use super::super::library_seal::{holds_back, is_sealed_body};
+use super::super::library_seal::{deletes_held, holds_back, is_sealed_body};
 use super::super::push::{fingerprint, going_up, waits_since};
 use super::super::{ServiceSync, Session, begin};
+use super::send::Opened;
 use super::settling::UnsentPassword;
 use super::{library_kind, listed, team_of};
 use crate::adapters::approval;
@@ -51,6 +52,7 @@ impl ServiceSync {
     pub(in crate::service) async fn team_diff(&self, scope: ScopeName) -> Result<Vec<Unsent>, SyncError> {
         let mut skip: HashMap<KindName, HashSet<String>> = HashMap::new();
         let mut held_back: HashSet<RecordKey> = HashSet::new();
+        let mut deletions: HashSet<RecordKey> = HashSet::new();
         for row in begin(&self.state)
             .await?
             .scan(&RowRange::Scope(Table::Conflicts, scope))
@@ -66,6 +68,9 @@ impl ServiceSync {
                 if let Row::Held(row) = row
                     && holds_back(txn.as_mut(), &row).await?
                 {
+                    if deletes_held(txn.as_mut(), &row).await? {
+                        deletions.insert(row.key.clone());
+                    }
                     held_back.insert(row.key);
                 }
             }
@@ -81,7 +86,7 @@ impl ServiceSync {
             let mut items = self.item_diff(scope, &adapter, &held, skipped).await?;
             for pending in std::mem::take(&mut items.diffed.pending) {
                 let waits = held_back.contains(&pending.key);
-                if waits && matches!(pending.op, PendingOp::Delete) {
+                if waits && matches!(pending.op, PendingOp::Delete) && !deletions.contains(&pending.key) {
                     continue;
                 }
                 let print = fingerprint(&items.sent(&pending).change());
@@ -169,8 +174,9 @@ impl ServiceSync {
             .collect())
     }
 
-    // The edits that wait because the team's copy of their item is under a key this device can't reach or place, while
-    // the key it seals under works: only a new copy of the item, the older keys or the version's place end that wait.
+    // The edits that wait because the team's copy of their item is under a key this device can't reach, while the key it
+    // seals under works: no pass ends that wait, only a new copy of the item or the older keys. A copy that opens only
+    // waits for its place, which the next pass finds.
     pub(in crate::service) async fn edits_on_unreadable(
         &self,
         scope: ScopeName,
@@ -179,27 +185,37 @@ impl ServiceSync {
             .await?
             .scan(&RowRange::Scope(Table::Held, scope))
             .await?;
-        let unreadable: HashSet<RecordKey> = rows
+        let mut held: HashMap<RecordKey, PulledRecord> = rows
             .into_iter()
             .filter_map(|row| match row {
                 Row::Held(row)
-                    if matches!(row.reason, HeldReason::AwaitingDeviceApproval | HeldReason::Unreadable)
+                    if row.reason == HeldReason::AwaitingDeviceApproval
                         && row.record.fields.as_ref().is_some_and(is_sealed_body) =>
                 {
-                    Some(row.key)
+                    Some((row.key, row.record))
                 }
                 _ => None,
             })
             .collect();
-        if unreadable.is_empty() {
-            return Ok(unreadable);
+        if held.is_empty() {
+            return Ok(HashSet::new());
         }
-        Ok(self
+        let ScopeName::Team(team) = scope else {
+            return Ok(HashSet::new());
+        };
+        let (keys, records): (Vec<RecordKey>, Vec<PulledRecord>) = self
             .team_diff(scope)
             .await?
             .into_iter()
-            .filter(|unsent| unsent.state == UnsentState::Waiting && unreadable.contains(&unsent.key))
-            .map(|unsent| unsent.key)
+            .filter(|unsent| unsent.state == UnsentState::Waiting)
+            .filter_map(|unsent| held.remove_entry(&unsent.key))
+            .unzip();
+        let opened = self.open_rows(team, &records.iter().collect::<Vec<_>>()).await?;
+        Ok(keys
+            .into_iter()
+            .zip(opened)
+            .filter(|(_, opened)| !matches!(opened, Opened::Record(_)))
+            .map(|(key, _)| key)
             .collect())
     }
 

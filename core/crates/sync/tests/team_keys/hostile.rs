@@ -135,6 +135,8 @@ async fn staged() -> Stage {
         .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
         .await
         .unwrap();
+    // The server hides that the team is due a rotation, which P would run before the test's own versions.
+    t.server.set_rotation_due(t.team, false);
     a.service.publish_member_certificate(t.team).await.unwrap();
     team_pass(&p, t.team).await;
     assert_eq!(p.pin(a_id).await.unwrap().av, v(2));

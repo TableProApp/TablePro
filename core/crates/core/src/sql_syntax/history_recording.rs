@@ -38,6 +38,12 @@ pub fn classify_for_history(grammar: SqlGrammar, rules: &CredentialRules, sql: &
     match grammar {
         SqlGrammar::Redis => return crate::sql_syntax::redis::history_recording(sql),
         SqlGrammar::Mongo => return crate::sql_syntax::mongo::history_recording(sql),
+        SqlGrammar::Surreal => return crate::sql_syntax::surreal::history_recording(sql),
+        SqlGrammar::Cypher => return crate::sql_syntax::cypher::history_recording(sql),
+        SqlGrammar::Etcd => return crate::sql_syntax::etcd::history_recording(sql),
+        SqlGrammar::Elasticsearch => return crate::sql_syntax::elasticsearch::history_recording(sql),
+        SqlGrammar::Influx => return crate::sql_syntax::influx::history_recording(sql),
+        SqlGrammar::Typesense => return crate::sql_syntax::typesense::history_recording(sql),
         _ => {}
     }
     classify_as_sent(grammar, rules, sql, CLIENT_SPLITS)

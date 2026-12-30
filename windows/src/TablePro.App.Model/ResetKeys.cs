@@ -55,6 +55,9 @@ public sealed class ResetKeys
     // A finished reset's teams that have not taken the new certificate yet, until the page says so once.
     public IReadOnlyList<TeamWaiting> TeamsWaiting { get; private set; } = [];
 
+    // The same for a recovery key to replace, as the server may have gone back to a backup before the reset.
+    public bool ReplacesRecoveryKey { get; private set; }
+
     // Kind 2 from an approved PC, kind 3 from one waiting for approval or one a key change left out. Any other lock
     // refuses both (core ADR 0106).
     public ResetKind? OfferedKind => KeyState switch
@@ -100,6 +103,7 @@ public sealed class ResetKeys
         Work = null;
         Failure = null;
         TeamsWaiting = [];
+        ReplacesRecoveryKey = false;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -148,15 +152,16 @@ public sealed class ResetKeys
     {
         ArgumentNullException.ThrowIfNull(reset);
         var account = _account;
-        IReadOnlyList<TeamWaiting> waiting = [];
+        ResetActivation? activated = null;
         var done = await PerformAsync(ResetWork.Activating, async flows =>
         {
-            waiting = (await flows.ActivateResetAsync(reset.Reset).ConfigureAwait(true)).TeamsWaiting;
+            activated = await flows.ActivateResetAsync(reset.Reset).ConfigureAwait(true);
         }).ConfigureAwait(true);
         // The account may have changed while the page read again after the call.
-        if (done && account == _account && waiting.Count > 0)
+        if (done && account == _account && activated is not null)
         {
-            TeamsWaiting = waiting;
+            TeamsWaiting = activated.TeamsWaiting;
+            ReplacesRecoveryKey = activated.ReplaceRecoveryKey;
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
@@ -166,6 +171,12 @@ public sealed class ResetKeys
     public void DismissTeamsWaiting()
     {
         TeamsWaiting = [];
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void DismissReplacesRecoveryKey()
+    {
+        ReplacesRecoveryKey = false;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

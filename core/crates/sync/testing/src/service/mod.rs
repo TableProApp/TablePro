@@ -3,6 +3,7 @@
 // epochs with their cuts, the scopes body, and 0114's sealed personal records under keyed ids. It checks no signature or key-object statement: those are the real
 // server's (S3K) and the hostile fake's (K7). One `FakeServer` serves many devices, each through its own `FakeClient`.
 
+mod applied;
 mod events;
 mod pull;
 mod push;
@@ -243,6 +244,33 @@ impl State {
     pub(crate) fn release(&mut self, row: &DeviceRowId) {
         self.approved.remove(row);
         self.bound.remove(row);
+    }
+
+    pub(crate) fn remove_row(&mut self, row: &DeviceRowId) {
+        self.release(row);
+        self.removed_rows.insert(row.clone());
+        self.stopped.retain(|(_, stopped), _| stopped != row);
+    }
+
+    // A record the server ends itself, with no writer.
+    pub(crate) fn end_record(&mut self, owner: ScopeOwner, key: &(String, String), reason: DeletedReason) {
+        let revision = self.take_revision();
+        let (now, epoch) = (self.clock_us, self.epoch());
+        let Some(record) = self.scopes.get_mut(&owner).and_then(|data| data.records.get_mut(key)) else {
+            return;
+        };
+        if record.deleted.is_some() {
+            return;
+        }
+        record.version += 1;
+        record.revision = revision;
+        record.written_epoch = epoch;
+        record.write_tag = *Uuid::new_v4().as_bytes();
+        record.deleted = Some(reason);
+        record.fields = None;
+        record.updated_at_us = now;
+        record.updated_device = None;
+        record.updated_by = None;
     }
 
     pub(crate) fn epoch(&self) -> EpochId {
@@ -624,10 +652,11 @@ impl FakeServer {
 
     // An install admin removing the row from the portal: the row's device gets `device_removed` from then on.
     pub fn remove_row(&self, device_row: &DeviceRowId) {
-        let mut state = self.lock();
-        state.release(device_row);
-        state.removed_rows.insert(device_row.clone());
-        state.stopped.retain(|(_, row), _| row != device_row);
+        self.lock().remove_row(device_row);
+    }
+
+    pub fn put_back_row(&self, device_row: &DeviceRowId) {
+        self.lock().removed_rows.remove(device_row);
     }
 
     // Whether this row's sign-in holds a step-up within 300 s (0051, Step-up).
@@ -696,20 +725,7 @@ impl FakeServer {
                 .map(|(key, _)| key.clone())
                 .collect();
             for key in ids {
-                let revision = state.take_revision();
-                let epoch = state.epoch();
-                let now = state.clock_us;
-                if let Some(record) = state.scopes.get_mut(&owner).and_then(|data| data.records.get_mut(&key)) {
-                    record.version += 1;
-                    record.revision = revision;
-                    record.written_epoch = epoch;
-                    record.write_tag = *Uuid::new_v4().as_bytes();
-                    record.deleted = Some(DeletedReason::Policy);
-                    record.fields = None;
-                    record.updated_at_us = now;
-                    record.updated_device = None;
-                    record.updated_by = None;
-                }
+                state.end_record(owner, &key, DeletedReason::Policy);
             }
         }
     }
