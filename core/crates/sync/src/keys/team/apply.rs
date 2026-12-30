@@ -14,7 +14,9 @@ use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, ScopeName};
 use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster};
-use crate::api::state::{KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table};
+use crate::api::state::{
+    KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table,
+};
 use crate::api::transport::{PulledRecord, RejectedCode};
 use crate::engine::Backoff;
 use crate::keys::KeyService;
@@ -171,14 +173,14 @@ impl KeyService {
                 _ => pending = true,
             }
         }
-        if arrival.order == ArrivalOrder::Snapshot {
-            in_force = self
-                .replay(&mut *txn, &mut cache, arrival.scope, in_force, &served)
-                .await?;
-        }
         if !rebuilding {
             let step = self.advance_team(&mut *txn, &mut book, &mut cache).await?;
             merge(&mut progress, step);
+        }
+        if arrival.order == ArrivalOrder::Snapshot {
+            in_force = self
+                .replay_past_refused(&mut *txn, &mut cache, arrival.scope, in_force, &served, book.row())
+                .await?;
         }
         let mut applied = self
             .commit_team(txn, team, before.as_ref(), book, &mut outcome, progress)
@@ -206,8 +208,36 @@ impl KeyService {
                 _ => None,
             })
             .collect();
+        let book = self.load_team(&mut *txn, team).await?;
         let mut cache = FactsCache::default();
-        self.replay(&mut *txn, &mut cache, scope, from, &served).await
+        self.replay_past_refused(&mut *txn, &mut cache, scope, from, &served, book.row())
+            .await
+    }
+
+    // As `replay`, and past a version this device refuses for good, as one signed under another certificate after a
+    // restore: up to the version it holds as current, where the server served the very record it verified, and on from
+    // there. Only for a set, which is read as a snapshot: in a page's order a jump would leave what the page served
+    // before it held apart (0119).
+    async fn replay_past_refused(
+        &self,
+        txn: &mut dyn StateTxn,
+        cache: &mut FactsCache,
+        scope: ScopeName,
+        in_force: Option<Version>,
+        served: &BTreeMap<Version, KeyObject>,
+        current: Option<&KeyVersionRow>,
+    ) -> Result<Option<Version>, SyncError> {
+        let in_force = self.replay(&mut *txn, &mut *cache, scope, in_force, served).await?;
+        let Some(current) = current.filter(|row| Some(row.version) > in_force) else {
+            return Ok(in_force);
+        };
+        let Some(record) = served.get(&current.version).and_then(KeyObject::version_record) else {
+            return Ok(in_force);
+        };
+        if record.digest(self.origin())? != current.record {
+            return Ok(in_force);
+        }
+        self.replay(txn, cache, scope, Some(current.version), served).await
     }
 
     // The replay position moves one version at a time, to each next version record served that verifies under its
@@ -413,7 +443,7 @@ impl KeyService {
         &self,
         mut txn: Box<dyn StateTxn>,
         team: TeamId,
-        before: Option<&crate::api::state::KeyVersionRow>,
+        before: Option<&KeyVersionRow>,
         book: TeamBook,
         outcome: &mut Outcome,
         progress: Progress,
@@ -436,7 +466,7 @@ impl KeyService {
         &self,
         txn: &mut dyn StateTxn,
         team: TeamId,
-        before: Option<&crate::api::state::KeyVersionRow>,
+        before: Option<&KeyVersionRow>,
         book: TeamBook,
         outcome: &mut Outcome,
         progress: Progress,
