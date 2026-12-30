@@ -67,7 +67,9 @@ impl EditController {
         let (tracked, policy) = match (tracker, rules) {
             (Some(tracker), Some(rules)) => {
                 let read_only = rules.policy.cells == Err(EditRefusal::ReadOnly);
-                let tracked = TrackedValues::tracked(tracker, rules.identity).on_read_only_connection(read_only);
+                let tracked = TrackedValues::tracked(tracker, rules.identity)
+                    .on_read_only_connection(read_only)
+                    .with_dialect(grid.dialect());
                 (tracked, Some(rules.policy))
             }
             _ => (TrackedValues::untracked().locked_by(result_lock), None),

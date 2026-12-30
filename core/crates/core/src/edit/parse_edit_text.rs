@@ -1,8 +1,13 @@
-use crate::column::ColumnInfo;
-use crate::value::Value;
+use crate::column::{ColumnInfo, ColumnKind, ColumnType, ReadForm};
+use crate::dialect::SqlDialect;
+use crate::value::{OtherValue, Value};
 
+use super::edit_text::{array_text, edit_text_with};
 use super::parse_literal_text::parse_as_read;
-use super::{CellInput, EditContext, EditParseError, EmptyInputMeaning, empty_input_meaning, parse_literal_text};
+use super::{
+    ArrayTextDialect, CellInput, EditContext, EditParseError, EditText, EmptyInputMeaning, array_from_json,
+    empty_input_meaning, parse_literal_text,
+};
 
 pub fn parse_edit_text(
     input: &str,
@@ -10,7 +15,21 @@ pub fn parse_edit_text(
     context: EditContext,
     read: Option<&Value>,
 ) -> Result<CellInput, EditParseError> {
-    if input.trim().eq_ignore_ascii_case("null") && column.column_type.kind.reads_null_word(input) {
+    parse_edit_text_with(input, column, context, read, None)
+}
+
+/// `parse_edit_text`, with an array in the text `dialect` has for one or
+/// in the JSON a grid copy writes.
+pub fn parse_edit_text_with(
+    input: &str,
+    column: &ColumnInfo,
+    context: EditContext,
+    read: Option<&Value>,
+    dialect: Option<&dyn SqlDialect>,
+) -> Result<CellInput, EditParseError> {
+    let array = array_text(&column.column_type.kind, dialect);
+    if input.trim().eq_ignore_ascii_case("null") && (array.is_some() || column.column_type.kind.reads_null_word(input))
+    {
         return if column.nullable {
             Ok(CellInput::Value(Value::Null))
         } else {
@@ -20,6 +39,15 @@ pub fn parse_edit_text(
     let accepts_empty = column.column_type.kind.accepts_empty_string();
     let empty = input.is_empty() || (!accepts_empty && input.trim().is_empty());
     if !empty {
+        if let Some(array) = array {
+            let kept = read.filter(|read| {
+                matches!(edit_text_with(read, &column.column_type, dialect), EditText::Editable(text) if text == input)
+            });
+            return match kept {
+                Some(read) => Ok(CellInput::Value(read.clone())),
+                None => parse_array(input, &column.column_type, array).map(CellInput::Value),
+            };
+        }
         if let Some(value) = read.and_then(|read| parse_as_read(input, read, &column.column_type)) {
             return Ok(CellInput::Value(value));
         }
@@ -33,15 +61,63 @@ pub fn parse_edit_text(
     }
 }
 
+/// The text goes to the server as it was typed: reading the elements
+/// here and writing them again could change one.
+fn parse_array(input: &str, column: &ColumnType, array: &dyn ArrayTextDialect) -> Result<Value, EditParseError> {
+    let copied = array_from_json(input, column);
+    let text = match &copied {
+        Some(Value::Array(elements)) => array
+            .format_array(elements, column)
+            .map_err(|_| EditParseError::InvalidArray)?,
+        _ => input.to_owned(),
+    };
+    let elements = array
+        .array_elements(&text, column)
+        .ok_or(EditParseError::InvalidArray)?;
+    refuse_rounding(&elements, column)?;
+    Ok(copied.unwrap_or_else(|| {
+        Value::Other(Box::new(OtherValue {
+            type_name: column.name.clone(),
+            text,
+        }))
+    }))
+}
+
+/// The server refuses an element that is too long, but rounds a number or
+/// a time to the digits the column declares, so those are read here as a
+/// cell of one value is.
+fn refuse_rounding(elements: &[Option<String>], column: &ColumnType) -> Result<(), EditParseError> {
+    let mut kind = &column.kind;
+    while let ColumnKind::Array { element } = kind {
+        kind = element;
+    }
+    if kind.decimal_scale().is_none() && kind.fractional_digits().is_none() {
+        return Ok(());
+    }
+    let element = ColumnType {
+        name: column.name.clone(),
+        kind: kind.clone(),
+        catalog: None,
+        dynamic_storage: false,
+        read_form: ReadForm::Native,
+    };
+    elements
+        .iter()
+        .flatten()
+        .try_for_each(|text| parse_literal_text(text, &element).map(drop))
+}
+
 #[cfg(test)]
 mod tests {
     use crate::column::{
         BoolStorage, CatalogType, ColumnDefault, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth,
         ReadForm, SqlExpression, SqlTypeExpr, TemporalZone, TextLength,
     };
+    use crate::dialect::TestDialect;
     use crate::value::{JsonText, OtherValue};
 
     use super::*;
+    use crate::edit::ReadOnlyReason;
 
     fn column(kind: ColumnKind, nullable: bool) -> ColumnInfo {
         ColumnInfo {
@@ -178,6 +254,100 @@ mod tests {
             "JSON's own null became SQL NULL"
         );
         assert!(parse_edit_text("NULLS", &integer(true), EditContext::UpdateRow, None).is_err());
+    }
+
+    fn array(element: ColumnKind) -> ColumnInfo {
+        column(
+            ColumnKind::Array {
+                element: Box::new(element),
+            },
+            true,
+        )
+    }
+
+    fn typed_array(input: &str, column: &ColumnInfo, read: Option<&Value>) -> Result<CellInput, EditParseError> {
+        let dialect = TestDialect::default().with_array_text();
+        parse_edit_text_with(input, column, EditContext::UpdateRow, read, Some(&dialect))
+    }
+
+    #[test]
+    fn an_array_goes_to_the_server_as_it_was_typed() {
+        let texts = array(ColumnKind::Text {
+            length: TextLength::Varying(3),
+        });
+        let server_text = |text: &str| {
+            Ok(CellInput::Value(Value::Other(Box::new(OtherValue {
+                type_name: "t".to_owned(),
+                text: text.to_owned(),
+            }))))
+        };
+
+        assert_eq!(
+            typed_array("{ a ,long text}", &texts, None),
+            server_text("{ a ,long text}")
+        );
+        assert_eq!(typed_array("a,b", &texts, None), Err(EditParseError::InvalidArray));
+        assert_eq!(typed_array("null", &texts, None), Ok(CellInput::Value(Value::Null)));
+        assert_eq!(typed_array("", &texts, None), Ok(CellInput::Value(Value::Null)));
+        assert_eq!(
+            parse_edit_text("{a}", &texts, EditContext::UpdateRow, None),
+            Err(EditParseError::NotEditable(ReadOnlyReason::Composite)),
+            "an engine with no text for arrays"
+        );
+    }
+
+    #[test]
+    fn an_array_left_as_it_was_stays_the_value_read() {
+        let texts = array(ColumnKind::Text {
+            length: TextLength::Unbounded,
+        });
+        let read = Value::Array(vec![Value::Text("a".to_owned()), Value::Null]);
+
+        assert_eq!(
+            typed_array("{a,NULL}", &texts, Some(&read)),
+            Ok(CellInput::Value(read.clone()))
+        );
+    }
+
+    #[test]
+    fn a_copied_array_pastes_as_its_elements() {
+        let texts = array(ColumnKind::Text {
+            length: TextLength::Unbounded,
+        });
+
+        assert_eq!(
+            typed_array(r#"["a",null]"#, &texts, None),
+            Ok(CellInput::Value(Value::Array(vec![
+                Value::Text("a".to_owned()),
+                Value::Null
+            ])))
+        );
+        assert_eq!(typed_array("[1,2]", &texts, None), Err(EditParseError::InvalidArray));
+    }
+
+    #[test]
+    fn an_array_element_the_server_would_round_is_refused() {
+        let decimals = array(ColumnKind::Array {
+            element: Box::new(ColumnKind::Decimal {
+                precision: Some(5),
+                scale: Some(2),
+            }),
+        });
+        let seconds = array(ColumnKind::Timestamp {
+            fractional_digits: Some(0),
+            zone: TemporalZone::Naive,
+        });
+
+        assert!(typed_array("{1.23,NULL}", &decimals, None).is_ok());
+        for text in ["{1.23,1.239}", r#"["1.239"]"#] {
+            assert_eq!(
+                typed_array(text, &decimals, None),
+                Err(EditParseError::ScaleExceeded { scale: 2 }),
+                "{text}"
+            );
+        }
+        assert!(typed_array("{2024-01-02 10:00:00}", &seconds, None).is_ok());
+        assert!(typed_array("{2024-01-02 10:00:00.6}", &seconds, None).is_err());
     }
 
     #[test]

@@ -11,7 +11,7 @@ use tablepro_core::dialect::{
     Placeholder, SqlDialect,
 };
 use tablepro_core::dump::DumpDialect;
-use tablepro_core::edit::{CellExpression, MomentKind};
+use tablepro_core::edit::{ArrayTextDialect, CellExpression, MomentKind};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
 use tablepro_core::plan::ExplainVariant;
@@ -21,9 +21,9 @@ use tablepro_core::sql_syntax::{
     parse_expression, parse_type,
 };
 use tablepro_core::statement::{BoundParam, ParamType};
-use tablepro_core::value::{Temporal, Value};
+use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
-use crate::codec::{array_text, high_char};
+use crate::codec::{array_elements, array_text, high_char};
 use crate::driver::COCKROACH_EXPLAIN_VARIANTS;
 use crate::dump::{CockroachImport, PgDump};
 use crate::server_product::ServerProduct;
@@ -221,6 +221,10 @@ impl SqlDialect for PgDialect {
         (!self.is_cockroach()).then_some(self as &dyn ActivityDialect)
     }
 
+    fn array_text(&self) -> Option<&dyn ArrayTextDialect> {
+        Some(self)
+    }
+
     fn dump(&self) -> Option<&dyn DumpDialect> {
         match self.product {
             ServerProduct::PostgreSql => Some(&PgDump),
@@ -273,6 +277,16 @@ impl SqlDialect for PgDialect {
     /// needs no word on which kind of numbering the column has.
     fn insert_overriding_clause(&self) -> Option<&'static str> {
         (self.server_version_num >= 100_000).then_some("OVERRIDING SYSTEM VALUE")
+    }
+}
+
+impl ArrayTextDialect for PgDialect {
+    fn format_array(&self, elements: &[Value], column: &ColumnType) -> Result<String, UndecodableReason> {
+        array_text(elements, &column.name)
+    }
+
+    fn array_elements(&self, text: &str, column: &ColumnType) -> Option<Vec<Option<String>>> {
+        array_elements(text, &column.name)
     }
 }
 

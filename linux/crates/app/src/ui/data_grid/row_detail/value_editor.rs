@@ -7,7 +7,8 @@ use libadwaita as adw;
 use sourceview5::prelude::*;
 use tablepro_core::Value;
 use tablepro_core::column::ColumnKind;
-use tablepro_core::edit::{CellInput, EditParseError, EditText, edit_text};
+use tablepro_core::dialect::SqlDialect;
+use tablepro_core::edit::{CellInput, EditParseError, EditText, edit_text_with};
 
 use super::RowDetailPane;
 use crate::application::component_matches;
@@ -84,15 +85,24 @@ pub struct ValueContent {
     pub clock: bool,
 }
 
-pub fn value_content(column: &GridColumn, row: &GridRowId, lock: Option<CellLock>, input: &CellInput) -> ValueContent {
+pub fn value_content(
+    column: &GridColumn,
+    row: &GridRowId,
+    lock: Option<CellLock>,
+    input: &CellInput,
+    dialect: Option<&dyn SqlDialect>,
+) -> ValueContent {
     let kind = &column.value_type().kind;
     let (text, refusal) = match input {
-        CellInput::Value(value) => typed_form(column, value),
+        CellInput::Value(value) => typed_form(column, value, dialect),
         CellInput::Default => (String::new(), None),
         CellInput::Expression(expression) => (expression.sql.to_owned(), None),
     };
     let decodable = match input {
-        CellInput::Value(value) => matches!(edit_text(value, column.value_type()), EditText::Editable(_)),
+        CellInput::Value(value) => matches!(
+            edit_text_with(value, column.value_type(), dialect),
+            EditText::Editable(_)
+        ),
         CellInput::Default | CellInput::Expression(_) => true,
     };
     let message = lock.map(|lock| lock.explanation(edit_parse_message)).or(refusal);
@@ -132,8 +142,8 @@ pub fn value_content(column: &GridColumn, row: &GridRowId, lock: Option<CellLock
 
 /// The whole value to type over, or the text the grid draws for it and
 /// why it cannot be typed over.
-fn typed_form(column: &GridColumn, value: &Value) -> (String, Option<String>) {
-    let refusal = match edit_text(value, column.value_type()) {
+fn typed_form(column: &GridColumn, value: &Value, dialect: Option<&dyn SqlDialect>) -> (String, Option<String>) {
+    let refusal = match edit_text_with(value, column.value_type(), dialect) {
         // A text buffer holds the text only up to a NUL, and committing
         // it would cut the value there.
         EditText::Editable(text) if text.contains('\0') => gettext("Values with a NUL character can’t be edited here"),
@@ -348,7 +358,14 @@ impl RowDetailPane {
         }
         let tracked = grid.tracked();
         let input = tracked.edit_input(&row, column.index);
-        let mut content = value_content(&column, &row.id(), tracked.lock(&column, &row), &input);
+        let dialect = grid.dialect();
+        let mut content = value_content(
+            &column,
+            &row.id(),
+            tracked.lock(&column, &row),
+            &input,
+            dialect.as_deref(),
+        );
         if matches!(input, CellInput::Value(Value::Null))
             && let Some(config) = grid.config()
         {
