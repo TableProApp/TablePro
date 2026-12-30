@@ -14,6 +14,7 @@ use tablepro_sync::api::state::{
     BaseRow, DeletedHistoryRow, FloorCopy, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow,
     KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, PendingFlow, Provider, Row, RowKey, SealedFloorRow,
     SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table, TeamJoinRow, TeamScopeRow,
+    VaultRequestRow,
 };
 use tablepro_sync::state::integrity::{key_digest, sync_digest};
 use tablepro_sync::state::state_name;
@@ -162,8 +163,8 @@ fn joined() -> Row {
     })
 }
 
-// 0108, 0114 and 0152: a sealed record's floor, a wire id, the mark, who may hold a version a device joined at, and a
-// scope's owning team and name frame as every sync table does, after the tables of format 2.
+// 0108, 0114, 0152 and 0163: a sealed record's floor, a wire id, the mark, who may hold a version a device joined at, a
+// scope's owning team and name, and a vault asked for frame as every sync table does, after the tables of format 2.
 #[test]
 fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
     let key = RecordKey::new(ScopeName::Personal, Kind::Connection, "A");
@@ -171,6 +172,10 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
     let owner = ScopeName::Team(TeamId(Uuid::from_u128(8)));
     let rows = vec![
         joined(),
+        Row::VaultRequest(VaultRequestRow {
+            vault: TeamId(Uuid::from_u128(9)),
+            epoch: EpochId(Uuid::from_u128(6)),
+        }),
         Row::TeamScope(TeamScopeRow {
             scope: team,
             team: Some(TeamId(Uuid::from_u128(8))),
@@ -250,6 +255,11 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
                 input.extend(value(owner.wire().as_bytes()));
                 input.extend(value(b"Finance"));
             }
+            "vault_requests" => {
+                input.extend(framed(name, 1));
+                input.extend(value(team.wire().as_bytes()));
+                input.extend(value(Uuid::from_u128(6).as_bytes()));
+            }
             _ => input.extend(framed(name, 0)),
         }
     }
@@ -257,13 +267,14 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
 
     assert_eq!(sync_digest(&rows), sha256(&input));
     assert_eq!(
-        names[names.len() - 6..],
+        names[names.len() - 7..],
         [
             "sealed_floors",
             "sealed_ids",
             "sealed_marks",
             "team_joins",
             "team_scopes",
+            "vault_requests",
             "zone_deletions"
         ]
     );
