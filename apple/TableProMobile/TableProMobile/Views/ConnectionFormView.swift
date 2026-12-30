@@ -2,6 +2,7 @@ import SwiftUI
 import TableProConnectionLibrary
 import TableProDatabase
 import TableProModels
+import TableProPluginKit
 import TableProSSHTransport
 import UniformTypeIdentifiers
 
