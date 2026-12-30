@@ -17,10 +17,16 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_clickhouse::ClickhouseDriver),
         #[cfg(feature = "duckdb")]
         Arc::new(tablepro_driver_duckdb::DuckDbDriver),
+        #[cfg(feature = "etcd")]
+        Arc::new(tablepro_driver_etcd::EtcdDriver),
         #[cfg(feature = "hana")]
         Arc::new(tablepro_driver_hana::HanaDriver),
+        #[cfg(feature = "kafka")]
+        Arc::new(tablepro_driver_kafka::KafkaDriver),
         #[cfg(feature = "libsql")]
         Arc::new(tablepro_driver_libsql::LibsqlDriver),
+        #[cfg(feature = "memcached")]
+        Arc::new(tablepro_driver_memcached::MemcachedDriver),
         #[cfg(feature = "mongodb")]
         Arc::new(tablepro_driver_mongodb::MongoDriver),
         #[cfg(feature = "mssql")]
@@ -31,10 +37,14 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_oracle::OracleDriver),
         #[cfg(feature = "postgres")]
         Arc::new(tablepro_driver_postgres::PgDriver),
+        #[cfg(feature = "qdrant")]
+        Arc::new(tablepro_driver_qdrant::QdrantDriver),
         #[cfg(feature = "redis")]
         Arc::new(tablepro_driver_redis::RedisDriver),
         #[cfg(feature = "sqlite")]
         Arc::new(tablepro_driver_sqlite::SqliteDriver),
+        #[cfg(feature = "weaviate")]
+        Arc::new(tablepro_driver_weaviate::WeaviateDriver),
     ];
     let mut registry = DriverRegistry::new();
     for driver in drivers {
@@ -201,15 +211,20 @@ mod linked_engines {
             ("cassandra", cfg!(feature = "cassandra")),
             ("clickhouse", cfg!(feature = "clickhouse")),
             ("duckdb", cfg!(feature = "duckdb")),
+            ("etcd", cfg!(feature = "etcd")),
             ("hana", cfg!(feature = "hana")),
+            ("kafka", cfg!(feature = "kafka")),
             ("libsql", cfg!(feature = "libsql")),
+            ("memcached", cfg!(feature = "memcached")),
             ("mongodb", cfg!(feature = "mongodb")),
             ("mssql", cfg!(feature = "mssql")),
             ("mysql", cfg!(feature = "mysql")),
             ("oracle", cfg!(feature = "oracle")),
             ("postgres", cfg!(feature = "postgres")),
+            ("qdrant", cfg!(feature = "qdrant")),
             ("redis", cfg!(feature = "redis")),
             ("sqlite", cfg!(feature = "sqlite")),
+            ("weaviate", cfg!(feature = "weaviate")),
         ];
         let named: Vec<&str> = named.into_iter().filter(|(_, on)| *on).map(|(id, _)| id).collect();
         let registry = registry();
@@ -236,15 +251,20 @@ mod tests {
                 "cassandra",
                 "clickhouse",
                 "duckdb",
+                "etcd",
                 "hana",
+                "kafka",
                 "libsql",
+                "memcached",
                 "mongodb",
                 "mssql",
                 "mysql",
                 "oracle",
                 "postgres",
+                "qdrant",
                 "redis",
-                "sqlite"
+                "sqlite",
+                "weaviate"
             ]
         );
     }
@@ -262,8 +282,12 @@ mod tests {
         for id in ["hana", "libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
-        assert_eq!(category("mongodb"), Some(EngineCategoryTag::Document));
-        assert_eq!(category("redis"), Some(EngineCategoryTag::KeyValue));
+        for id in ["mongodb", "qdrant", "weaviate"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
+        }
+        for id in ["redis", "etcd", "kafka", "memcached"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::KeyValue), "{id}");
+        }
         assert_eq!(category("clickhouse"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("duckdb"), Some(EngineCategoryTag::Analytical));
         assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
@@ -349,15 +373,21 @@ mod tests {
             ("cassandra", TlsModeTag::Disable),
             ("clickhouse", TlsModeTag::Disable),
             ("duckdb", TlsModeTag::Disable),
+            ("etcd", TlsModeTag::Disable),
             ("hana", TlsModeTag::VerifyFull),
+            ("kafka", TlsModeTag::Disable),
             ("libsql", TlsModeTag::VerifyFull),
+            ("memcached", TlsModeTag::Disable),
             ("mongodb", TlsModeTag::Disable),
             ("mssql", TlsModeTag::VerifyFull),
             ("mysql", TlsModeTag::Prefer),
             ("oracle", TlsModeTag::Disable),
             ("postgres", TlsModeTag::Prefer),
+            ("qdrant", TlsModeTag::Disable),
             ("redis", TlsModeTag::Disable),
             ("sqlite", TlsModeTag::Disable),
+            // 443 is a TLS port, so a new Weaviate connection starts on VerifyFull.
+            ("weaviate", TlsModeTag::VerifyFull),
         ];
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());

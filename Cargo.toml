@@ -29,15 +29,20 @@ members = [
     "core/crates/drivers/cassandra",
     "core/crates/drivers/clickhouse",
     "core/crates/drivers/duckdb",
+    "core/crates/drivers/etcd",
     "core/crates/drivers/hana",
+    "core/crates/drivers/kafka",
     "core/crates/drivers/libsql",
+    "core/crates/drivers/memcached",
     "core/crates/drivers/mongodb",
     "core/crates/drivers/mssql",
     "core/crates/drivers/mysql",
     "core/crates/drivers/oracle",
     "core/crates/drivers/postgres",
+    "core/crates/drivers/qdrant",
     "core/crates/drivers/redis",
     "core/crates/drivers/sqlite",
+    "core/crates/drivers/weaviate",
     "linux/crates/app",
     "linux/crates/platform",
 ]
@@ -57,15 +62,20 @@ tablepro-core = { path = "core/crates/core" }
 tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
 tablepro-driver-duckdb = { path = "core/crates/drivers/duckdb" }
+tablepro-driver-etcd = { path = "core/crates/drivers/etcd" }
 tablepro-driver-hana = { path = "core/crates/drivers/hana" }
+tablepro-driver-kafka = { path = "core/crates/drivers/kafka" }
 tablepro-driver-libsql = { path = "core/crates/drivers/libsql" }
+tablepro-driver-memcached = { path = "core/crates/drivers/memcached" }
 tablepro-driver-mongodb = { path = "core/crates/drivers/mongodb" }
 tablepro-driver-mssql = { path = "core/crates/drivers/mssql" }
 tablepro-driver-mysql = { path = "core/crates/drivers/mysql" }
 tablepro-driver-oracle = { path = "core/crates/drivers/oracle" }
 tablepro-driver-postgres = { path = "core/crates/drivers/postgres" }
+tablepro-driver-qdrant = { path = "core/crates/drivers/qdrant" }
 tablepro-driver-redis = { path = "core/crates/drivers/redis" }
 tablepro-driver-sqlite = { path = "core/crates/drivers/sqlite" }
+tablepro-driver-weaviate = { path = "core/crates/drivers/weaviate" }
 tablepro-foreign-import = { path = "core/crates/foreign-import" }
 tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }
@@ -118,6 +128,10 @@ tiberius = { version = "0.13", default-features = false, features = ["tds80", "r
 # The driver hands redis-rs a stream it opened and wrapped in TLS itself, so
 # none of the crate's TLS features is on: rustls stays on aws-lc-rs.
 redis = { version = "1.7", default-features = false, features = ["aio", "tokio-comp"] }
+# The Kafka client. No transport-tls feature: the driver wraps the stream in
+# rustls itself through the relay, on aws-lc-rs. Default compression stays on,
+# since brokers return compressed record batches.
+rskafka = "0.6"
 # rustls on aws-lc-rs, bson 3 and the resolver a DNS seed list needs. The
 # crate's TLS fills its roots from webpki-roots unless a CA file is given,
 # so the driver always gives it one: the system store, plus the user's CA.
