@@ -12,7 +12,7 @@ use tablepro_sync::api::key_flows::LockCause;
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyPendingRow, PendingFlow, Row, RowKey};
 use tablepro_sync::api::transport::{ServiceTransport, TransportError};
-use tablepro_sync::engine::{Backoff, Clock, EngineTask, JournalEntry, Pass, listen, spawn};
+use tablepro_sync::engine::{Backoff, Clock, EngineTask, JournalEntry, Pass, QueryCarrier, listen, spawn};
 use tablepro_sync::service::ServiceMode;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::{ScopeOwner, Streams};
@@ -622,7 +622,13 @@ async fn a_stopped_provider_and_an_app_out_of_sight_hold_no_stream_and_run_no_pa
 #[tokio::test(start_paused = true)]
 async fn a_device_with_sync_off_opens_a_stream_only_for_a_team() {
     let server = server(Streams::On);
-    let mac = Running::start(DeviceBuilder::new(&server, "dev_mac").teams_only().build().await).await;
+    let mac = Running::start(
+        DeviceBuilder::new(&server, "dev_mac")
+            .teams_only(QueryCarrier::nobody())
+            .build()
+            .await,
+    )
+    .await;
     tokio::time::sleep(MINUTE * 5).await;
     let alone = server.streams_asked_at().len();
 
@@ -657,7 +663,13 @@ async fn turning_sync_off_closes_the_stream_though_the_server_no_longer_answers(
 async fn a_history_change_asks_no_pass_of_a_device_that_syncs_none() {
     let server = server(Streams::On);
     server.add_team(TeamId(Uuid::from_u128(7)), &[(account(), Role::Member)]);
-    let teams = Running::start(DeviceBuilder::new(&server, "dev_mac").teams_only().build().await).await;
+    let teams = Running::start(
+        DeviceBuilder::new(&server, "dev_mac")
+            .teams_only(QueryCarrier::nobody())
+            .build()
+            .await,
+    )
+    .await;
     let all = Running::start(Device::new(&server, "dev_mini").await).await;
     tokio::time::sleep(MINUTE * 6 + SECOND * 10).await;
 

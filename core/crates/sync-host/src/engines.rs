@@ -29,8 +29,8 @@ use tablepro_sync::cloudkit::LegacyMarks;
 use tablepro_sync::cloudkit::fetch::Categories;
 use tablepro_sync::cloudkit::modify::{CloudKitParts, CloudKitSync};
 use tablepro_sync::engine::{
-    Adapters, Backoff, EngineEvents, EngineHooks, EngineTask, Journal, JournalEntry, JournalObserver, Pass, StopSignal,
-    SystemClock, Wake, listen, retryable, spawn,
+    Adapters, Backoff, EngineEvents, EngineHooks, EngineTask, Journal, JournalEntry, JournalObserver, Pass,
+    QueryCarrier, StopSignal, SystemClock, Wake, listen, retryable, spawn,
 };
 use tablepro_sync::http::{Binding, HttpTransport};
 use tablepro_sync::keys::{KeyService, KeyServiceParts};
@@ -101,6 +101,8 @@ pub(crate) struct Hosts {
     // The device's secrets, which go up sealed into envelopes on TablePro Sync only; iCloud carries them in iCloud
     // Keychain (0054, Providers).
     pub(crate) secrets: Option<Arc<dyn DeviceSecrets>>,
+    // Who carries My Queries while TablePro Sync does not. The service asks it, whichever engine starts first.
+    pub(crate) carrier: QueryCarrier,
 }
 
 impl Hosts {
@@ -199,6 +201,7 @@ impl IcloudEngine {
             journal: journal.clone(),
             events: Some(Arc::clone(&hosts.events)),
             last_account,
+            carrier: hosts.carrier.clone(),
         });
         // While the previous stable still runs the Swift engine, the Mac writes what that build reads (0054,
         // Downgrade mirror).
@@ -390,6 +393,7 @@ impl ServiceEngine {
             events: Some(Arc::clone(&hosts.events)),
             categories,
             mode,
+            carrier: hosts.carrier.clone(),
             follows,
         }));
         sync.read_last_synced().await;

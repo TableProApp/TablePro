@@ -61,6 +61,13 @@ fn text(fields: &Value, name: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn parent_member(kind: TeamLibraryKind) -> &'static str {
+    match kind {
+        TeamLibraryKind::Folder => "parent_client_id",
+        _ => "folder_client_id",
+    }
+}
+
 pub(super) fn personal_kind(kind: TeamLibraryKind) -> Option<Kind> {
     match kind {
         TeamLibraryKind::Folder => Some(Kind::SavedQueryFolder),
@@ -97,15 +104,51 @@ impl Placed {
     }
 
     pub(super) fn of_team(item: &TeamLibraryItem) -> Option<Self> {
-        let parent = match item.kind {
-            TeamLibraryKind::Folder => "parent_client_id",
-            TeamLibraryKind::Query => "folder_client_id",
-            TeamLibraryKind::Connection => return None,
-        };
+        if item.kind == TeamLibraryKind::Connection {
+            return None;
+        }
+        let parent = parent_member(item.kind);
         Some(Self {
             team_fields: Some(item.fields.clone()),
             ..Self::read(item.kind, &item.id, &item.fields, parent, "connection_client_id")
         })
+    }
+
+    // A copy as `to_keep` wrote it down.
+    pub(super) fn kept(kind: TeamLibraryKind, id: &str, fields: &Value, is_team: bool) -> Option<Self> {
+        if is_team {
+            return Self::of_team(&TeamLibraryItem {
+                kind,
+                id: id.to_owned(),
+                fields: fields.clone(),
+            });
+        }
+        Some(Self::of_personal(
+            kind,
+            &LocalRecord {
+                record_id: id.to_owned(),
+                fields: fields.clone(),
+                standing: Standing::Unknown,
+            },
+        ))
+    }
+
+    // Everything of this copy, as its place writes it.
+    pub(super) fn to_keep(&self) -> Value {
+        self.team_fields
+            .clone()
+            .unwrap_or_else(|| self.personal_fields(self.parent.as_deref().and_then(|id| Uuid::parse_str(id).ok())))
+    }
+
+    // As the team had it, at the top level when its folder is gone.
+    pub(super) fn to_team(&self, kept: &Value, has_folder: impl Fn(&str) -> bool) -> Value {
+        let mut fields = kept.clone();
+        if let (Some(parent), Value::Object(members)) = (&self.parent, &mut fields)
+            && !has_folder(parent)
+        {
+            members.remove(parent_member(self.kind));
+        }
+        fields
     }
 
     // Whether the personal server has this copy under its id, and not one from before it left.
@@ -212,12 +255,8 @@ impl Placed {
 
     fn team_fields(&self, parent: Option<&str>) -> Value {
         let mut fields = json!({"name": self.name, "sort_order": self.sort_order});
-        let parent_member = match self.kind {
-            TeamLibraryKind::Folder => "parent_client_id",
-            _ => "folder_client_id",
-        };
         if let Some(parent) = parent {
-            fields[parent_member] = Value::from(parent);
+            fields[parent_member(self.kind)] = Value::from(parent);
         }
         if self.kind == TeamLibraryKind::Query {
             fields["query"] = Value::from(self.query.clone());
@@ -256,6 +295,26 @@ impl Placed {
 
 pub(super) fn find<'a>(items: &'a [Placed], kind: TeamLibraryKind, id: &str) -> Option<&'a Placed> {
     items.iter().find(|item| item.is(kind, id))
+}
+
+// What My Queries has beside one team, and what the other teams this device reads have.
+#[derive(Default)]
+pub(super) struct Elsewhere {
+    pub(super) mine: Vec<Placed>,
+    pub(super) teams: Vec<Placed>,
+}
+
+impl Elsewhere {
+    // One id in My Queries and the team is how a publish keeps an item, and says nothing of a move. That ends once My
+    // Queries lets go of it, or another team has it.
+    pub(super) fn shares(&self, published: bool, kind: TeamLibraryKind, id: &str) -> bool {
+        published && find(&self.mine, kind, id).is_some() && find(&self.teams, kind, id).is_none()
+    }
+
+    pub(super) fn took(&self, published: bool, kind: TeamLibraryKind, id: &str) -> bool {
+        let has = find(&self.mine, kind, id).or_else(|| find(&self.teams, kind, id));
+        has.is_some() && !self.shares(published, kind, id)
+    }
 }
 
 pub(super) fn inside<'a>(items: &'a [Placed], folder: &'a str) -> impl Iterator<Item = &'a Placed> {

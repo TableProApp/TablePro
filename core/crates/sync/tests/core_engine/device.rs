@@ -678,6 +678,7 @@ impl Device {
                 passwords: true,
             },
             mode,
+            carrier: tablepro_sync::engine::QueryCarrier::nobody(),
             follows: None,
         });
         Self {

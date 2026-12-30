@@ -98,7 +98,9 @@ impl Apple {
         row: &str,
         with: impl FnOnce(DeviceBuilder) -> DeviceBuilder,
     ) -> Self {
-        let device = with(DeviceBuilder::new(server, row).teams_only()).build().await;
+        let device = with(DeviceBuilder::new(server, row).teams_only(tablepro_sync::engine::QueryCarrier::nobody()))
+            .build()
+            .await;
         let files = Arc::new(MemoryStateFiles::new());
         let icloud = Self::engine(&device, cloud, &files, None);
         Self {
@@ -134,6 +136,7 @@ impl Apple {
             journal: Journal::default(),
             events: None,
             last_account: last.map(str::to_owned),
+            carrier: tablepro_sync::engine::QueryCarrier::icloud(),
         }))
     }
 
@@ -1240,7 +1243,7 @@ async fn a_move_a_restart_cut_short_keeps_icloud_stopped_and_goes_on_from_its_ba
     let first = mac.mover(true).move_to_service().await;
 
     let device = DeviceBuilder::new(&server, "dev_mac")
-        .teams_only()
+        .teams_only(tablepro_sync::engine::QueryCarrier::nobody())
         .state(Arc::clone(&mac.device.state))
         .connections(
             Arc::clone(&mac.device.connections),

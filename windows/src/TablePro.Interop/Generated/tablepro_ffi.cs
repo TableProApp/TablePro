@@ -74638,6 +74638,9 @@ internal record QueryMoveStateTag {
         bool KeptBoth
     ) : QueryMoveStateTag {}
     
+    public record CameBack: QueryMoveStateTag {}
+    
+    
 
     
 }
@@ -74670,6 +74673,9 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
+            case 5:
+                return new QueryMoveStateTag.CameBack(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveStateTag.Read()", value));
         }
@@ -74695,6 +74701,8 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Code)
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.KeptBoth);
+            case QueryMoveStateTag.CameBack variant_value:
+                return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveStateTag.AllocationSize()", value));
         }
@@ -74723,6 +74731,9 @@ class FfiConverterTypeQueryMoveStateTag : FfiConverterRustBuffer<QueryMoveStateT
                 stream.WriteInt(4);
                 FfiConverterString.INSTANCE.Write(variant_value.Code, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.KeptBoth, stream);
+                break;
+            case QueryMoveStateTag.CameBack variant_value:
+                stream.WriteInt(5);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeQueryMoveStateTag.Write()", value));

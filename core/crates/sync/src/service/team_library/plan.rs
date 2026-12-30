@@ -10,12 +10,14 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use serde_json::{Map, Value};
 use tablepro_records::envelope::{SecretKind, destination};
+use tablepro_records::merge::changes_content;
 use tablepro_records::record_id::{library_id, library_ids_match};
 use tablepro_records::schema::schema;
 use tablepro_records::secret_key::is_secret_key;
-use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove};
+use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove, TeamLibraryRef};
 use uuid::Uuid;
 
+use super::placed::Elsewhere;
 use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
 use crate::api::state::BaseRow;
 use crate::api::team_library::{
@@ -43,6 +45,11 @@ pub(super) struct TeamView<'a> {
     pub(super) contested: Vec<Contested>,
     // Every move not over yet as the publish began, and those begun since.
     pub(super) moving: Vec<TeamLibraryMove>,
+    pub(super) elsewhere: Elsewhere,
+    // The items the team has and this device holds back, as one that waits for approval.
+    pub(super) held_back: Vec<TeamItemRef>,
+    // What this device published from My Queries as the publish began, which a deletion the first pass brings lets go of.
+    pub(super) published: Vec<TeamLibraryRef>,
     collided: HashSet<(TeamLibraryKind, String)>,
 }
 
@@ -165,6 +172,12 @@ pub(super) fn tangled(
         })
 }
 
+// Whether this device published the item, or claimed it and waits for the team to take it.
+pub(super) fn published_by(local: &TeamLibraryLocal, kind: TeamLibraryKind, id: &str) -> bool {
+    local.published.iter().any(|held| held.names(kind, id))
+        || (local.claims.iter()).any(|claim| claim.kind == kind && library_ids_match(&claim.id, id))
+}
+
 impl<'a> TeamView<'a> {
     pub(super) fn new(
         items: &'a [TeamLibraryItem],
@@ -185,6 +198,9 @@ impl<'a> TeamView<'a> {
             mine: Vec::new(),
             contested: Vec::new(),
             moving: Vec::new(),
+            elsewhere: Elsewhere::default(),
+            held_back: Vec::new(),
+            published: Vec::new(),
             collided,
         }
     }
@@ -263,6 +279,25 @@ impl<'a> TeamView<'a> {
     fn turns_down(&self, connection: &TeamConnection, id: &str, fields: &Value) -> bool {
         !matches!(connection.secrets, TeamSecrets::Edit { .. })
             && self.declines(TeamLibraryKind::Connection, id, fields)
+    }
+
+    fn publishes(&self, kind: TeamLibraryKind, id: &str) -> bool {
+        self.published.iter().any(|held| held.names(kind, id)) || published_by(self.local, kind, id)
+    }
+
+    // An edit of an item the team no longer has: the person is asked when the team deleted it and nothing else has the id
+    // (0051, Conflict rules). One that moved, or whose deletion is this device's own and not sent yet, stays gone.
+    fn takes_edit(&self, kind: TeamLibraryKind, id: &str, opened: &Value, edited: &Value) -> bool {
+        if self
+            .held_back
+            .iter()
+            .any(|item| item.kind == kind && library_ids_match(&item.id, id))
+        {
+            return true;
+        }
+        self.deleted(kind, id)
+            && !self.elsewhere.took(self.publishes(kind, id), kind, id)
+            && changes_content(&schema(kind_of(kind)), opened, edited)
     }
 
     fn upsert(&self, kind: TeamLibraryKind, id: String, fields: Value, own: bool) -> Planned {
@@ -657,7 +692,15 @@ fn edit(
     let held = view.held(kind, &id).map(|held| held.fields.clone());
     let held = match (held, conflict) {
         (Some(held), None | Some(Contested { members: Some(_), .. })) => held,
-        (None, None) => return Ok(Some(view.upsert(kind, id, edited, false))),
+        (None, None) => {
+            if (opened.as_ref()).is_some_and(|opened| !view.takes_edit(kind, &id, opened, &edited)) {
+                return Err(TeamLibraryError::ItemGone);
+            }
+            let own = opened.is_some()
+                && view.deleted(kind, &id)
+                && view.elsewhere.shares(view.publishes(kind, &id), kind, &id);
+            return Ok(Some(view.upsert(kind, id, edited, own)));
+        }
         _ if mine.is_some_and(same) => return Ok(None),
         _ => return Err(TeamLibraryError::InConflict),
     };

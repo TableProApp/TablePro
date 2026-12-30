@@ -86,6 +86,10 @@ impl SyncError {
             Self::Adapter(error) => error.code(),
             Self::TeamLibrary(error) => error.code(),
             Self::Rejected { .. } => "sync.rejected",
+            // Approving the device again would not help.
+            Self::Locked {
+                cause: LockCause::UpdateNeeded,
+            } => "sync.update_needed",
             Self::Locked { .. } => "sync.locked",
             Self::TypedBackWrong => "sync.typed_back_wrong",
             Self::WrongRecoveryKey => "sync.wrong_recovery_key",

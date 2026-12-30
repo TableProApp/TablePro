@@ -56,7 +56,11 @@ pub enum QueryMoveStateTag {
     Waiting,
     // Goes on by itself once `code` no longer holds, which may take the person or the team's owner; both copies show.
     // `sync.team_library.only_on_this_computer` is a copy in My Queries that does not sync, as when its connection is not
-    // on this person's list. The rest are the team's own problem code, `sync.locked`, or a `sync.` code of the account.
+    // on this person's list. `sync.team_library.not_in_icloud` waits for a pass of iCloud that leaves the copy there, and
+    // `sync.team_library.my_queries_not_synced` for the chosen provider to run again, as after a policy forbade it.
+    // `sync.account_choice` waits for the person's Move my data or Start empty. The rest are the team's own problem code,
+    // `sync.locked`, `sync.update_needed`, or another `sync.` code of the account.
+    // One taken back can be blocked with no copy in `to`: this device cannot read whether `to` has one.
     Blocked {
         code: String,
     },
@@ -81,6 +85,10 @@ pub enum QueryMoveStateTag {
         code: String,
         kept_both: bool,
     },
+    // A notice until `dismiss_query_move` or the next move of it. The item was moved, or its move taken back, and then
+    // its other copy was deleted on another device, so the core put it back in `from`, or in My Queries when `from`
+    // takes no writes.
+    CameBack,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -193,6 +201,7 @@ fn status_info(status: QueryMoveStatus) -> QueryMoveStatusInfo {
                 newer_fields,
             },
             QueryMoveState::Refused { code, kept_both } => QueryMoveStateTag::Refused { code, kept_both },
+            QueryMoveState::CameBack => QueryMoveStateTag::CameBack,
         },
     }
 }
@@ -276,7 +285,8 @@ impl SyncService {
         .await
     }
 
-    // Ends a `Refused` one, and any whose `has_source` is false. No copy is deleted. Any other move goes on.
+    // Ends a `Refused` one, a `CameBack` notice, any whose `has_source` is false, and one that is `Blocked` after it was
+    // taken back. No copy is deleted. Any other move goes on.
     pub async fn dismiss_query_move(
         &self,
         expected_owner: TeamLibraryOwnerArg,
@@ -294,6 +304,7 @@ impl SyncService {
     // An editor's save of a team's own query, or a folder's rename: only the named items go up. A field this edit left
     // alone keeps what a teammate made of it since; one both changed is a conflict, as `conflicts` counts.
     // A field an open conflict asks about fails the save with `sync.team_library.in_conflict`, and nothing is saved.
+    // An item that moved away fails it with `sync.team_library.item_gone`, which names no item, so send one per save.
     pub async fn save_team_queries(
         &self,
         expected_owner: TeamLibraryOwnerArg,

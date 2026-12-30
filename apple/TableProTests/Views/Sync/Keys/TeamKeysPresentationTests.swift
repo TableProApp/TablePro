@@ -262,6 +262,33 @@ struct TeamKeysPresentationTests {
         #expect(!TeamKeysPresentation.memberTitle(member).contains(F.ana))
     }
 
+    @Test("A key change this version can't finish says to update TablePro, where it fails and in the notice")
+    func rotationBlockedSaysToUpdate() {
+        let wait = TeamLibraryWait(teamID: "t1", teamName: "Acme", role: .editor, reason: .rotationBlocked)
+
+        for text in [
+            TeamKeysFailureText.message(code: "sync.team_library.rotation_blocked"),
+            TeamLibraryWaitPresentation(wait).detail,
+        ] {
+            #expect(text.contains("Update TablePro."))
+        }
+    }
+
+    @Test("Each reason a query move waits, stops or came back has words of its own")
+    func queryMoveWords() {
+        let codes = [
+            "sync.update_needed", "sync.account_choice", "sync.team_library.update_needed", "sync.team_library.rotation_blocked",
+            "sync.team_library.only_on_this_computer", "sync.team_library.not_in_icloud",
+            "sync.team_library.my_queries_not_synced", "sync.team_library.came_back", "sync.team_library.item_gone",
+            "sync.team_library.item_differs", "sync.team_library.malformed",
+            "sync.team_library.still_moving", "sync.team_library.in_conflict", "sync.locked",
+        ]
+        let words = Set(codes.map { TeamKeysFailureText.message(code: $0) })
+
+        #expect(words.count == codes.count)
+        #expect(!words.contains(TeamKeysFailureText.message(code: "sync.cancelled")))
+    }
+
     @Test("Failures read by the server's code, a step-up the person closed shows nothing")
     func failureWords() {
         #expect(TeamKeysFailureText.message(F.rejected("create_only")) == TeamKeysFailureText.rejected("create_only"))

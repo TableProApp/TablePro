@@ -1210,12 +1210,24 @@ struct ProviderMovesTests {
     }
 
     @Test("The engine's codes map to words that never name the engine", arguments: [
-        "sync.network", "sync.locked", "sync.license_expired", "sync.signed_out", "sync.unimplemented"
+        "sync.network", "sync.locked", "sync.update_needed", "sync.account_choice", "sync.license_expired", "sync.signed_out",
+        "sync.unimplemented"
     ])
     func messagesForCodes(code: String) {
         let message = ProviderMoves.message(forCode: code)
         #expect(!message.isEmpty)
         #expect(!message.contains(code))
+    }
+
+    @Test("An account that waits for an update or a choice says so, never to approve this Mac or to try again", arguments: [
+        "sync.update_needed", "sync.account_choice"
+    ])
+    func waitsForThePerson(code: String) {
+        let message = ProviderMoves.message(forCode: code)
+
+        #expect(message != ProviderMoves.message(forCode: "sync.locked"))
+        #expect(message != ProviderMoves.message(forCode: ""))
+        #expect(message == TeamKeysFailureText.message(code: code))
     }
 
     @Test("An iCloud code names its reason, never the move's catch-all", arguments: [

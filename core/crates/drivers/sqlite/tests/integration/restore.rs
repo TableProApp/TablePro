@@ -84,6 +84,15 @@ fn files_in(directory: &Path) -> Vec<String> {
     files
 }
 
+/// Apple's SQLite leaves the write-ahead log and its index behind.
+fn left_after_close(directory: &Path) -> Vec<String> {
+    let mut files = files_in(directory);
+    if cfg!(all(target_vendor = "apple", not(feature = "sqlcipher"))) {
+        files.retain(|name| !name.ends_with("-wal") && !name.ends_with("-shm"));
+    }
+    files
+}
+
 fn beside(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(format!("{}{suffix}", path.display()))
 }
@@ -192,7 +201,7 @@ async fn a_backup_with_pages_of_another_size_is_restored() {
             assert_whole(connection.as_ref()).await;
             connection.close().await.unwrap();
             assert_eq!(
-                files_in(file.directory()),
+                left_after_close(file.directory()),
                 ["backup.db", "test.sqlite3"],
                 "{mode} {size}"
             );
@@ -370,11 +379,11 @@ async fn the_database_itself_and_what_is_no_file_are_refused() {
         own.push(sidecar);
     }
 
-    for path in own {
+    for path in &own {
         assert_eq!(
-            connection.restore_from_file(&path, call()).await,
+            connection.restore_from_file(path, call()).await,
             Err(DriverError::FileIo {
-                path,
+                path: path.clone(),
                 kind: ErrorKind::ResourceBusy,
             })
         );
@@ -389,6 +398,14 @@ async fn the_database_itself_and_what_is_no_file_are_refused() {
         connection.restore_from_file(&folder, call()).await,
         Err(DriverError::NotADatabase { path: folder })
     );
+    connection.close().await.unwrap();
+
+    // A new connection: on macOS 15 the one above answers SQLITE_IOERR_VNODE after what was put beside its file.
+    for path in &own[1..] {
+        // The close may have taken a log with it.
+        let _ = std::fs::remove_file(path);
+    }
+    let connection = file.open().await;
     assert_eq!(names(connection.as_ref()).await, only("live"));
     connection.close().await.unwrap();
 }

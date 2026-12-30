@@ -83,6 +83,7 @@ impl Pusher<'_> {
                     for row in approval::rows_of(txn.as_mut(), &key).await? {
                         txn.delete(&RowKey::Approval(row.key, row.field)).await?;
                     }
+                    report.gone.push(key.clone());
                     txn.delete(&RowKey::Base(key)).await?;
                     report.deleted = report.deleted.saturating_add(1);
                 }

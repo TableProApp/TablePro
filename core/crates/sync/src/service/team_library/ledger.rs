@@ -2,7 +2,9 @@
 // device's own. It lands in the same save as the items it is about.
 
 use tablepro_records::record_id::library_ids_match;
-use tablepro_storage::{TeamLibraryKind, TeamLibraryLedger, TeamLibraryMove, TeamLibraryRef, TeamLibraryStore};
+use tablepro_storage::{
+    TeamLibraryDeparted, TeamLibraryKind, TeamLibraryLedger, TeamLibraryMove, TeamLibraryRef, TeamLibraryStore,
+};
 
 use super::super::ServiceSync;
 use crate::api::error::SyncError;
@@ -15,6 +17,35 @@ pub(super) struct Ledger {
     pub(super) ended: Vec<(TeamLibraryMove, String)>,
     // A row as it was, and as it is now.
     pub(super) changed: Vec<(TeamLibraryMove, TeamLibraryMove)>,
+    // The copies this save deletes, or the one about to be deleted from My Queries, which is another file.
+    pub(super) departed: Vec<TeamLibraryDeparted>,
+    // Departures with nothing left to watch.
+    pub(super) settled: Vec<TeamLibraryDeparted>,
+    // What came back, as the notice of it.
+    pub(super) back: Vec<TeamLibraryMove>,
+}
+
+fn put_there_by_a_move(ledger: &mut TeamLibraryLedger<'_>, team: &str, kind: TeamLibraryKind, id: &str) {
+    let local = ledger.local(team);
+    if !local.moved_in.iter().any(|held| held.names(kind, id)) {
+        local.moved_in.push(TeamLibraryRef {
+            kind,
+            id: id.to_owned(),
+        });
+    }
+}
+
+// The item left the place earlier departures count on, so they count on where it went. One that is back where it left
+// from has nothing to watch.
+fn depart(departed: &mut Vec<TeamLibraryDeparted>, gone: TeamLibraryDeparted) {
+    departed.retain(|held| !(held.names(gone.kind, &gone.id) && held.from == gone.from));
+    for held in departed.iter_mut().filter(|held| held.names(gone.kind, &gone.id)) {
+        if held.relies_on == gone.from {
+            held.relies_on.clone_from(&gone.relies_on);
+        }
+    }
+    departed.retain(|held| held.relies_on != held.from);
+    departed.push(gone);
 }
 
 impl Ledger {
@@ -26,7 +57,13 @@ impl Ledger {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.began.is_empty() && self.over.is_empty() && self.ended.is_empty() && self.changed.is_empty()
+        self.began.is_empty()
+            && self.over.is_empty()
+            && self.ended.is_empty()
+            && self.changed.is_empty()
+            && self.departed.is_empty()
+            && self.settled.is_empty()
+            && self.back.is_empty()
     }
 
     pub(super) fn write(self, ledger: &mut TeamLibraryLedger<'_>) {
@@ -53,14 +90,22 @@ impl Ledger {
             if let Some(team) = &row.to {
                 let local = ledger.local(team);
                 local.declined.retain(|held| !row.names(held.kind, &held.id));
-                if !local.moved_in.iter().any(|held| held.names(row.kind, &row.id)) {
-                    local.moved_in.push(TeamLibraryRef {
-                        kind: row.kind,
-                        id: row.id.clone(),
-                    });
-                }
+                put_there_by_a_move(ledger, team, row.kind, &row.id);
             }
             ledger.moves.push(row);
+        }
+        ledger.departed.retain(|held| !self.settled.contains(held));
+        for gone in self.departed {
+            depart(ledger.departed, gone);
+        }
+        for notice in self.back {
+            ledger
+                .moves
+                .retain(|held| held.ended.is_none() || !held.names(notice.kind, &notice.id));
+            if let Some(team) = &notice.from {
+                put_there_by_a_move(ledger, team, notice.kind, &notice.id);
+            }
+            ledger.moves.push(notice);
         }
     }
 }

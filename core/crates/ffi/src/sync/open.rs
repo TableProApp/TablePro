@@ -177,7 +177,7 @@ impl Core {
     }
 
     // As `synced_history`. An iOS app opens sync in the background, when the history's file may still be locked.
-    async fn synced_saved_queries(&self) -> Option<SavedQueryDatabase> {
+    pub(super) async fn synced_saved_queries(&self) -> Option<SavedQueryDatabase> {
         self.paths.as_ref()?;
         match self.saved_query_database().await {
             Ok(store) => Some(store.database.clone()),

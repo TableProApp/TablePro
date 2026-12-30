@@ -20,7 +20,7 @@ mod transfers;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
-pub use team_library::keep_team_pins;
+pub use team_library::{keep_departed_queries, keep_team_pins};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -43,8 +43,8 @@ use crate::api::state::{
 };
 use crate::api::transport::{ServiceTransport, TransportError};
 use crate::engine::{
-    Adapters, ChangeSignal, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, StopSignal, Waiting,
-    retry_after_ms, retryable,
+    Adapters, ChangeSignal, Clock, EngineEvents, EngineHooks, Journal, JournalEntry, JournalIds, QueryCarrier,
+    StopSignal, Waiting, retry_after_ms, retryable,
 };
 use crate::keys::newer_suite::holds_keys_back;
 use crate::moves::Arrival;
@@ -74,6 +74,8 @@ pub struct ServiceParts {
     pub categories: SyncCategories,
     // Known before the first pass, so no pass of a device on iCloud or Off ever carries personal data.
     pub mode: ServiceMode,
+    // Who carries My Queries while `mode` leaves them out.
+    pub carrier: QueryCarrier,
     // This account follows another account or server on this device: the changes the last one's file held unsent,
     // which the opener counts with `unsent_changes`. Nothing personal goes up until the person chooses (0054,
     // Another account or server).
@@ -100,6 +102,7 @@ pub struct ServiceSync {
     events: Option<Arc<dyn EngineEvents>>,
     // Changed only under the session lock, so one pass and one decision each see one mode.
     mode: Mutex<ServiceMode>,
+    carrier: QueryCarrier,
     // What the last full pass found to send, per scope, so the count shown leaves out the scopes that rest.
     queued: Mutex<HashMap<ScopeName, usize>>,
     // The managed values forbid personal data on TablePro Sync for this engine's life.
@@ -230,6 +233,8 @@ struct PassCtx {
     refused_plain: HashSet<ScopeName>,
     // Scopes the network cut off this pass: the others still pull and push, and the pass fails with the first.
     cut_off: Vec<(ScopeName, SyncError)>,
+    // Scopes this pass pulled to the end with their records readable.
+    read_to_end: HashSet<ScopeName>,
     report: PassReport,
 }
 
@@ -282,6 +287,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
     let scope = ScopeName::Personal;
     for table in [
         Table::Bases,
+        Table::PendingBases,
         Table::Held,
         Table::Deferred,
         Table::Approvals,
@@ -290,7 +296,7 @@ async fn drop_personal_rows(txn: &mut dyn StateTxn) -> Result<(), SyncError> {
     ] {
         for row in txn.scan(&RowRange::Scope(table, scope)).await? {
             let key = match &row {
-                Row::Base(row) => &row.key,
+                Row::Base(row) | Row::PendingBase(row) => &row.key,
                 Row::Held(row) => &row.key,
                 Row::Deferred(row) => &row.key,
                 Row::Approval(row) => &row.key,
@@ -318,6 +324,7 @@ pub(crate) async fn begin(state: &Arc<dyn StateStore>) -> Result<Box<dyn StateTx
 
 impl ServiceSync {
     pub fn new(parts: ServiceParts) -> Self {
+        parts.carrier.service_wakes(&parts.journal);
         Self {
             transport: parts.transport,
             state: parts.state,
@@ -333,6 +340,7 @@ impl ServiceSync {
             journal: parts.journal,
             events: parts.events,
             mode: Mutex::new(parts.mode),
+            carrier: parts.carrier,
             queued: Mutex::default(),
             policy_forbids: std::sync::atomic::AtomicBool::new(false),
             stale_move_dropped: std::sync::atomic::AtomicBool::new(false),
@@ -661,11 +669,13 @@ impl ServiceSync {
             asked_again: HashSet::new(),
             refused_plain: HashSet::new(),
             cut_off: Vec::new(),
+            read_to_end: HashSet::new(),
             report: PassReport::default(),
         };
         self.read_key_state(&mut ctx).await?;
         self.read_sealing(&mut ctx).await?;
         ctx.report.unsealed_server = ctx.unsealed_server;
+        let departed = self.departures_before_pull().await;
         let mut scopes = self.reachable(&ctx);
         // The session's steps and the approval arrive in the personal scope alone (0056), so the sheet's poll costs the
         // scopes body and one pull whatever the teams (0051, Rate limits).
@@ -682,6 +692,7 @@ impl ServiceSync {
             }
         }
         self.push_back(&mut ctx).await?;
+        self.departures_after_pull(&ctx, &departed).await;
         // A key flow's failure ends the pass only after the rest of it ran, so the records still go up. The sheet's own
         // session moves on at each of its polls (`approval_session`), so its poll resumes no flow.
         let flows = if ctx.approval_poll {
@@ -694,6 +705,7 @@ impl ServiceSync {
             (Err(pushed), Err(flow)) => Err(longer_wait(pushed, flow)),
             (pushed, flows) => pushed.and(flows),
         }?;
+        self.departures_after_push(&departed).await;
         Ok(ctx.report)
     }
 

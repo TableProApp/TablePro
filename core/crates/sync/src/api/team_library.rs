@@ -467,6 +467,8 @@ pub enum QueryMoveState {
         code: String,
         kept_both: bool,
     },
+    // This device had deleted the item from `from`, and then found it nowhere else, so it is in `from` again.
+    CameBack,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -590,6 +592,15 @@ pub enum TeamLibraryError {
     // Its connection is not on this person's list, or stays on this computer, so personal sync does not carry the query.
     #[error("the item would stay on this computer only")]
     OnlyOnThisComputer,
+    // iCloud carries My Queries, and its last pass did not leave the copy there as it is here.
+    #[error("iCloud is not known to have the item yet")]
+    NotInIcloud,
+    // The provider the person chose for their own data does not run, as while a policy forbids it.
+    #[error("My Queries does not sync now")]
+    MyQueriesNotSynced,
+    // The notice of a query put back: the copy its move or undo counted on went from the other place too.
+    #[error("the item came back, since its other copy was deleted")]
+    CameBack,
     // An earlier delete did not finish: nothing of the owner's Team Library is read until one does.
     #[error("the Team Library data waits for its delete")]
     DeletePending,
@@ -616,6 +627,10 @@ pub enum TeamLibraryError {
     UpdateNeeded,
     #[error("the team's key has to change first")]
     RotationDue,
+    // No sync ends the wait: this build cannot read the newest keys of someone who holds the team's, or the person has
+    // to confirm someone again after a recovery (0108).
+    #[error("the team's key has to change first, and that waits for the person")]
+    RotationBlocked,
     // Something stands in the way of turning encryption on, or someone new would lose the library: read it again.
     #[error("the team is not ready to be encrypted")]
     NotReady,
@@ -647,6 +662,9 @@ impl TeamLibraryError {
             Self::StillMoving => "sync.team_library.still_moving",
             Self::InConflict => "sync.team_library.in_conflict",
             Self::OnlyOnThisComputer => "sync.team_library.only_on_this_computer",
+            Self::NotInIcloud => "sync.team_library.not_in_icloud",
+            Self::MyQueriesNotSynced => "sync.team_library.my_queries_not_synced",
+            Self::CameBack => "sync.team_library.came_back",
             Self::DeletePending => "sync.team_library.delete_pending",
             Self::DeleteFailed { .. } => "sync.team_library.delete_failed",
             Self::IdCaseCollision => "sync.team_library.id_case_collision",
@@ -656,6 +674,7 @@ impl TeamLibraryError {
             Self::SealingUndone => "sync.team_library.sealing_undone",
             Self::UpdateNeeded => "sync.team_library.update_needed",
             Self::RotationDue => "sync.team_library.rotation_due",
+            Self::RotationBlocked => "sync.team_library.rotation_blocked",
             Self::NotReady => "sync.team_library.not_ready",
             Self::NotOwner => "sync.team_library.not_owner",
             Self::EncryptionUnavailable => "sync.team_library.encryption_unavailable",
