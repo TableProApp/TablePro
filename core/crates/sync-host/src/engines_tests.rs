@@ -284,6 +284,7 @@ async fn a_service_holds_its_stream_only_in_front_and_none_once_closed() {
         store_journal: StoreJournal::new(),
         team_library: None,
         secrets: None,
+        carrier: tablepro_sync::engine::QueryCarrier::icloud(),
     };
     let link = ServiceLink {
         origin: tablepro_keys::encoding::Origin::parse("https://sync.example.com").unwrap(),
