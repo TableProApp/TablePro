@@ -10673,7 +10673,7 @@ New fingerprint: {2}</value>
     <value>Rotate the team key?</value>
   </data>
   <data name="TeamRotateMessage" xml:space="preserve">
-    <value>Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.</value>
+    <value>Everyone marked Confirmed gets the new key. A lost computer may have confirmed someone, so check who is marked Confirmed first. New passwords for this team can be saved again once it's done.</value>
   </data>
   <data name="TeamRotateWithoutTitle" xml:space="preserve">
     <value>Rotate the team key without {0}?</value>
