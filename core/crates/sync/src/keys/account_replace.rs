@@ -145,6 +145,11 @@ impl KeyService {
             self.drafts().remove(draft);
             return Ok(FinishOutcome::Applied);
         }
+        let (mut txn, own) = if held.is_none() {
+            self.moved_past_a_restore(txn, draft, own, &keep_ids, &keepable).await?
+        } else {
+            (txn, own)
+        };
         let av = own.av.next()?;
         self.no_activation_waiting(txn.as_mut(), av).await?;
         let candidates = self.rotation_candidates(txn.as_mut(), av).await?;
@@ -314,6 +319,64 @@ impl KeyService {
         keepable: &[KeyDeviceId],
         av: Version,
     ) -> Result<BuiltReplace, SyncError> {
+        let kept = self.kept_by_replace(txn, own, keep, keepable).await?;
+        let previous = self.previous_personal_keys(txn).await?;
+        self.drafts().with(draft, |held: &mut ReplaceDraft| {
+            let (current, next) = held.secrets.take().ok_or(SyncError::Unknown { what: "draft" })?;
+            let (objects, keys) = self.replace_objects(&current, &next, own, &kept, av, &previous)?;
+            let built = BuiltReplace {
+                av,
+                keep: keep.to_vec(),
+                objects,
+                keys,
+            };
+            held.built = Some(built.clone());
+            Ok(built)
+        })?
+    }
+
+    // The account as the replace starts from it: past the two changes it owes after a restore, if it does.
+    async fn moved_past_a_restore(
+        &self,
+        mut txn: Box<dyn StateTxn>,
+        draft: DraftId,
+        own: OwnAccount,
+        keep: &[KeyDeviceId],
+        keepable: &[KeyDeviceId],
+    ) -> Result<(Box<dyn StateTxn>, OwnAccount), SyncError> {
+        self.no_activation_waiting(txn.as_mut(), own.av.next()?).await?;
+        let kept = match self.kept_by_replace(txn.as_mut(), &own, keep, keepable).await {
+            Ok(kept) => kept,
+            Err(error) => {
+                self.drafts().remove(draft);
+                return Err(error);
+            }
+        };
+        drop(txn);
+        let current = self.drafts().with(draft, |held: &mut ReplaceDraft| {
+            held.secrets
+                .as_ref()
+                .map(|(current, _)| current.clone())
+                .ok_or(SyncError::Unknown { what: "draft" })
+        })??;
+        // The account may have moved on since the draft began: R must still be its recovery key.
+        if current.identity_seed(self.origin(), self.account())?.public()? != own.ik {
+            self.drafts().remove(draft);
+            return Err(SyncError::WrongRecoveryKey);
+        }
+        self.change_keys_before_replace(&current, &own, &kept).await?;
+        let mut txn = self.begin().await?;
+        let own = self.rotating_account(txn.as_mut()).await?;
+        Ok((txn, own))
+    }
+
+    async fn kept_by_replace(
+        &self,
+        txn: &mut dyn StateTxn,
+        own: &OwnAccount,
+        keep: &[KeyDeviceId],
+        keepable: &[KeyDeviceId],
+    ) -> Result<Vec<KeptDevice>, SyncError> {
         let mut kept = vec![KeptDevice::of(&own.device)?];
         let certified = self.certified_pins(txn, own).await?;
         for key_device in keep {
@@ -332,23 +395,7 @@ impl KeyService {
                 None => return Err(KeysError::NotCompared.into()),
             }
         }
-        let previous = self.previous_personal_keys(txn).await?;
-        self.drafts().with(draft, |held: &mut ReplaceDraft| {
-            let (current, next) = held.secrets.take().ok_or(SyncError::Unknown { what: "draft" })?;
-            // The account may have moved on since the draft began: R must still be its recovery key.
-            if current.identity_seed(self.origin(), self.account())?.public()? != own.ik {
-                return Err(SyncError::WrongRecoveryKey);
-            }
-            let (objects, keys) = self.replace_objects(&current, &next, own, &kept, av, &previous)?;
-            let built = BuiltReplace {
-                av,
-                keep: keep.to_vec(),
-                objects,
-                keys,
-            };
-            held.built = Some(built.clone());
-            Ok(built)
-        })?
+        Ok(kept)
     }
 
     // This device's own objects of a rotation to `av` that never applied: its certificate and blob, the device
@@ -440,6 +487,7 @@ impl KeyService {
             return Err(SyncError::Rejected { code });
         }
         self.drop_candidates(txn.as_mut(), ScopeName::Personal, objects).await?;
+        self.end_second(txn.as_mut(), av).await?;
         txn.delete(&RowKey::KeyPending(PendingFlow::AccountRotation { av }))
             .await?;
         txn.commit().await?;

@@ -581,7 +581,14 @@ public sealed partial class TeamKeysView : UserControl
         return Card(
             "TeamStoppedDevice",
             who,
-            Strings.Format(device.CanReconfirm ? "TeamStoppedAt" : "TeamStoppedAtOthers", device.Version),
+            Strings.Format(
+                device switch
+                {
+                    { CanReconfirm: true } => "TeamStoppedAt",
+                    { ConfirmedAgain: true } => "TeamStoppedConfirmedAgain",
+                    _ => "TeamStoppedAtOthers",
+                },
+                device.Version),
             action);
     }
 

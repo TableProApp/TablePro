@@ -418046,6 +418046,9 @@
         }
       }
     },
+    "Stopped at version %lld. You confirmed it again. If it stays here after it syncs, replace your recovery key." : {
+
+    },
     "Stopped Devices" : {
       "localizations" : {
         "fr" : {
@@ -502340,6 +502343,12 @@
           }
         }
       }
+    },
+    "this Mac can't open the team's copy" : {
+
+    },
+    "This Mac can't open the team's copy of an item you changed. Ask a teammate to change that item and save it." : {
+
     },
     "This Mac can't remove “%@”" : {
       "localizations" : {

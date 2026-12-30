@@ -160,7 +160,8 @@ internal static partial class Mapping
             stopped.IsSelf,
             stopped.Device,
             stopped.Version,
-            stopped.CanReconfirm))])
+            stopped.CanReconfirm,
+            stopped.ConfirmedAgain))])
     {
         SoleConfirmer = keys.SoleConfirmer,
         HoldersKnown = keys.HoldersKnown,

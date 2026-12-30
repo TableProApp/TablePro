@@ -105,6 +105,9 @@ impl KeyService {
                 return Ok(None);
             }
         };
+        if !self.comes_next(av, &steps).await? {
+            return Ok(None);
+        }
         match self.rotation_standing_locked(av, &steps).await? {
             Standing::Theirs => {
                 self.drop_lost_rotation(av, &steps).await?;
@@ -124,6 +127,11 @@ impl KeyService {
                 }
             }
             Standing::Ours => {}
+        }
+        // The second change's own steps rotate the teams, under keys every teammate can follow.
+        let mut txn = self.begin().await?;
+        if self.second_steps(txn.as_mut(), av).await?.is_some() {
+            return Ok(None);
         }
         Ok(Some((av, steps)))
     }
