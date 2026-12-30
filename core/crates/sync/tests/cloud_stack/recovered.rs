@@ -2,7 +2,8 @@
 // all the while. The owner's new computer changes the team's key, and sends anything sealed with it, only once the owner
 // confirmed each of them there again.
 
-use tablepro_sync::api::team_library::TeamLibraryControl;
+use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamPublish};
+use uuid::Uuid;
 
 use crate::computer::Computer;
 use crate::rehearsal::Rehearsal;
@@ -55,40 +56,54 @@ async fn teammates_read_an_encrypted_library_on() {
 async fn teammates_read_shared_passwords_on() {
     let mut team = Box::pin(Rehearsal::started(small_library())).await;
     team.confirm(&team.chi).await;
-    Box::pin(shares_passwords(&mut team)).await;
+    let billing = Box::pin(shares_passwords(&mut team)).await;
     let new = Box::pin(the_owner_recovers(&team)).await;
     let reads = [&new, &team.ben, &team.chi];
     check_unencrypted(team.team, &team.library, "nobody confirmed again", &reads).await;
 
-    let on_the_server = passwords(&team).await;
-    assert!(!on_the_server.is_empty());
-    let id = team.library.add_connection_with_secrets("Shared from the new computer");
-    let connection = team.library.connection(id).saved();
-    new.sync()
-        .publish_team_connections(team.team, vec![connection])
-        .await
-        .expect("a connection kept");
+    // Nothing of it is sealed.
+    let id = team.library.add_connection("Without a password");
+    let published = publishes(&new, &team, vec![team.library.connection(id).saved()]).await;
+    went_up(&published);
+    check_unencrypted(team.team, &team.library, "a connection without a password", &reads).await;
+
+    let before = team.library.clone();
+    let on_the_server = library_rows(&team).await;
+    let changed = team.library.change_secrets(billing);
+    let id = team.library.add_connection_with_secrets("With a password");
+    let added = team.library.connection(id).saved();
+    // Each waits whole: no copy of it goes up without its password.
+    let published = publishes(&new, &team, vec![changed, added]).await;
+    assert_eq!(
+        (published.unsent, published.problem.as_deref()),
+        (2, Some("sync.team_library.rotation_due")),
+        "{published:?}"
+    );
     settle(&reads).await;
-    assert_eq!(passwords(&team).await, on_the_server, "nobody confirmed again");
+    assert_eq!(library_rows(&team).await, on_the_server, "nobody confirmed again");
 
     Box::pin(everyone_is_confirmed_again(&team, &new, async || {
-        assert_eq!(passwords(&team).await, on_the_server, "one confirmed again");
+        assert_eq!(library_rows(&team).await, on_the_server, "one confirmed again");
+        shows("one confirmed again", team.team, &before, &[&team.ben, &team.chi]).await;
     }))
     .await;
     check_unencrypted(team.team, &team.library, "everyone confirmed again", &reads).await;
 }
 
-async fn shares_passwords(team: &mut Rehearsal) {
+async fn shares_passwords(team: &mut Rehearsal) -> Uuid {
     let id = team.library.add_connection_with_secrets("Billing");
-    let connection = team.library.connection(id).saved();
-    let published = team
-        .ana
-        .sync()
-        .publish_team_connections(team.team, vec![connection])
-        .await
-        .expect("a publish");
+    let published = publishes(&team.ana, team, vec![team.library.connection(id).saved()]).await;
     went_up(&published);
     settle(&[&team.ana, &team.ben, &team.chi]).await;
+    id
+}
+
+async fn publishes(computer: &Computer, team: &Rehearsal, connections: Vec<TeamConnection>) -> TeamPublish {
+    computer
+        .sync()
+        .publish_team_connections(team.team, connections)
+        .await
+        .expect("a publish")
 }
 
 // Every one of them still holds the key the team had, and reads everything with it.
@@ -131,11 +146,5 @@ async fn holds(team: &Rehearsal, computers: &[&Computer], version: u32) {
 async fn library_rows(team: &Rehearsal) -> Vec<StoredRecord> {
     let mut rows = stored(team.team).await;
     rows.retain(|row| !row.kind.starts_with("key."));
-    rows
-}
-
-async fn passwords(team: &Rehearsal) -> Vec<StoredRecord> {
-    let mut rows = stored(team.team).await;
-    rows.retain(|row| row.kind == "secret_envelope");
     rows
 }
