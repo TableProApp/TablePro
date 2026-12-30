@@ -427,7 +427,7 @@ pub enum VaultKeyInfo {
     Unconfirmed,
     // This person accepts the new key of `person` first.
     KeysChanged { person: VaultPersonInfo },
-    // The words of `person` didn't match when this person compared them, and they compare again: `words_compared`.
+    // The words or keys of `person` didn't match on one of this account's devices. They are compared again: `words_compared`.
     WordsDiffer { person: VaultPersonInfo },
     // Nobody whose key this device can check stands behind the vault's key.
     Refused { ends: VaultKeyEndInfo },
@@ -461,7 +461,7 @@ pub enum VaultKeyWaitInfo {
     CompareOwner { owner: VaultPersonInfo },
     // The Owner's key changed, and this person answers that first: `account_key_change`.
     OwnerKeysChanged { owner: VaultPersonInfo },
-    // The Owner's words didn't match when this person compared them, and they compare again: `words_compared`.
+    // The Owner's words or keys didn't match on one of this account's devices. They are compared again: `words_compared`.
     OwnerWordsDiffer { owner: VaultPersonInfo },
     // The vault lacks the Owner's newest certificate, which the server or the Owner's app brings.
     OwnerKeys { owner: VaultPersonInfo },

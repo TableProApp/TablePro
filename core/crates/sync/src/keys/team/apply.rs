@@ -117,6 +117,10 @@ impl KeyService {
         let mut txn = self.begin().await?;
         let mut book = self.load_team(&mut *txn, team).await?;
         let before = book.row().cloned();
+        // A vault is joined once the roster read after these objects says who made it, not on an earlier one (0163).
+        if before.is_none() {
+            book.await_founders();
+        }
         // The replay position: the newest version record the server served at or before each place, which the
         // honest server writes by, apart from the version this device verified. Only a pull moves it, from where the
         // engine says the page stands, never back from the one stored (0056, Rollback, In order; 0054, `scopes`).

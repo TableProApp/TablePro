@@ -64,7 +64,7 @@ This is for every vault but a team's first, where 0056 stays as it is.
   - The server can name anyone. It still needs a version signed by the key this device pinned for that person, and it can't make one.
   - It can name someone who works with it, or an account it made up and put in the vault. Then a new device takes that person's key. This check doesn't stop that. The Owner sees the account among the vault's people, and holds another key.
   - It can hide that the scope is a vault of a team. Then 0056's joining rule applies, as in a first vault.
-- **It is asked in each pass while the device holds no version of the vault,** and once after a start of the app for the vault's row. A failed call isn't an answer: the device waits and asks in the next pass. A list without this vault, or a vault without a creator, is an answer.
+- **It is asked in each pass while the device holds no version of the vault,** and once after a start of the app for the vault's row. A failed call isn't an answer: the device waits and asks in the next pass. A list without this vault, or a vault without a creator, is an answer. The key objects a pass brings are kept first and judged on the answer after them, so a creator who left meanwhile no longer counts.
 - **A device that holds a version follows 0056** (Verifying and advancing). Who made the vault changes nothing for it.
 
 ### The founders' apps change a key nobody new can check
@@ -91,11 +91,11 @@ The core answers one of these for each vault but the first (`vault_key`), and th
 | `Starting { Pass }` | This device was asked, and sends the key | The next pass |
 | `Starting { CompareOwner }` | The key would go to a key nobody compared | This person compares the Owner's words |
 | `Starting { OwnerKeysChanged }` | The Owner's key changed | This person compares the new words |
-| `Starting { OwnerWordsDiffer }` | The Owner's words didn't match | This person compares them again |
+| `Starting { OwnerWordsDiffer }` | The Owner's words or keys didn't match on one of this person's devices | This person compares them again |
 | `Starting { OwnerKeys }` | The vault lacks the Owner's certificate | The server, or the Owner's app |
 | `Unconfirmed` | There is a key, and none of it is for this account | The Owner or an Admin who holds it |
 | `KeysChanged { person }` | The key hangs on a person whose key changed | This person accepts the change |
-| `WordsDiffer { person }` | The key hangs on a person whose words didn't match | This person compares them again |
+| `WordsDiffer { person }` | The key hangs on a person whose words or keys didn't match on one of this person's devices | This person compares them again |
 | `Refused { ends }` | The key goes back to nobody this device can check | As `ends` says |
 | `Held` | This device has the key | |
 | `Held { newcomers_wait }` | This device has it, and someone new would be refused | As `newcomers_wait` says |

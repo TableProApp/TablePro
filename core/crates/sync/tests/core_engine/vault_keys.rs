@@ -131,6 +131,7 @@ async fn a_request_ends_with_the_vault_and_not_before_the_server_lists_it() {
     let (owner_id, creator_id) = (new_account(), new_account());
     let (team, vault) = (TeamId(random_uuid().unwrap()), TeamId(random_uuid().unwrap()));
     server.add_team(team, &[(owner_id, Role::Owner), (creator_id, Role::Editor)]);
+    let owner = signed_in(&server, owner_id, "dev_owner").await;
     let creator = signed_in(&server, creator_id, "dev_creator").await;
 
     creator.keys.request_vault_key(vault).await.unwrap();
@@ -142,8 +143,12 @@ async fn a_request_ends_with_the_vault_and_not_before_the_server_lists_it() {
 
     server.add_team(vault, &[(owner_id, Role::Owner), (creator_id, Role::Admin)]);
     server.set_vault(vault, team, Some(creator_id));
+    owner.pass().await;
     creator.pass().await;
-    assert!(matches!(said(&creator, vault).await, VaultKey::Starting { .. }));
+    let waits = VaultKey::Starting {
+        wait: VaultKeyWait::CompareOwner { owner: owner_id },
+    };
+    assert_eq!(said(&creator, vault).await, waits);
 
     server.set_listed(vault, false);
     creator.pass().await;

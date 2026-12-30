@@ -178,6 +178,12 @@ impl TeamBook {
         self
     }
 
+    pub(crate) fn await_founders(&mut self) {
+        if matches!(self.founders, Founders::Named { .. }) {
+            self.founders = Founders::Unread;
+        }
+    }
+
     pub(crate) fn with_unproven(mut self, unproven: &[Holder]) -> Self {
         self.unproven = unproven.iter().copied().collect();
         self
