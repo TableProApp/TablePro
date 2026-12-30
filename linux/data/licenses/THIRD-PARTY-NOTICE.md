@@ -8642,13 +8642,13 @@ SOFTWARE.
 
 Used by:
 
-- zbus 5.19.0
-- zbus 6.9.0
-- zbus_macros 5.19.0
-- zbus_macros 6.9.0
+- zbus 5.19.2
+- zbus 6.11.0
+- zbus_macros 5.19.2
+- zbus_macros 6.11.0
 - zbus_names 4.3.4
-- zbus_utils 6.2.0
-- zvariant 5.15.0
+- zbus_utils 6.2.1
+- zvariant 5.15.2
 - zvariant_derive 5.15.0
 
 ~~~~text
@@ -8818,7 +8818,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- zocket 0.2.2
+- zocket 0.3.0
 
 ~~~~text
 Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
@@ -8853,7 +8853,7 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- zruntime 0.2.5
+- zruntime 0.3.1
 
 ~~~~text
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
@@ -8882,9 +8882,10 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-The broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its
-benchmark (`benches/broadcast.rs`) come from the async-broadcast crate
-(https://github.com/smol-rs/async-broadcast), under the license above and this notice:
+The broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests
+(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the
+async-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and
+this notice:
 
 Copyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan
 
@@ -10935,7 +10936,7 @@ Used by:
 - typed-path 0.12.3
 - unicode-ident 1.0.24
 - zmij 1.0.23
-- zvariant_utils 4.2.0
+- zvariant_utils 4.2.1
 
 ~~~~text
 Permission is hereby granted, free of charge, to any
