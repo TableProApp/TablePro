@@ -14,8 +14,8 @@ struct ChatGPTCodexCallbackTests {
         "\(method) \(target) HTTP/1.1\r\nHost: localhost:1455\r\n\r\n"
     }
 
-    private static func parse(_ head: String) -> ChatGPTCodexCallback {
-        ChatGPTCodexCallback.parse(requestHead: head, expectedState: state)
+    private static func parse(_ head: String) -> OAuthLoopbackCallback {
+        OAuthLoopbackCallback.parse(requestHead: head, path: ChatGPTCodexCallbackServer.callbackPath, expectedState: state)
     }
 
     @Test("The redirect carrying this sign-in's state yields its code")
@@ -48,7 +48,7 @@ struct ChatGPTCodexCallbackTests {
     @Test("An empty expected state matches nothing")
     func emptyExpectedStateMatchesNothing() {
         let head = Self.head("/auth/callback?code=abc&state=")
-        #expect(ChatGPTCodexCallback.parse(requestHead: head, expectedState: "") == .ignore)
+        #expect(OAuthLoopbackCallback.parse(requestHead: head, path: ChatGPTCodexCallbackServer.callbackPath, expectedState: "") == .ignore)
     }
 
     @Test("An error redirect with this sign-in's state is a denial carrying the server's reason")

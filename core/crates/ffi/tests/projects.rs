@@ -9,10 +9,10 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    ConnectionLibrary, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, FileOpenRequest, HistoryFilterArg,
-    HistoryOutcomeTag, HistoryRun, HistoryRunDetails, HistoryStatusTag, HostConfig, HostSecretError, HostSecrets,
-    LibrarySnapshot, ProfileKindTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, TlsModeTag,
-    TlsSettings,
+    AuthModeTag, ConnectionLibrary, ConnectionRecord, ConnectionSecrets, Core, DatabaseSession, FileOpenRequest,
+    HistoryFilterArg, HistoryOutcomeTag, HistoryRun, HistoryRunDetails, HistoryStatusTag, HostConfig, HostSecretError,
+    HostSecrets, LibrarySnapshot, ProfileKindTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag,
+    TlsModeTag, TlsSettings,
 };
 
 fn in_project(project: Option<String>) -> HistoryFilterArg {
@@ -87,7 +87,7 @@ fn record(name: &str, database: &str) -> ConnectionRecord {
         port: 0,
         database: database.to_owned(),
         username: String::new(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Disable,
             ca_file: None,

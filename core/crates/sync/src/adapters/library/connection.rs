@@ -11,9 +11,10 @@ use tablepro_core::{
     AiPolicy, AuthMode, ClientIdentity, ExternalAccess, NetworkOptions, SafeModeLevel, TlsConfig, TlsMode,
 };
 use tablepro_records::cloudkit::library::{color_name, icon_for_symbol, symbol_for_icon};
-use tablepro_records::schema::{core_driver, wire_type};
+use tablepro_records::schema::{core_driver, opens_a_file, wire_type};
 use tablepro_storage::{
     ConnectionDetails, ConnectionOrigin, DeviceOnly, KnownOrigin, SavedConnection, SavedSshConfig, SshProfile,
+    login_mode_of,
 };
 use uuid::Uuid;
 
@@ -201,6 +202,31 @@ fn auth_mode_named(raw: Option<&str>) -> AuthMode {
     match raw {
         Some("kerberos") => AuthMode::Kerberos,
         _ => AuthMode::Password,
+    }
+}
+
+// What a connection's stored password is. One of another kind must not follow the record that changes it: a file's key
+// or an access token would go to a server as its password, and a password would become the key or the token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasswordKind {
+    Password,
+    FileKey,
+    AccessToken,
+}
+
+// Of a record as it is on the wire. A type this build does not know counts as a server's.
+pub fn password_kind(record: &Value) -> PasswordKind {
+    let engine = text(record, "type").unwrap_or_default();
+    if opens_a_file(engine) {
+        return PasswordKind::FileKey;
+    }
+    let fields = fields_from_wire(record.get("additional_fields"));
+    let login = login_mode_of(engine, auth_mode_named(text(record, "auth_mode")), |key| {
+        fields.get(key).map(String::as_str)
+    });
+    match login {
+        AuthMode::EntraToken => PasswordKind::AccessToken,
+        AuthMode::Password | AuthMode::Kerberos => PasswordKind::Password,
     }
 }
 

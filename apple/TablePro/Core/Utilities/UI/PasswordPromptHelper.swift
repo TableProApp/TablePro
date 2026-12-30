@@ -17,27 +17,22 @@ internal enum PasswordPromptHelper {
         connectionName: String,
         user: String? = nil,
         host: String? = nil,
-        isAPIToken: Bool,
+        kind: ConnectionPasswordKind,
         refused: Bool = false,
         offersRemember: Bool = false
     ) -> SecretPromptRequest {
-        let title = isAPIToken
-            ? String(format: String(localized: "Enter the API Token for “%@”"), connectionName)
-            : String(format: String(localized: "Enter the Password for “%@”"), connectionName)
         var message = ""
         if refused {
-            message = isAPIToken
-                ? String(localized: "The API token wasn’t accepted. Try again.")
-                : String(localized: "The password wasn’t accepted. Try again.")
-        } else if !isAPIToken, let user, !user.isEmpty, let host, !host.isEmpty {
+            message = kind.refusedMessage
+        } else if kind == .password, let user, !user.isEmpty, let host, !host.isEmpty {
             message = String(format: String(localized: "Signing in as “%1$@” on “%2$@”."), user, host)
         }
         return SecretPromptRequest(
-            title: title,
+            title: kind.promptTitle(connectionName: connectionName),
             message: message,
             fields: [SecretPromptField(
                 caption: nil,
-                placeholder: isAPIToken ? String(localized: "API Token") : String(localized: "Password"),
+                placeholder: kind.title,
                 isSecure: true
             )],
             rememberTitle: offersRemember ? String(localized: "Remember in Keychain") : nil
@@ -62,9 +57,9 @@ internal enum PasswordPromptHelper {
     @MainActor
     static func prompt(
         connectionName: String,
-        isAPIToken: Bool = false,
+        kind: ConnectionPasswordKind = .password,
         window: NSWindow? = nil
     ) async -> String? {
-        await ask(request(connectionName: connectionName, isAPIToken: isAPIToken), window: window)?.password
+        await ask(request(connectionName: connectionName, kind: kind), window: window)?.password
     }
 }

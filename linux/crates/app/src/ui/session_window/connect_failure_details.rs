@@ -7,9 +7,9 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use libadwaita as adw;
 use libadwaita::prelude::*;
-use tablepro_core::credentials::SecretKind;
 use tablepro_session::{ConnectSource, SessionKey};
 
+use super::secret_retry::RefusedSecret;
 use super::session_window_command::ConnectFailure;
 use super::{SessionWindow, SessionWindowInput};
 use crate::runtime::DeliverInput;
@@ -21,7 +21,7 @@ const REMEDY: &str = "remedy";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Remedy {
     /// Type the secret the server refused.
-    Reenter(SecretKind),
+    Reenter(RefusedSecret),
     /// Find the database file the saved connection lost.
     Locate,
     /// Open the connect dialog on what failed.
@@ -33,7 +33,7 @@ impl Remedy {
     pub(crate) fn of(source: &ConnectSource, failure: &ConnectFailure) -> Self {
         match source {
             ConnectSource::Saved(_) => match failure.reenter {
-                Some(kind) => Self::Reenter(kind),
+                Some(refused) => Self::Reenter(refused),
                 None if failure.missing_file.is_some() => Self::Locate,
                 None if failure.remedy.is_some() => Self::Edit,
                 None => Self::Retry,
@@ -45,7 +45,7 @@ impl Remedy {
 
     fn label(self, failure: &ConnectFailure) -> String {
         match self {
-            Self::Reenter(kind) => super::secret_retry::reenter_label(kind),
+            Self::Reenter(refused) => refused.label(),
             Self::Locate => crate::i18n::gettext("_Locate File…"),
             Self::Edit => super::edit_label(failure),
             Self::Retry => crate::i18n::gettext("_Try Again"),
@@ -105,7 +105,7 @@ impl SessionWindow {
 
     pub(super) fn on_remedy(&self, key: SessionKey, remedy: Remedy) {
         match remedy {
-            Remedy::Reenter(kind) => self.on_retry_with_new_secret(&key, kind),
+            Remedy::Reenter(refused) => self.on_retry_with_new_secret(&key, refused.kind),
             Remedy::Locate => self.locate_for(&key),
             Remedy::Edit => self.on_edit_connection(&key),
             Remedy::Retry => self.on_retry_connect(&key),
@@ -123,6 +123,11 @@ mod tests {
 
     use super::*;
     use crate::ui::error_text::TlsRemedy;
+
+    const PASSWORD: RefusedSecret = RefusedSecret {
+        kind: tablepro_core::credentials::SecretKind::DatabasePassword,
+        is_token: false,
+    };
 
     fn saved() -> ConnectSource {
         let saved = crate::ui::session_window::tests::saved_connection(std::path::Path::new("/srv/app.db"));
@@ -149,7 +154,7 @@ mod tests {
     fn the_details_offer_what_fixes_the_failure() {
         let plain = ConnectFailure::new("refused".to_owned());
         let refused = ConnectFailure {
-            reenter: Some(SecretKind::DatabasePassword),
+            reenter: Some(PASSWORD),
             ..plain.clone()
         };
         let missing = ConnectFailure {
@@ -162,10 +167,7 @@ mod tests {
         };
         let file = ConnectSource::File(FileIdentity::new(None, "file:///srv/app.db".to_owned()));
 
-        assert_eq!(
-            Remedy::of(&saved(), &refused),
-            Remedy::Reenter(SecretKind::DatabasePassword)
-        );
+        assert_eq!(Remedy::of(&saved(), &refused), Remedy::Reenter(PASSWORD));
         assert_eq!(Remedy::of(&saved(), &missing), Remedy::Locate);
         assert_eq!(Remedy::of(&saved(), &tls), Remedy::Edit);
         assert_eq!(Remedy::of(&saved(), &plain), Remedy::Retry);

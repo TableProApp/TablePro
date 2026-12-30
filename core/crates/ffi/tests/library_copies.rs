@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_ffi::{
-    ConnectionRecord, ConnectionSecrets, Core, HostConfig, HostSecretError, HostSecrets, LibraryWriteRecord,
-    ProfileKindTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag, SshSettings, TlsModeTag,
-    TlsSettings,
+    AuthModeTag, ConnectionRecord, ConnectionSecrets, Core, HostConfig, HostSecretError, HostSecrets,
+    LibraryWriteRecord, ProfileKindTag, SafeModeTag, SecretDeletionTag, SecretItemTag, SecretKindTag, SshAuthTag,
+    SshSettings, TlsModeTag, TlsSettings,
 };
 
 type Stored = Arc<Mutex<HashMap<(String, SecretKindTag), SecretString>>>;
@@ -112,7 +112,7 @@ fn record(name: &str) -> ConnectionRecord {
         port: 5432,
         database: "shop".to_owned(),
         username: "app".to_owned(),
-        integrated_auth: false,
+        auth_mode: AuthModeTag::Password,
         tls: TlsSettings {
             mode: TlsModeTag::Require,
             ca_file: None,

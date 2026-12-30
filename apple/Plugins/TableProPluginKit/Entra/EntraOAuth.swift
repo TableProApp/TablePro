@@ -83,12 +83,8 @@ public enum EntraOAuthError: Error, LocalizedError, Equatable {
     }
 }
 
-/// Device code flow against the Microsoft identity platform, on URLSession alone.
-///
-/// Device code rather than authorization code with PKCE because it needs no redirect URI and no
-/// browser session owned by the app, so the same code path serves macOS and iOS and can run from
-/// a plugin bundle. Unlike the deprecated resource owner password flow it still honours
-/// multifactor authentication and Conditional Access.
+// The Microsoft identity platform on URLSession alone. The device code flow needs no redirect URI, so it runs on iOS too
+// and for an app registration without one; the Mac app's browser flow brings its code to `exchangeCode`.
 public enum EntraOAuth {
     /// Azure SQL Database. `offline_access` is what returns a refresh token.
     ///
@@ -283,6 +279,41 @@ public enum EntraOAuth {
         }
     }
 
+    public static func exchangeCode(
+        _ code: String,
+        verifier: String,
+        redirectURI: String,
+        tenantId: String,
+        clientId: String,
+        session: URLSession = .shared
+    ) async throws -> EntraToken {
+        guard let url = authorityURL(tenantId: tenantId, path: "token") else {
+            throw EntraOAuthError.unexpectedResponse
+        }
+        let (data, status) = try await send(url: url, fields: [
+            "client_id": clientId,
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": redirectURI,
+            "code_verifier": verifier,
+            "scope": sqlScope
+        ], session: session)
+        guard status == 200 else { throw EntraOAuthError.serverError(refusal(in: data)) }
+        guard let token = parseToken(data, now: Date()) else { throw EntraOAuthError.unexpectedResponse }
+        return token
+    }
+
+    // The description's first line names the AADSTS code; the trace and correlation IDs follow it.
+    private static func refusal(in data: Data) -> String {
+        struct Reply: Decodable {
+            let error: String?
+            let errorDescription: String?
+        }
+        let reply = try? snakeCaseDecoder.decode(Reply.self, from: data)
+        let line = reply?.errorDescription?.split(whereSeparator: \.isNewline).first.map(String.init)
+        return line ?? reply?.error ?? "unknown_error"
+    }
+
     private static func pollToken(
         tenantId: String,
         clientId: String,
@@ -321,6 +352,7 @@ public enum EntraOAuth {
             let (data, response) = try await session.data(for: request, delegate: RedirectRefusingTaskDelegate.shared)
             return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
         } catch {
+            try Task.checkCancellation()
             throw EntraOAuthError.network(error.localizedDescription)
         }
     }

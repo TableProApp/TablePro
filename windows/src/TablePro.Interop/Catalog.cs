@@ -53,7 +53,8 @@ public sealed record DatabaseEngine(
     public TlsMode NewConnectionTls(int? port) =>
         port is { } number && TlsPorts.Contains(number) ? TlsMode.VerifyFull : DefaultTlsMode;
 
-    public bool SupportsIntegratedAuth { get; init; }
+    // The sign-ins a connection can choose from, in the form's order; a file engine has none.
+    public IReadOnlyList<AuthMode> AuthModes { get; init; } = [];
 
     public bool SupportsClientIdentity { get; init; }
 

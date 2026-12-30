@@ -94,8 +94,8 @@ pub trait RecordAdapter: Send + Sync {
     }
 
     // As `parent_landing` where passwords stay off sync, so each secret is the device's own and follows its record
-    // (0114). Only a password whose record moves between a server and a file leaves: it was the one's password and
-    // would become the other's key, or the reverse (0150).
+    // (0114). Only a password whose record takes one of another kind leaves: a server's password would become a file's
+    // key or an access token, or the reverse (0150).
     async fn parent_retyping(
         &self,
         scope: ScopeName,

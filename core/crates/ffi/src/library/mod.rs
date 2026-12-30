@@ -11,6 +11,7 @@ use tablepro_storage::{
 };
 use uuid::Uuid;
 
+use crate::drivers::AuthModeTag;
 use crate::error::CoreError;
 use crate::export::write_whole_file;
 use crate::host::SecretDeleter;
@@ -207,7 +208,9 @@ pub struct ConnectionRecord {
     // The database name, or for a file engine the file's path.
     pub database: String,
     pub username: String,
-    pub integrated_auth: bool,
+    // How it signs in. In a library's contents only what the entry itself stores, since the details of a SQL Server
+    // connection can name another mode; library_connection_form reads both.
+    pub auth_mode: AuthModeTag,
     pub tls: TlsSettings,
     pub ssh: Option<SshSettings>,
     pub safe_mode: SafeModeTag,
@@ -457,7 +460,7 @@ impl ConnectionLibrary {
             None => Vec::new(),
         };
         let dropped = match id {
-            Some(id) => self.drop_password_of_other_kind(id, &record.driver_id).await?,
+            Some(id) => self.drop_password_of_other_kind(id, &record).await?,
             None => None,
         };
         let written = self

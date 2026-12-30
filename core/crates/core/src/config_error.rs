@@ -98,6 +98,15 @@ pub enum ConfigError {
 
     #[error("this connection requires Oracle network encryption, and the server offers none")]
     OracleNetworkEncryption,
+
+    #[error("an access token is required")]
+    AccessTokenMissing,
+
+    #[error("the access token contains spaces or characters no token has")]
+    AccessTokenInvalid,
+
+    #[error("an access token is only sent over an encrypted connection")]
+    AccessTokenNeedsTls,
 }
 
 impl ConfigError {
@@ -132,6 +141,9 @@ impl ConfigError {
             Self::RemoteFileOverSsh => "config.remote_file_over_ssh",
             Self::DuckDbNotAFile => "config.duckdb_not_a_file",
             Self::OracleNetworkEncryption => "config.oracle_network_encryption",
+            Self::AccessTokenMissing => "config.access_token_missing",
+            Self::AccessTokenInvalid => "config.access_token_invalid",
+            Self::AccessTokenNeedsTls => "config.access_token_needs_tls",
         }
     }
 }

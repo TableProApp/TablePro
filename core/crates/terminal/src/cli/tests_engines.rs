@@ -1243,6 +1243,8 @@ fn clickhouse_sql_server_and_mongodb_requests_map_to_their_engines() {
     let integrated = mapped("mssql", &account).unwrap();
     assert_eq!(integrated.engine, CliEngine::SqlServer);
     assert_eq!(integrated.user, "");
+    let token = Credentials::AccessToken("eyJ0.eyJh.c2ln".into());
+    assert_eq!(mapped("mssql", &token), None, "a token connection opened a client");
     let instance = NetworkEndpoint::with_instance("sql01\\SALES", 1433, 1433).unwrap();
     let named = target_from_request("mssql", network(&instance, &login, None, &tls))
         .unwrap()

@@ -32,7 +32,7 @@ public protocol EntraTokenStoring: Sendable {
     func clear(key: String)
 }
 
-/// Keychain-backed token storage for the Microsoft Entra ID device code flow.
+/// Keychain-backed token storage for Microsoft Entra ID sign-ins.
 ///
 /// Items are `AfterFirstUnlockThisDeviceOnly` and never marked synchronizable. A refresh token
 /// outlives an access token by up to 90 days, so it stays on the machine that earned it and cannot

@@ -77,7 +77,7 @@ nonisolated enum LibraryRecordMapping {
             port: UInt16(clamping: connection.port),
             database: connection.database,
             username: connection.username,
-            integratedAuth: kept?.integratedAuth ?? false,
+            authMode: kept?.authMode ?? .password,
             tls: tlsSettings(shownSSL(connection), keeping: kept?.tls),
             ssh: sshSettings(connection, keeping: kept),
             safeMode: safeModeTag(connection.safeModeLevel),

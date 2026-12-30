@@ -212,6 +212,14 @@ public sealed partial class LocalizationTests
         Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
 
     [Theory]
+    [InlineData("config.access_token_missing")]
+    [InlineData("config.access_token_invalid")]
+    [InlineData("config.access_token_needs_tls")]
+    [InlineData("driver.access_token_refused")]
+    public void EveryCodeAnAccessTokenEndsWithIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
+
+    [Theory]
     [InlineData("redirect.unreadable")]
     [InlineData("redirect.not_forwarded")]
     [InlineData("redirect.needs_tls")]

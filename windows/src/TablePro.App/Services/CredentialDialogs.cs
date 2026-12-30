@@ -146,7 +146,9 @@ internal sealed class CredentialDialogs(FrameworkElement owner) : ICredentialPro
                 RequestedTheme = owner.ActualTheme,
                 Title = prompt.Purpose is PromptPurpose.FileKey file
                     ? Strings.Format("FileKeyTitle", Path.GetFileName(file.Path))
-                    : Strings.Get(title ?? (trust ? "SshTrustTitle" : "SecretRequiredTitle")),
+                    : Strings.Get(title ?? (trust ? "SshTrustTitle"
+                        : prompt.Purpose is PromptPurpose.AccessToken ? "AccessTokenRequiredTitle"
+                        : "SecretRequiredTitle")),
                 Content = new ScrollViewer { Content = content, MaxHeight = 480 },
                 PrimaryButtonText = Strings.Get(primaryButton ?? (trust ? "SshTrustButton" : "ConnectButtonText")),
                 CloseButtonText = Strings.Get("Cancel"),
@@ -175,6 +177,7 @@ internal sealed class CredentialDialogs(FrameworkElement owner) : ICredentialPro
     private static string FieldLabel(CredentialPrompt prompt, PromptField field) => prompt.Purpose switch
     {
         PromptPurpose.DatabasePassword => Strings.Get("Secret_DatabasePassword"),
+        PromptPurpose.AccessToken => Strings.Get("Secret_AccessToken"),
         PromptPurpose.SshPassword => Strings.Get("Secret_SshPassword"),
         PromptPurpose.SshPassphrase => Strings.Get("Secret_SshPassphrase"),
         PromptPurpose.FileKey => Strings.Get("Secret_FileKey"),
@@ -188,6 +191,8 @@ internal sealed class CredentialDialogs(FrameworkElement owner) : ICredentialPro
         PromptPurpose.SshKeyboardInteractive keyboard => string.Join(Environment.NewLine,
             new[] { prompt.Target, keyboard.Name, keyboard.Instructions }.Where(value => value.Length > 0)),
         PromptPurpose.SshConfirmation confirmation => confirmation.Text,
+        PromptPurpose.AccessToken { Reason: PromptReason.Rejected } =>
+            Strings.Get("Error_driver_access_token_refused"),
         PromptPurpose.FileKey { Reason: PromptReason.Rejected } => Strings.Get("Error_driver_file_key_refused"),
         PromptPurpose.FileKey => Strings.Get("FileKeyRequiredMessage"),
         _ => Strings.Format("SecretRequiredMessage", prompt.Target),

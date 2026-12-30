@@ -1285,6 +1285,9 @@
   <data name="PasswordKeptPlaceholder" xml:space="preserve">
     <value>Saved. Type to replace it.</value>
   </data>
+  <data name="AccessTokenPlaceholder" xml:space="preserve">
+    <value>Paste a token issued for https://database.windows.net/</value>
+  </data>
   <data name="FormHasErrors" xml:space="preserve">
     <value>Fix the marked fields</value>
   </data>
@@ -1437,6 +1440,9 @@
   <data name="Error_driver_auth" xml:space="preserve">
     <value>The server refused the user name or password.</value>
   </data>
+  <data name="Error_driver_access_token_refused" xml:space="preserve">
+    <value>The server refused the access token. It may have expired. Enter a new one.</value>
+  </data>
   <data name="Error_driver_login_refused" xml:space="preserve">
     <value>The server refused the login.</value>
   </data>
@@ -1517,6 +1523,15 @@
   </data>
   <data name="Error_config_oracle_network_encryption" xml:space="preserve">
     <value>This connection requires Oracle network encryption, and the server doesn't offer it. Turn SSL/TLS on, or set Network encryption to Accepted to connect without encryption.</value>
+  </data>
+  <data name="Error_config_access_token_missing" xml:space="preserve">
+    <value>Enter the access token to sign in with.</value>
+  </data>
+  <data name="Error_config_access_token_invalid" xml:space="preserve">
+    <value>The access token has a space, a line break or a character no token has in it. Copy the whole token again.</value>
+  </data>
+  <data name="Error_config_access_token_needs_tls" xml:space="preserve">
+    <value>An access token is only sent over an encrypted connection. Choose a required SSL/TLS mode.</value>
   </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
@@ -1724,6 +1739,9 @@
   <data name="Secret_DatabasePassword" xml:space="preserve">
     <value>Password</value>
   </data>
+  <data name="Secret_AccessToken" xml:space="preserve">
+    <value>Access token</value>
+  </data>
   <data name="Secret_SshPassword" xml:space="preserve">
     <value>SSH password</value>
   </data>
@@ -1744,6 +1762,9 @@
   </data>
   <data name="SecretRequiredTitle" xml:space="preserve">
     <value>Password required</value>
+  </data>
+  <data name="AccessTokenRequiredTitle" xml:space="preserve">
+    <value>Access token required</value>
   </data>
   <data name="SecretRequiredMessage" xml:space="preserve">
     <value>Nothing is saved for {0}. Enter it to connect.</value>
@@ -2215,6 +2236,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="AuthIntegrated.Content" xml:space="preserve">
     <value>Windows authentication</value>
+  </data>
+  <data name="AuthEntraToken.Content" xml:space="preserve">
+    <value>Microsoft Entra ID access token</value>
   </data>
   <data name="ServerNameCard.Header" xml:space="preserve">
     <value>Certificate host name</value>
@@ -8467,6 +8491,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
     <value>Authentication</value>
   </data>
+  <data name="SyncApprovalLabel_EntraSignIn" xml:space="preserve">
+    <value>Microsoft Entra ID sign-in</value>
+  </data>
   <data name="SyncApprovalLabel_CredentialProfile" xml:space="preserve">
     <value>Credential profile</value>
   </data>
@@ -8681,6 +8708,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_AuthWindows" xml:space="preserve">
     <value>Windows authentication</value>
+  </data>
+  <data name="SyncApprovalWord_AuthEntraId" xml:space="preserve">
+    <value>Microsoft Entra ID</value>
+  </data>
+  <data name="SyncApprovalWord_EntraAccessToken" xml:space="preserve">
+    <value>Access token</value>
+  </data>
+  <data name="SyncApprovalWord_EntraBrowser" xml:space="preserve">
+    <value>Browser</value>
   </data>
   <data name="SyncApprovalWord_TunnelKubectl" xml:space="preserve">
     <value>kubectl port-forward</value>

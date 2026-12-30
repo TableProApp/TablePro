@@ -6420,6 +6420,8 @@
       }
     },
     "Access Token" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "ko" : {
           "stringUnit" : {
@@ -6476,6 +6478,9 @@
           }
         }
       }
+    },
+    "Access tokens expire. Paste a new one when the server refuses it." : {
+
     },
     "Account" : {
       "extractionState" : "manual",
@@ -12035,6 +12040,10 @@
           }
         }
       }
+    },
+    "Browser" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Bug" : {
       "extractionState" : "manual",
@@ -25547,6 +25556,10 @@
           }
         }
       }
+    },
+    "Enter a Microsoft Entra ID access token." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Enter a name for the new database file." : {
       "localizations" : {
@@ -56520,6 +56533,10 @@
         }
       }
     },
+    "Sign In With" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Sign In with IAM Identity Center" : {
       "localizations" : {
         "ko" : {
@@ -76763,6 +76780,10 @@
           }
         }
       }
+    },
+    "This isn't an access token. Enter only the token, without quotes or the JSON around it." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "This JSON document is too large for tree view. Use text mode instead." : {
       "localizations" : {

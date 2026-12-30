@@ -518,7 +518,7 @@ fn secrets(
         .get(PROMPT_FOR_PASSWORD)
         .is_some_and(|value| value == "true");
     let signs_in_with_password =
-        !caps.is_file_based() && caps.supports(AuthMode::Password) && connection.auth_mode == AuthMode::Password;
+        !caps.is_file_based() && caps.supports(AuthMode::Password) && connection.login_mode() == AuthMode::Password;
     let ssh_auth = connection.ssh.as_ref().map(|ssh| &ssh.auth);
     let wanted = [
         (

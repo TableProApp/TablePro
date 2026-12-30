@@ -398,6 +398,22 @@ fn integrated_auth_names_the_remedy_and_keeps_the_gssapi_detail() {
 }
 
 #[test]
+fn a_refused_access_token_is_not_called_a_password() {
+    let diagnostics = ServerDiagnostics::new(None, "Login failed for user '<token-identified principal>'.");
+    let explained = driver_message(&DriverError::AccessTokenRefused {
+        diagnostics: Some(Box::new(diagnostics)),
+    });
+    let bare = driver_message(&DriverError::AccessTokenRefused { diagnostics: None });
+
+    assert!(explained.contains("<token-identified principal>"), "{explained}");
+    for message in [explained, bare] {
+        assert!(message.contains("access token"), "{message}");
+        assert!(message.contains("expired"), "{message}");
+        assert!(!message.contains("assword"), "{message}");
+    }
+}
+
+#[test]
 fn ssh_failures_say_what_to_change() {
     let changed = driver_message(&DriverError::Transport(TransportError::Ssh(
         SshFailure::HostKeyChanged {
