@@ -331,7 +331,7 @@ After each step `team.rs` checks:
 - Someone who should not sees nothing. Their account keys open none of the rows sealed since, through any wrap or ring the server holds, and no wrap of a later team key names them. `in_hand.rs` tries this with the key crate alone, so no rule of the sync engine stands in its way.
 - No table of the database and no `pg_dump` of it holds a word of the library, in the clear, in hex or in base64 (`core/crates/account/tests/browser/database.cjs`).
 
-To run it with the server on the app role production uses, run tablepro-cloud's `deploy/postgres/split-roles.sql` on the stack's database and set `TABLEPRO_CLOUD_SERVER_ROLE` to `<database>_app`. The stack's database then needs an owner that is no superuser, and `TABLEPRO_CLOUD_DATABASE_URL` a superuser, who restores the backup.
+To run it with the server on tablepro-cloud's limited app role, run its `deploy/postgres/split-roles.sql` on the stack's database and set `TABLEPRO_CLOUD_SERVER_ROLE` to `<database>_app`. The stack's database then needs an owner that is no superuser, and `TABLEPRO_CLOUD_DATABASE_URL` a superuser, who restores the backup.
 
 It does not cover:
 
