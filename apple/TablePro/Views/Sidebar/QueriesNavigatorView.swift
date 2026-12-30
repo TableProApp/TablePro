@@ -209,7 +209,8 @@ internal struct QueriesNavigatorView: View {
                         folderID: $0.folderId.map(TeamLibraryID.of),
                         connectionID: $0.connectionId.map(TeamLibraryID.of)
                     )
-                }
+                },
+                shownConnectionID: TeamLibraryID.of(connectionId)
             )
         }
         return teamLibrary.content.counting(request, in: teamID)

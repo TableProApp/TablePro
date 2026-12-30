@@ -456,6 +456,30 @@ struct QueryMoveFlowTests {
         #expect(text.hasSuffix(sentence))
     }
 
+    @Test("The question says which of a folder's queries the sidebar doesn't show", arguments: [
+        ([QueryMoveFixture.item("f1", .folder, count: 12)], nil),
+        ([QueryMoveFixture.item("f1", .folder, count: 1, hidden: 1)], "It's from another connection and isn't shown here."),
+        (
+            [QueryMoveFixture.item("f1", .folder, count: 12, hidden: 1)],
+            "1 of them is from another connection and isn't shown here."
+        ),
+        (
+            [QueryMoveFixture.item("f1", .folder, count: 9, hidden: 1), QueryMoveFixture.item("f2", .folder, count: 3, hidden: 2)],
+            "3 of them are from other connections and aren't shown here."
+        ),
+        (
+            [QueryMoveFixture.item("f1", .folder, count: 3, hidden: 3)],
+            "3 of them are from other connections and aren't shown here."
+        )
+    ] as [([QueryMoveItem], String?)])
+    func hiddenText(items: [QueryMoveItem], sentence: String?) {
+        let request = Self.request(items)
+        let text = QueryMoveText.consequence(request, createsKeys: false, names: QueryMoveText.Names { _ in "Acme" })
+
+        #expect(QueryMoveText.hidden(request) == sentence)
+        #expect(text.hasSuffix(sentence ?? "12 queries go with the folder."))
+    }
+
     @Test("Someone who isn't the owner is sent to the owner for keys, and everyone reads words about a move")
     func reasonsFitTheReader() {
         let owner = QueryMoveText.reason(code: "sync.team_library.no_team_key", isOwner: true)

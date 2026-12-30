@@ -36416,6 +36416,9 @@
         }
       }
     },
+    "%lld of them are from other connections and aren't shown here." : {
+
+    },
     "%lld partitions" : {
       "localizations" : {
         "fr" : {
@@ -43093,6 +43096,9 @@
           }
         }
       }
+    },
+    "1 of them is from another connection and isn't shown here." : {
+
     },
     "1 part of a multi-part geometry cannot be drawn and is left out." : {
       "localizations" : {
@@ -242029,6 +242035,9 @@
 
     },
     "It’s deleted for everyone in %@. This can’t be undone." : {
+
+    },
+    "It's from another connection and isn't shown here." : {
 
     },
     "It's signed out and can't read anything new. First confirm it's you in your browser, then enter your recovery key so TablePro can change your keys." : {

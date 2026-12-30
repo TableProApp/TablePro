@@ -162,7 +162,8 @@ internal extension TeamLibraryContent {
             },
             queries: queries.filter { $0.teamID == teamID }.map {
                 QueryMoveRequest.Query(folderID: $0.folderID, connectionID: $0.connectionID)
-            }
+            },
+            shownConnectionID: nil
         )
     }
 }
@@ -183,9 +184,11 @@ internal extension QueryMoveRequest {
         let connectionID: String?
     }
 
-    // Counts what each folder brings along from everything there is: the sidebar leaves out other connections' queries.
-    func counting(folders: [Folder], queries: [Query]) -> QueryMoveRequest {
-        QueryMoveRequest(
+    // Counts what each folder brings along from everything there is. My Queries leaves out other connections' queries than
+    // `shownConnectionID`; a team's section shows them all.
+    func counting(folders: [Folder], queries: [Query], shownConnectionID: String?) -> QueryMoveRequest {
+        let shown = shownConnectionID?.lowercased()
+        return QueryMoveRequest(
             items: items.map { item in
                 guard item.isFolder else { return item }
                 var inside: Set<String> = [item.key.id]
@@ -204,7 +207,10 @@ internal extension QueryMoveRequest {
                     name: item.name,
                     folderID: item.folderID,
                     queryCount: held.count,
-                    connectionIDs: Set(connections.map { $0.lowercased() })
+                    connectionIDs: Set(connections.map { $0.lowercased() }),
+                    hiddenCount: from == .myQueries
+                        ? held.count { $0.connectionID != nil && $0.connectionID?.lowercased() != shown }
+                        : 0
                 )
             },
             from: from,

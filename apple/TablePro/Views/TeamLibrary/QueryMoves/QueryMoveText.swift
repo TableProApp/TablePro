@@ -36,7 +36,7 @@ internal enum QueryMoveText {
     }
 
     static func consequence(_ request: QueryMoveRequest, createsKeys: Bool, names: Names) -> String {
-        let text = [who(request, names: names), contents(request)].compactMap { $0 }.joined(separator: " ")
+        let text = [who(request, names: names), contents(request), hidden(request)].compactMap { $0 }.joined(separator: " ")
         return TeamLibraryPublishing.confirmation(text, createsKeys: createsKeys)
     }
 
@@ -73,6 +73,18 @@ internal enum QueryMoveText {
         case (_, 1): return String(localized: "1 query in the folders goes with them.")
         default: return String(format: String(localized: "%lld queries in the folders go with them."), count)
         }
+    }
+
+    // What a move takes that the sidebar doesn't show.
+    static func hidden(_ request: QueryMoveRequest) -> String? {
+        let count = request.items.reduce(0) { $0 + $1.hiddenCount }
+        guard count > 0 else { return nil }
+        if request.items.reduce(0, { $0 + $1.queryCount }) == 1 {
+            return String(localized: "It's from another connection and isn't shown here.")
+        }
+        return count == 1
+            ? String(localized: "1 of them is from another connection and isn't shown here.")
+            : String(format: String(localized: "%lld of them are from other connections and aren't shown here."), count)
     }
 
     // MARK: - Failures

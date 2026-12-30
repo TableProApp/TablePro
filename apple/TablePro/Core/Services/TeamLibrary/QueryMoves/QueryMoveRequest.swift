@@ -14,6 +14,8 @@ internal struct QueryMoveItem: Equatable, Sendable {
     // A folder's queries at any depth; none for a query.
     let queryCount: Int
     let connectionIDs: Set<String>
+    // Those of `queryCount` the sidebar leaves out, since they belong to another connection.
+    var hiddenCount = 0
 
     var isFolder: Bool { key.kind == .folder }
 }
@@ -55,7 +57,14 @@ internal struct QueryMoveRequest: Equatable, Sendable {
 
 private extension QueryMoveItem {
     func placed(in folderID: String?) -> QueryMoveItem {
-        QueryMoveItem(key: key, name: name, folderID: folderID, queryCount: queryCount, connectionIDs: connectionIDs)
+        QueryMoveItem(
+            key: key,
+            name: name,
+            folderID: folderID,
+            queryCount: queryCount,
+            connectionIDs: connectionIDs,
+            hiddenCount: hiddenCount
+        )
     }
 }
 

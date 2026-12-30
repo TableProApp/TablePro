@@ -138,11 +138,40 @@ struct QueryMoveRulesTests {
                 QueryMoveRequest.Query(folderID: "f1", connectionID: nil),
                 QueryMoveRequest.Query(folderID: "f2", connectionID: "C1"),
                 QueryMoveRequest.Query(folderID: "f3", connectionID: nil)
-            ]
+            ],
+            shownConnectionID: nil
         )
 
         #expect(request.items.map(\.queryCount) == [2, 0])
         #expect(try #require(request.items.first).connectionIDs == ["c1"])
+    }
+
+    @Test("A folder of My Queries counts what other connections have in it at every depth as hidden, and a team's hides nothing", arguments: [
+        (QueryPlace.myQueries, [String?](), 0),
+        (QueryPlace.myQueries, ["C1", nil], 0),
+        (QueryPlace.myQueries, ["c1", nil, "c2"], 1),
+        (QueryPlace.myQueries, ["c2", "c3", "c1", "c2"], 3),
+        (QueryPlace.myQueries, ["c2", "c3"], 2),
+        (QueryPlace.team(QueryMoveFixture.acme), ["c2", "c3"], 0)
+    ])
+    func hiddenQueries(from: QueryPlace, connections: [String?], hidden: Int) throws {
+        for folder in ["f1", "f3"] {
+            let request = QueryMoveRequest(
+                items: [Fixture.item("f1", .folder)], from: from, to: .team(Fixture.beta)
+            ).counting(
+                folders: [
+                    QueryMoveRequest.Folder(id: "f1", parentID: nil, connectionID: nil),
+                    QueryMoveRequest.Folder(id: "f2", parentID: "f1", connectionID: nil),
+                    QueryMoveRequest.Folder(id: "f3", parentID: "f2", connectionID: nil)
+                ],
+                queries: connections.map { QueryMoveRequest.Query(folderID: folder, connectionID: $0) },
+                shownConnectionID: "C1"
+            )
+
+            let item = try #require(request.items.first)
+            #expect(item.queryCount == connections.count)
+            #expect(item.hiddenCount == hidden)
+        }
     }
 }
 

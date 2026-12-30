@@ -55,14 +55,16 @@ enum QueryMoveFixture {
         name: String = "Orders",
         folder: String? = nil,
         count: Int = 0,
-        connections: Set<String> = []
+        connections: Set<String> = [],
+        hidden: Int = 0
     ) -> QueryMoveItem {
         QueryMoveItem(
             key: QueryItemKey(kind: kind, id: id),
             name: name,
             folderID: folder,
             queryCount: count,
-            connectionIDs: connections
+            connectionIDs: connections,
+            hiddenCount: hidden
         )
     }
 
