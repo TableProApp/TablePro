@@ -851,17 +851,11 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
             root: version(read.int("id root")?)?,
         }),
         Table::VaultRequests => Row::VaultRequest(VaultRequestRow {
-            vault: match scope(keys.present("scope")?)? {
-                ScopeName::Team(vault) => vault,
-                _ => return Err(malformed("requested vault")),
-            },
+            vault: team_scope(&mut keys, "requested vault")?,
             epoch: EpochId(uuid(read.present("request epoch")?)?),
         }),
         Table::TeamJoins => Row::TeamJoin(TeamJoinRow {
-            team: match scope(keys.present("scope")?)? {
-                ScopeName::Team(team) => team,
-                _ => return Err(malformed("joined team")),
-            },
+            team: team_scope(&mut keys, "joined team")?,
             version: version(read.int("joined version")?)?,
             unproven: holders(read.present("unproven holders")?)?,
         }),
@@ -888,6 +882,13 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
     keys.end()?;
     read.end()?;
     Ok(row)
+}
+
+fn team_scope(keys: &mut Reader<'_>, what: &'static str) -> Result<TeamId, StateError> {
+    match scope(keys.present("scope")?)? {
+        ScopeName::Team(team) => Ok(team),
+        _ => Err(malformed(what)),
+    }
 }
 
 fn record_key(keys: &mut Reader<'_>) -> Result<RecordKey, StateError> {

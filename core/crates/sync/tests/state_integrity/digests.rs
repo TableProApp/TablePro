@@ -162,15 +162,8 @@ fn joined() -> Row {
     })
 }
 
-// 0108, 0114, 0152 and 0163: a sealed record's floor, a wire id, the mark, who may hold a version a device joined at, a
-// scope's owning team and name, and a vault asked for frame as every sync table does, after the tables of format 2.
-#[test]
-fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
-    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, "A");
-    let team = ScopeName::Team(TeamId(Uuid::from_u128(9)));
-    let owner = ScopeName::Team(TeamId(Uuid::from_u128(8)));
-    let rows = vec![
-        joined(),
+fn scope_rows(team: ScopeName) -> Vec<Row> {
+    vec![
         Row::VaultRequest(VaultRequestRow {
             vault: TeamId(Uuid::from_u128(9)),
             epoch: EpochId(Uuid::from_u128(6)),
@@ -184,6 +177,19 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
             scope: ScopeName::Personal,
             epoch: EpochId(Uuid::from_u128(5)),
         }),
+    ]
+}
+
+// 0108, 0114, 0152 and 0163: a sealed record's floor, a wire id, the mark, who may hold a version a device joined at, a
+// scope's owning team and name, and a vault asked for frame as every sync table does, after the tables of format 2.
+#[test]
+fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
+    let key = RecordKey::new(ScopeName::Personal, Kind::Connection, "A");
+    let team = ScopeName::Team(TeamId(Uuid::from_u128(9)));
+    let owner = ScopeName::Team(TeamId(Uuid::from_u128(8)));
+    let mut rows = scope_rows(team);
+    rows.extend([
+        joined(),
         Row::SealedId(SealedIdRow {
             wire_id: "~W".to_owned(),
             kind: KindName::of(Kind::Connection),
@@ -205,7 +211,7 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
                 digest: [7; 32],
             }),
         }),
-    ];
+    ]);
     let mut input = Vec::new();
     for table in Table::SYNC {
         let name = table.name();
