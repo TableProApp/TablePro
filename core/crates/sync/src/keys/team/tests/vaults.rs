@@ -250,23 +250,54 @@ async fn a_vault_waits_for_its_maker_and_for_the_person_who_has_a_key_change_to_
     assert_eq!(joining, Joining::Unwrapped);
 }
 
-// This device can check a person it compared, so what they signed counts here, though not for someone new.
+// Only the Owner may take a key on words they compared, only from one of the vault's people now, and only while no
+// creator is there to change it.
 #[tokio::test]
-async fn a_version_of_someone_compared_is_taken_here_and_opens_to_nobody_new() {
+async fn the_owner_alone_takes_a_version_of_someone_they_compared() {
     let mut t = vault();
-    let (admin, me, made_up) = (t.admin.clone(), t.me.clone(), t.made_up.clone());
-    let objects = t.first((&admin, 1), &[(&admin, 1), (&me, 1)]);
-    assert_eq!(t.read(t.owner_alone(), &objects).await.1, Joining::Unfounded);
-
+    let (creator, admin, owner, me) = (t.creator.clone(), t.admin.clone(), t.owner.clone(), t.me.clone());
+    let mut objects = t.first((&admin, 1), &[(&admin, 1), (&owner, 1), (&me, 1)]);
+    let (gone, named) = (t.owner_alone(), t.named());
+    let without_admin = Founders::Named {
+        creator: None,
+        owner: owner.id,
+        people: BTreeSet::from([owner.id, me.id]),
+    };
     t.compare(&admin);
-    let (team, _) = t.read(t.owner_alone(), &objects).await;
+    assert_eq!(t.read(gone.clone(), &objects).await.1, Joining::Unfounded);
+
+    t.me = owner.clone();
+    assert_eq!(t.read(without_admin, &objects).await.1, Joining::Unfounded);
+    let (team, _) = t.read(gone, &objects).await;
     assert_eq!(team.row().map(|row| row.version), Some(v(1)));
     assert!(!team.opens_to_newcomers(&mut t.facts).await.unwrap());
 
-    // Compared elsewhere, but not one of the vault's people.
-    t.compare(&made_up);
-    let objects = t.first((&made_up, 1), &[(&made_up, 1), (&me, 1)]);
-    assert_eq!(t.read(t.owner_alone(), &objects).await.1, Joining::Unfounded);
+    // The creator is there and has the key, so their app changes it.
+    objects.push(wrap(1, &t.one, (&admin, 1), (&creator, 1)));
+    assert_eq!(t.read(named, &objects).await.1, Joining::Unfounded);
+}
+
+// Whoever only received the key signed nothing to compare, nor did someone under a key they left.
+#[tokio::test]
+async fn only_a_signer_under_the_pinned_key_can_be_compared() {
+    let mut t = vault();
+    let (creator, admin, owner) = (t.creator.clone(), t.admin.clone(), t.owner.clone());
+    let objects = t.first((&creator, 1), &[(&creator, 1), (&admin, 1), (&owner, 1)]);
+    t.me = owner.clone();
+    let (team, _) = t.read(t.owner_alone(), &objects).await;
+
+    let left = BTreeSet::from([admin.id, owner.id]);
+    assert_eq!(team.comparable(&left, &mut t.facts).await.unwrap(), None);
+    let everyone = t.people();
+    assert_eq!(
+        team.comparable(&everyone, &mut t.facts).await.unwrap(),
+        Some(creator.id)
+    );
+
+    let mut replaced = creator.clone();
+    replaced.change_ik(2, true);
+    t.met_after_a_change(&replaced);
+    assert_eq!(team.comparable(&everyone, &mut t.facts).await.unwrap(), None);
 }
 
 // Under an open alert this device still counts what the creator signed before, and someone new pins the other key.

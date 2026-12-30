@@ -17,6 +17,7 @@ use super::write::{holders_of, rejected, team_row};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{Roster, VaultKey, VaultKeyEnd, VaultKeyWait, VaultMaker};
+use crate::api::scopes::Role;
 use crate::api::state::{Row, RowKey, StateTxn, VaultRequestRow};
 use crate::api::transport::RejectedCode;
 use crate::keys::KeyService;
@@ -42,12 +43,18 @@ fn founders(roster: &Roster) -> BTreeSet<AccountId> {
         .collect()
 }
 
+fn people_of(roster: &Roster) -> BTreeSet<AccountId> {
+    roster.members.iter().map(|member| member.account).collect()
+}
+
 impl KeyService {
-    // The vault's key goes back to no key of its creator or Owner that someone new would pin, and this account is one of
-    // the two: it changes the key once, and its own signature ends the wait for everyone (0163). A member who may hold
-    // the key without a proof keeps it waiting, since a rotation would leave them out.
+    // The vault's key goes back to no key of its creator or Owner that someone new would pin (0163). When this account
+    // is one of the two, it changes the key once, and its own signature ends the wait for everyone. An Admin does it when
+    // nobody in the vault signed a version it follows from, which leaves the Owner someone to compare. A member who may
+    // hold the key without a proof keeps it waiting, since a rotation would leave them out.
     pub(super) async fn founds_anew(&self, vault: TeamId, roster: &Roster) -> Result<bool, SyncError> {
-        if !founders(roster).contains(&self.account()) {
+        let founds = founders(roster).contains(&self.account());
+        if !founds && !roster.role.is_some_and(Role::manages_keys) {
             return Ok(false);
         }
         {
@@ -60,7 +67,9 @@ impl KeyService {
                 scope: ScopeName::Team(vault),
                 cache: &mut cache,
             };
-            if book.opens_to_newcomers(&mut facts).await? {
+            if book.opens_to_newcomers(&mut facts).await?
+                || !founds && book.comparable(&people_of(roster), &mut facts).await?.is_some()
+            {
                 return Ok(false);
             }
         }
@@ -88,7 +97,7 @@ impl KeyService {
         Ok(Founders::Named {
             creator: roster.creator().map(|creator| creator.account),
             owner,
-            people: roster.members.iter().map(|member| member.account).collect(),
+            people: people_of(&roster),
         })
     }
 
@@ -294,7 +303,7 @@ impl KeyService {
         };
         if book.row().is_some() {
             let newcomers_wait = match (book.opens_to_newcomers(&mut facts).await?, &roster) {
-                (false, Some(roster)) => Some(how_it_ends(&book, roster, &mut facts).await?),
+                (false, Some(roster)) => how_it_ends(&book, roster, &mut facts).await?,
                 _ => None,
             };
             return Ok(Some(VaultKey::Held { newcomers_wait }));
@@ -328,29 +337,51 @@ impl KeyService {
     }
 }
 
-// Who changes the key so that anyone can check it. This account only once it holds the key here.
-async fn how_it_ends(book: &TeamBook, roster: &Roster, facts: &mut dyn TeamFacts) -> Result<VaultKeyEnd, SyncError> {
-    let me = (book.row().is_none()).then(|| book.me());
-    let Some(newest) = book.versions().last() else {
-        return Ok(VaultKeyEnd::default());
+// Who changes the key so that anyone can check it, or what the Owner does before their app can.
+async fn how_it_ends(
+    book: &TeamBook,
+    roster: &Roster,
+    facts: &mut dyn TeamFacts,
+) -> Result<Option<VaultKeyEnd>, SyncError> {
+    let (Some(owner), Some(newest)) = (roster.owner(), book.versions().last()) else {
+        return Ok(None);
     };
-    let holders = book.holders_at(newest.key.version, facts).await?.unwrap_or_default();
-    let mut opens: Vec<AccountId> = founders(roster)
+    let me = book.me();
+    let holders = book.newest_holders(facts).await?;
+    // This account only once it holds the key here: until then its app can change nothing.
+    let people: Vec<AccountId> = founders(roster)
         .into_iter()
-        .filter(|account| Some(*account) != me && holders.contains(account))
+        .filter(|account| holders.contains(account) && (*account != me || book.row().is_some()))
         .collect();
-    opens.sort();
-    let on_roster = roster.members.iter().any(|member| member.account == newest.signer);
-    let compare = (opens.is_empty() && on_roster && newest.signer != book.me()).then_some(newest.signer);
-    Ok(VaultKeyEnd { opens, compare })
+    if !people.is_empty() {
+        return Ok(Some(VaultKeyEnd::Opens { people }));
+    }
+    if owner != me && facts.chain(owner).await?.is_empty() {
+        return Ok(Some(VaultKeyEnd::OwnerSetsUpKeys { owner }));
+    }
+    if !holders.contains(&owner) {
+        return Ok(Some(VaultKeyEnd::OwnerConfirmed { owner }));
+    }
+    let mut others = people_of(roster);
+    others.remove(&owner);
+    if let Some(with) = book.comparable(&others, facts).await? {
+        return Ok(Some(VaultKeyEnd::Compare { with }));
+    }
+    let people: Vec<AccountId> = others.intersection(&holders).copied().collect();
+    Ok(Some(if people.is_empty() {
+        VaultKeyEnd::NobodyLeft { signer: newest.signer }
+    } else {
+        VaultKeyEnd::HolderSigns { people }
+    }))
 }
 
 async fn joining_status(book: &TeamBook, roster: &Roster, facts: &mut dyn TeamFacts) -> Result<VaultKey, SyncError> {
     Ok(match book.joining(facts).await? {
         Joining::Unwrapped => VaultKey::Unconfirmed,
         Joining::Alert(account) => VaultKey::KeysChanged { account },
-        Joining::Unfounded => VaultKey::Refused {
-            ends: how_it_ends(book, roster, facts).await?,
+        Joining::Unfounded => match how_it_ends(book, roster, facts).await? {
+            Some(ends) => VaultKey::Refused { ends },
+            None => VaultKey::Reading,
         },
         Joining::Waits | Joining::Takes(..) => VaultKey::Reading,
     })

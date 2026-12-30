@@ -23,7 +23,7 @@ use tablepro_sync_testing::{FakeCloudKit, FakeDeviceStore, FakeServer};
 use uuid::Uuid;
 
 use super::keys::{
-    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, VaultKeyInfo, VaultKeyWaitInfo,
+    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, VaultKeyEndInfo, VaultKeyInfo, VaultKeyWaitInfo,
     reviewed_member_info, team_keys_info, vault_key_info,
 };
 use super::open::OpenParts;
@@ -925,16 +925,15 @@ fn a_vault_s_key_names_who_moves_it_on() {
     let info = |key| vault_key_info(key, vault, &names, bo);
 
     let refused = info(VaultKey::Refused {
-        ends: VaultKeyEnd {
-            opens: vec![ana],
-            compare: None,
-        },
+        ends: VaultKeyEnd::Opens { people: vec![ana] },
     });
-    let VaultKeyInfo::Refused { ends } = refused else {
+    let VaultKeyInfo::Refused {
+        ends: VaultKeyEndInfo::Opens { people },
+    } = refused
+    else {
         panic!("another state")
     };
-    assert_eq!(ends.compare, None);
-    let by = ends.opens.into_iter().next().unwrap();
+    let by = people.into_iter().next().unwrap();
     assert_eq!(
         (by.account, by.name.as_deref(), by.is_self),
         (ana.to_wire(), Some("Ana"), false)

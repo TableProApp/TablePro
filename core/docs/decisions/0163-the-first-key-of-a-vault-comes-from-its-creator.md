@@ -54,11 +54,12 @@ The rest of a refused set is `change_set`.
 
 This is for every vault but a team's first, where 0056 stays as it is.
 
-- **The version has to go back to someone this device can check: the vault's creator, its Owner, or one of its people whose words this person compared.** One of them signed it, or signed an earlier version, and from there each next one is signed by someone who held the one before. The wrap to this account comes from a holder too. Anything else is refused with `keys.not_holder`.
+- **The version has to go back to the vault's creator or its Owner.** One of them signed it, or signed an earlier version, and from there each next one is signed by someone who held the one before. The wrap to this account comes from a holder too. Anything else is refused with `keys.not_holder`.
 - **Only under the key pinned for them now.** A key on the replaced list signs history, and founds no vault, even when the step after it is endorsed. A replace certificate doesn't name the key it replaces: only the old key signs that step, and the new key's own signature leaves it out. So a server can put its own key before Ana's real one and add an endorsement that verifies.
 - **Any version founds, not only the first.** One the creator or the Owner signs with a new key is as good as version 1.
 - **A creator counts while they are an Admin of the vault,** or its Owner. When the account is gone, is out of the vault, has another role, or the answer leaves them out, only the Owner's version counts.
-- **Someone compared counts on this device alone,** while they are in the vault and have no open alert. The words prove whose key it is, which is more than the server's word for who made the vault.
+- **This account counts for its own devices,** as nobody else has its key.
+- **The Owner can take it from someone they compared,** when no founder's app can change the key (below).
 - **The creator is the server's word** (`GET /v2/sync/teams/{team}/vaults`), and so is the Owner. No signature of a person covers either.
   - The server can name anyone. It still needs a version signed by the key this device pinned for that person, and it can't make one.
   - It can name someone who works with it, or an account it made up and put in the vault. Then a new device takes that person's key. This check doesn't stop that. The Owner sees the account among the vault's people, and holds another key.
@@ -75,6 +76,7 @@ Replacing a recovery key is ordinary, and so is leaving. Neither should make the
 - **Once.** The new version carries the founder's own newest key, so nothing is left to change, however many people are added. When two apps go at the same time, the server takes one, and the other reads it and stops.
 - **The server's rules allow it already:** an Owner or Admin who holds the version in force writes the next one, marked or not.
 - **It isn't a new way to keep apps busy.** One of these rotations needs a founder's key change, or a server that lies about who the founders are and hides versions from their devices. Such a server can set `rotation_due` after each rotation today, and gets the same.
+- **An Admin's app does it too when nobody in the vault signed the key,** nor a version it follows from. That leaves the Owner someone to compare. It is once as well: from then on the Admin is who signed.
 - **It waits** while a member may hold the key without a proof this device can check (0108), since a rotation would leave them out.
 - **An older app doesn't do it.** The row then waits until that person updates.
 
@@ -92,14 +94,32 @@ The core answers one of these for each vault but the first (`vault_key`), and th
 | `Starting { OwnerKeys }` | The vault lacks the Owner's certificate | The server, or the Owner's app |
 | `Unconfirmed` | There is a key, and none of it is for this account | The Owner or an Admin who holds it |
 | `KeysChanged { person }` | The key hangs on a person whose key changed | This person accepts the change |
-| `Refused { opens }` | The key goes back to nobody this device can check | On its own, once one of `opens` opens TablePro |
-| `Refused { compare }` | The same, and no founder has the key | This person compares words with `compare`, who signed it |
+| `Refused { ends }` | The key goes back to nobody this device can check | As `ends` says |
 | `Held` | This device has the key | |
-| `Held { newcomers_wait }` | This device has it, and someone new would be refused | The same two ways |
+| `Held { newcomers_wait }` | This device has it, and someone new would be refused | As `newcomers_wait` says |
 
-- **`opens` names the creator, the Owner or both,** each only while they have the key.
-- **`compare` is there only when `opens` is empty,** as with an Owner who has no keys yet, or a creator who left before the Owner's app ever read the key. When it is the Owner who compares, their app then changes the key, and everyone else is in.
-- **Both are empty** when whoever signed the key has left too. The server marks the vault `rotation_due`, the next holder's app changes the key, and `compare` names that person.
+How a refused key ends:
+
+| End | When | Who does what |
+|---|---|---|
+| `Opens { people }` | The creator, the Owner or both have the key | Nobody. The app of one of them changes the key when it opens |
+| `OwnerSetsUpKeys { owner }` | The Owner has no keys, and no creator has the vault's key | The Owner sets up their keys, and an Admin confirms them |
+| `OwnerConfirmed { owner }` | The Owner has keys and not the vault's | An Admin who has it confirms the Owner |
+| `Compare { with }` | On the Owner's device: it refuses the key, and `with` signed it | The Owner compares words with `with` |
+| `HolderSigns { people }` | On the Owner's device: nobody in the vault signed the key | Nobody yet. The app of one of `people` signs the next version when it opens |
+| `NobodyLeft { signer }` | On the Owner's device: nobody else has the key | The Owner adds `signer` back and compares words, or deletes the vault |
+
+Everyone but the Owner reads the Owner's name there and has nothing to do.
+
+### The Owner takes a key from someone they compared
+
+A creator can leave before the Owner's app ever read the key. The Owner then has a wrap of a key from someone who counts no more, and no founder's app holds it. Without a way out, the vault could only be deleted.
+
+- **Only the Owner,** and only while no creator who counts has the key. Their app then changes the key, so nobody else has to compare.
+- **Whom:** one of the vault's people now, who signed the newest version or one it follows from, under the key pinned for them, with no alert open. The words prove whose key signed it, which is more than the server's word for who made the vault.
+- **Someone who only received the key** signed nothing to compare. Their app signs the next version first: any holder's when the vault is `rotation_due`, as it is after someone left, and an Admin's in any case. A holder who isn't an Admin and finds no mark can't, so the Owner makes one of them an Admin.
+- **An Owner with no keys** sets them up first. Nothing of the vault can be wrapped to them before that. Then an Admin confirms them, and they compare as above.
+- **Nobody else has the key:** the Owner adds the person who signed it back to the vault, in any role, and compares words with them. When that person's account is gone, deleting the vault is the only way.
 
 ### What the device remembers
 

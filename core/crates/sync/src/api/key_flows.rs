@@ -1189,14 +1189,24 @@ pub enum VaultKey {
     Held { newcomers_wait: Option<VaultKeyEnd> },
 }
 
-// How a refused key ends. Both are empty while nobody in the vault can do it: the next holder whose app opens changes
-// the key first, as after any member who left.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct VaultKeyEnd {
+// How a refused key ends (0163). Only the vault's Owner ever has something to do, and only when no app does it alone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultKeyEnd {
     // The app of any of these changes the key on its own the next time it opens.
-    pub opens: Vec<AccountId>,
-    // Only when nobody's app does: the person who compares the words of this one takes the key they signed.
-    pub compare: Option<AccountId>,
+    Opens { people: Vec<AccountId> },
+    // The Owner has no keys. They set them up, then an Admin who holds the key confirms them.
+    OwnerSetsUpKeys { owner: AccountId },
+    // The Owner has keys, and an Admin who holds the vault's key confirms them.
+    OwnerConfirmed { owner: AccountId },
+    // On the Owner's own device: the Owner compares words with this person, who signed the key, and takes it. Then
+    // their app changes it for everyone.
+    Compare { with: AccountId },
+    // On the Owner's own device: nobody in the vault signed the key. The app of one of these who has it signs the next
+    // one when it opens, and then the Owner compares words with them.
+    HolderSigns { people: Vec<AccountId> },
+    // On the Owner's own device: nobody else has the key. The Owner adds `signer` back and compares words with them, or
+    // deletes the vault.
+    NobodyLeft { signer: AccountId },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

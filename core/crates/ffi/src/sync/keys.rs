@@ -429,13 +429,22 @@ pub enum VaultKeyInfo {
     Held { newcomers_wait: Option<VaultKeyEndInfo> },
 }
 
-// How a refused key ends. With both empty, the next person who has the key and opens TablePro moves it on.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct VaultKeyEndInfo {
+// How a refused key ends (0163). Only the vault's Owner ever has something to do, and only when no app does it alone.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyEndInfo {
     // It ends on its own once any of these opens TablePro.
-    pub opens: Vec<VaultPersonInfo>,
-    // Only when nobody's app does it: this person compares words with this one.
-    pub compare: Option<VaultPersonInfo>,
+    Opens { people: Vec<VaultPersonInfo> },
+    // The Owner sets up their keys, then an Admin who has the vault's key confirms them.
+    OwnerSetsUpKeys { owner: VaultPersonInfo },
+    // An Admin who has the vault's key confirms the Owner.
+    OwnerConfirmed { owner: VaultPersonInfo },
+    // This account is the Owner and compares words with this person: `words_compared`, or their code.
+    Compare { with: VaultPersonInfo },
+    // This account is the Owner. Once one of these opens TablePro, there is someone to compare words with.
+    HolderSigns { people: Vec<VaultPersonInfo> },
+    // This account is the Owner and nobody else has the key: they add `signer` back and compare words, or delete the
+    // vault.
+    NobodyLeft { signer: VaultPersonInfo },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -506,9 +515,14 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
             is_self: account == me,
         }
     };
-    let ends = |end: VaultKeyEnd| VaultKeyEndInfo {
-        opens: end.opens.into_iter().map(person).collect(),
-        compare: end.compare.map(person),
+    let all = |people: Vec<AccountId>| people.into_iter().map(person).collect();
+    let ends = |end| match end {
+        VaultKeyEnd::Opens { people } => VaultKeyEndInfo::Opens { people: all(people) },
+        VaultKeyEnd::OwnerSetsUpKeys { owner } => VaultKeyEndInfo::OwnerSetsUpKeys { owner: person(owner) },
+        VaultKeyEnd::OwnerConfirmed { owner } => VaultKeyEndInfo::OwnerConfirmed { owner: person(owner) },
+        VaultKeyEnd::Compare { with } => VaultKeyEndInfo::Compare { with: person(with) },
+        VaultKeyEnd::HolderSigns { people } => VaultKeyEndInfo::HolderSigns { people: all(people) },
+        VaultKeyEnd::NobodyLeft { signer } => VaultKeyEndInfo::NobodyLeft { signer: person(signer) },
     };
     match key {
         VaultKey::Reading => VaultKeyInfo::Reading,

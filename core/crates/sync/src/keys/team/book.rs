@@ -138,7 +138,7 @@ pub(crate) enum Joining {
     Waits,
     // The signer's or wrapper's key changed, and the person has not accepted it.
     Alert(AccountId),
-    // No version here goes back to one signed by the creator, the Owner or someone this person compared.
+    // No version here goes back to one of its founders.
     Unfounded,
     // The version, and its first holders.
     Takes(Version, BTreeSet<Holder>),
@@ -939,11 +939,10 @@ impl TeamBook {
         self.first_use(facts, &mut Progress::default()).await
     }
 
-    // Whether `version` goes back to one a founder signed, and who held `version` on the way (0163). The founder's
-    // certificate counts under the pinned IK alone: at first use a server picks what comes before that IK, and an
-    // endorsement says who comes after a key, never who came before it. Besides the vault's creator and Owner, this
-    // account founds, and whoever this person compared; `for_anyone` leaves those two out, as someone new to the vault
-    // has them not, and an open alert too, as they pin the newest key at once.
+    // Whether `version` goes back to one a founder signed, and who held `version` on the way (0163): the vault's creator
+    // or Owner, and on this device its own account too. The Owner may add whoever they compared, once no creator is left
+    // to change the key. `for_anyone` asks it for someone new, who has only the first two and pins the newest key at
+    // once, whatever alert is open here.
     async fn founded(
         &self,
         version: Version,
@@ -953,40 +952,92 @@ impl TeamBook {
         let (creator, owner, people) = match &self.founders {
             Founders::Anyone => return Ok(Founded::Unchecked),
             Founders::Unread => return Ok(Founded::Waits(Joining::Waits)),
-            Founders::Named { creator, owner, people } => (creator, owner, people),
+            Founders::Named { creator, owner, people } => (*creator, *owner, people),
         };
+        let may_compare = !for_anyone
+            && self.me == owner
+            && match creator {
+                Some(creator) => !self.newest_holders(facts).await?.contains(&creator),
+                None => true,
+            };
         let mut waits = None;
         for (from, item) in self.versions.range(..=version).rev() {
-            let record = &item.value;
-            let known = facts.pin(record.signer).await?;
+            let signer = item.value.signer;
+            let known = facts.pin(signer).await?;
             let alert = known.is_some_and(|pin| pin.alert);
-            let compared = known.is_some_and(|pin| pin.compared) && people.contains(&record.signer);
-            let founds = record.signer == *owner || Some(record.signer) == *creator;
-            let founds_here = !for_anyone && !alert && (record.signer == self.me || compared);
+            let compared = may_compare && people.contains(&signer) && known.is_some_and(|pin| pin.compared);
+            let founds = signer == owner || Some(signer) == creator;
+            let founds_here = !for_anyone && !alert && (signer == self.me || compared);
             if !founds && !founds_here || for_anyone && alert {
                 continue;
             }
-            let founder = match signer_check(facts, record.signer, record.signer_av, true).await? {
-                Check::Pass((certificate, pin)) if certificate.ik == pin.ik => certificate,
-                Check::Pass(_) | Check::Fail(_) => continue,
-                Check::Wait => {
-                    waits = Some(waits_for(facts, record.signer).await?);
-                    continue;
-                }
-            };
-            if record.verify(&self.origin, &founder.ask).is_err() {
-                continue;
-            }
-            let founder = BTreeSet::from([Holder {
-                account: founder.account,
-                ik: founder.ik,
-            }]);
-            let chain = self.chain_from(*from, founder, facts).await?;
-            if let Some(link) = chain.into_iter().find(|link| link.version == version) {
-                return Ok(Founded::By(link.held));
+            match self.rooted(*from, version, facts).await? {
+                Check::Pass(held) => return Ok(Founded::By(held)),
+                Check::Wait => waits = Some(waits_for(facts, signer).await?),
+                Check::Fail(_) => {}
             }
         }
         Ok(waits.map_or(Founded::No, Founded::Waits))
+    }
+
+    // Who held `version`, when it follows from `from` through holders alone and `from` is signed under the IK pinned for
+    // its signer. An older IK doesn't count: at first use a server picks what comes before the pinned one, and an
+    // endorsement says who comes after a key, never who came before it.
+    async fn rooted(
+        &self,
+        from: Version,
+        version: Version,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<Check<BTreeSet<Holder>>, SyncError> {
+        let no = || Check::Fail(KeysError::NotHolder);
+        let Some(record) = self.version_record(from) else {
+            return Ok(no());
+        };
+        let signer = match signer_check(facts, record.signer, record.signer_av, true).await? {
+            Check::Pass((certificate, pin)) if certificate.ik == pin.ik => certificate,
+            Check::Pass(_) => return Ok(no()),
+            Check::Wait => return Ok(Check::Wait),
+            Check::Fail(error) => return Ok(Check::Fail(error)),
+        };
+        if let Err(error) = record.verify(&self.origin, &signer.ask) {
+            return Ok(Check::Fail(error));
+        }
+        let first = BTreeSet::from([Holder {
+            account: signer.account,
+            ik: signer.ik,
+        }]);
+        let chain = self.chain_from(from, first, facts).await?;
+        Ok(chain
+            .into_iter()
+            .find(|link| link.version == version)
+            .map_or_else(no, |link| Check::Pass(link.held)))
+    }
+
+    pub(crate) async fn newest_holders(&self, facts: &mut dyn TeamFacts) -> Result<BTreeSet<AccountId>, SyncError> {
+        let Some(newest) = self.versions.keys().last() else {
+            return Ok(BTreeSet::new());
+        };
+        Ok(self.holders_at(*newest, facts).await?.unwrap_or_default())
+    }
+
+    // Whose signature the vault's Owner can check by comparing words: one of its people now, who signed the newest
+    // version, or one it follows from, under the key pinned for them.
+    pub(crate) async fn comparable(
+        &self,
+        people: &BTreeSet<AccountId>,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<Option<AccountId>, SyncError> {
+        let Some(newest) = self.versions.keys().last().copied() else {
+            return Ok(None);
+        };
+        for (from, item) in self.versions.iter().rev() {
+            if people.contains(&item.value.signer)
+                && let Check::Pass(_) = self.rooted(*from, newest, facts).await?
+            {
+                return Ok(Some(item.value.signer));
+            }
+        }
+        Ok(None)
     }
 
     // Whether someone new to the vault could take the version in force, as far as this device can tell.
