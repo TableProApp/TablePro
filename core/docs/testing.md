@@ -326,6 +326,9 @@ No CI job runs them. They never point at a production host.
   - A computer signed in after the restore, and an old app, know nothing of the encryption and sync in the clear until the owner turns it on again. The test shows this as it is ([0152](decisions/0152-team-library-items-go-up-sealed-under-the-team-key.md)). The owner is then asked to keep or remove what they wrote.
 - `restored_approvals.rs`: computers of one person after a restore. One waited for approval through two restores, and one was approved after the backup. Each gets in by asking or with the recovery key, and an edit that waited there goes up. A restart of the app in between sends nothing. When the backup is older than the keys a waiting computer read, the computer that has them puts them back, or signing out and in on the waiting one is the way in.
 - `recovered.rs`: the owner uses the recovery key with no restore in it. Teammates go on reading an encrypted library, or the shared passwords of one that is not encrypted. The team's key changes, and the owner's new computer sends what is sealed with it, only once everyone is confirmed there again.
+  - A second recovery during that wait, or another computer approved in it, takes the confirmations over. The one approved sends the key change again when its push was cut.
+  - A computer the owner had before confirms nobody there. It changes the key by hand, or follows the one that used the recovery key.
+  - The server goes back to a backup during the wait, or just before the recovery. What the recovery made is put back, and the team's key still changes once.
 - `conversion.rs`: what blocks the start, a pause, Keep and Remove, the team changing owner during it so the new owner's app converts the rest, and a teammate's edit against a push on its way.
 - `people.rs`: an editor nobody confirmed, a role taken and given back, an owner's second computer, and a member who leaves while only an editor is there to change the key.
 

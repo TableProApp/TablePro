@@ -2,6 +2,8 @@
 // all the while. The owner's new computer changes the team's key, and sends anything sealed with it, only once the owner
 // confirmed each of them there again.
 
+use std::collections::BTreeSet;
+
 use tablepro_sync::api::key_flows::TeamFlows;
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamPublish};
 use uuid::Uuid;
@@ -10,7 +12,7 @@ use crate::computer::Computer;
 use crate::rehearsal::Rehearsal;
 use crate::restored::small_library;
 use crate::restored_approvals::{another, encrypted};
-use crate::stack::{StoredRecord, stored};
+use crate::stack::{Backup, StoredRecord, kill_server, stored, stored_of};
 use crate::team::{Step, check, check_unencrypted, keys, settle, shows, version, went_up};
 use crate::wire::{Call, Fault};
 
@@ -147,6 +149,88 @@ async fn a_second_recovery_meanwhile_takes_the_confirmations() {
     }))
     .await;
     Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+// The server goes back to before the recovery, and to before an edit of Ben's, while the team waits for Ana.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_restore_during_the_wait_loses_nothing() {
+    let mut team = Box::pin(encrypted()).await;
+    Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
+    let new = another(&team, "New").await;
+    let backup = Backup::taken().await;
+    let edit = team.library.change_query(team.library.queries[0].id);
+    let saved = team
+        .ben
+        .sync()
+        .save_team_queries(team.team, Vec::new(), vec![edit])
+        .await
+        .expect("Ben's edit");
+    went_up(&saved);
+    new.recover(&team.ana).await;
+    let everyone = [&new, &team.ben, &team.chi];
+    Box::pin(nothing_is_lost(&team, "the owner recovered", &everyone, before)).await;
+    let made = key_rows(&team).await;
+
+    let down = kill_server().await;
+    down.restore(&backup).await;
+    down.start().await;
+    let left = key_rows(&team).await;
+    for scope in ["team", "account"] {
+        let gone = made.difference(&left).filter(|row| row.0 == scope).count();
+        assert!(gone > 0, "the backup already had the recovery's {scope} keys");
+    }
+    for _ in 0..3 {
+        for computer in everyone {
+            computer.pass().await;
+            computer.approve_all().await;
+            shows("right after the restore", team.team, &team.library, &everyone).await;
+        }
+    }
+    Box::pin(nothing_is_lost(&team, "restored", &everyone, before)).await;
+    let back = key_rows(&team).await;
+    let missing: Vec<_> = made.difference(&back).collect();
+    assert!(missing.is_empty(), "not put back: {missing:?}");
+
+    Box::pin(everyone_is_confirmed_again(&team, &new, async || {
+        Box::pin(nothing_is_lost(&team, "one confirmed again", &everyone, before)).await;
+    }))
+    .await;
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_recovery_right_after_a_restore_loses_nothing() {
+    let mut team = Box::pin(encrypted()).await;
+    Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
+    let backup = Backup::taken().await;
+    let down = kill_server().await;
+    down.restore(&backup).await;
+    down.start().await;
+    // No other computer heard of the restore yet.
+    let new = Box::pin(the_owner_recovers(&team)).await;
+    let everyone = [&new, &team.ben, &team.chi];
+    Box::pin(everyone_is_confirmed_again(&team, &new, async || {
+        Box::pin(nothing_is_lost(&team, "one confirmed again", &everyone, before)).await;
+    }))
+    .await;
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+// The key objects the server holds for the team and for Ana's account.
+async fn key_rows(team: &Rehearsal) -> BTreeSet<(&'static str, String, String)> {
+    let mut rows = BTreeSet::new();
+    let account = stored_of(&team.ana.user).await;
+    for (scope, records) in [("team", stored(team.team).await), ("account", account)] {
+        let keys = records
+            .into_iter()
+            .filter(|row| row.kind.starts_with("key.") && !row.deleted);
+        rows.extend(keys.map(|row| (scope, row.kind, row.record_id)));
+    }
+    rows
 }
 
 async fn all_of_it_is_there(team: &Rehearsal, reads: &[&Computer]) {
