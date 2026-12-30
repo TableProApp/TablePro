@@ -125,7 +125,7 @@ mod tests {
     fn an_action_calls_the_engine_s_own_function() {
         let sql = |action| {
             dialect()
-                .process_action_sql(action, &ServerProcess::new(42))
+                .process_action_sql(action, &ServerProcess::new("42"))
                 .expect("a statement")
         };
 
