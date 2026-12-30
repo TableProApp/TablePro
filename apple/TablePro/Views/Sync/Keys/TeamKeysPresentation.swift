@@ -349,7 +349,10 @@ internal enum TeamKeysFailureText {
         case "keys.recovery_key":
             return String(localized: "That isn't a valid recovery key. Check it and try again.")
         case "sync.wrong_recovery_key":
-            return String(localized: "That isn't your account's current recovery key. If you replaced it, enter the new one.")
+            return String(localized: """
+                That isn't the recovery key the server has for your account. If you replaced it, enter the new one. \
+                After a server restore, it may be the one you had when the backup was made.
+                """)
         case "keys.suite":
             return updateNeeded
         default:

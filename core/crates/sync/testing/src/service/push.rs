@@ -549,11 +549,22 @@ impl FakeClient {
                 let pending = sessions(state, account).any(|request| {
                     request.updated_device.as_ref() == Some(&self.device_row) && open(state, account, request)
                 });
-                let certified = patch
+                // N asks again under the key device of a request that ended, with its own keys; no other device may.
+                let taken = patch
                     .get("key_device")
                     .and_then(Value::as_str)
-                    .is_some_and(|key_device| certified_ever(state, account, key_device));
-                match (pending, certified) {
+                    .is_some_and(|key_device| {
+                        certified_ever(state, account, key_device)
+                            || sessions(state, account)
+                                .filter(|request| text(request, "key_device") == Some(key_device))
+                                .any(|request| {
+                                    open(state, account, request)
+                                        || ["dsk", "dek"]
+                                            .iter()
+                                            .any(|key| text(request, key) != patch.get(*key).and_then(Value::as_str))
+                                })
+                    });
+                match (pending, taken) {
                     (true, _) => Err(RejectedCode::RequestPending),
                     (_, true) => Err(RejectedCode::BadStatement),
                     _ => Ok(()),
@@ -577,6 +588,12 @@ impl FakeClient {
                     .filter(|request| open(state, account, request))
                     .filter(|request| text(request, "key_device") == Some(wanted.as_str()))
                     .filter(|request| step(state, account, &request.record_id, "reveal").is_some())
+                    .filter(|request| {
+                        !request
+                            .updated_device
+                            .as_ref()
+                            .is_some_and(|row| state.removed_rows.contains(row))
+                    })
                     .find_map(|request| step(state, account, &request.record_id, "nonce"))
                     .and_then(|nonce| nonce.fields.as_ref())
                     .ok_or(RejectedCode::RequestClosed)?;
@@ -780,6 +797,18 @@ fn open(state: &State, account: AccountId, request: &StoredRecord) -> bool {
     step(state, account, &request.record_id, "cancel").is_none()
         && !text(request, "key_device").is_some_and(|key_device| certified_ever(state, account, key_device))
         && expires_at(request).is_some_and(|expires| state.clock_us < expires)
+        && identity(state, account, request.revision) == identity(state, account, u64::MAX)
+}
+
+// The account's IK in force at a revision. The words cover it, so a request from before a replace is over.
+fn identity(state: &State, account: AccountId, before: u64) -> Option<&str> {
+    let current = state.current_av.get(&account)?;
+    live(state, account, "key.account")
+        .filter(|record| record.revision < before)
+        .filter_map(|record| Some((record.record_id.rsplit('/').next()?.parse::<u32>().ok()?, record)))
+        .filter(|(av, _)| av <= current)
+        .max_by_key(|(av, _)| *av)
+        .and_then(|(_, record)| text(record, "ik"))
 }
 
 fn certified_ever(state: &State, account: AccountId, key_device: &str) -> bool {
