@@ -219,7 +219,7 @@ struct MySQLStopTests {
     func refusedMintedTokenIsNotRetried() async throws {
         let mints = OSAllocatedUnfairLock(initialState: 0)
         let served = try await Self.killTokenSessions(
-            sessionAge: .seconds(601), refusing: "kill-token", sessions: 3
+            sessionAge: .seconds(601), refusing: "kill-token", sessions: 3, holdSeconds: 2
         ) {
             mints.withLock { $0 += 1 }
             return "kill-token"
@@ -238,9 +238,12 @@ struct MySQLStopTests {
         sessionAge: Duration,
         refusing refusedPassword: String? = nil,
         sessions count: Int = 2,
+        holdSeconds: TimeInterval = 10,
         refresh: @escaping @Sendable () async throws -> String?
     ) async throws -> [FakeMySQLServer.Session] {
-        let server = try FakeMySQLServer(identity: .localhost, asksForCleartext: true, holdsQueriesStarting: Self.held)
+        let server = try FakeMySQLServer(
+            identity: .localhost, asksForCleartext: true, holdsQueriesStarting: Self.held, holdSeconds: holdSeconds
+        )
         defer { server.close() }
         async let sessions = server.serveConcurrently(sessions: count)
         let clock = ManualClock()
