@@ -1323,13 +1323,13 @@
       "name": "MIT License",
       "text": "Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n",
       "used_by": [
-        { "crate": { "name": "zbus", "version": "5.19.0" } },
-        { "crate": { "name": "zbus", "version": "6.9.0" } },
-        { "crate": { "name": "zbus_macros", "version": "5.19.0" } },
-        { "crate": { "name": "zbus_macros", "version": "6.9.0" } },
+        { "crate": { "name": "zbus", "version": "5.19.2" } },
+        { "crate": { "name": "zbus", "version": "6.11.0" } },
+        { "crate": { "name": "zbus_macros", "version": "5.19.2" } },
+        { "crate": { "name": "zbus_macros", "version": "6.11.0" } },
         { "crate": { "name": "zbus_names", "version": "4.3.4" } },
-        { "crate": { "name": "zbus_utils", "version": "6.2.0" } },
-        { "crate": { "name": "zvariant", "version": "5.15.0" } },
+        { "crate": { "name": "zbus_utils", "version": "6.2.1" } },
+        { "crate": { "name": "zvariant", "version": "5.15.2" } },
         { "crate": { "name": "zvariant_derive", "version": "5.15.0" } }
       ]
     },
@@ -1371,15 +1371,15 @@
       "name": "MIT License",
       "text": "Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n",
       "used_by": [
-        { "crate": { "name": "zocket", "version": "0.2.2" } }
+        { "crate": { "name": "zocket", "version": "0.3.0" } }
       ]
     },
     {
       "id": "MIT",
       "name": "MIT License",
-      "text": "Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n\nThe broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its\nbenchmark (`benches/broadcast.rs`) come from the async-broadcast crate\n(https://github.com/smol-rs/async-broadcast), under the license above and this notice:\n\nCopyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan\n",
+      "text": "Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n\nThe broadcast channel (`src/broadcast/` and `src/sync/broadcast.rs`), its tests\n(`src/tests/broadcast.rs`) and its benchmark (`benches/broadcast.rs`) come from the\nasync-broadcast crate (https://github.com/smol-rs/async-broadcast), under the license above and\nthis notice:\n\nCopyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan\n",
       "used_by": [
-        { "crate": { "name": "zruntime", "version": "0.2.5" } }
+        { "crate": { "name": "zruntime", "version": "0.3.1" } }
       ]
     },
     {
@@ -2019,7 +2019,7 @@
         { "crate": { "name": "typed-path", "version": "0.12.3" } },
         { "crate": { "name": "unicode-ident", "version": "1.0.24" } },
         { "crate": { "name": "zmij", "version": "1.0.23" } },
-        { "crate": { "name": "zvariant_utils", "version": "4.2.0" } }
+        { "crate": { "name": "zvariant_utils", "version": "4.2.1" } }
       ]
     },
     {
@@ -3344,12 +3344,12 @@
     { "name": "yeslogic-fontconfig-sys", "version": "6.0.1", "license": "MIT" },
     { "name": "yoke", "version": "0.8.3", "license": "Unicode-3.0" },
     { "name": "yoke-derive", "version": "0.8.2", "license": "Unicode-3.0" },
-    { "name": "zbus", "version": "5.19.0", "license": "MIT" },
-    { "name": "zbus", "version": "6.9.0", "license": "MIT" },
-    { "name": "zbus_macros", "version": "5.19.0", "license": "MIT" },
-    { "name": "zbus_macros", "version": "6.9.0", "license": "MIT" },
+    { "name": "zbus", "version": "5.19.2", "license": "MIT" },
+    { "name": "zbus", "version": "6.11.0", "license": "MIT" },
+    { "name": "zbus_macros", "version": "5.19.2", "license": "MIT" },
+    { "name": "zbus_macros", "version": "6.11.0", "license": "MIT" },
     { "name": "zbus_names", "version": "4.3.4", "license": "MIT" },
-    { "name": "zbus_utils", "version": "6.2.0", "license": "MIT" },
+    { "name": "zbus_utils", "version": "6.2.1", "license": "MIT" },
     { "name": "zcheapstr", "version": "1.4.0", "license": "MIT" },
     { "name": "zerocopy", "version": "0.8.57", "license": "BSD-2-Clause OR Apache-2.0 OR MIT" },
     { "name": "zerocopy-derive", "version": "0.8.57", "license": "BSD-2-Clause OR Apache-2.0 OR MIT" },
@@ -3365,12 +3365,12 @@
     { "name": "zip", "version": "9.0.5", "license": "MIT" },
     { "name": "zlib-rs", "version": "0.6.7", "license": "Zlib" },
     { "name": "zmij", "version": "1.0.23", "license": "MIT" },
-    { "name": "zocket", "version": "0.2.2", "license": "MIT" },
+    { "name": "zocket", "version": "0.3.0", "license": "MIT" },
     { "name": "zopfli", "version": "0.8.3", "license": "Apache-2.0" },
-    { "name": "zruntime", "version": "0.2.5", "license": "MIT" },
-    { "name": "zvariant", "version": "5.15.0", "license": "MIT" },
+    { "name": "zruntime", "version": "0.3.1", "license": "MIT" },
+    { "name": "zvariant", "version": "5.15.2", "license": "MIT" },
     { "name": "zvariant_derive", "version": "5.15.0", "license": "MIT" },
-    { "name": "zvariant_utils", "version": "4.2.0", "license": "MIT" },
+    { "name": "zvariant_utils", "version": "4.2.1", "license": "MIT" },
     { "name": "ghostty-vt-sys", "version": "0.0.0", "license": "(Apache-2.0 OR BSD-3-Clause) AND (Apache-2.0 OR MIT) AND MIT" }
   ]
 }
