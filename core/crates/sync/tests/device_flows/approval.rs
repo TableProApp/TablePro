@@ -1341,7 +1341,16 @@ async fn a_replace_during_a_session_sends_the_cancel_on_the_real_state_file() {
     let error = a.service.confirm_session(request).await.unwrap_err();
 
     assert_eq!(error.code(), "keys.session");
-    assert!(stored(&server, account, "key.sas", &format!("{}/cancel", request.to_wire())).is_some());
+    let cancel = format!("{}/cancel", request.to_wire());
+    let sent = a
+        .wire
+        .pushed
+        .lock()
+        .unwrap()
+        .iter()
+        .flatten()
+        .any(|change| change.kind.as_str() == "key.sas" && change.record_id == cancel);
+    assert!(sent);
 }
 
 // The server applied the approval and its answer was lost; the pull then serves the objects A holds as candidates, and

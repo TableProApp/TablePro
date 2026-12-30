@@ -674,6 +674,31 @@ async fn a_backup_older_than_the_keys_a_waiting_device_read_sends_it_to_a_device
     assert_whole(&n, ScopeName::Personal, epoch).await;
 }
 
+// A put the keys back and N did not read them yet, so N's first try asks for the pass that does.
+#[tokio::test]
+async fn a_recovery_tried_before_the_device_read_the_keys_put_back_asks_for_a_pass_and_works_after_it() {
+    let server = FakeServer::new();
+    let (_, a, recovery, n) = approver_and_waiting(&server).await;
+    let backup = server.backup();
+    let newer = a.replace(recovery).await;
+    a.pass().await;
+    n.pass().await;
+
+    let epoch = server.restore(&backup);
+    n.pass().await;
+    a.pass().await;
+    n.wake.take();
+    let first = n.keys.recover(newer.clone()).await;
+    let asked = n.wake.take();
+    n.pass().await;
+    n.keys.recover(newer).await.unwrap();
+    n.pass().await;
+
+    assert!(matches!(first, Err(SyncError::KeysNotRestored)), "{first:?}");
+    assert!(asked.is_some());
+    assert_whole(&n, ScopeName::Personal, epoch).await;
+}
+
 #[tokio::test]
 async fn a_new_sign_in_recovers_from_a_backup_older_than_the_keys_when_no_device_has_them() {
     let server = FakeServer::new();

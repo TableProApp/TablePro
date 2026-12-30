@@ -413,7 +413,11 @@ impl KeyService {
         let key = RecordKey::new(ScopeName::Personal, KindName::parse(id.kind().name())?, id.to_wire());
         let mut txn = self.begin().await?;
         match txn.get(&RowKey::Base(key)).await? {
-            Some(Row::Base(base)) if !server::survives(&base, &personal.epochs) => Err(SyncError::KeysNotRestored),
+            // Another device may have put them back since this one last read, so a pass reads what the server has now.
+            Some(Row::Base(base)) if !server::survives(&base, &personal.epochs) => {
+                self.hooks().pass_soon();
+                Err(SyncError::KeysNotRestored)
+            }
             _ => Ok(()),
         }
     }

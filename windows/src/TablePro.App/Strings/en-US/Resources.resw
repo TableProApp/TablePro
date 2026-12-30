@@ -9014,10 +9014,10 @@ New fingerprint: {2}</value>
     <value>Those groups don't match your recovery key. Check them and try again.</value>
   </data>
   <data name="Error_sync_wrong_recovery_key" xml:space="preserve">
-    <value>That isn't your account's current recovery key. If you replaced it, enter the new one.</value>
+    <value>That isn't the recovery key the server has for your account. If you replaced it, enter the new one. After a server restore, it may be the one you had when the backup was made.</value>
   </data>
   <data name="Error_sync_keys_not_restored" xml:space="preserve">
-    <value>The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, or sign out and sign in again.</value>
+    <value>The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. If you have none, sign out, sign in again and use the recovery key you had when the backup was made.</value>
   </data>
   <data name="Error_sync_key_device_held" xml:space="preserve">
     <value>That device is still signed in to your account. Remove it from the list first.</value>
