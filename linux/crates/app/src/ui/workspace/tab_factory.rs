@@ -283,28 +283,27 @@ impl TabFactory {
             deadlines: parts.context.deadlines.clone(),
             settings: parts.settings.clone(),
             first_load,
+            auto_refresh: AutoRefreshHost {
+                holds_transaction: {
+                    // Weak, since these tabs hold this one.
+                    let tabs = Rc::downgrade(&parts.tabs);
+                    Rc::new(move || {
+                        tabs.upgrade().is_some_and(|tabs| {
+                            tabs.borrow().values().any(|tab| match tab {
+                                WorkspaceTab::Editor(slot) => slot.editor.open_transaction().is_some(),
+                                _ => false,
+                            })
+                        })
+                    })
+                },
+                has_sidebar_data_work: parts.pending_catalog.clone(),
+            },
         });
         connect_browse(&browse, id, &parts.input);
-        browse.set_auto_refresh_host(AutoRefreshHost {
-            holds_transaction: {
-                let tabs = parts.tabs.clone();
-                Rc::new(move || {
-                    tabs.try_borrow().is_ok_and(|tabs| {
-                        tabs.values().any(
-                            |tab| matches!(tab, WorkspaceTab::Editor(slot) if slot.editor.open_transaction().is_some()),
-                        )
-                    })
-                })
-            },
-            has_sidebar_data_work: parts.pending_catalog.clone(),
-        });
         if session_has_ddl {
             browse.offer_structure();
         }
         let tab_page = self.append(&browse, id, parent);
-        browse.set_selected(tab_page.is_selected());
-        let shown = browse.clone();
-        tab_page.connect_selected_notify(move |page| shown.set_selected(page.is_selected()));
         let follow = follow_loading(&tab_page, browse.is_loading());
         browse.connect_loading_changed(move |browse, loading| {
             follow(loading || browse.structure_tab().is_some_and(|structure| structure.is_loading()));

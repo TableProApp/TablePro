@@ -108,14 +108,9 @@ pub struct BrowseTab {
     pub(super) dispatching: Cell<bool>,
     /// Delivers each reconnect, for as long as the tab is open.
     pub(super) link_watch: RefCell<Option<WatchForwarder>>,
-    /// Session-only Auto Refresh timer source, active while an interval is set.
     pub(super) auto_refresh_timer: RefCell<Option<glib::SourceId>>,
-    /// Shared Auto Refresh submenu linked from both toolbar menus.
+    // The one submenu both of the toolbar's menus hold.
     pub(super) auto_refresh_menu: OnceCell<gtk::gio::Menu>,
-    /// Tracks the hosting window's visibility state (never active/focus state).
-    pub(super) toplevel_guard: RefCell<Option<crate::ui::handler_guard::HandlerGuard>>,
-    pub(super) window_visible: Cell<bool>,
-    pub(super) selected_in_window: Cell<bool>,
 }
 
 #[glib::object_subclass]
@@ -138,8 +133,6 @@ impl ObjectSubclass for BrowseTab {
 impl ObjectImpl for BrowseTab {
     fn constructed(&self) {
         self.parent_constructed();
-        self.window_visible.set(true);
-        self.selected_in_window.set(true);
         super::browse_actions::describe_buttons(&self.obj());
     }
 
@@ -178,10 +171,7 @@ impl ObjectImpl for BrowseTab {
     /// A cancelled read lets the server drop its statement rather than
     /// finish it for nobody.
     fn dispose(&self) {
-        if let Some(source) = self.auto_refresh_timer.borrow_mut().take() {
-            source.remove();
-        }
-        self.toplevel_guard.borrow_mut().take();
+        self.obj().stop_auto_refresh_timer();
         self.link_watch.take();
         if let Some(view) = self.json_view.borrow_mut().take() {
             view.shutdown();

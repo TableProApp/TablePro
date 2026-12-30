@@ -1,3 +1,4 @@
+mod auto_refresh;
 mod default_sort;
 mod json;
 mod load;
@@ -6,6 +7,8 @@ mod rows;
 mod save;
 mod total;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +22,8 @@ use tablepro_session::fakes::FakeEstablish;
 use tablepro_test_support::{CallCounters, ConnectionScript, FakeConnection, FakeReply};
 
 use super::{
-    BrowseTab, BrowseTabInit, DataInput, GridInput, InitialSort, PagingInput, RowTotal, SaveInput, TableFilter,
+    AutoRefreshHost, BrowseTab, BrowseTabInit, DataInput, GridInput, InitialSort, PagingInput, RowTotal, SaveInput,
+    TableFilter,
 };
 use crate::services::change_tracker::RowKey;
 use crate::services::tab_tracker_handle::TabTrackerHandle;
@@ -386,6 +390,8 @@ pub(super) struct Opening {
     pub(super) tracker: TabTrackerHandle,
     pub(super) read_only: bool,
     pub(super) initial_sort: InitialSort,
+    /// An editor on the connection holds a transaction open.
+    pub(super) transaction: Rc<Cell<bool>>,
 }
 
 impl Opening {
@@ -397,6 +403,7 @@ impl Opening {
             tracker: TabTrackerHandle::default(),
             read_only: false,
             initial_sort: InitialSort::Default,
+            transaction: Rc::default(),
         }
     }
 }
@@ -414,6 +421,7 @@ pub(super) fn table_tab(
         tracker,
         read_only,
         initial_sort,
+        transaction,
     } = opening;
     let tasks = runtime.tasks();
     let connection_id = uuid::Uuid::new_v4();
@@ -440,6 +448,10 @@ pub(super) fn table_tab(
         )),
         settings: stores.settings.get().clone(),
         first_load: crate::ui::tab_load::FirstLoad::Now,
+        auto_refresh: AutoRefreshHost {
+            holds_transaction: Rc::new(move || transaction.get()),
+            has_sidebar_data_work: Rc::new(|| false),
+        },
     })
 }
 

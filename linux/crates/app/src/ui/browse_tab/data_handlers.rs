@@ -4,6 +4,7 @@ use gtk4 as gtk;
 use gtk4::glib;
 use gtk4::prelude::*;
 use tablepro_core::column::ResultColumn;
+use tablepro_core::meta::PagePosition;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::mongo::is_addressable_field;
 use tablepro_core::{ColumnInfo, QueryResult};
@@ -64,7 +65,6 @@ impl BrowseModel {
             DataInput::Command(command) => self.on_command(*command, fx),
             DataInput::LinkChanged(generation) => self.on_link_changed(generation, fx),
             DataInput::SchemaChanged => {
-                self.cancel_quiet_page();
                 self.begin_read(fx);
                 self.stop_count(true);
                 self.reload_from_columns(ColumnFreshness::Cached);
@@ -234,13 +234,12 @@ impl BrowseModel {
         self.render_grid_if_ready(fx);
     }
 
-    /// Take the page apart into rows the grid owns. Each row's cells
-    /// move into it, and the identity cells after them name the row and
-    /// are dropped, so nothing past the visible columns reaches a copy
-    /// or an export.
     pub(super) fn on_rows_loaded(&mut self, offset: u64, reply: PageReply, fx: &mut Effects) {
-        let (rows, visible, elapsed) = self.unpack_page(offset, reply);
-        self.show_columns(self.grid_columns_for(&visible));
+        let elapsed = reply.elapsed;
+        let columns = reply.result.columns.clone();
+        let visible = reply.layout.visible.clone();
+        let rows = self.land_page(offset, reply);
+        self.show_columns(self.grid_columns_for(columns.get(visible).unwrap_or_default()));
         self.page = Some(PageState {
             row_count: rows.len(),
             start_ordinal: offset,
@@ -251,32 +250,42 @@ impl BrowseModel {
         self.show_page(rows, offset, fx);
     }
 
-    /// Apply a quiet Auto Refresh page without flashing the spinner,
-    /// recounting, or emitting `StateChanged`.
-    pub(super) fn on_quiet_rows_loaded(&mut self, offset: u64, reply: PageReply) {
-        let (rows, _, elapsed) = self.unpack_page(offset, reply);
-        self.page = Some(PageState {
-            row_count: rows.len(),
-            start_ordinal: offset,
-            filtered: !self.current_filter.is_empty(),
-            elapsed,
-        });
-        self.grid.replace_rows(rows, offset);
-        if !self.load.is_running() && self.load.presentation().stale.is_some() {
-            let presentation = self.load.succeed();
-            self.widgets.stale_banner.show(presentation.stale.as_ref());
+    // The page on screen, read again by Auto Refresh. It keeps the time of the read the user asked for, since the
+    // paginator is announced when it changes.
+    pub(super) fn on_rows_refreshed(&mut self, reply: PageReply, fx: &mut Effects) {
+        let offset = reply.offset().unwrap_or(self.pager.start_ordinal());
+        // A page read backward can be short with rows after it.
+        let reads_on = matches!(
+            reply.position,
+            PagePosition::First | PagePosition::Offset(_) | PagePosition::AfterKey(_)
+        );
+        let ends_table = reads_on && !reply.result.truncated;
+        let rows = self.land_page(offset, reply);
+        let row_count = rows.len() as u64;
+        self.total
+            .follow_page(offset, row_count, ends_table && row_count < self.pager.page_size());
+        if let Some(page) = self.page.as_mut() {
+            page.row_count = rows.len();
+            page.start_ordinal = offset;
         }
-        self.refresh_grid_chrome();
+        self.shown_view = Some(self.page_view());
+        self.grid.refresh_rows(rows, offset);
+        let presentation = self.load.succeed();
+        self.present(presentation, fx);
     }
 
-    fn unpack_page(&mut self, offset: u64, reply: PageReply) -> (Vec<RowData>, Vec<ResultColumn>, std::time::Duration) {
+    /// Take the page apart into rows the grid owns. Each row's cells
+    /// move into it, and the identity cells after them name the row and
+    /// are dropped, so nothing past the visible columns reaches a copy
+    /// or an export.
+    fn land_page(&mut self, offset: u64, reply: PageReply) -> Vec<RowData> {
         let PageReply {
             position,
             result,
             layout,
             edges,
             seeks,
-            elapsed,
+            elapsed: _,
         } = reply;
         self.pager.land(offset, position, edges, seeks);
         let QueryResult { columns, rows, .. } = result;
@@ -289,16 +298,13 @@ impl BrowseModel {
             &columns,
         );
         let visible_end = layout.visible.end;
-        let rows: Vec<RowData> = rows
-            .into_iter()
+        rows.into_iter()
             .map(|mut cells| {
                 let identity = cells.split_off(visible_end.min(cells.len()));
                 let key = keys.as_ref().and_then(|keys| keys.key_for(&cells, &identity));
                 RowData::persisted(key, cells.into())
             })
-            .collect();
-        let visible = columns.get(layout.visible.clone()).unwrap_or_default().to_vec();
-        (rows, visible, elapsed)
+            .collect()
     }
 
     fn page_view(&self) -> PageView {

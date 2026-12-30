@@ -22,7 +22,7 @@ pub(super) struct BrowseActions {
     pub(super) count_rows: gio::SimpleAction,
     /// The menus' page sizes, its state the size the tab reads.
     pub(super) page_size: gio::SimpleAction,
-    /// The menus' Auto Refresh preset, its state the interval in seconds.
+    // Its state is the interval in seconds.
     pub(super) auto_refresh: gio::SimpleAction,
 }
 
@@ -73,6 +73,7 @@ pub(super) fn install_browse_actions(tab: &BrowseTab, page_size: u64) -> BrowseA
         }
     });
     group.add_action(&auto_refresh);
+    // A menu shows a line of text only as an item, which this keeps off.
     let auto_refresh_note = gio::SimpleAction::new("auto-refresh-note", None);
     auto_refresh_note.set_enabled(false);
     group.add_action(&auto_refresh_note);

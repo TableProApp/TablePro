@@ -49,6 +49,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gtk4 as gtk;
 use gtk4::glib;
@@ -58,6 +59,7 @@ use libadwaita as adw;
 use tablepro_core::browse::RowReference;
 use tablepro_core::dialect::{SqlDialect, TablePaging};
 use tablepro_core::meta::{RowIdentity, TableRef};
+use tablepro_core::ui_model::TableAutoRefreshInterval;
 use tablepro_core::{ColumnInfo, FilterSet};
 use tablepro_linux_platform::AppSettings;
 use tablepro_linux_platform::settings::{DefaultSort, GridSortDirection};
@@ -65,8 +67,8 @@ use tablepro_session::operation::DeadlinePolicy;
 use tablepro_session::runtime::{Tasks, WatchForwarder};
 use tablepro_session::{LinkGeneration, Session};
 
+use self::auto_refresh::AutoRefresh;
 pub use self::auto_refresh::AutoRefreshHost;
-use self::auto_refresh::AutoRefreshState;
 use self::browse_actions::BrowseActions;
 pub(crate) use self::browse_command::{BrowseCommand, ColumnsReply};
 use self::browse_pager::BrowsePager;
@@ -127,6 +129,7 @@ pub struct BrowseTabInit {
     /// open tabs.
     pub settings: Rc<AppSettings>,
     pub first_load: FirstLoad,
+    pub auto_refresh: AutoRefreshHost,
 }
 
 impl BrowseTab {
@@ -223,75 +226,36 @@ impl BrowseTab {
             actions,
             saving: Cell::new(false),
             refresh_after_save: Cell::new(false),
-            auto_refresh: AutoRefreshState::default(),
-            auto_refresh_host: AutoRefreshHost::default(),
+            auto_refresh: AutoRefresh::default(),
+            auto_refresh_host: init.auto_refresh,
             widgets,
         };
         tab.imp().model.replace(Some(model));
-        tab.watch_window_visibility();
+        tab.connect_unmap(|tab| tab.send(PagingInput::LeftScreen));
         tab.start(link_changes, init.first_load);
         tab
     }
 
-    pub fn set_auto_refresh_host(&self, host: AutoRefreshHost) {
-        if let Ok(mut model) = self.imp().model.try_borrow_mut()
-            && let Some(model) = model.as_mut()
-        {
-            model.auto_refresh_host = host;
-        }
-    }
-
-    pub fn set_selected(&self, selected: bool) {
-        self.imp().selected_in_window.set(selected);
-        self.send(PagingInput::SetSelected(selected));
-    }
-
-    fn watch_window_visibility(&self) {
-        self.connect_map(|tab| {
-            let window = tab
-                .native()
-                .and_then(|native| native.surface())
-                .and_downcast::<gtk::gdk::Toplevel>();
-            let guard = window.as_ref().map(|window| {
-                let weak_inner = tab.downgrade();
-                let handler = window.connect_state_notify(move |window| {
-                    if let Some(tab) = weak_inner.upgrade() {
-                        tab.send(PagingInput::SetWindowVisible(is_window_seen(window)));
-                    }
-                });
-                crate::ui::handler_guard::HandlerGuard::new(window, handler)
-            });
-            tab.imp().toplevel_guard.replace(guard);
-            let visible = window.as_ref().is_none_or(is_window_seen);
-            tab.send(PagingInput::SetWindowVisible(visible));
-        });
-        self.connect_unmap(|tab| {
-            tab.imp().toplevel_guard.borrow_mut().take();
-            tab.send(PagingInput::SetWindowVisible(false));
-        });
-    }
-
-    pub(super) fn sync_auto_refresh_timer(&self, interval: tablepro_core::ui_model::TableAutoRefreshInterval) {
-        let imp = self.imp();
-        if let Some(source) = imp.auto_refresh_timer.borrow_mut().take() {
-            source.remove();
-        }
+    pub(super) fn run_auto_refresh_timer(&self, interval: TableAutoRefreshInterval) {
+        self.stop_auto_refresh_timer();
         if !interval.is_on() {
             return;
         }
-        let duration = std::time::Duration::from_secs(interval.seconds());
-        let weak = self.downgrade();
-        let source = glib::timeout_add_local(duration, move || {
-            let Some(tab) = weak.upgrade() else {
+        let tab = self.downgrade();
+        let source = glib::timeout_add_local(Duration::from_secs(interval.seconds()), move || {
+            let Some(tab) = tab.upgrade() else {
                 return glib::ControlFlow::Break;
             };
             tab.send(PagingInput::AutoRefreshTick);
-            match tab.imp().auto_refresh_timer.borrow().is_some() {
-                true => glib::ControlFlow::Continue,
-                false => glib::ControlFlow::Break,
-            }
+            glib::ControlFlow::Continue
         });
-        imp.auto_refresh_timer.replace(Some(source));
+        self.imp().auto_refresh_timer.replace(Some(source));
+    }
+
+    pub(super) fn stop_auto_refresh_timer(&self) {
+        if let Some(source) = self.imp().auto_refresh_timer.take() {
+            source.remove();
+        }
     }
 
     pub(crate) fn shown_save_action(&self) -> Option<gio::SimpleAction> {
@@ -367,11 +331,8 @@ impl BrowseTab {
     /// reconnects now, rather than at dispose, which waits for the last
     /// reference to the widget.
     pub fn shutdown(&self) {
+        self.stop_auto_refresh_timer();
         let imp = self.imp();
-        if let Some(source) = imp.auto_refresh_timer.borrow_mut().take() {
-            source.remove();
-        }
-        imp.toplevel_guard.borrow_mut().take();
         imp.link_watch.take();
         if let Some(view) = imp.json_view.borrow().as_ref() {
             view.shutdown();
@@ -781,7 +742,7 @@ pub(crate) struct BrowseModel {
     saving: Cell<bool>,
     /// The save was asked for on the way to a refresh.
     refresh_after_save: Cell<bool>,
-    auto_refresh: AutoRefreshState,
+    auto_refresh: AutoRefresh,
     auto_refresh_host: AutoRefreshHost,
     widgets: BrowseTabWidgets,
 }
@@ -899,12 +860,6 @@ fn loading_description(table: &str) -> glib::GString {
         "Fetching rows from {table}",
         &[("table", table)],
     ))
-}
-
-fn is_window_seen(window: &gtk::gdk::Toplevel) -> bool {
-    !window
-        .state()
-        .intersects(gtk::gdk::ToplevelState::MINIMIZED | gtk::gdk::ToplevelState::SUSPENDED)
 }
 
 fn qualified(schema: Option<&str>, table: &str) -> String {

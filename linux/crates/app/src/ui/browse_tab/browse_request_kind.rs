@@ -6,7 +6,7 @@ pub(crate) enum BrowseRequestKind {
     /// a count are built from them, so both wait for this one.
     Columns,
     Page,
-    /// A quiet keep-place page read for Auto Refresh.
+    // The page on screen read again by Auto Refresh, beside whatever else the tab does.
     QuietPage,
     /// The server's guess at the table's size.
     Estimate,

@@ -47,8 +47,7 @@ pub(super) fn build(tab: &BrowseTab, init: &LayoutInit<'_>) -> BrowseTabWidgets 
     imp.inner_stack.set_visible_child_name("loading");
     imp.read_only_banner.set_revealed(init.read_only);
     let page_sizes = page_sizes_with(init.page_size);
-    let auto_refresh = gio::Menu::new();
-    super::auto_refresh::populate_menu(&auto_refresh, Default::default(), None);
+    let auto_refresh = super::auto_refresh::menu();
     let _ = imp.auto_refresh_menu.set(auto_refresh.clone());
     for (button, menu) in [
         (&imp.options_button, options_menu(&page_sizes, &auto_refresh)),
@@ -408,8 +407,8 @@ mod tests {
             more_menu(&[1_000], &auto_refresh),
         ] {
             let actions = menu.item_link(0, "section").expect("the menu's actions");
-            let has_submenu = (0..actions.n_items()).any(|item| actions.item_link(item, "submenu").is_some());
-            assert!(has_submenu, "a menu lacks the Auto Refresh submenu");
+            let submenu = (0..actions.n_items()).find_map(|item| actions.item_link(item, "submenu"));
+            assert_eq!(submenu.as_ref(), Some(auto_refresh.upcast_ref::<gio::MenuModel>()));
         }
     }
 

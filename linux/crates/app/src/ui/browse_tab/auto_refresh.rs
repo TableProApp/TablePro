@@ -1,237 +1,200 @@
-//! Session-only auto refresh for a table tab, driven by the shared
-//! core model (`tablepro_core::ui_model::table_auto_refresh`).
-
 use std::rc::Rc;
+use std::sync::Arc;
 
-use gtk4::gio;
 use gtk4::prelude::*;
-use tablepro_core::ui_model::{TableAutoRefreshInterval, TableAutoRefreshPause};
+use gtk4::subclass::prelude::ObjectSubclassIsExt;
+use gtk4::{gdk, gio};
+use tablepro_core::ErrorCategory;
+use tablepro_core::ui_model::{
+    TableAutoRefreshDecision, TableAutoRefreshGate, TableAutoRefreshInterval, TableAutoRefreshPause,
+};
+use tablepro_session::OperationError;
 
+use super::column_recheck::ColumnRecheck;
+use super::{BrowseModel, BrowseRequestKind, BrowseTab, Effects, PageReply};
 use crate::i18n::gettext;
+use crate::ui::tab_load::LoadFailure;
+use crate::ui::window_visibility::is_seen;
 
-/// Callbacks supplied by the workspace host for state that lives outside
-/// the tab itself.
-#[derive(Clone)]
+// What holds a refresh from outside the tab.
 pub struct AutoRefreshHost {
     pub holds_transaction: Rc<dyn Fn() -> bool>,
     pub has_sidebar_data_work: Rc<dyn Fn() -> bool>,
 }
 
-impl Default for AutoRefreshHost {
-    fn default() -> Self {
-        Self {
-            holds_transaction: Rc::new(|| false),
-            has_sidebar_data_work: Rc::new(|| false),
-        }
-    }
-}
-
-/// Session-only state kept per `BrowseTab`. Never persisted across
-/// relaunch.
+// For as long as the tab is open: the saved session does not keep it.
 #[derive(Debug, Default)]
-pub(super) struct AutoRefreshState {
-    pub(super) interval: TableAutoRefreshInterval,
-    pub(super) pause: Option<TableAutoRefreshPause>,
-}
-
-impl AutoRefreshState {
-    pub(super) fn set_interval(&mut self, interval: TableAutoRefreshInterval) -> bool {
-        if self.interval == interval && self.pause.is_none() {
-            return false;
-        }
-        self.interval = interval;
-        self.pause = None;
-        true
-    }
-
-    pub(super) fn stop(&mut self) -> bool {
-        if self.interval == TableAutoRefreshInterval::Off && self.pause.is_none() {
-            return false;
-        }
-        self.interval = TableAutoRefreshInterval::Off;
-        self.pause = None;
-        true
-    }
-
-    pub(super) fn record_pause(&mut self, pause: TableAutoRefreshPause) -> bool {
-        let shown = pause.has_note().then_some(pause);
-        if self.pause == shown {
-            return false;
-        }
-        self.pause = shown;
-        true
-    }
-
-    pub(super) fn clear_pause(&mut self) -> bool {
-        self.pause.take().is_some()
-    }
-
-    pub(super) fn is_on(&self) -> bool {
-        self.interval.is_on()
-    }
-}
-
-pub(super) fn interval_label(interval: TableAutoRefreshInterval) -> String {
-    match interval {
-        TableAutoRefreshInterval::Off => gettext("Off"),
-        TableAutoRefreshInterval::FiveSeconds => gettext("Every 5 seconds"),
-        TableAutoRefreshInterval::TenSeconds => gettext("Every 10 seconds"),
-        TableAutoRefreshInterval::ThirtySeconds => gettext("Every 30 seconds"),
-        TableAutoRefreshInterval::OneMinute => gettext("Every minute"),
-        TableAutoRefreshInterval::FiveMinutes => gettext("Every 5 minutes"),
-    }
-}
-
-pub(super) fn pause_note(pause: TableAutoRefreshPause) -> Option<String> {
-    match pause {
-        TableAutoRefreshPause::Disconnected => Some(gettext("Auto Refresh waits until the connection is back.")),
-        TableAutoRefreshPause::OpenTransaction => Some(gettext("Auto Refresh waits while a transaction is open.")),
-        TableAutoRefreshPause::UnsavedChanges => {
-            Some(gettext("Auto Refresh waits while the table has unsaved changes."))
-        }
-        TableAutoRefreshPause::Editing => Some(gettext("Auto Refresh waits while a cell is being edited.")),
-        TableAutoRefreshPause::ValueWindowOpen => {
-            Some(gettext("Auto Refresh waits while a value is open in its own window."))
-        }
-        TableAutoRefreshPause::Loading => Some(gettext("Auto Refresh waits while rows load.")),
-        TableAutoRefreshPause::UnkeyedSelection => Some(gettext(
-            "Auto Refresh waits while rows are selected in a table without a primary key.",
-        )),
-        TableAutoRefreshPause::NotVisible
-        | TableAutoRefreshPause::OtherViewMode
-        | TableAutoRefreshPause::Interacting
-        | TableAutoRefreshPause::SafeModePrompt => None,
-    }
-}
-
-/// Fill the shared `Auto Refresh` submenu in place so both toolbar menus
-/// reflect the current pause footnote without rebuilding either menu.
-pub(super) fn populate_menu(
-    menu: &gio::Menu,
+pub(super) struct AutoRefresh {
     interval: TableAutoRefreshInterval,
+    // Why the last tick read nothing, where that is worth a word.
     pause: Option<TableAutoRefreshPause>,
-) {
-    menu.remove_all();
+}
+
+impl BrowseModel {
+    pub(super) fn set_auto_refresh(&mut self, seconds: u64) {
+        let Some(interval) = TableAutoRefreshInterval::from_seconds(seconds) else {
+            return;
+        };
+        if interval == self.auto_refresh.interval {
+            return;
+        }
+        self.sequencer.cancel(BrowseRequestKind::QuietPage);
+        self.show_auto_refresh(interval, None);
+    }
+
+    pub(super) fn on_auto_refresh_tick(&mut self) {
+        if !self.sequencer.is_pending(BrowseRequestKind::QuietPage) && self.may_auto_refresh(false) {
+            self.fetch_quiet_page();
+        }
+    }
+
+    // The tab may have changed since the tick, so the rows go in only if a refresh may still run.
+    pub(super) fn on_quiet_page(&mut self, value: Result<PageReply, OperationError>, fx: &mut Effects) {
+        if self.may_auto_refresh(false) {
+            match value {
+                Ok(reply) if ColumnRecheck::matches(&self.current_columns, &reply.result.columns, &reply.layout) => {
+                    self.on_rows_refreshed(reply, fx);
+                }
+                Ok(_) => self.reload(fx),
+                Err(OperationError::Cancelled) => {}
+                // The session may not have said so yet; the next tick waits for the connection.
+                Err(error) if error.category() == Some(ErrorCategory::ConnectionLost) => {}
+                Err(error) => {
+                    self.may_auto_refresh(true);
+                    self.on_load_failed(LoadFailure::Page(Arc::new(error)), fx);
+                }
+            }
+        }
+        self.restart_auto_refresh();
+    }
+
+    // The wait for the next tick starts over.
+    pub(super) fn restart_auto_refresh(&self) {
+        if let Some(tab) = self.this.upgrade() {
+            tab.run_auto_refresh_timer(self.auto_refresh.interval);
+        }
+    }
+
+    fn may_auto_refresh(&mut self, last_failed: bool) -> bool {
+        let interval = self.auto_refresh.interval;
+        match self.auto_refresh_gate(last_failed).decision() {
+            TableAutoRefreshDecision::Refresh => {
+                self.show_auto_refresh(interval, None);
+                true
+            }
+            TableAutoRefreshDecision::Wait(pause) => {
+                self.show_auto_refresh(interval, pause.has_note().then_some(pause));
+                false
+            }
+            TableAutoRefreshDecision::Stop => {
+                self.show_auto_refresh(TableAutoRefreshInterval::Off, None);
+                false
+            }
+        }
+    }
+
+    fn auto_refresh_gate(&self, last_failed: bool) -> TableAutoRefreshGate {
+        let tab = self.this.upgrade();
+        TableAutoRefreshGate {
+            is_table_tab: tab.is_some(),
+            previous_tick_failed: last_failed,
+            has_loaded: self.load.has_content(),
+            window_is_visible: tab.as_ref().is_some_and(is_on_screen),
+            is_connected: self.session.health().borrow().is_online(),
+            is_data_view: tab.is_some_and(|tab| tab.shows_data()),
+            holds_transaction: (self.auto_refresh_host.holds_transaction)(),
+            holds_unsaved_work: self.tracker.pending_count() > 0 || self.saving.get(),
+            has_sidebar_data_work: (self.auto_refresh_host.has_sidebar_data_work)(),
+            is_editing_cell: self.grid.is_editing(),
+            grid_holds_transient_ui: self.grid.holds_transient_ui(),
+            is_loading: self.load.is_running()
+                || self.sequencer.is_pending(BrowseRequestKind::Page)
+                || self.sequencer.is_pending(BrowseRequestKind::Columns),
+            is_count_pending: self.sequencer.is_pending(BrowseRequestKind::Count),
+            has_selection: self.grid.selected_count() > 0,
+            has_primary_key: self.has_primary_key(),
+            ..TableAutoRefreshGate::default()
+        }
+    }
+
+    fn show_auto_refresh(&mut self, interval: TableAutoRefreshInterval, pause: Option<TableAutoRefreshPause>) {
+        let changed = interval != self.auto_refresh.interval;
+        if !changed && pause == self.auto_refresh.pause {
+            return;
+        }
+        self.auto_refresh = AutoRefresh { interval, pause };
+        self.actions.auto_refresh.set_state(&interval.seconds().to_variant());
+        if let Some(tab) = self.this.upgrade()
+            && let Some(menu) = tab.imp().auto_refresh_menu.get()
+        {
+            show_pause(menu, pause);
+        }
+        if changed {
+            self.restart_auto_refresh();
+        }
+    }
+}
+
+// The tab bar maps only the tab it shows.
+fn is_on_screen(tab: &BrowseTab) -> bool {
+    tab.is_mapped()
+        && tab
+            .native()
+            .and_then(|native| native.surface())
+            .and_downcast::<gdk::Toplevel>()
+            .is_none_or(|window| is_seen(&window))
+}
+
+pub(super) fn menu() -> gio::Menu {
     let intervals = gio::Menu::new();
-    for preset in TableAutoRefreshInterval::ALL {
-        let item = gio::MenuItem::new(Some(&interval_label(preset)), None);
-        item.set_action_and_target_value(Some("browse.auto-refresh"), Some(&preset.seconds().to_variant()));
+    for interval in TableAutoRefreshInterval::ALL {
+        let item = gio::MenuItem::new(Some(&interval_label(interval)), None);
+        item.set_action_and_target_value(Some("browse.auto-refresh"), Some(&interval.seconds().to_variant()));
         intervals.append_item(&item);
     }
+    let menu = gio::Menu::new();
     menu.append_section(None, &intervals);
-    if interval.is_on()
-        && let Some(note) = pause.and_then(pause_note)
-    {
+    menu
+}
+
+// The intervals stay as they are, since the menu may be open.
+fn show_pause(menu: &gio::Menu, pause: Option<TableAutoRefreshPause>) {
+    if menu.n_items() > 1 {
+        menu.remove(1);
+    }
+    if let Some(note) = pause.and_then(pause_note) {
         let notes = gio::Menu::new();
-        let item = gio::MenuItem::new(Some(&note), Some("browse.auto-refresh-note"));
-        notes.append_item(&item);
+        notes.append(Some(&note), Some("browse.auto-refresh-note"));
         menu.append_section(None, &notes);
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn interval_presets_come_from_shared_core() {
-        let seconds: Vec<u64> = TableAutoRefreshInterval::ALL
-            .into_iter()
-            .map(TableAutoRefreshInterval::seconds)
-            .collect();
-        assert_eq!(seconds, vec![0, 5, 10, 30, 60, 300]);
-        assert_eq!(TableAutoRefreshInterval::default(), TableAutoRefreshInterval::Off);
+fn interval_label(interval: TableAutoRefreshInterval) -> String {
+    match interval {
+        TableAutoRefreshInterval::Off => gettext("Off"),
+        TableAutoRefreshInterval::FiveSeconds => gettext("Every 5 Seconds"),
+        TableAutoRefreshInterval::TenSeconds => gettext("Every 10 Seconds"),
+        TableAutoRefreshInterval::ThirtySeconds => gettext("Every 30 Seconds"),
+        TableAutoRefreshInterval::OneMinute => gettext("Every Minute"),
+        TableAutoRefreshInterval::FiveMinutes => gettext("Every 5 Minutes"),
     }
+}
 
-    #[test]
-    fn pause_note_matches_has_note() {
-        let all = [
-            TableAutoRefreshPause::NotVisible,
-            TableAutoRefreshPause::Disconnected,
-            TableAutoRefreshPause::OtherViewMode,
-            TableAutoRefreshPause::OpenTransaction,
-            TableAutoRefreshPause::UnsavedChanges,
-            TableAutoRefreshPause::Editing,
-            TableAutoRefreshPause::Interacting,
-            TableAutoRefreshPause::ValueWindowOpen,
-            TableAutoRefreshPause::Loading,
-            TableAutoRefreshPause::SafeModePrompt,
-            TableAutoRefreshPause::UnkeyedSelection,
-        ];
-        for pause in all {
-            assert_eq!(pause_note(pause).is_some(), pause.has_note(), "{pause:?}");
+fn pause_note(pause: TableAutoRefreshPause) -> Option<String> {
+    let note = match pause {
+        TableAutoRefreshPause::Disconnected => gettext("Auto Refresh waits until the connection is back."),
+        TableAutoRefreshPause::OpenTransaction => gettext("Auto Refresh waits while a transaction is open."),
+        TableAutoRefreshPause::UnsavedChanges => gettext("Auto Refresh waits while there are unsaved changes."),
+        TableAutoRefreshPause::Editing => gettext("Auto Refresh waits while a cell is being edited."),
+        TableAutoRefreshPause::Loading => gettext("Auto Refresh waits while rows load."),
+        TableAutoRefreshPause::UnkeyedSelection => {
+            gettext("Auto Refresh waits while rows are selected in a table without a primary key.")
         }
-    }
-
-    #[test]
-    fn setting_interval_clears_pause() {
-        let mut state = AutoRefreshState::default();
-        assert!(state.set_interval(TableAutoRefreshInterval::FiveSeconds));
-        assert!(state.record_pause(TableAutoRefreshPause::Disconnected));
-
-        assert!(state.set_interval(TableAutoRefreshInterval::TenSeconds));
-        assert_eq!(state.interval, TableAutoRefreshInterval::TenSeconds);
-        assert_eq!(state.pause, None);
-        assert!(!state.set_interval(TableAutoRefreshInterval::TenSeconds));
-    }
-
-    #[test]
-    fn recording_pause_ignores_silent_reasons_and_dedups() {
-        let mut state = AutoRefreshState::default();
-        assert!(state.set_interval(TableAutoRefreshInterval::FiveSeconds));
-        assert!(!state.record_pause(TableAutoRefreshPause::NotVisible));
-        assert_eq!(state.pause, None);
-
-        assert!(state.record_pause(TableAutoRefreshPause::Editing));
-        assert_eq!(state.pause, Some(TableAutoRefreshPause::Editing));
-        assert!(!state.record_pause(TableAutoRefreshPause::Editing));
-
-        assert!(state.record_pause(TableAutoRefreshPause::Interacting));
-        assert_eq!(state.pause, None);
-    }
-
-    #[test]
-    fn stopping_clears_interval_and_pause() {
-        let mut state = AutoRefreshState::default();
-        state.set_interval(TableAutoRefreshInterval::ThirtySeconds);
-        state.record_pause(TableAutoRefreshPause::OpenTransaction);
-
-        assert!(state.stop());
-        assert_eq!(state.interval, TableAutoRefreshInterval::Off);
-        assert_eq!(state.pause, None);
-        assert!(!state.stop());
-    }
-
-    #[test]
-    fn menu_shows_note_only_when_active_and_paused_with_note() {
-        let menu = gio::Menu::new();
-        populate_menu(
-            &menu,
-            TableAutoRefreshInterval::Off,
-            Some(TableAutoRefreshPause::Disconnected),
-        );
-        assert_eq!(menu.n_items(), 1);
-
-        populate_menu(
-            &menu,
-            TableAutoRefreshInterval::FiveSeconds,
-            Some(TableAutoRefreshPause::NotVisible),
-        );
-        assert_eq!(menu.n_items(), 1);
-
-        populate_menu(
-            &menu,
-            TableAutoRefreshInterval::FiveSeconds,
-            Some(TableAutoRefreshPause::Disconnected),
-        );
-        assert_eq!(menu.n_items(), 2);
-        let note_section = menu.item_link(1, "section").expect("pause note section");
-        let label = note_section
-            .item_attribute_value(0, "label", None)
-            .and_then(|value| value.get::<String>());
-        assert_eq!(
-            label.as_deref(),
-            Some("Auto Refresh waits until the connection is back.")
-        );
-    }
+        TableAutoRefreshPause::NotVisible
+        | TableAutoRefreshPause::OtherViewMode
+        | TableAutoRefreshPause::Interacting
+        | TableAutoRefreshPause::ValueWindowOpen
+        | TableAutoRefreshPause::SafeModePrompt => return None,
+    };
+    Some(note)
 }

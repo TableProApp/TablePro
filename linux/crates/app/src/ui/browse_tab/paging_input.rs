@@ -21,12 +21,7 @@ pub(crate) enum PagingInput {
     PageSizeChanged(u64),
     /// Count Rows, or Try Again after a count failed.
     CountRows,
-    /// Set the table tab's session-only Auto Refresh interval, in seconds.
     SetAutoRefresh(u64),
-    /// One Auto Refresh timer tick fired.
     AutoRefreshTick,
-    /// The workspace selected or deselected this tab.
-    SetSelected(bool),
-    /// The window hosting this tab became visible or hidden.
-    SetWindowVisible(bool),
+    LeftScreen,
 }

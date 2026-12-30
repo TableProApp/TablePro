@@ -25,6 +25,7 @@ use crate::i18n::gettext;
 use crate::ui::a11y;
 use crate::ui::handler_guard::HandlerGuard;
 use crate::ui::tab_load::{ContentPage, StaleBanner};
+use crate::ui::window_visibility::is_seen;
 use crate::ui::write_confirmation::confirm_until;
 
 pub(super) const LOADING: &str = "loading";
@@ -580,12 +581,6 @@ fn connect_visibility_and_link(inner: &Rc<Inner>) {
         },
     );
     inner.link_watch.replace(Some(watch));
-}
-
-fn is_seen(window: &gdk::Toplevel) -> bool {
-    !window
-        .state()
-        .intersects(gdk::ToplevelState::MINIMIZED | gdk::ToplevelState::SUSPENDED)
 }
 
 impl Inner {
