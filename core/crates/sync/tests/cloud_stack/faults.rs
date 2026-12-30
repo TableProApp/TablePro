@@ -1,6 +1,7 @@
 // The same team on a bad day: the start, the conversion and two key changes each cut off, answered to nobody, or taken
-// by the server as the app died, and the server killed under both.
+// by the server as the app died, and the server killed between two requests of the conversion and of a key change.
 
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::key_flows::TeamFlows;
 use tablepro_sync::api::team_encryption::{TeamConversionPhase, TeamEncryption};
 use tablepro_sync::api::team_library::TeamLibraryControl;
@@ -8,10 +9,10 @@ use tablepro_sync::api::team_library::TeamLibraryControl;
 use crate::computer::Computer;
 use crate::library::Library;
 use crate::rehearsal::Rehearsal;
-use crate::stack::{kill_server, start_server, stored};
+use crate::stack::{kill_server, stored};
 use crate::team::{
-    KeptOut, Step, check, check_unencrypted, contents, conversion, convert_to_the_end, encryption, keys, settle,
-    version, went_up,
+    KeptOut, Step, check, check_unencrypted, conversion, convert_to_the_end, encryption, keys, settle, shows, version,
+    went_up,
 };
 use crate::wire::{Call, Fault};
 
@@ -38,50 +39,65 @@ async fn a_start_and_a_key_change_cut_off_anywhere_lose_nothing_and_end_encrypte
 
     Box::pin(the_start_is_cut_off(&team)).await;
     Box::pin(the_conversion_is_cut_off(&mut team)).await;
-    Box::pin(the_server_dies_under_the_conversion(&team)).await;
+    Box::pin(the_server_dies_between_two_pushes(&team)).await;
     Box::pin(a_key_change_is_cut_off(&mut team)).await;
     Box::pin(the_app_dies_in_a_key_change(&mut team)).await;
 }
 
-// The call the fault waits for fails, and the fault is spent.
-async fn pass_fails(computer: &Computer, name: &str) {
+// The next pass makes that call, and fails of the fault and of nothing else.
+async fn pass_fails(computer: &Computer, call: Call, fault: Fault, name: &str) {
+    computer.wire().arm(call, fault);
     let went = computer.try_pass().await;
+    failed_of(computer, fault, went, name);
+}
+
+fn failed_of<T: std::fmt::Debug>(computer: &Computer, fault: Fault, went: Result<T, SyncError>, name: &str) {
     assert!(
         !computer.wire().is_armed(),
-        "{name}: the pass never made that call: {went:?}"
+        "{name}: that call was never made: {went:?}"
     );
-    assert!(went.is_err(), "{name}: {went:?}");
+    let error = went.expect_err(name);
+    assert!(fault.caused(&error), "{name}: {error:?}");
 }
 
 // The pass that hears of the removal may not be the one that changes the key.
-async fn passes_until_spent(computer: &Computer, name: &str) {
-    let mut last = None;
+async fn key_change_fails(computer: &Computer, fault: Fault, name: &str) {
+    computer.wire().arm(Call::Rotation, fault);
     for _ in 0..3 {
-        last = Some(computer.try_pass().await);
+        let went = computer.try_pass().await;
         if !computer.wire().is_armed() {
+            // The pass goes on over a key change that failed, and may not fail itself.
+            if let Err(error) = went {
+                assert!(fault.caused(&error), "{name}: {error:?}");
+            }
             return;
         }
+        went.expect(name);
     }
-    panic!("{name}: no pass tried the key change: {last:?}");
+    panic!("{name}: no pass tried the key change");
+}
+
+// Nothing answers at the server's address, as when it died and not when it refuses.
+async fn finds_no_server(computer: &Computer) {
+    let error = computer.try_pass().await.expect_err("the server is down");
+    assert_eq!(error.code(), "sync.network", "{error:?}");
+    assert!(
+        !Fault::Cut.caused(&error) && !Fault::AnswerLost.caused(&error),
+        "{error:?}"
+    );
 }
 
 // Whatever the server holds sealed and in the clear, everyone reads the whole library.
 async fn all_still_read(team: &Rehearsal, name: &str) {
     let everyone = [&team.ana, &team.ben, &team.chi];
-    let expected = team.library.contents();
     for computer in everyone {
         computer.pass().await;
         computer.approve_all().await;
-        assert_eq!(
-            contents(computer, team.team).await,
-            expected,
-            "{name}: {}",
-            computer.user.email
-        );
     }
+    shows(name, team.team, &team.library, &everyone).await;
 }
 
-async fn sealed_items(team: &Rehearsal) -> usize {
+pub async fn sealed_items(team: &Rehearsal) -> usize {
     stored(team.team)
         .await
         .iter()
@@ -94,7 +110,7 @@ async fn the_start_is_cut_off(team: &Rehearsal) {
     let people = crate::team::at_risk(ana, id).await;
     ana.wire().arm(Call::Start, Fault::Cut);
     let cut = ana.sync().turn_on_team_encryption(id, people.clone()).await;
-    assert!(cut.is_err(), "{cut:?}");
+    failed_of(ana, Fault::Cut, cut, "a start cut off");
     ana.pass().await;
     assert!(matches!(encryption(ana, id).await, Some(TeamEncryption::Off { .. })));
 
@@ -103,8 +119,7 @@ async fn the_start_is_cut_off(team: &Rehearsal) {
     let lost = ana
         .stepping_up(async || ana.sync().turn_on_team_encryption(id, people.clone()).await)
         .await;
-    assert!(lost.is_err(), "{lost:?}");
-    assert!(!ana.wire().is_armed());
+    failed_of(ana, Fault::AnswerLost, lost, "a start whose answer was lost");
     ana.pass().await;
     assert_eq!(encryption(ana, id).await, Some(TeamEncryption::Sealing));
     assert_eq!(conversion(ana, id).await.phase, TeamConversionPhase::Paused);
@@ -130,23 +145,22 @@ async fn the_conversion_is_cut_off(team: &mut Rehearsal) {
         .expect("the conversion resumed");
     assert_eq!(resumed.phase, TeamConversionPhase::Converting);
 
-    team.ana.wire().arm(Call::Conversion, Fault::Cut);
-    pass_fails(&team.ana, "a conversion cut off").await;
+    pass_fails(&team.ana, Call::Conversion, Fault::Cut, "a conversion cut off").await;
     assert_eq!(sealed_items(team).await, 0);
     assert_eq!(
         conversion(&team.ana, id).await.phase,
         TeamConversionPhase::WaitingForNetwork
     );
 
-    team.ana.wire().arm(Call::Conversion, Fault::AnswerLost);
-    pass_fails(&team.ana, "a conversion whose answer was lost").await;
+    let name = "a conversion whose answer was lost";
+    pass_fails(&team.ana, Call::Conversion, Fault::AnswerLost, name).await;
     let first = sealed_items(team).await;
     assert!(first > 0 && first < QUERIES, "{first} items are sealed");
 
     team.ana.wire().arm(Call::Conversion, Fault::Dies);
     tokio::select! {
         went = team.ana.try_pass() => panic!("the app outlived the push that kills it: {went:?}"),
-        () = team.ana.wire().died() => {}
+        () = team.ana.wire().reached() => {}
     }
     let second = sealed_items(team).await;
     assert!(
@@ -164,24 +178,19 @@ async fn the_conversion_is_cut_off(team: &mut Rehearsal) {
     all_still_read(team, "half encrypted").await;
 }
 
-async fn the_server_dies_under_the_conversion(team: &Rehearsal) {
+async fn the_server_dies_between_two_pushes(team: &Rehearsal) {
     let (ana, id) = (&team.ana, team.team);
     ana.sync()
         .resume_team_conversion(id)
         .await
         .expect("the conversion resumed");
     // The next push lands and the server goes before Ana's app hears of it.
-    ana.wire().arm(Call::Conversion, Fault::AnswerLost);
-    pass_fails(ana, "the push before the server died").await;
-    kill_server().await;
-    let down = ana.try_pass().await;
-    assert!(down.is_err(), "{down:?}");
-    assert_eq!(
-        contents(ana, id).await,
-        team.library.contents(),
-        "the library goes with the server"
-    );
-    start_server().await;
+    let name = "the push before the server died";
+    pass_fails(ana, Call::Conversion, Fault::AnswerLost, name).await;
+    let down = kill_server().await;
+    finds_no_server(ana).await;
+    shows("the server is down", id, &team.library, &[ana]).await;
+    down.start().await;
 
     convert_to_the_end(ana, id).await;
     team.old_app
@@ -216,8 +225,7 @@ async fn a_key_change_is_cut_off(team: &mut Rehearsal) {
     assert_eq!(waits.unsent, 1, "{waits:?}");
 
     team.remove_chi().await;
-    team.ana.wire().arm(Call::Rotation, Fault::Cut);
-    passes_until_spent(&team.ana, "a key change cut off").await;
+    key_change_fails(&team.ana, Fault::Cut, "a key change cut off").await;
     let now = keys(&team.ana, id).await;
     assert_eq!(
         (version(&team.ana, id).await, now.rotation_due),
@@ -225,13 +233,11 @@ async fn a_key_change_is_cut_off(team: &mut Rehearsal) {
         "{now:?}"
     );
 
-    kill_server().await;
-    let down = team.ana.try_pass().await;
-    assert!(down.is_err(), "{down:?}");
-    start_server().await;
+    let down = kill_server().await;
+    finds_no_server(&team.ana).await;
+    down.start().await;
 
-    team.ana.wire().arm(Call::Rotation, Fault::AnswerLost);
-    passes_until_spent(&team.ana, "a key change whose answer was lost").await;
+    key_change_fails(&team.ana, Fault::AnswerLost, "a key change whose answer was lost").await;
     team.ben.wire().set_offline(false);
     settle(&[&team.ana, &team.ben]).await;
     assert_eq!(version(&team.ana, id).await, held + 1, "one removal is one key change");
@@ -261,7 +267,7 @@ async fn the_app_dies_in_a_key_change(team: &mut Rehearsal) {
         went = team.ana.keys().rotate_team(id, Vec::new()) => {
             panic!("the app outlived the push that kills it: {went:?}")
         }
-        () = team.ana.wire().died() => {}
+        () = team.ana.wire().reached() => {}
     }
     team.ana.crash_and_start(&team.stack).await;
     settle(&[&team.ana]).await;

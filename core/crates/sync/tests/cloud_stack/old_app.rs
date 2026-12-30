@@ -19,10 +19,49 @@ const BEFORE_ENCRYPTION: App = App {
     os: "Windows 11",
 };
 
+// What this build says of itself on every sync call.
+pub const THIS_BUILD: &[(&str, &str)] = &[
+    ("TablePro-Sealed-Library", "1"),
+    ("TablePro-Sealed-Records", "1"),
+    ("TablePro-Key-Suites", "tp1"),
+];
+
+pub async fn ask(
+    account: &Account,
+    headers: &[(&str, &str)],
+    method: reqwest::Method,
+    path: &str,
+    body: Option<&Value>,
+) -> (u16, Value) {
+    let token = account.access_token().await.expect("an access token");
+    let mut request = account
+        .http_client()
+        .request(method, format!("{}{path}", token.api))
+        .bearer_auth(token.token.expose_secret());
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let answer = request.send().await.expect("an answer");
+    let status = answer.status().as_u16();
+    let text = answer.text().await.expect("the body");
+    (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+}
+
 pub struct OldApp {
     account: Account,
     // The browser step names the machine, and the account's file lives in its folder.
     _machine: Machine,
+}
+
+pub fn scope_changes(team: TeamId) -> String {
+    format!("/sync/scopes/{}/changes", ScopeName::Team(team).wire())
+}
+
+pub fn facade_changes(team: TeamId) -> String {
+    format!("/teams/{}/library/changes?limit=500", ScopeName::Team(team).wire())
 }
 
 impl OldApp {
@@ -38,19 +77,7 @@ impl OldApp {
     }
 
     async fn ask(&self, method: reqwest::Method, path: &str, body: Option<&Value>) -> (u16, Value) {
-        let token = self.account.access_token().await.expect("an access token");
-        let mut request = self
-            .account
-            .http_client()
-            .request(method, format!("{}{path}", token.api))
-            .bearer_auth(token.token.expose_secret());
-        if let Some(body) = body {
-            request = request.json(body);
-        }
-        let answer = request.send().await.expect("an answer");
-        let status = answer.status().as_u16();
-        let text = answer.text().await.expect("the body");
-        (status, serde_json::from_str(&text).unwrap_or(Value::String(text)))
+        ask(&self.account, &[], method, path, body).await
     }
 
     async fn get(&self, path: &str) -> (u16, Value) {
@@ -94,6 +121,18 @@ impl OldApp {
         );
     }
 
+    // Before the start the two reads `is_shut_out` makes answer the library, so a wrong path cannot pass for a refusal.
+    pub async fn is_let_in(&self, team: TeamId, mark: &str) {
+        let scope = ScopeName::Team(team).wire();
+        let (_, scopes) = self.get("/sync/scopes").await;
+        assert!(scopes.to_string().contains(&scope), "{scopes}");
+        for path in [scope_changes(team), facade_changes(team)] {
+            let (status, body) = self.get(&path).await;
+            assert_eq!(status, 200, "{path}: {body}");
+            assert!(body.to_string().contains(mark), "{path}: {body}");
+        }
+    }
+
     // Everything it asks is refused, and no refusal says a word of the library.
     pub async fn is_shut_out(&self, step: &str, team: TeamId, library: &Library) {
         let scope = ScopeName::Team(team).wire();
@@ -105,12 +144,10 @@ impl OldApp {
         );
         let mut said = scopes.to_string();
 
-        let changes = format!("/sync/scopes/{scope}/changes");
-        let pulled = self.get(&changes).await;
+        let pulled = self.get(&scope_changes(team)).await;
         assert_eq!(pulled.0, 404, "{step}: {}", pulled.1);
 
-        let facade = format!("/teams/{scope}/library/changes?limit=500");
-        let listed = self.get(&facade).await;
+        let listed = self.get(&facade_changes(team)).await;
         assert_eq!(listed.0, 410, "{step}: {}", listed.1);
         assert!(listed.1.to_string().contains("library_sealed"), "{step}: {}", listed.1);
 

@@ -8,6 +8,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::transport::{
@@ -25,6 +26,8 @@ pub enum Call {
     Conversion,
     // A push that carries a new version of the team's key.
     Rotation,
+    // A push of what someone changed in the team's library.
+    Edit,
     Other,
 }
 
@@ -34,15 +37,33 @@ pub enum Fault {
     Cut,
     // The server takes it and the answer never comes.
     AnswerLost,
-    // The server takes it and the app is gone: the call never returns, and `Wire::died` does.
+    // The server takes it and the app is gone: the call never returns, and `Wire::reached` does.
     Dies,
+    // It waits before it leaves, from `Wire::reached` to `Wire::release`.
+    Held,
+}
+
+impl Fault {
+    fn detail(self) -> &'static str {
+        match self {
+            Self::Cut => "the rehearsal cut the link",
+            Self::AnswerLost => "the rehearsal lost the answer",
+            Self::Dies | Self::Held => "no error",
+        }
+    }
+
+    // Whether this fault is what the call failed of, and not something else that went wrong at that moment.
+    pub fn caused(self, error: &SyncError) -> bool {
+        matches!(error, SyncError::Transport(TransportError::Network { detail }) if detail == self.detail())
+    }
 }
 
 pub struct Wire {
     http: HttpTransport,
     offline: AtomicBool,
     armed: Mutex<Option<(Call, Fault)>>,
-    died: Notify,
+    reached: Notify,
+    released: Notify,
 }
 
 fn cut(detail: &str) -> TransportError {
@@ -57,7 +78,8 @@ impl Wire {
             http,
             offline: AtomicBool::new(false),
             armed: Mutex::new(None),
-            died: Notify::new(),
+            reached: Notify::new(),
+            released: Notify::new(),
         }
     }
 
@@ -75,8 +97,13 @@ impl Wire {
         self.armed().is_some()
     }
 
-    pub async fn died(&self) {
-        self.died.notified().await;
+    // The armed fault met its call and holds it.
+    pub async fn reached(&self) {
+        self.reached.notified().await;
+    }
+
+    pub fn release(&self) {
+        self.released.notify_one();
     }
 
     fn armed(&self) -> MutexGuard<'_, Option<(Call, Fault)>> {
@@ -92,22 +119,26 @@ impl Wire {
         met
     }
 
-    fn leaves(&self, call: Call) -> Result<(), TransportError> {
+    async fn leaves(&self, call: Call) -> Result<(), TransportError> {
         if self.offline.load(Ordering::SeqCst) {
             return Err(cut("the computer is offline"));
         }
         if self.meets(call, Fault::Cut) {
-            return Err(cut("the link went down"));
+            return Err(cut(Fault::Cut.detail()));
+        }
+        if self.meets(call, Fault::Held) {
+            self.reached.notify_one();
+            self.released.notified().await;
         }
         Ok(())
     }
 
     async fn arrives<T>(&self, call: Call, answer: Result<T, TransportError>) -> Result<T, TransportError> {
         if answer.is_ok() && self.meets(call, Fault::AnswerLost) {
-            return Err(cut("the answer was lost"));
+            return Err(cut(Fault::AnswerLost.detail()));
         }
         if answer.is_ok() && self.meets(call, Fault::Dies) {
-            self.died.notify_one();
+            self.reached.notify_one();
             std::future::pending::<()>().await;
         }
         answer
@@ -117,7 +148,7 @@ impl Wire {
 // The server takes 120 calls a minute of a sign-in, which a rehearsal passes and a person's computer does not.
 macro_rules! send {
     ($wire:expr, $call:expr, $request:expr) => {{
-        $wire.leaves($call)?;
+        $wire.leaves($call).await?;
         let answer = loop {
             match $request.await {
                 Err(TransportError::RateLimited { retry_after_ms }) => {
@@ -141,6 +172,12 @@ fn kind_of(batch: &PushBatch) -> Call {
         && batch.changes.iter().any(|change| change.kind.as_str() == "key.version")
     {
         Call::Rotation
+    } else if batch
+        .changes
+        .iter()
+        .any(|change| change.kind.as_str().starts_with("library_"))
+    {
+        Call::Edit
     } else {
         Call::Other
     }

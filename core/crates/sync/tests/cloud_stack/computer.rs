@@ -1,12 +1,16 @@
 // One computer of one person as the app wires it, over the real server: its account, its state file and Team Library
 // store on disk, the key flows and the engine. No scheduler runs, so a test says when a pass does.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use secrecy::{ExposeSecret, SecretString};
 use tablepro_account::{Account, StepUpChallenge};
-use tablepro_keys::encoding::AccountId;
+use tablepro_keys::body::{KeyBody, KeyObject};
+use tablepro_keys::encoding::{AccountId, Origin, Version};
+use tablepro_keys::keys::AccountKeys;
+use tablepro_keys::record_id::KeyRecordId;
+use tablepro_keys::recovery::RecoveryKey;
 use tablepro_storage::{StoragePaths, TeamLibraryOwner, TeamLibraryStore};
 use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdapter};
 use tablepro_sync::api::adapter::RecordAdapter;
@@ -15,7 +19,8 @@ use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::{StateError, SyncError};
 use tablepro_sync::api::ids::DeviceRowId;
 use tablepro_sync::api::key_flows::{
-    AccountFlows, DeviceFlows, GenesisOutcome, KeyFlows, KeyHooks, KeyState, RecoveryKeyDraft, TypedBack,
+    AccountFlows, ApprovalFlows, DeviceFlows, GenesisOutcome, KeyFlows, KeyHooks, KeyState, RecoveryKeyDraft,
+    SessionPhase, TypedBack,
 };
 use tablepro_sync::api::state::{StateFiles, StateIdentity, StateStore};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
@@ -27,6 +32,8 @@ use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync}
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::FakeDeviceStore;
 
+use crate::old_app::{THIS_BUILD, ask};
+use crate::stack::stored_of;
 use crate::way_in::{Browser, Machine, MemoryKeyring, Stack, User, in_the_browser, sign_in};
 use crate::wire::Wire;
 
@@ -40,9 +47,14 @@ pub struct Computer {
     device_store: Arc<FakeDeviceStore>,
     files: SqliteStateFiles,
     engine: Option<Engine>,
+    // What the person wrote down.
+    recovery_key: Mutex<Option<SecretString>>,
+    // The account's newest keys this computer had, which a thief of it has too.
+    account_keys: Mutex<Option<(Version, AccountKeys)>>,
 }
 
 struct Engine {
+    origin: Origin,
     keys: Arc<KeyService>,
     sync: ServiceSync,
     wire: Arc<Wire>,
@@ -57,6 +69,10 @@ impl SignInGuard for Held {
     fn holds(&self) -> bool {
         true
     }
+}
+
+fn locked<T>(slot: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn typed_back(draft: &RecoveryKeyDraft) -> TypedBack {
@@ -90,6 +106,8 @@ impl Computer {
             device_store,
             files,
             engine: None,
+            recovery_key: Mutex::new(None),
+            account_keys: Mutex::new(None),
         }
     }
 
@@ -154,6 +172,7 @@ impl Computer {
             .await
             .expect("Team Library attached");
         self.engine = Some(Engine {
+            origin: binding.origin,
             keys,
             sync,
             wire,
@@ -205,6 +224,10 @@ impl Computer {
         self.engine().account
     }
 
+    pub fn origin(&self) -> &Origin {
+        &self.engine().origin
+    }
+
     pub fn row(&self) -> &DeviceRowId {
         &self.engine().row
     }
@@ -229,8 +252,8 @@ impl Computer {
         }
     }
 
-    // The account's first keys. Answers the recovery key the person writes down.
-    pub async fn set_up_keys(&self) -> SecretString {
+    // The account's first keys.
+    pub async fn set_up_keys(&self) {
         self.pass().await;
         assert_eq!(self.keys().key_state().await.expect("a key state"), KeyState::NoKeys);
         let draft = self.keys().begin_genesis().await.expect("a recovery key");
@@ -242,10 +265,51 @@ impl Computer {
         assert_eq!(made, GenesisOutcome::Created);
         self.pass().await;
         assert!(self.is_approved().await, "the server did not approve the first device");
-        draft.text
+        self.wrote_down(draft.text).await;
     }
 
-    pub async fn recover(&self, recovery_key: SecretString) {
+    async fn wrote_down(&self, recovery_key: SecretString) {
+        *locked(&self.recovery_key) = Some(recovery_key);
+        self.note_account_keys().await;
+    }
+
+    fn recovery_key(&self) -> SecretString {
+        locked(&self.recovery_key).clone().expect("a recovery key")
+    }
+
+    // Read from the server's recovery blob, as anyone with the recovery key reads them.
+    pub async fn note_account_keys(&self) {
+        let state = self.keys().key_state().await.expect("a key state");
+        let KeyState::Approved { av, .. } = state else {
+            panic!("{} has no keys to read: {state:?}", self.user.email);
+        };
+        let account = self.account_id();
+        let blob = stored_of(&self.user)
+            .await
+            .iter()
+            .filter(|record| record.kind == "key.recovery")
+            .map(|record| {
+                let fields = record.fields.to_string();
+                KeyObject::parse(&record.kind, &record.record_id, fields.as_bytes()).expect("a key object")
+            })
+            .find_map(|object| match object.body {
+                KeyBody::Recovery(blob) if object.id == (KeyRecordId::Recovery { account, av }) => Some(blob),
+                _ => None,
+            })
+            .expect("the recovery blob of the account's keys");
+        let keys = RecoveryKey::parse(self.recovery_key().expose_secret())
+            .and_then(|key| key.open_blob(self.origin(), account, av, &blob))
+            .expect("the account's keys");
+        *locked(&self.account_keys) = Some((av, keys));
+    }
+
+    pub fn noted_account_keys(&self) -> (Version, AccountKeys) {
+        locked(&self.account_keys).clone().expect("keys noted")
+    }
+
+    // With the recovery key of the computer that is gone.
+    pub async fn recover(&self, lost: &Self) {
+        let recovery_key = lost.recovery_key();
         self.pass().await;
         let before = self.keys().key_state().await.expect("a key state");
         assert!(matches!(before, KeyState::NeedsApproval { .. }), "{before:?}");
@@ -253,6 +317,44 @@ impl Computer {
             .await
             .expect("recovered");
         assert!(self.is_approved().await);
+        self.wrote_down(recovery_key).await;
+    }
+
+    // From another computer of the same person, who compares the words on both.
+    pub async fn approved_by(&self, approver: &Self) {
+        self.pass().await;
+        let request = self.keys().request_approval().await.expect("a request");
+        approver.pass().await;
+        approver
+            .keys()
+            .choose_request(request)
+            .await
+            .expect("the request taken");
+        self.pass().await;
+        self.keys().approval_session(request).await.expect("the session");
+        approver.pass().await;
+        let mut words = Vec::new();
+        for computer in [approver, self] {
+            computer.pass().await;
+            let session = computer.keys().approval_session(request).await.expect("the session");
+            let SessionPhase::Compare { words: shown } = session.phase else {
+                panic!("no words to compare: {session:?}");
+            };
+            words.push(shown);
+        }
+        assert_eq!(words[0], words[1]);
+        approver.keys().confirm_session(request).await.expect("confirmed");
+        self.keys().confirm_session(request).await.expect("confirmed");
+        for computer in [self, approver, self, approver] {
+            computer.pass().await;
+        }
+        assert!(self.is_approved().await);
+        self.wrote_down(approver.recovery_key()).await;
+    }
+
+    // As this build asks the server, whatever its sync thinks the answer is.
+    pub async fn get(&self, path: &str) -> (u16, serde_json::Value) {
+        ask(&self.account, THIS_BUILD, reqwest::Method::GET, path, None).await
     }
 
     pub async fn is_approved(&self) -> bool {

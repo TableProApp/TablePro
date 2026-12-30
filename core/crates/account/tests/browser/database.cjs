@@ -1,10 +1,11 @@
 'use strict';
 
-// What the stack's database holds, for a test that says what it must not. Same NODE_PATH as portal.cjs.
+// What the stack's database holds, for a test that says what it must not, and a backup of it. Same NODE_PATH as portal.cjs.
 
-const { spawn } = require('node:child_process');
+const { execFileSync, spawn } = require('node:child_process');
 const fs = require('node:fs');
-const { Client } = require('pg');
+const path = require('node:path');
+const { stackDatabaseURL, withClient } = require('./stack-database.cjs');
 
 function env(name) {
   const value = process.env[name];
@@ -15,6 +16,8 @@ function env(name) {
 }
 
 const [step] = process.argv.slice(2);
+const databaseURL = stackDatabaseURL();
+const pgDump = process.env.TABLEPRO_CLOUD_PG_DUMP ?? 'pg_dump';
 
 function quoted(name) {
   return `"${name.replaceAll('"', '""')}"`;
@@ -65,7 +68,7 @@ async function scan(client) {
 function inDump(needles) {
   const asked = needles.map((needle) => [needle, spellings(needle)]);
   const longest = Math.max(...asked.flatMap(([, all]) => all.map((spelling) => spelling.length)));
-  const dump = spawn(process.env.TABLEPRO_CLOUD_PG_DUMP ?? 'pg_dump', ['--dbname', env('TABLEPRO_CLOUD_DATABASE_URL')], {
+  const dump = spawn(pgDump, ['--dbname', databaseURL.href], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
   const found = new Set();
@@ -107,17 +110,62 @@ async function records(client) {
   return JSON.stringify(rows);
 }
 
-async function main() {
-  const run = { scan, records }[step];
-  if (run === undefined) {
-    throw new Error(`no step ${step}: scan or records`);
+// The same of the personal scope of the account TABLEPRO_CLOUD_EMAIL.
+async function accountRecords(client) {
+  const { rows } = await client.query(
+    `select r.kind, r.record_id, r.revision::int as revision, r.fields
+     from sync_records r join sync_scopes s on s.id = r.scope_id join accounts a on a.id = s.account_id
+     where a.email = $1 and r.fields is not null
+     order by r.revision`,
+    [env('TABLEPRO_CLOUD_EMAIL')],
+  );
+  return JSON.stringify(rows);
+}
+
+// The server says the team TABLEPRO_CLOUD_TEAM_ID was never encrypted, over the rows it has.
+async function libraryOff(client) {
+  const { rowCount } = await client.query(
+    "update teams set library_state = 'off', library_sealed_from = 0 where id = $1 and library_state <> 'off'",
+    [env('TABLEPRO_CLOUD_TEAM_ID')],
+  );
+  if (rowCount !== 1) {
+    throw new Error('the team is not encrypted');
   }
-  const client = new Client({ connectionString: env('TABLEPRO_CLOUD_DATABASE_URL') });
-  await client.connect();
-  try {
-    fs.writeFileSync(env('TABLEPRO_CLOUD_OUTPUT'), await run(client));
-  } finally {
-    await client.end();
+}
+
+function backup() {
+  execFileSync(pgDump, ['--format=custom', '--file', env('TABLEPRO_CLOUD_BACKUP'), '--dbname', databaseURL.href], {
+    stdio: 'inherit',
+  });
+}
+
+// Over a server that is down. A database of the same name and owner, as an operator's restore leaves it.
+async function restore() {
+  const name = decodeURIComponent(databaseURL.pathname.slice(1));
+  const maintenance = new URL(databaseURL);
+  maintenance.pathname = '/postgres';
+  await withClient(maintenance, async (client) => {
+    const { rows } = await client.query('select pg_get_userbyid(datdba) as owner from pg_database where datname = $1', [name]);
+    await client.query(`drop database ${quoted(name)}`);
+    await client.query(`create database ${quoted(name)} owner ${quoted(rows[0].owner)}`);
+  });
+  const pgRestore = path.join(path.dirname(pgDump), 'pg_restore');
+  const command = path.isAbsolute(pgDump) ? pgRestore : 'pg_restore';
+  execFileSync(command, ['--exit-on-error', '--dbname', databaseURL.href, env('TABLEPRO_CLOUD_BACKUP')], { stdio: 'inherit' });
+}
+
+async function main() {
+  const reads = { scan, records, 'account-records': accountRecords };
+  if (step in reads) {
+    fs.writeFileSync(env('TABLEPRO_CLOUD_OUTPUT'), await withClient(databaseURL, reads[step]));
+  } else if (step === 'library-off') {
+    await withClient(databaseURL, libraryOff);
+  } else if (step === 'backup') {
+    backup();
+  } else if (step === 'restore') {
+    await restore();
+  } else {
+    throw new Error(`no step ${step}: scan, records, account-records, library-off, backup or restore`);
   }
 }
 

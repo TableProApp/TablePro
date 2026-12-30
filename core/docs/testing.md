@@ -266,7 +266,7 @@ Two test binaries run against a running tablepro-cloud, such as the stack its `m
 - `approve`: gives the account a Pro license (tier `starter`) the way the e2e seed does when asked, and licensed devices of its own with `TABLEPRO_CLOUD_SEED_DEVICES`, the first with an offline file valid 30 days; then approves the app's sign-in on the confirmation screen. The redirect reaches the account's loopback listener as from a desktop browser, or, with `TABLEPRO_CLOUD_CALLBACK_FILE`, is written to that file for the test to send itself.
 - `remove-device`: removes the machine from the portal's Devices page.
 - `offline-file`: makes an offline file for `TABLEPRO_CLOUD_MACHINE_ID` through the portal's API, as its Devices page does, into `TABLEPRO_CLOUD_OUTPUT`.
-- `remove-member`: removes `TABLEPRO_CLOUD_MEMBER_EMAIL` from the team `TABLEPRO_CLOUD_TEAM` through the portal's API.
+- `remove-member`, `member-role`, `transfer-team`: removes `TABLEPRO_CLOUD_MEMBER_EMAIL` from the team `TABLEPRO_CLOUD_TEAM`, gives them the role `TABLEPRO_CLOUD_MEMBER_ROLE`, or makes them its owner, through the portal's API.
 - `call`: sends each `METHOD path` line of `TABLEPRO_CLOUD_CALLS` from the signed-in portal and writes what each answered to `TABLEPRO_CLOUD_OUTPUT`.
 
 The tests also change the stack's database through `core/crates/account/tests/browser/seed.cjs`, which needs no browser and writes what tablepro-cloud's `web/e2e` seed writes. Each step takes `TABLEPRO_CLOUD_EMAIL`, which the test sets:
@@ -282,6 +282,8 @@ The share link cases cover a Free account that holds five links and is refused a
 
 The Free account's share case lists each link's URL, which the server builds only with a `share-token` key. `make e2e-stack` makes none: run `openssl rand -base64 32 > web/e2e/.stack/tablepro/keys/share-token.1` in the clone, then restart the server with `server.mjs stop` and `server.mjs start`.
 
+The scripts and the rehearsal refuse a database that is not on this machine or whose name does not start with `tablepro_cloud_e2e_`, which is the name the stack gives it: a localhost address can be a tunnel.
+
 They read the stack from the environment:
 
 | Variable | Value |
@@ -295,7 +297,9 @@ They read the stack from the environment:
 | `TABLEPRO_CLOUD_CHROME` | A Chrome or chrome-headless-shell binary |
 | `NODE_PATH` | Where `puppeteer` and `pg` are installed |
 | `TABLEPRO_CLOUD_REPO` | The tablepro-cloud clone whose stack runs, for the rehearsal, which kills and starts its server |
-| `TABLEPRO_CLOUD_PG_DUMP` | A `pg_dump` at least as new as the stack's Postgres, for the rehearsal; `pg_dump` on the path when unset |
+| `E2E_PORT`, `E2E_DATABASE_URL` | For the rehearsal, as the stack was started with them, when it was |
+| `TABLEPRO_CLOUD_SERVER_ROLE` | The database role the rehearsal's server signs in as; the stack's own when unset |
+| `TABLEPRO_CLOUD_PG_DUMP` | A `pg_dump` at least as new as the stack's Postgres, with its `pg_restore` beside it, for the rehearsal; those on the path when unset |
 
 ```bash
 cargo test -p tablepro-account --test cloud_stack -- --ignored --test-threads=1
@@ -313,13 +317,34 @@ No CI job runs them. They never point at a production host.
 
 #### Encrypted team rehearsal
 
-`core/crates/sync/tests/cloud_stack/` runs three accounts of one team, each with its own folder, account, keys, state file, Team Library store and `ServiceSync`, over the real server and Postgres. It refuses an address that is not this machine's. `story.rs` takes the team from a library an old app wrote to the end of its plan. `faults.rs` cuts the start, the conversion and two key changes, and kills the server under them.
+`core/crates/sync/tests/cloud_stack/` runs three accounts of one team, each with its own folder, account, keys, state file, Team Library store and `ServiceSync`, over the real server and Postgres.
 
-After each step `team.rs` checks three things: everyone who should read the library reads its exact text; someone who should not sees nothing, and cannot open the server's sealed rows with the keys they still have; and neither a table of the database nor a `pg_dump` of all of it holds a word of it, in the clear, in hex or in base64 (`core/crates/account/tests/browser/database.cjs`).
+- `story.rs`: a library an old app wrote, encrypted, edited, with a member confirmed and removed and two lost computers, to the end of the plan.
+- `faults.rs`: the start, the conversion and two key changes cut off, with their answers lost or the app gone, and the server killed between two requests.
+- `restored.rs`: a server that says the encryption is off, then one restored from a `pg_dump` of before it with a new sync epoch, and turning it on again. The server names one team in `SEALED_LIBRARY_TEAMS`.
+- `conversion.rs`: what blocks the start, a pause, Keep and Remove, a teammate's edit against a push on its way, and the team changing owner halfway.
+- `people.rs`: an editor nobody confirmed, a role taken and given back, an owner's second computer, and a member who leaves while only an editor is there to change the key.
 
-- The operating system's keychain is `FakeDeviceStore`, and no scheduler runs: the test asks for each pass.
-- The search does not read the WAL, dead rows or the server's logs.
-- `core/crates/account/tests/browser/server.mjs` starts the server again on its own, so stopping the stack leaves that one running. Stop it with `node core/crates/account/tests/browser/server.mjs stop`, which checks that the listener is that stack's server.
+After each step `team.rs` checks:
+
+- Everyone who should read the library sees every item with its whole `fields`, and so do the server's rows, opened with that person's account keys.
+- Someone who should not sees nothing. Their account keys open none of the rows sealed since, through any wrap or ring the server holds, and no wrap of a later team key names them. `in_hand.rs` tries this with the key crate alone, so no rule of the sync engine stands in its way.
+- No table of the database and no `pg_dump` of it holds a word of the library, in the clear, in hex or in base64 (`core/crates/account/tests/browser/database.cjs`).
+
+To run it with the server on the app role production uses, run tablepro-cloud's `deploy/postgres/split-roles.sql` on the stack's database and set `TABLEPRO_CLOUD_SERVER_ROLE` to `<database>_app`. The stack's database then needs an owner that is no superuser, and `TABLEPRO_CLOUD_DATABASE_URL` a superuser, who restores the backup.
+
+It does not cover:
+
+- a real keychain: `FakeDeviceStore` stands in for it;
+- the scheduler and the server's change signal: the test asks for each pass;
+- any screen of an app, and a real old build: `old_app.rs` sends that build's requests;
+- a killed app process: the test drops the engine and opens its files again;
+- the server killed inside a request or a transaction;
+- a server that lies about members or keys: `core/crates/sync/tests/core_engine/` has those;
+- a conversion blocked by a stopped device or an owner without the key;
+- the WAL, dead rows and the server's logs.
+
+`core/crates/account/tests/browser/server.mjs` starts the server again on its own, so stopping the stack leaves that one running. Stop it with `node core/crates/account/tests/browser/server.mjs stop`, which checks that the listener is that stack's server.
 
 ### Server releases
 

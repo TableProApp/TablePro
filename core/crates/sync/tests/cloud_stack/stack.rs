@@ -28,6 +28,13 @@ pub fn private_stack() -> Stack {
             "{host} is not this machine, and the rehearsal runs only against a private stack"
         );
     }
+    // A localhost address can be a tunnel, so the database has to have the name the stack gives it too.
+    let database = Url::parse(&variable("TABLEPRO_CLOUD_DATABASE_URL")).expect("a URL");
+    assert!(
+        database.path().starts_with("/tablepro_cloud_e2e_"),
+        "{} is not a private stack's database",
+        database.path()
+    );
     stack
 }
 
@@ -83,16 +90,29 @@ pub async fn end_plan(owner: &User) {
     run("seed.cjs", "end-plan", &[("TABLEPRO_CLOUD_EMAIL", &owner.email)]).await;
 }
 
-// On the team's page of the portal, as the owner does it.
-pub async fn remove_member(owner: &Browser, team: TeamId, member: &User) {
-    let status = owner
-        .portal("remove-member")
+pub enum MemberChange {
+    Removed,
+    Role(&'static str),
+    // The member becomes the owner.
+    Owner,
+}
+
+// On the team's page of the portal, by whoever `browser` is signed in as.
+pub async fn change_member(browser: &Browser, team: TeamId, member: &User, change: MemberChange) {
+    let (step, role) = match change {
+        MemberChange::Removed => ("remove-member", ""),
+        MemberChange::Role(role) => ("member-role", role),
+        MemberChange::Owner => ("transfer-team", ""),
+    };
+    let status = browser
+        .portal(step)
         .env("TABLEPRO_CLOUD_TEAM", ScopeName::Team(team).wire())
         .env("TABLEPRO_CLOUD_MEMBER_EMAIL", &member.email)
+        .env("TABLEPRO_CLOUD_MEMBER_ROLE", role)
         .status()
         .await
         .expect("the browser ran");
-    assert!(status.success(), "the member was not removed in the portal: {status}");
+    assert!(status.success(), "{step} failed in the portal: {status}");
 }
 
 // What the portal's own calls answer, a line each.
@@ -135,11 +155,73 @@ pub async fn stored(team: TeamId) -> Vec<StoredRecord> {
     serde_json::from_str(&records).expect("the team's records")
 }
 
-pub async fn kill_server() {
-    variable("TABLEPRO_CLOUD_REPO");
-    run("server.mjs", "stop", &[]).await;
+// The same of the account's own scope.
+pub async fn stored_of(user: &User) -> Vec<StoredRecord> {
+    let email = [("TABLEPRO_CLOUD_EMAIL", user.email.as_str())];
+    let records = answer("database.cjs", "account-records", &email).await;
+    serde_json::from_str(&records).expect("the account's records")
 }
 
-pub async fn start_server() {
-    run("server.mjs", "start", &[]).await;
+// The server's word that the team was never encrypted, over the encrypted rows it still has.
+pub async fn library_off(team: TeamId) {
+    let id = team.0.hyphenated().to_string();
+    run("database.cjs", "library-off", &[("TABLEPRO_CLOUD_TEAM_ID", &id)]).await;
+}
+
+pub struct Backup(tempfile::TempDir);
+
+impl Backup {
+    pub async fn taken() -> Self {
+        let backup = Self(tempfile::tempdir().expect("a temporary directory"));
+        run("database.cjs", "backup", &[("TABLEPRO_CLOUD_BACKUP", &backup.file())]).await;
+        backup
+    }
+
+    fn file(&self) -> String {
+        self.0.path().join("backup.dump").display().to_string()
+    }
+}
+
+// A killed server. One left behind by a step that failed starts again, so the next test finds the stack as it was.
+#[must_use]
+pub struct ServerDown {
+    started: bool,
+}
+
+pub async fn kill_server() -> ServerDown {
+    run("server.mjs", "stop", &[]).await;
+    ServerDown { started: false }
+}
+
+impl ServerDown {
+    pub async fn start(self) {
+        self.start_with(&[]).await;
+    }
+
+    // Where only these teams may turn encryption on.
+    pub async fn start_open_to(self, team: TeamId) {
+        let team = ScopeName::Team(team).wire();
+        self.start_with(&[("TABLEPRO_CLOUD_SEALED_LIBRARY_TEAMS", &team)]).await;
+    }
+
+    async fn start_with(mut self, variables: &[(&str, &str)]) {
+        run("server.mjs", "start", variables).await;
+        self.started = true;
+    }
+
+    // As an operator restores it, with a new sync epoch before the server starts.
+    pub async fn restore(&self, backup: &Backup) {
+        run("database.cjs", "restore", &[("TABLEPRO_CLOUD_BACKUP", &backup.file())]).await;
+        run("server.mjs", "new-epoch", &[]).await;
+    }
+}
+
+impl Drop for ServerDown {
+    fn drop(&mut self) {
+        if self.started {
+            return;
+        }
+        // It says so itself when the server does not start.
+        let _ = node("server.mjs").arg("start").as_std_mut().status();
+    }
 }

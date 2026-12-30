@@ -16,10 +16,14 @@
 mod way_in;
 
 mod computer;
+mod conversion;
 mod faults;
+mod in_hand;
 mod library;
 mod old_app;
+mod people;
 mod rehearsal;
+mod restored;
 mod stack;
 mod story;
 mod team;

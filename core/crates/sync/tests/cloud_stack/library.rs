@@ -3,39 +3,52 @@
 use std::collections::BTreeMap;
 
 use secrecy::SecretString;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
-use tablepro_sync::api::team_library::{TeamConnection, TeamFolder, TeamItemRef, TeamQuery, TeamSecret, TeamSecrets};
+use tablepro_sync::api::team_library::{
+    TeamConnection, TeamEdit, TeamFolder, TeamItemRef, TeamQuery, TeamSecret, TeamSecrets,
+};
 use uuid::Uuid;
 
 use crate::way_in::random_hex;
+
+// The members a team never gives a person (0044): the server's copy carries them and no app shows them.
+const NEVER_SHOWN: [&str; 1] = ["startupCommands"];
+
+// The most JSON a record of 1 MiB holds once sealed: 191 steps of 4,096 bytes, less the frame an app counts around it.
+const LARGEST: usize = 191 * 4_096 - 257;
 
 #[derive(Debug, Clone)]
 pub struct Query {
     pub id: Uuid,
     pub name: String,
     pub sql: String,
+    pub keyword: Option<String>,
     pub folder: Option<Uuid>,
+    pub connection: Option<Uuid>,
+    pub sort_order: i64,
+    // Members an app newer than this one wrote.
+    pub newer: Map<String, Value>,
 }
 
 #[derive(Debug, Clone)]
 pub struct Folder {
     pub id: Uuid,
     pub name: String,
+    pub parent: Option<Uuid>,
+    pub sort_order: i64,
 }
 
 #[derive(Debug, Clone)]
 pub struct Connection {
     pub id: Uuid,
-    pub name: String,
-    pub host: String,
-    pub username: String,
+    pub settings: Map<String, Value>,
     pub password: Option<String>,
 }
 
-// Item by `kind id`, as a reader has it.
-pub type Contents = BTreeMap<String, Value>;
+// Item by `kind id`: its whole `fields`, and a connection's password.
+pub type Contents = BTreeMap<String, (Value, Option<String>)>;
 
 #[derive(Debug, Clone)]
 pub struct Library {
@@ -44,6 +57,8 @@ pub struct Library {
     pub connections: Vec<Connection>,
     // What a word of every name, SQL, host and username starts with, those since changed or deleted too.
     pub mark: String,
+    // The marks of what was written before `new_mark`.
+    older_marks: Vec<String>,
     // The same of the passwords, which are sealed from the first.
     pub password_mark: String,
 }
@@ -56,8 +71,22 @@ impl Library {
             folders: Vec::new(),
             connections: Vec::new(),
             mark: format!("zq{}", random_hex(8)),
+            older_marks: Vec::new(),
             password_mark: format!("zp{}", random_hex(8)),
         }
+    }
+
+    // What is written from now on is told apart from what was.
+    pub fn new_mark(&mut self) {
+        let mark = format!("zq{}", random_hex(8));
+        self.older_marks.push(std::mem::replace(&mut self.mark, mark));
+    }
+
+    pub fn marks(&self) -> Vec<String> {
+        let mut marks = self.older_marks.clone();
+        marks.push(self.mark.clone());
+        marks.push(self.password_mark.clone());
+        marks
     }
 
     fn word(&self) -> String {
@@ -68,9 +97,10 @@ impl Library {
         format!("{what} \"{}\" 'đơn hàng' 注文 📦", self.word())
     }
 
+    // Every line end, a combining accent beside a composed one, and right-to-left text.
     fn new_sql(&self) -> String {
         format!(
-            "select *\n  from orders -- {}\n\twhere note = 'it''s \"mới\" \\ 100%'",
+            "select *\r\n  from orders -- {}\n\twhere note = 'it''s \"mới\" \\ 100%'\r-- cafe\u{301} café الطلبات\u{2028}",
             self.word()
         )
     }
@@ -79,53 +109,112 @@ impl Library {
         format!("{}{} pä$$\"\\'", self.password_mark, random_hex(4))
     }
 
-    pub fn add_folder(&mut self, what: &str) -> Uuid {
+    pub fn add_folder(&mut self, what: &str, parent: Option<Uuid>) -> Uuid {
         let id = Uuid::new_v4();
-        let name = self.new_name(what);
-        self.folders.push(Folder { id, name });
+        self.folders.push(Folder {
+            id,
+            name: self.new_name(what),
+            parent,
+            sort_order: i64::try_from(self.folders.len()).expect("a small library"),
+        });
         id
     }
 
     pub fn add_query(&mut self, what: &str, folder: Option<Uuid>) -> Uuid {
         let id = Uuid::new_v4();
-        let (name, sql) = (self.new_name(what), self.new_sql());
-        self.queries.push(Query { id, name, sql, folder });
+        self.queries.push(Query {
+            id,
+            name: self.new_name(what),
+            sql: self.new_sql(),
+            keyword: None,
+            folder,
+            connection: None,
+            sort_order: i64::try_from(self.queries.len()).expect("a small library"),
+            newer: Map::new(),
+        });
+        id
+    }
+
+    // `over` bytes more than the largest that can be sealed.
+    pub fn add_largest_query(&mut self, what: &str, over: usize) -> Uuid {
+        let id = self.add_query(what, None);
+        let query = self.query_mut(id);
+        let line = "-- đơn hàng 注文 📦\r\n";
+        // A line end takes two bytes more in JSON.
+        let line_bytes = line.len() + 2;
+        let room = LARGEST + over - query.encoded_len();
+        query.sql.push_str(&line.repeat(room / line_bytes));
+        query.sql.push_str(&"x".repeat(room % line_bytes));
+        assert_eq!(query.encoded_len(), LARGEST + over);
         id
     }
 
     pub fn add_connection(&mut self, what: &str, with_password: bool) -> Uuid {
         let id = Uuid::new_v4();
-        let name = self.new_name(what);
-        let host = format!("{}.internal", self.word());
-        let username = self.word();
-        let password = with_password.then(|| self.new_password());
+        let settings = json!({
+            "name": self.new_name(what),
+            "type": "PostgreSQL",
+            "host": format!("{}.internal", self.word()),
+            "port": 5432,
+            "database": "shop",
+            "username": self.word(),
+        });
         self.connections.push(Connection {
             id,
-            name,
-            host,
-            username,
-            password,
+            settings: members(settings),
+            password: with_password.then(|| self.new_password()),
         });
         id
     }
 
-    pub fn change_query(&mut self, id: Uuid) -> TeamQuery {
+    // With everything a shared connection can carry.
+    pub fn add_full_connection(&mut self, what: &str) -> Uuid {
+        let id = self.add_connection(what, false);
+        let more = json!({
+            "sshConfig": {
+                "enabled": true,
+                "host": format!("{}.bastion", self.word()),
+                "port": 2222,
+                "username": self.word(),
+                "authMethod": "Private Key",
+                "privateKeyPath": "~/.ssh/id_ed25519",
+                "jumpHosts": [{"host": format!("{}.jump", self.word()), "port": 22, "username": "ops"}],
+            },
+            "sslConfig": {"mode": "Verify CA", "caCertificatePath": "~/certs/ca.pem"},
+            "color": "Red",
+            "connectTimeoutSeconds": 30,
+            "startupCommands": format!("set role app;\r\n-- {} đơn\nset lock_timeout = 5", self.word()),
+            "fromANewerApp": {"list": [1, -2.5, true, "注文"], "word": self.word()},
+        });
+        self.connections
+            .last_mut()
+            .expect("the connection added")
+            .settings
+            .extend(members(more));
+        id
+    }
+
+    // As the editor saves it, over the copy it opened.
+    pub fn change_query(&mut self, id: Uuid) -> TeamEdit<TeamQuery> {
         let sql = self.new_sql();
-        let query = self
-            .queries
-            .iter_mut()
-            .find(|query| query.id == id)
-            .expect("a query of the library");
+        let query = self.query_mut(id);
+        let opened = Some(query.saved());
         query.sql = sql;
-        query.saved()
+        TeamEdit {
+            opened,
+            edited: query.saved(),
+        }
     }
 
     // One the team did not keep: a conflict's other side.
-    pub fn variant(&self, id: Uuid) -> Query {
-        let sql = self.new_sql();
-        Query {
-            sql,
-            ..self.query(id).clone()
+    pub fn variant(&self, id: Uuid) -> TeamEdit<TeamQuery> {
+        let opened = self.query(id).saved();
+        TeamEdit {
+            edited: TeamQuery {
+                query: self.new_sql(),
+                ..opened.clone()
+            },
+            opened: Some(opened),
         }
     }
 
@@ -155,6 +244,13 @@ impl Library {
             .expect("a query of the library")
     }
 
+    fn query_mut(&mut self, id: Uuid) -> &mut Query {
+        self.queries
+            .iter_mut()
+            .find(|query| query.id == id)
+            .expect("a query of the library")
+    }
+
     pub fn connection(&self, id: Uuid) -> &Connection {
         self.connections
             .iter()
@@ -162,49 +258,52 @@ impl Library {
             .expect("a connection of the library")
     }
 
-    pub fn contents(&self) -> Contents {
-        let queries = self.queries.iter().map(|query| {
-            let folder = query.folder.map(|id| id.hyphenated().to_string());
-            let seen = json!({"name": query.name, "sql": query.sql, "folder": folder});
-            (key(TeamLibraryKind::Query, &query.id.hyphenated().to_string()), seen)
-        });
-        let folders = self.folders.iter().map(|folder| {
-            let id = folder.id.hyphenated().to_string();
-            (key(TeamLibraryKind::Folder, &id), json!({"name": folder.name}))
-        });
+    // As the server has it.
+    pub fn stored(&self) -> Contents {
+        let queries = self
+            .queries
+            .iter()
+            .map(|query| (TeamLibraryKind::Query, query.id, query.fields(), None));
+        let folders = self
+            .folders
+            .iter()
+            .map(|folder| (TeamLibraryKind::Folder, folder.id, folder.fields(), None));
         let connections = self.connections.iter().map(|connection| {
-            let seen = json!({
-                "name": connection.name,
-                "host": connection.host,
-                "username": connection.username,
-                "password": connection.password,
-            });
-            let id = connection.id.hyphenated().to_string();
-            (key(TeamLibraryKind::Connection, &id), seen)
+            let fields = Value::Object(connection.settings.clone());
+            let password = connection.password.clone();
+            (TeamLibraryKind::Connection, connection.id, fields, password)
         });
-        queries.chain(folders).chain(connections).collect()
+        queries
+            .chain(folders)
+            .chain(connections)
+            .map(|(kind, id, fields, password)| (key(kind, &id.hyphenated().to_string()), (fields, password)))
+            .collect()
     }
+
+    // As an app shows it.
+    pub fn shown(&self) -> Contents {
+        let mut shown = self.stored();
+        for (fields, _) in shown.values_mut() {
+            let members = fields.as_object_mut().expect("an item's fields");
+            members.retain(|name, _| !NEVER_SHOWN.contains(&name.as_str()));
+        }
+        shown
+    }
+}
+
+fn members(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(members) => members,
+        other => panic!("{other} has no members"),
+    }
+}
+
+pub fn new<T>(edited: T) -> TeamEdit<T> {
+    TeamEdit { opened: None, edited }
 }
 
 pub fn key(kind: TeamLibraryKind, id: &str) -> String {
     format!("{kind:?} {}", id.to_lowercase())
-}
-
-// The members `Library::contents` compares, of an item as a computer holds it.
-pub fn seen(kind: TeamLibraryKind, fields: &Value, password: Option<String>) -> Value {
-    match kind {
-        TeamLibraryKind::Query => {
-            let folder = fields["folder_client_id"].as_str().map(str::to_lowercase);
-            json!({"name": fields["name"], "sql": fields["query"], "folder": folder})
-        }
-        TeamLibraryKind::Folder => json!({"name": fields["name"]}),
-        TeamLibraryKind::Connection => json!({
-            "name": fields["name"],
-            "host": fields["host"],
-            "username": fields["username"],
-            "password": password,
-        }),
-    }
 }
 
 impl Query {
@@ -213,20 +312,41 @@ impl Query {
             id: self.id,
             name: self.name.clone(),
             query: self.sql.clone(),
-            keyword: None,
+            keyword: self.keyword.clone(),
             folder: self.folder,
-            connection: None,
-            sort_order: 0,
+            connection: self.connection,
+            sort_order: self.sort_order,
         }
+    }
+
+    pub fn fields(&self) -> Value {
+        let mut fields = json!({"name": self.name, "query": self.sql, "sort_order": self.sort_order});
+        let given = [
+            ("keyword", self.keyword.clone()),
+            ("folder_client_id", self.folder.map(|id| id.hyphenated().to_string())),
+            (
+                "connection_client_id",
+                self.connection.map(|id| id.hyphenated().to_string()),
+            ),
+        ];
+        for (name, value) in given {
+            if let Some(value) = value {
+                fields[name] = json!(value);
+            }
+        }
+        for (name, value) in &self.newer {
+            fields[name] = value.clone();
+        }
+        fields
+    }
+
+    fn encoded_len(&self) -> usize {
+        self.fields().to_string().len()
     }
 
     // As an app from before encryption sends it.
     pub fn pushed(&self) -> Value {
-        let mut data = json!({"name": self.name, "query": self.sql, "sort_order": 0});
-        if let Some(folder) = self.folder {
-            data["folder_client_id"] = json!(folder.hyphenated().to_string());
-        }
-        upsert("query", self.id, &data)
+        upsert("query", self.id, &self.fields())
     }
 }
 
@@ -235,32 +355,29 @@ impl Folder {
         TeamFolder {
             id: self.id,
             name: self.name.clone(),
-            parent: None,
-            sort_order: 0,
+            parent: self.parent,
+            sort_order: self.sort_order,
         }
     }
 
+    fn fields(&self) -> Value {
+        let mut fields = json!({"name": self.name, "sort_order": self.sort_order});
+        if let Some(parent) = self.parent {
+            fields["parent_client_id"] = json!(parent.hyphenated().to_string());
+        }
+        fields
+    }
+
     pub fn pushed(&self) -> Value {
-        upsert("folder", self.id, &json!({"name": self.name, "sort_order": 0}))
+        upsert("folder", self.id, &self.fields())
     }
 }
 
 impl Connection {
-    fn settings(&self) -> Value {
-        json!({
-            "name": self.name,
-            "type": "PostgreSQL",
-            "host": self.host,
-            "port": 5432,
-            "database": "shop",
-            "username": self.username,
-        })
-    }
-
     pub fn saved(&self) -> TeamConnection {
         TeamConnection {
             id: self.id,
-            settings: self.settings(),
+            settings: Value::Object(self.settings.clone()),
             secrets: match &self.password {
                 Some(password) => TeamSecrets::Set(vec![TeamSecret {
                     kind: SecretKind::Password,
@@ -272,7 +389,7 @@ impl Connection {
     }
 
     pub fn pushed(&self) -> Value {
-        upsert("connection", self.id, &self.settings())
+        upsert("connection", self.id, &Value::Object(self.settings.clone()))
     }
 }
 

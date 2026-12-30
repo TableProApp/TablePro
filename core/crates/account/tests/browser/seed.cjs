@@ -4,7 +4,7 @@
 // writes them. Same NODE_PATH as portal.cjs.
 
 const fs = require('node:fs');
-const { Client } = require('pg');
+const { stackDatabaseURL, withClient } = require('./stack-database.cjs');
 
 function env(name) {
   const value = process.env[name];
@@ -14,7 +14,7 @@ function env(name) {
   return value;
 }
 
-const databaseURL = env('TABLEPRO_CLOUD_DATABASE_URL');
+const databaseURL = stackDatabaseURL();
 const email = env('TABLEPRO_CLOUD_EMAIL');
 const [step] = process.argv.slice(2);
 
@@ -95,13 +95,7 @@ async function main() {
   if (run === undefined) {
     throw new Error(`no step ${step}: ${Object.keys(steps).join(', ')}`);
   }
-  const client = new Client({ connectionString: databaseURL });
-  await client.connect();
-  try {
-    await run(client);
-  } finally {
-    await client.end();
-  }
+  await withClient(databaseURL, run);
 }
 
 main().catch((error) => {

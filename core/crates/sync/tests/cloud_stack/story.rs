@@ -1,28 +1,34 @@
 // One team from an unencrypted library to the end of its plan, on a link that holds.
 
-use secrecy::SecretString;
+use serde_json::json;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
-use tablepro_sync::api::ids::ScopeName;
+use tablepro_sync::api::ids::{IdempotencyKey, KindName, ScopeName};
 use tablepro_sync::api::key_flows::DeviceFlows;
+use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::team_encryption::{TeamAccess, TeamConversionPhase, TeamEncryption, TeamRiskReason};
 use tablepro_sync::api::team_library::TeamLibraryControl;
+use tablepro_sync::api::transport::{Change, ChangeOp, ChangeOutcome, Proof, PushBatch, ServiceTransport, Transport};
+use uuid::Uuid;
 
 use crate::computer::Computer;
-use crate::library::Library;
+use crate::library::{Library, new};
 use crate::rehearsal::Rehearsal;
-use crate::stack::{end_plan, portal_answers};
+use crate::stack::{end_plan, in_the_database, portal_answers};
 use crate::team::{
-    KeptOut, Step, check, check_unencrypted, contents, convert_to_the_end, encryption, keys, settle, team_seen,
-    version, went_up,
+    KeptOut, Step, check, check_unencrypted, contents, convert_to_the_end, convert_until_asked, decide, encryption,
+    is_a_member, is_turned_away, keys, settle, shows, team_seen, version, went_up,
 };
 
 fn old_library() -> Library {
     let mut library = Library::new();
-    let folder = library.add_folder("Reports");
-    for name in ["Orders", "Signups", "Refunds", "Churn"] {
-        library.add_query(name, Some(folder));
+    let folder = library.add_folder("Reports", None);
+    let inner = library.add_folder("Monthly", Some(folder));
+    let production = library.add_full_connection("Production");
+    for name in ["Orders", "Signups", "Refunds", "Churn", "Trials"] {
+        library.add_query(name, Some(inner));
     }
-    library.add_connection("Production", false);
+    library.queries[0].keyword = Some("đơn".to_owned());
+    library.queries[0].connection = Some(production);
     library
 }
 
@@ -40,14 +46,12 @@ async fn a_team_encrypts_the_library_it_has_and_reads_it_until_after_its_plan_en
     Box::pin(chi_is_removed(&mut team)).await;
 
     let mut lost = Vec::new();
-    let key = team.ben_key.clone();
     let held = team.version().await;
-    let new = Box::pin(on_a_new_computer(&team, &team.ben, key)).await;
+    let new = Box::pin(on_a_new_computer(&team, &team.ben)).await;
     lost.push((std::mem::replace(&mut team.ben, new), held));
     Box::pin(the_lost_computers_are_out(&mut team, &lost)).await;
-    let key = team.ana_key.clone();
     let held = team.version().await;
-    let new = Box::pin(on_a_new_computer(&team, &team.ana, key)).await;
+    let new = Box::pin(on_a_new_computer(&team, &team.ana)).await;
     lost.push((std::mem::replace(&mut team.ana, new), held));
     Box::pin(the_lost_computers_are_out(&mut team, &lost)).await;
 
@@ -55,9 +59,21 @@ async fn a_team_encrypts_the_library_it_has_and_reads_it_until_after_its_plan_en
 }
 
 async fn before_encryption(team: &mut Rehearsal) {
+    team.old_app.is_let_in(team.team, &team.library.mark).await;
     let removed = team.library.queries[3].id;
     team.library.remove_query(removed);
     team.old_app.deletes_query(team.team, removed).await;
+    deleted_in_the_portal(team).await;
+    a_newer_app_adds_a_query(team).await;
+
+    let largest = team.library.add_largest_query("Everything", 0);
+    let saved = team
+        .ana
+        .sync()
+        .save_team_queries(team.team, Vec::new(), vec![new(team.library.query(largest).saved())])
+        .await
+        .expect("the largest query");
+    went_up(&saved);
     let all = [&team.ana, &team.ben, &team.chi];
     check_unencrypted(team.team, &team.library, "the old app's library", &all).await;
 
@@ -77,7 +93,61 @@ async fn before_encryption(team: &mut Rehearsal) {
     for connection in &mut without_password.connections {
         connection.password = None;
     }
-    assert_eq!(contents(&team.chi, team.team).await, without_password.contents());
+    shows("a password", team.team, &without_password, &[&team.chi]).await;
+}
+
+// The audit log keeps the name of what the portal deletes, until the encryption makes it forget.
+async fn deleted_in_the_portal(team: &mut Rehearsal) {
+    let query = team.library.queries[3].clone();
+    let word = query.name.split('"').nth(1).expect("the name's own word").to_owned();
+    team.library.remove_query(query.id);
+    let path = format!(
+        "DELETE /api/teams/{}/library/query/{}",
+        ScopeName::Team(team.team).wire(),
+        query.id.hyphenated()
+    );
+    let answers = portal_answers(&team.ana.browser, &[path]).await;
+    assert!(answers[0].contains(" 204"), "{answers:?}");
+    let found = in_the_database(std::slice::from_ref(&word)).await;
+    assert!(found.contains(&format!("public.audit_events {word}")), "{found:?}");
+}
+
+// With a member this build does not know, through the sync protocol itself.
+async fn a_newer_app_adds_a_query(team: &mut Rehearsal) {
+    let id = team.library.add_query("Forecast", None);
+    let query = team.library.queries.last_mut().expect("the query added");
+    query.newer = [("from_a_newer_app".to_owned(), json!({"shown": ["注文", 1.5]}))]
+        .into_iter()
+        .collect();
+    let fields = query.fields();
+    let answer = team.ben.wire().scopes(None, Proof::None).await.expect("the scopes");
+    let ScopesAnswer::Body { body, .. } = answer else {
+        panic!("no scopes: {answer:?}");
+    };
+    let pushed = team
+        .ben
+        .wire()
+        .push(PushBatch {
+            scope: ScopeName::Team(team.team),
+            epoch: Some(body.epoch),
+            idempotency_key: Some(IdempotencyKey(Uuid::new_v4().to_string())),
+            changes: vec![Change {
+                kind: KindName::parse("library_query").expect("a kind"),
+                record_id: id.hyphenated().to_string(),
+                base: None,
+                op: ChangeOp::Write {
+                    patch: fields.clone(),
+                    fields,
+                },
+            }],
+            proof: Proof::None,
+        })
+        .await
+        .expect("the push");
+    assert!(
+        matches!(pushed.outcomes[..], [ChangeOutcome::Applied { .. }]),
+        "{pushed:?}"
+    );
 }
 
 async fn encryption_is_turned_on(team: &Rehearsal) {
@@ -86,7 +156,7 @@ async fn encryption_is_turned_on(team: &Rehearsal) {
     assert!(matches!(ready.state, TeamEncryption::Off { .. }), "{ready:?}");
     assert_eq!(
         usize::try_from(ready.unsealed).ok(),
-        Some(team.library.contents().len()),
+        Some(team.library.stored().len()),
         "{ready:?}"
     );
     assert_eq!(ready.people.len(), 1, "{ready:?}");
@@ -112,6 +182,15 @@ async fn encryption_is_turned_on(team: &Rehearsal) {
 
     assert_eq!(team.turn_on().await.phase, TeamConversionPhase::Converting);
     team.old_app.is_shut_out("the start", id, &team.library).await;
+    // No app shows a team's startup commands, so Ana is asked about them by name.
+    let undecided = convert_until_asked(owner, id).await;
+    assert_eq!(undecided.len(), 1, "{undecided:?}");
+    let shown = undecided[0].connection.as_ref().expect("a connection");
+    assert_eq!(
+        shown.startup_commands.as_deref(),
+        team.library.connections[0].settings["startupCommands"].as_str()
+    );
+    decide(owner, id, &undecided[0], true).await;
     convert_to_the_end(owner, id).await;
     check(
         id,
@@ -172,14 +251,16 @@ async fn chi_joins(team: &Rehearsal) {
         },
     )
     .await;
+    is_a_member(&team.chi, team.team).await;
 }
 
 async fn two_people_edit(team: &mut Rehearsal) {
     let (first, second, third) = (
         team.library.queries[0].id,
-        team.library.queries[1].id,
+        team.library.queries[3].id,
         team.library.queries[2].id,
     );
+    assert!(!team.library.query(second).newer.is_empty());
     let production = team
         .library
         .connections
@@ -189,10 +270,10 @@ async fn two_people_edit(team: &mut Rehearsal) {
         .id;
     let anas = team.library.change_query(first);
     let bens = team.library.change_query(second);
-    let folder = team.library.add_folder("Finance");
+    let folder = team.library.add_folder("Finance", None);
     let added = team.library.add_query("Invoices", Some(folder));
-    let bens_folder = team.library.folders.last().expect("a folder").saved();
-    let bens_query = team.library.query(added).saved();
+    let bens_folder = new(team.library.folders.last().expect("a folder").saved());
+    let bens_query = new(team.library.query(added).saved());
     let (ana, ben) = (team.ana.sync(), team.ben.sync());
     let (anas, bens) = tokio::join!(
         ana.save_team_queries(team.team, Vec::new(), vec![anas]),
@@ -233,7 +314,7 @@ async fn two_people_edit(team: &mut Rehearsal) {
 // Ben changes a query offline that Ana changes meanwhile, and keeps their own.
 async fn both_change_one_query(team: &mut Rehearsal) {
     let id = team.library.queries[0].id;
-    let anas = team.library.variant(id).saved();
+    let anas = team.library.variant(id);
     let bens = team.library.change_query(id);
     team.ben.wire().set_offline(true);
     let waits = team
@@ -297,6 +378,7 @@ async fn chi_is_removed(team: &mut Rehearsal) {
         },
     )
     .await;
+    is_turned_away(&team.chi, team.team).await;
 }
 
 // A key change seals nothing again, so what someone removed must not read is what the team writes after it.
@@ -329,7 +411,7 @@ async fn write_under_the_new_key(team: &mut Rehearsal) {
 
 // `person`'s computer is gone and no other device of theirs can approve the new one, so the recovery key does. The
 // account's keys change with it, and the team's after them. Answers the new computer.
-async fn on_a_new_computer(team: &Rehearsal, person: &Computer, recovery_key: SecretString) -> Computer {
+async fn on_a_new_computer(team: &Rehearsal, person: &Computer) -> Computer {
     let before = team.version().await;
     let mut new = Computer::signed_in(&team.stack, &person.user, "New").await;
     new.open().await;
@@ -338,7 +420,7 @@ async fn on_a_new_computer(team: &Rehearsal, person: &Computer, recovery_key: Se
         contents(&new, team.team).await.is_empty(),
         "a computer nobody approved reads the library"
     );
-    new.recover(recovery_key).await;
+    new.recover(person).await;
     let teammate = if person.account_id() == team.ana.account_id() {
         &team.ben
     } else {
@@ -357,7 +439,7 @@ async fn on_a_new_computer(team: &Rehearsal, person: &Computer, recovery_key: Se
     new
 }
 
-async fn the_lost_computers_are_out(team: &mut Rehearsal, lost: &[(Computer, u64)]) {
+async fn the_lost_computers_are_out(team: &mut Rehearsal, lost: &[(Computer, u32)]) {
     write_under_the_new_key(team).await;
     let kept_out: Vec<KeptOut<'_>> = lost
         .iter()
@@ -378,15 +460,15 @@ async fn the_lost_computers_are_out(team: &mut Rehearsal, lost: &[(Computer, u64
     )
     .await;
     for (computer, _) in lost {
-        let refused = computer.try_pass().await;
-        assert!(refused.is_err(), "a removed computer still syncs: {refused:?}");
+        let refused = computer.try_pass().await.expect_err("a removed computer still syncs");
+        assert_eq!(refused.code(), "sync.signed_out", "{refused:?}");
     }
 }
 
 async fn the_plan_ends(team: &mut Rehearsal) {
     end_plan(&team.ana.user).await;
     settle(&[&team.ana, &team.ben]).await;
-    let edit = team.library.variant(team.library.queries[0].id).saved();
+    let edit = team.library.variant(team.library.queries[0].id);
     let waits = team
         .ana
         .sync()

@@ -4,7 +4,7 @@
 
 const fs = require('node:fs');
 const puppeteer = require('puppeteer');
-const { Client } = require('pg');
+const { stackDatabaseURL, withClient } = require('./stack-database.cjs');
 
 function env(name) {
   const value = process.env[name];
@@ -16,7 +16,7 @@ function env(name) {
 
 const accountURL = env('TABLEPRO_CLOUD_ACCOUNT_URL');
 const mailURL = env('TABLEPRO_CLOUD_MAIL_URL');
-const databaseURL = env('TABLEPRO_CLOUD_DATABASE_URL');
+const databaseURL = stackDatabaseURL();
 const chrome = env('TABLEPRO_CLOUD_CHROME');
 const email = env('TABLEPRO_CLOUD_EMAIL');
 const machineName = env('TABLEPRO_CLOUD_MACHINE_NAME');
@@ -89,9 +89,7 @@ async function enterCode(page) {
 
 // The rows an admin grant writes, as tablepro-cloud's web/e2e/src/seed.ts does.
 async function grantStarter() {
-  const client = new Client({ connectionString: databaseURL });
-  await client.connect();
-  try {
+  await withClient(databaseURL, async (client) => {
     const product = await client.query(
       "select id from products where plan = 'starter' and not archived order by cycle = 'lifetime' desc, polar_created_at desc limit 1",
     );
@@ -103,16 +101,12 @@ async function grantStarter() {
       "insert into licenses (account_id, product_id, source, starts_at, note) values ($1, $2, 'manual', now(), 'tablepro-account stack test')",
       [account.rows[0].id, product.rows[0].id],
     );
-  } finally {
-    await client.end();
-  }
+  });
 }
 
 // Seeded as a machine on another account's license would be: the rows POST /v2/devices and an offline file write.
 async function seedLicensedDevices() {
-  const client = new Client({ connectionString: databaseURL });
-  await client.connect();
-  try {
+  await withClient(databaseURL, async (client) => {
     const account = await client.query('select id from accounts where email = $1', [email]);
     for (let index = 0; index < seedDevices; index += 1) {
       const machineID = [...crypto.getRandomValues(new Uint8Array(32))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -122,9 +116,7 @@ async function seedLicensedDevices() {
         [account.rows[0].id, machineID, `Seeded ${index + 1}`, index === 0 ? new Date(Date.now() + 30 * 86_400_000) : null],
       );
     }
-  } finally {
-    await client.end();
-  }
+  });
 }
 
 async function approve(page) {
@@ -210,14 +202,14 @@ async function removeDevice(page) {
   await page.waitForFunction((name) => document.body.innerText.includes(`Removed ${name}.`), {}, machineName);
 }
 
-// The team's page calls this too. TABLEPRO_CLOUD_TEAM is the team's TypeID, TABLEPRO_CLOUD_MEMBER_EMAIL the member.
-async function removeMember(page) {
+// What the team's page sends, for the member TABLEPRO_CLOUD_MEMBER_EMAIL of the team whose TypeID is TABLEPRO_CLOUD_TEAM.
+async function changeMember(page, request) {
   const team = env('TABLEPRO_CLOUD_TEAM');
   const member = env('TABLEPRO_CLOUD_MEMBER_EMAIL');
-  const remove = () =>
+  const change = () =>
     page.evaluate(
-      async (path, address) => {
-        const listed = await fetch(path);
+      async (path, address, asked) => {
+        const listed = await fetch(`${path}/members`);
         if (!listed.ok) {
           return [listed.status, await listed.text()];
         }
@@ -225,19 +217,24 @@ async function removeMember(page) {
         if (found === undefined) {
           return [404, `no member ${address}`];
         }
-        const response = await fetch(`${path}/${found.id}`, { method: 'DELETE' });
+        const response = await fetch(`${path}${asked.path.replace('{member}', found.id)}`, {
+          method: asked.method,
+          headers: { 'Content-Type': 'application/json' },
+          body: asked.body && JSON.stringify(asked.body).replace('{member}', found.id),
+        });
         return [response.status, await response.text()];
       },
-      `/api/teams/${team}/members`,
+      `/api/teams/${team}`,
       member,
+      request,
     );
-  let [status, body] = await remove();
+  let [status, body] = await change();
   if (status === 403 && body.includes('reauthentication_required')) {
     await page.goto(`${accountURL}/sign-in?reauthenticate=true`);
     await enterCode(page);
-    [status, body] = await remove();
+    [status, body] = await change();
   }
-  if (status !== 204) {
+  if (status !== 200 && status !== 204) {
     throw new Error(`the portal answered ${status}: ${body}`);
   }
 }
@@ -283,11 +280,15 @@ async function main() {
     } else if (step === 'offline-file') {
       await offlineFile(page);
     } else if (step === 'remove-member') {
-      await removeMember(page);
+      await changeMember(page, { method: 'DELETE', path: '/members/{member}' });
+    } else if (step === 'member-role') {
+      await changeMember(page, { method: 'PATCH', path: '/members/{member}', body: { role: env('TABLEPRO_CLOUD_MEMBER_ROLE') } });
+    } else if (step === 'transfer-team') {
+      await changeMember(page, { method: 'POST', path: '/transfer', body: { member_id: '{member}' } });
     } else if (step === 'call') {
       await call(page);
     } else {
-      throw new Error(`no step ${step}: approve <authorize URL>, remove-device, offline-file, remove-member or call`);
+      throw new Error(`no step ${step}: approve <authorize URL>, remove-device, offline-file, remove-member, member-role, transfer-team or call`);
     }
   } finally {
     await browser.close();
