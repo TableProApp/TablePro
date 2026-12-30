@@ -350,7 +350,7 @@ struct QueryMoveFlowTests {
         #expect(asked.notes.map(\.title) == [answer.waiting > 0 ? "Not Moved Yet" : "Kept in Both Places"])
     }
 
-    @Test("A copy says it shows with its own connection when that isn't the window's, also inside a folder", arguments: [
+    @Test("A copy says it shows with its own connection when this Mac lists that one, also inside a folder", arguments: [
         TeamLibraryItemRef(kind: .query, id: "q1"), TeamLibraryItemRef(kind: .folder, id: "f1")
     ])
     func copyOfAnotherConnection(item: TeamLibraryItemRef) async throws {
@@ -366,13 +366,21 @@ struct QueryMoveFlowTests {
         ])])
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
-        let flow = QueryMoveFlow(library: fixture.library, presenter: asked.presenter)
+        var listed: Set<UUID> = [connection]
+        let flow = QueryMoveFlow(
+            library: fixture.library, presenter: asked.presenter, listedConnectionIDs: { listed }
+        )
 
         await flow.copyToMyQueries(
             [QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: connection, window: nil
         )
         #expect(asked.notes.isEmpty)
 
+        listed = []
+        await flow.copyToMyQueries([QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: UUID(), window: nil)
+        #expect(asked.notes.isEmpty)
+
+        listed = [connection]
         await flow.copyToMyQueries([QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: UUID(), window: nil)
         #expect(asked.notes == [QueryMoveText.copiedToOtherConnectionNotice])
     }

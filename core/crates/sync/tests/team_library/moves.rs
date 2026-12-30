@@ -821,6 +821,69 @@ async fn a_viewer_copies_a_folder_to_my_queries_under_new_ids() {
     assert_eq!(mac.items(QUERY).len(), 2);
 }
 
+// `snapshot` is what a window of that connection lists, on macOS and on Windows.
+async fn listed_in(mac: &Mac, connection: u128) -> Vec<String> {
+    let shown = mac.saved.saved_queries().snapshot(uuid(connection)).await.unwrap();
+    let mut names: Vec<_> = shown.queries.into_iter().map(|query| query.name).collect();
+    names.sort();
+    names
+}
+
+#[tokio::test]
+async fn a_copy_keeps_its_link_to_a_connection_this_device_lists_and_drops_any_other() {
+    let server = team_server(Role::Owner);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = Mac::new(&server, "dev_mac", dir.path()).await;
+    mac.standings.set(uuid(7), Standing::LocalOnly);
+    mac.standings.set(uuid(8), Standing::Syncs);
+    let of = |n, name, folder, connection| TeamQuery {
+        connection: Some(uuid(connection)),
+        ..query(n, name, folder)
+    };
+    mac.device
+        .sync
+        .publish_team_saved_queries(
+            team(),
+            vec![folder(1, "Top", None)],
+            vec![
+                of(3, "Listed", None, 8),
+                of(4, "Local only", None, 7),
+                of(5, "Unlisted", None, 9),
+                of(6, "Unlisted in a folder", Some(1), 9),
+            ],
+        )
+        .await
+        .unwrap();
+
+    let items = [3, 4, 5]
+        .map(|n| item(QUERY, lower(n)))
+        .into_iter()
+        .chain([item(FOLDER, lower(1))]);
+    copy(&mac, items.collect()).await;
+
+    let held = mac.saved.saved_queries().contents().await.unwrap();
+    let mut links: Vec<_> = held
+        .queries
+        .into_iter()
+        .map(|query| (query.name, query.connection_id))
+        .collect();
+    links.sort();
+    assert_eq!(
+        links,
+        [
+            ("Listed".to_owned(), Some(uuid(8))),
+            ("Local only".to_owned(), Some(uuid(7))),
+            ("Unlisted".to_owned(), None),
+            ("Unlisted in a folder".to_owned(), None),
+        ]
+    );
+    assert_eq!(listed_in(&mac, 8).await, ["Listed", "Unlisted", "Unlisted in a folder"]);
+    assert_eq!(
+        listed_in(&mac, 7).await,
+        ["Local only", "Unlisted", "Unlisted in a folder"]
+    );
+}
+
 #[tokio::test]
 async fn of_a_team_this_account_lost_only_its_own_unsent_edits_are_copied() {
     let server = team_server(Role::Owner);

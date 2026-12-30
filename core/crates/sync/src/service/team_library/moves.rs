@@ -764,8 +764,10 @@ impl ServiceSync {
             held.push(TeamLibraryItem { kind, id, fields });
         }
         let held: Vec<Placed> = held.iter().filter_map(Placed::of_team).collect();
+        let queries = self.personal_adapter(TeamLibraryKind::Query)?;
         let copied: Vec<(Placed, Uuid)> = placed::with_contents(&held, &items)
             .into_iter()
+            .map(|item| item.without_connection(|connection| queries.connection_gone(connection)))
             .map(|item| (item, Uuid::new_v4()))
             .collect();
         let writes: Vec<(TeamLibraryKind, Uuid, Value)> = copied

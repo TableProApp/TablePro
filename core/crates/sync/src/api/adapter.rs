@@ -31,6 +31,12 @@ pub trait RecordAdapter: Send + Sync {
         true
     }
 
+    // Whether this device's list was read and has no such connection. A saved query linked to one shows in no window.
+    fn connection_gone(&self, connection: Uuid) -> bool {
+        let _ = connection;
+        false
+    }
+
     async fn identity(&self) -> Result<StoreStamp, AdapterError>;
 
     // Every record the store holds of this kind in `scope` as wire fields, the ids it holds but cannot read, and for a

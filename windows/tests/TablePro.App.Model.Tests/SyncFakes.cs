@@ -745,11 +745,14 @@ internal sealed class FakeTeamCalls : ITeamCalls
         return answer;
     }
 
+    // The copies' own references, the asked ones when null.
+    public IReadOnlyList<TeamItemRef>? Copies { get; set; }
+
     public Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
         TeamLibraryOwner owner,
         string teamId,
         IReadOnlyList<TeamItemRef> items) =>
-        Answer($"copy {teamId} {string.Join(',', items.Select(item => item.Id))}", items, owner);
+        Answer($"copy {teamId} {string.Join(',', items.Select(item => item.Id))}", Copies ?? items, owner);
 
     private static string Name(QueryPlace place) => place.TeamId ?? "mine";
 

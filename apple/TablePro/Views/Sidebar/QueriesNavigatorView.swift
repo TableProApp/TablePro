@@ -297,6 +297,8 @@ internal struct QueriesNavigatorView: View {
             TeamLibraryHeader(title: title, font: .caption.weight(.semibold)) {
                 showsTeamLibraryConflicts = true
             }
+            // A group row's cell runs to the sidebar's edge, past where the rows under it end.
+            .padding(.trailing)
         case .header(let title):
             Text(title)
                 .font(.caption.weight(.semibold))
