@@ -91,7 +91,7 @@ public readonly record struct TableAutoRefreshGate
     public bool HasPrimaryKey { get; init; } = true;
 }
 
-// Thin pass-through to the shared Rust core's auto-refresh presets, pause note rules, and gate evaluation.
+// How often a table can refresh by itself, and when it has to wait, which every app takes from the core.
 public static class TableAutoRefresh
 {
     public static IReadOnlyList<TableAutoRefreshInterval> Intervals =>
@@ -102,9 +102,6 @@ public static class TableAutoRefresh
 
     public static bool IsOn(TableAutoRefreshInterval interval) =>
         Native.CoreMethods.TableAutoRefreshIntervalIsOn(ToNative(interval));
-
-    public static TableAutoRefreshInterval? FromSeconds(ulong seconds) =>
-        Native.CoreMethods.TableAutoRefreshIntervalFromSeconds(seconds) is { } native ? FromNative(native) : null;
 
     public static bool HasNote(TableAutoRefreshPause pause) =>
         Native.CoreMethods.TableAutoRefreshPauseHasNote(ToNative(pause));

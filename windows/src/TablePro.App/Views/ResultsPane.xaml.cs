@@ -42,7 +42,6 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     private bool _jsonStale;
     private readonly QueryPlanView _planView = new() { Visibility = Visibility.Collapsed };
     private bool _showsPlan;
-    private int _valueViewersOpen;
     private readonly RunWait _wait = new(TimeProvider.System);
     private readonly DispatcherQueueTimer _waitTimer;
 
@@ -119,10 +118,6 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     // JSON and the plan hide the grid, so Copy and Select All must not reach its selection.
     internal bool ShowsGrid => ResultGrid.Visibility == Visibility.Visible;
-
-    internal bool IsValueViewerOpen => _valueViewersOpen > 0;
-
-    internal bool HasTransientUi => SummaryFlyout.IsOpen || IsFindOpen;
 
     // What shows: the grid, or the messages, the JSON or the plan in its place.
     internal void FocusContent()
@@ -247,15 +242,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
         if (value is not null)
         {
-            _valueViewersOpen++;
-            try
-            {
-                await CellValueViewer.ShowAsync(this, value).ConfigureAwait(true);
-            }
-            finally
-            {
-                _valueViewersOpen = Math.Max(0, _valueViewersOpen - 1);
-            }
+            await CellValueViewer.ShowAsync(this, value).ConfigureAwait(true);
         }
     }
 
@@ -491,73 +478,29 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     }
 
     // The sets shown stay until the new run's first set has rows or ends, so a sort or a refresh never blanks the grid.
-    public Task ShowRunAsync(ITabRun run, GridSort sort, int visibleColumns, int keptSets,
-        CancellationToken cancellationToken) =>
-        ShowRunCoreAsync(run, sort, visibleColumns, keptSets, quiet: null, cancellationToken);
-
-    public Task<bool> ShowQuietRunAsync(
-        ITabRun run,
-        GridSort sort,
-        int visibleColumns,
-        QuietRunOptions options,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        return ShowRunCoreAsync(run, sort, visibleColumns, keptSets: 0, options, cancellationToken);
-    }
-
-    private async Task<bool> ShowRunCoreAsync(
-        ITabRun run,
-        GridSort sort,
-        int visibleColumns,
-        int keptSets,
-        QuietRunOptions? quiet,
+    public async Task ShowRunAsync(ITabRun run, GridSort sort, int visibleColumns, int keptSets,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(run);
-        var keepPlace = quiet is not null;
-        var dropped = false;
         ClearPlan();
         LeaveScript();
-        if (!keepPlace)
-        {
-            ClearErrorActions();
-            ErrorBar.IsOpen = false;
-            Status(Strings.Get("StatusRunning"));
-        }
-
-        var prevResultSetCount = ResultSetCount;
-        var prevDroppedSets = _droppedSets;
-        var prevOutcome = Outcome;
-        var prevRowsAffected = RowsAffected;
-        var prevMilliseconds = _milliseconds;
-        void RestoreMetadata()
-        {
-            ResultSetCount = prevResultSetCount;
-            _droppedSets = prevDroppedSets;
-            Outcome = prevOutcome;
-            RowsAffected = prevRowsAffected;
-            _milliseconds = prevMilliseconds;
-        }
-
+        ClearErrorActions();
+        ErrorBar.IsOpen = false;
+        Status(Strings.Get("StatusRunning"));
         ResultSetCount = 0;
         _droppedSets = 0;
         Outcome = null;
         RowsAffected = null;
         _milliseconds = null;
-        using var waiting = keepPlace ? null : _wait.Begin();
-        if (!keepPlace && _picked is null)
+        using var waiting = _wait.Begin();
+        if (_picked is null)
         {
             Placeholder.Text = Strings.Get("StatusRunning");
             ShowResultViews();
         }
 
         // The last run's messages stay on screen until this one's arrive or it ends, as its rows do.
-        if (!keepPlace)
-        {
-            _messages.Reset();
-        }
-
+        _messages.Reset();
         _pickedView = null;
         var results = new RunResults(Strings.Get("ResultSetItem"), Strings.Get("ResultSetItemMore"), keptSets);
         var incoming = new List<HeldSet>();
@@ -568,28 +511,13 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         long? counted = null;
         void Adopt()
         {
-            if (adopted || dropped || incoming.Count == 0)
+            if (adopted || incoming.Count == 0)
             {
-                return;
-            }
-
-            if (quiet is not null && !quiet.ShouldApply())
-            {
-                dropped = true;
-                RestoreMetadata();
                 return;
             }
 
             adopted = true;
-            if (quiet is not null)
-            {
-                ShowRunKeepPlace(incoming, sort, quiet.SelectRows);
-            }
-            else
-            {
-                ShowRun(incoming, sort);
-            }
-
+            ShowRun(incoming, sort);
             if (_pickedView is null)
             {
                 SelectView(ResultsView.Results);
@@ -607,7 +535,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                         if (run.GetResultSet(started.SetIndex) is { } set)
                         {
                             var result = results.Add(
-                                started.SetIndex, started.Columns.Take(visibleColumns).ToList(), out var droppedResult);
+                                started.SetIndex, started.Columns.Take(visibleColumns).ToList(), out var dropped);
                             var item = new ComboBoxItem { Content = results.Label(result) };
                             var held = new HeldSet(result, set, item);
                             incoming.Add(held);
@@ -618,7 +546,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                             }
 
                             LetGoOfLeaving();
-                            if (droppedResult is not null && heldBy.Remove(droppedResult, out var gone))
+                            if (dropped is not null && heldBy.Remove(dropped, out var gone))
                             {
                                 run.ReleaseSet(gone.Result.SetIndex);
                                 DropSet(incoming, gone);
@@ -641,11 +569,6 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                             if (queryEvent is QueryEvent.RowsAppended or QueryEvent.ResultSetFinished)
                             {
                                 RowsArrived(grown, ended: queryEvent is QueryEvent.ResultSetFinished);
-                                if (dropped)
-                                {
-                                    run.Cancel();
-                                    return false;
-                                }
                             }
                         }
 
@@ -659,12 +582,8 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
                         break;
                     case QueryEvent.Notice or QueryEvent.NoticeLimitReached:
-                        if (!keepPlace)
-                        {
-                            _messages.Add(queryEvent);
-                            QueueMessages();
-                        }
-
+                        _messages.Add(queryEvent);
+                        QueueMessages();
                         break;
                     // A column's type named late changes how a rule compares it, as a number or as text.
                     case QueryEvent.ColumnsResolved when ReferenceEquals(_held, incoming):
@@ -672,53 +591,22 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                         break;
                     case QueryEvent.Finished finished:
                         Adopt();
-                        if (dropped)
-                        {
-                            break;
-                        }
-
-                        if (quiet is not null && !adopted && finished.Outcome is QueryOutcome.Completed && !quiet.ShouldApply())
-                        {
-                            dropped = true;
-                            RestoreMetadata();
-                            break;
-                        }
-
                         _wait.End();
                         ShowAtEnd(results, heldBy);
                         LetGoOfLeaving();
                         _droppedSets = results.Dropped;
-                        if (adopted || !keepPlace)
-                        {
-                            RowCount = adopted ? (_picked?.Result.Rows ?? 0) : 0;
-                        }
-
+                        RowCount = adopted ? (_picked?.Result.Rows ?? 0) : 0;
                         Transaction = finished.Transaction;
                         Outcome = finished.Outcome;
                         RowsAffected = counted;
-                        if (keepPlace)
-                        {
-                            ClearErrorActions();
-                            ErrorBar.IsOpen = false;
-                        }
-
-                        Finish(finished.Outcome, adopted, affected, keepRows: keepPlace);
-                        if (!keepPlace)
-                        {
-                            ShowMessages();
-                            SelectView(_messages.ViewAtEnd(adopted, _pickedView));
-                        }
-
+                        Finish(finished.Outcome, adopted, affected);
+                        ShowMessages();
+                        SelectView(_messages.ViewAtEnd(adopted, _pickedView));
                         break;
                     default:
                         break;
                 }
             }
-        }
-        catch when (keepPlace && !adopted)
-        {
-            RestoreMetadata();
-            throw;
         }
         finally
         {
@@ -731,17 +619,9 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             SettlePlaceholder();
         }
 
-        return !dropped;
-
         void RowsArrived(HeldSet held, bool ended)
         {
-            if (dropped)
-            {
-                return;
-            }
-
-            // In keep-place mode, wait until the full page arrives so PK selection matches every row once.
-            if ((!keepPlace || ended) && ReferenceEquals(held, incoming[0]))
+            if (ReferenceEquals(held, incoming[0]))
             {
                 Adopt();
             }
@@ -756,6 +636,52 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                     ShowPickedLabel();
                 }
             }
+        }
+    }
+
+    public GridPlace Place => ResultGrid.Place;
+
+    public void ShowInPlace(PageRows page, GridPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(place);
+        if (page.Set is not { } set)
+        {
+            return;
+        }
+
+        var (previous, sorted) = (_held, _sorted);
+        var held = new HeldSet(page.Result, set, null);
+        _held = [held];
+        _picked = held;
+        _leaving = null;
+        _sorted = null;
+        Columns = page.Result.Columns;
+        ResultSetCount = 1;
+        RowCount = page.Result.Rows;
+        Outcome = page.Outcome;
+        ShowData(set, Columns, _sort, place);
+        ShowResultViews();
+        DisposeSets(previous, sorted);
+        ListAllInPicker();
+        ShownMayHaveChanged();
+        // Only an earlier read's failure is over; a notice about the rows is still the user's to close.
+        if (ErrorBar is { IsOpen: true, Severity: InfoBarSeverity.Error })
+        {
+            ClearErrorActions();
+            ErrorBar.IsOpen = false;
+        }
+    }
+
+    public void ShowReadFailed(QueryOutcome outcome)
+    {
+        if (outcome is QueryOutcome.Failed failed)
+        {
+            ShowError(failed.Error);
+        }
+        else
+        {
+            ShowError(Strings.Get("StatusTimedOut"));
         }
     }
 
@@ -1129,26 +1055,6 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ShownMayHaveChanged();
     }
 
-    private void ShowRunKeepPlace(
-        List<HeldSet> incoming,
-        GridSort sort,
-        Func<ResultSet?, TableRefreshSelection>? selectRows)
-    {
-        _wait.End();
-        var (held, sorted) = (_held, _sorted);
-        var first = incoming[0];
-        _held = incoming;
-        _picked = first;
-        _leaving = null;
-        _sorted = null;
-        Columns = first.Result.Columns;
-        ShowDataKeepPlace(first.Set, first.Result.Columns, sort, selectRows);
-        ShowResultViews();
-        DisposeSets(held, sorted);
-        ListAllInPicker();
-        ShownMayHaveChanged();
-    }
-
     private void Pick(HeldSet held)
     {
         var sorted = _sorted;
@@ -1260,45 +1166,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     }
 
     // Each set shows in the table tab's layout from its first draw, so its widths fit the columns it shows.
-    private void ShowData(ResultSet set, IReadOnlyList<ResultColumn> columns, GridSort sort)
+    private void ShowData(ResultSet set, IReadOnlyList<ResultColumn> columns, GridSort sort, GridPlace? place = null)
     {
         var data = new ResultSetData(set, columns);
-        var frozen = 0;
-        if (ShowsEdits)
-        {
-            var edited = new EditedGridData(data, GridEdits.None);
-            if (Arrangement?.Invoke(columns) is { } arranged)
-            {
-                if (!arranged.IsIdentity(columns.Count))
-                {
-                    edited.Arrange(arranged.Order);
-                }
-
-                frozen = arranged.Frozen;
-            }
-
-            ResultGrid.SetData(edited);
-        }
-        else
-        {
-            ResultGrid.SetData(data);
-        }
-
-        ResultGrid.FrozenColumnCount = frozen;
-        Sort = sort;
-        ShowTints(set);
-        QueueSummary();
-    }
-
-    private void ShowDataKeepPlace(
-        ResultSet set,
-        IReadOnlyList<ResultColumn> columns,
-        GridSort sort,
-        Func<ResultSet?, TableRefreshSelection>? selectRows)
-    {
-        var data = new ResultSetData(set, columns);
-        var frozen = 0;
         IGridData shown = data;
+        var frozen = 0;
         if (ShowsEdits)
         {
             var edited = new EditedGridData(data, GridEdits.None);
@@ -1315,10 +1187,17 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             shown = edited;
         }
 
-        var selection = selectRows?.Invoke(set) ?? TableRefreshSelection.Keep;
-        ResultGrid.ReplaceData(shown, selection.AnchorRow, selection.FocusRow, selection.Reset);
-        ResultGrid.FrozenColumnCount = frozen;
-        _sort = sort;
+        if (place is not null)
+        {
+            ResultGrid.ReplaceData(shown, place);
+        }
+        else
+        {
+            ResultGrid.SetData(shown);
+            ResultGrid.FrozenColumnCount = frozen;
+        }
+
+        Sort = sort;
         ShowTints(set);
         QueueSummary();
     }
@@ -1402,9 +1281,9 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         }
     }
 
-    private void Finish(QueryOutcome outcome, bool hasRows, long? affected, bool keepRows = false)
+    private void Finish(QueryOutcome outcome, bool hasRows, long? affected)
     {
-        if (!hasRows && !keepRows)
+        if (!hasRows)
         {
             Release();
         }
@@ -1427,12 +1306,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                 }
 
                 break;
-            case QueryOutcome.Failed failed:
-                ShowError(failed.Error);
+            case QueryOutcome.Failed:
+                ShowReadFailed(outcome);
                 Placeholder.Text = string.Empty;
                 break;
             case QueryOutcome.TimedOut:
-                ShowError(Strings.Get("StatusTimedOut"));
+                ShowReadFailed(outcome);
                 break;
             default:
                 Status(WithDropped(Strings.Get("StatusCancelled")));

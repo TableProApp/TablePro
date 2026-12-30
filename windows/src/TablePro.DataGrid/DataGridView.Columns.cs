@@ -21,11 +21,7 @@ public sealed partial class DataGridView
     private readonly DispatcherTimer _moveTimer = new() { Interval = TimeSpan.FromMilliseconds(30) };
     private HeaderCell? _moveHeader;
     private int _moveFrom = -1;
-    private int _resizingColumns;
     private Point _movePoint;
-
-    internal void SetColumnResizing(bool resizing) =>
-        _resizingColumns = Math.Max(0, _resizingColumns + (resizing ? 1 : -1));
 
     // Off, a header only sorts and resizes; on, one dragged sideways raises ColumnMoveRequested where it drops.
     public bool CanReorderColumns { get; set; }
