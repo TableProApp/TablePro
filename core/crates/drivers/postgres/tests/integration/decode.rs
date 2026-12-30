@@ -4,9 +4,7 @@
 use chrono::{DateTime, FixedOffset, NaiveDate};
 use tablepro_core::browse::{PageRequest, build_page, split_page};
 use tablepro_core::column::ColumnInfo;
-use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, edit_text_with, parse_edit_text_with,
-};
+use tablepro_core::edit::{CellInput, EditContext, EditParseError, EditText, edit_text_with, parse_edit_text_with};
 use tablepro_core::export::render_inserts;
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{PagePosition, RowIdentity, TableRef};
@@ -457,6 +455,7 @@ async fn an_edited_array_is_stored_as_it_was_typed() {
         ("m", "{sad}", r#"{"very happy",NULL}"#),
         ("b", r#"{"\\xab00"}"#, r#"{"\\x00ff"}"#),
         ("j", r#"{"{\"a\": 1}"}"#, r#"{"{\"b\": [1, 2]}"}"#),
+        ("x", "{(1,1),(0,0)}", "{(3,3),(2,2);(1,1),(0,0)}"),
         ("d", "{abc}", "{ab}"),
         ("s", "{abc}", "{}"),
         ("g", "{{1,2},{3,4}}", "{{5,6}}"),
@@ -484,12 +483,6 @@ async fn an_edited_array_is_stored_as_it_was_typed() {
         let stored = scalar(connection.as_ref(), &format!("SELECT {name}::text FROM edited")).await;
         assert_eq!(text(&stored), typed, "{name}");
     }
-
-    let boxes = named(&columns, "x");
-    assert_eq!(
-        edit_text_with(&read[boxes], &columns[boxes].column_type, Some(dialect.as_ref())),
-        EditText::ReadOnly(ReadOnlyReason::Composite)
-    );
 }
 
 /// A cast to the domain `shorts` would cut the text to three characters.
