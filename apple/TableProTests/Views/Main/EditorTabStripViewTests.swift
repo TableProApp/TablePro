@@ -10,7 +10,7 @@ import Testing
 
 @MainActor
 struct EditorTabStripViewTests {
-    private static let size = NSSize(width: 652, height: EditorTabStripLayout.bandHeight)
+    private static let size = NSSize(width: 652, height: EditorTabStripStyle.current.bandHeight)
 
     private func makeStrip(
         titles: [String] = ["Album", "Artist", "Customer"],

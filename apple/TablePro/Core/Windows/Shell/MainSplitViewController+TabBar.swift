@@ -11,10 +11,9 @@ internal enum EditorTabBarHold: Hashable {
 }
 
 internal extension MainSplitViewController {
-    // Before macOS 26 the bar stacks above the pane host, outside the backdrop the host draws.
+    // A stacked bar sits above the pane host, outside the backdrop the host draws, and its material blends with it.
     static var stackedTabBarBackdrop: NSView? {
-        if #available(macOS 26.0, *) { return nil }
-        return DetailColumnBackdrop.makeView()
+        SplitItemTopBar.stacksBar ? DetailColumnBackdrop.makeView() : nil
     }
 
     func refreshTabStripPane(of workspace: ConnectionWorkspace) {

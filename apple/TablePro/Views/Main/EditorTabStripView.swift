@@ -18,15 +18,15 @@ internal final class EditorTabStripView: NSView {
     internal private(set) var reorder: EditorTabReorder?
     internal private(set) var hoveredId: UUID?
 
-    internal let newTabButton = NSButton()
+    internal let style: EditorTabStripStyle
+    internal let newTabButton: NSButton
     internal let scrollView = EditorTabScrollView()
-    // Behind the run only: the + stays outside it, as in the system window tab bar.
-    internal let track = EditorTabTrack()
+    internal let track: NSView
 
     private let document = EditorTabDocumentView()
     // One surface that moves to the selected tab, so the change reads as the selection travelling, as Safari's does.
-    internal let selectionView = EditorTabSelectionSurface.makeSelection()
-    private lazy var selectionContainer = EditorTabSelectionSurface.makeContainer(holding: selectionView)
+    internal let selectionView: NSView?
+    private let selectionContainer: NSView?
     private var itemViews: [UUID: EditorTabItemView] = [:]
     private var lastActivatedId: UUID?
     private var dragHasLeftStrip = false
@@ -46,7 +46,13 @@ internal final class EditorTabStripView: NSView {
     private var renameClickMonitor: Any?
     private var pendingRenameId: UUID?
 
-    override internal init(frame frameRect: NSRect) {
+    internal init(frame frameRect: NSRect = .zero, style: EditorTabStripStyle = .current) {
+        self.style = style
+        newTabButton = style.makeNewTabButton()
+        track = style.makeTrack()
+        let selection = style.makeSelection?()
+        selectionView = selection?.surface
+        selectionContainer = selection?.container
         super.init(frame: frameRect)
         configure()
     }
@@ -70,12 +76,15 @@ internal final class EditorTabStripView: NSView {
         scrollView.verticalScrollElasticity = .none
         scrollView.documentView = document
         scrollView.contentView.postsBoundsChangedNotifications = true
-        selectionView.isHidden = true
-        document.addSubview(selectionContainer)
+        selectionView?.isHidden = true
+        if let selectionContainer { document.addSubview(selectionContainer) }
         addSubview(track)
         addSubview(scrollView)
 
-        let symbol = NSImage.SymbolConfiguration(pointSize: EditorTabStripLayout.newTabGlyphSize, weight: .medium)
+        let symbol = NSImage.SymbolConfiguration(
+            pointSize: EditorTabStripLayout.newTabGlyphSize,
+            weight: style.newTabGlyphWeight
+        )
         newTabButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: String(localized: "New Tab"))?
             .withSymbolConfiguration(symbol)
         newTabButton.imagePosition = .imageOnly
@@ -83,7 +92,6 @@ internal final class EditorTabStripView: NSView {
         newTabButton.action = #selector(newTabClicked)
         newTabButton.toolTip = String(localized: "New Tab")
         newTabButton.setAccessibilityLabel(String(localized: "New Tab"))
-        newTabButton.applyGlassBezel(.circle, fallback: .circular)
         addSubview(newTabButton)
 
         registerForDraggedTypes([.editorTab])
@@ -123,7 +131,7 @@ internal final class EditorTabStripView: NSView {
             if let view = itemViews[item.id] {
                 view.apply(item)
             } else {
-                let view = EditorTabItemView(item: item)
+                let view = EditorTabItemView(item: item, style: style)
                 view.strip = self
                 view.isWindowActive = isWindowMain
                 document.addSubview(view)
@@ -168,22 +176,21 @@ internal final class EditorTabStripView: NSView {
     override internal func layout() {
         super.layout()
         let metrics = EditorTabStripLayout.self
-        let inset = metrics.horizontalInset
         let buttonSize = metrics.newTabButtonSize
-        let buttonX = bounds.width - inset - buttonSize
+        let buttonX = bounds.width - buttonSize
         newTabButton.frame = CGRect(x: buttonX, y: (bounds.height - buttonSize) / 2, width: buttonSize, height: buttonSize)
-        let trackWidth = max(buttonX - metrics.buttonSpacing - inset, 0)
+        let runWidth = max(buttonX - style.newTabButtonSpacing, 0)
         track.frame = CGRect(
-            x: inset,
-            y: (bounds.height - metrics.bandHeight) / 2,
-            width: trackWidth,
-            height: metrics.bandHeight
+            x: 0,
+            y: (bounds.height - style.bandHeight) / 2,
+            width: style.trackFillsBand ? bounds.width : runWidth,
+            height: style.bandHeight
         )
         // Not `insetBy`: the band starts 1pt wide, and insetting an empty rect returns the null rect at infinity.
         scrollView.frame = CGRect(
-            x: track.frame.minX + metrics.trackInset,
+            x: style.trackInset,
             y: (bounds.height - metrics.tabHeight) / 2,
-            width: max(trackWidth - metrics.trackInset * 2, 0),
+            width: max(runWidth - style.trackInset * 2, 0),
             height: metrics.tabHeight
         )
         layoutTabs(animated: false)
@@ -204,20 +211,21 @@ internal final class EditorTabStripView: NSView {
             width: max(run.contentWidth, scrollView.bounds.width),
             height: EditorTabStripLayout.tabHeight
         ))
-        selectionContainer.frame = document.bounds
+        selectionContainer?.frame = document.bounds
         let frames = run.frames
         let shouldAnimate = animated && canAnimate
         let selection = selectionFrame(slots: slots, frames: frames)
         // A surface appearing where there was none fades in at its tab rather than flying in from the old frame.
-        let selectionWasHidden = selectionView.isHidden
-        selectionView.isHidden = selection == nil
+        let selectionWasHidden = selectionView?.isHidden ?? true
+        selectionView?.isHidden = selection == nil
         if let selection, selectionWasHidden || !shouldAnimate {
-            selectionView.frame = selection
+            selectionView?.frame = selection
         }
 
         let place = {
             for (index, slot) in slots.enumerated() {
                 guard let id = slot, let view = self.itemViews[id] else { continue }
+                view.background?.showsLeadingSeparator = index > 0
                 if shouldAnimate, inserted.contains(id) {
                     view.frame = CGRect(x: frames[index].minX, y: 0, width: 0, height: frames[index].height)
                 }
@@ -228,7 +236,7 @@ internal final class EditorTabStripView: NSView {
                 }
             }
             if let selection, shouldAnimate, !selectionWasHidden {
-                self.selectionView.animator().frame = selection
+                self.selectionView?.animator().frame = selection
             }
         }
 
@@ -500,6 +508,7 @@ internal final class EditorTabStripView: NSView {
         }
         let isMain = isWindowMain
         itemViews.values.forEach { $0.isWindowActive = isMain }
+        (newTabButton as? EditorTabFlatButton)?.isWindowActive = isMain
     }
 
     // MARK: - Dragging out

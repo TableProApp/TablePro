@@ -21,7 +21,7 @@ struct EditorTabBarControllerTests {
     @Test("The bar keeps one control row's height")
     func barHeight() {
         let bar = EditorTabBarController()
-        #expect(bar.view.fittingSize.height == EditorTabStripLayout.bandHeight)
+        #expect(bar.view.fittingSize.height == EditorTabStripStyle.current.bandHeight)
     }
 
     @Test("From macOS 26 the bar is the content item's top accessory and the content keeps its own item")

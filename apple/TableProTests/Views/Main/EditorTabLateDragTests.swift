@@ -18,7 +18,7 @@ struct EditorTabLateDragTests {
         connectionId: UUID = UUID()
     ) -> (EditorTabStripView, NSWindow) {
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 652, height: EditorTabStripLayout.bandHeight),
+            contentRect: NSRect(x: 0, y: 0, width: 652, height: EditorTabStripStyle.current.bandHeight),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
