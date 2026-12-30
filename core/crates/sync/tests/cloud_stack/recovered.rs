@@ -4,7 +4,9 @@
 
 use std::collections::BTreeSet;
 
+use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::key_flows::TeamFlows;
+use tablepro_sync::api::state::KeyVersionState;
 use tablepro_sync::api::team_library::{TeamConnection, TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery};
 use uuid::Uuid;
 
@@ -267,7 +269,89 @@ async fn a_restore_that_undoes_the_sign_in_loses_nothing() {
     Box::pin(all_of_it_is_there(&team, &[&new, &team.ben, &team.chi])).await;
 }
 
-async fn saves(computer: &Computer, team: &Rehearsal, edit: TeamEdit<TeamQuery>) -> TeamPublish {
+// A backup that loses two key changes goes back further than the second change after it can cover (ADR 0051, Restore):
+// Ben and Chi stop. A new recovery key brings them back, and what was sealed before comes back as Ana saves it again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_restore_that_undoes_two_key_changes_needs_a_new_recovery_key() {
+    let mut team = Box::pin(encrypted()).await;
+    let billing = Box::pin(shares_passwords(&mut team)).await;
+    let before = team.version().await;
+    let backup = Backup::taken().await;
+    let first = Box::pin(the_owner_recovers(&team)).await;
+    let mut new = another(&team, "Second").await;
+    new.recover(&first).await;
+    drop(first);
+    Box::pin(nothing_is_lost(
+        &team,
+        "recovered twice",
+        &[&new, &team.ben, &team.chi],
+        before,
+    ))
+    .await;
+
+    let down = kill_server().await;
+    down.restore(&backup).await;
+    down.start().await;
+    let teammates = [&team.ben, &team.chi];
+    settle(&teammates).await;
+    new.sign_in_again().await;
+    new.recover(&team.ana).await;
+    let everyone = [&new, &team.ben, &team.chi];
+    settle(&everyone).await;
+    for teammate in teammates {
+        let confirmed = new.keys().confirm_member(team.team, teammate.account_id()).await;
+        confirmed.expect("the member confirmed");
+    }
+    settle(&everyone).await;
+    for teammate in teammates {
+        let held = keys(teammate, team.team).await;
+        assert!(!held.holder && held.state == KeyVersionState::Stopped, "{held:?}");
+    }
+    shows("stopped", team.team, &team.library, &everyone).await;
+    let [orders, signups, refunds] = [0, 1, 2].map(|n| team.library.queries[n].id);
+    let edit = team.library.change_query(refunds);
+    let saved = saves(&team.chi, &team, edit).await;
+    assert_eq!(
+        (saved.unsent, saved.problem.as_deref()),
+        (1, Some("sync.team_library.key_stopped"))
+    );
+
+    new.replaces_recovery_key(&[]).await;
+    settle(&everyone).await;
+    let after = version(&new, team.team).await;
+    holds(&team, &everyone, after).await;
+    shows("a new recovery key", team.team, &team.library, &[&new]).await;
+
+    let bens = team.library.variant(signups);
+    let saved = saves(&team.ben, &team, bens).await;
+    assert_eq!(
+        (saved.unsent, saved.problem.as_deref()),
+        (1, Some("sync.team_library.item_unreadable")),
+        "{saved:?}"
+    );
+    for query in [orders, signups] {
+        let edit = team.library.change_query(query);
+        went_up(&saves(&new, &team, edit).await);
+    }
+    let changed = team.library.change_secrets(billing);
+    went_up(&publishes(&new, &team, vec![changed]).await);
+    settle(&everyone).await;
+    shows("saved again", team.team, &team.library, &[&new, &team.chi]).await;
+
+    let mut asked = team.ben.sync().conflicts().await.expect("the conflicts");
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    let asked = asked.remove(0);
+    assert_eq!(asked.key.record_id, signups.hyphenated().to_string());
+    team.ben
+        .sync()
+        .resolve_conflict(asked.key, asked.digest, ConflictChoice::KeepTheirs)
+        .await
+        .expect("Ana's kept");
+    Box::pin(all_of_it_is_there(&team, &everyone)).await;
+}
+
+pub async fn saves(computer: &Computer, team: &Rehearsal, edit: TeamEdit<TeamQuery>) -> TeamPublish {
     computer
         .sync()
         .save_team_queries(team.team, Vec::new(), vec![edit])
@@ -288,7 +372,7 @@ async fn key_rows(team: &Rehearsal) -> BTreeSet<(&'static str, String, String)> 
     rows
 }
 
-async fn all_of_it_is_there(team: &Rehearsal, reads: &[&Computer]) {
+pub async fn all_of_it_is_there(team: &Rehearsal, reads: &[&Computer]) {
     let step = Step {
         name: "everyone confirmed again",
         reads,
@@ -338,7 +422,7 @@ async fn teammates_read_shared_passwords_on() {
     check_unencrypted(team.team, &team.library, "everyone confirmed again", &reads).await;
 }
 
-async fn shares_passwords(team: &mut Rehearsal) -> Uuid {
+pub async fn shares_passwords(team: &mut Rehearsal) -> Uuid {
     let id = team.library.add_connection_with_secrets("Billing");
     let published = publishes(&team.ana, team, vec![team.library.connection(id).saved()]).await;
     went_up(&published);
@@ -370,7 +454,7 @@ async fn nothing_is_lost(team: &Rehearsal, name: &str, computers: &[&Computer], 
 }
 
 // `with_one` runs after Ben and before Chi, when nothing may have changed yet.
-async fn everyone_is_confirmed_again(team: &Rehearsal, new: &Computer, with_one: impl AsyncFn()) {
+pub async fn everyone_is_confirmed_again(team: &Rehearsal, new: &Computer, with_one: impl AsyncFn()) {
     let everyone = [new, &team.ben, &team.chi];
     let before = version(new, team.team).await;
     team.confirm_on(new, &team.ben).await;
@@ -382,7 +466,7 @@ async fn everyone_is_confirmed_again(team: &Rehearsal, new: &Computer, with_one:
     holds(team, &everyone, before + 1).await;
 }
 
-async fn holds(team: &Rehearsal, computers: &[&Computer], version: u32) {
+pub async fn holds(team: &Rehearsal, computers: &[&Computer], version: u32) {
     for computer in computers {
         let held = keys(computer, team.team).await;
         let at = held.version.map(|held| held.get());

@@ -330,6 +330,8 @@ No CI job runs them. They never point at a production host.
   - A computer the owner had before confirms nobody there. It changes the key by hand, or follows the one that used the recovery key.
   - The server goes back to a backup during the wait, or just before the recovery. What the recovery made is put back, and the team's key still changes once.
   - The backup is older than the sign-in on the new computer too: the owner signs in there again and uses the recovery key a second time. Nobody stops, everyone reads everything, and what waited goes up.
+  - The backup loses two key changes the teammates saw: they stop. Replacing the recovery key brings them back, and the owner saves the items and passwords again. A teammate's edit of one, made before that, becomes a question.
+- `off_meanwhile.rs`: a computer of the owner's that is off while the account's keys change twice. One that was kept takes the new keys. One left out says so and gets in when it is approved again.
 - `conversion.rs`: what blocks the start, a pause, Keep and Remove, the team changing owner during it so the new owner's app converts the rest, and a teammate's edit against a push on its way.
 - `people.rs`: an editor nobody confirmed, a role taken and given back, an owner's second computer, and a member who leaves while only an editor is there to change the key.
 

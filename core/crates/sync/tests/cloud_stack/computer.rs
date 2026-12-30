@@ -346,8 +346,16 @@ impl Computer {
             .map(|_| ())
     }
 
-    // Replace Recovery Key, which keeps no other computer.
-    pub async fn replaces_recovery_key(&self) {
+    // Replace Recovery Key, which keeps the person's `kept` computers and no other.
+    pub async fn replaces_recovery_key(&self, kept: &[&Self]) {
+        let mut devices = Vec::new();
+        for computer in kept {
+            let state = computer.keys().key_state().await.expect("a key state");
+            let KeyState::Approved { key_device, .. } = state else {
+                panic!("a computer to keep has no keys: {state:?}");
+            };
+            devices.push(key_device);
+        }
         let draft = self
             .stepping_up(async || self.keys().begin_replace(self.recovery_key()).await)
             .await
@@ -356,7 +364,7 @@ impl Computer {
         let done = self
             .stepping_up(async || {
                 self.keys()
-                    .finish_replace(recovery.draft, typed_back(recovery), Vec::new())
+                    .finish_replace(recovery.draft, typed_back(recovery), devices.clone())
                     .await
             })
             .await
@@ -364,6 +372,9 @@ impl Computer {
         assert_eq!(done, FinishOutcome::Applied);
         self.pass().await;
         self.wrote_down(recovery.text.clone()).await;
+        for computer in kept {
+            *locked(&computer.recovery_key) = Some(recovery.text.clone());
+        }
     }
 
     // From another computer of the same person, who compares the words on both.

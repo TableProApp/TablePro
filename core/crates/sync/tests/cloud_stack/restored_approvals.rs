@@ -165,7 +165,7 @@ async fn older_than_the_keys() -> (Rehearsal, Computer, Computer) {
     let newer = another(&team, "Newer").await;
     let backup = Backup::taken().await;
     newer.recover(&team.ana).await;
-    newer.replaces_recovery_key().await;
+    newer.replaces_recovery_key(&[]).await;
     settle(&[&newer, &waiting]).await;
     let down = kill_server().await;
     down.restore(&backup).await;
