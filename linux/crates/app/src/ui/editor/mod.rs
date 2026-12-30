@@ -771,19 +771,11 @@ impl SqlEditor {
             WorkOutcome::Succeeded | WorkOutcome::Cancelled => gtk4::AccessibleAnnouncementPriority::Medium,
         };
         crate::ui::a11y::announce(&*imp.results, &summary, priority);
-        imp.results
-            .set_transaction(transaction.label.as_deref(), transaction.offers_commit);
         if let Some(first) = first.and_then(|first| u32::try_from(first).ok()) {
             imp.results.select(first);
         }
-        let dirty = transaction.dirty;
-        let dirty_changed = imp.transaction_dirty.replace(dirty) != dirty;
-        // Open to failed keeps the tab dirty, and the window still names
-        // the change on its other tabs.
-        let open_changed = imp.open_transaction.replace(transaction.open) != transaction.open;
-        if dirty_changed || open_changed {
-            self.emit_by_name::<()>("transaction-changed", &[&dirty]);
-        }
+        self.show_transaction(&transaction);
+        self.watch_open_transaction();
         if !self.ends_quiet_run() {
             self.record_history(entry, dialect);
         }
@@ -794,6 +786,55 @@ impl SqlEditor {
         }
         self.emit_by_name::<()>("run-finished", &[&outcome]);
         self.emit_by_name::<()>("run-state-changed", &[&false]);
+    }
+
+    fn show_transaction(&self, transaction: &RunTransaction) {
+        let imp = self.imp();
+        imp.results
+            .set_transaction(transaction.label.as_deref(), transaction.offers_commit);
+        let dirty = transaction.dirty;
+        let dirty_changed = imp.transaction_dirty.replace(dirty) != dirty;
+        // Open to failed keeps the tab dirty, and the window still names
+        // the change on its other tabs.
+        let open_changed = imp.open_transaction.replace(transaction.open) != transaction.open;
+        if dirty_changed || open_changed {
+            self.emit_by_name::<()>("transaction-changed", &[&dirty]);
+        }
+    }
+
+    /// The server can end a session left idle, and its transaction with it.
+    fn watch_open_transaction(&self) {
+        let imp = self.imp();
+        let lost = imp.slot.lost().filter(|_| imp.transaction_dirty.get());
+        let watch = lost.map(|lost| {
+            let weak = self.downgrade();
+            glib::spawn_future_local(async move {
+                lost.await;
+                if let Some(editor) = weak.upgrade() {
+                    editor.drop_lost_transaction();
+                }
+            })
+        });
+        if let Some(previous) = imp.loss_watch.replace(watch) {
+            previous.abort();
+        }
+    }
+
+    fn drop_lost_transaction(&self) {
+        let imp = self.imp();
+        // A run says the loss itself, and closing the tab ends its session too.
+        if self.is_running() || imp.shut_down.get() {
+            return;
+        }
+        let transaction = {
+            let mut log = imp.log.borrow_mut();
+            let Some(log) = log.as_mut() else {
+                return;
+            };
+            log.lose();
+            RunTransaction::of(log)
+        };
+        self.show_transaction(&transaction);
     }
 
     fn record_history(&self, entry: tablepro_storage::query_history::NewEntry, dialect: Option<Arc<dyn SqlDialect>>) {

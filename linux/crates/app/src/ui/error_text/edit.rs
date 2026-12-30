@@ -58,6 +58,7 @@ pub fn edit_parse_message(error: &EditParseError) -> String {
             &[("n", &expected.to_string())],
         ),
         EditParseError::UnknownEnumLabel => gettext("Enter one of the values this column allows"),
+        EditParseError::InvalidArray => gettext("Enter an array, such as {a,\"b,c\",NULL}"),
         EditParseError::NotEditable(reason) => not_editable_message(*reason),
     }
 }
@@ -151,6 +152,7 @@ mod tests {
             EditParseError::InvalidBytes,
             EditParseError::BitLengthMismatch { expected: 8 },
             EditParseError::UnknownEnumLabel,
+            EditParseError::InvalidArray,
             EditParseError::NotEditable(ReadOnlyReason::Bytes),
         ];
 

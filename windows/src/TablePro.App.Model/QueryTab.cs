@@ -590,6 +590,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             _switching = false;
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
+
+        await LookForLossAsync().ConfigureAwait(true);
     }
 
     // The view reports an edit; a file tab works out whether its text still matches the file.
@@ -897,6 +899,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         finally
         {
             SetRunning(false);
+            await LookForLossAsync().ConfigureAwait(true);
         }
 
         if (ended is not null && !_work.IsClosed)
@@ -977,6 +980,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         _editor = opened;
+        _ = WatchLossAsync(opened);
         if (opening is null)
         {
             _home ??= opened.Database;
@@ -984,6 +988,30 @@ public sealed partial class QueryTab : IWorkspaceTab
 
         await LeaveOldEditorAsync().ConfigureAwait(true);
     }
+
+    // Closing the editor ends the wait, so each one is watched for as long as it is open.
+    private async Task WatchLossAsync(ITabEditor editor)
+    {
+        try
+        {
+            await editor.WaitForLossAsync().ConfigureAwait(true);
+        }
+        catch (Exception end) when (end is OperationCanceledException or ObjectDisposedException or TableProException)
+        {
+            return;
+        }
+
+        await LookForLossAsync().ConfigureAwait(true);
+    }
+
+    // A run or a move still uses the editor, so each looks again once it has ended.
+    private Task<bool> LookForLossAsync() => _work.RunAsync(async _ =>
+    {
+        if (!IsRunning && !_switching && await ReleaseLostEditorAsync().ConfigureAwait(true))
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    });
 
     // The sets the pane shows stay readable once their run is let go.
     private void DisposeRuns()
@@ -1077,6 +1105,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         finally
         {
             SetRunning(false);
+            await LookForLossAsync().ConfigureAwait(true);
         }
 
         if (ended is not null && !_work.IsClosed)
@@ -1190,9 +1219,8 @@ public sealed partial class QueryTab : IWorkspaceTab
             _untold = loss;
         }
 
-        await lost.DisposeAsync().ConfigureAwait(true);
-
         ShowTransaction(TransactionState.Idle);
+        await lost.DisposeAsync().ConfigureAwait(true);
         return true;
     }
 

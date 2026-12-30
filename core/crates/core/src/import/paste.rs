@@ -1,4 +1,5 @@
 use crate::column::ColumnInfo;
+use crate::dialect::SqlDialect;
 
 use super::{CsvRowError, ImportError, MAX_CSV_FILE_BYTES, PastedRows, PastedTable};
 
@@ -36,7 +37,13 @@ pub enum PasteRead {
 
 // What the clipboard holds read against `columns`, the fields going to `in_order` (the columns as the grid shows them,
 // from the one the paste starts at). With a cell to start at, one value alone is that cell's.
-pub fn read_paste(source: &PasteSource, columns: &[ColumnInfo], in_order: &[usize], at_cell: bool) -> PasteRead {
+pub fn read_paste(
+    source: &PasteSource,
+    columns: &[ColumnInfo],
+    in_order: &[usize],
+    at_cell: bool,
+    dialect: Option<&dyn SqlDialect>,
+) -> PasteRead {
     // Another program's clipboard can hold anything; the app may have read it whole.
     if source.len() > MAX_CSV_FILE_BYTES {
         return PasteRead::TooLarge;
@@ -58,7 +65,7 @@ pub fn read_paste(source: &PasteSource, columns: &[ColumnInfo], in_order: &[usiz
     if at_cell && let Some(value) = table.single_value() {
         return PasteRead::Value(value.map(str::to_owned));
     }
-    match table.rows(columns, in_order) {
+    match table.rows(columns, in_order, dialect) {
         Ok(rows) => PasteRead::Rows(rows),
         Err(error) => PasteRead::Refused(error),
     }
@@ -115,7 +122,7 @@ mod tests {
 
     #[test]
     fn rows_fill_the_columns_in_the_order_given() {
-        let read = read_paste(&text("Ada\t36\nGrace\t45\n"), &columns(), &[0, 1], true);
+        let read = read_paste(&text("Ada\t36\nGrace\t45\n"), &columns(), &[0, 1], true, None);
 
         let PasteRead::Rows(rows) = read else {
             panic!("rows, not {read:?}");
@@ -127,24 +134,27 @@ mod tests {
     #[test]
     fn one_value_goes_to_the_cell_and_rows_with_no_cell_to_start_at() {
         assert_eq!(
-            read_paste(&text("Ada"), &columns(), &[0, 1], true),
+            read_paste(&text("Ada"), &columns(), &[0, 1], true, None),
             PasteRead::Value(Some("Ada".to_owned()))
         );
         assert_eq!(
-            read_paste(&text("NULL"), &columns(), &[0, 1], true),
+            read_paste(&text("NULL"), &columns(), &[0, 1], true, None),
             PasteRead::Value(None)
         );
         assert!(matches!(
-            read_paste(&text("Ada"), &columns(), &[0, 1], false),
+            read_paste(&text("Ada"), &columns(), &[0, 1], false, None),
             PasteRead::Rows(_)
         ));
     }
 
     #[test]
     fn empty_text_is_nothing_and_a_value_the_column_cannot_read_is_refused() {
-        assert_eq!(read_paste(&text("\n\n"), &columns(), &[0, 1], true), PasteRead::Nothing);
+        assert_eq!(
+            read_paste(&text("\n\n"), &columns(), &[0, 1], true, None),
+            PasteRead::Nothing
+        );
 
-        let read = read_paste(&text("Ada\tforty\nGrace\t45\n"), &columns(), &[0, 1], true);
+        let read = read_paste(&text("Ada\tforty\nGrace\t45\n"), &columns(), &[0, 1], true, None);
 
         let PasteRead::Refused(error) = read else {
             panic!("refused, not {read:?}");
@@ -158,11 +168,11 @@ mod tests {
         let past = "x".repeat(MAX_CSV_FILE_BYTES + 1);
 
         assert_eq!(
-            read_paste(&text(&past), &columns(), &[0, 1], false),
+            read_paste(&text(&past), &columns(), &[0, 1], false, None),
             PasteRead::TooLarge
         );
         assert_eq!(
-            read_paste(&PasteSource::Cells(past.into_bytes()), &columns(), &[0, 1], false),
+            read_paste(&PasteSource::Cells(past.into_bytes()), &columns(), &[0, 1], false, None),
             PasteRead::TooLarge
         );
     }
@@ -174,7 +184,8 @@ mod tests {
                 &PasteSource::Cells(b"{\"rows\": 3}".to_vec()),
                 &columns(),
                 &[0, 1],
-                false
+                false,
+                None
             ),
             PasteRead::Unreadable(ImportError::Malformed { .. })
         ));

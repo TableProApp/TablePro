@@ -1,5 +1,6 @@
 use tablepro_core::ColumnInfo;
-use tablepro_core::edit::read_only_reason;
+use tablepro_core::dialect::SqlDialect;
+use tablepro_core::edit::read_only_reason_for;
 use tablepro_core::meta::RowIdentity;
 
 use super::{CellLock, GridColumn, GridRowId};
@@ -13,6 +14,7 @@ pub fn cell_editability(
     identity: &RowIdentity,
     read_only: bool,
     pending_delete: bool,
+    dialect: Option<&dyn SqlDialect>,
 ) -> Result<(), CellLock> {
     match row {
         GridRowId::Result => return Err(CellLock::ResultRow),
@@ -34,7 +36,7 @@ pub fn cell_editability(
     if catalog.is_generated {
         return Err(CellLock::Generated);
     }
-    if let Some(reason) = read_only_reason(&catalog.column_type.kind) {
+    if let Some(reason) = read_only_reason_for(&catalog.column_type.kind, dialect) {
         return Err(CellLock::Value(reason));
     }
     if catalog.is_auto_increment {
@@ -90,7 +92,7 @@ mod tests {
         let blob = column("data", "bytea");
         let draft = GridRowId::Draft(0);
         let check = |column: &GridColumn, row: &GridRowId, read_only: bool| {
-            cell_editability(column, row, &identity, read_only, false)
+            cell_editability(column, row, &identity, read_only, false, None)
         };
 
         assert_eq!(check(&name, &persisted(), false), Ok(()));
@@ -118,11 +120,11 @@ mod tests {
         };
 
         assert_eq!(
-            cell_editability(&column("day", "date"), &persisted(), &identity, false, false),
+            cell_editability(&column("day", "date"), &persisted(), &identity, false, false, None),
             Err(CellLock::KeyColumn)
         );
         assert_eq!(
-            cell_editability(&column("hits", "integer"), &persisted(), &identity, false, false),
+            cell_editability(&column("hits", "integer"), &persisted(), &identity, false, false, None),
             Ok(())
         );
     }
@@ -133,7 +135,7 @@ mod tests {
         let total = with_catalog("total", "integer", |info| info.is_generated = true);
         let serial = with_catalog("seq", "integer", |info| info.is_auto_increment = true);
         let draft = |column: &GridColumn, read_only: bool| {
-            cell_editability(column, &GridRowId::Draft(0), &identity, read_only, false).is_ok()
+            cell_editability(column, &GridRowId::Draft(0), &identity, read_only, false, None).is_ok()
         };
 
         assert!(draft(&column("id", "integer"), false));
@@ -149,11 +151,11 @@ mod tests {
         let name = column("name", "text");
 
         assert_eq!(
-            cell_editability(&name, &persisted(), &identity, false, true),
+            cell_editability(&name, &persisted(), &identity, false, true, None),
             Err(CellLock::PendingDelete)
         );
         assert_eq!(
-            cell_editability(&name, &GridRowId::Draft(1), &identity, false, true),
+            cell_editability(&name, &GridRowId::Draft(1), &identity, false, true, None),
             Err(CellLock::PendingDelete)
         );
     }
@@ -167,7 +169,7 @@ mod tests {
         };
 
         assert_eq!(
-            cell_editability(&dotted, &persisted(), &identity, false, false),
+            cell_editability(&dotted, &persisted(), &identity, false, false, None),
             Err(CellLock::Unaddressable)
         );
         assert_eq!(
@@ -176,11 +178,29 @@ mod tests {
                 &persisted(),
                 &identity,
                 false,
-                false
+                false,
+                None
             ),
             Err(CellLock::NotTableColumn),
             "a column the catalogue does not know"
         );
-        assert!(cell_editability(&dotted, &GridRowId::Draft(0), &identity, false, false).is_err());
+        assert!(cell_editability(&dotted, &GridRowId::Draft(0), &identity, false, false, None).is_err());
+    }
+
+    #[test]
+    fn array_editability_depends_on_the_dialect() {
+        let identity = keyed_by_id();
+        let tags = column("tags", "text[]");
+        let pg =
+            tablepro_driver_postgres::PgDialect::new(&tablepro_core::ServerInfo::new("PostgreSQL", "18.0", 18, 0, 0));
+
+        assert_eq!(
+            cell_editability(&tags, &persisted(), &identity, false, false, None),
+            Err(CellLock::Value(ReadOnlyReason::Composite))
+        );
+        assert_eq!(
+            cell_editability(&tags, &persisted(), &identity, false, false, Some(&pg)),
+            Ok(())
+        );
     }
 }

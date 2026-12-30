@@ -2,6 +2,7 @@ use gtk4::prelude::*;
 use gtk4::{gdk, glib};
 use libadwaita as adw;
 use libadwaita::prelude::*;
+use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::{CellInput, EditParseError};
 use tablepro_core::import::{
     CsvRowError, ImportError, PASTE_CONFIRM_ROWS, PasteRead, PasteSource, PastedRows, read_paste,
@@ -66,6 +67,7 @@ impl EditController {
             in_order,
         };
         let tasks = config.tasks.clone();
+        let dialect = grid.dialect();
         let clipboard = grid.clipboard();
         let weak = grid.downgrade();
         glib::spawn_future_local(async move {
@@ -74,7 +76,9 @@ impl EditController {
                     let (columns, in_order, at_cell) =
                         (request.columns.clone(), request.in_order.clone(), request.at.is_some());
                     tasks
-                        .spawn_blocking_task(move || read_pasted(&source, &columns, &in_order, at_cell))
+                        .spawn_blocking_task(move || {
+                            read_pasted(&source, &columns, &in_order, at_cell, dialect.as_deref())
+                        })
                         .await
                         .unwrap_or_else(|failure| {
                             tracing::warn!(%failure, "pasted text could not be read");
@@ -265,8 +269,14 @@ async fn read_clipboard(clipboard: &gdk::Clipboard) -> Result<PasteSource, Paste
     }
 }
 
-fn read_pasted(source: &PasteSource, columns: &[ColumnInfo], in_order: &[usize], at_cell: bool) -> PasteOutcome {
-    match read_paste(source, columns, in_order, at_cell) {
+fn read_pasted(
+    source: &PasteSource,
+    columns: &[ColumnInfo],
+    in_order: &[usize],
+    at_cell: bool,
+    dialect: Option<&dyn SqlDialect>,
+) -> PasteOutcome {
+    match read_paste(source, columns, in_order, at_cell, dialect) {
         PasteRead::Nothing => PasteOutcome::Nothing,
         PasteRead::TooLarge => PasteOutcome::TooLarge,
         PasteRead::Value(value) => PasteOutcome::Value(value),
