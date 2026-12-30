@@ -8,7 +8,6 @@ mod build;
 mod chain;
 mod envelopes;
 mod facts;
-mod handover;
 mod records;
 mod restart;
 mod roster;
@@ -17,6 +16,7 @@ mod service_facts;
 mod status;
 #[cfg(test)]
 mod tests;
+mod unproven;
 mod write;
 
 use async_trait::async_trait;
@@ -348,14 +348,6 @@ impl KeyService {
         self.rotate(team, &remove).await
     }
 
-    // As `hand_over`, for a flow whose review marked `remove`.
-    pub(crate) async fn handed_over(&self, team: TeamId, remove: &[AccountId]) -> Result<bool, SyncError> {
-        let _serial = self.serialized().await;
-        let mut remove = remove.to_vec();
-        remove.extend(self.owed_marks(team).await?);
-        self.hand_over(team, &remove).await
-    }
-
     async fn rotation_met(&self, team: TeamId, av: Version, marked: &[AccountId]) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let book = self.load_team(&mut *txn, team).await?;
@@ -466,8 +458,8 @@ impl KeyService {
             _ => false,
         };
         let moved = before.is_none_or(|before| before.version != row.version);
-        let handed_over = moved && self.end_handover(&mut *txn, team).await?;
-        if (reported || handed_over) && !still_reported {
+        let waited = moved && self.end_wait(&mut *txn, team).await?;
+        if (reported || waited) && !still_reported {
             txn.put(Row::KeyPending(KeyPendingRow {
                 flow: PendingFlow::StopWithdrawal { team },
                 state: Vec::new(),

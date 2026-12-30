@@ -551,7 +551,7 @@ impl KeyService {
         }
         if roster.rotation_due && self.may_rotate_unprompted(team, &roster).await? {
             let version = self.team_version(team).await?;
-            if self.rotation_backs_off(team, version) || self.hand_over(team, &[]).await? {
+            if self.rotation_backs_off(team, version) || self.awaits_proof(team, &[]).await? {
                 return Ok(());
             }
             match self.rotate(team, &[]).await {
@@ -720,7 +720,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, &others, self.account()).await? {
+        if roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
             return Ok(false);
         }
         Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)

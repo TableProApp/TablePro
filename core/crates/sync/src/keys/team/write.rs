@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::{AccountCertificate, CertKind};
-use tablepro_keys::encoding::{AccountId, TeamId, Version};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
 use tablepro_keys::keys::ScopeKey;
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::scope_key::Start;
@@ -22,7 +22,7 @@ use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::Roster;
 use crate::api::scopes::Role;
-use crate::api::state::{Holder, KeyVersionRow, KeyVersionState, Row, StateTxn};
+use crate::api::state::{Holder, KeyVersionRow, KeyVersionState, Row, RowKey, StateTxn};
 use crate::api::transport::{ChangeOutcome, RejectedCode};
 use crate::keys::newer_suite::needs_update;
 use crate::keys::{KeyService, MetRotation, OwnAccount, create_change};
@@ -80,7 +80,7 @@ impl KeyService {
         })
     }
 
-    pub(super) fn signer<'a>(&self, own: &'a OwnAccount) -> Signer<'a> {
+    fn signer<'a>(&self, own: &'a OwnAccount) -> Signer<'a> {
         Signer {
             account: self.account(),
             av: own.av,
@@ -91,11 +91,7 @@ impl KeyService {
 
     // Nothing is held before the server applied the whole set, so a refused or lost push leaves no candidate behind; a
     // lost answer heals on the next pull, which serves the objects this device wrote.
-    pub(super) async fn push_team_set(
-        &self,
-        team: TeamId,
-        objects: &[KeyObject],
-    ) -> Result<Box<dyn StateTxn>, SyncError> {
+    async fn push_team_set(&self, team: TeamId, objects: &[KeyObject]) -> Result<Box<dyn StateTxn>, SyncError> {
         Ok(self.push_team_set_at(team, objects).await?.0)
     }
 
@@ -237,7 +233,7 @@ impl KeyService {
     }
 
     // The team as this account acts on it now: its own keys, the roster, and a current version it holds.
-    pub(super) async fn held_team(
+    async fn held_team(
         &self,
         txn: &mut dyn StateTxn,
         team: TeamId,
@@ -339,9 +335,20 @@ impl KeyService {
         let unproven = book.unproven().into_iter().filter(|holder| holder.account != account);
         self.keep_unproven(&mut *txn, team, row.version, unproven.collect())
             .await?;
+        if !waited {
+            txn.commit().await?;
+            return Ok(false);
+        }
+        // Whoever this member confirmed is proven with them, and a version they signed may be the next.
+        let judged = self.judge_team(&mut *txn, team).await?;
+        let stays = matches!(
+            txn.get(&RowKey::KeyVersion(scope, KeyPurpose::Team)).await?,
+            Some(Row::KeyVersion(now)) if now.version == row.version
+        );
         let proven = self.unproven_in(&mut *txn, team, &[]).await?.is_empty();
         txn.commit().await?;
-        Ok(waited && proven)
+        self.tell_judged(&judged).await?;
+        Ok(stays && proven)
     }
 
     // The next version, its ring and a wrap to each holder on the roster without an open alert, less `remove`. An

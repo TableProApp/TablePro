@@ -1,6 +1,6 @@
 # 0108: A device new to a team joins at the version its account holds now
 
-- **Status**: Accepted; amends 0056; a device that opens nothing of the version it holds amended by 0100; holders a recovery can't prove, the wrap that hands a rotation over and state format 7 added 2026-12-30, which amend 0056, 0100 and 0105
+- **Status**: Accepted; amends 0056; a device that opens nothing of the version it holds amended by 0100; whom a recovery can't prove, and state format 7, added 2026-12-30, which amend 0056, 0100 and 0105
 - **Date**: 2026-11-30
 
 ## Context
@@ -24,21 +24,20 @@ A wrap the account signed under the keys it left can't simply count. The lost co
 ### Who a joined device can't prove
 
 - **Proven and unproven.** At the version it takes, a device wraps the next key only to the holders Advancing gives. Whoever else held it when each signature counts as it did when it was made is **unproven**. The device writes them down as it joins, or as it first judges a version an approval imported, and shows them as waiting for confirmation. Later, only an unproven member's own wrap, under their newest `av`, adds another.
-- **It rotates at once when nobody on the roster is unproven,** and waits otherwise. It has read the whole roster by then (0100). While it waits it reads everything, and seals nothing under a key the lost computer may have, whatever the server says is due.
-- **A teammate rotates in its place.** A teammate's device counted the holders itself, so its rotation needs no trust in old signatures. Every app leaves the rotation to the member whose account moved, until the version in force is wrapped to that member's newest `av`. So an owner or admin writes that wrap to themselves, and the next teammate who syncs rotates the team to everyone, apps from before this rule included. The wrap is no rotation: the account's own devices still wait. An editor or viewer may not write a wrap, so their device reports the version, as 0100 has it, and an owner's or admin's app rotates.
-- **It takes that teammate's version** when an unproven member signed it, as a device with no version would. Whoever that version is wrapped to is then proven. A version signed under an `av` its own account left, or by someone only those keys confirmed after it joined, moves it nowhere and does not stop it.
-- **The person can say it instead.** Confirm on an unproven member proves them, with no new wrap when one is there already. The last one rotates the team at once. A rotation by hand is refused while someone is unproven, unless it names them to be left out.
+- **It rotates at once when nobody on the roster is unproven,** and waits otherwise. It has read the whole roster by then (0100). While it waits everybody reads on, and it seals nothing under a key the lost computer may have, whatever the server says is due.
+- **The person ends the wait.** Confirm, with its words to compare, proves an unproven member, and with them whoever that member confirmed. It writes no wrap when one is there already. The last one rotates the team at once. This is the review a removal shows of whom the account confirmed while the lost device had its keys (0056, Removing a device, step 2): after a recovery nobody knows which confirmations those are, so it is all of them. A rotation by hand is refused while someone is unproven, unless it names them to be left out. Someone who should not be in the team is removed from it.
+- **An editor or viewer can confirm nobody.** Someone unproven for them was confirmed by a member whose keys moved, or by themselves before they gave the team away. Their device reports the version, as 0100 has it, and the app of an owner or admin, which counted the holders itself, rotates.
+- **It takes a version an unproven member signs meanwhile,** as a device with no version would: an admin may rotate by hand while the person is away. Whoever that version is wrapped to is then proven. A version signed under an `av` its own account left, or by someone only those keys confirmed after it joined, moves it nowhere and does not stop it.
 - **After a reset nothing counts.** The recovery key ties a new `av` to the identity that signed before; a reset has no such proof, and its identity may be a thief's. The account holds no team key, waits for nobody, and is confirmed again by an owner or admin (0056, Reset). A sole owner who reset makes a teammate an admin first (0106).
 - **State format 7** adds `team_joins`: per team, the version and who is unproven there. It keeps the oldest reader (0105).
 
 ## Consequences
 
-- After a recovery, teammates see no change. The person sees them as waiting for confirmation until one of them syncs, or until they confirm each. New team passwords wait that long, as for any team that is `rotation due`.
-- A team where everyone else stays away waits. One Confirm each ends it, or removing them from the team.
+- After an owner or admin recovers, everybody keeps reading and nobody is dropped. New team passwords, and changes to an encrypted library, wait until that person confirmed again whom they had confirmed. An admin who confirmed nobody waits for nothing, and neither does an editor or viewer.
+- Other apps leave the rotation to that person, as before (0056). When they stay away, another owner or admin rotates by hand.
 - An app from before this rule that already rotated to the owner alone is put right the same way: one Confirm each at that version, and everything comes back.
 - What a device with no record of the team accepts is unchanged, as below: a lost computer, or a removed member whose removal the server hides, can together with the server show it a version of their own. They can't get it to wrap the team's real key to anyone.
-- A device of an earlier version that joins from below a handed-over version reads the owner's old wraps as left keys, stops, and is confirmed again by the owner's app.
-
+- A teammate's device that has not read the owner's new keys still counts what the lost ones sign, as 0056 accepts. The version the recovered device writes replaces what it counted.
 - A new device or one recovered with R holds the team's current key after its first pull, however many times the team's signers changed `av` before it.
 - A version that does not chain is judged by Advancing from the version below it, as before: one an account the server made up signed above the history, or one a removed device signed under an older `av` than its account used lower in the chain, stops the device, and another account's restart is refused or waits for the word comparison (0064).
 - A device that holds a version keeps judging every version above it by Advancing, a snapshot included. A stop there that a holder's later rotation already met clears in the same pull.
@@ -51,4 +50,5 @@ A wrap the account signed under the keys it left can't simply count. The lost co
 - **Take the newest version wrapped to the account directly, with no chain below it.** A version an account the server made up signed above the history would then be taken, where the chain refuses it, and a device whose account held a version would take another account's restart of it without the word comparison 0064 asks for.
 - **Hold a version that fails the join instead of taking one below it.** A device would wait with no key through the window above rather than stop, but a version an old account key forged would also be held silently instead of stopping the device, which reports it.
 - **Count what the account signed under the `av` it left, since the recovery key proves that `av`.** It proves the keys, not when they signed: the lost computer could confirm anyone, and the server could replay a confirmation whose removal it hides.
-- **Rotate at once to whoever is proven,** as before 2026-12-30. It shuts the lost computer out sooner, and everyone it can't prove with it, until the person confirms each.
+- **Rotate at once to whoever is proven,** as before 2026-12-30. It shuts the lost computer out sooner, and everyone it can't prove with it.
+- **Hand the rotation to a teammate,** whose own device counted the holders. Nobody would have to confirm anyone, but the teammate keeps whoever the lost computer confirmed before that teammate read the new keys, so an account it and the server made up would get the next key without anybody being asked.

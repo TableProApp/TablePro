@@ -68,6 +68,12 @@ async fn status(device: &Device, world: &World, of: AccountId) -> MemberKeyStatu
     keys.members.iter().find(|member| member.account == of).unwrap().status
 }
 
+async fn confirm(device: &Device, world: &World, members: &[&Device]) {
+    for member in members {
+        device.keys.confirm_member(world.team, member.account).await.unwrap();
+    }
+}
+
 async fn settle(devices: &[&Device]) {
     for _ in 0..4 {
         for device in devices {
@@ -129,8 +135,10 @@ fn holds_version(world: &World, version: u32) -> bool {
         .is_some()
 }
 
+// The person confirmed both teammates under the keys the lost computer has. Everybody reads on, nobody is dropped, and
+// nothing is sealed or rotated until the person confirmed each again.
 #[tokio::test]
-async fn teammates_read_on_after_the_only_owner_recovers() {
+async fn teammates_read_on_after_the_only_owner_recovers_and_the_key_rotates_once_each_is_confirmed() {
     for (sealed, rotated) in [(false, false), (false, true), (true, false), (true, true)] {
         let case = format!("sealed {sealed}, rotated {rotated}");
         let (world, key) = owned(sealed).await;
@@ -138,71 +146,48 @@ async fn teammates_read_on_after_the_only_owner_recovers() {
             world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
             settle(&[&world.owner, &world.editor, &world.viewer]).await;
         }
+        let before = v(if rotated { 2 } else { 1 });
         let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
         world.server.set_rotation_due(world.team, true);
-
         settle(&[&new, &world.editor, &world.viewer]).await;
 
-        let before = v(if rotated { 2 } else { 1 });
-        assert!(keys(&new, &world).await.version > Some(before), "{case}");
-        all_read(&world, &[&new, &world.editor, &world.viewer], &case).await;
-    }
-}
-
-// Nobody else has synced since. The owner reads everything at once, no version that drops anyone goes up, and nothing
-// is written under the key the lost computer may have.
-#[tokio::test]
-async fn a_recovered_owner_reads_and_waits_until_one_teammate_syncs() {
-    for sealed in [false, true] {
-        let (world, key) = owned(sealed).await;
-        let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
-        world.server.set_rotation_due(world.team, true);
-        settle(&[&new]).await;
-
-        let waiting = keys(&new, &world).await;
+        for device in [&new, &world.editor, &world.viewer] {
+            let keys = keys(device, &world).await;
+            assert!(keys.holder && keys.rotation_due, "{case}: {keys:?}");
+            assert_eq!(
+                (keys.version, keys.state),
+                (Some(before), KeyVersionState::Ok),
+                "{case}"
+            );
+            assert_eq!(
+                password(device, &world, BEFORE).await.as_deref(),
+                Some("before"),
+                "{case}"
+            );
+        }
+        for member in [&world.editor, &world.viewer] {
+            assert_eq!(
+                status(&new, &world, member.account).await,
+                MemberKeyStatus::AwaitingConfirmation,
+                "{case}"
+            );
+        }
         // The server says nothing is due, which this device knows better.
         world.server.set_rotation_due(world.team, false);
         settle(&[&new]).await;
-        let sealing = new.keys.team_writing_version(world.team).await;
+        assert!(new.keys.team_writing_version(world.team).await.is_err(), "{case}");
         world.server.set_rotation_due(world.team, true);
-        assert!(waiting.holder && waiting.rotation_due, "{waiting:?}");
-        assert_eq!((waiting.version, waiting.state), (Some(v(1)), KeyVersionState::Ok));
-        assert!(sealing.is_err(), "{sealing:?}");
-        assert_eq!(password(&new, &world, BEFORE).await.as_deref(), Some("before"));
-        assert_eq!(
-            status(&new, &world, world.viewer.account).await,
-            MemberKeyStatus::AwaitingConfirmation
-        );
-        assert!(!holds_version(&world, 2));
-
-        settle(&[&new, &world.viewer]).await;
-        assert_eq!(keys(&new, &world).await.version, Some(v(2)));
-
-        settle(&[&world.editor]).await;
-        all_read(&world, &[&new, &world.editor, &world.viewer], "one synced").await;
-    }
-}
-
-// Both teammates are away, so the owner says who they are.
-#[tokio::test]
-async fn one_confirmation_each_ends_the_wait_with_nobody_dropped() {
-    for sealed in [false, true] {
-        let (world, key) = owned(sealed).await;
-        let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
-        world.server.set_rotation_due(world.team, true);
-        settle(&[&new]).await;
-
         let by_hand = new.keys.rotate_team(world.team, Vec::new()).await;
-        new.keys.confirm_member(world.team, world.editor.account).await.unwrap();
-        let after_one = keys(&new, &world).await.version;
-        new.keys.confirm_member(world.team, world.viewer.account).await.unwrap();
-        let after_both = keys(&new, &world).await;
-        settle(&[&new, &world.editor, &world.viewer]).await;
+        assert_eq!(by_hand.map_err(|error| error.code()), Err("sync.not_allowed"), "{case}");
 
-        assert_eq!(by_hand.map_err(|error| error.code()), Err("sync.not_allowed"));
-        assert_eq!(after_one, Some(v(1)));
-        assert_eq!((after_both.version, after_both.rotation_due), (Some(v(2)), false));
-        all_read(&world, &[&new, &world.editor, &world.viewer], "confirmed").await;
+        confirm(&new, &world, &[&world.editor]).await;
+        settle(&[&new]).await;
+        assert_eq!(keys(&new, &world).await.version, Some(before), "{case}");
+        confirm(&new, &world, &[&world.viewer]).await;
+        assert_eq!(keys(&new, &world).await.version, before.next().ok(), "{case}");
+
+        settle(&[&new, &world.editor, &world.viewer]).await;
+        all_read(&world, &[&new, &world.editor, &world.viewer], &case).await;
     }
 }
 
@@ -219,9 +204,7 @@ async fn one_confirmation_each_brings_back_teammates_an_earlier_app_dropped() {
         settle(&[&world.editor, &world.viewer, &new]).await;
         let dropped = keys(&world.editor, &world).await;
 
-        for member in [&world.editor, &world.viewer] {
-            new.keys.confirm_member(world.team, member.account).await.unwrap();
-        }
+        confirm(&new, &world, &[&world.editor, &world.viewer]).await;
         settle(&[&world.editor, &world.viewer, &new]).await;
 
         assert_eq!((dropped.version, dropped.holder), (Some(v(2)), false), "{dropped:?}");
@@ -249,64 +232,115 @@ async fn approved_by(world: &World, approver: &Device, row: &str) -> Device {
     device
 }
 
-// The second computer is approved while the first still waits for a teammate. It drops nobody either, and takes the
-// version the teammate writes.
+// The second computer is approved while the first still waits for the person, and waits with it. Either takes their
+// word, and the other follows.
 #[tokio::test]
-async fn a_second_computer_approved_meanwhile_drops_nobody_and_follows_the_teammate() {
-    for sealed in [false, true] {
+async fn a_second_computer_approved_meanwhile_waits_too_and_either_takes_the_confirmations() {
+    for (sealed, on_second) in [(false, true), (true, false), (true, true)] {
+        let case = format!("sealed {sealed}, on the second {on_second}");
         let (world, key) = owned(sealed).await;
         let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
         world.server.set_rotation_due(world.team, true);
         settle(&[&new]).await;
         let second = approved_by(&world, &new, "dev_second").await;
-        settle(&[&second, &new]).await;
+        settle(&[&second, &new, &world.editor, &world.viewer]).await;
         let waiting = keys(&second, &world).await;
-        let early = holds_version(&world, 2);
+        assert_eq!(
+            (waiting.version, waiting.state),
+            (Some(v(1)), KeyVersionState::Ok),
+            "{case}"
+        );
+        assert!(!holds_version(&world, 2), "{case}");
 
-        settle(&[&second, &world.editor, &new, &world.viewer]).await;
+        let asked = if on_second { &second } else { &new };
+        confirm(asked, &world, &[&world.editor, &world.viewer]).await;
+        settle(&[&second, &new, &world.editor, &world.viewer]).await;
 
-        assert_eq!((waiting.version, waiting.state), (Some(v(1)), KeyVersionState::Ok));
-        assert!(!early);
-        all_read(&world, &[&second, &new, &world.editor, &world.viewer], "second").await;
+        assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
+        all_read(&world, &[&new, &second, &world.editor, &world.viewer], &case).await;
     }
 }
 
-// The admin's own confirmations are what their new computer can't prove; the owner made the key and never moved.
-#[tokio::test]
-async fn an_admin_who_recovers_drops_nobody_they_confirmed() {
-    let (world, _) = owned(false).await;
+// An admin, and an editor that admin confirmed. The owner confirmed the others.
+async fn with_admin(world: &World) -> (Device, SecretString, Device) {
     let admin_id = new_account();
     world.server.set_role(world.team, admin_id, Some(Role::Admin));
-    let old = Device::with_team_library(&world.server, admin_id, "dev_old", world.dir.path()).await;
-    let key = old.genesis().await;
-    old.pass().await;
+    let admin = Device::with_team_library(&world.server, admin_id, "dev_admin", world.dir.path()).await;
+    let key = admin.genesis().await;
+    admin.pass().await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, admin_id).await.unwrap();
-    old.pass().await;
+    confirm(&world.owner, world, &[&admin]).await;
+    admin.pass().await;
     let guest_id = new_account();
     world.server.set_role(world.team, guest_id, Some(Role::Editor));
     let guest = joined(&world.server, guest_id, "dev_guest", world.dir.path()).await;
-    old.pass().await;
-    old.keys.confirm_member(world.team, guest_id).await.unwrap();
-    settle(&[&guest, &world.owner]).await;
-
-    let new = recovered_on(&world, admin_id, key, "dev_new").await;
-    world.server.set_rotation_due(world.team, true);
-    settle(&[&new]).await;
-    let early = holds_version(&world, 2);
-    settle(&[&new, &guest, &world.owner, &world.editor, &world.viewer]).await;
-
-    assert!(!early);
-    all_read(
-        &world,
-        &[&new, &guest, &world.owner, &world.editor, &world.viewer],
-        "admin",
-    )
-    .await;
+    admin.pass().await;
+    confirm(&admin, world, &[&guest]).await;
+    settle(&[&guest, &world.owner, &world.editor, &world.viewer]).await;
+    (admin, key, guest)
 }
 
-// The creator is an editor by the time they recover, so they may not write the wrap that hands the rotation over. Their
-// device asks the new owner instead, and takes the question back.
+// The owner's confirmations are proven, since the owner's keys never moved.
+#[tokio::test]
+async fn an_admin_who_recovers_confirms_only_whom_they_confirmed() {
+    let (world, _) = owned(false).await;
+    let (admin, key, guest) = with_admin(&world).await;
+    let new = recovered_on(&world, admin.account, key, "dev_new").await;
+    world.server.set_rotation_due(world.team, true);
+    settle(&[&new, &world.owner]).await;
+    assert!(!holds_version(&world, 2));
+    assert_eq!(
+        status(&new, &world, world.editor.account).await,
+        MemberKeyStatus::Holder
+    );
+
+    confirm(&new, &world, &[&guest]).await;
+
+    let all = [&new, &guest, &world.owner, &world.editor, &world.viewer];
+    settle(&all).await;
+    assert_eq!(keys(&new, &world).await.version, Some(v(2)));
+    all_read(&world, &all, "admin").await;
+}
+
+#[tokio::test]
+async fn whoever_a_confirmed_admin_confirmed_needs_no_confirmation_of_their_own() {
+    let (world, key) = owned(false).await;
+    let (admin, _, guest) = with_admin(&world).await;
+    let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+    world.server.set_rotation_due(world.team, true);
+    settle(&[&new]).await;
+
+    confirm(&new, &world, &[&world.editor, &world.viewer, &admin]).await;
+
+    assert_eq!(keys(&new, &world).await.version, Some(v(2)));
+    let all = [&new, &admin, &guest, &world.editor, &world.viewer];
+    settle(&all).await;
+    all_read(&world, &all, "through the admin").await;
+}
+
+// An admin rotates by hand while the owner's new computer waits. The version is that admin's own word on who holds it.
+#[tokio::test]
+async fn an_admin_s_rotation_by_hand_ends_the_wait() {
+    for sealed in [false, true] {
+        let (world, key) = owned(sealed).await;
+        world
+            .server
+            .set_role(world.team, world.editor.account, Some(Role::Admin));
+        let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&new, &world.editor]).await;
+        assert!(!holds_version(&world, 2));
+
+        world.editor.keys.rotate_team(world.team, Vec::new()).await.unwrap();
+
+        settle(&[&new, &world.editor, &world.viewer]).await;
+        assert_eq!(keys(&new, &world).await.version, Some(v(2)));
+        all_read(&world, &[&new, &world.editor, &world.viewer], "by hand").await;
+    }
+}
+
+// The creator is an editor by the time they recover, so they can confirm nobody. Their device asks the new owner, whose
+// own computer counted everyone, and takes the question back.
 #[tokio::test]
 async fn a_creator_who_recovers_after_giving_the_team_away_asks_the_new_owner() {
     for sealed in [false, true] {
@@ -431,8 +465,9 @@ async fn stranger(world: &World) -> Device {
     joined(&world.server, id, "dev_stranger", world.dir.path()).await
 }
 
-// The server adds an account of its own to the roster, and the lost computer signs its confirmation. The new computer
-// can't tell it from a real one, so it wraps to neither, and the teammate's app never counted it.
+// The server adds an account of its own to the roster, and the lost computer signs its confirmation, which a teammate
+// who has not read the owner's new keys counts. The new computer lists it with the others when it joined after that, and
+// gives it nothing before the person's word.
 #[tokio::test]
 async fn a_member_the_server_and_the_lost_computer_invent_gets_no_new_key() {
     for before in [true, false] {
@@ -446,18 +481,26 @@ async fn a_member_the_server_and_the_lost_computer_invent_gets_no_new_key() {
             plant(&world, &wrap);
         }
         settle(&[&new]).await;
-        let early = holds_version(&world, 2);
         if !before {
             plant(&world, &wrap);
         }
-
         settle(&[&new, &world.editor, &world.viewer]).await;
-        settle(&[&invented]).await;
+        assert!(!holds_version(&world, 2));
 
-        assert!(!early);
-        let to_invented: Vec<u32> = wraps_to(&world, invented.account).iter().map(|wrap| wrap.0).collect();
-        assert_eq!(to_invented, [1]);
-        assert_ne!(status(&new, &world, invented.account).await, MemberKeyStatus::Holder);
+        confirm(&new, &world, &[&world.editor, &world.viewer]).await;
+        settle(&[&new, &world.editor, &world.viewer]).await;
+        assert_eq!(holds_version(&world, 2), !before);
+        if before {
+            world.server.set_role(world.team, invented.account, None);
+            settle(&[&new, &world.editor, &world.viewer]).await;
+        }
+
+        assert_eq!(keys(&new, &world).await.version, Some(v(2)));
+        assert_eq!(
+            wraps_to(&world, invented.account),
+            [(1, world.owner.account, 1)],
+            "before {before}"
+        );
         all_read(&world, &[&new, &world.editor, &world.viewer], "invented").await;
     }
 }
@@ -499,6 +542,8 @@ async fn a_removed_member_listed_again_is_left_out_of_every_later_version() {
 
     let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
     world.server.set_rotation_due(world.team, true);
+    settle(&[&new, &world.editor, &world.viewer]).await;
+    confirm(&new, &world, &[&world.editor]).await;
     settle(&[&new, &world.editor, &world.viewer]).await;
 
     assert_eq!(keys(&new, &world).await.version, Some(v(3)));
