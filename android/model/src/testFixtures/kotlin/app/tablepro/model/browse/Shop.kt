@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import app.tablepro.ffi.RunOutcome
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.Prompter
+import app.tablepro.interop.RowEstimates
 import app.tablepro.interop.TableProCore
 import app.tablepro.interop.hostCore
 import app.tablepro.interop.sqliteConnection
@@ -44,6 +45,8 @@ public class Shop : ExternalResource() {
     /** What a connection waits for or fails with before it is made. */
     public var beforeConnect: suspend () -> Unit = {}
 
+    public val estimates: RowEstimates = RowEstimates()
+
     override fun before() {
         folder.create()
         core = hostCore(folder.newFolder())
@@ -51,7 +54,7 @@ public class Shop : ExternalResource() {
         sessions =
             SessionStore(process) { id, database ->
                 beforeConnect()
-                core.sessions.connect(id, Prompter { error("nothing should be asked") }, database)
+                estimates.of(core.sessions.connect(id, Prompter { error("nothing should be asked") }, database))
             }
         runBlocking {
             core.sessions.openFile(file.path, create = true).close()

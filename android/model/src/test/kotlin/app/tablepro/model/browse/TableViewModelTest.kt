@@ -88,6 +88,22 @@ class TableViewModelTest {
         }
 
     @Test
+    fun `a count stays exact when the estimate comes after it`() =
+        onMain {
+            val mayAnswer = CompletableDeferred<Unit>()
+            shop.estimates.beforeAnswer = mayAnswer::await
+            val table = open("customers")
+            table.read()
+            table.count()
+            table.uiState.reach { it.rowCount is RowCount.Exactly }
+
+            mayAnswer.complete(Unit)
+            shop.estimates.waitForAnswer()
+
+            assertEquals(RowCount.Exactly(250), table.uiState.value.rowCount)
+        }
+
+    @Test
     fun `a sort begins at the first page, and all of the view comes back after the process was killed`() =
         onMain {
             val saved = SavedStateHandle()
