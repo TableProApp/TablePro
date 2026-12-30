@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::errors::{map_connect_error, map_error, transport_error};
-use crate::server_product::{ServerProduct, cockroach_info};
+use crate::server_product::{ServerProduct, cockroach_info, kingbase_info};
 use crate::tls::{PgTlsSetup, PgTlsStream};
 use crate::transport_io::TransportIo;
 
@@ -209,10 +209,12 @@ pub(crate) async fn server_info(client: &Client) -> Result<ServerInfo, DriverErr
         ));
     };
     check_server_version(number)?;
-    if ServerProduct::of_report(report).is_cockroach() {
-        return Ok(cockroach_info(report));
-    }
     let (major, minor) = split_version_number(number);
+    match ServerProduct::of_report(report) {
+        ServerProduct::CockroachDb => return Ok(cockroach_info(report)),
+        ServerProduct::KingbaseEs => return Ok(kingbase_info(report, major, minor)),
+        ServerProduct::PostgreSql => {}
+    }
     let release = release_of(&version).to_owned();
     Ok(ServerInfo::new("PostgreSQL", version, major, minor, 0).with_release(release))
 }

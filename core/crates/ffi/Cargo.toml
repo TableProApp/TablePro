@@ -16,8 +16,10 @@ default = ["engines"]
 engines = [
     "cassandra",
     "clickhouse",
+    "cloudflared1",
     "duckdb",
     "hana",
+    "kingbasees",
     "libsql",
     "mongodb",
     "mssql",
@@ -26,12 +28,16 @@ engines = [
     "postgres",
     "redis",
     "sqlite",
+    "starrocks",
 ]
 # One feature per engine, for an app that links only some, as Android does.
 cassandra = ["dep:tablepro-driver-cassandra"]
 clickhouse = ["dep:tablepro-driver-clickhouse"]
+cloudflared1 = ["dep:tablepro-driver-cloudflared1"]
 duckdb = ["dep:tablepro-driver-duckdb"]
 hana = ["dep:tablepro-driver-hana"]
+# KingbaseES ships inside the PostgreSQL crate, so its engine comes with postgres.
+kingbasees = ["postgres"]
 libsql = ["dep:tablepro-driver-libsql"]
 mongodb = ["dep:tablepro-driver-mongodb"]
 mssql = ["dep:tablepro-driver-mssql"]
@@ -39,6 +45,8 @@ mysql = ["dep:tablepro-driver-mysql"]
 postgres = ["dep:tablepro-driver-postgres"]
 redis = ["dep:tablepro-driver-redis"]
 sqlite = ["dep:tablepro-driver-sqlite"]
+# StarRocks ships inside the MySQL crate, so its engine comes with mysql.
+starrocks = ["mysql"]
 # The one engine the Apple apps run on the core (docs/decisions/0010-macos-on-the-core.md).
 oracle = ["dep:tablepro-driver-oracle"]
 # Debugging a routine, for macOS alone: it opens a listener. Without it the same API says no routine can be debugged.
@@ -63,6 +71,7 @@ tablepro-cli.workspace = true
 tablepro-core.workspace = true
 tablepro-driver-cassandra = { workspace = true, optional = true }
 tablepro-driver-clickhouse = { workspace = true, optional = true }
+tablepro-driver-cloudflared1 = { workspace = true, optional = true }
 tablepro-driver-duckdb = { workspace = true, optional = true }
 tablepro-driver-hana = { workspace = true, optional = true }
 tablepro-driver-libsql = { workspace = true, optional = true }

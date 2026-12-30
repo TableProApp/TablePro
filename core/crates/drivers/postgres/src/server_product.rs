@@ -1,7 +1,9 @@
 //! Which server is on the other end. CockroachDB speaks PostgreSQL's
 //! protocol and has its catalog, but keeps no transaction ids, runs
 //! schema changes as jobs outside the transaction, and takes only part of
-//! the DDL.
+//! the DDL. KingbaseES speaks the same protocol and reads the same
+//! catalog; it is PostgreSQL-compatible here, carrying its own name and
+//! build string.
 
 use tablepro_core::ServerInfo;
 
@@ -9,17 +11,23 @@ use tablepro_core::ServerInfo;
 pub(crate) enum ServerProduct {
     PostgreSql,
     CockroachDb,
+    KingbaseEs,
 }
 
 const COCKROACH_NAME: &str = "CockroachDB";
+const KINGBASE_NAME: &str = "KingbaseES";
 
 impl ServerProduct {
     /// From `version()`, the one report that names the product:
     /// `server_version` is the PostgreSQL release the server imitates.
     pub(crate) fn of_report(report: &str) -> Self {
-        match report.trim_start().starts_with(COCKROACH_NAME) {
-            true => Self::CockroachDb,
-            false => Self::PostgreSql,
+        let report = report.trim_start();
+        if report.starts_with(COCKROACH_NAME) {
+            Self::CockroachDb
+        } else if report.starts_with(KINGBASE_NAME) {
+            Self::KingbaseEs
+        } else {
+            Self::PostgreSql
         }
     }
 
@@ -48,6 +56,20 @@ pub(crate) fn cockroach_info(report: &str) -> ServerInfo {
     ServerInfo::new(COCKROACH_NAME, report, major, minor, patch).with_release(release)
 }
 
+/// `KingbaseES V008R006C008B0014 on x86_64-pc-linux-gnu, compiled by gcc ...`.
+/// KingbaseES reports the PostgreSQL release it is built on in
+/// `server_version`, and its own build string in `version()`. The major
+/// and minor passed in are that PostgreSQL release, which every catalog
+/// read and version gate is written against; the build string is the
+/// release a person sees.
+pub(crate) fn kingbase_info(report: &str, major: u32, minor: u32) -> ServerInfo {
+    let is_build = |word: &&str| {
+        word.starts_with(|first: char| first.is_ascii_alphabetic()) && word.contains(|c: char| c.is_ascii_digit())
+    };
+    let build = report.split_whitespace().nth(1).filter(is_build).unwrap_or_default();
+    ServerInfo::new(KINGBASE_NAME, report, major, minor, 0).with_release(build)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -59,10 +81,26 @@ mod tests {
             ServerProduct::CockroachDb
         );
         assert_eq!(
+            ServerProduct::of_report("KingbaseES V008R006C008B0014 on x86_64-pc-linux-gnu, compiled by gcc"),
+            ServerProduct::KingbaseEs
+        );
+        assert_eq!(
             ServerProduct::of_report("PostgreSQL 18.1 on aarch64-unknown-linux-musl, compiled by gcc"),
             ServerProduct::PostgreSql
         );
         assert_eq!(ServerProduct::of_report(""), ServerProduct::PostgreSql);
+    }
+
+    #[test]
+    fn kingbasees_keeps_its_own_name_and_build_over_the_postgresql_release() {
+        let report = "KingbaseES V008R006C008B0014 on x86_64-pc-linux-gnu, compiled by gcc (GCC) 4.8.5, 64-bit";
+        let server = kingbase_info(report, 12, 1);
+
+        assert_eq!(server.product, "KingbaseES");
+        assert_eq!((server.major, server.minor), (12, 1));
+        assert_eq!(server.release, "V008R006C008B0014");
+        assert_eq!(server.report(), Some(report));
+        assert_eq!(ServerProduct::of(&server), ServerProduct::KingbaseEs);
     }
 
     #[test]

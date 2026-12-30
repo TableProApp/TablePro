@@ -23,7 +23,7 @@ macro_rules! keep_schema_changes_inside {
 /// Opens a transaction that refuses a write of any kind.
 pub(crate) fn start(product: ServerProduct) -> &'static str {
     match product {
-        ServerProduct::PostgreSql => START,
+        ServerProduct::PostgreSql | ServerProduct::KingbaseEs => START,
         ServerProduct::CockroachDb => concat!("START TRANSACTION READ ONLY; ", keep_schema_changes_inside!()),
     }
 }
@@ -32,7 +32,7 @@ pub(crate) fn start(product: ServerProduct) -> &'static str {
 /// own, since the one before it may have made the transaction writable.
 pub(crate) fn hold(product: ServerProduct) -> Option<&'static str> {
     match product {
-        ServerProduct::PostgreSql => None,
+        ServerProduct::PostgreSql | ServerProduct::KingbaseEs => None,
         ServerProduct::CockroachDb => Some(concat!(
             "SET LOCAL transaction_read_only = on; ",
             keep_schema_changes_inside!()

@@ -4,7 +4,9 @@
 pub const DRIVER_TYPES: &[(&str, &str)] = &[
     ("cassandra", "Cassandra"),
     ("clickhouse", "ClickHouse"),
+    ("cloudflared1", "Cloudflare D1"),
     ("duckdb", "DuckDB"),
+    ("kingbasees", "KingbaseES"),
     ("libsql", "libSQL"),
     ("mongodb", "MongoDB"),
     ("mssql", "SQL Server"),
@@ -13,6 +15,7 @@ pub const DRIVER_TYPES: &[(&str, &str)] = &[
     ("postgres", "PostgreSQL"),
     ("redis", "Redis"),
     ("sqlite", "SQLite"),
+    ("starrocks", "StarRocks"),
     ("turso", "Turso"),
 ];
 

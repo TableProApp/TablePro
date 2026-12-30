@@ -269,7 +269,7 @@ pub(crate) fn column_definition(
 /// can splice.
 fn catalog_expression(listed: &str, flavour: MySqlFlavour) -> SqlExpression {
     match flavour {
-        MySqlFlavour::MySql => SqlExpression::from_catalog_text(unescape_expression(listed)),
+        MySqlFlavour::MySql | MySqlFlavour::StarRocks => SqlExpression::from_catalog_text(unescape_expression(listed)),
         MySqlFlavour::MariaDb => SqlExpression::from_catalog_text(listed),
     }
 }
@@ -291,8 +291,10 @@ pub(crate) fn classify_default(
     };
     let expression = || ColumnDefault::Expression(SqlExpression::from_catalog_text(text));
     match flavour {
-        MySqlFlavour::MySql if extra.default_generated => ColumnDefault::Expression(catalog_expression(text, flavour)),
-        MySqlFlavour::MySql => match &column_type.kind {
+        MySqlFlavour::MySql | MySqlFlavour::StarRocks if extra.default_generated => {
+            ColumnDefault::Expression(catalog_expression(text, flavour))
+        }
+        MySqlFlavour::MySql | MySqlFlavour::StarRocks => match &column_type.kind {
             // The text is the value, spaces and all, and an empty one is
             // the empty string rather than no default.
             ColumnKind::Text { .. } | ColumnKind::Enum { .. } => ColumnDefault::Literal(Value::Text(text.to_owned())),

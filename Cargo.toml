@@ -28,6 +28,7 @@ members = [
     "core/crates/test-support",
     "core/crates/drivers/cassandra",
     "core/crates/drivers/clickhouse",
+    "core/crates/drivers/cloudflared1",
     "core/crates/drivers/duckdb",
     "core/crates/drivers/hana",
     "core/crates/drivers/libsql",
@@ -56,6 +57,7 @@ tablepro-cloud-api = { path = "core/crates/cloud-api" }
 tablepro-core = { path = "core/crates/core" }
 tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
+tablepro-driver-cloudflared1 = { path = "core/crates/drivers/cloudflared1" }
 tablepro-driver-duckdb = { path = "core/crates/drivers/duckdb" }
 tablepro-driver-hana = { path = "core/crates/drivers/hana" }
 tablepro-driver-libsql = { path = "core/crates/drivers/libsql" }
