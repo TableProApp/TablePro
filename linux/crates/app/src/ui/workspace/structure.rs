@@ -331,8 +331,16 @@ impl WorkspaceModel {
             return;
         };
         self.diagrams_out_of_date(schema.as_deref(), table.is_some());
-        if let Some(table) = table {
-            self.reload_table_tabs(&session, &TableRef::new(schema, table));
+        match (schema, table) {
+            (schema, Some(table)) => self.reload_table_tabs(&session, &TableRef::new(schema, table)),
+            // A SQL file or a restore can change any table.
+            (None, None) => {
+                session.invalidate_columns();
+                for table in self.open_tables() {
+                    self.reload_table_tabs(&session, &table);
+                }
+            }
+            (Some(_), None) => {}
         }
         // The catalog watch takes the new list to the sidebar, and a
         // failure to it as a toast. The default schema's list, which the

@@ -33,6 +33,8 @@ mod metadata;
 #[cfg(test)]
 mod open_semantics;
 #[cfg(test)]
+mod restore;
+#[cfg(test)]
 mod round_trip;
 #[cfg(test)]
 mod schema_sync;

@@ -47,4 +47,6 @@ pub use session_state::session_state_names;
 pub use ssh::ssh_destination_problem_text;
 pub use syntax::{expression_syntax_message, type_syntax_message};
 pub use tls_remedy::{TlsRemedy, connect_remedy};
-pub use transfer::{backup_error_message, dump_error_message, sql_file_message, sql_import_fault_message};
+pub use transfer::{
+    backup_error_message, dump_error_message, restore_error_message, sql_file_message, sql_import_fault_message,
+};

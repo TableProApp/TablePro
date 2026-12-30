@@ -373,6 +373,20 @@ async fn a_backup_of_a_file_with_reserved_bytes_holds_its_rows() {
 }
 
 #[tokio::test]
+async fn a_file_with_reserved_bytes_and_one_without_restore_each_other() {
+    let (reserved, plain) = (filled_with_reserved_bytes().await, filled().await);
+    for (database, backup) in [(&plain, &reserved), (&reserved, &plain)] {
+        let connection = database.open().await;
+        apply(connection.as_ref(), &["DELETE FROM t"]).await.unwrap();
+
+        connection.restore_from_file(&backup.path, call()).await.unwrap();
+
+        connection.close().await.unwrap();
+        assert_eq!(names_at(&database.path).await, names(&["alpha", "beta"]));
+    }
+}
+
+#[tokio::test]
 async fn sql_copies_and_attaches_beside_a_file_with_reserved_bytes() {
     let file = filled_with_reserved_bytes().await;
     let other = filled().await;
