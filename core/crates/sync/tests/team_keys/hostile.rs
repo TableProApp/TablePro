@@ -172,6 +172,43 @@ async fn s5_m2_a_stopped_member_counts_no_wrap_it_first_sees_and_refuses_the_rot
     assert_eq!((keys.version, keys.state), (Some(v(1)), KeyVersionState::Stopped));
 }
 
+// 0108: only a device that joined with no record of the team goes up by who may hold it. A's own computer counted the
+// holders itself, so a confirmation its left keys sign later, and what that account signs, stop it as they stop P.
+#[tokio::test]
+async fn an_admin_whose_device_counted_the_holders_takes_nothing_from_a_member_its_lost_keys_confirm_later() {
+    let (a_id, m_id) = (new_account(), new_account());
+    let t = created(&[(a_id, Role::Admin), (m_id, Role::Member)]).await;
+    let (a, recovery) = t.joined_with_recovery(a_id, "a-row").await;
+    let m = signer(&t.joined(m_id, "m-row").await).await;
+    team_pass(&t.owner, t.team).await;
+    t.owner.service.confirm_member(t.team, a_id).await.unwrap();
+    team_pass(&a, t.team).await;
+    let lost = signer(&a).await;
+    a.pull().await;
+    let draft = a.service.begin_replace(recovery).await.unwrap();
+    a.service
+        .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
+        .await
+        .unwrap();
+    let own = signer(&a).await;
+    let (one, two) = (ScopeKey::generate().unwrap(), ScopeKey::generate().unwrap());
+
+    let applied = served(
+        &a,
+        t.team,
+        &[
+            wrap_object(t.team, 1, &one, &lost, &m),
+            version_object(t.team, 2, &two, &m),
+            wrap_object(t.team, 2, &two, &m, &own),
+        ],
+    )
+    .await;
+
+    assert!(refused_codes(&applied).contains(&"keys.not_holder"), "{applied:?}");
+    let keys = a.service.team_keys(t.team).await.unwrap();
+    assert_eq!((keys.version, keys.state), (Some(v(1)), KeyVersionState::Stopped));
+}
+
 // The version in force is the replay position: a stopped member still counts the versions the server served, so an
 // envelope a removed device writes under the old key after them is refused, as the honest server would refuse it.
 #[tokio::test]

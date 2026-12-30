@@ -24,7 +24,8 @@ internal enum TeamKeyStatus: Equatable {
     // This account waits while it is the team's only owner or admin, so a holder must be made an admin first.
     case awaitingAnotherAdmin
     case rotationDue
-    // The rotation waits for these members: they hold the key, and this version can't read their newest keys.
+    // The rotation waits for these members, who hold the key: this version can't read their newest keys, or this Mac
+    // can't prove they still should get the next one, as after a recovery (core ADR 0108).
     case rotationWaits(for: [TeamMemberKeys])
     case holder(version: UInt32)
 }
@@ -82,7 +83,9 @@ internal enum TeamKeysPresentation {
             return snapshot.soleConfirmer ? .awaitingAnotherAdmin : .awaitingConfirmation
         }
         guard snapshot.rotationDue else { return .holder(version: version) }
-        let waits = snapshot.members.filter { !$0.isYou && $0.isHolder && $0.status == .updateNeeded }
+        let waits = snapshot.members.filter {
+            !$0.isYou && $0.isHolder && ($0.status == .updateNeeded || $0.status == .awaitingConfirmation)
+        }
         return waits.isEmpty ? .rotationDue : .rotationWaits(for: waits)
     }
 
@@ -225,8 +228,23 @@ internal enum TeamKeysPresentation {
             : String(localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
     }
 
-    static func rotationWaitsText(for members: [TeamMemberKeys]) -> String {
-        String(
+    static func rotationWaitsText(for members: [TeamMemberKeys], managesKeys: Bool) -> String {
+        let unconfirmed = members.filter { $0.status == .awaitingConfirmation }
+        if !unconfirmed.isEmpty {
+            guard managesKeys else {
+                return String(localized: "A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs.")
+            }
+            return String(
+                format: String(
+                    localized: """
+                        Confirm %@ again, so the team key can change. This Mac needs that after you recover your keys on it. Until \
+                        then your changes to this team wait here, and a lost computer can still open what the team shares.
+                        """
+                ),
+                names(unconfirmed)
+            )
+        }
+        return String(
             format: String(
                 localized: """
                     A team key change is due, but this version of TablePro can't read the newest keys of %@. Update TablePro on \

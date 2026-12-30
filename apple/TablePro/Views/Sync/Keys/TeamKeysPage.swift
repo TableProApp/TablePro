@@ -271,6 +271,9 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
+            Text("If another computer of yours can still open this team, confirm its members there instead.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:
             actionRow(
                 NoticeLabel(encrypted
@@ -281,11 +284,11 @@ private struct TeamKeyStatusSection: View {
         case .rotationWaits(let members):
             if model.team.managesKeys {
                 actionRow(
-                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members)),
+                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys)),
                     title: String(localized: "Rotate Without Them…")
                 ) { model.asksRotationWithoutThem = true }
             } else {
-                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members))
+                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys))
             }
         case .holder(let version):
             LabeledContent(String(localized: "Team key")) {

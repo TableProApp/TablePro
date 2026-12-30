@@ -48,11 +48,12 @@ impl ActivityDialect for PgDialect {
     }
 
     fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
+        let pid: i64 = process.id.parse().map_err(|_| ProcessUnsupported(action))?;
         let function = match action {
             ProcessAction::Cancel => "pg_cancel_backend",
             ProcessAction::Terminate => "pg_terminate_backend",
         };
-        Ok(format!("SELECT pg_catalog.{function}({})", process.id))
+        Ok(format!("SELECT pg_catalog.{function}({pid})"))
     }
 
     fn process_activity(&self, state: Option<&str>, _command: Option<&str>) -> ProcessActivity {
@@ -116,16 +117,6 @@ mod tests {
 
     use super::*;
 
-    #[test]
-    fn cockroachdb_offers_no_session_list() {
-        use tablepro_core::dialect::SqlDialect;
-
-        let cockroach = PgDialect::new(&ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3));
-
-        assert!(cockroach.activity().is_none());
-        assert!(SqlDialect::activity(&dialect()).is_some());
-    }
-
     fn dialect() -> PgDialect {
         PgDialect::new(&ServerInfo::new("PostgreSQL", "16.2", 16, 2, 0))
     }
@@ -134,7 +125,7 @@ mod tests {
     fn an_action_calls_the_engine_s_own_function() {
         let sql = |action| {
             dialect()
-                .process_action_sql(action, &ServerProcess::new(42))
+                .process_action_sql(action, &ServerProcess::new("42"))
                 .expect("a statement")
         };
 

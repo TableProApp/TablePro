@@ -353,7 +353,7 @@ impl ServiceSync {
             writes.left_out = Some(SecretsLeftOut::PasswordsOff);
             return Ok(writes);
         }
-        let version = match self.keys.team_writing_version(team).await {
+        let version = match self.keys.team_holding_version(team).await {
             Ok(version) => version,
             Err(error) => {
                 writes.left_out = Some(self.left_out(error, info.role)?);
@@ -641,6 +641,14 @@ impl ServiceSync {
             None,
         )
         .await
+    }
+
+    pub(in crate::service) async fn waits_for_rotation(&self, scope: ScopeName) -> Result<bool, SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(false);
+        };
+        Ok(self.scope_row(scope).await?.is_some_and(|row| row.rotation_due)
+            || self.keys.team_rotation_blocked(team).await?)
     }
 
     // Why the server turned down an envelope write that still waits, for the publish to report.

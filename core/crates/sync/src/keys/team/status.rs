@@ -31,8 +31,9 @@ impl KeyService {
         };
         let past = self.members_past_this_suite(&mut *facts.txn, team).await?;
         let holders = book.row().map(|row| row.holders.clone()).unwrap_or_default();
-        let holder =
-            book.row().is_some_and(|row| row.state == KeyVersionState::Ok) && book.own_holds(&mut facts).await?;
+        let working = book.row().is_some_and(|row| row.state == KeyVersionState::Ok);
+        let holds = working && book.own_holds(&mut facts).await?;
+        let lost = secrets::out_of_reach(self, &book, &mut facts).await?;
         let manages = roster
             .as_ref()
             .and_then(|roster| roster.role)
@@ -40,7 +41,6 @@ impl KeyService {
         let mut stopped = Vec::new();
         // This device's own report of a version it cannot open is for another owner or admin: a rotation from here
         // cannot answer it.
-        let working = book.row().is_some_and(|row| row.state == KeyVersionState::Ok);
         for report in roster
             .iter()
             .flat_map(|roster| &roster.stopped)
@@ -48,7 +48,7 @@ impl KeyService {
         {
             // A rotation opens the version in force first.
             let can_reconfirm = manages
-                && !secrets::out_of_reach(self, &book, &mut facts).await?
+                && !lost
                 && held_version(self.origin(), &book, &mut facts, self.account(), report.version).await?;
             stopped.push(StoppedDevice {
                 account: report.account,
@@ -57,6 +57,10 @@ impl KeyService {
                 can_reconfirm,
             });
         }
+        let unproven = match &roster {
+            Some(roster) if holds => roster::unproven_members(self.origin(), &mut facts, roster, &book, &[]).await?,
+            _ => Vec::new(),
+        };
         let mut members = Vec::new();
         for member in roster.iter().flat_map(|roster| &roster.members) {
             let judged = roster::member_status(self.origin(), &mut facts, &holders, member.account).await?;
@@ -69,7 +73,8 @@ impl KeyService {
                 account: member.account,
                 role: member.role,
                 status,
-                holder: judged == MemberKeyStatus::Holder,
+                // One this device can't prove holds the version all the same, so a rotation waits for them (0108).
+                holder: judged == MemberKeyStatus::Holder || unproven.contains(&member.account),
             });
         }
         let needs_update = self.needs_newer_suite(&mut *facts.txn, team).await?;
@@ -78,8 +83,11 @@ impl KeyService {
             version: book.row().map(|row| row.version),
             state: book.row().map_or(KeyVersionState::Ok, |row| row.state),
             stopped_cause: book.row().and_then(|row| row.stopped_cause),
-            rotation_due: rotation_due || roster.as_ref().is_some_and(|roster| roster.rotation_due),
-            holder,
+            rotation_due: rotation_due
+                || !unproven.is_empty()
+                || roster.as_ref().is_some_and(|roster| roster.rotation_due),
+            // A computer with no key that opens the version waits as one not confirmed does (0100).
+            holder: holds && !lost,
             // Who holds a version always takes in its signer once read, so none names a version an approval brought
             // whose key objects the device has not judged yet.
             holders_known: book.row().is_some_and(|row| !row.holders.is_empty()),

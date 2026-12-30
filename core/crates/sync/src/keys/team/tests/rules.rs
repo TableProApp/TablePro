@@ -17,7 +17,7 @@ use crate::api::scopes::{Role, StopReport, TeamMember};
 use crate::api::state::{Holder, KeyVersionState, StoppedCause};
 use crate::api::transport::RejectedCode;
 use crate::keys::team::book::{Progress, TeamEvent};
-use crate::keys::team::envelopes::{check_may_seal, check_open_kv};
+use crate::keys::team::envelopes::{check_not_due, check_open_kv, check_role_seals};
 use crate::keys::team::facts::Certificate;
 use crate::keys::team::{roster, secrets};
 
@@ -34,11 +34,11 @@ fn refusal(progress: &Progress, objects: &[KeyObject], kind: &str) -> Option<&'s
         .map(|refused| refused.error.code())
 }
 
-fn key() -> ScopeKey {
+pub(super) fn key() -> ScopeKey {
     ScopeKey::generate().unwrap()
 }
 
-fn members(entries: &[(&Account, Role)]) -> Roster {
+pub(super) fn members(entries: &[(&Account, Role)]) -> Roster {
     let members = entries
         .iter()
         .map(|(account, role)| TeamMember {
@@ -1084,10 +1084,10 @@ fn a_team_due_a_rotation_holds_new_envelopes_and_a_plain_member_writes_none() {
         other => format!("{other:?}"),
     };
 
-    assert_eq!(code(check_may_seal(Some(&due), false)), "rotation_due");
-    assert_eq!(code(check_may_seal(Some(&editor), true)), "rotation_due");
-    assert_eq!(code(check_may_seal(Some(&member), false)), "role");
-    assert!(check_may_seal(Some(&editor), false).is_ok());
+    assert_eq!(code(check_not_due(Some(&due), false)), "rotation_due");
+    assert_eq!(code(check_not_due(Some(&editor), true)), "rotation_due");
+    assert_eq!(code(check_role_seals(Some(&member))), "role");
+    assert!(check_not_due(Some(&editor), false).is_ok() && check_role_seals(Some(&editor)).is_ok());
 }
 
 #[tokio::test]

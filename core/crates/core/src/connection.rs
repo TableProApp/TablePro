@@ -204,6 +204,18 @@ pub trait Connection: Send + Sync {
         })
     }
 
+    /// Replace everything in the database with what the backup at
+    /// `source` holds, in one transaction: a failure or a stop leaves the
+    /// database as it was. An encrypted database takes only a backup with
+    /// its own key. The database itself as `source` is `FileIo` with
+    /// `ErrorKind::ResourceBusy`. Offered where
+    /// `FileFormat::backs_up_to_file` is set.
+    async fn restore_from_file(&self, _source: &Path, _options: CallOptions) -> Result<(), DriverError> {
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::FileRestore,
+        })
+    }
+
     /// The server's databases the login can open, the connection's own
     /// marked as the default and the engine's own as system.
     async fn list_databases(&self, _options: CallOptions) -> Result<Vec<SchemaInfo>, DriverError> {

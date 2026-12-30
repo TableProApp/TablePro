@@ -111,7 +111,7 @@ async fn copy(
         options: open.clone().filename(&target.partial.0),
         access: access.clone(),
     };
-    let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Backup));
+    let (standalone, close) = SqliteStandalone::opening(open_standalone(open, access, path, StandaloneUse::Copy));
     let partial = target.partial.clone();
     let whole = Arc::new(AtomicBool::new(false));
     let copied_whole = whole.clone();
@@ -191,7 +191,7 @@ impl CopiedFile {
     }
 }
 
-async fn vacuum(
+pub(super) async fn vacuum(
     connection: &mut SqlxConnection,
     sql: String,
     version: Option<cipher::CipherVersion>,
@@ -251,7 +251,7 @@ fn system_error(handle: &mut LockedSqliteHandle<'_>) -> ErrorKind {
 
 /// The path is a literal rather than a bound value because the check in
 /// `attach_guard` sees only a name the statement spells.
-fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
+pub(super) fn vacuum_into(partial: &Path, chosen: &Path) -> Result<String, DriverError> {
     let text = partial
         .to_str()
         .ok_or_else(|| file_error(ErrorKind::InvalidInput, chosen))?;
@@ -286,11 +286,11 @@ impl Drop for GiveUp {
 /// The file the copy is written to, gone with its last holder unless it
 /// was renamed.
 #[derive(Debug)]
-struct Partial(PathBuf);
+pub(super) struct Partial(PathBuf);
 
 impl Partial {
     /// Made before SQLite writes to it, which would let others read it.
-    fn create(path: PathBuf) -> std::io::Result<Self> {
+    pub(super) fn create(path: PathBuf) -> std::io::Result<Self> {
         private_file().open(&path)?;
         let partial = Self(path);
         // Apple's SQLite refuses a file that is there, even an empty one.
@@ -298,6 +298,10 @@ impl Partial {
             std::fs::remove_file(&partial.0)?;
         }
         Ok(partial)
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
     }
 
     fn sync(&self) -> std::io::Result<()> {
@@ -402,7 +406,7 @@ fn refuse_open_file(source: &Path, destination: &Path, chosen: &Path) -> Result<
 
 /// Whether SQLite keeps, or would make, the journal, log or index of
 /// `source` at `path`.
-fn is_beside(source: &Path, path: &Path) -> bool {
+pub(super) fn is_beside(source: &Path, path: &Path) -> bool {
     let source = std::fs::canonicalize(source).unwrap_or_else(|_| source.to_path_buf());
     let folder = |path: &Path| path.parent().and_then(FileIdentity::of);
     let name = |path: &Path| path.file_name().map(std::ffi::OsStr::to_ascii_lowercase);

@@ -2718,6 +2718,9 @@ New fingerprint: {2}</value>
   <data name="Error_edit_unknown_enum_label" xml:space="preserve">
     <value>This isn't one of the values this column allows.</value>
   </data>
+  <data name="Error_edit_invalid_array" xml:space="preserve">
+    <value>Enter an array, such as {a,"b,c",NULL}.</value>
+  </data>
   <data name="Error_edit_not_editable" xml:space="preserve">
     <value>This value can't be edited here.</value>
   </data>
@@ -10487,13 +10490,20 @@ New fingerprint: {2}</value>
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
   </data>
   <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
-    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words.</value>
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If another computer of yours can still open this team, confirm its members there instead.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
   </data>
   <data name="TeamKeyStatus_RotationWaits" xml:space="preserve">
     <value>A team key rotation is due, but this version of TablePro can't read the newest keys of {0}. Update TablePro on this computer. If it is already up to date, an owner or admin can rotate the key without them.</value>
+  </data>
+  <data name="TeamKeyStatus_RotationWaitsConfirm" xml:space="preserve">
+    <value>Confirm {0} again, so the team key can change. This computer needs that after you recover your keys on it. Until then your changes to this team wait here, and a lost computer can still open what the team shares.</value>
+    <comment>{0} is one or more people's names.</comment>
+  </data>
+  <data name="TeamKeyStatus_RotationWaitsAdmin" xml:space="preserve">
+    <value>A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs.</value>
   </data>
   <data name="TeamKeyStatus_Holder" xml:space="preserve">
     <value>Version {0:N0}. This computer holds the team key and can share passwords with the team.</value>
@@ -11496,7 +11506,7 @@ New fingerprint: {2}</value>
     <value>An owner or admin needs to confirm you before you can use this team's library.</value>
   </data>
   <data name="TeamProblem_RotationDue" xml:space="preserve">
-    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+    <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
   </data>
   <data name="TeamProblem_ServerTooOld" xml:space="preserve">
     <value>This server is too old for this team's encrypted library. Ask your administrator to update it.</value>
@@ -11713,7 +11723,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the count.</comment>
   </data>
   <data name="TeamLibraryNotice_RotationBlocked" xml:space="preserve">
-    <value>The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Settings &gt; Sync &gt; Team keys says who.</value>
+    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Settings &gt; Sync &gt; Team keys says who, and what to do.</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>

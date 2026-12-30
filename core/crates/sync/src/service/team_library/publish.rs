@@ -133,6 +133,9 @@ impl ServiceSync {
             .saturating_add(u32::try_from(waiting).unwrap_or(u32::MAX));
         if waiting > 0 && publish.problem.is_none() {
             publish.problem = self.envelope_refusal(scope, &envelopes).await?;
+            if publish.problem.is_none() && self.waits_for_rotation(scope).await? {
+                publish.problem = Some(TeamLibraryError::RotationDue.code().to_owned());
+            }
         }
         publish.secrets_left_out = envelopes.left_out;
         publish.left_out = left_out;

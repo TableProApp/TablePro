@@ -42,7 +42,8 @@ pub enum TeamAccess {
     // A key this account needs is of a suite this build does not know: items it opens still show, and edits wait for an
     // update (0051, Key suites).
     UpdateNeeded,
-    // `RotationDue` that no sync finishes: it waits for a holder whose newest certificate this build cannot read.
+    // `RotationDue` that no sync finishes: it waits for a holder whose newest certificate this build cannot
+    // read, or for the person to confirm one again (0108).
     RotationBlocked,
 }
 

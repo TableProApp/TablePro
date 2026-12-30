@@ -55,7 +55,7 @@ impl ActivityDialect for MySqlDialect {
             MySqlFlavour::MariaDb => process.statement_key.as_deref().and_then(|key| key.parse().ok()),
             MySqlFlavour::MySql => None,
         };
-        let id = process.id;
+        let id: u64 = process.id.parse().map_err(|_| ProcessUnsupported(action))?;
         Ok(match (action, statement) {
             (ProcessAction::Terminate, _) => format!("KILL CONNECTION {id}"),
             (ProcessAction::Cancel, Some(statement)) => format!("KILL QUERY ID {statement}"),
@@ -95,7 +95,7 @@ mod tests {
     fn sql(flavour: MySqlFlavour, action: ProcessAction, statement_key: &str) -> String {
         let process = ServerProcess {
             statement_key: Some(statement_key.to_owned()),
-            ..ServerProcess::new(7)
+            ..ServerProcess::new("7")
         };
         dialect_of(flavour)
             .process_action_sql(action, &process)
@@ -132,6 +132,21 @@ mod tests {
             sql(MySqlFlavour::MariaDb, ProcessAction::Cancel, "1; DROP TABLE orders"),
             "KILL QUERY 7"
         );
+    }
+
+    #[test]
+    fn a_non_numeric_process_id_is_rejected() {
+        for flavour in [MySqlFlavour::MySql, MySqlFlavour::MariaDb] {
+            for id in ["", "7; DROP TABLE orders", "-1", "abc"] {
+                for action in [ProcessAction::Cancel, ProcessAction::Terminate] {
+                    assert_eq!(
+                        dialect_of(flavour).process_action_sql(action, &ServerProcess::new(id)),
+                        Err(ProcessUnsupported(action)),
+                        "{flavour:?} {action:?} {id:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

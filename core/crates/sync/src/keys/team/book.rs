@@ -100,6 +100,13 @@ enum WrapCheck {
     Fail(KeysError),
 }
 
+// A version on the chain a device new to the team reads, with everyone who held it if each signature counts as it did
+// when it was made.
+struct Link {
+    version: Version,
+    held: BTreeSet<Holder>,
+}
+
 pub(crate) struct TeamBook {
     origin: Origin,
     team: TeamId,
@@ -108,6 +115,9 @@ pub(crate) struct TeamBook {
     versions: BTreeMap<Version, Item<VersionRecord>>,
     wraps: BTreeMap<Version, Vec<Item<Wrap>>>,
     rings: BTreeMap<Version, Ring>,
+    // Who may hold the version in force besides its holders: the accounts a device with no version of the team counts
+    // there only by a signature made under account keys since replaced (0108). Never wrapped to.
+    unproven: BTreeSet<Holder>,
 }
 
 impl TeamBook {
@@ -120,7 +130,17 @@ impl TeamBook {
             versions: BTreeMap::new(),
             wraps: BTreeMap::new(),
             rings: BTreeMap::new(),
+            unproven: BTreeSet::new(),
         }
+    }
+
+    pub(crate) fn with_unproven(mut self, unproven: &[Holder]) -> Self {
+        self.unproven = unproven.iter().copied().collect();
+        self
+    }
+
+    pub(crate) fn unproven(&self) -> Vec<Holder> {
+        self.unproven.iter().copied().collect()
     }
 
     pub(crate) fn row(&self) -> Option<&KeyVersionRow> {
@@ -264,7 +284,10 @@ impl TeamBook {
                 (KeyVersionState::Stopped, _) => self.clear_stop(facts, &mut progress).await?,
                 (KeyVersionState::Ok, _) => {
                     let waiting = self.grow(facts, &mut progress).await?;
-                    self.step(facts, &mut progress, true, waiting).await?
+                    match self.climb(facts, &mut progress).await? {
+                        Some(moved) => moved,
+                        None => self.step(facts, &mut progress, true, waiting).await?,
+                    }
                 }
             };
             // A catch-up stop met on the way is tried at once against the versions already held, so a re-confirmation
@@ -349,7 +372,15 @@ impl TeamBook {
         signer: Holder,
         facts: &mut dyn TeamFacts,
     ) -> Result<(BTreeSet<Holder>, bool), SyncError> {
-        let mut holders = BTreeSet::from([signer]);
+        self.wrapped(version, BTreeSet::from([signer]), facts).await
+    }
+
+    async fn wrapped(
+        &self,
+        version: Version,
+        mut holders: BTreeSet<Holder>,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<(BTreeSet<Holder>, bool), SyncError> {
         let mut waiting = false;
         let wraps = self.wraps.get(&version).cloned().unwrap_or_default();
         let mut open: Vec<&Item<Wrap>> = wraps.iter().collect();
@@ -456,27 +487,94 @@ impl TeamBook {
             stopped_cause: None,
             epoch: None,
         });
+        self.unproven.clear();
     }
 
     // Joining (0056, Teams, Joining; 0108). The lowest version with a wrap to this account is taken on first use, as
     // before; then the device goes up the chain above it by the holder rule and takes the newest version there that
     // Advancing takes. The versions it passes are historical: a signature counts as it did when it was made, so a
-    // signer's later `av` never stops a device on the team's history.
+    // signer's later `av` never stops a device on the team's history. Whoever only such a signature names at the version
+    // taken stays unproven.
     pub(crate) async fn join(&mut self, facts: &mut dyn TeamFacts, progress: &mut Progress) -> Result<(), SyncError> {
         let Some((first, holders)) = self.first_use(facts, progress).await? else {
             return Ok(());
         };
-        let (version, holders) = match self.newest_on_chain(first, &holders, facts).await? {
+        let chain = self.chain_from(first, holders.clone(), facts).await?;
+        let (step, holders) = match self.newest_taken(&chain, true, facts).await? {
             Some(newest) => newest,
-            None => (first, holders),
+            None => (0, holders),
+        };
+        let Some(Link { version, held }) = chain.into_iter().nth(step) else {
+            return Ok(());
         };
         let Some(item) = self.versions.get(&version) else {
             return Ok(());
         };
         let digest = item.value.digest(&self.origin)?;
         self.take(version, digest, holders);
+        self.leave_unproven(held, facts).await?;
         progress.events.push(TeamEvent::Joined { version });
         Ok(())
+    }
+
+    // The rest of `held`, as long as this account holds the version itself: one that reset proves nothing it signed
+    // before (0056, Reset).
+    async fn leave_unproven(&mut self, held: BTreeSet<Holder>, facts: &mut dyn TeamFacts) -> Result<(), SyncError> {
+        if self.own_holds(facts).await?
+            && let Some(row) = &self.row
+        {
+            self.unproven = held
+                .into_iter()
+                .filter(|holder| !row.holders.contains(holder))
+                .collect();
+        }
+        Ok(())
+    }
+
+    // A device that joined where it could not prove every holder goes up from there as it joined (0108): a teammate
+    // may write one meanwhile, and what their device counted holds there. Only who was unproven when it
+    // joined counts, and nothing under an `av` this account left. None leaves the version above to Advancing.
+    async fn climb(&mut self, facts: &mut dyn TeamFacts, progress: &mut Progress) -> Result<Option<bool>, SyncError> {
+        let Some(row) = self.row.clone().filter(|_| !self.unproven.is_empty()) else {
+            return Ok(None);
+        };
+        if !self.continues_above(row.version) {
+            return Ok(None);
+        }
+        let mut used = BTreeMap::new();
+        if let Some(pin) = known_pin(facts, self.me).await? {
+            note(&mut used, self.me, pin.av);
+        }
+        if let Some(item) = self.versions.get(&row.version) {
+            note(&mut used, item.value.signer, item.value.signer_av);
+        }
+        let held = row.holders.iter().copied().chain(self.unproven()).collect();
+        let chain = self.chain_above(row.version, held, used, facts).await?;
+        for link in chain.iter().rev() {
+            if let Some(holders) = self.signed_now(link.version, false, facts).await?
+                && let Some(item) = self.versions.get(&link.version)
+            {
+                let digest = item.value.digest(&self.origin)?;
+                self.take(link.version, digest, holders);
+                progress.events.push(TeamEvent::Advanced { version: link.version });
+                return Ok(Some(true));
+            }
+        }
+        Ok((!self.starts_over_above(row.version)).then_some(false))
+    }
+
+    fn continues_above(&self, version: Version) -> bool {
+        version
+            .next()
+            .ok()
+            .and_then(|next| self.versions.get(&next))
+            .is_some_and(|item| item.value.start == Start::Next)
+    }
+
+    fn starts_over_above(&self, version: Version) -> bool {
+        self.versions
+            .iter()
+            .any(|(above, item)| *above > version && item.value.start == Start::Over)
     }
 
     // A device that opens nothing of the version it holds goes up from it as one new to the team (0100): the wraps its
@@ -485,13 +583,7 @@ impl TeamBook {
     // no next version, one above it that starts over, or another record in the place of the one held.
     pub(crate) async fn rejoin(&mut self, facts: &mut dyn TeamFacts) -> Result<Option<Progress>, SyncError> {
         let Some(row) = self.row.clone() else { return Ok(None) };
-        let continues = row
-            .version
-            .next()
-            .ok()
-            .and_then(|next| self.versions.get(&next))
-            .is_some_and(|item| item.value.start == Start::Next);
-        if !continues || self.check_anchor().is_err() {
+        if !self.continues_above(row.version) || self.check_anchor().is_err() {
             return Ok(None);
         }
         let mut holders: BTreeSet<Holder> = row.holders.iter().copied().collect();
@@ -511,39 +603,74 @@ impl TeamBook {
                 ik: signer.ik,
             });
         }
-        let newest = self.newest_on_chain(row.version, &holders, facts).await?;
-        let starts_over = self
-            .versions
-            .iter()
-            .any(|(version, item)| *version > row.version && item.value.start == Start::Over);
-        if newest.is_none() && starts_over {
+        let chain = self.chain_from(row.version, holders, facts).await?;
+        let newest = self.newest_taken(&chain, false, facts).await?;
+        if newest.is_none() && self.starts_over_above(row.version) {
             return Ok(None);
         }
         let mut progress = Progress::default();
-        if let Some((version, holders)) = newest
+        if let Some((step, holders)) = newest
+            && let Some(Link { version, held }) = chain.into_iter().nth(step)
             && let Some(item) = self.versions.get(&version)
         {
             let digest = item.value.digest(&self.origin)?;
             self.take(version, digest, holders);
+            self.leave_unproven(held, facts).await?;
             progress.events.push(TeamEvent::Advanced { version });
         }
         self.hold_what_lies_ahead(&mut progress);
         Ok(Some(progress))
     }
 
-    async fn newest_on_chain(
+    // The newest version above the first of `chain` that this account may take, by its place there, with the holders
+    // proven in it. `own` also takes one this account signed under an `av` it left: a device that recovers has no
+    // record of its own rotation, and nobody else signs that version again.
+    async fn newest_taken(
         &self,
-        first: Version,
-        holders: &BTreeSet<Holder>,
+        chain: &[Link],
+        own: bool,
         facts: &mut dyn TeamFacts,
-    ) -> Result<Option<(Version, BTreeSet<Holder>)>, SyncError> {
-        let chain = self.chain_above(first, holders.clone(), facts).await?;
-        for version in chain.into_iter().rev() {
-            if let Some(holders) = self.taken_on_join(version, facts).await? {
-                return Ok(Some((version, holders)));
+    ) -> Result<Option<(usize, BTreeSet<Holder>)>, SyncError> {
+        for (step, link) in chain.iter().enumerate().skip(1).rev() {
+            let Some(holders) = self.signed_now(link.version, own, facts).await? else {
+                continue;
+            };
+            let listed: Vec<Holder> = holders.iter().copied().collect();
+            if account_holds(&self.origin, facts, &listed, self.me).await? {
+                return Ok(Some((step, holders)));
             }
         }
         Ok(None)
+    }
+
+    async fn held_at(
+        &self,
+        version: Version,
+        holders: BTreeSet<Holder>,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<(BTreeSet<Holder>, BTreeMap<AccountId, Version>), SyncError> {
+        let mut used = BTreeMap::new();
+        if let Some(item) = self.versions.get(&version) {
+            note(&mut used, item.value.signer, item.value.signer_av);
+        }
+        let held = self.held_by_wraps(version, holders, &mut used, facts).await?;
+        Ok((held, used))
+    }
+
+    // `first` with whoever its wraps name, then the versions above it a device new to the team reads.
+    async fn chain_from(
+        &self,
+        first: Version,
+        holders: BTreeSet<Holder>,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<Vec<Link>, SyncError> {
+        let (held, used) = self.held_at(first, holders, facts).await?;
+        let mut chain = vec![Link {
+            version: first,
+            held: held.clone(),
+        }];
+        chain.extend(self.chain_above(first, held, used, facts).await?);
+        Ok(chain)
     }
 
     // The versions above `first` a device new to the team reads by the holder rule alone: each a `start` 0 record one
@@ -552,14 +679,10 @@ impl TeamBook {
     async fn chain_above(
         &self,
         first: Version,
-        holders: BTreeSet<Holder>,
+        mut holders: BTreeSet<Holder>,
+        mut used: BTreeMap<AccountId, Version>,
         facts: &mut dyn TeamFacts,
-    ) -> Result<Vec<Version>, SyncError> {
-        let mut used = BTreeMap::new();
-        if let Some(item) = self.versions.get(&first) {
-            note(&mut used, item.value.signer, item.value.signer_av);
-        }
-        let mut holders = self.held_by_wraps(first, holders, &mut used, facts).await?;
+    ) -> Result<Vec<Link>, SyncError> {
         let mut chain = Vec::new();
         let mut at = first;
         while let Ok(next) = at.next() {
@@ -583,7 +706,10 @@ impl TeamBook {
                 ik: signer.ik,
             }]);
             holders = self.held_by_wraps(next, signed, &mut used, facts).await?;
-            chain.push(next);
+            chain.push(Link {
+                version: next,
+                held: holders.clone(),
+            });
             at = next;
         }
         Ok(chain)
@@ -636,22 +762,24 @@ impl TeamBook {
         Ok(holders)
     }
 
-    // Advancing at the version a device joins: its record signed under its signer's newest `av`, and this account
-    // among its holders under its current IK, by a wrap a holder signed under its newest `av`.
-    async fn taken_on_join(
+    // The holders of `version` proven now: its signer and whoever a holder wrapped it to under its newest `av`. None
+    // unless the record too is signed under its signer's newest `av`, or by this account when `own`.
+    async fn signed_now(
         &self,
         version: Version,
+        own: bool,
         facts: &mut dyn TeamFacts,
     ) -> Result<Option<BTreeSet<Holder>>, SyncError> {
         let Some(item) = self.versions.get(&version) else {
             return Ok(None);
         };
         let record = &item.value;
-        let Check::Pass((signer, pin)) = usable_signer(facts, record.signer, record.signer_av).await? else {
+        let own = own && record.signer == self.me;
+        let Check::Pass((signer, pin)) = signer_check(facts, record.signer, record.signer_av, own).await? else {
             return Ok(None);
         };
         if record.verify(&self.origin, &signer.ask).is_err()
-            || check_signed_under_newest(record.signer_av, pin.av).is_err()
+            || !own && check_signed_under_newest(record.signer_av, pin.av).is_err()
         {
             return Ok(None);
         }
@@ -659,11 +787,7 @@ impl TeamBook {
             account: signer.account,
             ik: signer.ik,
         };
-        let (holders, _) = self.wrapped_holders(version, signer, facts).await?;
-        let listed: Vec<Holder> = holders.iter().copied().collect();
-        Ok(account_holds(&self.origin, facts, &listed, self.me)
-            .await?
-            .then_some(holders))
+        Ok(Some(self.wrapped_holders(version, signer, facts).await?.0))
     }
 
     // The lowest version with a wrap to this account whose wrapper and record verify. Its signer and this account are
@@ -839,7 +963,8 @@ impl TeamBook {
     async fn grow(&mut self, facts: &mut dyn TeamFacts, progress: &mut Progress) -> Result<bool, SyncError> {
         let Some(row) = self.row.clone() else { return Ok(false) };
         let mut holders: BTreeSet<Holder> = row.holders.iter().copied().collect();
-        if holders.is_empty() {
+        let imported = holders.is_empty();
+        if imported {
             // A version an approval imported, with its record and no holders yet (0056, Approving a device, step 7).
             let Some(item) = self.versions.get(&row.version).cloned() else {
                 return Ok(true);
@@ -892,10 +1017,29 @@ impl TeamBook {
                 progress.refuse(item, KeysError::NotHolder);
             }
         }
-        if let Some(row) = &mut self.row {
-            row.holders = holders.into_iter().collect();
+        if imported {
+            let (held, _) = self.held_at(row.version, holders.clone(), facts).await?;
+            self.row = Some(row_with(&row, &holders));
+            self.leave_unproven(held, facts).await?;
+        } else {
+            self.row = Some(row_with(&row, &holders));
         }
+        self.grow_unproven(&holders, facts).await?;
         Ok(waiting)
+    }
+
+    // Whoever the unproven confirm under their newest `av` is as unproven as they are, until a holder's wrap proves one.
+    async fn grow_unproven(&mut self, holders: &BTreeSet<Holder>, facts: &mut dyn TeamFacts) -> Result<(), SyncError> {
+        let Some(version) = self.row.as_ref().map(|row| row.version) else {
+            return Ok(());
+        };
+        if self.unproven.is_empty() {
+            return Ok(());
+        }
+        let may_hold: BTreeSet<Holder> = holders.union(&self.unproven).copied().collect();
+        let (may_hold, _) = self.wrapped(version, may_hold, facts).await?;
+        self.unproven = may_hold.difference(holders).copied().collect();
+        Ok(())
     }
 
     // A stopped device takes a later version only from an owner's or admin's re-confirming rotation: the version and
@@ -1008,6 +1152,13 @@ impl TeamBook {
                 progress.hold(item);
             }
         }
+    }
+}
+
+fn row_with(row: &KeyVersionRow, holders: &BTreeSet<Holder>) -> KeyVersionRow {
+    KeyVersionRow {
+        holders: holders.iter().copied().collect(),
+        ..row.clone()
     }
 }
 

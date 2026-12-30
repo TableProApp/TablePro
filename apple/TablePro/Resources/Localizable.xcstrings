@@ -55875,6 +55875,9 @@
     "A team key change is due. Changes to this team's library go up once a computer that holds the key finishes it." : {
 
     },
+    "A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs." : {
+
+    },
     "A team key rotation is due. New passwords for this team wait until the key is rotated." : {
       "localizations" : {
         "fr" : {
@@ -100953,7 +100956,7 @@
         }
       }
     },
-    "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
+    "Changes go up once the key change is finished. If they keep waiting, Settings > Account > Teams says who it waits for." : {
 
     },
     "Changes go up once this Mac can use the team key again. Settings > Account > Teams says what it needs." : {
@@ -124830,6 +124833,9 @@
           }
         }
       }
+    },
+    "Confirm %@ again, so the team key can change. This Mac needs that after you recover your keys on it. Until then your changes to this team wait here, and a lost computer can still open what the team shares." : {
+
     },
     "Confirm Again…" : {
       "localizations" : {
@@ -225939,6 +225945,9 @@
           }
         }
       }
+    },
+    "If another computer of yours can still open this team, confirm its members there instead." : {
+
     },
     "If another of your computers has a newer copy, start over there instead." : {
 
@@ -482162,7 +482171,7 @@
     "The team key ended on this Mac. Create a new team and share the items there." : {
 
     },
-    "The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it. Team Settings says who." : {
+    "The team key has to change first, and that waits for someone who holds it. Team Settings says who, and what to do." : {
 
     },
     "The team key needs to be rotated first." : {

@@ -145,6 +145,33 @@ pub(crate) async fn rotation_recipients(
     Ok(recipients)
 }
 
+// The members on the roster a rotation would drop for want of proof: they may hold the version, no holder this device
+// can count confirmed them, and `remove` does not name them (0108).
+pub(crate) async fn unproven_members(
+    origin: &Origin,
+    facts: &mut dyn TeamFacts,
+    roster: &Roster,
+    book: &TeamBook,
+    remove: &[AccountId],
+) -> Result<Vec<AccountId>, SyncError> {
+    let unproven = book.unproven();
+    let Some(row) = book.row().filter(|_| !unproven.is_empty()) else {
+        return Ok(Vec::new());
+    };
+    let mut members = Vec::new();
+    for member in &roster.members {
+        let account = member.account;
+        if !remove.contains(&account)
+            && !known_pin(facts, account).await?.is_some_and(|pin| pin.alert)
+            && account_holds(origin, facts, &unproven, account).await?
+            && !account_holds(origin, facts, &row.holders, account).await?
+        {
+            members.push(account);
+        }
+    }
+    Ok(members)
+}
+
 // A team due a rotation because a member's account rotated after a device removal or a recovery is rotated by the
 // device of that member that ran the review of whom to leave out, through its own pending flow; any other holder,
 // another device of the same account included, would keep them. A replace, a reset or a member's removal leaves it to

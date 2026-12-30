@@ -165,3 +165,4 @@ The Status line of each page says what later decisions changed.
 | [0159](0159-the-server-tells-the-apps-when-to-pull.md) | The server tells the apps when to pull |
 | [0160](0160-a-vault-has-its-own-people-and-anyone-with-a-seat-can-make-one.md) | A vault has its own people, and anyone with a seat can make one |
 | [0161](0161-the-server-keeps-the-sealed-copies-a-write-replaces.md) | The server keeps the sealed copies a write replaces, as an item's history |
+| [0162](0162-csv-import-keeps-missing-fields-apart-from-empty-ones.md) | CSV import keeps missing fields apart from empty ones |

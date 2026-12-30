@@ -35,6 +35,7 @@ mod restored_approval;
 mod team_encryption;
 mod team_keys;
 mod team_library_sealed;
+mod team_recovers;
 mod team_rejoin;
 mod team_scopes;
 mod team_secrets;
