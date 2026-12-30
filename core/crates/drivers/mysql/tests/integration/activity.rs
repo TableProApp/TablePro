@@ -38,7 +38,7 @@ async fn listed(dialect: &MySqlDialect, connection: &dyn Connection) -> Vec<Serv
 async fn listed_until(
     dialect: &MySqlDialect,
     connection: &dyn Connection,
-    id: i64,
+    id: &str,
     seen: impl Fn(&ServerProcess) -> bool,
 ) -> ServerProcess {
     let shown = async {
@@ -74,11 +74,8 @@ fn missed(dialect: &MySqlDialect, end: &RunEnd) -> bool {
     matches!(end, RunEnd::Failed(error) if dialect.process_action_missed(error))
 }
 
-async fn id_of(session: &dyn EditorSession) -> i64 {
-    session_scalar(session, "SELECT CONNECTION_ID()")
-        .await
-        .parse()
-        .expect("a connection id")
+async fn id_of(session: &dyn EditorSession) -> String {
+    session_scalar(session, "SELECT CONNECTION_ID()").await
 }
 
 #[tokio::test]
@@ -93,7 +90,7 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
         let kill = |action, process: &ServerProcess| dialect.process_action_sql(action, process).expect("a statement");
 
         let cancelling = async {
-            let process = listed_until(&dialect, &*connection, id, |process| {
+            let process = listed_until(&dialect, &*connection, &id, |process| {
                 process.activity == ProcessActivity::Running
             })
             .await;
@@ -122,7 +119,7 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
         // MySQL tells two statements apart by the second each began.
         tokio::time::sleep(Duration::from_secs(2)).await;
         let repeating = async {
-            let next = listed_until(&dialect, &*connection, id, |process| {
+            let next = listed_until(&dialect, &*connection, &id, |process| {
                 process.activity == ProcessActivity::Running
             })
             .await;
@@ -137,7 +134,7 @@ async fn a_statement_is_cancelled_then_its_idle_session_ended() {
         };
         tokio::join!(run(&*worker, "SELECT SLEEP(60)"), repeating);
 
-        let idle = listed_until(&dialect, &*connection, id, |process| {
+        let idle = listed_until(&dialect, &*connection, &id, |process| {
             process.activity == ProcessActivity::Idle
         })
         .await;
@@ -210,7 +207,7 @@ async fn a_replication_thread_takes_no_action() {
         }
         let connection = connect_root(&fixture).await;
         let own = session(&*connection).await;
-        let own = listed_until(&dialect, &*connection, id_of(&*own).await, |_| true).await;
+        let own = listed_until(&dialect, &*connection, &id_of(&*own).await, |_| true).await;
         assert!(own.takes(ProcessAction::Terminate), "{flavour:?}: {own:?}");
 
         for attempt in 0.. {
@@ -248,7 +245,7 @@ async fn an_account_without_the_privilege_reads_its_own_sessions() {
             "{flavour:?}: {listed_own:?}"
         );
         tokio::time::sleep(Duration::from_millis(1100)).await;
-        let later = listed_until(&dialect, &*account, own, |_| true).await;
+        let later = listed_until(&dialect, &*account, &own, |_| true).await;
         assert_eq!(later.session_key, listed_own.session_key, "{flavour:?}");
         assert!(
             !seen.iter().any(|process| process.id == others),

@@ -253,7 +253,7 @@ impl EditController {
         let start = edit_start(&tracked, row, index);
         // From the whole value with any pending edit, never from the text
         // the cell draws, which is cut short or stands in for the value.
-        let text = opening_text(&start.original, column.value_type());
+        let text = opening_text(&start.original, column.value_type(), grid.dialect().as_deref());
         let refusal = match &text {
             EditText::ReadOnly(reason) => {
                 return Plan::Refused(edit_parse_message(&EditParseError::NotEditable(*reason)));
