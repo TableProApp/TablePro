@@ -56,10 +56,12 @@ final class FakePostgreSQLServer: @unchecked Sendable {
     let port: Int
     private let listener: Int32
     private let replies: [String: Reply]
+    private let onStatement: @Sendable (String) -> Void
     private let sessionEnded = OSAllocatedUnfairLock(initialState: false)
 
-    init(replies: [String: Reply] = [:]) throws {
+    init(replies: [String: Reply] = [:], onStatement: @escaping @Sendable (String) -> Void = { _ in }) throws {
         self.replies = replies
+        self.onStatement = onStatement
         let socketFD = socket(AF_INET, SOCK_STREAM, 0)
         guard socketFD >= 0 else { throw SetupFailure() }
         var option: Int32 = 1
@@ -160,6 +162,7 @@ final class FakePostgreSQLServer: @unchecked Sendable {
             case UInt8(ascii: "Q"):
                 let query = String(decoding: body.prefix { $0 != 0 }, as: UTF8.self)
                 session.queries.append(query)
+                server.onStatement(query)
                 if case .copyIn? = server.replies[query] {
                     // CopyInResponse: text format, one column; ReadyForQuery waits for the copy's end.
                     return FakePostgreSQLServer.message("G", [0] + FakePostgreSQLServer.bytes16(1) + FakePostgreSQLServer.bytes16(0))

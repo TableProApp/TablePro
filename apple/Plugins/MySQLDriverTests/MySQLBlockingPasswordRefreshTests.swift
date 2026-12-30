@@ -26,6 +26,12 @@ struct MySQLBlockingPasswordRefreshTests {
         #expect(password == "fresh-token")
     }
 
+    @Test("The refresh runs at the priority of the thread that waits for it")
+    func refreshRunsAtTheWaitersPriority() async {
+        let priority = await waitOnDispatchQueue({ "\(Task.currentPriority.rawValue)" }, timeout: .seconds(5))
+        #expect(priority == "\(TaskPriority.userInitiated.rawValue)")
+    }
+
     @Test("A refresh that fails or outlasts the wait gives no password")
     func failureAndTimeoutGiveNothing() async {
         struct RefreshFailed: Error {}
