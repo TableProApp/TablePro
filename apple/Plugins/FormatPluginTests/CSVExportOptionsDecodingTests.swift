@@ -12,6 +12,24 @@ import Testing
 /// the property's default, and `PluginSettingsStorage.load` answers a throwing decode with nil, so
 /// one added option silently resets every choice the user had already made.
 struct CSVExportOptionsDecodingTests {
+    @Test("The collapsed CSV summary counts only advanced options that differ from the defaults")
+    func modifiedAdvancedOptions() throws {
+        var options = CSVExportOptions()
+        options.delimiter = .tab
+        options.encoding = .windowsCP1252
+        options.includeFieldNames = false
+        #expect(options.modifiedAdvancedOptionCount == 0)
+
+        options.quoteHandling = .always
+        options.lineBreak = .crlf
+        options.decimalFormat = .comma
+        let restored = try JSONDecoder().decode(CSVExportOptions.self, from: JSONEncoder().encode(options))
+        #expect(restored.modifiedAdvancedOptionCount == 3)
+        options.lineBreak = .lf
+        #expect(options.modifiedAdvancedOptionCount == 2)
+        #expect(CSVExportOptions().modifiedAdvancedOptionCount == 0)
+    }
+
     @Test("A payload that predates the encoding options keeps the choices it does carry")
     func legacyPayloadKeepsItsValues() throws {
         let stored = Data(#"{"delimiter":";","lineBreak":"\\r\\n","sanitizeFormulas":false}"#.utf8)

@@ -5,8 +5,16 @@
 
 import Foundation
 @testable import TablePro
+import TableProFFI
 import TableProPluginKit
 import Testing
+
+private final class ReadDetectingSet: TableProFFI.ResultSet, @unchecked Sendable {
+    override func cellText(row: UInt64, column: UInt32) throws -> String? {
+        Issue.record("Building export scopes read a cell at row \(row), column \(column)")
+        return try super.cellText(row: row, column: column)
+    }
+}
 
 // The store-backed reads rebuild the values the result arrived with, so a reader can move off the row buffer one path
 // at a time: value(at:) over the store and its masks, cold and after pagination, a replace, an edit or a remove. The
@@ -45,6 +53,25 @@ struct TableRowsStoreReadTests {
                 #expect(materialized?.values[column] == want)
             }
         }
+    }
+
+    @MainActor
+    @Test("Building the selection scope checks IDs without reading the stored values")
+    func selectionNeedsOnlyRowIDs() throws {
+        let sample = sample()
+        let set = try #require(sample.store).set
+        let spy = ReadDetectingSet(unsafeFromHandle: set.uniffiCloneHandle())
+        let prepared = TableRows.prepare(
+            [[PluginCellValue]](), offset: 10, shape: sample.rowShape, store: StoredResult(set: spy)
+        )
+        let rows = TableRows.from(prepared: prepared, columnTypes: sample.columnTypes)
+        let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
+        let tab = QueryTab(title: "Results", query: "", tabType: .query)
+        fixture.addTab(tab, rows: rows)
+        let request = fixture.coordinator.makeQueryResultExportRequest(
+            for: tab, connection: fixture.connection, explicitSelectedRowIDs: [.existing(11), .existing(11), .existing(0)]
+        )
+        #expect(request.scope(withId: QueryResultExportScopeID.selected)?.rowCount == 1)
     }
 
     @Test func storeReadMatchesBufferUnmasked() {

@@ -8,6 +8,9 @@ import TableProPluginKit
 
 struct CSVExportOptionsView: View {
     @ObservedObject var plugin: CSVExportPlugin
+    @Environment(\.exportListsDatabaseObjects) private var listsDatabaseObjects
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showsAdvancedOptions = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -62,41 +65,78 @@ struct CSVExportOptionsView: View {
                     .frame(width: 140, alignment: .trailing)
                 }
 
-                optionRow(String(localized: "Quote", bundle: .main)) {
-                    Picker(String(localized: "Quote", bundle: .main), selection: $plugin.settings.quoteHandling) {
-                        ForEach(CSVQuoteHandling.allCases) { handling in
-                            Text(handling.displayName).tag(handling)
+                if listsDatabaseObjects {
+                    advancedOptions
+                } else {
+                    Divider()
+                    DisclosureGroup(isExpanded: $showsAdvancedOptions) {
+                        VStack(spacing: 10) {
+                            advancedOptions
+                        }
+                        .padding(.top, 6)
+                    } label: {
+                        HStack {
+                            Text(String(localized: "Advanced Options", bundle: .main))
+                            let count = plugin.settings.modifiedAdvancedOptionCount
+                            if !showsAdvancedOptions && count > 0 {
+                                Text(String(format: String(localized: "(%lld modified)", bundle: .main), Int64(count)))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .frame(minHeight: 20)
+                        .contentShape(Rectangle())
+                        // macOS DisclosureGroup only wires clicks to its triangle outside Form/List.
+                        .onTapGesture {
+                            if reduceMotion {
+                                showsAdvancedOptions.toggle()
+                            } else {
+                                withAnimation {
+                                    showsAdvancedOptions.toggle()
+                                }
+                            }
                         }
                     }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .frame(width: 140, alignment: .trailing)
-                }
-
-                optionRow(String(localized: "Line break", bundle: .main)) {
-                    Picker(String(localized: "Line break", bundle: .main), selection: $plugin.settings.lineBreak) {
-                        ForEach(CSVLineBreak.allCases) { lineBreak in
-                            Text(lineBreak.displayName).tag(lineBreak)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .frame(width: 140, alignment: .trailing)
-                }
-
-                optionRow(String(localized: "Decimal", bundle: .main)) {
-                    Picker(String(localized: "Decimal", bundle: .main), selection: $plugin.settings.decimalFormat) {
-                        ForEach(CSVDecimalFormat.allCases) { format in
-                            Text(format.rawValue).tag(format)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .frame(width: 140, alignment: .trailing)
                 }
             }
         }
-        .font(.system(size: 13))
+        .font(.body)
+    }
+
+    @ViewBuilder
+    private var advancedOptions: some View {
+        optionRow(String(localized: "Quote", bundle: .main)) {
+            Picker(String(localized: "Quote", bundle: .main), selection: $plugin.settings.quoteHandling) {
+                ForEach(CSVQuoteHandling.allCases) { handling in
+                    Text(handling.displayName).tag(handling)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(width: 140, alignment: .trailing)
+        }
+
+        optionRow(String(localized: "Line break", bundle: .main)) {
+            Picker(String(localized: "Line break", bundle: .main), selection: $plugin.settings.lineBreak) {
+                ForEach(CSVLineBreak.allCases) { lineBreak in
+                    Text(lineBreak.displayName).tag(lineBreak)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(width: 140, alignment: .trailing)
+        }
+
+        optionRow(String(localized: "Decimal", bundle: .main)) {
+            Picker(String(localized: "Decimal", bundle: .main), selection: $plugin.settings.decimalFormat) {
+                ForEach(CSVDecimalFormat.allCases) { format in
+                    Text(format.rawValue).tag(format)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(width: 140, alignment: .trailing)
+        }
     }
 
     private func optionRow<Content: View>(

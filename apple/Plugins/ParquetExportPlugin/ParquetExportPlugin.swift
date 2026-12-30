@@ -74,7 +74,9 @@ final class ParquetExportPlugin: ObservableObject, ExportFormatPlugin, SettableP
                 Int64(tables.count)))
         }
         progress.finalizeTable()
-        return ExportFormatResult(warnings: warnings)
+        var result = ExportFormatResult(warnings: warnings)
+        result.wroteMultipleFiles = tables.count > 1
+        return result
     }
 
     private func writeTable(

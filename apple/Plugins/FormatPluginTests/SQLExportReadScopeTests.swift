@@ -35,7 +35,7 @@ struct SQLExportReadScopeTests {
         private let preserveBehavior: OpenBehavior
         private let failsStream: Bool
         private let failsClose: Bool
-        private let onExecute: (@Sendable (String) -> Void)?
+        private let onExecute: (@Sendable (String) throws -> Void)?
         private let afterLastRow: (@Sendable () -> Void)?
 
         private let lock = NSLock()
@@ -48,7 +48,7 @@ struct SQLExportReadScopeTests {
             preserve preserveBehavior: OpenBehavior = .returns(nil),
             failsStream: Bool = false,
             failsClose: Bool = false,
-            onExecute: (@Sendable (String) -> Void)? = nil,
+            onExecute: (@Sendable (String) throws -> Void)? = nil,
             afterLastRow: (@Sendable () -> Void)? = nil
         ) {
             self.readBehavior = readBehavior
@@ -108,7 +108,7 @@ struct SQLExportReadScopeTests {
 
         func execute(query: String) async throws -> PluginQueryResult {
             record(query)
-            onExecute?(query)
+            try onExecute?(query)
             return PluginQueryResult(columns: [], columnTypeNames: [], rows: [], rowsAffected: 0, executionTime: 0)
         }
 
@@ -371,5 +371,33 @@ struct SQLExportReadScopeTests {
         #expect(output.text.contains("INSERT INTO `events`"))
         #expect(output.result.warnings.isEmpty)
         #expect(source.closedScopes == [Self.utcScope])
+    }
+
+    @Test("A failed snapshot BEGIN never sends COMMIT into an existing user transaction")
+    func failedSnapshotBeginDoesNotCommit() async throws {
+        let source = RecordingDataSource(
+            read: .returns(nil),
+            onExecute: { query in
+                if query.hasPrefix("START TRANSACTION") {
+                    throw InjectedFailure()
+                }
+            })
+
+        await #expect(throws: InjectedFailure.self) {
+            _ = try await SQLExportHarness.shared.dump(
+                tables: [self.table], dataSource: source, options: self.options(consistentSnapshot: true))
+        }
+        #expect(!source.events.contains("COMMIT"))
+    }
+
+    @Test("Disabling consistent snapshots via PluginExportContext skips BEGIN and COMMIT")
+    func contextDisablesConsistentSnapshot() async throws {
+        let source = RecordingDataSource(read: .returns(nil))
+        _ = try await PluginExportContext.$allowsConsistentSnapshot.withValue(false) {
+            try await SQLExportHarness.shared.dump(
+                tables: [self.table], dataSource: source, options: self.options(consistentSnapshot: true))
+        }
+        #expect(!source.events.contains(where: { $0.hasPrefix("START TRANSACTION") }))
+        #expect(!source.events.contains("COMMIT"))
     }
 }

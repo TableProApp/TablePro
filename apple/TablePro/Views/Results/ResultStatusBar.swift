@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Status only: the readout and its popover, the selection summary, timing and paging. Every command lives in a menu.
+// Status readout, selection summary, timing, paging and a direct Export button for populated results.
 struct ResultStatusBar: View {
     let model: ResultStatusModel
     let snapshot: StatusBarSnapshot
@@ -14,6 +14,7 @@ struct ResultStatusBar: View {
     // Empty unless the tab holds exactly one result: two or more are chosen from the tab row above the result.
     let resultSetMenu: ResultSetMenuModel
     let resultSetActions: ResultSetActions
+    var onExport: (() -> Void)?
 
     @State private var revealedExecutionTabId: UUID?
     @State private var showSelectionSummaryPopover = false
@@ -59,7 +60,29 @@ struct ResultStatusBar: View {
                 paginationControls
                     .fixedSize()
             }
+            if let onExport, snapshot.hasRows, model.controls.showsReadout {
+                exportButton(isSpelledOut: presentation.resultSetMenuIsSpelledOut, action: onExport)
+            }
         }
+    }
+
+    private func exportButton(isSpelledOut: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if isSpelledOut {
+                Label(String(localized: "Export…"), systemImage: "square.and.arrow.up")
+                    .labelStyle(.titleAndIcon)
+            } else {
+                Image(systemName: "square.and.arrow.up")
+                    .accessibilityLabel(String(localized: "Export Results…"))
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .fontWeight(.medium)
+        .foregroundStyle(.primary)
+        .fixedSize()
+        .help(String(localized: "Export Results…"))
+        .accessibilityIdentifier("result-status-export")
     }
 
     // Takes the bar's slack; the clusters on either side keep their intrinsic widths.

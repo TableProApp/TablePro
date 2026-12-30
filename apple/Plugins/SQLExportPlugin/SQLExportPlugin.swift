@@ -120,13 +120,15 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             if !committed { writer.rollback() }
         }
 
-        let snapshot = options.consistentSnapshot
+        let snapshot = (options.consistentSnapshot && PluginExportContext.allowsConsistentSnapshot)
             ? SQLExportSnapshot(dialect: SqlDialect.from(databaseTypeId: dataSource.databaseTypeId))
             : nil
+        var snapshotStarted = false
 
         do {
             if let snapshot {
                 try await snapshot.begin(on: dataSource)
+                snapshotStarted = true
             }
             let rowObjects = tables.filter { $0.kind.carriesRows }
             let definitionObjects = tables.filter { !$0.kind.carriesRows }
@@ -189,7 +191,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try await writeGrantPhase(
                 objects: definitionObjects, dataSource: dataSource, to: writer, run: run, finishing: finishing)
 
-            if let snapshot {
+            if snapshotStarted, let snapshot {
+                snapshotStarted = false
                 await snapshot.end(on: dataSource)
             }
             await readScope.close(on: dataSource)
@@ -208,7 +211,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     last.lastPathComponent))
             }
         } catch {
-            if let snapshot {
+            if snapshotStarted, let snapshot {
+                snapshotStarted = false
                 await snapshot.end(on: dataSource)
             }
             await readScope.close(on: dataSource)
@@ -253,7 +257,9 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             warnings.append(unrepresentable)
         }
         warnings.append(contentsOf: run.metadataWarnings)
-        return ExportFormatResult(warnings: warnings, notes: Self.statementSizeNotes(tally: statementTally))
+        var result = ExportFormatResult(warnings: warnings, notes: Self.statementSizeNotes(tally: statementTally))
+        result.wroteMultipleFiles = writer.didSplit
+        return result
     }
 
     // Dameng's driver doubles a backslash while it does not know its session's rule, so its own literals are asked.

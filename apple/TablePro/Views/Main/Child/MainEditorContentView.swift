@@ -1026,7 +1026,8 @@ struct MainEditorContentView: View {
             selectionSummary: coordinator.selectionSummary,
             isRefreshingSchema: catalogSnapshot.isRefreshing,
             resultSetMenu: resultSetMenuModel(for: tab, placedIn: .statusBar),
-            resultSetActions: resultSetActions(for: tab)
+            resultSetActions: resultSetActions(for: tab),
+            onExport: { coordinator.commandActions?.exportQueryResults() }
         )
         .historyTipAnchor(isEnabled: tab.tabType == .query && showsHistoryTip)
     }
@@ -1039,7 +1040,8 @@ struct MainEditorContentView: View {
             compare: { coordinator.compareResultSet(id: $0) },
             close: { coordinator.closeResultSet(id: $0) },
             closeOthers: { coordinator.closeOtherResultSets(keeping: $0) },
-            closeAll: { coordinator.clearActiveQueryResults() }
+            closeAll: { coordinator.clearActiveQueryResults() },
+            export: { coordinator.commandActions?.exportQueryResults() }
         )
     }
 
@@ -1064,7 +1066,8 @@ struct MainEditorContentView: View {
                 isPinned: resultSet.isPinned,
                 isActive: resultSet.id == activeId,
                 ordinal: index + 1,
-                isComparable: coordinator.isComparable(resultSet, in: tab, activeResultSetId: activeId)
+                isComparable: coordinator.isComparable(resultSet, in: tab, activeResultSetId: activeId),
+                isExportable: coordinator.hasExportableRows(of: resultSet, in: tab, activeResultSetId: activeId)
             )
         }
         return ResultSetMenuModel(

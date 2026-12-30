@@ -126,6 +126,7 @@ protocol DataGridActions: AnyObject {
     func gridNavigateForeignKey(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent)
     func gridShowRowsAsJSON(_ rowIDs: [RowID])
     func gridExportResults()
+    func gridExportResults(_ rowIDs: [RowID])
     func gridShareResult()
     func gridClearResults()
     func gridImportData()
@@ -167,6 +168,7 @@ extension DataGridActions {
     func gridNavigateForeignKey(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent) {}
     func gridShowRowsAsJSON(_ rowIDs: [RowID]) {}
     func gridExportResults() {}
+    func gridExportResults(_ rowIDs: [RowID]) { gridExportResults() }
     func gridShareResult() {}
     func gridClearResults() {}
     func gridImportData() {}

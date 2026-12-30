@@ -328,6 +328,7 @@ final class MainContentCoordinator: ObservableObject {
     @Published var importBatch: ImportBatchFiles.Resolution?
     @Published var exportPreselection: ExportPreselection?
     @Published var exportFormatId: String?
+    var pendingResultExportSelection: (rowIDs: [RowID]?, preferSelected: Bool)?
     // Kept after the sheet closes, so reopening Search Database after opening a result shows the results again.
     // The Search navigator observes this holder, so a scoped launch replaces the session it shows.
     let searchNavigator = SearchNavigatorModel()

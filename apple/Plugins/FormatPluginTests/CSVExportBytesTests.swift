@@ -154,4 +154,17 @@ struct CSVExportBytesTests {
         let lonelyFeeds = bytes.indices.filter { bytes[$0] == 0x0A && ($0 == 0 || bytes[$0 - 1] != 0x0D) }
         #expect(lonelyFeeds.isEmpty)
     }
+
+    @Test("Clipboard Unicode mode forces UTF-8 without BOM regardless of saved CSV encoding")
+    func prefersUnicodeTextOverridesEncodingAndBOM() async throws {
+        var options = CSVExportOptions()
+        options.encoding = .isoLatin1
+        options.writesByteOrderMark = true
+        let output = try await PluginExportContext.$prefersUnicodeText.withValue(true) {
+            try await export(options, rows: [[.text("café")], [.text("你好")]])
+        }
+        #expect(!output.data.starts(with: PluginTextEncoding.utf8.byteOrderMark))
+        #expect(String(bytes: output.data, encoding: .utf8) == "name\ncafé\n你好\n")
+        #expect(output.result.warnings.isEmpty)
+    }
 }

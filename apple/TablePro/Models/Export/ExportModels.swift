@@ -149,27 +149,20 @@ enum ExportPreselection: Equatable {
     }
 }
 
-/// Defines the export mode: either exporting database tables or in-memory query results.
+/// Defines the export mode: exporting database tables, a query/table result, or a generic data source.
 enum ExportMode {
     case tables(connection: DatabaseConnection, preselection: ExportPreselection)
-    case queryResults(
-        connection: DatabaseConnection,
-        tableRows: TableRows,
-        suggestedFileName: String,
-        fillUnloaded: UnloadedValueFill? = nil,
-        hasMoreRows: Bool = false
-    )
-    case streamingQuery(connection: DatabaseConnection, query: String, suggestedFileName: String)
+    case queryResult(QueryResultExportRequest)
     case dataSource(DataSourceExportRequest)
 }
 
 internal extension ExportMode {
     var connection: DatabaseConnection? {
         switch self {
-        case .tables(let connection, _),
-             .queryResults(let connection, _, _, _, _),
-             .streamingQuery(let connection, _, _):
+        case .tables(let connection, _):
             return connection
+        case .queryResult(let request):
+            return request.connection
         case .dataSource:
             return nil
         }
@@ -179,17 +172,11 @@ internal extension ExportMode {
         switch self {
         case .dataSource(let request):
             return request.databaseTypeId
-        case .tables(let connection, _),
-             .queryResults(let connection, _, _, _, _),
-             .streamingQuery(let connection, _, _):
+        case .tables(let connection, _):
             return connection.type.rawValue
+        case .queryResult(let request):
+            return request.connection.type.rawValue
         }
-    }
-
-    // A cut result whose statement can't be sent again leaves rows out of the file, so the dialog says so first.
-    var partialRowsNotice: String? {
-        guard case .queryResults(_, _, _, _, hasMoreRows: true) = self else { return nil }
-        return String(localized: "The result has more rows than are loaded. Only the loaded ones are exported.")
     }
 
     var listsDatabaseObjects: Bool {
@@ -201,8 +188,8 @@ internal extension ExportMode {
         switch self {
         case .tables:
             return nil
-        case .queryResults(_, _, let name, _, _), .streamingQuery(_, _, let name):
-            return name
+        case .queryResult(let request):
+            return request.suggestedFileName
         case .dataSource(let request):
             return request.suggestedFileName
         }
@@ -215,6 +202,12 @@ internal extension ExportMode {
 struct ExportConfiguration {
     var formatId: String = "csv"
     var fileName: String = "export"
+    var tableName: String = ""
+
+    var effectiveTableName: String {
+        guard formatId == "sql" else { return fileName }
+        return tableName.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? fileName
+    }
 
     var fullFileName: String {
         guard let plugin = PluginManager.shared.exportPlugin(forFormat: formatId) else {

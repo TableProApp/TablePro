@@ -5490,6 +5490,10 @@
         }
       }
     },
+    "(%lld modified)" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "(%lld)" : {
       "localizations" : {
         "fr" : {
@@ -6459,6 +6463,9 @@
           }
         }
       }
+    },
+    "%@ · Filtered" : {
+
     },
     "%@ · SSL" : {
       "localizations" : {
@@ -28313,6 +28320,9 @@
         }
       }
     },
+    "%1$lld row written to %2$@." : {
+
+    },
     "%1$lld rows changed in %2$@." : {
       "localizations" : {
         "fr" : {
@@ -28514,6 +28524,9 @@
           }
         }
       }
+    },
+    "%1$lld rows written to %2$@." : {
+
     },
     "%1$lld statements executed, %2$lld failed" : {
       "comment" : "The number of statements that were skipped and the number of statements that failed.",
@@ -40626,6 +40639,9 @@
           }
         }
       }
+    },
+    "~^[%lld row](inflect: true) to export" : {
+
     },
     "⌘K" : {
       "localizations" : {
@@ -64626,6 +64642,8 @@
       }
     },
     "Advanced Options" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -67176,6 +67194,15 @@
         }
       }
     },
+    "All matching rows" : {
+
+    },
+    "All matching rows (%@)" : {
+
+    },
+    "All matching rows (~%@)" : {
+
+    },
     "All Objects" : {
       "localizations" : {
         "fr" : {
@@ -67215,6 +67242,9 @@
           }
         }
       }
+    },
+    "All result sets (%@)" : {
+
     },
     "All rights reserved." : {
       "extractionState" : "stale",
@@ -67337,6 +67367,9 @@
         }
       }
     },
+    "All rows (%@)" : {
+
+    },
     "All Rows (%@)" : {
       "localizations" : {
         "fr" : {
@@ -67376,6 +67409,9 @@
           }
         }
       }
+    },
+    "All rows (~%@)" : {
+
     },
     "all rows pending delete" : {
       "localizations" : {
@@ -107846,6 +107882,9 @@
         }
       }
     },
+    "Choose an uncompressed text format to copy results." : {
+
+    },
     "Choose another expiry to create the link." : {
       "localizations" : {
         "fr" : {
@@ -132338,6 +132377,12 @@
         }
       }
     },
+    "Copied %lld row to the clipboard." : {
+
+    },
+    "Copied %lld rows to the clipboard." : {
+
+    },
     "Copied to clipboard" : {
       "localizations" : {
         "fr" : {
@@ -132379,6 +132424,9 @@
       }
     },
     "Copied to My Queries" : {
+
+    },
+    "Copied to the clipboard." : {
 
     },
     "Copied!" : {
@@ -136608,6 +136656,9 @@
           }
         }
       }
+    },
+    "Copy to Clipboard" : {
+
     },
     "Copy to My Queries" : {
 
@@ -154544,6 +154595,9 @@
           }
         }
       }
+    },
+    "Current page (%@)" : {
+
     },
     "Current Query" : {
       "localizations" : {
@@ -198810,6 +198864,12 @@
         }
       }
     },
+    "Export ^[%lld row](inflect: true)" : {
+
+    },
+    "Export ~^[%lld row](inflect: true)" : {
+
+    },
     "Export Activity Log" : {
       "localizations" : {
         "fr" : {
@@ -198849,6 +198909,9 @@
           }
         }
       }
+    },
+    "Export All Rows" : {
+
     },
     "Export as PNG" : {
       "extractionState" : "stale",
@@ -199939,6 +200002,9 @@
           }
         }
       }
+    },
+    "Export Result…" : {
+
     },
     "Export Results" : {
       "localizations" : {
@@ -258579,6 +258645,9 @@
         }
       }
     },
+    "Loaded rows (%@)" : {
+
+    },
     "Loading" : {
       "localizations" : {
         "fr" : {
@@ -308152,6 +308221,9 @@
         }
       }
     },
+    "Only loaded rows can be copied." : {
+
+    },
     "Only one condition applied" : {
       "localizations" : {
         "fr" : {
@@ -340022,6 +340094,9 @@
         }
       }
     },
+    "Re-runs the query on the server to stream every row." : {
+
+    },
     "Reaches only servers on the internet" : {
       "localizations" : {
         "fr" : {
@@ -359781,6 +359856,9 @@
         }
       }
     },
+    "Result %lld" : {
+
+    },
     "Result Charts" : {
       "localizations" : {
         "fr" : {
@@ -366876,6 +366954,9 @@
           }
         }
       }
+    },
+    "Rows:" : {
+
     },
     "Rule column" : {
       "localizations" : {
@@ -384360,6 +384441,12 @@
           }
         }
       }
+    },
+    "Selected row (%@)" : {
+
+    },
+    "Selected rows (%@)" : {
+
     },
     "Selected Rows (%@)" : {
       "localizations" : {
@@ -405383,6 +405470,9 @@
         }
       }
     },
+    "Some result sets have more rows than are loaded. Only the loaded rows are exported." : {
+
+    },
     "Some rows are no longer in the table, so their values could not be read." : {
       "localizations" : {
         "fr" : {
@@ -407941,6 +408031,9 @@
           }
         }
       }
+    },
+    "Split SQL exports can't be copied to the clipboard. Set Split every to One file, or save to a file instead." : {
+
     },
     "Splitting Column…" : {
       "localizations" : {
@@ -426998,6 +427091,9 @@
           }
         }
       }
+    },
+    "Table:" : {
+
     },
     "TablePro" : {
       "localizations" : {
@@ -547236,6 +547332,9 @@
           }
         }
       }
+    },
+    "Written to %@." : {
+
     },
     "X Axis" : {
       "localizations" : {

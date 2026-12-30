@@ -15,14 +15,50 @@ internal enum TransferResults {
 
     internal static let exportSuppressionKey = "hideExportSuccessDialog"
 
-    internal static func exportSucceeded(warnings: [String], notes: [String] = []) -> TransferResult {
-        TransferResult(
+    internal static func exportSucceeded(
+        rowCount: Int? = nil,
+        destinationName: String? = nil,
+        copiedToClipboard: Bool = false,
+        warnings: [String],
+        notes: [String] = []
+    ) -> TransferResult {
+        var parts: [String] = []
+        if let summary = exportSummary(rowCount: rowCount, destinationName: destinationName, copiedToClipboard: copiedToClipboard) {
+            parts.append(summary)
+        }
+        parts.append(contentsOf: notes)
+        parts.append(contentsOf: warnings)
+        return TransferResult(
             outcome: warnings.isEmpty ? .succeeded : .succeededWithIssues,
             title: warnings.isEmpty
                 ? String(localized: "Export completed")
                 : String(localized: "Export completed with warnings"),
-            message: (notes + warnings).joined(separator: "\n\n")
+            message: parts.joined(separator: "\n\n")
         )
+    }
+
+    private static func exportSummary(
+        rowCount: Int?,
+        destinationName: String?,
+        copiedToClipboard: Bool
+    ) -> String? {
+        if copiedToClipboard {
+            guard let rowCount, rowCount > 0 else {
+                return String(localized: "Copied to the clipboard.")
+            }
+            let template = rowCount == 1
+                ? String(localized: "Copied %lld row to the clipboard.")
+                : String(localized: "Copied %lld rows to the clipboard.")
+            return String(format: template, Int64(rowCount))
+        }
+        guard let destinationName else { return nil }
+        guard let rowCount, rowCount > 0 else {
+            return String(format: String(localized: "Written to %@."), destinationName)
+        }
+        let template = rowCount == 1
+            ? String(localized: "%1$lld row written to %2$@.")
+            : String(localized: "%1$lld rows written to %2$@.")
+        return String(format: template, Int64(rowCount), destinationName)
     }
 
     internal static func transferSucceeded(

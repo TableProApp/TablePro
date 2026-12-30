@@ -91,6 +91,15 @@ nonisolated public struct CSVExportOptions: Equatable, Codable, Sendable {
     /// so a choice made for UTF-8 survives a detour through Windows-1252.
     public var writesByteOrderMark: Bool = false
 
+    var modifiedAdvancedOptionCount: Int {
+        let defaults = CSVExportOptions()
+        return [
+            quoteHandling != defaults.quoteHandling,
+            lineBreak != defaults.lineBreak,
+            decimalFormat != defaults.decimalFormat
+        ].filter { $0 }.count
+    }
+
     public init() {}
 
     /// A synthesized `init(from:)` throws `keyNotFound` for a key the saved payload predates and

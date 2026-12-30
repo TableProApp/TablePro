@@ -11,22 +11,26 @@ import TableProPluginKit
 final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable {
     private let base: any PluginExportDataSource
     private let policy: MaskingPolicy
-    private let streamsTables: Bool
+    private let source: Source
 
-    /// `streamsTables` is false when the export table is a query result named after its output file, so a
-    /// `table.column` rule matches by column name instead of by that name.
+    // A result's output name can be a file name or a user-chosen INSERT target.
+    enum Source {
+        case tables
+        case result(table: String?)
+    }
+
     static func wrapping(
         _ base: any PluginExportDataSource,
         policy: MaskingPolicy,
-        streamsTables: Bool = true
+        source: Source = .tables
     ) -> any PluginExportDataSource {
-        policy.isEmpty ? base : MaskingExportDataSource(base: base, policy: policy, streamsTables: streamsTables)
+        policy.isEmpty ? base : MaskingExportDataSource(base: base, policy: policy, source: source)
     }
 
-    init(base: any PluginExportDataSource, policy: MaskingPolicy, streamsTables: Bool = true) {
+    init(base: any PluginExportDataSource, policy: MaskingPolicy, source: Source = .tables) {
         self.base = base
         self.policy = policy
-        self.streamsTables = streamsTables
+        self.source = source
     }
 
     var databaseTypeId: String { base.databaseTypeId }
@@ -95,7 +99,10 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
     }
 
     private func sourceTable(_ name: String) -> String? {
-        streamsTables ? name : nil
+        switch source {
+        case .tables: name
+        case .result(let table): table
+        }
     }
 
     func execute(query: String) async throws -> PluginQueryResult {

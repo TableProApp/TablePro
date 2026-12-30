@@ -372,10 +372,207 @@ extension MainContentCoordinator {
         return rows
     }
 
-    func openExportQueryResultsDialog() {
+    func exportableRows(of resultSet: ResultSet, in tab: QueryTab, activeResultSetId: UUID?) -> TableRows {
+        guard activeResultSetId == resultSet.id else { return resultSet.tableRows }
+        return exportedRows(of: tab)
+    }
+
+    func hasExportableRows(of resultSet: ResultSet, in tab: QueryTab, activeResultSetId: UUID?) -> Bool {
+        guard activeResultSetId == resultSet.id else { return !resultSet.tableRows.rows.isEmpty }
+        return !tabSessionRegistry.tableRows(for: tab.id).rows.isEmpty
+    }
+
+    func openExportQueryResultsDialog(selectedRowIDs: [RowID]? = nil, preferSelected: Bool = false) {
         guard let tab = tabManager.selectedTab,
               !tabSessionRegistry.tableRows(for: tab.id).rows.isEmpty else { return }
+        pendingResultExportSelection = (rowIDs: selectedRowIDs, preferSelected: preferSelected)
         activeSheet = .exportQueryResults
+    }
+
+    func makeQueryResultExportRequest(
+        for tab: QueryTab,
+        connection: DatabaseConnection,
+        explicitSelectedRowIDs: [RowID]? = nil,
+        preferSelected: Bool = false
+    ) -> QueryResultExportRequest {
+        let tableRows = exportedRows(of: tab)
+        let fillUnloaded = unloadedValueFill(for: tab)
+        let rawSelected = explicitSelectedRowIDs ?? (activeGridModel?.selectedRowIDs ?? [])
+        let selectedSet = Set(rawSelected.filter { tableRows.index(of: $0) != nil })
+
+        let hasUnloadedRows: Bool = switch tab.tabType {
+        case .query:
+            tab.pagination.hasMoreRows
+        case .table:
+            tab.pagination.hasUnloadedRows(loadedRowCount: tableRows.fetchedRowCount)
+                || tab.pagination.currentPage > 1
+        default:
+            false
+        }
+
+        let streamingQuery: String?
+        if hasUnloadedRows {
+            switch tab.tabType {
+            case .query:
+                streamingQuery = exportsByRunningAgain(tab) ? tab.pagination.baseQueryForMore : nil
+            case .table:
+                streamingQuery = filterCoordinator.viewSQL(for: tab)
+            default:
+                streamingQuery = nil
+            }
+        } else {
+            streamingQuery = nil
+        }
+
+        var scopes: [QueryResultExportScope] = []
+        if !selectedSet.isEmpty, selectedSet.count < tableRows.count {
+            let count = selectedSet.count
+            let title = count == 1
+                ? String(format: String(localized: "Selected row (%@)"), count.formatted())
+                : String(format: String(localized: "Selected rows (%@)"), count.formatted())
+            scopes.append(QueryResultExportScope(
+                id: QueryResultExportScopeID.selected,
+                title: title,
+                rowCount: count,
+                source: .rows(tableRows: tableRows, selectedRowIDs: selectedSet, fillUnloaded: fillUnloaded)
+            ))
+        }
+
+        let loadedCount = tableRows.count
+        let loadedTitle: String
+        if hasUnloadedRows {
+            loadedTitle = tab.tabType == .table
+                ? String(format: String(localized: "Current page (%@)"), loadedCount.formatted())
+                : String(format: String(localized: "Loaded rows (%@)"), loadedCount.formatted())
+        } else {
+            loadedTitle = String(format: String(localized: "All rows (%@)"), loadedCount.formatted())
+        }
+        let partialNotice: String? = (hasUnloadedRows && streamingQuery == nil)
+            ? String(localized: "The result has more rows than are loaded. Only the loaded ones are exported.")
+            : nil
+        scopes.append(QueryResultExportScope(
+            id: QueryResultExportScopeID.loaded,
+            title: loadedTitle,
+            rowCount: loadedCount,
+            notice: partialNotice,
+            noticeSeverity: .warning,
+            source: .rows(tableRows: tableRows, selectedRowIDs: nil, fillUnloaded: fillUnloaded)
+        ))
+
+        if let streamingQuery {
+            let isFilteredTable = tab.tabType == .table && tab.filterState.isFiltering
+            let rowCount: Int?
+            let isApproximate: Bool
+            let allTitle: String
+            if tab.pagination.hasExactRowCount, let exactTotal = tab.pagination.totalRowCount {
+                rowCount = exactTotal
+                isApproximate = false
+                allTitle = isFilteredTable
+                    ? String(format: String(localized: "All matching rows (%@)"), exactTotal.formatted())
+                    : String(format: String(localized: "All rows (%@)"), exactTotal.formatted())
+            } else if let approxTotal = tab.pagination.totalRowCount {
+                rowCount = approxTotal
+                isApproximate = true
+                allTitle = isFilteredTable
+                    ? String(format: String(localized: "All matching rows (~%@)"), approxTotal.formatted())
+                    : String(format: String(localized: "All rows (~%@)"), approxTotal.formatted())
+            } else {
+                rowCount = nil
+                isApproximate = false
+                allTitle = isFilteredTable
+                    ? String(localized: "All matching rows")
+                    : String(localized: "All rows")
+            }
+            scopes.append(QueryResultExportScope(
+                id: QueryResultExportScopeID.all,
+                title: allTitle,
+                rowCount: rowCount,
+                isApproximateRowCount: isApproximate,
+                notice: String(localized: "Re-runs the query on the server to stream every row."),
+                noticeSeverity: .info,
+                source: .streamingQuery(
+                    query: streamingQuery,
+                    sourceTableName: tab.tabType == .table
+                        ? tab.tableContext.tableName
+                        : tab.display.activeResultSet?.origin?.tableName,
+                    generatedColumns: tableRows.generatedColumns
+                )
+            ))
+        }
+
+        if tab.tabType == .query, let combined = makeAllResultSetsScope(for: tab) {
+            scopes.append(combined)
+        }
+
+        let hasSelectedScope = scopes.contains { $0.id == QueryResultExportScopeID.selected }
+        let initialScopeId: String
+        if preferSelected, selectedSet.count > 1 {
+            initialScopeId = hasSelectedScope ? QueryResultExportScopeID.selected : QueryResultExportScopeID.loaded
+        } else if streamingQuery != nil {
+            initialScopeId = QueryResultExportScopeID.all
+        } else {
+            initialScopeId = QueryResultExportScopeID.loaded
+        }
+
+        let title: String
+        if tab.tabType == .table, let tableName = tab.tableContext.tableName {
+            title = tab.filterState.isFiltering
+                ? String(format: String(localized: "%@ · Filtered"), tableName)
+                : tableName
+        } else if tab.display.resultSets.count > 1, let active = tab.display.activeResultSet,
+                  let activeIndex = tab.display.resultSets.firstIndex(where: { $0.id == active.id }) {
+            let labels = ResultSetMenuModel.displayLabels(for: tab.display.resultSets.map(\.label))
+            title = labels.indices.contains(activeIndex) ? labels[activeIndex] : String(localized: "Query Results")
+        } else if let label = tab.display.activeResultSet?.label.nilIfEmpty {
+            title = label
+        } else {
+            title = String(localized: "Query Results")
+        }
+
+        let defaultName = tab.tableContext.tableName ?? "query_results"
+        return QueryResultExportRequest(
+            connection: connection,
+            executionScope: scope(for: tab),
+            title: title,
+            suggestedFileName: defaultName,
+            defaultSQLTableName: defaultName,
+            scopes: scopes,
+            initialScopeId: initialScopeId
+        )
+    }
+
+    private func makeAllResultSetsScope(for tab: QueryTab) -> QueryResultExportScope? {
+        let activeId = tab.display.activeResultSet?.id
+        let exportableSets = tab.display.resultSets.compactMap { resultSet -> (resultSet: ResultSet, rows: TableRows)? in
+            let rows = exportableRows(of: resultSet, in: tab, activeResultSetId: activeId)
+            guard !rows.rows.isEmpty else { return nil }
+            return (resultSet: resultSet, rows: rows)
+        }
+        guard exportableSets.count > 1 else { return nil }
+        // Display labels can contain SQL literals and comments that must not leave the editor.
+        let origins = exportableSets.map { $0.resultSet.origin?.tableName?.nilIfEmpty }
+        let names = QueryResultExportRequest.uniqueSetNames(for: origins)
+        let namedSets = zip(names, exportableSets).map { name, entry in
+            var rows = entry.rows
+            rows.generatedColumns = []
+            return QueryResultExportNamedSet(name: name, tableRows: rows)
+        }
+        let hasTruncatedSet = exportableSets.contains { entry in
+            entry.resultSet.id == activeId
+                ? (entry.resultSet.isTruncated || tab.pagination.hasMoreRows)
+                : entry.resultSet.isTruncated
+        }
+        let totalSetRows = namedSets.reduce(0) { $0 + $1.tableRows.count }
+        return QueryResultExportScope(
+            id: QueryResultExportScopeID.allResultSets,
+            title: String(format: String(localized: "All result sets (%@)"), namedSets.count.formatted()),
+            rowCount: totalSetRows,
+            notice: hasTruncatedSet
+                ? String(localized: "Some result sets have more rows than are loaded. Only the loaded rows are exported.")
+                : nil,
+            noticeSeverity: .warning,
+            source: .resultSets(namedSets)
+        )
     }
 
     // Whether Import Data has anywhere to go, asked without the refusal alert the panel itself raises.

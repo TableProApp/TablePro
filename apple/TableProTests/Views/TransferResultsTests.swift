@@ -123,6 +123,37 @@ struct TransferResultsTests {
         #expect(warned.message == "Wrote 3 files.\n\nColumn x was cut.")
     }
 
+    @Test("An export reports row counts, destination file names, and clipboard copies")
+    func exportSucceededSummary() {
+        let file = TransferResults.exportSucceeded(
+            rowCount: 6,
+            destinationName: "album-results.csv",
+            warnings: []
+        )
+        #expect(file.message == "6 rows written to album-results.csv.")
+
+        let single = TransferResults.exportSucceeded(
+            rowCount: 1,
+            destinationName: "album.csv",
+            warnings: []
+        )
+        #expect(single.message == "1 row written to album.csv.")
+
+        let clipboard = TransferResults.exportSucceeded(
+            rowCount: 4,
+            copiedToClipboard: true,
+            warnings: []
+        )
+        #expect(clipboard.message == "Copied 4 rows to the clipboard.")
+
+        let singleClipboard = TransferResults.exportSucceeded(
+            rowCount: 1,
+            copiedToClipboard: true,
+            warnings: []
+        )
+        #expect(singleClipboard.message == "Copied 1 row to the clipboard.")
+    }
+
     @Test("A transfer reports its rows, tables and destination")
     func transferSucceeded() {
         let result = TransferResults.transferSucceeded(

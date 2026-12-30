@@ -25,36 +25,26 @@ extension MainContentView {
             )
         case .exportQueryResults:
             if let tab = coordinator.tabManager.selectedTab {
-                let fileName = tab.tableContext.tableName ?? "query_results"
-                if coordinator.exportsByRunningAgain(tab), let baseQuery = tab.pagination.baseQueryForMore {
-                    ExportDialog(
-                        isPresented: dismissBinding,
-                        mode: .streamingQuery(
-                            connection: connectionWithCurrentDatabase,
-                            query: baseQuery,
-                            suggestedFileName: fileName
-                        ),
-                        sheetWork: coordinator.sheetWork
-                    )
-                } else {
-                    ExportDialog(
-                        isPresented: dismissBinding,
-                        mode: .queryResults(
-                            connection: connectionWithCurrentDatabase,
-                            tableRows: coordinator.exportedRows(of: tab),
-                            suggestedFileName: fileName,
-                            fillUnloaded: coordinator.unloadedValueFill(for: tab),
-                            hasMoreRows: tab.pagination.hasMoreRows
-                        ),
-                        sheetWork: coordinator.sheetWork
-                    )
-                }
+                let selection = coordinator.pendingResultExportSelection
+                let request = coordinator.makeQueryResultExportRequest(
+                    for: tab,
+                    connection: connectionWithCurrentDatabase,
+                    explicitSelectedRowIDs: selection?.rowIDs,
+                    preferSelected: selection?.preferSelected ?? false
+                )
+                ExportDialog(
+                    isPresented: dismissBinding,
+                    mode: .queryResult(request),
+                    sheetWork: coordinator.sheetWork,
+                    onCopy: { exportCopyNotice = $0 }
+                )
             }
         case .exportDataSource(let request):
             ExportDialog(
                 isPresented: dismissBinding,
                 mode: .dataSource(request),
-                sheetWork: coordinator.sheetWork
+                sheetWork: coordinator.sheetWork,
+                onCopy: { exportCopyNotice = $0 }
             )
         case .importDialog(let formatId):
             ImportDialog(

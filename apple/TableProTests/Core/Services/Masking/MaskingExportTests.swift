@@ -125,7 +125,7 @@ struct MaskingExportTests {
     @Test("A query export named after its file matches a table.column rule by column, not by the file name")
     func queryExportIgnoresTheFileName() async throws {
         let usersOnly = MaskingPolicy(rules: [MaskingRule(pattern: "users.email")])
-        let source = MaskingExportDataSource.wrapping(FixedRowsDataSource.customers, policy: usersOnly, streamsTables: false)
+        let source = MaskingExportDataSource.wrapping(FixedRowsDataSource.customers, policy: usersOnly, source: .result(table: nil))
 
         let rows = try await Self.collect(source.streamRows(table: "results", databaseName: ""))
 

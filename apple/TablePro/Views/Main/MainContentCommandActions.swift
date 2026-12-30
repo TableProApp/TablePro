@@ -1014,12 +1014,19 @@ final class MainContentCommandActions: ObservableObject {
     }
 
     func exportQueryResults() {
+        exportQueryResults(selectedRowIDs: nil, preferSelected: false)
+    }
+
+    func exportQueryResults(selectedRowIDs: [RowID]?, preferSelected: Bool) {
         guard let coordinator, coordinator.admitsSheetCommand() else { return }
         if let tab = coordinator.tabManager.selectedTab, tab.tabType == .tableHealth {
             coordinator.openTableHealthExport(forTab: tab.id)
             return
         }
-        coordinator.openExportQueryResultsDialog()
+        coordinator.openExportQueryResultsDialog(
+            selectedRowIDs: selectedRowIDs,
+            preferSelected: preferSelected
+        )
     }
 
     func shareQuery() {

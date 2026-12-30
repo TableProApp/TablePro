@@ -197,8 +197,15 @@ final class DataTabGridAdapter: DataGridDataSource, DataGridActions {
     }
 
     func gridExportResults() {
+        gridExportResults([])
+    }
+
+    func gridExportResults(_ rowIDs: [RowID]) {
         guard ownsWindowState else { return }
-        coordinator?.commandActions?.exportQueryResults()
+        coordinator?.commandActions?.exportQueryResults(
+            selectedRowIDs: rowIDs,
+            preferSelected: rowIDs.count > 1
+        )
     }
 
     func gridShareResult() {

@@ -14,6 +14,25 @@ struct ResultSetMenuEntry: Equatable, Identifiable {
     let ordinal: Int
     // Whether it holds columns to compare: a plan, an error or a statement that returned no rows does not.
     let isComparable: Bool
+    let isExportable: Bool
+
+    init(
+        id: UUID,
+        label: String,
+        isPinned: Bool,
+        isActive: Bool,
+        ordinal: Int,
+        isComparable: Bool,
+        isExportable: Bool = false
+    ) {
+        self.id = id
+        self.label = label
+        self.isPinned = isPinned
+        self.isActive = isActive
+        self.ordinal = ordinal
+        self.isComparable = isComparable
+        self.isExportable = isExportable
+    }
 }
 
 // Backs both the tab row and the pull-down, so the two never disagree on names or on what can close.
@@ -114,6 +133,10 @@ struct ResultSetMenuModel: Equatable {
 
     func canCompare(_ entry: ResultSetMenuEntry) -> Bool {
         entry.isComparable
+    }
+
+    func canExport(_ entry: ResultSetMenuEntry) -> Bool {
+        entry.isExportable
     }
 
     // Counts Characters, so an emoji or a combining mark is never cut into a replacement character.
