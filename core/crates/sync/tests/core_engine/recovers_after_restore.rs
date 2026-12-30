@@ -306,9 +306,56 @@ async fn what_a_device_cannot_open_costs_it_no_password_and_says_why_its_edit_wa
     // Out of reach, and still stored.
     assert_eq!(password(&world.editor, &world, BEFORE).await, None);
     assert_eq!(stored_passwords(&world.editor, &world), passwords);
+
+    // Saved again, the item asks the person about their edit and the password opens.
+    let saved = orders(&new, &world, "select 'new'", "select 'newer'").await;
+    assert_eq!((saved.unsent, saved.problem), (0, None));
     share(&new, &world, BEFORE, "again").await;
     settle(&everyone).await;
+    asked_about_orders(&world, &new, "select 'newer'").await;
     assert_eq!(password(&world.editor, &world, BEFORE).await.as_deref(), Some("again"));
+}
+
+async fn asked_about_orders(world: &World, new: &Device, theirs: &str) {
+    let listed = world.editor.sync.unsent_team_edits().await.unwrap();
+    assert!(
+        matches!(&listed[..], [edit] if edit.state == UnsentState::Conflict),
+        "{listed:?}"
+    );
+    assert_eq!(problem(&world.editor, world.team).await, None);
+    for device in [new, &world.viewer] {
+        assert_eq!(sql(device, world.team, FIRST).as_deref(), Some(theirs));
+    }
+}
+
+// The way out the owner has: a new recovery key, then the items and passwords saved again.
+#[tokio::test]
+async fn what_the_owner_saves_again_reaches_a_device_past_the_version_it_refused() {
+    let (world, new, key) = stopped().await;
+    let everyone = [&new, &world.editor, &world.viewer];
+    assert_eq!(password(&world.editor, &world, BEFORE).await.as_deref(), Some("before"));
+    orders(&new, &world, "select 1", "select 'new'").await;
+    share(&new, &world, BEFORE, "changed").await;
+    settle(&everyone).await;
+    new.replace(key).await;
+    settle(&everyone).await;
+
+    orders(&new, &world, "select 'new'", "select 'newer'").await;
+    let added = TeamEdit {
+        opened: None,
+        edited: query(SECOND, "Users", "select 2"),
+    };
+    save(&new, &world, added).await;
+    share(&new, &world, BEFORE, "again").await;
+    settle(&everyone).await;
+    assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 'newer'"));
+    assert_eq!(sql(&world.editor, world.team, SECOND).as_deref(), Some("select 2"));
+    assert_eq!(password(&world.editor, &world, BEFORE).await.as_deref(), Some("again"));
+
+    let saved = orders(&world.editor, &world, "select 'newer'", "select 'mine'").await;
+    assert_eq!((saved.unsent, saved.problem), (0, None));
+    settle(&everyone).await;
+    assert_eq!(sql(&new, world.team, FIRST).as_deref(), Some("select 'mine'"));
 }
 
 // What the two changes don't cover: the server lost a new recovery key. A teammate who followed it never takes the old
