@@ -113,6 +113,16 @@ struct ConnectionFieldTrustTests {
         #expect(ConnectionFieldCatalog.portable(fields, keepingLocalCredentials: true) == fields)
     }
 
+    @Test("An access token's connection keeps its method through an import, and a browser sign-in doesn't")
+    func portableKeepsTheAccessTokenMethod() {
+        let token = ["mssqlAuthMethod": "entra", "entraSignIn": "token"]
+        #expect(ConnectionFieldCatalog.portable(token, keepingLocalCredentials: false) == token)
+
+        let browser = ["mssqlAuthMethod": "entra", "entraSignIn": "browser"]
+        #expect(ConnectionFieldCatalog.portable(browser, keepingLocalCredentials: false) == ["entraSignIn": "browser"])
+        #expect(ConnectionFieldCatalog.portable(["mssqlAuthMethod": "entra"], keepingLocalCredentials: false).isEmpty)
+    }
+
     @Test("InfluxDB, Qdrant and Schema Registry keep their settings and endpoint and leave their tokens behind")
     func httpEngineFieldsTravelByClass() {
         let fields = [

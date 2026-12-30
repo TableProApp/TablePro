@@ -8,29 +8,39 @@ const MSSQL: &str = "mssql";
 const METHOD_FIELD: &str = "mssqlAuthMethod";
 const ENTRA_SIGN_IN_FIELD: &str = "entraSignIn";
 
-impl SavedConnection {
-    // The Apple apps' store names the engine as the Mac does.
-    fn is_sql_server(&self) -> bool {
-        core_driver(&self.driver_id) == MSSQL
-    }
+// The Apple apps' store and the sync records name the engine as the Mac does.
+fn is_sql_server(driver: &str) -> bool {
+    core_driver(driver) == MSSQL
+}
 
+// How a connection signs in, by its engine's name, its `auth_mode` and its fields, for a stored one and a sync record.
+pub fn login_mode_of<'a>(
+    driver: &str,
+    auth_mode: AuthMode,
+    field: impl Fn(&'static str) -> Option<&'a str>,
+) -> AuthMode {
+    if !is_sql_server(driver) || auth_mode != AuthMode::Password {
+        return auth_mode;
+    }
+    // A method of `windows` stays a password login: signing in with this computer's own ticket or account would need
+    // the person's consent on a shared connection first.
+    match (field(METHOD_FIELD), field(ENTRA_SIGN_IN_FIELD)) {
+        (Some("entra"), Some("token")) => AuthMode::EntraToken,
+        _ => AuthMode::Password,
+    }
+}
+
+impl SavedConnection {
     // How the connection signs in. `auth_mode` alone misses what a Mac wrote, so everything but the store and the sync
     // record reads this.
     pub fn login_mode(&self) -> AuthMode {
-        if !self.is_sql_server() || self.auth_mode != AuthMode::Password {
-            return self.auth_mode;
-        }
-        let field = |key: &str| self.details.additional_fields.get(key).map(String::as_str);
-        // A method of `windows` stays a password login: signing in with this computer's own ticket or account would
-        // need the person's consent on a shared connection first.
-        match (field(METHOD_FIELD), field(ENTRA_SIGN_IN_FIELD)) {
-            (Some("entra"), Some("token")) => AuthMode::EntraToken,
-            _ => AuthMode::Password,
-        }
+        login_mode_of(&self.driver_id, self.auth_mode, |key| {
+            self.details.additional_fields.get(key).map(String::as_str)
+        })
     }
 
     pub fn set_login_mode(&mut self, mode: AuthMode) {
-        if !self.is_sql_server() {
+        if !is_sql_server(&self.driver_id) {
             self.auth_mode = mode;
             return;
         }
@@ -68,7 +78,7 @@ impl SavedConnection {
         let (was, now) = (sign_in(before), sign_in(self));
         let left_windows = was[0] != now[0] && was[0].as_deref() == Some("windows");
         let chose_entra = was != now && now[0].as_deref() == Some("entra");
-        if self.is_sql_server() && (left_windows || chose_entra) {
+        if is_sql_server(&self.driver_id) && (left_windows || chose_entra) {
             self.auth_mode = AuthMode::Password;
         }
     }

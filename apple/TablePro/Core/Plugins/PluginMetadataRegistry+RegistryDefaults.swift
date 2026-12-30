@@ -348,6 +348,7 @@ extension PluginMetadataRegistry {
                     defaultSSLMode: .preferred,
                     verifiesServerWithSystemTrust: true,
                     supportsClientCertificates: false,
+                    fieldsRequiringDriverSupport: ["entraSignIn"],
                     supportsPrincipalConnectionLimit: false,
                     supportsRoleLogin: false,
                     readsCheckListsFromDDL: false,

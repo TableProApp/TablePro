@@ -56,6 +56,7 @@ pub use import_file::{ImportChange, ImportEntry, ImportPreview, ImportReport};
 pub use library::{LibraryRead, LibraryWrite, Rebuilt};
 pub use libsql::{NamedServer, RecordedServer};
 pub use list::{ConnectionList, ConnectionListSnapshot, ConnectionListState};
+pub use mssql::login_mode_of;
 pub use profiles::{CredentialPassword, CredentialProfile, SshProfile};
 pub use projects::ProjectMembership;
 pub use saved_connection::SavedConnection;

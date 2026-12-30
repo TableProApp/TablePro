@@ -20,24 +20,27 @@ enum EntraSignInService {
         defer { presenter.close() }
         presenter.show(parent: window)
 
+        let token: EntraToken
         do {
-            let token = try await presenter.untilStopped {
+            token = try await presenter.untilStopped {
                 try await browser.run { url in await presenter.openBrowser(url) }
             }
-            EntraKeychainTokenStore.shared.save(
-                EntraStoredToken(token),
-                key: EntraCredentialResolver.cacheKey(fields: fields)
-            )
         } catch where presenter.wantsCode {
-            try await presenter.untilStopped {
-                try await EntraCredentialResolver.shared.signIn(
-                    fields: fields,
-                    presentCode: { url, code in
+            token = try await presenter.untilStopped {
+                try await EntraOAuth.signIn(
+                    tenantId: EntraAppRegistration.tenantId(from: fields),
+                    clientId: clientId,
+                    openVerificationURL: { url, code in
                         Task { @MainActor in presenter.showCode(code, url: url) }
                     }
                 )
             }
         }
+        // Only here, so a token that arrives after Cancel is never kept.
+        EntraKeychainTokenStore.shared.save(
+            EntraStoredToken(token),
+            key: EntraCredentialResolver.cacheKey(fields: fields)
+        )
     }
 
     static func signOut(fields: [String: String]) async {

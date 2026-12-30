@@ -39,7 +39,11 @@ public enum ConnectionFieldCatalog {
     // Import and export share this, so a saved row and the same row read back from its export compare equal.
     // A selector set to a plain value (`mssqlAuthMethod=sql`) is a setting, so only a value that uses a local credential drops.
     public static func portable(_ fields: [String: String], keepingLocalCredentials: Bool) -> [String: String] {
-        fields.filter { key, value in
+        // The token is the connection's own password, so it signs in with nothing this device holds. Without the method,
+        // the token would go out as a SQL Server password.
+        let takesEntraToken = fields["mssqlAuthMethod"] == "entra" && fields["entraSignIn"] == "token"
+        return fields.filter { key, value in
+            if key == "mssqlAuthMethod", takesEntraToken { return true }
             if ConnectionSecretOptions.isSecret(key: key, value: value) { return false }
             switch trust(of: key) {
             case .setting, .destination, .localFile:

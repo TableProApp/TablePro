@@ -215,6 +215,23 @@ struct ConnectionEditorStoreAuthTests {
         #expect(store.draft.credentials.password == "hunter2")
     }
 
+    @Test("Changing the sign-in never brings back the key of the file the connection used to open")
+    func fileKeyStaysGone() throws {
+        let fixture = try ConnectionEditorStoreFixture()
+        let row = connection(source: nil, type: .sqlite)
+        fixture.seed([row])
+        #expect(fixture.storage.savePassword("file-key", for: row.id))
+        let store = fixture.makeStore(.edit(connectionId: row.id))
+        #expect(store.draft.credentials.password == "file-key")
+
+        store.retype(to: .mssql)
+        store.setFieldValue("entra", for: "mssqlAuthMethod")
+        store.setFieldValue("token", for: "entraSignIn")
+        store.setFieldValue("sql", for: "mssqlAuthMethod")
+
+        #expect(store.draft.credentials.password.isEmpty)
+    }
+
     @Test("A connection with only a source can still be saved as a profile")
     func sourceAloneIsPromotable() throws {
         let fixture = try ConnectionEditorStoreFixture()

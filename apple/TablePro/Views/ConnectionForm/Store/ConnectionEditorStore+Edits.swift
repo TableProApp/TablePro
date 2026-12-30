@@ -106,7 +106,8 @@ extension ConnectionEditorStore {
             next.setFieldValue(value, for: fieldID)
             guard takesToken(next) != tookToken else { return }
             // A password is no access token, nor the other way round. Going back brings back the one that was saved.
-            next.credentials.password = takesToken(baseline) == takesToken(next) ? baseline.credentials.password : ""
+            let bringsBackSaved = baseline.type == next.type && takesToken(baseline) == takesToken(next)
+            next.credentials.password = bringsBackSaved ? baseline.credentials.password : ""
         }
     }
 

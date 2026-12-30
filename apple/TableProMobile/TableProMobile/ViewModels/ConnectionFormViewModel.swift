@@ -599,9 +599,7 @@ final class ConnectionFormViewModel {
         if !hasNetworkTransport {
             sshEnabled = false
         }
-        let changesPasswordKind = type == .sqlite || oldType == .sqlite
-            || (existingPasswordIsToken && (type == .mssql || oldType == .mssql))
-        if changesPasswordKind {
+        if type == .sqlite || oldType == .sqlite || takesToken(as: type) != takesToken(as: oldType) {
             password = leavesPasswordBehind ? "" : storedSecrets.password
         }
         selectedFileURL = nil

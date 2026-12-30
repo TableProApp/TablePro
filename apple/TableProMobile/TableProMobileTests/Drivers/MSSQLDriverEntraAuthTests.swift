@@ -120,4 +120,19 @@ final class MSSQLDriverEntraAuthTests: XCTestCase {
         XCTAssertFalse(form.leavesPasswordBehind)
         XCTAssertEqual(form.entraSignIn, .token)
     }
+
+    @MainActor
+    func testTheFormShowsTheTokenSignInAnotherEngineKept() {
+        var saved = connection(fields: ["mssqlAuthMethod": "entra", "entraSignIn": "token"])
+        saved.type = .redis
+        let form = ConnectionFormViewModel(editing: saved)
+        form.password = "redis-password"
+        XCTAssertNil(form.entraSignIn)
+        XCTAssertFalse(form.leavesPasswordBehind)
+
+        form.type = .mssql
+        XCTAssertEqual(form.entraSignIn, .token)
+        XCTAssertEqual(form.password, "")
+        XCTAssertTrue(form.leavesPasswordBehind)
+    }
 }
