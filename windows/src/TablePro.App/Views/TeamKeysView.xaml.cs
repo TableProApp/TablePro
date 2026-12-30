@@ -475,6 +475,8 @@ public sealed partial class TeamKeysView : UserControl
                     : Strings.Get("TeamKeyStatus_RotationWaitsAdmin"),
             TeamKeyStatus.RotationDue when model.RotationWaitsFor is { Count: > 0 } waits =>
                 Strings.Format("TeamKeyStatus_RotationWaits", Names(waits)),
+            TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>
+                Strings.Sentences(TeamText.KeyStatus(status), Strings.Get("TeamKeyStatus_RotationDueManager")),
             _ => TeamText.KeyStatus(status),
         };
     }

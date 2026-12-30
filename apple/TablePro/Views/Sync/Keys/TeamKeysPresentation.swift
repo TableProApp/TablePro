@@ -378,6 +378,14 @@ internal enum TeamKeysFailureText {
             return String(localized: "This Mac can't do that right now.")
         case "sync.team_not_read":
             return String(localized: "This Mac is still reading the team from the server. Try again in a moment.")
+        case "sync.team_key_change_first":
+            return String(
+                localized: """
+                    Nothing changed, because the team key has to change first. If you used your recovery key on another \
+                    computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the \
+                    key has changed.
+                    """
+            )
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":

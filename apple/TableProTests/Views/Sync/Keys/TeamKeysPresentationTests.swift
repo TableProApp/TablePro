@@ -104,7 +104,7 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.action(for: bo, in: due, team: owner) == .confirm)
         let text = TeamKeysPresentation.rotationWaitsText(for: [bo], managesKeys: true)
         #expect(text.contains("Bo"))
-        #expect(text.contains("Compare the words"))
+        #expect(text.contains("compare the words"))
         #expect(!TeamKeysPresentation.rotationWaitsText(for: [bo], managesKeys: false).contains("Bo"))
     }
 

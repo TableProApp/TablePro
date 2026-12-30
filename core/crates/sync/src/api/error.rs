@@ -57,6 +57,9 @@ pub enum SyncError {
     // the key. The next pass of the team reads it (0051, `members`).
     #[error("this device has not read the team's {what} yet")]
     TeamNotRead { what: &'static str },
+    // A confirmation that adds nobody, in a team whose key has to change before anyone is added (0108).
+    #[error("the team's key has to change before anyone else is confirmed here")]
+    TeamKeyChangeFirst,
     // An approval or a conflict a pull changed since the person was shown it: nothing is decided, and the app shows
     // it again (0066, Rules).
     #[error("the {what} changed since it was shown")]
@@ -98,6 +101,7 @@ impl SyncError {
             Self::Unknown { .. } => "sync.unknown",
             Self::NotAllowed { .. } => "sync.not_allowed",
             Self::TeamNotRead { .. } => "sync.team_not_read",
+            Self::TeamKeyChangeFirst => "sync.team_key_change_first",
             Self::Changed { .. } => "sync.changed",
             Self::Cancelled => "sync.cancelled",
             Self::MoveIncomplete => "sync.move_incomplete",

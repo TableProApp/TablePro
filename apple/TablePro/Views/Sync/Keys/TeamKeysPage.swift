@@ -281,6 +281,14 @@ private struct TeamKeyStatusSection: View {
                     : String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
                 title: String(localized: "Rotate Team Key…")
             ) { model.asksRotation = true }
+            if model.team.managesKeys {
+                Text(verbatim: String(localized: """
+                    If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. \
+                    To change it from here instead, check who is on this team first.
+                    """))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .rotationWaits(let members):
             if model.team.managesKeys {
                 actionRow(
