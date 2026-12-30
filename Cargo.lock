@@ -704,7 +704,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "144e573728da132683b9488acd528274c790e07fc06ff81ee29f9d8f8b1041e0"
 dependencies = [
  "blowfish 0.10.0",
- "pbkdf2",
+ "pbkdf2 0.13.0",
  "sha2 0.11.3",
 ]
 
@@ -1541,6 +1541,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
+name = "crc32c"
+version = "0.6.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f132a176423ee852e8f0a35d43088d1850966b50745be818a88b76f64b1c6cb"
+dependencies = [
+ "rustc_version",
+]
+
+[[package]]
 name = "crc32fast"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2100,6 +2109,7 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer 0.10.4",
  "crypto-common 0.1.7",
+ "subtle",
 ]
 
 [[package]]
@@ -3404,7 +3414,16 @@ version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4aaa26c720c68b866f2c96ef5c1264b3e6f473fe5d4ce61cd44bbe913e553018"
 dependencies = [
- "hmac",
+ "hmac 0.13.0",
+]
+
+[[package]]
+name = "hmac"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
+dependencies = [
+ "digest 0.10.7",
 ]
 
 [[package]]
@@ -3826,6 +3845,12 @@ dependencies = [
  "block-padding 0.4.2",
  "hybrid-array",
 ]
+
+[[package]]
+name = "integer-encoding"
+version = "4.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14c00403deb17c3221a1fe4fb571b9ed0370b3dcd116553c77fa294a3d918699"
 
 [[package]]
 name = "ipconfig"
@@ -4359,6 +4384,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lz4"
+version = "1.28.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a20b523e860d03443e98350ceaac5e71c6ba89aea7d960769ec3ce37f4de5af4"
+dependencies = [
+ "lz4-sys",
+]
+
+[[package]]
+name = "lz4-sys"
+version = "1.11.1+lz4-1.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6bd8c0d6c6ed0cd30b3652886bb8711dc4bb01d637a68105a3d5158039b418e6"
+dependencies = [
+ "cc",
+ "libc",
+]
+
+[[package]]
 name = "lz4_flex"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4606,12 +4650,12 @@ dependencies = [
  "hickory-net",
  "hickory-proto",
  "hickory-resolver",
- "hmac",
+ "hmac 0.13.0",
  "macro_magic",
  "md-5",
  "mongocrypt",
  "mongodb-internal-macros",
- "pbkdf2",
+ "pbkdf2 0.13.0",
  "percent-encoding",
  "rand 0.9.5",
  "rustc_version_runtime",
@@ -5082,7 +5126,7 @@ dependencies = [
  "md-5",
  "num",
  "num-bigint-dig",
- "pbkdf2",
+ "pbkdf2 0.13.0",
  "serde",
  "serde_bytes",
  "sha2 0.11.3",
@@ -5128,7 +5172,7 @@ dependencies = [
  "des",
  "jiff 1.1.1",
  "md-5",
- "pbkdf2",
+ "pbkdf2 0.13.0",
  "pkcs8",
  "rand 0.10.5",
  "rustls",
@@ -5336,12 +5380,21 @@ checksum = "2ee67f1008b1ba2321834326597b8e186293b049a023cdef258527550b9935b4"
 
 [[package]]
 name = "pbkdf2"
+version = "0.12.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f8ed6a7761f76e3b9f92dfb0a60a6a6477c61024b775147ff0973a02653abaf2"
+dependencies = [
+ "digest 0.10.7",
+]
+
+[[package]]
+name = "pbkdf2"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
 dependencies = [
  "digest 0.11.3",
- "hmac",
+ "hmac 0.13.0",
 ]
 
 [[package]]
@@ -5455,7 +5508,7 @@ dependencies = [
  "aes-gcm",
  "cbc 0.2.1",
  "der 0.8.2",
- "pbkdf2",
+ "pbkdf2 0.13.0",
  "rand_core 0.10.1",
  "scrypt",
  "sha2 0.11.3",
@@ -5545,7 +5598,7 @@ dependencies = [
  "byteorder",
  "bytes",
  "fallible-iterator 0.2.0",
- "hmac",
+ "hmac 0.13.0",
  "md-5",
  "memchr",
  "rand 0.10.5",
@@ -6227,7 +6280,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
  "crypto-bigint",
- "hmac",
+ "hmac 0.13.0",
 ]
 
 [[package]]
@@ -6314,7 +6367,7 @@ dependencies = [
  "crypto-common 0.2.2",
  "crypto-primes",
  "digest 0.11.3",
- "hmac",
+ "hmac 0.13.0",
  "pkcs1",
  "pkcs8",
  "rand_core 0.10.1",
@@ -6322,6 +6375,47 @@ dependencies = [
  "signature 3.0.0",
  "spki 0.8.1",
  "zeroize",
+]
+
+[[package]]
+name = "rsasl"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed828a88913fd477c73bc3768b05d4b335ee775e29f2397bb59b9a4dd69ffb83"
+dependencies = [
+ "base64 0.22.1",
+ "digest 0.10.7",
+ "hmac 0.12.1",
+ "pbkdf2 0.12.2",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "stringprep",
+ "thiserror 2.0.20",
+]
+
+[[package]]
+name = "rskafka"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "849b87417a191e37e16b8893eba8928bbd10e1989e6b57c4f8531549eaa29bdc"
+dependencies = [
+ "bytes",
+ "chrono",
+ "crc32c",
+ "flate2",
+ "futures",
+ "integer-encoding",
+ "lz4",
+ "parking_lot",
+ "rand 0.8.8",
+ "rsasl",
+ "snap",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "zstd",
 ]
 
 [[package]]
@@ -6353,7 +6447,7 @@ dependencies = [
  "getrandom 0.4.3",
  "ghash",
  "hex-literal",
- "hmac",
+ "hmac 0.13.0",
  "inout 0.2.5",
  "keccak",
  "log",
@@ -6365,7 +6459,7 @@ dependencies = [
  "p384",
  "p521",
  "pageant",
- "pbkdf2",
+ "pbkdf2 0.13.0",
  "pkcs1",
  "pkcs5",
  "pkcs8",
@@ -6707,7 +6801,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d87af57419b594aa23fa95f09f0e06d80d84ba01c26148c43844cad6ff4485f0"
 dependencies = [
  "cfg-if",
- "pbkdf2",
+ "pbkdf2 0.13.0",
  "salsa20 0.11.0",
  "sha2 0.11.3",
 ]
@@ -7440,7 +7534,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hkdf",
- "hmac",
+ "hmac 0.13.0",
  "itoa",
  "log",
  "md-5",
@@ -7541,7 +7635,7 @@ dependencies = [
  "ctutils",
  "ed25519-dalek",
  "hex",
- "hmac",
+ "hmac 0.13.0",
  "p256",
  "p384",
  "p521",
@@ -7759,14 +7853,19 @@ dependencies = [
  "tablepro-driver-clickhouse",
  "tablepro-driver-cloudflared1",
  "tablepro-driver-duckdb",
+ "tablepro-driver-etcd",
+ "tablepro-driver-kafka",
  "tablepro-driver-libsql",
+ "tablepro-driver-memcached",
  "tablepro-driver-mongodb",
  "tablepro-driver-mssql",
  "tablepro-driver-mysql",
  "tablepro-driver-oracle",
  "tablepro-driver-postgres",
+ "tablepro-driver-qdrant",
  "tablepro-driver-redis",
  "tablepro-driver-sqlite",
+ "tablepro-driver-weaviate",
  "tablepro-foreign-import",
  "tablepro-linux-platform",
  "tablepro-mcp",
@@ -7916,7 +8015,7 @@ dependencies = [
  "flate2",
  "futures",
  "getrandom 0.3.4",
- "hmac",
+ "hmac 0.13.0",
  "icu_decimal",
  "icu_locale_core",
  "indexmap 2.14.2",
@@ -8034,6 +8133,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-driver-etcd"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tablepro-test-fixtures",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "tablepro-driver-hana"
 version = "0.0.0"
 dependencies = [
@@ -8046,6 +8168,25 @@ dependencies = [
  "tablepro-process",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "tablepro-driver-kafka"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "rskafka",
+ "rustls-pki-types",
+ "secrecy",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tablepro-test-fixtures",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
@@ -8070,6 +8211,21 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+]
+
+[[package]]
+name = "tablepro-driver-memcached"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "rustls",
+ "rustls-pki-types",
+ "secrecy",
+ "tablepro-core",
+ "tablepro-net",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
 ]
 
 [[package]]
@@ -8196,6 +8352,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-driver-qdrant"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "percent-encoding",
+ "secrecy",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "tablepro-driver-redis"
 version = "0.0.0"
 dependencies = [
@@ -8237,6 +8414,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "tablepro-driver-weaviate"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tablepro-test-fixtures",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
 name = "tablepro-ffi"
 version = "0.0.0"
 dependencies = [
@@ -8261,15 +8461,20 @@ dependencies = [
  "tablepro-driver-clickhouse",
  "tablepro-driver-cloudflared1",
  "tablepro-driver-duckdb",
+ "tablepro-driver-etcd",
  "tablepro-driver-hana",
+ "tablepro-driver-kafka",
  "tablepro-driver-libsql",
+ "tablepro-driver-memcached",
  "tablepro-driver-mongodb",
  "tablepro-driver-mssql",
  "tablepro-driver-mysql",
  "tablepro-driver-oracle",
  "tablepro-driver-postgres",
+ "tablepro-driver-qdrant",
  "tablepro-driver-redis",
  "tablepro-driver-sqlite",
+ "tablepro-driver-weaviate",
  "tablepro-foreign-import",
  "tablepro-keys",
  "tablepro-mcp",
@@ -8534,7 +8739,7 @@ dependencies = [
  "async-trait",
  "chrono",
  "hex",
- "hmac",
+ "hmac 0.13.0",
  "secrecy",
  "serde",
  "serde_json",
@@ -10629,6 +10834,34 @@ dependencies = [
  "futures-core",
  "futures-io",
  "tracing",
+]
+
+[[package]]
+name = "zstd"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b04655dc7bf4abd8ebe23dac6bef20fceea52a29ad19e37a4101b3951d7e8b45"
+dependencies = [
+ "zstd-safe",
+]
+
+[[package]]
+name = "zstd-safe"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "df2575690b2a3eccad509fe7898cdde32a5afca06a06449ff4dcfb318c7b7281"
+dependencies = [
+ "zstd-sys",
+]
+
+[[package]]
+name = "zstd-sys"
+version = "2.2.1+zstd.1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f2942abde77c8e89708627091e1001f664c8f50e4979ca99d0d30a4ee5f40127"
+dependencies = [
+ "cc",
+ "pkg-config",
 ]
 
 [[package]]

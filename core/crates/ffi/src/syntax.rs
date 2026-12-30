@@ -30,6 +30,7 @@ pub enum SqlGrammarTag {
     Oracle,
     Redis,
     Mongo,
+    Etcd,
 }
 
 impl From<SqlGrammarTag> for SqlGrammar {
@@ -45,6 +46,7 @@ impl From<SqlGrammarTag> for SqlGrammar {
             SqlGrammarTag::Oracle => Self::Oracle,
             SqlGrammarTag::Redis => Self::Redis,
             SqlGrammarTag::Mongo => Self::Mongo,
+            SqlGrammarTag::Etcd => Self::Etcd,
         }
     }
 }

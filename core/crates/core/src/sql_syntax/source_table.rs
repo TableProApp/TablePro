@@ -297,7 +297,13 @@ pub fn same_name(left: &str, right: &str, grammar: SqlGrammar) -> bool {
         | SqlGrammar::Cql
         | SqlGrammar::Oracle
         | SqlGrammar::Redis
-        | SqlGrammar::Mongo => left == right,
+        | SqlGrammar::Mongo
+        | SqlGrammar::Surreal
+        | SqlGrammar::Cypher
+        | SqlGrammar::Etcd
+        | SqlGrammar::Elasticsearch
+        | SqlGrammar::Influx
+        | SqlGrammar::Typesense => left == right,
     }
 }
 

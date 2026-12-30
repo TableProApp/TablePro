@@ -1,5 +1,6 @@
 use super::SqlGrammar;
 use super::script::{ScriptPlan, ScriptTokenKind};
+use super::statement_access::{StatementAccess, statement_access};
 use super::statement_tokens::lex_statements;
 
 /// Words that add, rename or remove what the sidebar lists. They count
@@ -26,6 +27,14 @@ pub fn changes_catalog(text: &str, grammar: SqlGrammar) -> bool {
     match grammar {
         SqlGrammar::Redis => return super::redis::may_change_keys(text),
         SqlGrammar::Mongo => return super::mongo::may_change_catalog(text),
+        // The other non-SQL engines have no structure to alter: a write can add or
+        // remove a key, a collection or an index, so the sidebar is read again after any.
+        SqlGrammar::Surreal
+        | SqlGrammar::Cypher
+        | SqlGrammar::Etcd
+        | SqlGrammar::Elasticsearch
+        | SqlGrammar::Influx
+        | SqlGrammar::Typesense => return statement_access(text, grammar) >= StatementAccess::Write,
         _ => {}
     }
     ScriptPlan::server_readings(text, grammar)
