@@ -385,6 +385,39 @@ public sealed class QueryTabTeamTests
         Assert.Equal("SELECT 33", _view.WholeText);
     }
 
+    // Keep Mine puts the query back under its id, or beside one that moved away under a new id. The core doesn't say which
+    // query that is, so the tab keeps its text and stays with the one it had.
+    [Theory]
+    [InlineData("Q-3", true)]
+    [InlineData("Q-9", false)]
+    public async Task KeepMineOverADeletionSavesTheTabOnlyWhereTheQueryKeepsItsId(string id, bool saves)
+    {
+        await _teams.Library.RefreshAsync();
+        var tab = Tab();
+        Type(tab, "SELECT 33");
+        _teams.Calls.SaveDoes = edited =>
+        {
+            LibraryShows(edited.Query, UnsentTeamEditState.Conflict);
+            _teams.Calls.Teams = [QueryMoveFixture.Team(QueryMoveFixture.Acme, [])];
+        };
+        _teamView.Resolves = async () =>
+        {
+            _teams.Calls.Unsent.Clear();
+            _teams.Calls.Teams =
+                [QueryMoveFixture.Team(QueryMoveFixture.Acme, [QueryMoveFixture.Query(id, "Loose", "SELECT 33")])];
+            await _teams.Library.RefreshAsync();
+        };
+
+        Assert.Equal(saves, await tab.SaveAsync());
+
+        Assert.Equal(!saves, tab.IsDirty);
+        Assert.Equal("SELECT 33", _view.WholeText);
+        _teams.Calls.Gone.Add("Q-3");
+        await tab.SaveAsync();
+        Assert.Equal(saves ? 0 : 1, _teamView.Failures.Count);
+        Assert.Equal("Q-3", tab.TeamQuery?.Id);
+    }
+
     // The text was kept once, so a second Save has nothing left and asks for no file.
     [Fact]
     public async Task ASecondSaveOfAGoneQueryKeptAsANewOneAsksForNoFile()
