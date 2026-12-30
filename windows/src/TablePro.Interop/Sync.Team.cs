@@ -204,7 +204,8 @@ public sealed record MemberKeys(
     MemberKeyStatus Status,
     bool Holder);
 
-// A device a team stopped on, which an owner or admin confirms again by rotating when CanReconfirm.
+// A device a team stopped on, which an owner or admin confirms again by rotating when CanReconfirm. ConfirmedAgain when
+// this account did already, so once more changes nothing.
 public sealed record StoppedDevice(
     string Account,
     string? Name,
@@ -212,7 +213,8 @@ public sealed record StoppedDevice(
     bool IsSelf,
     string Device,
     long Version,
-    bool CanReconfirm);
+    bool CanReconfirm,
+    bool ConfirmedAgain);
 
 public sealed record TeamKeys(
     string Team,

@@ -21,13 +21,15 @@ public static class TeamProblems
     public const string KeyStopped = "sync.team_library.key_stopped";
     public const string KeyEnded = "sync.team_library.key_ended";
     public const string UpdateNeeded = "sync.team_library.update_needed";
+    // The team's copy of an edited item is under an older key this computer can't reach.
+    public const string ItemUnreadable = "sync.team_library.item_unreadable";
     public const string SeatRequired = "sync.seat_required";
     public const string ServerTooOld = "sync.server_too_old";
 
     // The edits stay on this computer until someone acts, so a later pass alone never sends them.
     public static bool Holds(string? code) =>
         code is EncryptionOff or NoTeamKey or NotConfirmed or RotationDue or SealingUndone or ServerTooOld or KeyStopped
-            or KeyEnded or UpdateNeeded;
+            or KeyEnded or UpdateNeeded or ItemUnreadable;
 
     // These say themselves where the edits stay, and after an ended key nothing ends the wait.
     public static bool SaysWhereEditsStay(string? code) => code is KeyStopped or KeyEnded or UpdateNeeded;

@@ -169,6 +169,8 @@ internal enum TeamLibraryPublishing {
                     TablePro. If it's already up to date, use Check Again in Settings > Account > Teams.
                     """
             )
+        case .itemUnreadable:
+            return String(localized: "This Mac can't open the team's copy of an item you changed. Ask a teammate to change that item and save it.")
         case .sealingUndone:
             return String(localized: "The server says this team is no longer encrypted. TablePro sends nothing.")
         case .serverTooOld:

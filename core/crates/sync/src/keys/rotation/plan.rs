@@ -38,6 +38,8 @@ pub(crate) struct Built {
     pub av: Version,
     pub keys: AccountKeys,
     pub objects: Vec<KeyObject>,
+    // The personal and history keys it moves to, which a second change in a row starts from.
+    pub current: Vec<CurrentKey>,
 }
 
 impl Built {
@@ -137,6 +139,7 @@ impl KeyService {
             devices: rotation.kept,
             wrapper: Some(rotation.rotating),
         })?;
+        let mut moved = Vec::with_capacity(2);
         for purpose in [KeyPurpose::Personal, KeyPurpose::History] {
             let current = rotation
                 .current
@@ -153,8 +156,18 @@ impl KeyService {
                 previous: Some(&current.key),
             };
             objects.extend(self.personal_version_objects(purpose, &plan, av, &keys, rotation.rotating.key_device)?);
+            moved.push(CurrentKey {
+                purpose,
+                version: plan.version,
+                key: next,
+            });
         }
-        Ok(Built { av, keys, objects })
+        Ok(Built {
+            av,
+            keys,
+            objects,
+            current: moved,
+        })
     }
 
     // The keys in force on an approved device, through the personal helpers.

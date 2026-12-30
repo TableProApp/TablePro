@@ -81,6 +81,7 @@ impl TeamFlows for FakeKeyFlows {
                     device: report.device.clone(),
                     version: report.version,
                     can_reconfirm: held.role.manages_keys() && held.held_versions.contains(&report.version.get()),
+                    confirmed_again: false,
                 })
                 .collect(),
         })
