@@ -4,9 +4,9 @@ use std::sync::Arc;
 use chrono::Utc;
 use secrecy::SecretString;
 use tablepro_account::{
-    Account, AccountHosts, AccountSettings, AccountStatus, CallbackPage, DeviceDescription, Endpoints, EntitlementKeys,
-    FixedServer, InstallId, LicenseKeys, MachineId, ManagedPolicy, OfflineFileError, ServerPolicy, ServerSettings,
-    read_offline_file_blocking,
+    Account, AccountHosts, AccountSettings, AccountStatus, CLOSE_LIMIT, CallbackPage, DeviceDescription, Endpoints,
+    EntitlementKeys, FixedServer, InstallId, LicenseKeys, MachineId, ManagedPolicy, OfflineFileError, ServerPolicy,
+    ServerSettings, read_offline_file_blocking,
 };
 use tablepro_ai::ModelCatalog;
 use tablepro_session::runtime::Tasks;
@@ -360,6 +360,28 @@ impl AccountService {
             &self.tasks,
             async move { account.sign_out().await.map_err(CoreError::from) },
         )
+        .await
+    }
+
+    // The app is quitting: no refresh of the sign-in starts from now on, and the one in flight gets up to two seconds
+    // to put its next refresh token in the host's secret store. The app awaits it once sync has closed.
+    pub async fn finish_refresh(&self) -> Result<(), CoreError> {
+        let account = self.account.clone();
+        on_runtime(&self.tasks, async move {
+            account.close(CLOSE_LIMIT).await;
+            Ok(())
+        })
+        .await
+    }
+
+    // Returns once a refresh of the sign-in runs, or once none does. iOS holds background time from one to the other,
+    // or a suspension could cut a refresh between the server's answer and the Keychain.
+    pub async fn wait_for_refresh(&self, running: bool) -> Result<(), CoreError> {
+        let account = self.account.clone();
+        on_runtime(&self.tasks, async move {
+            account.refresh_running(running).await;
+            Ok(())
+        })
         .await
     }
 

@@ -524,6 +524,7 @@ mod tests {
             status: receiver,
             start: watch::channel(AccountStart::Ready(account)).1,
             restored: watch::channel(true).1,
+            signed_out_by: watch::channel(None).1,
             portal: String::new(),
         });
         test.window.announce(LaunchNotice::LicenseAsk);

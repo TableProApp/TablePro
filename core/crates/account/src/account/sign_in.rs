@@ -31,7 +31,7 @@ impl Account {
         let mut cancelled = std::pin::pin!(cancelled);
         // A slow company server's discovery holds the session, so a cancel ends it too, and no page opens.
         let discovering = async {
-            let mut session = self.inner.session.lock().await;
+            let mut session = self.session().await;
             self.connection(&mut session, true).await
         };
         let server = tokio::select! {
@@ -134,7 +134,7 @@ impl Account {
             }
             return Err(error);
         }
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         // The values may have stopped the server while another call held the session.
         self.reachable()?;
         if self.inner.attempts.load(Ordering::SeqCst) != attempt {
@@ -159,17 +159,17 @@ impl Account {
             id: Some(new_session_id()),
             ..Session::default()
         };
-        self.adopt(&mut session, tokens).await;
+        self.adopt(&mut session, tokens, true).await;
         self.write_file(&session, None).await;
         self.publish(&session, None, None);
-        tracing::info!(remembered = session.remembered, "signed in to the TablePro account");
+        tracing::info!(remembered = session.remembered(), "signed in to the TablePro account");
         let fetched = self.fetch_entitlement(&mut session).await;
         self.settle(&mut session, fetched).await
     }
 
     // Signs out locally even when the revocation fails, which the error then says.
     pub async fn sign_out(&self) -> Result<(), AccountError> {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         self.inner.attempts.fetch_add(1, Ordering::SeqCst);
         let revoked = self.revoke(&mut session).await;
         self.forget(&mut session, SignOutCause::Requested).await;

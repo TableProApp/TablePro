@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use gio::prelude::SettingsExt as _;
 use gtk4::glib::prelude::IsA;
-use tablepro_account::{AccountStatus, FeatureAccess, ManagedPolicy, RefreshTokenVaults};
+use tablepro_account::{AccountStatus, CLOSE_LIMIT, FeatureAccess, ManagedPolicy, RefreshTokenVaults};
 use tablepro_core::{ConnectEnvironment, DriverRegistry, LivenessPolicy};
 use tablepro_linux_platform::{AppSettings, PolicyLocation, SecretStore};
 use tablepro_mcp::{McpHost, TokenVault, ToolContext};
@@ -360,6 +360,20 @@ impl AppServices {
 
     pub(crate) fn account(&self) -> AccountHandle {
         self.account.borrow().handle()
+    }
+
+    // Once the main loop has ended: the runtime drops a refresh in flight as it stops, and the server has spent that
+    // refresh's token, so the next launch would start signed out.
+    pub(crate) fn finish_account_refresh(&self) {
+        let Some(account) = self.account().account() else {
+            return;
+        };
+        let (done, ended) = std::sync::mpsc::channel();
+        drop(self.tasks.spawn_task(async move {
+            account.close(CLOSE_LIMIT).await;
+            let _ = done.send(());
+        }));
+        let _ = ended.recv_timeout(CLOSE_LIMIT);
     }
 
     pub(crate) fn on_paid(&self, hook: impl Fn() + 'static) {
@@ -759,6 +773,7 @@ mod tests {
             status: receiver,
             start: watch::channel(AccountStart::Starting).1,
             restored: watch::channel(false).1,
+            signed_out_by: watch::channel(None).1,
             portal: String::new(),
         };
         (account, handle)

@@ -785,6 +785,18 @@ public sealed partial class SettingsView : UserControl
                     Strings.Get("AccountRemovedMessage"),
                     InfoBarSeverity.Warning,
                     null);
+            case { Kind: AccountNoticeKind.SignInRefused }:
+                return (
+                    Strings.Get("AccountSignedOutTitle"),
+                    Strings.Get("AccountSignInRefusedMessage"),
+                    InfoBarSeverity.Warning,
+                    null);
+            case { Kind: AccountNoticeKind.SignedOutElsewhere }:
+                return (
+                    Strings.Get("AccountSignedOutTitle"),
+                    Strings.Get("AccountSignedOutElsewhereMessage"),
+                    InfoBarSeverity.Informational,
+                    null);
             default:
                 return null;
         }

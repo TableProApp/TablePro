@@ -3023,6 +3023,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_accountservice_finish_refresh(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_accountservice_import_offline_file(ulong @ptr,RustBuffer @path
     );
 
@@ -3178,6 +3189,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_accountservice_use_license_key(ulong @ptr,RustBuffer @key
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_accountservice_wait_for_refresh(ulong @ptr,sbyte @running
     );
 
     #if NET8_0_OR_GREATER
@@ -14166,6 +14188,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_accountservice_finish_refresh(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_accountservice_import_offline_file(
     );
 
@@ -14321,6 +14354,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_accountservice_use_license_key(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_accountservice_wait_for_refresh(
     );
 
     #if NET8_0_OR_GREATER
@@ -22509,6 +22553,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_finish_refresh();
+            if (checksum != 900) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_finish_refresh` checksum `900`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_import_offline_file();
             if (checksum != 13237) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_import_offline_file` checksum `13237`, library returned `{checksum}`");
@@ -22596,6 +22646,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_use_license_key();
             if (checksum != 9024) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_use_license_key` checksum `9024`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_wait_for_refresh();
+            if (checksum != 45420) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_wait_for_refresh` checksum `45420`, library returned `{checksum}`");
             }
         }
         {
@@ -27076,6 +27132,8 @@ internal interface IAccountService {
     Task<DeviceInfo[]> Devices();
     FeatureAccessTag FeatureAccess(string @feature);
     /// <exception cref="CoreException"></exception>
+    Task FinishRefresh();
+    /// <exception cref="CoreException"></exception>
     Task ImportOfflineFile(string @path);
     ServerLicenseInfo? License();
     string? PlanFor(string @feature);
@@ -27100,6 +27158,8 @@ internal interface IAccountService {
     Task StepUp(StepUpChallengeInfo @challenge, CancelToken? @cancel);
     /// <exception cref="CoreException"></exception>
     Task UseLicenseKey(SecretString @key);
+    /// <exception cref="CoreException"></exception>
+    Task WaitForRefresh(bool @running);
     /// <exception cref="CoreException"></exception>
     Task<CreatedShareInfo> CreateShare(ShareRequestArg @request, ResultSet? @result, uint @visibleColumns, uint @maxRows, ulong? @totalRows, ShareColumnChoice[] @columns);
     /// <exception cref="CoreException"></exception>
@@ -27306,6 +27366,24 @@ internal class AccountService : IAccountService, IDisposable {
 )));
     }
     
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task FinishRefresh() {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_finish_refresh(thisPtr);
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
     
     /// <exception cref="CoreException"></exception>
     public async Task ImportOfflineFile(string @path) {await _UniFFIAsync.UniffiRustCallAsync(
@@ -27522,6 +27600,24 @@ internal class AccountService : IAccountService, IDisposable {
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_use_license_key(thisPtr, FfiConverterTypeSecretString.INSTANCE.Lower(@key));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task WaitForRefresh(bool @running) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_wait_for_refresh(thisPtr, FfiConverterBoolean.INSTANCE.Lower(@running));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -78504,7 +78600,8 @@ internal enum SignOutCauseTag: int {
     Requested,
     Refused,
     DeviceRevoked,
-    ServerChanged
+    ServerChanged,
+    OtherCopy
 }
 
 class FfiConverterTypeSignOutCauseTag: FfiConverterRustBuffer<SignOutCauseTag> {
@@ -78517,6 +78614,7 @@ class FfiConverterTypeSignOutCauseTag: FfiConverterRustBuffer<SignOutCauseTag> {
             case 2: return SignOutCauseTag.Refused;
             case 3: return SignOutCauseTag.DeviceRevoked;
             case 4: return SignOutCauseTag.ServerChanged;
+            case 5: return SignOutCauseTag.OtherCopy;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSignOutCauseTag.Read()", value));
         }
     }
@@ -78531,6 +78629,7 @@ class FfiConverterTypeSignOutCauseTag: FfiConverterRustBuffer<SignOutCauseTag> {
             case SignOutCauseTag.Refused: stream.WriteInt(2); break;
             case SignOutCauseTag.DeviceRevoked: stream.WriteInt(3); break;
             case SignOutCauseTag.ServerChanged: stream.WriteInt(4); break;
+            case SignOutCauseTag.OtherCopy: stream.WriteInt(5); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSignOutCauseTag.Write()", value));
         }
     }

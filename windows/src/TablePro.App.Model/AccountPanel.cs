@@ -27,6 +27,12 @@ public enum AccountNoticeKind
 
     // Another device removed this one from the account, which ended its sign-in.
     RemovedFromAccount,
+
+    // The server refused the sign-in's refresh, which ended it.
+    SignInRefused,
+
+    // Another copy of the app signed out.
+    SignedOutElsewhere,
 }
 
 // Code is the error the last refresh met, for RefreshFailed.
@@ -74,6 +80,10 @@ public sealed record AccountPanel(
     {
         { State: AccountState.SignedOut, SignedOutBy: SignOutCause.DeviceRevoked } when !signingIn =>
             new AccountNotice(AccountNoticeKind.RemovedFromAccount),
+        { State: AccountState.SignedOut, SignedOutBy: SignOutCause.Refused } when !signingIn =>
+            new AccountNotice(AccountNoticeKind.SignInRefused),
+        { State: AccountState.SignedOut, SignedOutBy: SignOutCause.OtherCopy } when !signingIn =>
+            new AccountNotice(AccountNoticeKind.SignedOutElsewhere),
         { State: not AccountState.SignedIn } => null,
         { Problem: EntitlementProblem.Expired } => new AccountNotice(AccountNoticeKind.Expired),
         { Problem: EntitlementProblem.RefreshFailed failed } => new AccountNotice(AccountNoticeKind.RefreshFailed, failed.Code),

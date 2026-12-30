@@ -3569,6 +3569,15 @@ New fingerprint: {2}</value>
   <data name="AccountRemovedMessage" xml:space="preserve">
     <value>This computer was removed from your account. Sign in again to use it here.</value>
   </data>
+  <data name="AccountSignedOutTitle" xml:space="preserve">
+    <value>Signed out</value>
+  </data>
+  <data name="AccountSignInRefusedMessage" xml:space="preserve">
+    <value>The server no longer accepts this sign-in. Sign in again.</value>
+  </data>
+  <data name="AccountSignedOutElsewhereMessage" xml:space="preserve">
+    <value>Signed out in another copy of TablePro.</value>
+  </data>
   <data name="AccountSignInTo" xml:space="preserve">
     <value>Sign in to {0}</value>
     <comment>{0} is the host name of the organization's TablePro server.</comment>

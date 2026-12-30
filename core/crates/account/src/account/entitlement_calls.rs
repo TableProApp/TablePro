@@ -17,7 +17,7 @@ impl Account {
     // a company server takes none.
     pub async fn import_offline_file(&self, token: &str) -> Result<(), AccountError> {
         let token = token.trim();
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         if self.current().is_company() {
             return Err(ServerError::Unsupported("an offline file").into());
         }
@@ -51,7 +51,7 @@ impl Account {
 
     // Call it after any change to the account too.
     pub async fn refresh_entitlement(&self) -> Result<(), AccountError> {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         if session.refresh.is_none() {
             let signed_out = Err(AccountError::SignedOut);
             self.reschedule(&signed_out);
