@@ -215,6 +215,7 @@ crates/app/src/ui/assistant/markdown.rs
 crates/app/src/ui/assistant/message_view.rs
 crates/app/src/ui/assistant/mod.rs
 crates/app/src/ui/assistant/schema_reader.rs
+crates/app/src/ui/browse_tab/auto_refresh.rs
 crates/app/src/ui/browse_tab/browse_actions.rs
 crates/app/src/ui/browse_tab/browse_command.rs
 crates/app/src/ui/browse_tab/browse_pager.rs
@@ -248,6 +249,7 @@ crates/app/src/ui/browse_tab/row_total.rs
 crates/app/src/ui/browse_tab/save_handlers.rs
 crates/app/src/ui/browse_tab/save_input.rs
 crates/app/src/ui/browse_tab/table_filter.rs
+crates/app/src/ui/browse_tab/tests/auto_refresh.rs
 crates/app/src/ui/browse_tab/tests/default_sort.rs
 crates/app/src/ui/browse_tab/tests/json.rs
 crates/app/src/ui/browse_tab/tests/load.rs
@@ -723,6 +725,7 @@ crates/app/src/ui/unsaved_secret_toast.rs
 crates/app/src/ui/web_link.rs
 crates/app/src/ui/welcome_view.rs
 crates/app/src/ui/window_geometry.rs
+crates/app/src/ui/window_visibility.rs
 crates/app/src/ui/workspace/assistant.rs
 crates/app/src/ui/workspace/catalog_dialogs.rs
 crates/app/src/ui/workspace/catalog_ops.rs

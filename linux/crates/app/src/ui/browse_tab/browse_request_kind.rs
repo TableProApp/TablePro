@@ -6,6 +6,8 @@ pub(crate) enum BrowseRequestKind {
     /// a count are built from them, so both wait for this one.
     Columns,
     Page,
+    // The page on screen read again by Auto Refresh, beside whatever else the tab does.
+    QuietPage,
     /// The server's guess at the table's size.
     Estimate,
     /// The exact total, which can scan the whole table.

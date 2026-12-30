@@ -2,10 +2,11 @@ use std::future::Future;
 use std::sync::Arc;
 
 use tablepro_core::browse::{PageRequest, SortKey, read_page};
-use tablepro_core::meta::{RowIdentity, TableRef};
+use tablepro_core::meta::{PagePosition, RowIdentity, TableRef};
 use tablepro_core::statement::StatementBuilder;
 use tablepro_core::{BuildFilterError, ColumnInfo, FilterSet};
-use tablepro_session::{OperationError, OperationKind};
+use tablepro_session::{OperationError, OperationKind, Session};
+use tokio_util::sync::CancellationToken;
 
 use super::columns_fetch::{ColumnFreshness, load_columns};
 use super::{BrowseCommand, BrowseModel, BrowseRequestKind, ColumnsReply, DataInput, Effects, PageReply};
@@ -42,6 +43,7 @@ impl BrowseModel {
                 }
             }
             BrowseRequestKind::Page => self.fetch_page(fx),
+            BrowseRequestKind::QuietPage => self.fetch_quiet_page(),
             BrowseRequestKind::Estimate => self.fetch_estimate(),
             BrowseRequestKind::Count => self.start_count(self.total.estimate(), fx),
             BrowseRequestKind::Keys => self.fetch_keys(),
@@ -97,6 +99,7 @@ impl BrowseModel {
     }
 
     pub(super) fn read_columns(&mut self, freshness: ColumnFreshness) {
+        self.sequencer.cancel(BrowseRequestKind::QuietPage);
         let ticket = self.issue(BrowseRequestKind::Columns);
         let session = self.session.clone();
         let table = self.table_ref();
@@ -128,6 +131,8 @@ impl BrowseModel {
     }
 
     fn fetch_page(&mut self, fx: &mut Effects) {
+        // Its rows would be older than the ones this read brings.
+        self.sequencer.cancel(BrowseRequestKind::QuietPage);
         let Some(plan) = self.read_plan() else {
             return;
         };
@@ -136,33 +141,24 @@ impl BrowseModel {
             return;
         }
         self.begin_read(fx);
-        let ticket = self.issue(BrowseRequestKind::Page);
-        let session = self.session.clone();
-        let cancel = ticket.cancel.clone();
-        let position = self.pager.position();
-        let work = async move {
-            let started = std::time::Instant::now();
-            session
-                .run_cancellable(OperationKind::Page, &cancel, move |lease, options| {
-                    let plan = plan.clone();
-                    let position = position.clone();
-                    async move {
-                        let request = PageRequest {
-                            table: &plan.table,
-                            columns: &plan.columns,
-                            filter: &plan.filter,
-                            sort: &plan.sort,
-                            identity: &plan.identity,
-                            position: &position,
-                            limit: plan.limit,
-                        };
-                        read_page::<OperationError>(&*lease, &request, &options).await
-                    }
-                })
-                .await
-                .map(|read| PageReply::new(read, started.elapsed()))
-        };
-        self.deliver(ticket, work, BrowseCommand::Page, OperationError::from);
+        self.start_page_read(BrowseRequestKind::Page, plan, BrowseCommand::Page);
+    }
+
+    pub(super) fn fetch_quiet_page(&mut self) {
+        if let Some(plan) = self.read_plan().filter(|_| self.filter_problem().is_none()) {
+            self.start_page_read(BrowseRequestKind::QuietPage, plan, BrowseCommand::QuietPage);
+        }
+    }
+
+    fn start_page_read(
+        &mut self,
+        kind: BrowseRequestKind,
+        plan: ReadPlan,
+        command: fn(Stamped<Result<PageReply, OperationError>>) -> BrowseCommand,
+    ) {
+        let ticket = self.issue(kind);
+        let work = page_at(self.session.clone(), ticket.cancel.clone(), plan, self.pager.position());
+        self.deliver(ticket, work, command, OperationError::from);
     }
 
     /// Run `work` on the app runtime and hand its stamped reply back to
@@ -235,6 +231,34 @@ impl BrowseModel {
         self.load.abandon();
         self.on_load_failed(filter_failure(problem), fx);
     }
+}
+
+async fn page_at(
+    session: Arc<Session>,
+    cancel: CancellationToken,
+    plan: ReadPlan,
+    position: PagePosition,
+) -> Result<PageReply, OperationError> {
+    let started = std::time::Instant::now();
+    session
+        .run_cancellable(OperationKind::Page, &cancel, move |lease, options| {
+            let plan = plan.clone();
+            let position = position.clone();
+            async move {
+                let request = PageRequest {
+                    table: &plan.table,
+                    columns: &plan.columns,
+                    filter: &plan.filter,
+                    sort: &plan.sort,
+                    identity: &plan.identity,
+                    position: &position,
+                    limit: plan.limit,
+                };
+                read_page::<OperationError>(&*lease, &request, &options).await
+            }
+        })
+        .await
+        .map(|read| PageReply::new(read, started.elapsed()))
 }
 
 /// A filter the current server cannot write, as the tab reports it.
