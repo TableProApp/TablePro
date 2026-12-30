@@ -332,8 +332,12 @@ pub use terminal::{
 };
 pub use ui_model::{
     ChangeSummaryInfo, DurationDisplayInfo, PaneReadArg, PaneStateInfo, PaneUnavailableTag, RunEndTag,
-    RunOutcomeSummaryInfo, SafeModeAxes, SafeModeTileTag, TransferItemStateArg, TransferOutcomeInfo,
-    TransferOverallTag, duration_display, resolve_pane_state, safe_mode_axes, safe_mode_for_tile, transfer_outcome,
+    RunOutcomeSummaryInfo, SafeModeAxes, SafeModeTileTag, TableAutoRefreshDecisionInfo, TableAutoRefreshGateArg,
+    TableAutoRefreshIntervalTag, TableAutoRefreshPauseTag, TransferItemStateArg, TransferOutcomeInfo,
+    TransferOverallTag, duration_display, evaluate_table_auto_refresh, resolve_pane_state, safe_mode_axes,
+    safe_mode_for_tile, table_auto_refresh_interval_from_seconds, table_auto_refresh_interval_is_on,
+    table_auto_refresh_interval_seconds, table_auto_refresh_intervals, table_auto_refresh_pause_has_note,
+    transfer_outcome,
 };
 
 use secrecy::{ExposeSecret, SecretString};

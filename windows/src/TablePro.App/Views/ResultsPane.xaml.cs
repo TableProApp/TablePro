@@ -639,6 +639,52 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         }
     }
 
+    public GridPlace Place => ResultGrid.Place;
+
+    public void ShowInPlace(PageRows page, GridPlace place)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(place);
+        if (page.Set is not { } set)
+        {
+            return;
+        }
+
+        var (previous, sorted) = (_held, _sorted);
+        var held = new HeldSet(page.Result, set, null);
+        _held = [held];
+        _picked = held;
+        _leaving = null;
+        _sorted = null;
+        Columns = page.Result.Columns;
+        ResultSetCount = 1;
+        RowCount = page.Result.Rows;
+        Outcome = page.Outcome;
+        ShowData(set, Columns, _sort, place);
+        ShowResultViews();
+        DisposeSets(previous, sorted);
+        ListAllInPicker();
+        ShownMayHaveChanged();
+        // Only an earlier read's failure is over; a notice about the rows is still the user's to close.
+        if (ErrorBar is { IsOpen: true, Severity: InfoBarSeverity.Error })
+        {
+            ClearErrorActions();
+            ErrorBar.IsOpen = false;
+        }
+    }
+
+    public void ShowReadFailed(QueryOutcome outcome)
+    {
+        if (outcome is QueryOutcome.Failed failed)
+        {
+            ShowError(failed.Error);
+        }
+        else
+        {
+            ShowError(Strings.Get("StatusTimedOut"));
+        }
+    }
+
     // As the Linux app lists a run: the first result shows as it comes, and the first failure once the run ends.
     public async Task ShowScriptAsync(ITabScriptRun run, ScriptLog log, CancellationToken cancellationToken)
     {
@@ -1120,9 +1166,10 @@ public sealed partial class ResultsPane : UserControl, IResultsView
     }
 
     // Each set shows in the table tab's layout from its first draw, so its widths fit the columns it shows.
-    private void ShowData(ResultSet set, IReadOnlyList<ResultColumn> columns, GridSort sort)
+    private void ShowData(ResultSet set, IReadOnlyList<ResultColumn> columns, GridSort sort, GridPlace? place = null)
     {
         var data = new ResultSetData(set, columns);
+        IGridData shown = data;
         var frozen = 0;
         if (ShowsEdits)
         {
@@ -1137,14 +1184,19 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                 frozen = arranged.Frozen;
             }
 
-            ResultGrid.SetData(edited);
+            shown = edited;
+        }
+
+        if (place is not null)
+        {
+            ResultGrid.ReplaceData(shown, place);
         }
         else
         {
-            ResultGrid.SetData(data);
+            ResultGrid.SetData(shown);
+            ResultGrid.FrozenColumnCount = frozen;
         }
 
-        ResultGrid.FrozenColumnCount = frozen;
         Sort = sort;
         ShowTints(set);
         QueueSummary();
@@ -1254,12 +1306,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                 }
 
                 break;
-            case QueryOutcome.Failed failed:
-                ShowError(failed.Error);
+            case QueryOutcome.Failed:
+                ShowReadFailed(outcome);
                 Placeholder.Text = string.Empty;
                 break;
             case QueryOutcome.TimedOut:
-                ShowError(Strings.Get("StatusTimedOut"));
+                ShowReadFailed(outcome);
                 break;
             default:
                 Status(WithDropped(Strings.Get("StatusCancelled")));

@@ -10,6 +10,8 @@ namespace TablePro.App;
 // The menu bar's commands and when each is on.
 public sealed partial class MainWindow
 {
+    private TableAutoRefreshMenu? _autoRefreshMenu;
+
     private void UpdateCommands()
     {
         // A save the close waits for can still be stopped; nothing else starts until its questions are over.
@@ -46,6 +48,7 @@ public sealed partial class MainWindow
         MenuShareResult.IsEnabled = workspace?.CanShareResult ?? false;
         MenuShareQuery.IsEnabled = workspace?.CanShareQuery ?? false;
         MenuRefresh.IsEnabled = workspace is not null;
+        ShowAutoRefresh(tab as TableTabView);
         MenuEditConnection.IsEnabled = front?.ConnectionId is not null;
         MenuReconnect.IsEnabled = front is { State: ConnectionState.Connected or ConnectionState.Failed };
         MenuDisconnect.IsEnabled = front is not null;
@@ -321,6 +324,15 @@ public sealed partial class MainWindow
         TableTabView table => table.FindableResults,
         _ => null,
     };
+
+    private void ShowAutoRefresh(TableTabView? table)
+    {
+        _autoRefreshMenu ??= new TableAutoRefreshMenu(
+            MenuAutoRefresh.Items,
+            interval => (Workspace?.ActiveTab as TableTabView)?.SetAutoRefreshInterval(interval));
+        _autoRefreshMenu.Show(table?.AutoRefreshInterval, table?.AutoRefreshPause);
+        MenuAutoRefresh.IsEnabled = table is not null;
+    }
 
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {

@@ -151,6 +151,9 @@ public sealed partial class WorkspaceView : UserControl
 
     public bool IsConnected => _session is not null;
 
+    public bool HasOpenTransaction => _tabManager.TabItems.Any(item =>
+        _tabManager.ContentOf(item) is { } content && WorkspaceNotices.Holds(content.Transaction));
+
     public bool CanSwitchDatabase => _session is { Layout: not DatabaseLayout.OneDatabase };
 
     internal bool HasTabs => _tabManager.Count > 0;
@@ -1187,6 +1190,7 @@ public sealed partial class WorkspaceView : UserControl
             table.ReferenceRequested += OnReferenceRequested;
             table.DraftChanged += OnDraftChanged;
             table.SessionWriteRequested += OnSessionWriteRequested;
+            table.AutoRefreshChanged += OnAutoRefreshChanged;
         }
 
         if (_tabManager.ContentOf(item) is NewTableTabView newTable)
@@ -1279,6 +1283,7 @@ public sealed partial class WorkspaceView : UserControl
             tableTab.ReferenceRequested -= OnReferenceRequested;
             tableTab.DraftChanged -= OnDraftChanged;
             tableTab.SessionWriteRequested -= OnSessionWriteRequested;
+            tableTab.AutoRefreshChanged -= OnAutoRefreshChanged;
         }
 
         if (view is QueryTabView query)
@@ -1437,6 +1442,8 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     private void OnSessionWriteRequested(object? sender, EventArgs e) => Host?.WriteSessionNow();
+
+    private void OnAutoRefreshChanged(object? sender, EventArgs e) => CommandsChanged?.Invoke(this, EventArgs.Empty);
 
     // The strip is shared, so the tab can be another connection's, whose workspace asks before it closes the tab.
     internal bool ShowTabContextMenu(Windows.Graphics.PointInt32 screenPoint)
