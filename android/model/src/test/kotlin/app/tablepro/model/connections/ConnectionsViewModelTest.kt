@@ -16,6 +16,7 @@ import app.tablepro.model.files.AppFiles
 import app.tablepro.model.files.DatabaseCopies
 import app.tablepro.model.files.FileKind
 import app.tablepro.model.files.FolderDocuments
+import app.tablepro.model.onMain
 import app.tablepro.model.session.SessionState
 import app.tablepro.model.session.SessionStore
 import kotlinx.coroutines.CompletableDeferred
@@ -25,7 +26,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,7 +64,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `the list loads once the core has started and follows the library`() =
-        runBlocking<Unit> {
+        onMain {
             val core = hostCore(folder.newFolder())
             viewModel().uiState.test {
                 assertSame(ConnectionsUiState.Loading, awaitItem())
@@ -106,7 +106,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `the connection opened last comes first`() =
-        runBlocking<Unit> {
+        onMain {
             val core = hostCore(folder.newFolder()).also(starting::complete)
             val ids = listOf("A", "B", "C").map { save(core, it).id }
             val connections = viewModel()
@@ -123,7 +123,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `a search looks at every word in the name, the engine and the address`() =
-        runBlocking<Unit> {
+        onMain {
             val core = hostCore(folder.newFolder()).also(starting::complete)
             val file = save(core, "People")
             core.library.save(server(file))
@@ -139,7 +139,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `deleting closes the session and removes the file, unless a duplicate has it too`() =
-        runBlocking<Unit> {
+        onMain {
             val core = hostCore(folder.newFolder()).also(starting::complete)
             val record = save(core, "People")
             val connections = viewModel()
@@ -166,7 +166,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `saving back asks again once the original changed`() =
-        runBlocking<Unit> {
+        onMain {
             val core = hostCore(folder.newFolder()).also(starting::complete)
             save(core, "People")
             val connections = viewModel()
@@ -184,7 +184,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `a copy that has nowhere to go says which command failed`() =
-        runBlocking<Unit> {
+        onMain {
             val core = hostCore(folder.newFolder()).also(starting::complete)
             save(core, "People")
             val connections = viewModel()
@@ -199,7 +199,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `a core that cannot start is shown, not thrown`() =
-        runBlocking<Unit> {
+        onMain {
             val error = TableProException.cancelled()
             starting.completeExceptionally(error)
 
@@ -210,7 +210,7 @@ class ConnectionsViewModelTest {
 
     @Test
     fun `a library that could not be read is read again on the next try`() =
-        runBlocking<Unit> {
+        onMain {
             val storage = folder.newFolder()
             starting.complete(hostCore(storage))
             val inTheWay = File(storage, "connections.json").also { it.mkdirs() }

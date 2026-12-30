@@ -1,7 +1,7 @@
 package app.tablepro.model.query
 
 import app.tablepro.model.MainDispatcherRule
-import kotlinx.coroutines.runBlocking
+import app.tablepro.model.onMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,7 +18,7 @@ class QueriesViewModelTest {
 
     @Test
     fun `the open queries are listed in one line each, the last written first`() =
-        runBlocking<Unit> {
+        onMain {
             shop.queries.write(shop.key("a"), "SELECT *\n  FROM orders")
             shop.queries.write(shop.key("b"), "SELECT 2")
 
@@ -27,7 +27,7 @@ class QueriesViewModelTest {
 
     @Test
     fun `a deleted query comes back with Undo`() =
-        runBlocking<Unit> {
+        onMain {
             shop.queries.write(shop.key("a"), "SELECT 1")
             val list = list()
             list.loaded()
@@ -48,7 +48,7 @@ class QueriesViewModelTest {
 
     @Test
     fun `deleting a query with an open transaction asks first`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 queries.write(key("a"), "BEGIN")
                 query().run("BEGIN; DELETE FROM orders")

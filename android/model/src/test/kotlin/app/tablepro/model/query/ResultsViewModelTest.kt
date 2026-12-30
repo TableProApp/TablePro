@@ -2,7 +2,7 @@ package app.tablepro.model.query
 
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.browse.RowSources
-import kotlinx.coroutines.runBlocking
+import app.tablepro.model.onMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -17,7 +17,7 @@ class ResultsViewModelTest {
 
     @Test
     fun `the rows of one result have one id, however often one of them is opened`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run("SELECT 1; SELECT 2")
                 val page = ResultsViewModel(key("a"), queries, RowSources())

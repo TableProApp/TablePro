@@ -6,6 +6,7 @@ import app.tablepro.interop.TableProException
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.grid.GridCopied
 import app.tablepro.model.grid.GridSort
+import app.tablepro.model.onMain
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -33,11 +34,11 @@ class RowViewModelTest {
     private val opened = mutableListOf<RowViewModel>()
 
     @After
-    fun end() = opened.forEach { it.end() }
+    fun end() = onMain { opened.forEach { it.end() } }
 
     @Test
     fun `a row shows every column with its type, and moves to the next one`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = 1)
             val state = row.view()
 
@@ -55,7 +56,7 @@ class RowViewModelTest {
 
     @Test
     fun `a long value is cut until more is asked for, and copied whole`() =
-        runBlocking<Unit> {
+        onMain {
             shop.run("UPDATE customers SET name = '${"long ".repeat(10_000)}' WHERE id = 1")
             val row = open("customers", place = 0)
             val name = row.view().fields[1]
@@ -70,7 +71,7 @@ class RowViewModelTest {
 
     @Test
     fun `a change is saved, and the row is shown as the database has it`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = 1)
             row.startEditing()
 
@@ -86,7 +87,7 @@ class RowViewModelTest {
 
     @Test
     fun `a table hears about a change`() =
-        runBlocking<Unit> {
+        onMain {
             val heard = async { changes.of(address("customers")).first() }
             yield()
             val row = open("customers", place = 1)
@@ -100,7 +101,7 @@ class RowViewModelTest {
 
     @Test
     fun `the key and a generated column say why they cannot be typed in`() =
-        runBlocking<Unit> {
+        onMain {
             val locks = open("customers", place = 0).startEditing().fields.associate { it.name to it.lock }
 
             assertEquals(
@@ -117,7 +118,7 @@ class RowViewModelTest {
 
     @Test
     fun `text the column cannot hold is refused at the field, and nothing is sent`() =
-        runBlocking<Unit> {
+        onMain {
             shop.run("CREATE TABLE stock (id INTEGER PRIMARY KEY, amount INTEGER)", "INSERT INTO stock VALUES (1, 5)")
             val row = open("stock", place = 0)
             row.startEditing()
@@ -135,7 +136,7 @@ class RowViewModelTest {
 
     @Test
     fun `a save the server refuses keeps what was typed`() =
-        runBlocking<Unit> {
+        onMain {
             shop.run("CREATE UNIQUE INDEX one_email ON customers (email)")
             val row = open("customers", place = 1)
             row.startEditing()
@@ -155,7 +156,7 @@ class RowViewModelTest {
 
     @Test
     fun `what was typed comes back after the process was killed, on the same row though it moved`() =
-        runBlocking<Unit> {
+        onMain {
             val saved = SavedStateHandle()
             val view = PageView(sort = GridSort(column = 1, ascending = true))
             val row = open("customers", place = 3, view, saved)
@@ -174,7 +175,7 @@ class RowViewModelTest {
 
     @Test
     fun `a change taken back is no change`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = 0)
             row.startEditing()
 
@@ -189,7 +190,7 @@ class RowViewModelTest {
 
     @Test
     fun `a boolean is true or false, however the engine writes it`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = 1)
             assertEquals(FieldDraft.Toggle(true), row.startEditing().field("is_active").start)
 
@@ -202,7 +203,7 @@ class RowViewModelTest {
 
     @Test
     fun `a new row asks for what the server does not fill in`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = null)
             val start = row.editing { true }
             assertEquals(FieldDraft.Default, start.field("is_active").start)
@@ -220,7 +221,7 @@ class RowViewModelTest {
 
     @Test
     fun `a row is deleted once the person agrees`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("orders", place = 1)
             row.view()
 
@@ -234,7 +235,7 @@ class RowViewModelTest {
 
     @Test
     fun `a row without a key can only be read`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("notes", place = 0)
             assertEquals(EditLock.NoPrimaryKey, row.view().lock)
 
@@ -245,7 +246,7 @@ class RowViewModelTest {
 
     @Test
     fun `a row that is no longer there says so`() =
-        runBlocking<Unit> {
+        onMain {
             val saved = SavedStateHandle()
             open("orders", place = 2, saved = saved).view()
             shop.run("DELETE FROM orders WHERE customer_id = 2")
@@ -257,7 +258,7 @@ class RowViewModelTest {
 
     @Test
     fun `a row other rows pushed off its page is still the one that is edited`() =
-        runBlocking<Unit> {
+        onMain {
             val saved = SavedStateHandle()
             val view = PageView(size = 50, sort = GridSort(column = 1, ascending = true))
             val row = open("customers", place = 49, view, saved)
@@ -278,7 +279,7 @@ class RowViewModelTest {
 
     @Test
     fun `what was typed for a row that is gone is still there to copy`() =
-        runBlocking<Unit> {
+        onMain {
             val saved = SavedStateHandle()
             val row = open("customers", place = 9, saved = saved)
             row.startEditing()
@@ -292,7 +293,7 @@ class RowViewModelTest {
 
     @Test
     fun `a value too long to keep says so, and nothing typed after it is lost`() =
-        runBlocking<Unit> {
+        onMain {
             val saved = SavedStateHandle()
             val row = open("customers", place = 0, saved = saved)
             row.startEditing()
@@ -309,7 +310,7 @@ class RowViewModelTest {
 
     @Test
     fun `a new row nobody knows was saved is not saved again without a question`() =
-        runBlocking<Unit> {
+        onMain {
             val saved = SavedStateHandle()
             open("customers", place = null, saved = saved).run {
                 editing { true }
@@ -334,7 +335,7 @@ class RowViewModelTest {
 
     @Test
     fun `a save that is stopped as it goes through is still shown as saved`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = null)
             row.editing { true }
             row.type("name", "Ada")
@@ -342,7 +343,8 @@ class RowViewModelTest {
             val stopping =
                 launch(Dispatchers.Unconfined) {
                     changes.of(address("customers")).first()
-                    row.stopSaving()
+                    // This thread goes on to the answer, so it waits for the main one to stop the save.
+                    runBlocking(Dispatchers.Main) { row.stopSaving() }
                 }
 
             row.save()
@@ -354,7 +356,7 @@ class RowViewModelTest {
 
     @Test
     fun `a change whose answer was lost shows by the row whether it was saved`() =
-        runBlocking<Unit> {
+        onMain {
             val saved = SavedStateHandle()
             val row = open("customers", place = 0, saved = saved)
             row.startEditing()
@@ -371,7 +373,7 @@ class RowViewModelTest {
 
     @Test
     fun `a save goes to the connection that is open now`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = 0)
             row.startEditing()
             row.type("name", "Ada")
@@ -384,7 +386,7 @@ class RowViewModelTest {
 
     @Test
     fun `a delete goes to the connection that is open now`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("orders", place = 1)
             row.view()
             shop.sessions.disconnect(shop.connectionId)
@@ -400,7 +402,7 @@ class RowViewModelTest {
 
     @Test
     fun `a delete stopped while it connects deletes nothing`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("orders", place = 1)
             row.view()
             row.askToDelete()
@@ -421,7 +423,7 @@ class RowViewModelTest {
 
     @Test
     fun `a save that is stopped says only that, and keeps what was typed`() =
-        runBlocking<Unit> {
+        onMain {
             shop.slowDown("UPDATE ON customers")
             val row = open("customers", place = 0)
             row.startEditing()
@@ -439,7 +441,7 @@ class RowViewModelTest {
 
     @Test
     fun `a row that was saved says so when it can't be read again`() =
-        runBlocking<Unit> {
+        onMain {
             val row = open("customers", place = 0)
             row.startEditing()
             row.type("name", "Ada")
@@ -465,7 +467,7 @@ class RowViewModelTest {
 
     @Test
     fun `a new row says which columns it can't do without`() =
-        runBlocking<Unit> {
+        onMain {
             val fields = open("customers", place = null).editing { true }.fields
 
             assertEquals(listOf("name"), fields.filter { it.isRequired }.map { it.name })
