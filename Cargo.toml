@@ -28,7 +28,13 @@ members = [
     "core/crates/test-support",
     "core/crates/drivers/cassandra",
     "core/crates/drivers/clickhouse",
+    "core/crates/drivers/cloudflarer2sql",
     "core/crates/drivers/duckdb",
+    "core/crates/drivers/gcp/gcp-auth",
+    "core/crates/drivers/gcp/bigquery",
+    "core/crates/drivers/gcp/bigtable",
+    "core/crates/drivers/gcp/firestore",
+    "core/crates/drivers/gcp/spanner",
     "core/crates/drivers/hana",
     "core/crates/drivers/libsql",
     "core/crates/drivers/mongodb",
@@ -37,7 +43,9 @@ members = [
     "core/crates/drivers/oracle",
     "core/crates/drivers/postgres",
     "core/crates/drivers/redis",
+    "core/crates/drivers/snowflake",
     "core/crates/drivers/sqlite",
+    "core/crates/drivers/trino",
     "linux/crates/app",
     "linux/crates/platform",
 ]
@@ -54,9 +62,13 @@ tablepro-ai = { path = "core/crates/ai" }
 tablepro-cli = { path = "core/crates/cli" }
 tablepro-cloud-api = { path = "core/crates/cloud-api" }
 tablepro-core = { path = "core/crates/core" }
+tablepro-driver-bigquery = { path = "core/crates/drivers/gcp/bigquery" }
+tablepro-driver-bigtable = { path = "core/crates/drivers/gcp/bigtable" }
 tablepro-driver-cassandra = { path = "core/crates/drivers/cassandra" }
 tablepro-driver-clickhouse = { path = "core/crates/drivers/clickhouse" }
+tablepro-driver-cloudflarer2sql = { path = "core/crates/drivers/cloudflarer2sql" }
 tablepro-driver-duckdb = { path = "core/crates/drivers/duckdb" }
+tablepro-driver-firestore = { path = "core/crates/drivers/gcp/firestore" }
 tablepro-driver-hana = { path = "core/crates/drivers/hana" }
 tablepro-driver-libsql = { path = "core/crates/drivers/libsql" }
 tablepro-driver-mongodb = { path = "core/crates/drivers/mongodb" }
@@ -65,7 +77,11 @@ tablepro-driver-mysql = { path = "core/crates/drivers/mysql" }
 tablepro-driver-oracle = { path = "core/crates/drivers/oracle" }
 tablepro-driver-postgres = { path = "core/crates/drivers/postgres" }
 tablepro-driver-redis = { path = "core/crates/drivers/redis" }
+tablepro-driver-snowflake = { path = "core/crates/drivers/snowflake" }
+tablepro-driver-spanner = { path = "core/crates/drivers/gcp/spanner" }
 tablepro-driver-sqlite = { path = "core/crates/drivers/sqlite" }
+tablepro-driver-trino = { path = "core/crates/drivers/trino" }
+tablepro-gcp-auth = { path = "core/crates/drivers/gcp/gcp-auth" }
 tablepro-foreign-import = { path = "core/crates/foreign-import" }
 tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }

@@ -2,9 +2,13 @@
 // core's driver id, as the Linux app's usage data names them. Turso keeps an id of its own, so its records keep their
 // type.
 pub const DRIVER_TYPES: &[(&str, &str)] = &[
+    ("bigquery", "BigQuery"),
+    ("bigtable", "Bigtable"),
     ("cassandra", "Cassandra"),
     ("clickhouse", "ClickHouse"),
+    ("cloudflarer2sql", "Cloudflare R2 SQL"),
     ("duckdb", "DuckDB"),
+    ("firestore", "Firestore"),
     ("libsql", "libSQL"),
     ("mongodb", "MongoDB"),
     ("mssql", "SQL Server"),
@@ -12,7 +16,10 @@ pub const DRIVER_TYPES: &[(&str, &str)] = &[
     ("oracle", "Oracle"),
     ("postgres", "PostgreSQL"),
     ("redis", "Redis"),
+    ("snowflake", "Snowflake"),
+    ("spanner", "Spanner"),
     ("sqlite", "SQLite"),
+    ("trino", "Trino"),
     ("turso", "Turso"),
 ];
 

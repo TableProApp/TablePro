@@ -176,7 +176,8 @@ Provides:       bundled(uucode) = 0.2.0
 
 %description
 TablePro connects to PostgreSQL, MySQL, SQLite, libSQL, DuckDB, SQL Server,
-Oracle, ClickHouse, Cassandra, ScyllaDB, Redis and MongoDB. Browse tables,
+Oracle, ClickHouse, Cassandra, ScyllaDB, Redis, MongoDB, Trino, Snowflake,
+Cloudflare R2 SQL, BigQuery, Bigtable, Spanner and Firestore. Browse tables,
 edit rows in place, run SQL with syntax highlighting, and reach servers
 behind an SSH bastion.
 

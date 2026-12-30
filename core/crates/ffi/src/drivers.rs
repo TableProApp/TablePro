@@ -11,12 +11,20 @@ use crate::library::TlsModeTag;
 // Compiled in until the driver ABI lands (core/docs/decisions/0004-driver-plugin-abi.md).
 pub(crate) fn registry() -> DriverRegistry {
     let drivers: [Arc<dyn DatabaseDriver>; _] = [
+        #[cfg(feature = "bigquery")]
+        Arc::new(tablepro_driver_bigquery::BigQueryDriver),
+        #[cfg(feature = "bigtable")]
+        Arc::new(tablepro_driver_bigtable::BigtableDriver),
         #[cfg(feature = "cassandra")]
         Arc::new(tablepro_driver_cassandra::CassandraDriver),
         #[cfg(feature = "clickhouse")]
         Arc::new(tablepro_driver_clickhouse::ClickhouseDriver),
+        #[cfg(feature = "cloudflarer2sql")]
+        Arc::new(tablepro_driver_cloudflarer2sql::CloudflareR2SqlDriver),
         #[cfg(feature = "duckdb")]
         Arc::new(tablepro_driver_duckdb::DuckDbDriver),
+        #[cfg(feature = "firestore")]
+        Arc::new(tablepro_driver_firestore::FirestoreDriver),
         #[cfg(feature = "hana")]
         Arc::new(tablepro_driver_hana::HanaDriver),
         #[cfg(feature = "libsql")]
@@ -33,8 +41,14 @@ pub(crate) fn registry() -> DriverRegistry {
         Arc::new(tablepro_driver_postgres::PgDriver),
         #[cfg(feature = "redis")]
         Arc::new(tablepro_driver_redis::RedisDriver),
+        #[cfg(feature = "snowflake")]
+        Arc::new(tablepro_driver_snowflake::SnowflakeDriver),
+        #[cfg(feature = "spanner")]
+        Arc::new(tablepro_driver_spanner::SpannerDriver),
         #[cfg(feature = "sqlite")]
         Arc::new(tablepro_driver_sqlite::SqliteDriver),
+        #[cfg(feature = "trino")]
+        Arc::new(tablepro_driver_trino::TrinoDriver),
     ];
     let mut registry = DriverRegistry::new();
     for driver in drivers {
@@ -198,9 +212,13 @@ mod linked_engines {
     #[test]
     fn a_build_links_the_engines_its_features_name_and_no_other() {
         let named = [
+            ("bigquery", cfg!(feature = "bigquery")),
+            ("bigtable", cfg!(feature = "bigtable")),
             ("cassandra", cfg!(feature = "cassandra")),
             ("clickhouse", cfg!(feature = "clickhouse")),
+            ("cloudflarer2sql", cfg!(feature = "cloudflarer2sql")),
             ("duckdb", cfg!(feature = "duckdb")),
+            ("firestore", cfg!(feature = "firestore")),
             ("hana", cfg!(feature = "hana")),
             ("libsql", cfg!(feature = "libsql")),
             ("mongodb", cfg!(feature = "mongodb")),
@@ -209,7 +227,10 @@ mod linked_engines {
             ("oracle", cfg!(feature = "oracle")),
             ("postgres", cfg!(feature = "postgres")),
             ("redis", cfg!(feature = "redis")),
+            ("snowflake", cfg!(feature = "snowflake")),
+            ("spanner", cfg!(feature = "spanner")),
             ("sqlite", cfg!(feature = "sqlite")),
+            ("trino", cfg!(feature = "trino")),
         ];
         let named: Vec<&str> = named.into_iter().filter(|(_, on)| *on).map(|(id, _)| id).collect();
         let registry = registry();
@@ -233,9 +254,13 @@ mod tests {
         assert_eq!(
             ids,
             [
+                "bigquery",
+                "bigtable",
                 "cassandra",
                 "clickhouse",
+                "cloudflarer2sql",
                 "duckdb",
+                "firestore",
                 "hana",
                 "libsql",
                 "mongodb",
@@ -244,7 +269,10 @@ mod tests {
                 "oracle",
                 "postgres",
                 "redis",
-                "sqlite"
+                "snowflake",
+                "spanner",
+                "sqlite",
+                "trino"
             ]
         );
     }
@@ -259,14 +287,29 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in ["hana", "libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
+        for id in [
+            "cloudflarer2sql",
+            "hana",
+            "libsql",
+            "mssql",
+            "mysql",
+            "oracle",
+            "postgres",
+            "spanner",
+            "sqlite",
+        ] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
-        assert_eq!(category("mongodb"), Some(EngineCategoryTag::Document));
+        for id in ["firestore", "mongodb"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
+        }
         assert_eq!(category("redis"), Some(EngineCategoryTag::KeyValue));
-        assert_eq!(category("clickhouse"), Some(EngineCategoryTag::Analytical));
-        assert_eq!(category("duckdb"), Some(EngineCategoryTag::Analytical));
-        assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
+        for id in ["bigquery", "clickhouse", "duckdb", "snowflake", "trino"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
+        }
+        for id in ["bigtable", "cassandra"] {
+            assert_eq!(category(id), Some(EngineCategoryTag::WideColumn), "{id}");
+        }
     }
 
     #[test]
@@ -346,9 +389,13 @@ mod tests {
     #[test]
     fn a_new_connection_starts_on_the_mode_the_engines_own_client_starts_on() {
         let expected = [
+            ("bigquery", TlsModeTag::VerifyFull),
+            ("bigtable", TlsModeTag::VerifyFull),
             ("cassandra", TlsModeTag::Disable),
             ("clickhouse", TlsModeTag::Disable),
+            ("cloudflarer2sql", TlsModeTag::VerifyFull),
             ("duckdb", TlsModeTag::Disable),
+            ("firestore", TlsModeTag::VerifyFull),
             ("hana", TlsModeTag::VerifyFull),
             ("libsql", TlsModeTag::VerifyFull),
             ("mongodb", TlsModeTag::Disable),
@@ -357,7 +404,10 @@ mod tests {
             ("oracle", TlsModeTag::Disable),
             ("postgres", TlsModeTag::Prefer),
             ("redis", TlsModeTag::Disable),
+            ("snowflake", TlsModeTag::VerifyFull),
+            ("spanner", TlsModeTag::VerifyFull),
             ("sqlite", TlsModeTag::Disable),
+            ("trino", TlsModeTag::Disable),
         ];
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());
