@@ -57,6 +57,10 @@ impl KeyService {
                 can_reconfirm,
             });
         }
+        let unproven = match &roster {
+            Some(roster) if holder => roster::unproven_members(self.origin(), &mut facts, roster, &book, &[]).await?,
+            _ => Vec::new(),
+        };
         let mut members = Vec::new();
         for member in roster.iter().flat_map(|roster| &roster.members) {
             let judged = roster::member_status(self.origin(), &mut facts, &holders, member.account).await?;
@@ -69,7 +73,8 @@ impl KeyService {
                 account: member.account,
                 role: member.role,
                 status,
-                holder: judged == MemberKeyStatus::Holder,
+                // One this device can't prove holds the version all the same, so a rotation waits for them (0108).
+                holder: judged == MemberKeyStatus::Holder || unproven.contains(&member.account),
             });
         }
         let needs_update = self.needs_newer_suite(&mut *facts.txn, team).await?;
@@ -78,7 +83,9 @@ impl KeyService {
             version: book.row().map(|row| row.version),
             state: book.row().map_or(KeyVersionState::Ok, |row| row.state),
             stopped_cause: book.row().and_then(|row| row.stopped_cause),
-            rotation_due: rotation_due || roster.as_ref().is_some_and(|roster| roster.rotation_due),
+            rotation_due: rotation_due
+                || !unproven.is_empty()
+                || roster.as_ref().is_some_and(|roster| roster.rotation_due),
             holder,
             // Who holds a version always takes in its signer once read, so none names a version an approval brought
             // whose key objects the device has not judged yet.

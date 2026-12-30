@@ -28,8 +28,8 @@ async fn world(sealed: bool) -> World {
     }
 }
 
-pub(super) async fn share(device: &Device, world: &World, id: u128, password: &str) {
-    let connection = TeamConnection {
+pub(super) fn shop(id: u128, password: &str) -> TeamConnection {
+    TeamConnection {
         id: Uuid::from_u128(id),
         settings: json!({"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432,
             "database": "shop", "username": "app"}),
@@ -37,10 +37,13 @@ pub(super) async fn share(device: &Device, world: &World, id: u128, password: &s
             kind: SecretKind::Password,
             value: SecretString::from(password.to_owned()),
         }]),
-    };
+    }
+}
+
+pub(super) async fn share(device: &Device, world: &World, id: u128, password: &str) {
     let published = device
         .sync
-        .publish_team_connections(world.team, vec![connection])
+        .publish_team_connections(world.team, vec![shop(id, password)])
         .await
         .unwrap();
     assert_eq!(

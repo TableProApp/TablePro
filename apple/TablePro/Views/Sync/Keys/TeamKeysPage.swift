@@ -281,11 +281,11 @@ private struct TeamKeyStatusSection: View {
         case .rotationWaits(let members):
             if model.team.managesKeys {
                 actionRow(
-                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members)),
+                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys)),
                     title: String(localized: "Rotate Without Them…")
                 ) { model.asksRotationWithoutThem = true }
             } else {
-                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members))
+                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys))
             }
         case .holder(let version):
             LabeledContent(String(localized: "Team key")) {

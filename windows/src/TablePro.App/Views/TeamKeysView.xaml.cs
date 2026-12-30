@@ -469,6 +469,10 @@ public sealed partial class TeamKeysView : UserControl
             TeamKeyStatus.UpdateNeeded when model.CheckedJustNow =>
                 Strings.Sentences(TeamText.KeyStatus(status), Strings.Get("KeysCheckedJustNow")),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
+            TeamKeyStatus.RotationDue when model.RotationWaitsForConfirming is { Count: > 0 } waits =>
+                model.Team.ManagesKeys
+                    ? Strings.Format("TeamKeyStatus_RotationWaitsConfirm", Names(waits))
+                    : Strings.Get("TeamKeyStatus_RotationWaitsAdmin"),
             TeamKeyStatus.RotationDue when model.RotationWaitsFor is { Count: > 0 } waits =>
                 Strings.Format("TeamKeyStatus_RotationWaits", Names(waits)),
             _ => TeamText.KeyStatus(status),

@@ -10,7 +10,6 @@ use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
 use tablepro_keys::keys::ScopeKey;
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::scope_key::Start;
-use tablepro_keys::wrap::Recipient;
 
 use super::book::{TeamBook, account_holds};
 use super::build::{self, NewVersion, Signer};
@@ -253,9 +252,10 @@ impl KeyService {
     }
 
     // An owner's or admin's Confirm: the current version wrapped to the member's newest certificate, which is pinned on
-    // first use. A member under an alert is re-confirmed only after the person compares or accepts its new key. One an
-    // earlier signature already wrapped the version to needs the person's word alone, as its wrap can't be written
-    // twice. True when this was the last proof a rotation waited for (0108).
+    // first use. A member under an alert is re-confirmed only after the person compares or accepts its new key. While
+    // members are unproven it writes nothing: the lost computer may have this version, and a wrap signed under the new
+    // `av` would make the account's older ones read as made after it (0108). The rotation the last confirmation starts
+    // brings the member the next version. True when this was that confirmation.
     pub(super) async fn confirm(&self, team: TeamId, account: AccountId) -> Result<bool, SyncError> {
         self.publish_certificates(team, false).await?;
         let scope = ScopeName::Team(team);
@@ -294,14 +294,10 @@ impl KeyService {
             return Ok(false);
         }
         roster::check_room(&roster, &row.holders, account)?;
-        let wrapped = book.wraps_of(row.version).any(|wrap| {
-            wrap.target.recipient == Recipient::Account(account) && wrap.target.recipient_version == certificate.av
-        });
-        let waited = wrapped
-            || !roster::unproven_members(self.origin(), &mut facts, &roster, &book, &[])
-                .await?
-                .is_empty();
-        let mut txn = if wrapped {
+        let waited = !roster::unproven_members(self.origin(), &mut facts, &roster, &book, &[])
+            .await?
+            .is_empty();
+        let mut txn = if waited {
             txn
         } else {
             let key = secrets::team_key(self, team, &book, &mut facts, row.version, row.version).await?;

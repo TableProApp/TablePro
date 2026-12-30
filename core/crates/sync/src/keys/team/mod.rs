@@ -199,7 +199,8 @@ impl TeamFlows for KeyService {
     async fn team_rotation_blocked(&self, team: TeamId) -> Result<bool, SyncError> {
         let _serial = self.serialized().await;
         let mut txn = self.begin().await?;
-        self.rotation_needs_update(&mut *txn, team).await
+        Ok(self.rotation_needs_update(&mut *txn, team).await?
+            || !self.unproven_in(&mut *txn, team, &[]).await?.is_empty())
     }
 
     async fn open_team_records(&self, team: TeamId, records: Vec<RecordToOpen>) -> Result<OpenedRecords, SyncError> {

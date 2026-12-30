@@ -12,13 +12,15 @@ use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::key_flows::{ApprovalFlows, MemberKeyStatus, SessionPhase, TeamFlows, TeamKeys};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::KeyVersionState;
+use tablepro_sync::api::team_encryption::TeamAccess;
+use tablepro_sync::api::team_library::TeamLibraryControl;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
 
 use super::device::Device;
 use super::harness::{new_account, origin};
 use super::team_library_sealed::{World, joined, v};
-use super::team_rejoin::{AFTER, BEFORE, password, recovered_on, share};
+use super::team_rejoin::{AFTER, BEFORE, password, recovered_on, share, shop};
 
 // An owner's old computer that made the team's key and confirmed an editor and a viewer, and the owner's recovery key.
 async fn owned(sealed: bool) -> (World, SecretString) {
@@ -191,6 +193,143 @@ async fn teammates_read_on_after_the_only_owner_recovers_and_the_key_rotates_onc
     }
 }
 
+async fn access(device: &Device) -> Option<TeamAccess> {
+    device.sync.team_library().await.unwrap().remove(0).access
+}
+
+async fn unsent(device: &Device) -> usize {
+    device.sync.unsent_team_edits().await.unwrap().len()
+}
+
+// The app shows whom the change waits for, keeps an edit made meanwhile, and says it all again after a restart.
+#[tokio::test]
+async fn an_edit_made_during_the_wait_outlives_a_restart_and_goes_up_after_the_confirmations() {
+    for sealed in [false, true] {
+        let case = format!("sealed {sealed}");
+        let (world, key) = owned(sealed).await;
+        let mut new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&new]).await;
+        let published = new
+            .sync
+            .publish_team_connections(world.team, vec![shop(AFTER, "after")])
+            .await
+            .unwrap();
+        assert!(
+            published.unsent > 0 || published.secrets_left_out.is_some(),
+            "{case}: {published:?}"
+        );
+
+        for restarted in [false, true] {
+            if restarted {
+                new = new.restarted().await;
+            }
+            settle(&[&new]).await;
+            let keys = keys(&new, &world).await;
+            let waits_for: Vec<_> = keys
+                .members
+                .iter()
+                .filter(|member| member.holder && member.status == MemberKeyStatus::AwaitingConfirmation)
+                .map(|member| member.account)
+                .collect();
+            assert!(keys.rotation_due, "{case}");
+            assert_eq!(waits_for.len(), 2, "{case}: {waits_for:?}");
+            if sealed {
+                assert_eq!(access(&new).await, Some(TeamAccess::RotationBlocked), "{case}");
+                assert_eq!(unsent(&new).await, 1, "{case}");
+            }
+            assert!(!holds_version(&world, 2), "{case}");
+        }
+
+        confirm(&new, &world, &[&world.editor, &world.viewer]).await;
+        settle(&[&new, &world.editor, &world.viewer]).await;
+
+        assert_eq!(unsent(&new).await, 0, "{case}");
+        for device in [&new, &world.editor, &world.viewer] {
+            assert_eq!(
+                password(device, &world, AFTER).await.as_deref(),
+                Some("after"),
+                "{case}"
+            );
+        }
+    }
+}
+
+// The viewer never answers. The owner removes them from the team, or leaves them out by name and confirms them later.
+#[tokio::test]
+async fn one_member_nobody_reaches_does_not_hold_the_team() {
+    for (sealed, removed) in [(false, true), (false, false), (true, true), (true, false)] {
+        let case = format!("sealed {sealed}, removed {removed}");
+        let (world, key) = owned(sealed).await;
+        let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&new]).await;
+        confirm(&new, &world, &[&world.editor]).await;
+        settle(&[&new, &world.editor]).await;
+        assert!(!holds_version(&world, 2), "{case}");
+
+        let away = world.viewer.account;
+        if removed {
+            world.server.set_role(world.team, away, None);
+        } else {
+            new.keys.rotate_team(world.team, vec![away]).await.unwrap();
+        }
+        settle(&[&new, &world.editor]).await;
+
+        assert_eq!(keys(&new, &world).await.version, Some(v(2)), "{case}");
+        assert_eq!(wraps_to(&world, away), [(1, world.owner.account, 1)], "{case}");
+        all_read(&world, &[&new, &world.editor], &case).await;
+        if removed {
+            continue;
+        }
+        settle(&[&world.viewer]).await;
+        assert!(!keys(&world.viewer, &world).await.holder, "{case}");
+        assert_eq!(
+            status(&new, &world, away).await,
+            MemberKeyStatus::AwaitingConfirmation,
+            "{case}"
+        );
+        confirm(&new, &world, &[&world.viewer]).await;
+        settle(&[&new, &world.editor, &world.viewer]).await;
+        assert_eq!(
+            password(&world.viewer, &world, AFTER).await.as_deref(),
+            Some("after"),
+            "{case}"
+        );
+    }
+}
+
+// The first new computer goes too, before the person confirmed everyone. Whom it confirmed, a newcomer included, got no
+// wrap, so the next one starts from the same signatures and drops nobody.
+#[tokio::test]
+async fn a_second_recovery_before_the_first_is_settled_starts_over_with_nobody_dropped() {
+    for sealed in [false, true] {
+        let case = format!("sealed {sealed}");
+        let (world, key) = owned(sealed).await;
+        let first = recovered_on(&world, world.owner.account, key.clone(), "dev_first").await;
+        world.server.set_rotation_due(world.team, true);
+        let newcomer = stranger(&world).await;
+        settle(&[&first]).await;
+        confirm(&first, &world, &[&world.editor, &newcomer]).await;
+        settle(&[&first]).await;
+        assert_eq!(wraps_to(&world, newcomer.account), [], "{case}");
+
+        let second = recovered_on(&world, world.owner.account, key, "dev_second").await;
+        world.server.set_rotation_due(world.team, true);
+        settle(&[&second, &world.editor, &world.viewer, &newcomer]).await;
+        assert!(!holds_version(&world, 2), "{case}");
+        let by_hand = second.keys.rotate_team(world.team, Vec::new()).await;
+        assert_eq!(by_hand.map_err(|error| error.code()), Err("sync.not_allowed"), "{case}");
+
+        confirm(&second, &world, &[&newcomer, &world.editor, &world.viewer]).await;
+        let all = [&second, &world.editor, &world.viewer, &newcomer];
+        settle(&all).await;
+
+        assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
+        all_read(&world, &all, &case).await;
+    }
+}
+
 // What an app from before this rule wrote: version 2 to the owner alone. Leaving both out by name writes the same.
 #[tokio::test]
 async fn one_confirmation_each_brings_back_teammates_an_earlier_app_dropped() {
@@ -257,7 +396,9 @@ async fn a_second_computer_approved_meanwhile_waits_too_and_either_takes_the_con
         settle(&[&second, &new, &world.editor, &world.viewer]).await;
 
         assert_eq!(keys(&second, &world).await.version, Some(v(2)), "{case}");
-        all_read(&world, &[&new, &second, &world.editor, &world.viewer], &case).await;
+        let others = [&world.editor, &world.viewer];
+        let own = if on_second { [&second, &new] } else { [&new, &second] };
+        all_read(&world, &[own, others].concat(), &case).await;
     }
 }
 
