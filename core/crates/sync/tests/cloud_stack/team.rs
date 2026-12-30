@@ -59,13 +59,14 @@ pub async fn check(team: TeamId, library: &Library, step: Step<'_>) {
     assert!(found.is_empty(), "{name}: the database holds {found:?}");
 }
 
-// Of a team that is not encrypted yet, only the passwords are. That the rest is found says the search finds it.
+// Of a team that is not encrypted yet, only the passwords are, and the server keeps what a deleted item said. That the rest is found says the search finds it.
 pub async fn check_unencrypted(team: TeamId, library: &Library, name: &str, reads: &[&Computer]) {
     settle(reads).await;
     shows(name, team, library, reads).await;
     let clear: BTreeMap<String, Value> = stored(team)
         .await
         .into_iter()
+        .filter(|record| !record.deleted)
         .filter_map(|record| Some((item_key(&record.kind, &record.record_id)?, record.fields)))
         .collect();
     let expected: BTreeMap<String, Value> = library

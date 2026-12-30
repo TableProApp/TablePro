@@ -6,7 +6,7 @@ use tablepro_sync::api::team_encryption::TeamEncryption;
 use tablepro_sync::api::team_library::TeamLibraryControl;
 
 use crate::computer::Computer;
-use crate::library::Library;
+use crate::library::{Library, new};
 use crate::rehearsal::Rehearsal;
 use crate::stack::{Backup, in_the_database, kill_server, library_off, team_of};
 use crate::team::{Step, check, check_unencrypted, convert_to_the_end, encryption, settle, shows, went_up};
@@ -38,12 +38,22 @@ async fn a_server_that_forgets_the_encryption_gets_nothing_in_the_clear() {
     Box::pin(ben_edits(&mut team, 0, None)).await;
     Box::pin(is_encrypted(&team, "encrypted")).await;
 
+    let mut second = Computer::signed_in(&team.stack, &team.ana.user, "Second").await;
+    second.open().await;
+    second.approved_by(&team.ana).await;
+    settle(&[&second]).await;
+    assert_eq!(encryption(&second, team.team).await, Some(TeamEncryption::Sealed));
+
     library_off(team.team).await;
     Box::pin(ben_edits(&mut team, 1, Some("a server that says off"))).await;
 
     let down = kill_server().await;
     down.restore(&backup).await;
     down.start_open_to(team.team).await;
+    // The backup is older than Ana's last sign-in here, and than their second computer.
+    team.ana.sign_in_again().await;
+    Box::pin(a_computer_the_backup_never_saw(&team, &mut second)).await;
+    drop(second);
     Box::pin(ben_edits(&mut team, 2, Some("a restored server"))).await;
     // The backup did bring the old text back, so the search above looked at a database in the clear.
     let old = team.library.marks().swap_remove(0);
@@ -73,6 +83,25 @@ async fn only_the_named_team_may(team: &Rehearsal) {
         refused.expect_err("a team the server does not name").code(),
         "sync.team_library.encryption_unavailable"
     );
+}
+
+// It comes back under a new device row and with no keys, and still knows the team was encrypted.
+async fn a_computer_the_backup_never_saw(team: &Rehearsal, second: &mut Computer) {
+    let row = second.row().clone();
+    second.sign_in_again().await;
+    assert_ne!(*second.row(), row);
+    let mut library = team.library.clone();
+    let query = library.add_query("Written on the second computer", None);
+    let saved = second
+        .sync()
+        .save_team_queries(team.team, Vec::new(), vec![new(library.query(query).saved())])
+        .await
+        .expect("a query saved");
+    assert_eq!(saved.problem.as_deref(), Some("sync.team_library.sealing_undone"));
+    settle(&[second]).await;
+    assert_eq!(encryption(second, team.team).await, Some(TeamEncryption::Undone));
+    let found = in_the_database(&[library.mark.clone()]).await;
+    assert!(found.is_empty(), "the database holds {found:?}");
 }
 
 async fn is_off(computer: &Computer, team: TeamId) -> bool {

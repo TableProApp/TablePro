@@ -340,8 +340,9 @@ impl Query {
         fields
     }
 
+    // As the server measures a record: it writes U+2028 in six bytes and not three.
     fn encoded_len(&self) -> usize {
-        self.fields().to_string().len()
+        self.fields().to_string().len() + 3 * self.sql.matches('\u{2028}').count()
     }
 
     // As an app from before encryption sends it.

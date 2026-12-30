@@ -146,6 +146,7 @@ pub struct StoredRecord {
     pub kind: String,
     pub record_id: String,
     pub fields: Value,
+    pub deleted: bool,
 }
 
 // The team's live records and key objects, oldest write first.

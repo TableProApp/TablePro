@@ -101,7 +101,7 @@ function inDump(needles) {
 // The team's records as the server would serve them, as JSON.
 async function records(client) {
   const { rows } = await client.query(
-    `select r.kind, r.record_id, r.revision::int as revision, r.fields, s.rotation_due
+    `select r.kind, r.record_id, r.fields, r.deleted_at is not null as deleted
      from sync_records r join sync_scopes s on s.id = r.scope_id
      where s.team_id = $1 and r.fields is not null
      order by r.revision`,
@@ -113,7 +113,7 @@ async function records(client) {
 // The same of the personal scope of the account TABLEPRO_CLOUD_EMAIL.
 async function accountRecords(client) {
   const { rows } = await client.query(
-    `select r.kind, r.record_id, r.revision::int as revision, r.fields
+    `select r.kind, r.record_id, r.fields, r.deleted_at is not null as deleted
      from sync_records r join sync_scopes s on s.id = r.scope_id join accounts a on a.id = s.account_id
      where a.email = $1 and r.fields is not null
      order by r.revision`,

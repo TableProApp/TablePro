@@ -204,6 +204,18 @@ impl Computer {
         self.open().await;
     }
 
+    // The server knows this sign-in no more, and the person signs in again on the same computer.
+    pub async fn sign_in_again(&mut self) {
+        assert!(matches!(
+            self.try_pass().await,
+            Err(SyncError::Transport(TransportError::SignedOut))
+        ));
+        self.engine = None;
+        self.files.settled().await;
+        sign_in(&self.account, &self.browser).await.expect("signed in again");
+        self.open().await;
+    }
+
     fn engine(&self) -> &Engine {
         self.engine.as_ref().expect("the computer syncs")
     }

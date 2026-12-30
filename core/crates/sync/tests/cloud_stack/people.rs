@@ -49,6 +49,7 @@ async fn save(computer: &Computer, team: &Rehearsal, edit: TeamEdit<TeamQuery>) 
 
 // What Chi writes waits on their computer, encrypted for nobody yet, and goes up once Ana confirms them.
 async fn an_unconfirmed_editor_writes(team: &mut Rehearsal) {
+    settle(&[&team.chi]).await;
     let seen = team_seen(&team.chi, team.team).await.expect("Chi is in the team");
     assert_eq!(seen.access, Some(TeamAccess::WaitingForConfirmation));
     let chis = team.library.add_query("Written by Chi", None);
