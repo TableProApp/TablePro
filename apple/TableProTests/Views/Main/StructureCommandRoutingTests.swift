@@ -133,6 +133,18 @@ struct StructureCommandRoutingTests {
         var isMoved = true
     }
 
+    // AppKit gives the keyboard only to a list that has a column.
+    private func makeWindowWithList(for coordinator: MainContentCoordinator) -> (NSWindow, SidebarOutlineView) {
+        let window = NSWindow()
+        window.isReleasedWhenClosed = false
+        let list = SidebarOutlineView()
+        list.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name")))
+        window.contentView = NSView()
+        window.contentView?.addSubview(list)
+        coordinator.contentWindow = window
+        return (window, list)
+    }
+
     private func registerMove(on undoManager: UndoManager, _ target: UndoTarget) {
         undoManager.registerUndo(withTarget: target) { [weak undoManager] target in
             target.isMoved.toggle()
@@ -145,12 +157,7 @@ struct StructureCommandRoutingTests {
     func sidebarUndoGoesFirst(createsTable: Bool) throws {
         let (actions, coordinator) = makeSUT()
         defer { coordinator.teardown() }
-        let window = NSWindow()
-        window.isReleasedWhenClosed = false
-        let list = SidebarOutlineView()
-        window.contentView = NSView()
-        window.contentView?.addSubview(list)
-        coordinator.contentWindow = window
+        let (window, list) = makeWindowWithList(for: coordinator)
         let undoManager = try #require(coordinator.browseUndoManager)
         try #require(list.undoManager === undoManager)
         if createsTable {
@@ -162,7 +169,8 @@ struct StructureCommandRoutingTests {
         let target = UndoTarget()
         registerMove(on: undoManager, target)
 
-        try #require(window.makeFirstResponder(list))
+        window.makeFirstResponder(list)
+        try #require(window.firstResponder === list)
         #expect(actions.canUndo)
         #expect(actions.resolvedUndoTitle == undoManager.undoMenuItemTitle)
         actions.undoChange()
@@ -181,15 +189,11 @@ struct StructureCommandRoutingTests {
     func sidebarWithNothingToUndo() throws {
         let (actions, coordinator) = makeSUT()
         defer { coordinator.teardown() }
-        let window = NSWindow()
-        window.isReleasedWhenClosed = false
-        let list = SidebarOutlineView()
-        window.contentView = NSView()
-        window.contentView?.addSubview(list)
-        coordinator.contentWindow = window
+        let (window, list) = makeWindowWithList(for: coordinator)
         let session = try showStructure(of: coordinator)
         session.changeManager.addNewColumn()
-        try #require(window.makeFirstResponder(list))
+        window.makeFirstResponder(list)
+        try #require(window.firstResponder === list)
 
         #expect(actions.resolvedUndoTitle == session.undoMenuItemTitle)
         actions.undoChange()
