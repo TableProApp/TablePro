@@ -1,4 +1,3 @@
-using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -32,7 +31,7 @@ public sealed partial class TableTabView
     private TextBox? _detailsTarget;
     private readonly ITableColumns? _columns;
     private ColumnLayout _layout;
-    private readonly DispatcherQueueTimer _autoRefreshTimer;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _autoRefreshTimer;
     private readonly TableAutoRefreshMenu _autoRefreshMenu;
 
     internal TableTabView(
@@ -347,7 +346,7 @@ public sealed partial class TableTabView
         }
     }
 
-    private async void OnAutoRefreshTick(DispatcherQueueTimer sender, object args)
+    private async void OnAutoRefreshTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
     {
         await _model.AutoRefreshTickAsync().ConfigureAwait(true);
         WaitForAutoRefresh();
