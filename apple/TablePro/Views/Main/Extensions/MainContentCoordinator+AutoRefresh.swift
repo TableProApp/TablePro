@@ -94,7 +94,9 @@ extension MainContentCoordinator {
         gate.gridHoldsTransientUI = model?.holdsTransientUI ?? false
         gate.gridIsTrackingInteraction = model?.isTrackingInteraction ?? false
         gate.inspectorHoldsValueWindow = trailingPaneState.map { InspectorPopOutRegistry.holdsWindow(openedFrom: $0) } ?? false
-        gate.load = tabExecution.isBusy(tabId) || tableLoadTasks[tabId] != nil ? .busy : .idle
+        // The save reloads the rows it wrote.
+        let isBusy = tabExecution.isBusy(tabId) || tableLoadTasks[tabId] != nil || rowEditingCoordinator.isSaving(tabId: tabId)
+        gate.load = isBusy ? .busy : .idle
         gate.isCountPending = tab.pagination.isCountPending
         gate.isLoadingMore = tab.pagination.isLoadingMore
         gate.showsSafeModePrompt = isShowingSafeModePrompt
@@ -103,9 +105,17 @@ extension MainContentCoordinator {
         return gate
     }
 
-    func autoRefreshHeldByTransientUI(_ tabId: UUID) -> Bool {
-        let gate = autoRefreshGate(forTab: tabId)
-        return gate.gridHoldsTransientUI || gate.inspectorHoldsValueWindow || gate.isEditingCell
+    // Asked once the read's claim has settled, or the gate would see the tick itself as a running load.
+    func autoRefreshMayInstallRows(_ tabId: UUID) -> Bool {
+        switch autoRefreshGate(forTab: tabId).decision {
+        case .refresh:
+            return true
+        case .wait(let pause):
+            recordAutoRefreshPause(pause.help == nil ? nil : pause, forTab: tabId)
+            return false
+        case .stop:
+            return false
+        }
     }
 
     private func autoRefreshInterval(ofTab tabId: UUID) -> TableAutoRefreshInterval? {
@@ -144,7 +154,8 @@ extension MainContentCoordinator {
         }
         guard !Task.isCancelled else { return false }
         var settled = autoRefreshGate(forTab: tabId)
-        settled.previousTickFailed = tabManager.tabs.first { $0.id == tabId }?.execution.errorMessage != nil
+        // A save that failed during the read leaves a message too, but one with no origin.
+        settled.previousTickFailed = tabManager.tabs.first { $0.id == tabId }?.execution.errorOrigin == .tableLoad
         guard settled.decision != .stop else {
             endAutoRefresh(forTab: tabId)
             return false
@@ -164,7 +175,9 @@ extension MainContentCoordinator {
 
     // Written only on change: every tab write re-renders the window.
     private func recordAutoRefreshPause(_ pause: TableAutoRefreshPause?, forTab tabId: UUID) {
-        guard let tab = tabManager.tabs.first(where: { $0.id == tabId }), tab.autoRefreshPause != pause else { return }
+        guard let tab = tabManager.tabs.first(where: { $0.id == tabId }), tab.autoRefreshPause != pause,
+              // Turned off during the read: there is nothing left to say it waits for.
+              pause == nil || tab.autoRefreshInterval.isOn else { return }
         tabManager.mutate(tabId: tabId) { $0.autoRefreshPause = pause }
     }
 }

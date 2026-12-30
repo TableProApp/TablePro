@@ -25,6 +25,10 @@ final class RowEditingCoordinator: ObservableObject {
         parent.objectWillChange.send()
         isSaveInFlight = true
         savingTabId = tabId
+        // The write would wait behind the read, whose rows are out of date once it lands.
+        if let tabId, parent.tabExecution.isYielding(tabId) {
+            parent.supersedeExecution(for: tabId)
+        }
         return true
     }
 
@@ -298,10 +302,10 @@ final class RowEditingCoordinator: ObservableObject {
         )
     }
 
-    // A claimed execution or a landing save replaces the rows, which clears anything staged on them meanwhile.
+    // A load or a landing save replaces the rows, which clears anything staged on them meanwhile.
     func holdInspectorRows(tabId: UUID, columnIndex: Int, rowIDs: [RowID]) -> InspectorDetachedTarget? {
         guard !rowIDs.isEmpty, let tab = parent.tabManager.tabs.first(where: { $0.id == tabId }),
-              !isSaving(tabId: tabId), !parent.tabExecution.isExecuting(tabId) else { return nil }
+              !isSaving(tabId: tabId), !parent.tabExecution.isLocked(tabId) else { return nil }
         let tableRows = parent.tabSessionRegistry.tableRows(for: tabId)
         guard tableRows.columns.indices.contains(columnIndex) else { return nil }
         let changeManager = parent.changeManager(forTab: tabId)
@@ -357,7 +361,7 @@ final class RowEditingCoordinator: ObservableObject {
 
     func inspectorStagingAvailability(tabId: UUID) -> InspectorStagingAvailability {
         guard parent.tabManager.tabs.contains(where: { $0.id == tabId }) else { return .gone }
-        return isSaving(tabId: tabId) || parent.tabExecution.isExecuting(tabId) ? .busy : .open
+        return isSaving(tabId: tabId) || parent.tabExecution.isLocked(tabId) ? .busy : .open
     }
 
     // Read from the target's own tab: the selected one may be another table with other column types.

@@ -37,9 +37,12 @@ extension MainContentCoordinator {
     /// Every start path used to end whatever the window held instead, so a Run in one tab, a table
     /// opened from the sidebar, a Refresh or an Explain each killed the batch another tab was
     /// running and rolled it back.
-    internal func beginTabExecution(for tabId: UUID) -> (claim: TabExecutionClaim, lease: DriverLeaseOwner) {
+    internal func beginTabExecution(
+        for tabId: UUID,
+        trigger: TableLoadTrigger = .userInitiated
+    ) -> (claim: TabExecutionClaim, lease: DriverLeaseOwner) {
         supersedeExecution(for: tabId)
-        return (tabExecution.claim(tabId), DriverLeaseOwner())
+        return (tabExecution.claim(tabId, yieldsToUser: trigger.yieldsToUser), DriverLeaseOwner())
     }
 
     /// A tab reaching a second execution while the first still holds the handle means the first is
