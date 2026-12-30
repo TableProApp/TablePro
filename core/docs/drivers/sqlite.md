@@ -57,6 +57,7 @@ The driver does not detect any of these. Open such a file read-only, or copy it 
 |---|---|
 | One workspace connection (`WORKSPACE_POOL_MAX_SIZE` is 1) | The sidebar, the grid, counts, saves |
 | One read-only connection per call | `stream_read` (exports), `backup_to_file` |
+| A read-only connection to the backup and one to the database, per call | `restore_from_file` |
 | One connection per editor tab | `EditorSession` |
 
 One workspace connection is enough because SQLite takes one writer at a time anyway, and it keeps a temporary table or an attached database where the next call can see it. Calls wait for it for up to the pool wait (5 s).
@@ -77,6 +78,19 @@ Until the rename, the destination is as it was. A copy that is given up is remov
 A disk that refuses a write is a `FileIo` that names the destination, never SQLite's own "disk I/O error", which reads as if the database were damaged. The source is open read-only, so `SQLITE_FULL`, `SQLITE_IOERR_WRITE`, `SQLITE_IOERR_FSYNC` and `SQLITE_IOERR_TRUNCATE` can only be about the copy, and `sqlite3_system_errno` tells a file that is too large and a used-up quota apart.
 
 The database itself, a file SQLite keeps beside it and any file this app has open are refused as `FileIo` with `ResourceBusy`, at the start and again before the rename.
+
+## Restores
+
+`restore_from_file` writes a backup into the open database with SQLite's [online backup API](https://www.sqlite.org/c3ref/backup_finish.html), on two connections of its own. The file is never swapped for another: tabs and other programs that have it open would go on writing to the old one, and [two files would share one journal](https://www.sqlite.org/howtocorrupt.html#_unlinking_or_renaming_a_database_file_while_in_use). It keeps its place, owner, mode and links, and every open connection reads the restored database at its next statement.
+
+1. The backup is opened read-only with the database's own key, so what its write-ahead log still holds comes along. `quick_check` reads all of it. Damage, or a file with no page, is `NotADatabase`; a file the key does not open is `FileKeyRefused`. Rows that break a constraint are not damage.
+2. A database in WAL mode takes only pages of the size it has. A backup with another size is first written again with `VACUUM INTO`, into a private file beside the database that goes when the restore ends.
+3. The first step takes the write lock and waits for it as any write does. An open transaction elsewhere ends the restore as `Busy(FileLocked)`.
+4. The pages are copied 1,024 at a time in one transaction, and a stop is looked at between two steps. The last step commits.
+
+Until the commit, a failure, a stop or a crash leaves the database as it was, through the rollback journal or the write-ahead log. A stop during the commit does not undo it.
+
+The database itself, what SQLite keeps beside it and a file DuckDB has open are refused as `FileIo` with `ResourceBusy`.
 
 ## Stops and timeouts
 
