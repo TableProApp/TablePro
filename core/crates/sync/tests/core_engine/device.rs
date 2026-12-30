@@ -115,9 +115,18 @@ impl Wire {
         (reached, release)
     }
 
-    // No pull reaches the server.
+    // No scopes read, pull or push reaches the server.
     pub fn set_offline(&self, offline: bool) {
         self.offline.store(offline, Ordering::SeqCst);
+    }
+
+    fn link(&self) -> Result<(), TransportError> {
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the link is down".to_owned(),
+            });
+        }
+        Ok(())
     }
 
     // The next push never reaches the server.
@@ -225,16 +234,13 @@ impl RecordAdapter for CutAdapter {
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.sent(Call::Pull(request.scope));
-        if self.offline.load(Ordering::SeqCst) {
-            return Err(TransportError::Network {
-                detail: "the link is down".to_owned(),
-            });
-        }
+        self.link()?;
         self.client.pull(request).await
     }
 
     async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {
         self.sent(Call::Push(batch.scope));
+        self.link()?;
         let deletes_password = batch
             .changes
             .iter()
@@ -317,6 +323,7 @@ impl Transport for Wire {
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
         self.sent(Call::Scopes);
+        self.link()?;
         self.client.scopes(if_none_match, proof).await
     }
 

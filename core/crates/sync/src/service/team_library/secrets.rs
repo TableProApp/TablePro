@@ -18,12 +18,13 @@ use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind, TeamLibraryLeft};
 
 use super::super::scopes::kind_off;
 use super::super::{ServiceSync, begin};
+use super::publish::Writer;
 use crate::adapters::envelopes::team_envelope_of;
 use crate::api::control::ConflictChoice;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, ScopeName};
 use crate::api::key_flows::{HeldEnvelope, OpenedEnvelope};
-use crate::api::scopes::{Role, ScopeInfo};
+use crate::api::scopes::Role;
 use crate::api::state::{Row, RowKey, RowRange, Table};
 use crate::api::team_library::{SecretsLeftOut, TeamSecret};
 use crate::api::transport::RejectedCode;
@@ -311,7 +312,7 @@ impl ServiceSync {
     pub(super) async fn envelope_writes(
         &self,
         scope: ScopeName,
-        info: &ScopeInfo,
+        writer: &Writer,
         targets: Vec<SecretTarget>,
         removed: &[String],
     ) -> Result<EnvelopeWrites, SyncError> {
@@ -349,14 +350,14 @@ impl ServiceSync {
         if targets.is_empty() {
             return Ok(writes);
         }
-        if kind_off(info.policies, scope, Kind::SecretEnvelope) || !self.categories().syncs(Kind::SecretEnvelope) {
+        if kind_off(writer.policies, scope, Kind::SecretEnvelope) || !self.categories().syncs(Kind::SecretEnvelope) {
             writes.left_out = Some(SecretsLeftOut::PasswordsOff);
             return Ok(writes);
         }
         let version = match self.keys.team_writing_version(team).await {
             Ok(version) => version,
             Err(error) => {
-                writes.left_out = Some(self.left_out(error, info.role)?);
+                writes.left_out = Some(self.left_out(error, writer.role)?);
                 return Ok(writes);
             }
         };
@@ -371,7 +372,7 @@ impl ServiceSync {
                 .collect();
             writes.set.extend(set);
             match self
-                .target_writes(team, version, info.role, &target, &last_copies(&target))
+                .target_writes(team, version, writer.role, &target, &last_copies(&target))
                 .await?
             {
                 TargetWrites::Writes {

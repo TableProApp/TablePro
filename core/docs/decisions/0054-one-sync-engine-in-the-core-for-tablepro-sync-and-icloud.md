@@ -55,7 +55,7 @@ One engine in `tablepro-sync` syncs every app with TablePro Sync and the Apple a
   - A new generation means the file was restored from `.backup`, replaced or copied in. A lower sequence means it went back in time, as after a Time Machine restore.
   - Either one puts that store's kinds into refill: the pull wins, local records the provider has never seen go up as creates, then the diff runs again. That is how the saved queries' `sync_refill` works today.
   - Another process and a hand edit keep the generation, so their changes stay edits. `IntegrityStampedFileStore` and the iOS `LibraryFile` write a new generation when they restore.
-- **The offline queue is on disk:** the diff, plus the batch in flight with its idempotency key on the service. Team Library's unsent edits stop living only in memory.
+- **The offline queue is on disk:** the diff, plus the batch in flight with its idempotency key on the service. Team Library's unsent edits stop living only in memory. An edit saved after a start with no network is kept on the role the last pull stored, and goes up only if the server's next answer still allows it.
 - **Rules for both providers.** Each rule the Swift engine has is ported with a test before its Swift code goes:
   - a record this build cannot read meets sync by its id and its standing, never by its payload. Its pulled changes and deletions are held by id. Unknown kinds and fields are kept and sent back unchanged;
   - Local only and sample connections never leave the device;
