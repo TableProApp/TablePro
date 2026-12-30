@@ -17,7 +17,7 @@ const MEMBER_PAGE_BYTES: usize = 1 << 20;
 impl Account {
     // The server serves the list to the team's owners and admins only, and refuses anyone else.
     pub async fn team_members(&self, team_id: &str) -> Result<Vec<TeamMember>, AccountError> {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let fetched = self.fetch_team_members(&mut session, team_id).await;
         self.ended_by(&mut session, fetched).await
     }

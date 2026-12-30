@@ -84,7 +84,7 @@ internal static partial class Mapping
             Native.ServerNameOverrideTag.SshForwardOnly => ServerNameOverride.SshForwardOnly,
             _ => ServerNameOverride.Unsupported,
         },
-        SupportsIntegratedAuth = driver.SupportsIntegratedAuth,
+        AuthModes = [.. driver.AuthModes.Select(Auth)],
         SupportsClientIdentity = driver.SupportsClientIdentity,
         OffersFileAccess = driver.OffersFileAccess,
         OpensEncryptedFiles = driver.Endpoint is Native.EndpointInfo.File { OpensEncryptedFiles: true },
@@ -466,6 +466,20 @@ internal static partial class Mapping
         _ => SafeMode.ReadOnly,
     };
 
+    public static Native.AuthModeTag Auth(AuthMode mode) => mode switch
+    {
+        AuthMode.Integrated => Native.AuthModeTag.Integrated,
+        AuthMode.EntraToken => Native.AuthModeTag.EntraToken,
+        _ => Native.AuthModeTag.Password,
+    };
+
+    public static AuthMode Auth(Native.AuthModeTag mode) => mode switch
+    {
+        Native.AuthModeTag.Integrated => AuthMode.Integrated,
+        Native.AuthModeTag.EntraToken => AuthMode.EntraToken,
+        _ => AuthMode.Password,
+    };
+
     public static Native.ConnectionRecord Record(SavedConnection connection) => new(
         connection.Id?.ToString() ?? string.Empty,
         connection.Name,
@@ -474,7 +488,7 @@ internal static partial class Mapping
         checked((ushort)connection.Port),
         connection.Database,
         connection.UserName,
-        connection.IntegratedAuth,
+        Auth(connection.AuthMode),
         new Native.TlsSettings(
             Tls(connection.Tls.Mode),
             connection.Tls.CaFile,
@@ -541,7 +555,7 @@ internal static partial class Mapping
             record.Tls.ClientKey,
             record.Tls.ServerName),
         Level(record.SafeMode),
-        record.IntegratedAuth,
+        Auth(record.AuthMode),
         // A tunnel switched off reads as none; the core keeps its settings, and a save without one keeps them off.
         record.Ssh is { Enabled: not false } ssh
             ? new SshSettings(

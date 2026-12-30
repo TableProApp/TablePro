@@ -63,10 +63,15 @@ enum NativeDumpRegistry {
     // `sqlite3`. Answering by type alone is how a remote libSQL connection produced a 52-byte
     // backup the result sheet reported as a success.
     static func supports(_ connection: DatabaseConnection, localFilePath: String?) -> Bool {
-        guard let descriptor = descriptor(for: connection.type) else { return false }
+        guard let descriptor = descriptor(for: connection.type), !signsInWithEntra(connection) else { return false }
         guard descriptor.requiresLocalFile else { return true }
         let path = localFilePath ?? connection.database
         return !path.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    // sqlpackage would get the access token as a SQL password, or be told to use Windows sign-in.
+    static func signsInWithEntra(_ connection: DatabaseConnection) -> Bool {
+        connection.type == .mssql && connection.additionalFields["mssqlAuthMethod"] == "entra"
     }
 
     // MARK: - PostgreSQL
@@ -580,7 +585,7 @@ enum NativeDumpRegistry {
     // `sqlpackage` takes no password flag and no password environment variable: the connection
     // string is the only channel it has. That puts the password in `argv`, where `ps` can read it,
     // so the string is built here and `NativeDumpService` keeps SQL Server out of the flows that
-    // promise otherwise. Anything better needs Entra or integrated auth, which have no password.
+    // promise otherwise. Anything better needs integrated auth, which has no password.
     private static func sqlServerConnectionString(_ request: NativeDumpDescriptor.Request) throws -> String {
         let quoted = NativeDumpArgumentQuoting.sqlServerConnectionStringValue
         let port = request.connection.port

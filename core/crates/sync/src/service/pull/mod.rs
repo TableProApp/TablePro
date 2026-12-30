@@ -57,8 +57,8 @@ struct Pull {
     // A locked or unapproved device holds no key to check an envelope with: it keeps each one until it can.
     can_open: bool,
     // Such a device reads only the personal scope's key objects, whatever the server serves it: it takes no record, no
-    // refill and no held record again, counts no kind as read and settles no base, store or epoch, so the first pull
-    // once it can open reads the records again (0056, A locked device; 0051, Before approval).
+    // refill and no held record again, counts no kind as read and settles no base or store, so the first pull once it
+    // can open reads the records again (0056, A locked device; 0051, Before approval).
     keys_only: bool,
     // The bytes of key objects and envelopes a snapshot keeps until it is caught up.
     buffered: usize,
@@ -333,6 +333,9 @@ impl ServiceSync {
                     .contains(&(key.kind.as_str().to_owned(), key.record_id.clone()))
         });
         self.read_roster(info, caught_up).await;
+        if !pull.keys_only {
+            ctx.read_to_end.insert(scope);
+        }
         Ok(())
     }
 
@@ -386,9 +389,12 @@ impl ServiceSync {
                 });
             }
             ctx.report.pulled += page.records.len();
-            let writes = self.take_page(pull, adapters, page.records).await?;
+            let mut writes = self.take_page(pull, adapters, page.records).await?;
             ctx.report.store_refused.extend(writes.refused.iter().cloned());
             pull.cursor = next;
+            if caught_up && !pull.snapshot {
+                writes.cut_short = self.removals_read_again(pull).await?;
+            }
             if pull.snapshot {
                 if !writes.is_empty() {
                     self.commit_page(writes, None).await?;

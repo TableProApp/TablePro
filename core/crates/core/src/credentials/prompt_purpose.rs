@@ -7,6 +7,10 @@ pub enum PromptPurpose {
     DatabasePassword {
         reason: PromptReason,
     },
+    // A Microsoft Entra ID access token, stored as the connection's password.
+    AccessToken {
+        reason: PromptReason,
+    },
     /// The key of an encrypted database file, which is stored as the
     /// connection's password.
     FileKey {

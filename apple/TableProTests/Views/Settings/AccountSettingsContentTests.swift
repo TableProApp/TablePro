@@ -107,19 +107,20 @@ struct AccountSettingsContentTests {
         #expect(content.machineID == Self.machineID)
     }
 
-    // E2E F33: the server removed this Mac's row, which ended its sign-in. Signed out, the page says why; any other
-    // sign-out the core made says nothing more than signed out.
-    @Test("Signed out because this Mac was removed says so, and only then")
-    func signedOutAsRemoved() {
+    // E2E F33: signed out by the server or another copy of the app, the page says why; a sign-out the person asked for says nothing more.
+    @Test("A sign-in that ended elsewhere says why, and only while signed out")
+    func signedOutElsewhere() {
         let removed = Self.make(AccountState(signedOutBy: .deviceRevoked))
         let refused = Self.make(AccountState(signedOutBy: .refreshRefused))
-        let signedIn = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement(), signedOutBy: .deviceRevoked))
+        let signedIn = Self.make(AccountState(isSignedIn: true, entitlement: Self.entitlement(), signedOutBy: .refreshRefused))
 
         #expect(removed.identity == .signedOut)
-        #expect(removed.removedFromAccount)
-        #expect(!refused.removedFromAccount)
-        #expect(!signedIn.removedFromAccount)
-        #expect(!Self.make(AccountState()).removedFromAccount)
+        #expect(removed.signedOutNotice == .removedFromAccount)
+        #expect(refused.signedOutNotice == .refused)
+        #expect(Self.make(AccountState(signedOutBy: .otherCopy)).signedOutNotice == .otherCopy)
+        #expect(signedIn.signedOutNotice == nil)
+        #expect(Self.make(AccountState(signedOutBy: .user)).signedOutNotice == nil)
+        #expect(Self.make(AccountState()).signedOutNotice == nil)
     }
 
     // E2E 0.89.0-beta.4: nothing on the pane said the Mac signed in with its license key, or offered the account's own.

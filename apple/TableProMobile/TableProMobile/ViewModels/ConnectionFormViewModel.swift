@@ -599,8 +599,7 @@ final class ConnectionFormViewModel {
         if !hasNetworkTransport {
             sshEnabled = false
         }
-        // A file's key is no server's password, and the other way round.
-        if type == .sqlite || oldType == .sqlite {
+        if type == .sqlite || oldType == .sqlite || takesToken(as: type) != takesToken(as: oldType) {
             password = leavesPasswordBehind ? "" : storedSecrets.password
         }
         selectedFileURL = nil

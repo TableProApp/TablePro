@@ -61,7 +61,7 @@ Linux paths are under `linux/crates/app/src/`.
 
 - **S-01** SOCKS5 and HTTP proxy with remote DNS · STD. Core: a `TransportKind` beside DirectTcp, SshForward and LocalSocket
 - **S-02** Cloud IAM sign-in: AWS RDS and Aurora tokens, Google Cloud SQL IAM · STD. Core: an `AuthMode` beside Password and Kerberos
-- **S-03** Microsoft Entra ID for SQL Server (core ADR 0005) · STD
+- **S-03** Browser sign-in with Microsoft Entra ID for SQL Server on Linux and Windows (core ADR 0005) · STD
 - **S-04** Startup SQL per connection · STD
 - **S-05** Password from a command, an environment variable or a file; 1Password, Vault and AWS Secrets Manager after · ADV
 - **S-06** Reusable SSH profiles · STD

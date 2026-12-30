@@ -152,6 +152,23 @@ internal sealed partial class Workbench
         return _sync?.CloseAsync() ?? Task.CompletedTask;
     }
 
+    public async Task FinishAccountRefreshAsync()
+    {
+        if (_account is not { IsCompletedSuccessfully: true, Result: { } account })
+        {
+            return;
+        }
+
+        try
+        {
+            await account.FinishRefreshAsync().ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            CrashLog.Write(exception);
+        }
+    }
+
     // The first word from the account starts sync, and each sign-in, sign-out or switch after opens it again.
     private void FollowSignIn(AccountStatus status)
     {

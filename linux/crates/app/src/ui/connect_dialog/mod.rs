@@ -296,6 +296,7 @@ impl ConnectDialog {
                 FormField::File => imp.file_row.get().upcast(),
                 FormField::AuthMode => imp.auth_mode_row.get().upcast(),
                 FormField::Username => imp.username_row.get().upcast(),
+                FormField::AccessToken => imp.password_row.get().upcast(),
                 FormField::DnsSeedList => imp.seed_list_row.get().upcast(),
                 FormField::MoreHosts => imp.more_hosts_row.get().upcast(),
                 FormField::AuthDatabase => imp.auth_database_row.get().upcast(),
@@ -458,7 +459,7 @@ impl ConnectDialog {
         }
         let imp = self.imp();
         imp.other_host.replace(String::new());
-        imp.other_password.take();
+        imp.other_passwords.take();
         // A look still out for an earlier default must not land on what the URL names.
         imp.socket_lookups.set(imp.socket_lookups.get().wrapping_add(1));
         imp.updating.set(true);
@@ -604,7 +605,7 @@ impl ConnectDialog {
             if let Some(dialog) = weak.upgrade()
                 && !dialog.imp().updating.get()
             {
-                dialog.show_auth_rows();
+                dialog.show_auth_mode();
                 dialog.refresh();
             }
         });
@@ -796,17 +797,39 @@ impl ConnectDialog {
         self.refresh();
     }
 
-    /// A server's password is never offered as a file's key, nor the key
-    /// as a password: the row empties, and changing back brings back what
-    /// was typed. An engine that takes neither leaves both as they are.
+    /// A server's password is never offered as a file's key or an access
+    /// token, nor any of them as another: the row empties, and changing
+    /// back brings back what was typed. An engine that takes none leaves
+    /// them as they are.
     fn swap_password(&self, form: &mut ConnectForm, caps: &DriverCapabilities) {
         let imp = self.imp();
-        let Some(next) = LoginSecret::of(caps) else {
+        let Some(next) = LoginSecret::of(caps, form.auth) else {
             return;
         };
-        if imp.shown_secret.get().is_some_and(|shown| shown != next) {
-            form.password = imp.other_password.replace(form.password.clone());
+        if let Some(shown) = imp.shown_secret.get().filter(|shown| *shown != next) {
+            let mut others = imp.other_passwords.borrow_mut();
+            others.insert(shown, form.password.clone());
+            form.password = others.remove(&next).unwrap_or_default();
         }
+    }
+
+    fn show_password(&self, form: &ConnectForm) {
+        let row = &self.imp().password_row;
+        let password = secrecy::ExposeSecret::expose_secret(&form.password);
+        if row.text() != password {
+            row.set_text(password);
+        }
+    }
+
+    // The rows after another Method is picked.
+    fn show_auth_mode(&self) {
+        let entry = self.current_entry();
+        let caps = entry.as_ref().map_or(&NO_DRIVER, DriverEntry::capabilities);
+        let mut form = self.form();
+        self.swap_password(&mut form, caps);
+        self.show_password(&form);
+        self.show_login_secret(caps);
+        self.show_auth_rows();
     }
 
     /// Show the rows `index`'s driver uses, filled from `form`.
@@ -835,10 +858,7 @@ impl ConnectDialog {
         imp.file_access_row.set_active(form.allows_file_access);
         imp.auth_database_row
             .set_text(form.options.auth_database.as_deref().unwrap_or_default());
-        if imp.password_row.text() != secrecy::ExposeSecret::expose_secret(&form.password) {
-            imp.password_row
-                .set_text(secrecy::ExposeSecret::expose_secret(&form.password));
-        }
+        self.show_password(form);
         let level = SafeModeLevel::ENFORCED
             .iter()
             .position(|level| *level == form.safe_mode)
@@ -931,12 +951,14 @@ impl ConnectDialog {
     fn show_auth_rows(&self) {
         let imp = self.imp();
         imp.auth_mode_row.set_visible(imp.auth_modes.borrow().len() > 1);
-        let password = self.form().auth == AuthMode::Password;
+        let auth = self.form().auth;
+        let password = auth == AuthMode::Password;
+        let secret = auth != AuthMode::Kerberos;
         let entry = self.current_entry();
         let caps = entry.as_ref().map_or(&NO_DRIVER, DriverEntry::capabilities);
         imp.username_row.set_visible(password && !caps.is_file_based());
-        imp.password_row.set_visible(password);
-        imp.remember_row.set_visible(password);
+        imp.password_row.set_visible(secret);
+        imp.remember_row.set_visible(secret);
         imp.auth_database_row
             .set_visible(password && caps.offers(NetworkOption::AuthDatabase));
         imp.binding_row
@@ -947,13 +969,13 @@ impl ConnectDialog {
     /// file engine without encryption has neither.
     fn show_login_secret(&self, caps: &DriverCapabilities) {
         let imp = self.imp();
-        let secret = LoginSecret::of(caps);
+        let secret = LoginSecret::of(caps, self.form().auth);
         // An engine that takes neither keeps the row's text out of sight, so the row stays what it was.
         if secret.is_some() {
             imp.shown_secret.set(secret);
         }
         imp.auth_group.set_visible(match secret {
-            Some(LoginSecret::Password) => !caps.auth_modes.is_empty(),
+            Some(LoginSecret::Password | LoginSecret::AccessToken) => !caps.auth_modes.is_empty(),
             Some(LoginSecret::FileKey) => true,
             None => false,
         });
@@ -962,6 +984,11 @@ impl ConnectDialog {
                 crate::i18n::gettext("Encryption"),
                 crate::i18n::gettext("Encryption key (optional)"),
                 crate::i18n::gettext("Remember Encryption Key"),
+            ),
+            Some(LoginSecret::AccessToken) => (
+                crate::i18n::gettext("Authentication"),
+                crate::i18n::gettext("Access token"),
+                crate::i18n::gettext("Remember Access Token"),
             ),
             Some(LoginSecret::Password) | None => (
                 crate::i18n::gettext("Authentication"),
@@ -985,7 +1012,7 @@ impl ConnectDialog {
             .file_row
             .endpoint()
             .is_some_and(|file| file.mode() != FileOpenMode::OpenExisting);
-        let hint = match LoginSecret::of(caps) {
+        let hint = match LoginSecret::of(caps, self.form().auth) {
             Some(LoginSecret::FileKey) if new_file => Some(crate::i18n::gettext(
                 "A key encrypts the new file with SQLCipher. It is a passphrase, or a raw key as x'…'.",
             )),
@@ -994,6 +1021,12 @@ impl ConnectDialog {
             )),
             Some(LoginSecret::FileKey) => Some(crate::i18n::gettext(
                 "Only for a file encrypted with SQLCipher. Enter its passphrase, or a raw key as x'…'.",
+            )),
+            Some(LoginSecret::AccessToken) if editing => Some(crate::i18n::gettext(
+                "Leave the field empty to keep the saved access token.",
+            )),
+            Some(LoginSecret::AccessToken) => Some(crate::i18n::gettext(
+                "Paste a token issued for https://database.windows.net/. It works until it expires.",
             )),
             Some(LoginSecret::Password) if editing => Some(crate::i18n::gettext(
                 "Leave password fields empty to keep the saved passwords.",
@@ -1155,7 +1188,10 @@ impl ConnectDialog {
             imp.test_row.set_sensitive(false);
             return;
         };
-        let errors = self.form().validate(entry.capabilities()).err().unwrap_or_default();
+        let errors = self
+            .validated(&self.form(), entry.capabilities())
+            .err()
+            .unwrap_or_default();
         let shown = |field| errors.shown_on(field).map(|problem| problem.message.as_str());
         show_problem(&*imp.host_row, shown(FormField::Host));
         show_problem(&*imp.port_row, shown(FormField::Port));
@@ -1163,6 +1199,7 @@ impl ConnectDialog {
         show_problem(&*imp.file_row, shown(FormField::File));
         show_problem(&*imp.auth_mode_row, shown(FormField::AuthMode));
         show_problem(&*imp.username_row, shown(FormField::Username));
+        show_problem(&*imp.password_row, shown(FormField::AccessToken));
         show_problem(&*imp.seed_list_row, shown(FormField::DnsSeedList));
         show_problem(&*imp.more_hosts_row, shown(FormField::MoreHosts));
         show_problem(&*imp.auth_database_row, shown(FormField::AuthDatabase));
@@ -1189,6 +1226,21 @@ impl ConnectDialog {
         imp.test_row.set_sensitive(blocker.is_none() || imp.testing.get());
     }
 
+    // Only an edit has a saved token for an empty row to keep.
+    fn validated(&self, form: &ConnectForm, caps: &DriverCapabilities) -> Result<ValidatedForm, FormErrors> {
+        let checked = form.validate(caps);
+        if form.auth != AuthMode::EntraToken || form.has_password() || self.editing().is_some() {
+            return checked;
+        }
+        let mut errors = checked.err().unwrap_or_default();
+        errors.push(
+            FormField::AccessToken,
+            crate::ui::error_text::config_message(&ConfigError::AccessTokenMissing),
+            true,
+        );
+        Err(errors)
+    }
+
     /// The form, checked, or the reason it cannot be used yet.
     fn checked_form(&self) -> Result<CheckedForm, String> {
         // A tag made from the dialog is ticked once it exists; a save
@@ -1200,8 +1252,8 @@ impl ConnectDialog {
             .current_entry()
             .ok_or_else(|| crate::i18n::gettext("No driver selected"))?;
         let form = self.form();
-        let valid = form
-            .validate(entry.capabilities())
+        let valid = self
+            .validated(&form, entry.capabilities())
             .map_err(|errors| errors.message().unwrap_or_default().to_owned())?;
         match self.imp().pem.state() {
             PemState::Valid => {}
@@ -1352,9 +1404,9 @@ impl ConnectDialog {
             stored.as_ref(),
         )?;
         let mut typed = checked.form.typed_secrets(&checked.valid);
-        // The keyring still holds the server's password for what is a file now, or the other way round.
-        let holds_another = stored_secret(&original, self.caps_of(&original))
-            .is_some_and(|stored| checked.valid.secret.is_some_and(|secret| secret != stored));
+        // The keyring still holds the server's password for what is a file or takes a token now, or the other way round.
+        let stored_kind = stored_secret(&original, self.caps_of(&original));
+        let holds_another = checked.valid.secret.is_some_and(|secret| !secret.keeps(stored_kind));
         if holds_another && typed.iter().all(|kind| *kind != SecretKind::DatabasePassword) {
             typed.push(SecretKind::DatabasePassword);
             if let RequestTarget::File(file) = &mut request.target {
@@ -1593,6 +1645,7 @@ fn auth_mode_label(mode: AuthMode) -> String {
     match mode {
         AuthMode::Password => crate::i18n::gettext("Password"),
         AuthMode::Kerberos => crate::i18n::gettext("Windows (Kerberos)"),
+        AuthMode::EntraToken => crate::i18n::gettext("Microsoft Entra ID access token"),
     }
 }
 

@@ -247,6 +247,7 @@ struct CoreAccountMappingTests {
         #expect(CoreAccountMapping.cause(.refused) == .refreshRefused)
         #expect(CoreAccountMapping.cause(.deviceRevoked) == .deviceRevoked)
         #expect(CoreAccountMapping.cause(.serverChanged) == .serverChanged)
+        #expect(CoreAccountMapping.cause(.otherCopy) == .otherCopy)
     }
 }
 

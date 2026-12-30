@@ -171,7 +171,8 @@ impl StopFlows for KeyService {
                 || (rotated_here
                     && !not_run.contains(&team)
                     && !self.needs_newer_suite(&mut *txn, team).await.unwrap_or(true)
-                    && self.team_key_out_of_reach(&mut *txn, team).await.unwrap_or_else(unread))
+                    && (self.team_key_out_of_reach(&mut *txn, team).await.unwrap_or_else(unread)
+                        || self.waits_for_an_admin(&mut *txn, team).await.unwrap_or_else(unread)))
             {
                 actions.push(StopAction::Report {
                     team,

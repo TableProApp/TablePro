@@ -40,6 +40,7 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
     let options: MSSQLConnectionOptions
     let queryTimeoutSeconds: Int?
     private let additionalFields: [String: String]
+    private let password: String
     private let host: String
     private let authMethod: MSSQLAuthMethod
 
@@ -88,6 +89,7 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
         self.options = options
         self.queryTimeoutSeconds = connection.queryTimeoutSeconds
         self.additionalFields = connection.additionalFields
+        self.password = password ?? ""
         self.host = connection.host
         self.authMethod = authMethod
         self.currentSchema = options.schema
@@ -98,6 +100,17 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
     }
 
     // MARK: - Connection
+
+    private func resolveEntraToken() async throws -> String {
+        guard EntraSignInMethod(fields: additionalFields) == .browser else {
+            do {
+                return try MSSQLAccessToken.validated(password)
+            } catch let error as MSSQLCoreError {
+                throw mapToConnectionError(error)
+            }
+        }
+        return try await EntraCredentialResolver.shared.accessToken(fields: additionalFields)
+    }
 
     func connect() async throws {
         guard !options.certificateVerification.needsAuthority else {
@@ -110,7 +123,7 @@ nonisolated final class MSSQLDriver: DatabaseDriver, SessionDatabaseReporting, @
         // init, so the connection is rebuilt here once they are in hand.
         var dialed = options
         if authMethod == .entra {
-            dialed.fedAuthToken = try await EntraCredentialResolver.shared.accessToken(fields: additionalFields)
+            dialed.fedAuthToken = try await resolveEntraToken()
         }
         try await LocalNetworkPermission.shared.ensureAccess(for: ServerInstanceName(host).host)
         do {

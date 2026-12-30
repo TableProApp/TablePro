@@ -20,6 +20,7 @@ public abstract record PromptPurpose
     private PromptPurpose() { }
 
     public sealed record DatabasePassword(PromptReason Reason) : PromptPurpose;
+    public sealed record AccessToken(PromptReason Reason) : PromptPurpose;
     public sealed record FileKey(string Path, PromptReason Reason) : PromptPurpose;
     public sealed record SshPassword(PromptReason Reason) : PromptPurpose;
     public sealed record SshPassphrase(string Path, PromptReason Reason) : PromptPurpose;
@@ -95,6 +96,7 @@ internal sealed class CredentialPrompterAdapter(ICredentialPrompter prompter) : 
     private static PromptPurpose Purpose(Native.PromptPurposeTag purpose) => purpose switch
     {
         Native.PromptPurposeTag.DatabasePassword value => new PromptPurpose.DatabasePassword(Reason(value.Reason)),
+        Native.PromptPurposeTag.AccessToken value => new PromptPurpose.AccessToken(Reason(value.Reason)),
         Native.PromptPurposeTag.FileKey value => new PromptPurpose.FileKey(value.Path, Reason(value.Reason)),
         Native.PromptPurposeTag.SshPassword value => new PromptPurpose.SshPassword(Reason(value.Reason)),
         Native.PromptPurposeTag.SshPassphrase value => new PromptPurpose.SshPassphrase(value.Path, Reason(value.Reason)),

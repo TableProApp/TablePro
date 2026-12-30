@@ -171,6 +171,16 @@ impl SyncControl for ServiceSync {
         if mine.is_some() {
             self.team_choosing(&key, seen, keep, read.as_ref()).await?;
         }
+        let apart = match &read {
+            Some(read) => self.kept_apart(&key, seen, read).await?,
+            None => false,
+        };
+        if apart {
+            drop((read, session));
+            self.refresh_counts().await;
+            self.decided(&key);
+            return Ok(());
+        }
         if let Some(read) = &read {
             let fence = team_library::TeamCommitFence(self);
             Conflicts {

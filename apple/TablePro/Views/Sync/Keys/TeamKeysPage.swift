@@ -271,6 +271,9 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
+            Text("If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team.")
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:
             actionRow(
                 NoticeLabel(encrypted
@@ -278,14 +281,23 @@ private struct TeamKeyStatusSection: View {
                     : String(localized: "A team key rotation is due. New passwords for this team wait until the key is rotated.")),
                 title: String(localized: "Rotate Team Key…")
             ) { model.asksRotation = true }
+            if model.team.managesKeys {
+                Text(verbatim: String(localized: """
+                    If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. \
+                    To change it from here instead, check who is on this team first. Everyone marked Confirmed gets the new \
+                    key, and a lost computer may have confirmed someone.
+                    """))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .rotationWaits(let members):
             if model.team.managesKeys {
                 actionRow(
-                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members)),
+                    NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys)),
                     title: String(localized: "Rotate Without Them…")
                 ) { model.asksRotationWithoutThem = true }
             } else {
-                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members))
+                NoticeLabel(TeamKeysPresentation.rotationWaitsText(for: members, managesKeys: model.team.managesKeys))
             }
         case .holder(let version):
             LabeledContent(String(localized: "Team key")) {
@@ -306,8 +318,9 @@ private struct TeamKeyStatusSection: View {
         }
         return String(
             format: String(localized: """
-                This Mac stopped using the team key: it couldn't verify a newer version. An owner or admin who held version \
-                %lld needs to confirm this Mac again. TablePro has let them know.
+                This Mac stopped using the team key at version %lld: it couldn't verify a newer one. It goes on once the key is \
+                rotated by someone it trusted at that version, usually the person who made it, or by you on another computer. \
+                TablePro has let the owners and admins know.
                 """),
             Int64(version)
         )

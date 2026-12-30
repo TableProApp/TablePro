@@ -18,7 +18,7 @@ use tablepro_records::cloudkit::{CloudValue, RecordType, from_wire, record_name,
 use tablepro_records::record_id::shortened;
 use uuid::Uuid;
 
-pub use pass::{CloudKitParts, CloudKitReport, CloudKitSync, IcloudCopy, copy_rows};
+pub use pass::{CloudKitParts, CloudKitReport, CloudKitSync, IcloudCopy, copy_rows, tell_last_file};
 
 use super::codes;
 use super::fetch::{Categories, Fetcher, PROFILES, SCOPE, ServerChanged, carried};
@@ -91,6 +91,8 @@ pub struct PushReport {
     pub queued: usize,
     pub saved: u32,
     pub deleted: u32,
+    // The records behind `deleted`, each gone from this device's store first.
+    pub gone: Vec<RecordKey>,
     // Saves refused with `serverRecordChanged` and merged onto the server's copy.
     pub merged: u32,
     // Saves answered `unknownItem`, settled by the deletion rules.

@@ -31,7 +31,7 @@ use tablepro_sync::api::transport::{
     Change, ChangeOp, ChangeOutcome, ClearedKeyDevice, DeletedReason, DpopKey, Proof, PullRequest, PulledPage,
     PushAnswer, PushBatch, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
-use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, StopSignal, Wake};
+use tablepro_sync::engine::{Adapters, Clock, EngineEvents, EngineHooks, Journal, QueryCarrier, StopSignal, Wake};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::service::{ScopeOwner, StoredRecord};
@@ -359,6 +359,8 @@ pub struct Wire {
     // How many more pushes the network carries.
     pub pushes_left: AtomicUsize,
     pub lose_next_answer: AtomicBool,
+    // No call reaches the server.
+    pub offline: AtomicBool,
     expire_next_cursor: AtomicBool,
     new_epoch_before_push: AtomicBool,
     new_epoch_before_pull: AtomicBool,
@@ -391,6 +393,7 @@ impl Wire {
             drop_next_push: AtomicBool::new(false),
             pushes_left: AtomicUsize::new(usize::MAX),
             lose_next_answer: AtomicBool::new(false),
+            offline: AtomicBool::new(false),
             expire_next_cursor: AtomicBool::new(false),
             new_epoch_before_push: AtomicBool::new(false),
             new_epoch_before_pull: AtomicBool::new(false),
@@ -466,6 +469,9 @@ fn network() -> TransportError {
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
         self.pulls.fetch_add(1, Ordering::SeqCst);
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(network());
+        }
         if self.new_epoch_before_pull.swap(false, Ordering::SeqCst) {
             self.client.server().new_epoch();
         }
@@ -509,7 +515,7 @@ impl Transport for Wire {
         if self.drop_next_push.swap(false, Ordering::SeqCst) {
             return Err(network());
         }
-        if self.pushes_left.load(Ordering::SeqCst) == 0 {
+        if self.offline.load(Ordering::SeqCst) || self.pushes_left.load(Ordering::SeqCst) == 0 {
             return Err(network());
         }
         self.pushes_left.fetch_sub(1, Ordering::SeqCst);
@@ -541,6 +547,9 @@ impl Transport for Wire {
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
         lock(&self.polls).push(tokio::time::Instant::now());
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(network());
+        }
         self.client.scopes(if_none_match, proof).await
     }
 
@@ -1110,8 +1119,11 @@ pub struct Device {
 pub struct DeviceBuilder {
     server: Arc<FakeServer>,
     row: String,
+    // Another person's, for a test of a team two people are in.
+    pub signed_in_as: AccountId,
     approved: bool,
     mode: ServiceMode,
+    carrier: QueryCarrier,
     state: Option<Arc<dyn StateStore>>,
     connections: Option<(Arc<MemoryAdapter>, Arc<StoreFile>)>,
     extra: Vec<(ScopeName, Arc<MemoryAdapter>)>,
@@ -1140,8 +1152,10 @@ impl DeviceBuilder {
         Self {
             server: Arc::clone(server),
             row: row.to_owned(),
+            signed_in_as: account(),
             approved: true,
             mode: ServiceMode::Personal,
+            carrier: QueryCarrier::nobody(),
             state: None,
             connections: None,
             extra: Vec::new(),
@@ -1193,8 +1207,9 @@ impl DeviceBuilder {
     }
 
     // A device whose personal provider is iCloud or Off: Team Library and the key objects only.
-    pub fn teams_only(mut self) -> Self {
+    pub fn teams_only(mut self, carrier: QueryCarrier) -> Self {
         self.mode = ServiceMode::TeamsOnly;
+        self.carrier = carrier;
         self
     }
 
@@ -1263,7 +1278,7 @@ impl DeviceBuilder {
                 );
             }
         }
-        let wire = Wire::new(self.server.client(account(), row));
+        let wire = Wire::new(self.server.client(self.signed_in_as, row));
         let state = match self.state {
             Some(state) => state,
             None => MemoryStateFiles::new().open(identity(&self.row)).await.unwrap(),
@@ -1305,6 +1320,7 @@ impl DeviceBuilder {
                 passwords: true,
             },
             mode: self.mode,
+            carrier: self.carrier,
             follows: self.follows,
         }));
         sync.read_last_synced().await;

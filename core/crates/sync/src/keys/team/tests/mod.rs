@@ -1,6 +1,7 @@
 // The team rules against signed objects: the flows vectors `tablepro-keys` ships, and objects these tests sign for the
 // cases the vectors leave to the flows. Certificates and pins come from `TestFacts`, standing in for the pin helpers.
 
+mod joins;
 mod rules;
 mod vectors;
 

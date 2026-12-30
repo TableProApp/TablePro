@@ -20,7 +20,8 @@ use crate::api::state::{
     HeldReason, HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow,
     KeyPinRow, KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow, OutboxRow,
     PendingFlow, Provider, PushWait, RefusedRow, Row, ScopeRow, SealedFloorRow, SealedIdRow, SealedMarkRow, SentRecord,
-    Served, Standing, StandingRow, StoppedCause, StoreRow, StoresKindRow, Table, TeamScopeRow, ZoneDeletionRow,
+    Served, Standing, StandingRow, StoppedCause, StoreRow, StoresKindRow, Table, TeamJoinRow, TeamScopeRow,
+    ZoneDeletionRow,
 };
 use crate::api::transport::{DeletedReason, PulledRecord, ServiceMeta};
 
@@ -513,6 +514,10 @@ pub(crate) fn columns(row: &Row) -> Vec<u8> {
             out.maybe(row.team, |out, team| out.text(&ScopeName::Team(team).wire()))
                 .maybe(row.name.as_deref(), Writer::text);
         }
+        Row::TeamJoin(row) => {
+            out.int(u64::from(row.version.get()))
+                .bytes(&holders_bytes(&row.unproven));
+        }
         Row::Move(row) => {
             out.maybe(row.from, |out, from| out.text(provider_name(from)))
                 .text(provider_name(row.target))
@@ -841,6 +846,14 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
             kind: kind(read.present("sealed kind")?)?,
             local_id: read.text("local id")?,
             root: version(read.int("id root")?)?,
+        }),
+        Table::TeamJoins => Row::TeamJoin(TeamJoinRow {
+            team: match scope(keys.present("scope")?)? {
+                ScopeName::Team(team) => team,
+                _ => return Err(malformed("joined team")),
+            },
+            version: version(read.int("joined version")?)?,
+            unproven: holders(read.present("unproven holders")?)?,
         }),
         Table::TeamScopes => Row::TeamScope(TeamScopeRow {
             scope: scope(keys.present("scope")?)?,

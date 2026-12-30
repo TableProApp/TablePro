@@ -57,7 +57,7 @@ pub struct DriverInfo {
     // Ports where a new connection starts on VerifyFull instead.
     pub tls_ports: Vec<u16>,
     pub server_name_override: ServerNameOverrideTag,
-    pub supports_integrated_auth: bool,
+    pub auth_modes: Vec<AuthModeTag>,
     pub supports_client_identity: bool,
     // Whether a connection carries the choice to let its SQL reach files outside the database.
     pub offers_file_access: bool,
@@ -65,6 +65,36 @@ pub struct DriverInfo {
     pub database_required: bool,
     // Whether a connection names a service or a SID and may log in as SYSDBA or SYSOPER.
     pub offers_oracle_login: bool,
+}
+
+// How a connection signs in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AuthModeTag {
+    Password,
+    // The Kerberos ticket the person holds, or on Windows the account they signed in with.
+    Integrated,
+    // A Microsoft Entra ID access token, given and stored as the database password. SQL Server alone.
+    EntraToken,
+}
+
+impl From<AuthMode> for AuthModeTag {
+    fn from(mode: AuthMode) -> Self {
+        match mode {
+            AuthMode::Password => Self::Password,
+            AuthMode::Kerberos => Self::Integrated,
+            AuthMode::EntraToken => Self::EntraToken,
+        }
+    }
+}
+
+impl From<AuthModeTag> for AuthMode {
+    fn from(mode: AuthModeTag) -> Self {
+        match mode {
+            AuthModeTag::Password => Self::Password,
+            AuthModeTag::Integrated => Self::Kerberos,
+            AuthModeTag::EntraToken => Self::EntraToken,
+        }
+    }
 }
 
 /// Where the certificate can be checked against a name other than the host.
@@ -143,7 +173,7 @@ impl DriverInfo {
                 Some(ServerNameOverride::SshForwardOnly) => ServerNameOverrideTag::SshForwardOnly,
                 Some(ServerNameOverride::Unsupported) | None => ServerNameOverrideTag::Unsupported,
             },
-            supports_integrated_auth: capabilities.supports(AuthMode::Kerberos),
+            auth_modes: capabilities.auth_modes.iter().map(|mode| (*mode).into()).collect(),
             supports_client_identity: capabilities.tls.is_some_and(|tls| tls.client_identity),
             offers_file_access: offers_file_access(driver.id()),
             database_required: capabilities.database_required,
@@ -285,8 +315,12 @@ mod tests {
                 driver.id() == "mssql"
             );
             assert_eq!(
-                info.supports_integrated_auth,
+                info.auth_modes.contains(&AuthModeTag::Integrated),
                 driver.capabilities().supports(AuthMode::Kerberos)
+            );
+            assert_eq!(
+                info.auth_modes.contains(&AuthModeTag::EntraToken),
+                driver.id() == "mssql"
             );
         }
         assert!(

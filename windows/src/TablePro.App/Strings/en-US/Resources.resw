@@ -1285,6 +1285,9 @@
   <data name="PasswordKeptPlaceholder" xml:space="preserve">
     <value>Saved. Type to replace it.</value>
   </data>
+  <data name="AccessTokenPlaceholder" xml:space="preserve">
+    <value>Paste a token issued for https://database.windows.net/</value>
+  </data>
   <data name="FormHasErrors" xml:space="preserve">
     <value>Fix the marked fields</value>
   </data>
@@ -1437,6 +1440,9 @@
   <data name="Error_driver_auth" xml:space="preserve">
     <value>The server refused the user name or password.</value>
   </data>
+  <data name="Error_driver_access_token_refused" xml:space="preserve">
+    <value>The server refused the access token. It may have expired. Enter a new one.</value>
+  </data>
   <data name="Error_driver_login_refused" xml:space="preserve">
     <value>The server refused the login.</value>
   </data>
@@ -1517,6 +1523,15 @@
   </data>
   <data name="Error_config_oracle_network_encryption" xml:space="preserve">
     <value>This connection requires Oracle network encryption, and the server doesn't offer it. Turn SSL/TLS on, or set Network encryption to Accepted to connect without encryption.</value>
+  </data>
+  <data name="Error_config_access_token_missing" xml:space="preserve">
+    <value>Enter the access token to sign in with.</value>
+  </data>
+  <data name="Error_config_access_token_invalid" xml:space="preserve">
+    <value>The access token has a space, a line break or a character no token has in it. Copy the whole token again.</value>
+  </data>
+  <data name="Error_config_access_token_needs_tls" xml:space="preserve">
+    <value>An access token is only sent over an encrypted connection. Choose a required SSL/TLS mode.</value>
   </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
@@ -1724,6 +1739,9 @@
   <data name="Secret_DatabasePassword" xml:space="preserve">
     <value>Password</value>
   </data>
+  <data name="Secret_AccessToken" xml:space="preserve">
+    <value>Access token</value>
+  </data>
   <data name="Secret_SshPassword" xml:space="preserve">
     <value>SSH password</value>
   </data>
@@ -1744,6 +1762,9 @@
   </data>
   <data name="SecretRequiredTitle" xml:space="preserve">
     <value>Password required</value>
+  </data>
+  <data name="AccessTokenRequiredTitle" xml:space="preserve">
+    <value>Access token required</value>
   </data>
   <data name="SecretRequiredMessage" xml:space="preserve">
     <value>Nothing is saved for {0}. Enter it to connect.</value>
@@ -2215,6 +2236,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="AuthIntegrated.Content" xml:space="preserve">
     <value>Windows authentication</value>
+  </data>
+  <data name="AuthEntraToken.Content" xml:space="preserve">
+    <value>Microsoft Entra ID access token</value>
   </data>
   <data name="ServerNameCard.Header" xml:space="preserve">
     <value>Certificate host name</value>
@@ -3544,6 +3568,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="AccountRemovedMessage" xml:space="preserve">
     <value>This computer was removed from your account. Sign in again to use it here.</value>
+  </data>
+  <data name="AccountSignedOutTitle" xml:space="preserve">
+    <value>Signed out</value>
+  </data>
+  <data name="AccountSignInRefusedMessage" xml:space="preserve">
+    <value>The server no longer accepts this sign-in. Sign in again.</value>
+  </data>
+  <data name="AccountSignedOutElsewhereMessage" xml:space="preserve">
+    <value>Signed out in another copy of TablePro.</value>
   </data>
   <data name="AccountSignInTo" xml:space="preserve">
     <value>Sign in to {0}</value>
@@ -8467,6 +8500,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
     <value>Authentication</value>
   </data>
+  <data name="SyncApprovalLabel_EntraSignIn" xml:space="preserve">
+    <value>Microsoft Entra ID sign-in</value>
+  </data>
   <data name="SyncApprovalLabel_CredentialProfile" xml:space="preserve">
     <value>Credential profile</value>
   </data>
@@ -8681,6 +8717,15 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_AuthWindows" xml:space="preserve">
     <value>Windows authentication</value>
+  </data>
+  <data name="SyncApprovalWord_AuthEntraId" xml:space="preserve">
+    <value>Microsoft Entra ID</value>
+  </data>
+  <data name="SyncApprovalWord_EntraAccessToken" xml:space="preserve">
+    <value>Access token</value>
+  </data>
+  <data name="SyncApprovalWord_EntraBrowser" xml:space="preserve">
+    <value>Browser</value>
   </data>
   <data name="SyncApprovalWord_TunnelKubectl" xml:space="preserve">
     <value>kubectl port-forward</value>
@@ -9017,7 +9062,10 @@ New fingerprint: {2}</value>
     <value>Those groups don't match your recovery key. Check them and try again.</value>
   </data>
   <data name="Error_sync_wrong_recovery_key" xml:space="preserve">
-    <value>That isn't your account's current recovery key. If you replaced it, enter the new one.</value>
+    <value>That isn't the recovery key the server has for your account. If you replaced it, enter the new one. After a server restore, it may be the one you had when the backup was made.</value>
+  </data>
+  <data name="Error_sync_keys_not_restored" xml:space="preserve">
+    <value>The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. If you have none, sign out, sign in again and use the recovery key you had when the backup was made.</value>
   </data>
   <data name="Error_sync_key_device_held" xml:space="preserve">
     <value>That device is still signed in to your account. Remove it from the list first.</value>
@@ -9033,6 +9081,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_not_read" xml:space="preserve">
     <value>This computer is still reading the team from the server. Try again in a moment.</value>
+  </data>
+  <data name="Error_sync_team_key_change_first" xml:space="preserve">
+    <value>Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed.</value>
   </data>
   <data name="Error_sync_changed" xml:space="preserve">
     <value>This changed while you were deciding. Look again, then choose.</value>
@@ -9060,6 +9111,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_step_up_required" xml:space="preserve">
     <value>Confirm it's you, then try again.</value>
+  </data>
+  <data name="Error_sync_update_needed" xml:space="preserve">
+    <value>Your keys may have been changed by a newer version of TablePro on another device. Nothing on this computer is lost. Update TablePro on this computer to sync again. If it is already up to date, select Check again under Settings &gt; Sync &gt; End-to-end encryption.</value>
+  </data>
+  <data name="Error_sync_account_choice" xml:space="preserve">
+    <value>Another account's data on this computer waits for your choice, so your queries stay on this computer. Choose Move my data or Start empty in Settings &gt; Sync.</value>
   </data>
   <data name="Error_sync_device_not_approved" xml:space="preserve">
     <value>This computer isn't approved for your keys yet. Approve it from another device, or use your recovery key.</value>
@@ -9152,10 +9209,10 @@ New fingerprint: {2}</value>
     <value>The connections went to the team without their passwords, because password sync is off for this team or on this computer.</value>
   </data>
   <data name="Error_sync_team_library_not_confirmed" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
+    <value>Passwords and encrypted items didn't go to the team, because this computer doesn't hold the team key yet. An owner or admin needs to confirm you.</value>
   </data>
   <data name="Error_sync_team_library_rotation_due" xml:space="preserve">
-    <value>The connections went to the team without their passwords, because the team key is being changed. Publish them again once a computer that holds the key has synced.</value>
+    <value>Passwords, connections with a new password and encrypted items wait on this computer, because the team key is being changed. They go to the team by themselves once a computer that holds the key has finished that.</value>
   </data>
   <data name="Error_sync_team_library_passwords_role" xml:space="preserve">
     <value>The connections went to the team without their passwords, because your role on this team doesn't share passwords.</value>
@@ -9190,6 +9247,15 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_only_on_this_computer" xml:space="preserve">
     <value>This query wouldn't sync outside the team, because its connection isn't in your list or stays on this computer. The team keeps its copy.</value>
   </data>
+  <data name="Error_sync_team_library_not_in_icloud" xml:space="preserve">
+    <value>The team keeps its copy until iCloud has this query too.</value>
+  </data>
+  <data name="Error_sync_team_library_my_queries_not_synced" xml:space="preserve">
+    <value>The team keeps its copy until your own queries sync again.</value>
+  </data>
+  <data name="Error_sync_team_library_came_back" xml:space="preserve">
+    <value>This query was deleted in the other place, so TablePro put it back.</value>
+  </data>
   <data name="Error_sync_team_library_encryption_off" xml:space="preserve">
     <value>Turn on encryption for this team before you share anything with it.</value>
   </data>
@@ -9216,6 +9282,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_key_ended" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. The team's owner needs to create a new team and share the items there.</value>
+  </data>
+  <data name="Error_sync_team_library_rotation_blocked" xml:space="preserve">
+    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it waits for, and what to do.</value>
   </data>
   <data name="Error_sync_team_library_update_needed" xml:space="preserve">
     <value>Keys this team uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
@@ -10454,7 +10523,7 @@ New fingerprint: {2}</value>
     <value>Keys this team uses may have been changed by a newer version of TablePro. Update TablePro on this computer. If it is already up to date, select Check again.</value>
   </data>
   <data name="TeamKeyStatus_StoppedCatchUp" xml:space="preserve">
-    <value>This computer couldn't check a newer version of this team's key. An owner or admin who held the version it stopped at needs to confirm this computer again in their team keys.</value>
+    <value>This computer couldn't check a newer version of this team's key. It goes on once the key is rotated by someone it trusted at the version it stopped at, usually the person who made it, or by you on another computer.</value>
   </data>
   <data name="TeamKeyStatus_RestoreWait" xml:space="preserve">
     <value>The server was restored from a backup and lost this team's newest key. This computer goes on by itself once the computer that made the key is online again.</value>
@@ -10487,13 +10556,23 @@ New fingerprint: {2}</value>
     <value>Waiting for an owner or admin to confirm you. Show them your words so they can compare.</value>
   </data>
   <data name="TeamKeyStatus_AwaitingAnotherAdmin" xml:space="preserve">
-    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words.</value>
+    <value>You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words. If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate team key... for this team.</value>
   </data>
   <data name="TeamKeyStatus_RotationDue" xml:space="preserve">
     <value>A team key rotation is due. New passwords for this team wait until the key is rotated.</value>
   </data>
+  <data name="TeamKeyStatus_RotationDueManager" xml:space="preserve">
+    <value>If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. To change it from here instead, check who is on this team first. Everyone marked Confirmed gets the new key, and a lost computer may have confirmed someone.</value>
+  </data>
   <data name="TeamKeyStatus_RotationWaits" xml:space="preserve">
     <value>A team key rotation is due, but this version of TablePro can't read the newest keys of {0}. Update TablePro on this computer. If it is already up to date, an owner or admin can rotate the key without them.</value>
+  </data>
+  <data name="TeamKeyStatus_RotationWaitsConfirm" xml:space="preserve">
+    <value>Confirm {0} again, so the team key can change. That's needed after you or another owner or admin used a recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares.</value>
+    <comment>{0} is one or more people's names.</comment>
+  </data>
+  <data name="TeamKeyStatus_RotationWaitsAdmin" xml:space="preserve">
+    <value>A team key change is due. The TablePro of an owner or admin finishes it the next time it syncs.</value>
   </data>
   <data name="TeamKeyStatus_Holder" xml:space="preserve">
     <value>Version {0:N0}. This computer holds the team key and can share passwords with the team.</value>
@@ -11496,7 +11575,7 @@ New fingerprint: {2}</value>
     <value>An owner or admin needs to confirm you before you can use this team's library.</value>
   </data>
   <data name="TeamProblem_RotationDue" xml:space="preserve">
-    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+    <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
   </data>
   <data name="TeamProblem_ServerTooOld" xml:space="preserve">
     <value>This server is too old for this team's encrypted library. Ask your administrator to update it.</value>
@@ -11713,10 +11792,10 @@ New fingerprint: {2}</value>
     <comment>{0} is the count.</comment>
   </data>
   <data name="TeamLibraryNotice_RotationBlocked" xml:space="preserve">
-    <value>The team key has to change first, and this version of TablePro can't read the newest keys of someone who holds it, so your edits wait here. Settings &gt; Sync &gt; Team keys says who.</value>
+    <value>The team key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it waits for, and what to do.</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
-    <value>Changes upload once the key change is finished. A computer that holds the key finishes it the next time it syncs.</value>
+    <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
   </data>
   <data name="TeamLibraryNoticeAction_SignIn" xml:space="preserve">
     <value>Sign in...</value>

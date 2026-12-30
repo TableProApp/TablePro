@@ -292,10 +292,14 @@ struct ConnectionEditorStoreSecretStateTests {
     }
 
     // A connection that tunnels through a saved SSH profile, its own password stored as "loaded".
-    private func behindBastion(_ fixture: ConnectionEditorStoreFixture) -> (DatabaseConnection, SSHProfile) {
+    private func behindBastion(
+        _ fixture: ConnectionEditorStoreFixture,
+        type: DatabaseType = .postgresql
+    ) -> (DatabaseConnection, SSHProfile) {
         let bastion = SSHProfile(name: "Bastion", host: "bastion-a.example.com", username: "deploy")
         #expect(fixture.sshProfiles.addProfile(bastion))
         var connection = postgres()
+        connection.type = type
         connection.sshProfileId = bastion.id
         connection.sshTunnelMode = .profile(id: bastion.id, snapshot: bastion.toSSHConfiguration())
         #expect(fixture.storage.addConnection(connection, password: "loaded"))
@@ -333,6 +337,26 @@ struct ConnectionEditorStoreSecretStateTests {
 
         #expect(testedPassword(store, fixture) == nil)
         #expect(store.draft.credentials.password.isEmpty)
+    }
+
+    @Test("A password that waited while an access token was chosen is still checked against where its profile points")
+    func aPasswordThatWaitedIsStillGuarded() throws {
+        for profileMoves in [false, true] {
+            let fixture = try ConnectionEditorStoreFixture()
+            let (connection, bastion) = behindBastion(fixture, type: .mssql)
+            let store = fixture.makeStore(.edit(connectionId: connection.id))
+            store.setFieldValue("entra", for: "mssqlAuthMethod")
+            store.setFieldValue("token", for: "entraSignIn")
+            if profileMoves {
+                var moved = bastion
+                moved.host = "bastion-b.example.com"
+                #expect(fixture.sshProfiles.updateProfile(moved))
+            }
+            store.setFieldValue("sql", for: "mssqlAuthMethod")
+
+            #expect(store.draft.credentials.password == (profileMoves ? "" : "loaded"))
+            #expect(testedPassword(store, fixture) == (profileMoves ? nil : "loaded"))
+        }
     }
 
     @Test("Test Connection sends no password the editor read before a pull landed one for the connection")

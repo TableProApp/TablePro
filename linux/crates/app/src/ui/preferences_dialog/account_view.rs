@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use chrono::{DateTime, TimeDelta, Utc};
 use tablepro_account::support::PurchasePage;
 use tablepro_account::{
-    AccountError, AccountStatus, Device, Entitlement, EntitlementProblem, LicenseClaim, Profile, SignedIn,
+    AccountError, AccountStatus, Device, Entitlement, EntitlementProblem, LicenseClaim, Profile, SignOutCause, SignedIn,
 };
 
 use crate::i18n::{gettext, gettext_f, ngettext_f, pgettext};
@@ -422,6 +422,30 @@ pub(crate) fn ago(when: DateTime<Utc>, now: DateTime<Utc>) -> String {
     } else {
         day(when)
     }
+}
+
+// For a sign-in that ended without the person asking.
+pub(crate) fn signed_out_notice(cause: SignOutCause) -> Option<Notice> {
+    let (title, body) = match cause {
+        SignOutCause::Refused => (
+            gettext("Signed Out"),
+            gettext("The server no longer accepts this sign-in. Sign in again."),
+        ),
+        SignOutCause::DeviceRevoked => (
+            gettext("Removed from Your Account"),
+            gettext("This computer was removed from your account. Sign in again to use it here."),
+        ),
+        SignOutCause::OtherCopy => (
+            gettext("Signed Out"),
+            gettext("Signed out in another copy of TablePro."),
+        ),
+        SignOutCause::Requested | SignOutCause::ServerChanged => return None,
+    };
+    Some(Notice {
+        title,
+        body,
+        action: None,
+    })
 }
 
 fn offline_notices(facts: &Facts<'_>) -> Vec<Notice> {
@@ -1154,6 +1178,20 @@ mod tests {
             [row("Environment Variables", false), row("Result Charts", false)]
         );
         assert!(listed(&[("data_rewind", false), ("result_charts", false)], &current).is_empty());
+    }
+
+    #[test]
+    fn a_sign_in_that_ended_elsewhere_says_why_and_one_the_person_ended_says_nothing() {
+        let title = |cause| signed_out_notice(cause).map(|notice| notice.title);
+
+        assert_eq!(title(SignOutCause::Refused).as_deref(), Some("Signed Out"));
+        assert_eq!(
+            title(SignOutCause::DeviceRevoked).as_deref(),
+            Some("Removed from Your Account")
+        );
+        assert_eq!(title(SignOutCause::OtherCopy).as_deref(), Some("Signed Out"));
+        assert_eq!(title(SignOutCause::Requested), None);
+        assert_eq!(title(SignOutCause::ServerChanged), None);
     }
 
     #[test]

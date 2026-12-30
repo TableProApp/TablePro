@@ -2,9 +2,11 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use secrecy::SecretString;
+use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::ACCESS_TOKEN_MARGIN;
+use super::rotation::{Rotated, same};
 use super::server_state::Licensed;
 use crate::account_error::AccountError;
 use crate::sign_in_method::SignInMethod;
@@ -17,7 +19,10 @@ pub(super) struct Session {
     pub(super) device_id: Option<String>,
     // The account the sign-in is of: its last entitlement's, or what /v2/me answered.
     pub(super) account_id: Option<String>,
-    pub(super) remembered: bool,
+    // The refresh token this run last saw in the keyring as this sign-in's; None when no keyring took one.
+    pub(super) saved: Option<SecretString>,
+    // A refresh with no answer yet. It outlives the caller that started it.
+    pub(super) rotating: Option<JoinHandle<Result<Rotated, AccountError>>>,
     // Until when each call a 429 answered waits, by its Retry-After, on the wall clock as the access token's expiry is.
     pub(super) held: HashMap<Call, DateTime<Utc>>,
     // A company server's license and keys, once verified.
@@ -53,6 +58,11 @@ pub(super) enum Call {
 }
 
 impl Session {
+    // Whether the next launch finds this sign-in.
+    pub(super) fn remembered(&self) -> bool {
+        self.saved.is_some() && same(self.saved.as_ref(), self.refresh.as_ref())
+    }
+
     // Until a 429's Retry-After passes, the call answers the 429 again without a request.
     pub(super) fn waited(&self, call: Call) -> Result<(), AccountError> {
         let now = Utc::now();

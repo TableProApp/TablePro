@@ -212,6 +212,8 @@ pub enum SignOutCauseTag {
     Refused,
     DeviceRevoked,
     ServerChanged,
+    // Another copy of the app over the same secret store signed out, or signed in to another account.
+    OtherCopy,
 }
 
 impl From<AppClientTag> for AppClient {
@@ -274,6 +276,7 @@ impl From<SignOutCause> for SignOutCauseTag {
             SignOutCause::Refused => Self::Refused,
             SignOutCause::DeviceRevoked => Self::DeviceRevoked,
             SignOutCause::ServerChanged => Self::ServerChanged,
+            SignOutCause::OtherCopy => Self::OtherCopy,
         }
     }
 }

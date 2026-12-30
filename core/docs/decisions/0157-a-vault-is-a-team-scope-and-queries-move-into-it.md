@@ -34,17 +34,41 @@
 - **A move whose source is gone has nothing to take back.** The status says so, and a dismissal ends it with the target's copy kept. The item can also move back to where it came from.
 - **In doubt, both copies stay and the app is told.**
 - **Into a vault, the copy and the row are one save. Out to My Queries,** which is another file, the row is saved first, and a row whose copy never landed ends with the source as it was. A copy that can't be written ends the move with the store's own error.
-- **"The target has it"** means the server took it. With personal queries turned off in TablePro Sync, My Queries has it once the device saved it. A query that would stay on this computer, because its connection isn't on the person's list or doesn't sync, never counts: the vault keeps its copy, and the move is blocked until that changes or is undone.
-- **A move that can't go on is blocked, with a code:** a lapsed plan, a vault this device can't open, an open conflict, a key that has to be changed or confirmed, an account that is locked or a device not approved yet. It waits without a code only for what passes by itself, as the network does. Undo still works. A copy that never went up is deleted here only, which needs no plan or key.
+- **"The target has it"** means the server took it. With personal queries turned off in TablePro Sync, My Queries has it once the device saved it. While iCloud carries My Queries, it means iCloud has the same copy (`not_in_icloud` until then). With personal sync off, the saved copy is enough. When a policy keeps TablePro Sync to the teams, nothing carries My Queries, so a move there waits (`my_queries_not_synced`). A query that would stay on this computer, because its connection isn't on the person's list or doesn't sync, never counts: the vault keeps its copy, and the move is blocked until that changes or is undone.
+- **A move that can't go on is blocked, with a code:** a lapsed plan, a vault this device can't open, an open conflict, a key that has to be changed or confirmed, an account that is locked, a device not approved yet, or keys only a newer app reads. It waits without a code only for what passes by itself, as the network does. Undo still works, and an undo that is itself blocked is listed with its code. The person can dismiss it, which leaves the target as it is. A copy that never went up is deleted here only, which needs no plan or key.
 - **A refusal gives the query back.** The source stays, and the copy in the target goes under the rule above. The reason is kept across restarts until the person dismisses it or moves the item again.
 - **A different item already in the target under that id** is never overwritten. The move is refused.
 - **A folder moves with what is in it,** parents first, and is deleted last. A query added to it meanwhile stays, and so does the folder. Undo brings back what the move took, into the same folder, and deletes the vault's folder only once it is empty.
 - **Both ends need a role that writes.** A viewer copies a query to My Queries under a new id. So does someone about to leave. Of a vault they no longer reach, only their own unsent edits are there to copy.
 - **A linked connection stays linked.** Someone who doesn't have that connection picks another.
 
+### When two devices move one query
+
+Two devices can each delete the copy the other counts on, and nothing conflicts across two scopes. One moves the query on or back while the other's deletion is still on its way, which can take days for a device that is offline. So a deletion that a move or an undo made isn't the end of it:
+
+- **The device keeps a record of the deletion** (`departed`): the text, the place it left, and the place that has the copy it counts on.
+- **An unsent deletion is canceled** when the pull before it finds the query live nowhere. Nothing was lost, and the query stays where it was.
+- **An accepted deletion is checked by the next pass,** which starts right after the answer. If a place that pass pulled has the query, the record goes. If none has, the device puts the text back where it was, or in My Queries when that place takes no writes or is gone, and tells the person (`came_back`).
+- **A place counts only when that pass pulled it to the end and could read it.** One that is locked, hidden, in conflict or not reached is unknown, so the record waits. A team that is gone for good is empty, so the wait ends.
+- **For My Queries in iCloud, the core's iCloud engine answers.** `QueryCarrier` joins it and the service. It holds what iCloud agreed on after the engine's last pass that ended well. The next pass takes that back before it writes anything, so a query the pass removes never reads as one the person deleted here. An accepted deletion needs an answer from a pass that began after it.
+- **With personal sync off, this computer answers for itself.** What the last iCloud pass agreed on still counts: when iCloud is on again, its next pass applies what was deleted there meanwhile. So a deletion that relies on such a copy is watched until then. A query iCloud's zone deleted reads as gone, not as deleted here, also once My Queries are off in iCloud's categories. So does one TablePro Sync deleted before the person turned it off, whatever an older iCloud file says of it. A TablePro Sync pull notes each query it takes off before the store does (`pending_bases`), so one that was stopped before its commit counts too. The next pull that reads My Queries to the end clears the note. An iCloud file that owes a refill, or that a pass left between a store write and its commit, says nothing.
+- **This rests on commit order, not on revisions.** Of the devices that deleted a copy, the one whose deletion commits last pulls after all the others, so it finds every place empty. Revisions can't say who was last: `holdScope` takes the account's row `for key share`, which doesn't block itself, so two scopes of one person can commit in another order than their revisions.
+- **Putting back never writes over a copy.** If another copy of the same id arrived in My Queries first and says something else, this device's goes beside it under a new id. Two devices that both put a query back delete nothing.
+- **The record holds up nothing.** A new move of the query can start, and the record then follows it. It ends when the person deletes the query on this device.
+- **It lasts a restart and stays with its account.** It is in that account's own library file. Signing out deletes that file, and so does signing in to another account, which sweeps the files of all others. Both first put a query that left My Queries, and whose deletion isn't checked yet, back there. The text of a team's query isn't kept: My Queries can go up to whoever signs in next.
+
 ### Editing in place
 
 An editor sends the copy it opened with the edited one. A field the edit left alone keeps what a teammate made of it since. A field both changed is the usual conflict ([0051](0051-sync-protocol-and-record-rules.md)).
+
+A save can find the query gone from the vault:
+
+- **Deleted there, and nowhere else on this device:** an edit of the content opens Keep Mine or Keep Theirs, as 0051 says for an edit against a deletion.
+- **In another place this device reads,** as after a move: the save is refused with `item_gone` and writes nothing. The app still has the text and can save it as a new query. An item this device publishes, that My Queries still has and no other team does, is under one id in both by design, so its deletion asks.
+- **Deleted here, and not sent yet,** or only its order or folder changed: refused the same way.
+- **Saved offline and sent after the query moved:** there is nobody left to refuse, so it asks. Keep Mine saves the text in the vault under a new id, since the moved query has the old one. A published item as above keeps its id. One that My Queries no longer has keeps it too, but is no longer published, so publishing everything leaves it alone.
+
+A device that can't read the new place, or hasn't pulled it yet, sees a deletion, so Keep Mine there brings the old id back.
 
 While a conflict is open, an edit of a field it asks about is refused, and so is any edit of an item one side deleted. The conflict holds the only copy of what the person wrote before. Its other fields can still be edited.
 
@@ -52,7 +76,7 @@ A save writes its questions in the library first and in the state file after. Th
 
 ### Publishing everything
 
-The old call stays until the Mac and Windows screens use moves, and goes with its `published` and `claims` lists. Until then it leaves out every item that was moving when it was called or has begun since, and every item a move put in that vault (`moved_in`). The answer names the items it left out because a move of them isn't over. A move takes its item off the `published` and `claims` lists of every vault, so no publish from that device removes it. An app with its own list of queries leaves out the ones still moving too.
+The old call stays until the Mac and Windows screens use moves, and goes with its `published` and `claims` lists. Until then it leaves out every item that was moving when it was called or has begun since, and every item a move put in that vault (`moved_in`). The answer names both kinds (`left_out`), so it can name an item whose move is over, which the list of moves no longer has. A move takes its item off the `published` and `claims` lists of every vault, so no publish from that device removes it. An app with its own list of queries leaves out the ones still moving too.
 
 ## What this changes in earlier records
 
@@ -66,7 +90,9 @@ The old call stays until the Mac and Windows screens use moves, and goes with it
 
 - A person with access to three vaults holds three keys, and losing a computer owes three rotations. The number of vaults per team is limited for that reason.
 - A crash can leave a query in both places, never in none.
-- Two devices that move one query at the same time can still end with none, when one goes the other way or takes its move back: each deletes the copy the other counts on, and nothing conflicts across two scopes ([#5787](https://github.com/TableProApp/TablePro/issues/5787)).
+- Two devices that move one query at the same time can leave it in two places, or bring it back twice with two notices. A query that someone deleted on purpose right after a move can come back once, with a notice.
+- A query is still lost when every other copy was deleted and the device whose deletion went up last never syncs again. The same goes for a query that left a vault, when the person signs out or signs in to another account before the next pass. The server could close both by refusing to delete the last copy of an id that a person can reach.
+- Signing out, or signing in to another account, doesn't wait for My Queries: when a put-back fails there, as on a full disk, it's logged and the text is gone.
 - An older app on another computer can remove a moved query: if it published that query before, its next publish finds the personal copy gone and deletes the team's. That ends when nobody runs a build with the old call.
 - A person can end up with a query in both places and has to delete one. That is the price of never deleting a copy someone else changed.
 - Moving a query out doesn't make people forget it.

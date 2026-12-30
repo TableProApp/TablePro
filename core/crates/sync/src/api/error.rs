@@ -41,6 +41,11 @@ pub enum SyncError {
     // retired (0102).
     #[error("the recovery key is not this account's current one")]
     WrongRecoveryKey,
+    // A restore took the server's copy of the account's keys back below the ones this device read, so a key change here
+    // names a version the server does not take. A device that holds them puts them back, or a new sign-in reads what the
+    // server has (0051, After a restore).
+    #[error("the server lost the account's newest keys in a restore")]
+    KeysNotRestored,
     // A key device a flow was asked to take as lost is still held by a device row, which goes first (0102).
     #[error("a device row still holds that key device")]
     KeyDeviceHeld,
@@ -57,6 +62,9 @@ pub enum SyncError {
     // the key. The next pass of the team reads it (0051, `members`).
     #[error("this device has not read the team's {what} yet")]
     TeamNotRead { what: &'static str },
+    // A confirmation that adds nobody, in a team whose key has to change before anyone is added (0108).
+    #[error("the team's key has to change before anyone else is confirmed here")]
+    TeamKeyChangeFirst,
     // An approval or a conflict a pull changed since the person was shown it: nothing is decided, and the app shows
     // it again (0066, Rules).
     #[error("the {what} changed since it was shown")]
@@ -86,14 +94,20 @@ impl SyncError {
             Self::Adapter(error) => error.code(),
             Self::TeamLibrary(error) => error.code(),
             Self::Rejected { .. } => "sync.rejected",
+            // Approving the device again would not help.
+            Self::Locked {
+                cause: LockCause::UpdateNeeded,
+            } => "sync.update_needed",
             Self::Locked { .. } => "sync.locked",
             Self::TypedBackWrong => "sync.typed_back_wrong",
             Self::WrongRecoveryKey => "sync.wrong_recovery_key",
+            Self::KeysNotRestored => "sync.keys_not_restored",
             Self::KeyDeviceHeld => "sync.key_device_held",
             Self::EarlierChangeApplied => "sync.earlier_change_applied",
             Self::Unknown { .. } => "sync.unknown",
             Self::NotAllowed { .. } => "sync.not_allowed",
             Self::TeamNotRead { .. } => "sync.team_not_read",
+            Self::TeamKeyChangeFirst => "sync.team_key_change_first",
             Self::Changed { .. } => "sync.changed",
             Self::Cancelled => "sync.cancelled",
             Self::MoveIncomplete => "sync.move_incomplete",

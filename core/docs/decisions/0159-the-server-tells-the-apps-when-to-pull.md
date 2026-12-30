@@ -34,7 +34,7 @@
 - **A retry wait holds a signal** as it holds any other wake.
 - **Sleep and network.** The timers stop while a device sleeps, so the silence is measured on the wall clock as well. `NetworkBack` drops the stream and opens another within 5 seconds, whatever the wait was.
 - **Phones.** An iOS or Android app calls `set_in_front` each time it comes to the front or leaves it. The stream is open only in front, and closed until the first call. Desktop apps count as in front.
-- **Dropping a stream drops no token refresh.** The network coming back or the app leaving the front can end an opening while it refreshes the access token. That refresh runs to its end on its own, because a rotated refresh token that is not kept ends the sign-in.
+- **Dropping a stream drops no token refresh.** The network coming back or the app leaving the front can end an opening while it refreshes the access token. That refresh runs to its end on its own, as every refresh does ([0016](0016-tablepro-accounts.md)).
 - **What the stream can't do.** A `device_removed` on it ends no sign-in. It asks for a pass, which meets the same answer and locks the device. A line is at most 4 KiB and a stream 4 MiB. The log gets our own codes and reasons, and none of the server's text.
 
 ## Consequences

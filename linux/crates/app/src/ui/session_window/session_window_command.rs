@@ -2,6 +2,7 @@ use tablepro_core::credentials::SecretKind;
 use tablepro_session::PendingSession;
 use tablepro_storage::SavedConnection;
 
+use super::secret_retry::RefusedSecret;
 use crate::services::secret_save_report::SecretSaveOutcome;
 use crate::ui::error_text::TlsRemedy;
 
@@ -46,7 +47,7 @@ pub(crate) struct ConnectFailure {
     pub remedy: Option<TlsRemedy>,
     /// The secret the server refused, which the user can type again in
     /// place of the keyring's copy.
-    pub reenter: Option<SecretKind>,
+    pub reenter: Option<RefusedSecret>,
     /// The database file the driver could not find, which the user can
     /// locate again for a saved connection.
     pub missing_file: Option<std::path::PathBuf>,

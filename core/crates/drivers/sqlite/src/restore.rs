@@ -134,6 +134,11 @@ impl Restore {
         request: &StopRequest,
         ledger: &WriteLedger,
     ) -> Result<(), DriverError> {
+        // Apple's SQLite holds up to 80 MB of changed pages, which the last step would write without a look at the stop.
+        database
+            .execute("PRAGMA cache_spill = 1")
+            .await
+            .map_err(|error| map_open_error(error, &self.database))?;
         let Some(fitting) = self.with_fitting_pages(backup, database, request).await? else {
             return copy_pages(backup, database, request, ledger).await;
         };

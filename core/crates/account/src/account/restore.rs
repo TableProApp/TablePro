@@ -15,7 +15,7 @@ impl Account {
     // A company server is discovered when a refresh first needs it, so an unreachable one never holds back what the
     // account file verifies.
     pub async fn restore(&self) {
-        let mut session = self.inner.session.lock().await;
+        let mut session = self.session().await;
         let path = &self.inner.settings.account_file;
         let file = match account_file::read(path).await {
             Ok(Some(file)) => file,
@@ -67,11 +67,11 @@ impl Account {
             false => Ok(None),
         };
         *session = Session {
+            saved: Some(refresh.clone()),
             refresh: Some(refresh),
             device_id: file.device_id,
             registered_install: file.install_id,
             account_id: file.account_id,
-            remembered: true,
             licensed: licensed.as_ref().ok().cloned().flatten(),
             // Kept untagged: a tag left stale by a failed write must not strand the sign-in, and the issuer only
             // narrows where the refresh token may go.

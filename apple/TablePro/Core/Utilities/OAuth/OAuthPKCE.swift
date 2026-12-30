@@ -1,5 +1,5 @@
 //
-//  ChatGPTCodexPKCE.swift
+//  OAuthPKCE.swift
 //  TablePro
 //
 
@@ -7,7 +7,7 @@ import CryptoKit
 import Foundation
 import Security
 
-struct ChatGPTCodexPKCE: Sendable {
+struct OAuthPKCE: Sendable {
     let verifier: String
     let challenge: String
     let state: String
@@ -17,7 +17,7 @@ struct ChatGPTCodexPKCE: Sendable {
         self.verifier = verifier
         self.state = Self.randomURLSafeString(byteCount: 32)
         let digest = SHA256.hash(data: Data(verifier.utf8))
-        self.challenge = ChatGPTCodexBase64URL.encode(Data(digest))
+        self.challenge = Base64URL.encode(Data(digest))
     }
 
     static func randomURLSafeString(byteCount: Int) -> String {
@@ -28,6 +28,6 @@ struct ChatGPTCodexPKCE: Sendable {
                 bytes[index] = UInt8.random(in: .min ... .max, using: &generator)
             }
         }
-        return ChatGPTCodexBase64URL.encode(Data(bytes))
+        return Base64URL.encode(Data(bytes))
     }
 }

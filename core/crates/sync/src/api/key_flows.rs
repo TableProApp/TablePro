@@ -499,11 +499,16 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.team_replay")
     }
 
-    // The version a team secret is sealed under now, refused for the reason a seal would be: the team due a rotation,
+    // The version a team secret goes up under now, refused for the reason a push would be: the team due a rotation,
     // a role that writes no envelope, or no current version this account holds.
     async fn team_writing_version(&self, team: TeamId) -> Result<Version, SyncError> {
         let _ = team;
         unimplemented("keys.team_writing_version")
+    }
+
+    // As `team_writing_version`, for an envelope this device keeps until it goes up: a team due a rotation refuses none.
+    async fn team_holding_version(&self, team: TeamId) -> Result<Version, SyncError> {
+        self.team_writing_version(team).await
     }
 
     // `since` is the version a copy of the same value was first sealed under, when this seals that value again; a new
@@ -1069,7 +1074,7 @@ pub struct TeamKeys {
     pub state: KeyVersionState,
     pub stopped_cause: Option<StoppedCause>,
     pub rotation_due: bool,
-    // This account holds the current version.
+    // This account holds the current version, and this device can open it (0100).
     pub holder: bool,
     // The device read who holds the current version. False while it has the version, as an approval brings it, but not
     // yet the key objects that say who holds it: no holder is left only once that is read (E2E W12).

@@ -127,7 +127,7 @@ pub struct ConnectForm {
     pub database: String,
     pub auth: AuthMode,
     pub username: String,
-    /// The engine's `LoginSecret`: a server's password, or a file's key.
+    /// The form's `LoginSecret`: a server's password or access token, or a file's key.
     pub password: SecretString,
     pub remember_password: bool,
     pub tls: TlsFormState,
@@ -213,8 +213,8 @@ impl ConnectForm {
             form.port = saved.port;
             saved.database_to_open().clone_into(&mut form.database);
             form.username = saved.username.clone();
-            if caps.supports(saved.auth_mode) {
-                form.auth = saved.auth_mode;
+            if caps.supports(saved.login_mode()) {
+                form.auth = saved.login_mode();
             }
             form.tls = TlsFormState::from_config(&saved.tls);
             form.ssh = saved
@@ -299,6 +299,7 @@ impl ConnectForm {
                 }
             }
             AuthMode::Kerberos => Credentials::Integrated,
+            AuthMode::EntraToken => Credentials::AccessToken(self.password.clone()),
         };
 
         let database = self.database.trim();
@@ -317,6 +318,14 @@ impl ConnectForm {
             (false, false) => TransportClass::DirectTcp,
         };
         let tls = self.checked_tls(caps, route, &mut errors);
+        match credentials.check(tls.mode) {
+            // An edit keeps the saved token when the row is empty.
+            Ok(()) | Err(ConfigError::AccessTokenMissing) => {}
+            Err(error @ ConfigError::AccessTokenNeedsTls) => {
+                errors.push(FormField::Encryption, config_message(&error), false);
+            }
+            Err(error) => errors.push(FormField::AccessToken, config_message(&error), false),
+        }
         if let Err(error) = caps.check_socket_host(&self.host, self.ssh.is_some(), tls.mode) {
             errors.push(FormField::Host, config_message(&error), false);
         }
@@ -347,7 +356,7 @@ impl ConnectForm {
             None => (None, None),
         };
         Ok(ValidatedForm {
-            secret: matches!(credentials, Credentials::Password { .. }).then_some(LoginSecret::Password),
+            secret: LoginSecret::of(caps, self.auth).filter(|_| credentials.secret().is_some()),
             target: RequestTarget::Network {
                 endpoint,
                 ssh: cfg,
@@ -377,7 +386,7 @@ impl ConnectForm {
         let endpoint = endpoint
             .clone()
             .allowing_file_access(self.allows_file_access && offers_file_access(&self.driver_id));
-        let secret = LoginSecret::of(caps);
+        let secret = LoginSecret::of(caps, self.auth);
         Ok(ValidatedForm {
             target: RequestTarget::File(match secret {
                 Some(_) if self.has_password() => endpoint.with_key(FileKey::given(self.password.clone())),
@@ -565,7 +574,7 @@ impl ConnectForm {
         }
         let host = self.host.trim();
         match (self.auth, self.username.trim()) {
-            (AuthMode::Kerberos, _) | (AuthMode::Password, "") => host.to_owned(),
+            (AuthMode::Kerberos | AuthMode::EntraToken, _) | (AuthMode::Password, "") => host.to_owned(),
             (AuthMode::Password, username) => format!("{username}@{host}"),
         }
     }
@@ -580,7 +589,7 @@ impl ConnectForm {
         id: Uuid,
         existing: Option<&SavedConnection>,
     ) -> SavedConnection {
-        let (host, port, database, username, tls, auth_mode, options) = match &valid.target {
+        let (host, port, database, username, tls, login, options) = match &valid.target {
             RequestTarget::File(endpoint) => (
                 String::new(),
                 0,
@@ -603,7 +612,7 @@ impl ConnectForm {
                 database.clone().unwrap_or_default(),
                 match credentials {
                     Credentials::Password { username, .. } => username.clone(),
-                    Credentials::Integrated => String::new(),
+                    Credentials::Integrated | Credentials::AccessToken(_) => String::new(),
                 },
                 tls.clone(),
                 credentials.mode(),
@@ -636,7 +645,7 @@ impl ConnectForm {
                 AiPolicy::edited(saved.ai_policy, self.ai_policy, AiPolicy::Ask)
             }),
             query_timeout_secs: self.query_timeout_secs,
-            auth_mode,
+            auth_mode: existing.map(|saved| saved.auth_mode).unwrap_or_default(),
             ssh: edited_tunnel(valid, existing.and_then(|saved| saved.ssh.as_ref())),
             last_opened_at: existing.and_then(|saved| saved.last_opened_at),
             color: self.color,
@@ -672,6 +681,7 @@ impl ConnectForm {
             }
         }
         connection.set_oracle_login(oracle);
+        connection.set_login_mode(login);
         connection
     }
 
@@ -712,7 +722,7 @@ impl ConnectForm {
         connection
     }
 
-    fn has_password(&self) -> bool {
+    pub(super) fn has_password(&self) -> bool {
         !self.password.expose_secret().is_empty()
     }
 
@@ -728,7 +738,7 @@ impl ConnectForm {
         let mut secrets = Vec::new();
         let has_login = match valid.secret {
             Some(LoginSecret::Password) => true,
-            Some(LoginSecret::FileKey) => self.has_password(),
+            Some(LoginSecret::AccessToken | LoginSecret::FileKey) => self.has_password(),
             None => false,
         };
         if has_login && self.remember_password {
@@ -770,9 +780,8 @@ impl ConnectForm {
         let changed_kind = original_caps.is_file_based() != matches!(valid.target, RequestTarget::File(_));
         let database_password = match valid.secret {
             Some(_) if self.remember_password && self.has_password() => SecretChange::Replace(self.password.clone()),
-            Some(secret) if self.remember_password && !changed_kind && stored.is_none_or(|stored| stored == secret) => {
-                SecretChange::Keep
-            }
+            Some(secret) if self.remember_password && !changed_kind && secret.keeps(stored) => SecretChange::Keep,
+            Some(LoginSecret::AccessToken) => SecretChange::Remove,
             _ if stored.is_some() || changed_kind => SecretChange::Remove,
             _ => SecretChange::Keep,
         };
@@ -843,7 +852,8 @@ impl ConnectForm {
 /// What the keyring's password of `saved` is, for a connection that may
 /// have one.
 pub(super) fn stored_secret(saved: &SavedConnection, caps: &DriverCapabilities) -> Option<LoginSecret> {
-    LoginSecret::of(caps).filter(|secret| *secret == LoginSecret::FileKey || saved.auth_mode == AuthMode::Password)
+    let mode = saved.login_mode();
+    LoginSecret::of(caps, mode).filter(|secret| *secret == LoginSecret::FileKey || mode != AuthMode::Kerberos)
 }
 
 // Empty for a path that is not text, which `validate` has refused.
@@ -1494,8 +1504,90 @@ mod tests {
         let entry = form.saved_connection(sql_server, &valid, Uuid::new_v4(), None);
 
         assert_eq!(entry.username, "");
-        assert_eq!(entry.auth_mode, AuthMode::Kerberos);
+        assert_eq!(entry.login_mode(), AuthMode::Kerberos);
         assert!(form.secrets_to_store(&valid, &entry).is_empty());
+    }
+
+    fn token_form(token: &str) -> ConnectForm {
+        ConnectForm {
+            auth: AuthMode::EntraToken,
+            password: SecretString::from(token),
+            ..filled("mssql", mssql())
+        }
+    }
+
+    #[test]
+    fn a_token_form_signs_in_with_the_token_and_keeps_it_as_the_password() {
+        let form = token_form("eyJ0.eyJh.c2ln");
+        let valid = form.validate(mssql()).expect("valid");
+
+        let entry = form.saved_connection(mssql(), &valid, Uuid::new_v4(), None);
+
+        assert!(matches!(
+            network(&valid.target).1,
+            Credentials::AccessToken(token) if token.expose_secret() == "eyJ0.eyJh.c2ln"
+        ));
+        assert_eq!(entry.login_mode(), AuthMode::EntraToken);
+        assert_eq!(entry.username, "");
+        assert_eq!(entry.name, "db.example.com");
+        let stored = form.secrets_to_store(&valid, &entry);
+        assert_eq!(stored.len(), 1);
+        assert_eq!(stored[0].kind, SecretKind::DatabasePassword);
+        assert_eq!(stored[0].secret.expose_secret(), "eyJ0.eyJh.c2ln");
+        assert_eq!(ConnectForm::from_saved(&entry, mssql()).auth, AuthMode::EntraToken);
+    }
+
+    #[test]
+    fn a_token_that_cannot_be_sent_is_marked_on_its_row() {
+        let broken = token_form("eyJ0 eyJh").validate(mssql()).err().expect("a broken token");
+        let mut clear = token_form("eyJ0");
+        clear.tls.mode = TlsMode::Disable;
+        let clear = clear.validate(mssql()).err().expect("no encryption");
+
+        assert_eq!(broken.fields().collect::<Vec<_>>(), [FormField::AccessToken]);
+        assert_eq!(clear.fields().collect::<Vec<_>>(), [FormField::Encryption]);
+    }
+
+    #[test]
+    fn a_saved_password_never_becomes_the_token_nor_the_token_a_password() {
+        let password = filled("mssql", mssql());
+        let valid = password.validate(mssql()).expect("valid");
+        let with_password = password.saved_connection(mssql(), &valid, Uuid::new_v4(), None);
+        let token = token_form("eyJ0");
+        let valid = token.validate(mssql()).expect("valid");
+        let with_token = token.saved_connection(mssql(), &valid, Uuid::new_v4(), None);
+        let mut kerberos = with_password.clone();
+        kerberos.set_login_mode(AuthMode::Kerberos);
+        let change = |form: ConnectForm, original: &SavedConnection| {
+            let form = ConnectForm {
+                password: SecretString::from(String::new()),
+                ..form
+            };
+            let valid = form.validate(mssql()).expect("valid");
+            form.secret_changes(original, mssql(), &valid).database_password
+        };
+
+        assert!(matches!(change(token_form(""), &with_password), SecretChange::Remove));
+        assert!(matches!(change(token_form(""), &kerberos), SecretChange::Remove));
+        assert!(matches!(
+            change(filled("mssql", mssql()), &with_token),
+            SecretChange::Remove
+        ));
+        assert!(matches!(change(token_form(""), &with_token), SecretChange::Keep));
+    }
+
+    #[test]
+    fn an_edit_of_a_browser_sign_in_from_the_mac_leaves_its_method_alone() {
+        let form = filled("mssql", mssql());
+        let valid = form.validate(mssql()).expect("valid");
+        let mut mac = form.saved_connection(mssql(), &valid, Uuid::new_v4(), None);
+        mac.details
+            .additional_fields
+            .insert("mssqlAuthMethod".to_owned(), "entra".to_owned());
+
+        let edited = form.saved_connection(mssql(), &valid, mac.id, Some(&mac));
+
+        assert_eq!(edited.details, mac.details);
     }
 
     #[test]

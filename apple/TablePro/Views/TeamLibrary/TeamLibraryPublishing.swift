@@ -133,7 +133,7 @@ internal enum TeamLibraryPublishing {
         case .approvalNeeded:
             return String(localized: "Approve this Mac from another of your devices first.")
         case .rotationDue:
-            return String(localized: "Changes go up once the key change is finished. A computer that holds the key finishes it the next time it syncs.")
+            return String(localized: "Changes go up once the key change is finished. If they keep waiting, Settings > Account > Teams says who it waits for.")
         case .keyStopped:
             return String(localized: "Changes go up once this Mac can use the team key again. Settings > Account > Teams says what it needs.")
         case .keyEnded:

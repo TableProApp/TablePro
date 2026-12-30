@@ -37,6 +37,7 @@ struct State {
     zones: HashMap<String, Zone>,
     removed_by_user: HashMap<String, bool>,
     fail_next: Vec<CloudKitFailure>,
+    fail_next_modify: Option<CloudKitFailure>,
     // The account the device switches to while the next call runs.
     switch_mid_call: Option<Option<String>>,
     failing_records: HashMap<String, i64>,
@@ -60,6 +61,7 @@ impl FakeCloudKit {
                 zones: HashMap::new(),
                 removed_by_user: HashMap::new(),
                 fail_next: Vec::new(),
+                fail_next_modify: None,
                 switch_mid_call: None,
                 failing_records: HashMap::new(),
                 page_size: 200,
@@ -86,6 +88,11 @@ impl FakeCloudKit {
 
     pub fn fail_next(&self, failure: CloudKitFailure) {
         self.lock().fail_next.push(failure);
+    }
+
+    // A pass that fetched, and could not push.
+    pub fn fail_next_modify(&self, failure: CloudKitFailure) {
+        self.lock().fail_next_modify = Some(failure);
     }
 
     // The next save or deletion of `name` fails with `code`, once.
@@ -397,6 +404,9 @@ impl CloudKitTransport for FakeCloudKit {
         deletes: Vec<String>,
     ) -> Result<Vec<CloudKitOutcome>, CloudKitFailure> {
         let mut state = self.begin(&account)?;
+        if let Some(failure) = state.fail_next_modify.take() {
+            return Err(failure);
+        }
         let bytes: usize = saves
             .iter()
             .flat_map(|save| save.fields.iter())

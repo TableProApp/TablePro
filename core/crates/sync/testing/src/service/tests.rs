@@ -1180,6 +1180,19 @@ async fn before_approval_a_genesis_carries_no_plaintext_and_a_nonce_step_is_refu
     )
     .await
     .unwrap();
+    let approver = device(&server, "dev_mac", true);
+    approver
+        .push(
+            ScopeName::Personal,
+            vec![write(
+                "key.sas",
+                &format!("{request}/nonce"),
+                None,
+                json!({"suite": "tp1", "dsk": dsk_of(&approver)}),
+            )],
+        )
+        .await
+        .unwrap();
     let reveal = new
         .push(
             ScopeName::Personal,

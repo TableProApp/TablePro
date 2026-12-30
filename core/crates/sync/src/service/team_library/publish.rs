@@ -20,15 +20,22 @@ use super::placed::Placed;
 use super::plan::{Plan, Planned, TeamView, kind_of, same_item, secret_targets};
 use super::secrets::{EnvelopeWrites, drop_kept};
 use super::unsent::{Unsent, settled};
-use super::writes;
+use super::{listed, writes};
 use crate::adapters::approval::{self, Contest, split_under};
 use crate::adapters::conflict::{contested, left_open, overlay};
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
-use crate::api::scopes::{LibraryState, ScopeInfo};
+use crate::api::scopes::{LibraryState, Role, ScopePolicies};
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
+use crate::engine::retryable;
+
+// An account that writes a team's library, and the team's switches.
+pub(super) struct Writer {
+    pub(super) role: Option<Role>,
+    pub(super) policies: ScopePolicies,
+}
 
 impl ServiceSync {
     // `secrets` names the connections whose secrets go up as team envelopes; a removed connection's go with it.
@@ -67,11 +74,12 @@ impl ServiceSync {
         let shown = self.team_items(scope).await?;
         // The app listed My Queries before this call, so a move the first pass ends is still one its list knows nothing of.
         let moving = self.live_rows().await?;
+        let before = self.team_local(scope).await?;
         let first = self.run_pass(PassReason::Person).await;
         self.signed_in()?;
         let session = self.session.lock().await;
-        let info = self.writable_team(&session, scope, first.as_ref().err()).await?;
-        self.may_start_library(&session, &info).await?;
+        let writer = self.writable_team(&session, scope, first.as_ref().err()).await?;
+        self.may_start_library(&session, scope).await?;
         self.ask_saved(scope, None).await?;
         self.settle_ownership(scope).await?;
         let items = self.team_items(scope).await?;
@@ -82,6 +90,9 @@ impl ServiceSync {
         view.mine = self.mine_in_conflict(scope).await?;
         view.contested = self.contested_in(scope).await?;
         let rows = self.live_rows().await?;
+        view.published = before.published;
+        view.held_back = self.held_back(scope).await?;
+        view.elsewhere = self.placed_outside(scope).await?;
         view.moving = moving.into_iter().chain(rows.iter().cloned()).collect();
         let targets = secret_targets(&view, &shown, secrets);
         let Plan {
@@ -103,7 +114,7 @@ impl ServiceSync {
             })
             .collect();
         // Sealed before the policy read is taken: the keys answer from the state file alone.
-        let mut envelopes = self.envelope_writes(scope, &info, targets, &removed).await?;
+        let mut envelopes = self.envelope_writes(scope, &writer, targets, &removed).await?;
         self.leave_behind(scope, &planned, &mut envelopes).await?;
         let read = self.policy_read().await?;
         self.write_planned(scope, &planned, &envelopes, ledger, &read).await?;
@@ -117,14 +128,15 @@ impl ServiceSync {
             });
         }
         let second = self.run_pass(PassReason::Person).await;
-        let _session = self.session.lock().await;
+        let session = self.session.lock().await;
+        let pull_only = session.info(scope).is_some_and(|info| !info.writable);
         let unsent = self.team_diff(scope).await?;
         let waiting = self.envelopes_waiting(scope, &envelopes).await?;
         let waits = second
             .as_ref()
             .ok()
             .and_then(|report| report.team_problems.get(&scope).cloned());
-        let mut publish = outcome(&planned, &unsent, &info, second.err(), waits);
+        let mut publish = outcome(&planned, &unsent, pull_only, second.err(), waits);
         publish.edits = publish
             .edits
             .saturating_add(u32::try_from(envelopes.count()).unwrap_or(u32::MAX));
@@ -133,21 +145,26 @@ impl ServiceSync {
             .saturating_add(u32::try_from(waiting).unwrap_or(u32::MAX));
         if waiting > 0 && publish.problem.is_none() {
             publish.problem = self.envelope_refusal(scope, &envelopes).await?;
+            if publish.problem.is_none() && self.waits_for_rotation(scope).await? {
+                publish.problem = Some(TeamLibraryError::RotationDue.code().to_owned());
+            }
         }
         publish.secrets_left_out = envelopes.left_out;
         publish.left_out = left_out;
         Ok(publish)
     }
 
-    // An app that can encrypt never starts a team's library unencrypted (0152, New teams).
-    pub(super) async fn may_start_library(&self, session: &Session, info: &ScopeInfo) -> Result<(), SyncError> {
+    // An app that can encrypt never starts a team's library unencrypted (0152, New teams). Before the server answered,
+    // the push says so.
+    pub(super) async fn may_start_library(&self, session: &Session, scope: ScopeName) -> Result<(), SyncError> {
         let listed = session.body.as_ref().is_some_and(|body| body.lists(CAPABILITY));
-        let Some(state) = info.library.as_ref().map(|library| library.state).filter(|_| listed) else {
+        let library = session.info(scope).and_then(|info| info.library.as_ref());
+        let Some(state) = library.map(|library| library.state).filter(|_| listed) else {
             return Ok(());
         };
         if state == LibraryState::Off {
-            let pinned = pinned(begin(&self.state).await?.as_mut(), info.scope).await?;
-            return if !pinned && self.library_empty(info.scope).await? {
+            let pinned = pinned(begin(&self.state).await?.as_mut(), scope).await?;
+            return if !pinned && self.library_empty(scope).await? {
                 Err(TeamLibraryError::EncryptionOff.into())
             } else {
                 Ok(())
@@ -156,28 +173,42 @@ impl ServiceSync {
         Ok(())
     }
 
-    // The team as the scopes body has it, when this account writes its library and it was pulled at least once: an
-    // edit planned against nothing would overwrite what the team holds.
+    // Only a team pulled at least once: an edit planned against nothing would overwrite what the team holds. When the
+    // server has not answered since the launch, the last pull says who writes, and each push judges the edit again.
     pub(super) async fn writable_team(
         &self,
         session: &Session,
         scope: ScopeName,
         failed: Option<&SyncError>,
-    ) -> Result<ScopeInfo, SyncError> {
-        let failure = || failed.cloned();
-        let Some(body) = &session.body else {
-            return Err(failure().unwrap_or_else(|| TeamLibraryError::UnknownTeam.into()));
+    ) -> Result<Writer, SyncError> {
+        let unread = |other: TeamLibraryError| failed.cloned().unwrap_or_else(|| other.into());
+        let writer = match (&session.body, failed) {
+            (Some(_), _) => {
+                let info = session.info(scope).ok_or(TeamLibraryError::UnknownTeam)?;
+                Writer {
+                    role: info.role,
+                    policies: info.policies,
+                }
+            }
+            (None, Some(error)) if retryable(error) => {
+                let row = self.scope_row(scope).await?.ok_or_else(|| error.clone())?;
+                if !listed(&row) {
+                    return Err(TeamLibraryError::UnknownTeam.into());
+                }
+                Writer {
+                    role: row.role,
+                    policies: row.policies,
+                }
+            }
+            (None, _) => return Err(unread(TeamLibraryError::UnknownTeam)),
         };
-        let Some(info) = body.scopes.iter().find(|info| info.scope == scope).cloned() else {
-            return Err(TeamLibraryError::UnknownTeam.into());
-        };
-        if !writes(info.role) {
+        if !writes(writer.role) {
             return Err(TeamLibraryError::NotWritable.into());
         }
         if !self.team_pulled(scope).await? {
-            return Err(failure().unwrap_or_else(|| TeamLibraryError::NotPulled.into()));
+            return Err(unread(TeamLibraryError::NotPulled));
         }
-        Ok(info)
+        Ok(writer)
     }
 
     // One store write holds the items, their envelopes, the claims and the questions, so an app that dies leaves the
@@ -248,6 +279,13 @@ impl ServiceSync {
         let left = envelopes.left.clone();
         let mut settled = envelopes.back.clone();
         settled.extend(envelopes.puts.iter().map(|put| put.id.clone()));
+        // One already sealed as this save would seal it gets no new envelope, and is still the person's.
+        let set: Vec<String> = envelopes
+            .set
+            .iter()
+            .filter(|id| !envelopes.removes.contains(id))
+            .cloned()
+            .collect();
         let own: Vec<String> = envelopes.removes.iter().chain(&envelopes.set).cloned().collect();
         let team = scope.wire();
         self.team_commit_check()?;
@@ -266,6 +304,8 @@ impl ServiceSync {
                         && !left.iter().any(|left| left.id == held.id)
                 });
                 local.left_envelopes.extend(left);
+                local.set_envelopes.retain(|id| !own.contains(id));
+                local.set_envelopes.extend(set);
                 for (kind, id, claim) in claims {
                     local
                         .claims
@@ -566,7 +606,7 @@ fn claims_of(planned: &[Planned]) -> Vec<(TeamLibraryKind, String, Option<TeamLi
 fn outcome(
     planned: &[Planned],
     unsent: &[Unsent],
-    info: &ScopeInfo,
+    pull_only: bool,
     failed: Option<SyncError>,
     waits: Option<String>,
 ) -> TeamPublish {
@@ -588,7 +628,7 @@ fn outcome(
     });
     let problem = failed
         .map(|error| error.code().to_owned())
-        .or_else(|| (!info.writable).then(|| TeamLibraryError::PullOnly.code().to_owned()))
+        .or_else(|| pull_only.then(|| TeamLibraryError::PullOnly.code().to_owned()))
         .or(waits)
         .or(refused);
     TeamPublish {

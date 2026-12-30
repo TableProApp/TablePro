@@ -188,7 +188,7 @@ public enum MemberKeyStatus
     UpdateNeeded,
 }
 
-// Holder is whether the member holds the current key, which UpdateNeeded does not say.
+// Holder is whether the member holds the current key, which neither UpdateNeeded nor AwaitingConfirmation says.
 public sealed record MemberKeys(
     string Account,
     string? Name,

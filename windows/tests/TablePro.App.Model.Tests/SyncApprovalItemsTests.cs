@@ -15,7 +15,7 @@ public sealed class SyncApprovalItemsTests
 
     private static readonly DatabaseEngine SqlServer = new("mssql", "SQL Server", DataModel.Relational, 1433, [])
     {
-        SupportsIntegratedAuth = true,
+        AuthModes = [AuthMode.Password, AuthMode.Integrated, AuthMode.EntraToken],
     };
 
     private static readonly DatabaseEngine Sqlite = new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite"]);
@@ -71,6 +71,30 @@ public sealed class SyncApprovalItemsTests
 
         Assert.Equal([ApprovalLabel.SshHost, ApprovalLabel.CaCertificate], item.Rows.Select(row => row.Label));
         Assert.Equal(new ApprovalValue.Text("jump"), Row(item, ApprovalLabel.SshHost).To);
+    }
+
+    [Fact]
+    public void ASqlServerSignInReadsInTheFormsWordsAndNoOtherEngineShowsIt()
+    {
+        FieldApproval[] signIn =
+        [
+            Field(
+                "/additionalFields/mssqlAuthMethod",
+                "{\"id\":\"mssqlAuthMethod\",\"value\":\"sql\"}",
+                "{\"id\":\"mssqlAuthMethod\",\"value\":\"entra\"}"),
+            Field("/additionalFields/entraSignIn", null, "{\"id\":\"entraSignIn\",\"value\":\"token\"}"),
+        ];
+
+        var shown = Item(Record(
+            "orders", newRecord: false, [Field("/type", "\"SQL Server\"", "\"SQL Server\""), .. signIn]));
+        var other = Item(Record("shop", newRecord: false, [StillPostgres, .. signIn]));
+
+        var method = Row(shown, ApprovalLabel.Authentication);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthPassword), method.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthEntraId), method.To);
+        Assert.Equal(
+            new ApprovalValue.Word(ApprovalWord.EntraAccessToken), Row(shown, ApprovalLabel.EntraSignIn).To);
+        Assert.Empty(other.Rows);
     }
 
     [Theory]
