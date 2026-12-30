@@ -224,9 +224,26 @@ public class OpenQuery internal constructor(
         line?.let { line ->
             if (line.session === session && line.editor.loss() == null) return line
             lose(line)
-            if (state.value.lost != null) return null
         }
-        return Line(session, session.openEditor(database)).also { line = it }
+        // Also when it was told while this run waited for its turn: the run was meant for what the line held.
+        if (state.value.lost != null) return null
+        return Line(session, session.openEditor(database)).also {
+            line = it
+            watch(it)
+        }
+    }
+
+    /** Hears of a line that goes while nothing runs. A run finds out by itself. */
+    private fun watch(line: Line) {
+        process.launch {
+            try {
+                line.editor.waitForLoss()
+            } catch (_: TableProException) {
+                // It was closed.
+                return@launch
+            }
+            turn.withLock { if (this@OpenQuery.line === line) lose(line) }
+        }
     }
 
     private suspend fun finish(

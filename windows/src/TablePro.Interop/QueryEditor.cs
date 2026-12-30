@@ -67,6 +67,14 @@ public sealed class QueryEditor : IAsyncDisposable
     // again by itself, since none of this would come back with it.
     public SessionLoss? Loss => _editor.Loss() is { } loss ? Mapping.SessionLoss(loss.InTransaction, loss.Kinds) : null;
 
+    // Ends once the driver finds an idle connection lost, which few of them watch for. The editor's close cancels it.
+    public async Task<SessionLoss> WaitForLossAsync(CancellationToken cancellationToken = default)
+    {
+        var loss = await CoreCall.RunAsync(token => _editor.WaitForLoss(token), cancellationToken)
+            .ConfigureAwait(false);
+        return Mapping.SessionLoss(loss.InTransaction, loss.Kinds);
+    }
+
     // Ends any transaction the connection holds.
     public async ValueTask DisposeAsync()
     {

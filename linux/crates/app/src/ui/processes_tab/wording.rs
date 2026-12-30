@@ -62,7 +62,7 @@ pub(super) fn server(session: &Session) -> String {
 
 /// A row for a screen reader, such as “Session 101, app, active”.
 pub(super) fn row_name(process: &ServerProcess) -> String {
-    let mut parts = vec![gettext_f("Session {id}", &[("id", &process.id.to_string())])];
+    let mut parts = vec![gettext_f("Session {id}", &[("id", &process.id)])];
     parts.extend(process.user.clone());
     parts.extend(process.state.clone());
     parts.join(", ")
@@ -119,8 +119,7 @@ pub(super) fn question(
     process: &ServerProcess,
     statement: &str,
 ) -> WriteConfirmation {
-    let id = process.id.to_string();
-    let args = [("connection", connection), ("id", id.as_str())];
+    let args = [("connection", connection), ("id", process.id.as_str())];
     let (heading, effect, proceed, destructive) = match action {
         ProcessAction::Cancel => (
             gettext_f("Stop the Query of Session {id}?", &args),
@@ -180,59 +179,53 @@ fn shortened(statement: &str) -> String {
 
 /// A list came back without the session, or without its statement.
 pub(super) fn over(awaited: &Awaited) -> String {
-    let id = awaited.process.id.to_string();
+    let id = awaited.process.id.as_str();
     match awaited.action {
-        ProcessAction::Cancel => gettext_f("The query of session {id} has stopped.", &[("id", &id)]),
-        ProcessAction::Terminate => gettext_f("Session {id} has ended.", &[("id", &id)]),
+        ProcessAction::Cancel => gettext_f("The query of session {id} has stopped.", &[("id", id)]),
+        ProcessAction::Terminate => gettext_f("Session {id} has ended.", &[("id", id)]),
     }
 }
 
 /// The server took the order, and its list still shows the session or its
 /// statement.
 pub(super) fn not_over_yet(awaited: &Awaited) -> String {
-    let id = awaited.process.id.to_string();
+    let id = awaited.process.id.as_str();
     match awaited.action {
-        ProcessAction::Cancel => gettext_f(
-            "The server is still stopping the query of session {id}.",
-            &[("id", &id)],
-        ),
-        ProcessAction::Terminate => gettext_f("The server is still ending session {id}.", &[("id", &id)]),
+        ProcessAction::Cancel => gettext_f("The server is still stopping the query of session {id}.", &[("id", id)]),
+        ProcessAction::Terminate => gettext_f("The server is still ending session {id}.", &[("id", id)]),
     }
 }
 
 /// The session had ended or moved on by the time the action reached it.
-pub(super) fn too_late(action: ProcessAction, id: i64) -> String {
-    let id = id.to_string();
+pub(super) fn too_late(action: ProcessAction, id: &str) -> String {
     match action {
-        ProcessAction::Cancel => gettext_f("The query of session {id} had already finished.", &[("id", &id)]),
-        ProcessAction::Terminate => gettext_f("Session {id} had already ended.", &[("id", &id)]),
+        ProcessAction::Cancel => gettext_f("The query of session {id} had already finished.", &[("id", id)]),
+        ProcessAction::Terminate => gettext_f("Session {id} had already ended.", &[("id", id)]),
     }
 }
 
 /// The heading and body for an action that did not run or that the server
 /// refused.
-pub(super) fn failed(action: ProcessAction, id: i64, error: &ProcessError) -> (String, String) {
-    let id = id.to_string();
+pub(super) fn failed(action: ProcessAction, id: &str, error: &ProcessError) -> (String, String) {
     let heading = match action {
-        ProcessAction::Cancel => gettext_f("Could Not Stop the Query of Session {id}", &[("id", &id)]),
-        ProcessAction::Terminate => gettext_f("Could Not Terminate Session {id}", &[("id", &id)]),
+        ProcessAction::Cancel => gettext_f("Could Not Stop the Query of Session {id}", &[("id", id)]),
+        ProcessAction::Terminate => gettext_f("Could Not Terminate Session {id}", &[("id", id)]),
     };
     (heading, process_error_message(error))
 }
 
 /// The heading and body for an action that was sent and never answered.
-pub(super) fn unanswered(action: ProcessAction, id: i64, error: &ProcessError) -> (String, String) {
-    let id = id.to_string();
+pub(super) fn unanswered(action: ProcessAction, id: &str, error: &ProcessError) -> (String, String) {
     let doubt = match action {
         ProcessAction::Cancel => gettext_f(
             "Check the list to see whether session {id} still runs it.",
-            &[("id", &id)],
+            &[("id", id)],
         ),
-        ProcessAction::Terminate => gettext_f("Check the list to see whether session {id} ended.", &[("id", &id)]),
+        ProcessAction::Terminate => gettext_f("Check the list to see whether session {id} ended.", &[("id", id)]),
     };
     let heading = match action {
-        ProcessAction::Cancel => gettext_f("No Answer About the Query of Session {id}", &[("id", &id)]),
-        ProcessAction::Terminate => gettext_f("No Answer About Session {id}", &[("id", &id)]),
+        ProcessAction::Cancel => gettext_f("No Answer About the Query of Session {id}", &[("id", id)]),
+        ProcessAction::Terminate => gettext_f("No Answer About Session {id}", &[("id", id)]),
     };
     (heading, format!("{} {doubt}", process_error_message(error)))
 }

@@ -236,4 +236,64 @@ mod tests {
 
         assert!(editor.loss().expect("a loss").in_transaction);
     }
+
+    #[tokio::test]
+    async fn wait_for_loss_returns_at_once_when_already_lost() {
+        let (editor, connection) = opened(vec![done().leaving(TransactionState::InTransaction)]);
+        run(&editor, "BEGIN").await;
+        connection.lose();
+
+        let loss = tokio::time::timeout(std::time::Duration::from_secs(1), editor.wait_for_loss(None))
+            .await
+            .expect("wait_for_loss should return at once")
+            .expect("a session loss");
+
+        assert!(loss.in_transaction);
+    }
+
+    #[tokio::test]
+    async fn wait_for_loss_wakes_when_an_idle_editor_is_lost() {
+        let (editor, connection) = opened(vec![done().leaving(TransactionState::InTransaction)]);
+        run(&editor, "BEGIN").await;
+        let mut waiter = std::pin::pin!(editor.wait_for_loss(None));
+        assert!(futures::poll!(waiter.as_mut()).is_pending());
+
+        connection.lose();
+
+        let loss = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("wait_for_loss should wake on lose")
+            .expect("a session loss");
+        assert!(loss.in_transaction);
+    }
+
+    #[tokio::test]
+    async fn wait_for_loss_returns_cancelled_when_token_cancels() {
+        let (editor, _connection) = opened(vec![]);
+        let cancel = crate::cancel_token::CancelToken::new();
+        let mut waiter = std::pin::pin!(editor.wait_for_loss(Some(cancel.clone())));
+        assert!(futures::poll!(waiter.as_mut()).is_pending());
+
+        cancel.cancel();
+
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("wait_for_loss should stop on cancel");
+        assert!(matches!(result, Err(crate::error::CoreError::Cancelled)));
+    }
+
+    #[tokio::test]
+    async fn wait_for_loss_returns_cancelled_when_editor_closes() {
+        let (editor, _connection) = opened(vec![done().leaving(TransactionState::InTransaction)]);
+        run(&editor, "BEGIN").await;
+        let mut waiter = std::pin::pin!(editor.wait_for_loss(None));
+        assert!(futures::poll!(waiter.as_mut()).is_pending());
+
+        editor.close().await.expect("close succeeds");
+
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), waiter)
+            .await
+            .expect("wait_for_loss should stop on close");
+        assert!(matches!(result, Err(crate::error::CoreError::Cancelled)));
+    }
 }
