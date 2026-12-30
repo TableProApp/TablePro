@@ -23,10 +23,19 @@ final class FakeQueryMoves: @unchecked Sendable {
         let copy: QueryMoveKeepTag
     }
 
-    // Where a query the team no longer has went.
-    enum Departure {
-        case moved
-        case deleted
+    // A query the team no longer has, and where else this Mac still finds it.
+    struct Departure {
+        var isPublished = false
+        var isInMyQueries = false
+        var isInAnotherTeam = false
+
+        static let moved = Departure(isInMyQueries: true)
+        static let deleted = Departure()
+
+        // A publish keeps one id in My Queries and the team, so that copy says nothing of a move while no other team has it.
+        var isElsewhere: Bool {
+            isInAnotherTeam || (isInMyQueries && !isPublished)
+        }
     }
 
     private let state = NSLock()
@@ -134,8 +143,8 @@ final class FakeQueryMoves: @unchecked Sendable {
             for query in queries {
                 guard let departure = departed[query.edited.id] else { continue }
                 // The core's rule for a query gone from the team (ADR 0157, Editing in place): one in another place is
-                // refused, and a change of a deleted one asks. Its own tests are `save_gone.rs`.
-                guard departure == .deleted, query.opened?.query != query.edited.query else {
+                // refused, and so is a new folder or order alone. Its own tests are `save_gone.rs`.
+                guard !departure.isElsewhere, query.changesContent else {
                     throw TeamConflictFixture.failure("sync.team_library.item_gone")
                 }
                 return TeamPublishInfo(edits: 0, conflicts: 1, unsent: 0, problem: nil)
@@ -149,6 +158,15 @@ final class FakeQueryMoves: @unchecked Sendable {
             copies += items
             return items
         }
+    }
+}
+
+private extension TeamQueryEditArg {
+    var changesContent: Bool {
+        guard var before = opened else { return true }
+        before.folderId = edited.folderId
+        before.sortOrder = edited.sortOrder
+        return before != edited
     }
 }
 

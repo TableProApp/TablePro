@@ -63,7 +63,11 @@ struct TeamQuerySavingTests {
         (FakeQueryMoves.Departure.moved, TeamQuerySaving.Outcome.gone(
             "This item isn't there anymore. Someone may have moved or deleted it."
         )),
-        (FakeQueryMoves.Departure.deleted, TeamQuerySaving.Outcome.conflicts)
+        (FakeQueryMoves.Departure.deleted, TeamQuerySaving.Outcome.conflicts),
+        (FakeQueryMoves.Departure(isPublished: true, isInMyQueries: true), TeamQuerySaving.Outcome.conflicts),
+        (FakeQueryMoves.Departure(isPublished: true, isInMyQueries: true, isInAnotherTeam: true), TeamQuerySaving.Outcome.gone(
+            "This item isn't there anymore. Someone may have moved or deleted it."
+        ))
     ])
     func departed(departure: FakeQueryMoves.Departure, outcome: TeamQuerySaving.Outcome) async throws {
         let fixture = try await Self.fixture(TeamLibraryFixture.acme())
