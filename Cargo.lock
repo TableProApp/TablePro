@@ -7757,6 +7757,7 @@ dependencies = [
  "tablepro-core",
  "tablepro-driver-cassandra",
  "tablepro-driver-clickhouse",
+ "tablepro-driver-cloudflared1",
  "tablepro-driver-duckdb",
  "tablepro-driver-libsql",
  "tablepro-driver-mongodb",
@@ -7991,6 +7992,27 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "tablepro-driver-cloudflared1"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-rustls",
+ "hyper-util",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "tablepro-core",
+ "tablepro-net",
+ "tablepro-sqlite-dialect",
+ "tablepro-test-support",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -8237,6 +8259,7 @@ dependencies = [
  "tablepro-core",
  "tablepro-driver-cassandra",
  "tablepro-driver-clickhouse",
+ "tablepro-driver-cloudflared1",
  "tablepro-driver-duckdb",
  "tablepro-driver-hana",
  "tablepro-driver-libsql",
