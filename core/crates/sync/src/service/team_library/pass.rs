@@ -12,7 +12,6 @@ use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLi
 use uuid::Uuid;
 
 use super::super::{PassReport, ServiceSync, Session, begin};
-use super::placed;
 use super::plan::{Contested, published_by};
 use super::secrets::{connection_of, drop_kept};
 use super::{against_deletion, library_kind, over_removal, team_of};
@@ -321,18 +320,17 @@ impl ServiceSync {
     }
 
     // Keep Mine over a query that left the team for another place this device reads: under its own id it would be there and
-    // here, so the text stays here under a new one (0157, Editing in place). False when the choice is the usual one. An
-    // item this device publishes from My Queries is in both under one id by design.
+    // here, so the text stays here under a new one (0157, Editing in place). False when the choice is the usual one.
     pub(in crate::service) async fn kept_apart(
         &self,
         key: &RecordKey,
         seen: [u8; 32],
         read: &Arc<tablepro_account::PolicyRead>,
     ) -> Result<bool, SyncError> {
-        let query = TeamLibraryKind::Query;
-        if key.kind.known().and_then(library_kind) != Some(query) {
-            return Ok(false);
-        }
+        let kind = match key.kind.known().and_then(library_kind) {
+            Some(kind) if kind != TeamLibraryKind::Connection => kind,
+            _ => return Ok(false),
+        };
         let row = match begin(&self.state).await?.get(&RowKey::Conflict(key.clone())).await? {
             Some(Row::Conflict(row)) if against_deletion(&row) => row,
             _ => return Ok(false),
@@ -345,23 +343,34 @@ impl ServiceSync {
         }
         let id = key.record_id.clone();
         let local = self.team_local(key.scope).await?;
-        if published_by(&local, query, &id)
-            || placed::find(&self.placed_outside(key.scope).await?, query, &id).is_none()
-        {
+        let published = published_by(&local, kind, &id);
+        let elsewhere = self.placed_outside(key.scope).await?;
+        if published && !elsewhere.shares(published, kind, &id) {
+            // Else the next publish of everything takes the text kept here for one removed from My Queries.
+            let gone = id.clone();
+            self.update_local_holding(key.scope, Some(read), move |local| {
+                local.published.retain(|held| !held.names(kind, &gone));
+                local
+                    .claims
+                    .retain(|claim| !(claim.kind == kind && library_ids_match(&claim.id, &gone)));
+            })
+            .await?;
+        }
+        if kind != TeamLibraryKind::Query || !elsewhere.took(published, kind, &id) {
             return Ok(false);
         }
         let save = TeamLibrarySave {
             items: vec![TeamLibraryItem {
-                kind: query,
+                kind,
                 id: uuid_id(Uuid::new_v4()),
                 fields,
             }],
-            removed_items: vec![(query, id.clone())],
+            removed_items: vec![(kind, id.clone())],
             ..TeamLibrarySave::default()
         };
         // The answered conflict goes as a save's does, so an app that dies in between keeps one copy of the text.
         let answered = TeamLibraryQuestion {
-            kind: query,
+            kind,
             id,
             base: None,
             mine: None,
