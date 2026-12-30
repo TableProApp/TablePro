@@ -1,3 +1,4 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -30,6 +31,8 @@ public sealed partial class TableTabView
     private TextBox? _detailsTarget;
     private readonly ITableColumns? _columns;
     private ColumnLayout _layout;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _autoRefreshTimer;
+    private int _openFlyouts;
 
     internal TableTabView(
         Workbench workbench,
@@ -61,6 +64,16 @@ public sealed partial class TableTabView
             filters);
         Results.WrapsText = _model.WrapsText;
         _model.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
+        _model.AutoRefreshChanged += (_, _) =>
+        {
+            RestartAutoRefreshTimer();
+            AutoRefreshChanged?.Invoke(this, EventArgs.Empty);
+        };
+        _model.AutoRefreshResetRequested += (_, _) => RestartAutoRefreshTimer();
+        _autoRefreshTimer = DispatcherQueue.CreateTimer();
+        _autoRefreshTimer.IsRepeating = false;
+        _autoRefreshTimer.Tick += OnAutoRefreshTimerTick;
+        TrackFlyout(AutoRefreshMenu);
         // As macOS keeps a table's column layout: by name, so the table's own changes since are taken in.
         _columns = columns;
         _layout = columns?.Recall(_model.Table) ?? ColumnLayout.Default;
@@ -109,11 +122,28 @@ public sealed partial class TableTabView
         grid.ContextRequested += OnGridContextRequested;
         // TabView loads only the content it shows, so a restored tab reads nothing until it first shows.
         Loaded += OnFirstLoaded;
+        Loaded += (_, _) => RestartAutoRefreshTimer();
+        // A tab moved to another host can hear the old host's Unloaded after the new one's Loaded.
+        Unloaded += (_, _) =>
+        {
+            if (!IsLoaded)
+            {
+                _autoRefreshTimer.Stop();
+            }
+        };
         UpdatePager();
         UpdateEditing();
     }
 
     public event EventHandler? StateChanged;
+
+    public event EventHandler? AutoRefreshChanged;
+
+    public TableAutoRefreshInterval AutoRefreshInterval => _model.AutoRefreshInterval;
+
+    public TableAutoRefreshPause? AutoRefreshPause => _model.AutoRefreshPause;
+
+    public void SetAutoRefreshInterval(TableAutoRefreshInterval interval) => _model.SetAutoRefreshInterval(interval);
 
     public SessionShare<DatabaseSession>? Share => _share;
 
@@ -292,7 +322,111 @@ public sealed partial class TableTabView
 
     public Task<bool> ConfirmCloseAsync(bool offerSave) => _model.ConfirmCloseAsync(offerSave);
 
-    public Task CloseAsync() => _model.CloseAsync();
+    AutoRefreshHostState ITableTabView.AutoRefreshHost
+    {
+        get
+        {
+            var workspace = DialogOwner as WorkspaceView;
+            var grid = Results.GridView;
+            var range = grid.SelectionRange;
+            var hasSelection = !range.IsEmpty
+                && !(range.RowCount == 1 && range.ColumnCount == 1 && grid.SelectionKind == SelectionKind.Cells);
+            return new AutoRefreshHostState
+            {
+                // Never check Window.Activated: watching a jobs table while working in another app is the point.
+                WindowIsVisible = XamlRoot is { IsHostVisible: true },
+                IsSelectedInWindow = IsLoaded,
+                IsConnected = workspace?.IsConnected ?? false,
+                IsDataView = !_showsStructure && Results.ShowsGrid,
+                HoldsTransaction = workspace?.HasOpenTransaction ?? false,
+                HasSidebarDataWork = workspace?.HasPendingChanges ?? false,
+                GridHoldsTransientUi = _openFlyouts > 0
+                    || CellEditorFlyouts.HasOpenFlyout(grid)
+                    || Results.HasTransientUi
+                    || (WindowDialogs.IsOpen(XamlRoot) && !Results.IsValueViewerOpen),
+                GridIsTrackingInteraction = grid.IsTrackingInteraction,
+                InspectorHoldsValueWindow = Results.IsValueViewerOpen,
+                ShowsSafeModePrompt = false,
+                HasSelection = hasSelection,
+                SelectedRows = hasSelection ? SelectedRows() : [],
+            };
+        }
+    }
+
+    private void RestartAutoRefreshTimer()
+    {
+        _autoRefreshTimer.Stop();
+        if (IsLoaded && TableAutoRefresh.IsOn(_model.AutoRefreshInterval))
+        {
+            _autoRefreshTimer.Interval = TimeSpan.FromSeconds(TableAutoRefresh.Seconds(_model.AutoRefreshInterval));
+            _autoRefreshTimer.Start();
+        }
+    }
+
+    private async Task OnAutoRefreshTickAsync()
+    {
+        if (!IsLoaded)
+        {
+            _autoRefreshTimer.Stop();
+            return;
+        }
+
+        var keepGoing = await _model.AutoRefreshTickAsync().ConfigureAwait(true);
+        if (keepGoing && IsLoaded && TableAutoRefresh.IsOn(_model.AutoRefreshInterval))
+        {
+            RestartAutoRefreshTimer();
+        }
+    }
+
+    private void OnAutoRefreshMenuOpening(object? sender, object e) =>
+        TableAutoRefreshMenu.Populate(
+            AutoRefreshMenu.Items,
+            "TableAutoRefreshToolbar",
+            _model.AutoRefreshInterval,
+            _model.AutoRefreshPause,
+            SetAutoRefreshInterval);
+
+    private void TrackFlyout(FlyoutBase flyout)
+    {
+        var tracked = false;
+        flyout.Opened += (_, _) =>
+        {
+            if (tracked)
+            {
+                return;
+            }
+            tracked = true;
+            _openFlyouts++;
+        };
+        flyout.Closed += (_, _) =>
+        {
+            if (!tracked)
+            {
+                return;
+            }
+            tracked = false;
+            _openFlyouts = Math.Max(0, _openFlyouts - 1);
+        };
+    }
+
+    private async void OnAutoRefreshTimerTick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
+    {
+        try
+        {
+            await OnAutoRefreshTickAsync().ConfigureAwait(true);
+        }
+        catch (Exception) when (!IsLoaded)
+        {
+            // The tab unloaded while the tick awaited.
+        }
+    }
+
+    public Task CloseAsync()
+    {
+        _autoRefreshTimer.Stop();
+        _autoRefreshTimer.Tick -= OnAutoRefreshTimerTick;
+        return _model.CloseAsync();
+    }
 
     public Task SaveAsync() => ShownDesign is not null && _structure?.Designer is { } designer
         ? designer.SaveAsync()
@@ -894,6 +1028,7 @@ public sealed partial class TableTabView
             finished && !_model.HasUnsavedChanges,
             () => ShareRequested?.Invoke(this, ShareKind.Result),
             Symbol.Share));
+        TrackFlyout(menu);
         GridMenus.Show(menu, grid, place);
     }
 
@@ -1090,6 +1225,7 @@ public sealed partial class TableTabView
         var custom = new MenuFlyoutItem { Text = Strings.Get("PageSizeCustom") };
         custom.Click += (_, _) => AskPageSize();
         menu.Items.Add(custom);
+        TrackFlyout(menu);
         menu.ShowAt(Anchor(PageSizeButton));
     }
 
@@ -1102,8 +1238,9 @@ public sealed partial class TableTabView
             Strings.Get("PageSizeApply"),
             "PageSizeBox",
             "PageSizeApplyButton");
-        NumberFlyout.Create(request, async size => await _model.ResizeAsync((int)size).ConfigureAwait(true))
-            .ShowAt(Anchor(PageSizeButton));
+        var flyout = NumberFlyout.Create(request, async size => await _model.ResizeAsync((int)size).ConfigureAwait(true));
+        TrackFlyout(flyout);
+        flyout.ShowAt(Anchor(PageSizeButton));
     }
 
     private void OnGoToPage(object sender, RoutedEventArgs e)
@@ -1121,8 +1258,9 @@ public sealed partial class TableTabView
             Strings.Get("GoToPageAction"),
             "GoToPageBox",
             "GoToPageGo");
-        NumberFlyout.Create(request, async number => await _model.GoToPageAsync(number).ConfigureAwait(true))
-            .ShowAt(Anchor(GoToPageButton));
+        var flyout = NumberFlyout.Create(request, async number => await _model.GoToPageAsync(number).ConfigureAwait(true));
+        TrackFlyout(flyout);
+        flyout.ShowAt(Anchor(GoToPageButton));
     }
 
     private async void OnFirstPage(object sender, RoutedEventArgs e) => await _model.FirstPageAsync().ConfigureAwait(true);
@@ -1376,6 +1514,7 @@ public sealed partial class TableTabView
     private MenuFlyout HeaderMenu(int column)
     {
         var menu = new MenuFlyout();
+        TrackFlyout(menu);
         menu.Items.Add(GridMenus.Item("GridMenuHideColumn", CanHide, () => HideColumn(column)));
         menu.Items.Add(ShowAllItem());
         menu.Items.Add(new MenuFlyoutSeparator());
@@ -1458,6 +1597,7 @@ public sealed partial class TableTabView
     private void OnColumns(object sender, RoutedEventArgs e)
     {
         var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        TrackFlyout(menu);
         FillColumns(menu.Items);
         menu.ShowAt(Anchor(ColumnsButton));
     }

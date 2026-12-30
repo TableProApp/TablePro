@@ -93,12 +93,47 @@ public abstract record EditRefusal
     }
 }
 
+// What the host view reports for Table Auto Refresh without coupling the model to WinUI.
+public readonly record struct AutoRefreshHostState
+{
+    public AutoRefreshHostState()
+    {
+    }
+
+    public bool WindowIsVisible { get; init; } = true;
+
+    public bool IsSelectedInWindow { get; init; } = true;
+
+    public bool IsConnected { get; init; } = true;
+
+    public bool IsDataView { get; init; } = true;
+
+    public bool HoldsTransaction { get; init; }
+
+    public bool HasSidebarDataWork { get; init; }
+
+    public bool GridHoldsTransientUi { get; init; }
+
+    public bool GridIsTrackingInteraction { get; init; }
+
+    public bool InspectorHoldsValueWindow { get; init; }
+
+    public bool ShowsSafeModePrompt { get; init; }
+
+    public bool HasSelection { get; init; }
+
+    public IReadOnlyList<int> SelectedRows { get; init; } = [];
+}
+
 // What a table tab shows and asks; the view words the pager from the tab's Page.
 public interface ITableTabView : IRowEditView
 {
     void ShowRunning(bool running);
 
     void UpdatePager();
+
+    // Auto-refresh host signals; defaults allow existing fakes that do not test auto-refresh to stay minimal.
+    AutoRefreshHostState AutoRefreshHost => new();
 
     // Asked first, as macOS asks: a large table on one page takes a lot of memory.
     Task<bool> ConfirmAllRowsAsync(long total);
@@ -185,6 +220,12 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     // A restored tab reads nothing until it first shows; any read before that counts as its first show.
     private bool _shown;
 
+    // True once at least one page read completed successfully; auto-refresh waits before that.
+    private bool _hasLoaded;
+
+    // Set while an auto-refresh tick reads in place, keeping state and toolbar quiet.
+    private bool _quietLoading;
+
     // The set the edits name rows of, which the core reads each key and stored value from.
     private ResultSet? _editsRows;
 
@@ -259,6 +300,16 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
 
     // The grid shows another set: a page arrived, or the tab let go of its rows.
     public event EventHandler? ShownRowsChanged;
+
+    // Fired only when the session-only interval or visible pause note changes; ticks never raise StateChanged.
+    public event EventHandler? AutoRefreshChanged;
+
+    // Fired when a manual refresh settles so the view timer restarts for a full interval.
+    public event EventHandler? AutoRefreshResetRequested;
+
+    public TableAutoRefreshInterval AutoRefreshInterval { get; private set; } = TableAutoRefreshInterval.Off;
+
+    public TableAutoRefreshPause? AutoRefreshPause { get; private set; }
 
     public TableName Table { get; }
 
@@ -717,6 +768,434 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             _choices.MarkStale();
             _info.MarkStale();
             await LoadAsync(_page.Offset, recount: true).ConfigureAwait(true);
+            AutoRefreshResetRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void SetAutoRefreshInterval(TableAutoRefreshInterval interval)
+    {
+        if (Kind != TabKind.Table || _work.IsClosed)
+        {
+            return;
+        }
+
+        if (AutoRefreshInterval == interval && AutoRefreshPause is null)
+        {
+            return;
+        }
+
+        AutoRefreshInterval = interval;
+        AutoRefreshPause = null;
+        AutoRefreshChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public TableAutoRefreshGate BuildAutoRefreshGate(bool previousTickFailed = false)
+    {
+        var host = _view.AutoRefreshHost;
+        var hasPrimaryKey = _tableEditor is { } editor && editor.Columns.Any(column => column.PrimaryKey);
+        return new TableAutoRefreshGate
+        {
+            IsTableTab = Kind == TabKind.Table && !_work.IsClosed,
+            PreviousTickFailed = previousTickFailed,
+            HasLoaded = _hasLoaded,
+            WindowIsVisible = host.WindowIsVisible,
+            IsSelectedInWindow = host.IsSelectedInWindow,
+            IsConnected = host.IsConnected,
+            IsDataView = host.IsDataView,
+            HoldsTransaction = host.HoldsTransaction,
+            HoldsUnsavedWork = HasUnsavedChanges,
+            HasSidebarDataWork = host.HasSidebarDataWork,
+            IsEditingCell = _view.HasOpenEdit,
+            GridHoldsTransientUi = host.GridHoldsTransientUi,
+            GridIsTrackingInteraction = host.GridIsTrackingInteraction,
+            InspectorHoldsValueWindow = host.InspectorHoldsValueWindow,
+            IsLoading = IsRunning || IsSaving,
+            IsCountPending = IsCounting,
+            IsLoadingMore = false,
+            ShowsSafeModePrompt = host.ShowsSafeModePrompt,
+            HasSelection = host.HasSelection,
+            HasPrimaryKey = hasPrimaryKey,
+        };
+    }
+
+    // Runs one silent keep-place tick. Returns true to keep the schedule running, false to stop it.
+    public async Task<bool> AutoRefreshTickAsync()
+    {
+        if (!TableAutoRefresh.IsOn(AutoRefreshInterval) || _work.IsClosed)
+        {
+            EndAutoRefresh();
+            return false;
+        }
+
+        var decision = TableAutoRefresh.Evaluate(BuildAutoRefreshGate());
+        switch (decision)
+        {
+            case TableAutoRefreshDecision.Stopped:
+                EndAutoRefresh();
+                return false;
+            case TableAutoRefreshDecision.Wait wait:
+                RecordAutoRefreshPause(TableAutoRefresh.HasNote(wait.Pause) ? wait.Pause : null);
+                return true;
+            case TableAutoRefreshDecision.Refresh:
+                RecordAutoRefreshPause(null);
+                break;
+            default:
+                return false;
+        }
+
+        var failed = false;
+        await _work.RunAsync(async token =>
+        {
+            failed = await LoadPageQuietlyAsync(token).ConfigureAwait(true);
+        }).ConfigureAwait(true);
+
+        var settled = TableAutoRefresh.Evaluate(BuildAutoRefreshGate(previousTickFailed: failed));
+        if (settled is TableAutoRefreshDecision.Stopped)
+        {
+            EndAutoRefresh();
+            return false;
+        }
+
+        return true;
+    }
+
+    private void EndAutoRefresh()
+    {
+        if (AutoRefreshInterval == TableAutoRefreshInterval.Off && AutoRefreshPause is null)
+        {
+            return;
+        }
+
+        AutoRefreshInterval = TableAutoRefreshInterval.Off;
+        AutoRefreshPause = null;
+        AutoRefreshChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RecordAutoRefreshPause(TableAutoRefreshPause? pause)
+    {
+        if (AutoRefreshPause == pause)
+        {
+            return;
+        }
+
+        AutoRefreshPause = pause;
+        AutoRefreshChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private bool AutoRefreshHeldMidRead()
+    {
+        if (_work.IsClosed || _view.HasOpenEdit)
+        {
+            return true;
+        }
+
+        var host = _view.AutoRefreshHost;
+        return host.GridHoldsTransientUi || host.InspectorHoldsValueWindow;
+    }
+
+    // Quiet read for auto-refresh: keeps Total/Estimate, skips recount, keeps structure/design/choices/info,
+    // keeps _tableEditor, does not commit open edits, does not fire StateChanged, and drops rows if UI became busy.
+    private async Task<bool> LoadPageQuietlyAsync(CancellationToken cancellationToken)
+    {
+        if (IsRunning || IsSaving || _work.IsClosed)
+        {
+            return false;
+        }
+
+        var capturedKeys = CaptureSelectedRowKeys(_view.AutoRefreshHost.SelectedRows);
+        var (askedSort, askedFilter) = (_shownSort, _shownFilter);
+        var page = _page;
+        var failed = false;
+        IsRunning = true;
+        _quietLoading = true;
+        try
+        {
+            var sort = askedSort.Direction == SortDirection.None
+                ? null
+                : new ColumnSort(askedSort.Column, askedSort.Direction == SortDirection.Ascending);
+            var resume = _resumes.GetValueOrDefault(page.Offset);
+            var read = await _session.ReadTablePageAsync(
+                    Table, sort, askedFilter, page.Size, page.Offset, resume, cancellationToken)
+                .ConfigureAwait(true);
+            var adoptedRun = false;
+            var newRun = read.Run;
+            try
+            {
+                if (_work.IsClosed || AutoRefreshHeldMidRead())
+                {
+                    return false;
+                }
+
+                var options = new QuietRunOptions(
+                    ShouldApply: () => !AutoRefreshHeldMidRead(),
+                    SelectRows: capturedKeys is null ? null : rows => MatchSelection(rows, capturedKeys));
+                var applied = await _results.ShowQuietRunAsync(
+                        newRun, askedSort, read.VisibleColumns, options, cancellationToken)
+                    .ConfigureAwait(true);
+                if (!applied || _work.IsClosed)
+                {
+                    return false;
+                }
+
+                var previousRun = _run;
+                _run = newRun;
+                adoptedRun = true;
+                previousRun?.Dispose();
+            }
+            finally
+            {
+                if (!adoptedRun)
+                {
+                    newRun.Cancel();
+                    newRun.Dispose();
+                }
+            }
+
+            if (_results.Outcome is QueryOutcome.Failed or QueryOutcome.TimedOut)
+            {
+                OfferReadAgain(askedSort, askedFilter, page.Offset, recount: false);
+                failed = true;
+                return true;
+            }
+
+            if (_results.Outcome is not QueryOutcome.Completed)
+            {
+                return false;
+            }
+
+            var next = read.NextPage?.Invoke();
+            KeepResume(page.NextOffset, next);
+            _page = _page with
+            {
+                Rows = _results.RowCount,
+                EndsTable = !read.CanSeek && next is null,
+                CutForSize = _results.SizeLimit is not null,
+            };
+            _hasLoaded = true;
+            Unblock();
+            BindEditsQuietly();
+            RestoreRecovered();
+            _view.UpdatePager();
+            return false;
+        }
+        catch (TableProException exception)
+        {
+            if (!_work.IsClosed)
+            {
+                _results.ShowError(exception.Error);
+                OfferReadAgain(askedSort, askedFilter, page.Offset, recount: false);
+                failed = true;
+            }
+
+            return failed;
+        }
+        finally
+        {
+            IsRunning = false;
+            _quietLoading = false;
+        }
+    }
+
+    private IReadOnlyList<IReadOnlyList<StoredValue>>? CaptureSelectedRowKeys(IReadOnlyList<int> selectedRows)
+    {
+        if (selectedRows.Count == 0 || _tableEditor is not { } editor || _editsRows is not { } rows)
+        {
+            return null;
+        }
+
+        return CaptureRowKeys(editor, rows, selectedRows);
+    }
+
+    private TableRefreshSelection MatchSelection(ResultSet? nextRows, IReadOnlyList<IReadOnlyList<StoredValue>> keys)
+    {
+        if (_tableEditor is not { } editor || nextRows is null)
+        {
+            return TableRefreshSelection.Clear;
+        }
+
+        var matched = MatchRowKeys(editor, nextRows, keys);
+        if (matched.Count == 0)
+        {
+            return TableRefreshSelection.Clear;
+        }
+
+        return new TableRefreshSelection(matched[0], matched[^1], Reset: false);
+    }
+
+    internal static IReadOnlyList<IReadOnlyList<StoredValue>>? CaptureRowKeys(
+        ITableEditor editor, ResultSet? rows, IReadOnlyList<int> selectedRows)
+    {
+        var keyColumns = KeyColumnIndices(editor.Columns);
+        if (keyColumns.Count == 0 || selectedRows.Count == 0)
+        {
+            return null;
+        }
+
+        var validRows = new List<int>(selectedRows.Count);
+        var minRow = int.MaxValue;
+        var maxRow = int.MinValue;
+        foreach (var row in selectedRows)
+        {
+            if (row < 0)
+            {
+                continue;
+            }
+
+            validRows.Add(row);
+            if (row < minRow)
+            {
+                minRow = row;
+            }
+
+            if (row > maxRow)
+            {
+                maxRow = row;
+            }
+        }
+
+        if (validRows.Count == 0)
+        {
+            return null;
+        }
+
+        // Batch one read per key column instead of one FFI call per selected cell.
+        var span = maxRow - minRow + 1;
+        if (span <= 0)
+        {
+            return null;
+        }
+
+        var columns = new IReadOnlyList<StoredValue>[keyColumns.Count];
+        try
+        {
+            for (var i = 0; i < keyColumns.Count; i++)
+            {
+                var values = editor.GetStoredValues(rows, keyColumns[i], minRow, span);
+                if (values.Count < span)
+                {
+                    return null;
+                }
+
+                columns[i] = values;
+            }
+        }
+        catch (TableProException)
+        {
+            return null;
+        }
+
+        var captured = new List<IReadOnlyList<StoredValue>>(validRows.Count);
+        foreach (var row in validRows)
+        {
+            var offset = row - minRow;
+            var parts = new StoredValue[keyColumns.Count];
+            for (var i = 0; i < keyColumns.Count; i++)
+            {
+                parts[i] = columns[i][offset];
+            }
+
+            captured.Add(parts);
+        }
+
+        return captured;
+    }
+
+    internal static IReadOnlyList<int> MatchRowKeys(
+        ITableEditor editor, ResultSet? rows, IReadOnlyList<IReadOnlyList<StoredValue>> capturedKeys) =>
+        rows is null
+            ? []
+            : MatchRowKeys(editor, rows, rows.RowCount, capturedKeys);
+
+    internal static IReadOnlyList<int> MatchRowKeys(
+        ITableEditor editor, ResultSet? rows, long totalRows, IReadOnlyList<IReadOnlyList<StoredValue>> capturedKeys)
+    {
+        var keyColumns = KeyColumnIndices(editor.Columns);
+        if (keyColumns.Count == 0 || capturedKeys.Count == 0)
+        {
+            return [];
+        }
+
+        var rowCount = (int)Math.Clamp(totalRows, 0, int.MaxValue);
+        if (rowCount == 0)
+        {
+            return [];
+        }
+
+        var targets = new HashSet<RowKey>(capturedKeys.Select(parts => new RowKey(parts)));
+        var columnValues = new IReadOnlyList<StoredValue>[keyColumns.Count];
+        try
+        {
+            for (var i = 0; i < keyColumns.Count; i++)
+            {
+                columnValues[i] = editor.GetStoredValues(rows, keyColumns[i], 0, rowCount);
+            }
+        }
+        catch (TableProException)
+        {
+            return [];
+        }
+
+        var matched = new List<int>();
+        for (var row = 0; row < rowCount; row++)
+        {
+            var parts = new StoredValue[keyColumns.Count];
+            var complete = true;
+            for (var i = 0; i < keyColumns.Count; i++)
+            {
+                if (row >= columnValues[i].Count)
+                {
+                    complete = false;
+                    break;
+                }
+
+                parts[i] = columnValues[i][row];
+            }
+
+            if (complete && targets.Contains(new RowKey(parts)))
+            {
+                matched.Add(row);
+            }
+        }
+
+        return matched;
+    }
+
+    private static List<int> KeyColumnIndices(IReadOnlyList<EditColumn> columns) =>
+        [.. Enumerable.Range(0, columns.Count).Where(column => columns[column].PrimaryKey)];
+
+    private sealed class RowKey(IReadOnlyList<StoredValue> parts) : IEquatable<RowKey>
+    {
+        private readonly IReadOnlyList<StoredValue> _parts = parts;
+
+        public bool Equals(RowKey? other)
+        {
+            if (other is null || _parts.Count != other._parts.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < _parts.Count; i++)
+            {
+                if (!EqualityComparer<StoredValue>.Default.Equals(_parts[i], other._parts[i]))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public override bool Equals(object? obj) => obj is RowKey other && Equals(other);
+
+        public override int GetHashCode()
+        {
+            var hash = new HashCode();
+            foreach (var part in _parts)
+            {
+                hash.Add(part);
+            }
+
+            return hash.ToHashCode();
         }
     }
 
@@ -1087,6 +1566,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     // The page in flight, its count, a structure read and a save stop or end before what they use is let go.
     private async Task CloseOnceAsync()
     {
+        EndAutoRefresh();
         _run?.Cancel();
         await _work.CloseAsync().ConfigureAwait(true);
         _run?.Dispose();
@@ -1291,6 +1771,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
                 EndsTable = !read.CanSeek && next is null,
                 CutForSize = _results.SizeLimit is not null,
             };
+            _hasLoaded = true;
             // The server's rows are read again, so a save whose outcome was unknown may be judged by them now.
             Unblock();
             BindEdits();
@@ -1380,9 +1861,19 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     // New edits for the set the page was read into, once a run read one, with what locks that page's rows.
     private void BindEdits()
     {
+        BindEditsCore(notifyStateChanged: true);
+    }
+
+    private void BindEditsQuietly()
+    {
+        BindEditsCore(notifyStateChanged: false);
+    }
+
+    private void BindEditsCore(bool notifyStateChanged)
+    {
         if (_tableEditor is not { } editor || _results.ResultSetCount == 0)
         {
-            SetEdits(null, null);
+            SetEdits(null, null, notifyStateChanged);
             return;
         }
 
@@ -1394,12 +1885,12 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
         catch (TableProException)
         {
             // Rows whose locks cannot be read are only read.
-            SetEdits(null, null);
+            SetEdits(null, null, notifyStateChanged);
             return;
         }
 
         var rows = (int)Math.Clamp(_results.RowCount, 0, int.MaxValue);
-        SetEdits(new TableEdits(editor, shown, rows), shown);
+        SetEdits(new TableEdits(editor, shown, rows), shown, notifyStateChanged);
     }
 
     // Each change goes back as if typed on the row its key finds; a lock keeps every one, and the rest wait. A copied
@@ -1450,7 +1941,7 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
     private IReadOnlyList<StoredValue> ReadStoredValues(int column, int firstRow, int rowCount) =>
         _tableEditor!.GetStoredValues(_editsRows, column, firstRow, rowCount);
 
-    private void SetEdits(TableEdits? edits, ResultSet? rows)
+    private void SetEdits(TableEdits? edits, ResultSet? rows, bool notifyStateChanged = true)
     {
         if (Edits is null && edits is null)
         {
@@ -1470,13 +1961,23 @@ public sealed class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHost
             edits.Changed += OnEditsChanged;
         }
 
-        OnEditsChanged(this, EventArgs.Empty);
+        if (notifyStateChanged)
+        {
+            OnEditsChanged(this, EventArgs.Empty);
+        }
+        else
+        {
+            _view.ShowEdits();
+        }
     }
 
     private void OnEditsChanged(object? sender, EventArgs e)
     {
         _view.ShowEdits();
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        if (!_quietLoading)
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     // The edits name rows of one set; once the grid shows another, as when the tab lets go of its rows, they go.

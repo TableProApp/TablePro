@@ -2885,6 +2885,22 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -12501,6 +12517,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_evaluate_table_auto_refresh(RustBuffer @gate,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_resolve_pane_state(RustBuffer @read,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -12524,6 +12551,61 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_func_safe_mode_for_tile(RustBuffer @tile,sbyte @asksForEveryStatement,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_table_auto_refresh_interval_from_seconds(ulong @seconds,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_func_table_auto_refresh_interval_is_on(RustBuffer @interval,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_func_table_auto_refresh_interval_seconds(RustBuffer @interval,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_table_auto_refresh_intervals(ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     sbyte uniffi_tablepro_ffi_fn_func_table_auto_refresh_pause_has_note(RustBuffer @pause,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -14019,6 +14101,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_func_resolve_pane_state(
     );
 
@@ -14042,6 +14135,61 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_safe_mode_for_tile(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_from_seconds(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_is_on(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_seconds(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_table_auto_refresh_intervals(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_table_auto_refresh_pause_has_note(
     );
 
     #if NET8_0_OR_GREATER
@@ -22411,6 +22559,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh();
+            if (checksum != 49694) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh` checksum `49694`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_resolve_pane_state();
             if (checksum != 15113) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_resolve_pane_state` checksum `15113`, library returned `{checksum}`");
@@ -22426,6 +22580,36 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_safe_mode_for_tile();
             if (checksum != 39843) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_safe_mode_for_tile` checksum `39843`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_from_seconds();
+            if (checksum != 30426) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_from_seconds` checksum `30426`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_is_on();
+            if (checksum != 43340) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_is_on` checksum `43340`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_seconds();
+            if (checksum != 43602) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_table_auto_refresh_interval_seconds` checksum `43602`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_table_auto_refresh_intervals();
+            if (checksum != 33315) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_table_auto_refresh_intervals` checksum `33315`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_table_auto_refresh_pause_has_note();
+            if (checksum != 26271) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_table_auto_refresh_pause_has_note` checksum `26271`, library returned `{checksum}`");
             }
         }
         {
@@ -59062,6 +59246,108 @@ class FfiConverterTypeSyncedSecretRef: FfiConverterRustBuffer<SyncedSecretRef> {
 
 
 
+internal record TableAutoRefreshGateArg (
+    bool IsTableTab, 
+    bool PreviousTickFailed, 
+    bool HasLoaded, 
+    bool WindowIsVisible, 
+    bool IsSelectedInWindow, 
+    bool IsConnected, 
+    bool IsDataView, 
+    bool HoldsTransaction, 
+    bool HoldsUnsavedWork, 
+    bool HasSidebarDataWork, 
+    bool IsEditingCell, 
+    bool GridHoldsTransientUi, 
+    bool GridIsTrackingInteraction, 
+    bool InspectorHoldsValueWindow, 
+    bool IsLoading, 
+    bool IsCountPending, 
+    bool IsLoadingMore, 
+    bool ShowsSafeModePrompt, 
+    bool HasSelection, 
+    bool HasPrimaryKey
+) {
+}
+
+class FfiConverterTypeTableAutoRefreshGateArg: FfiConverterRustBuffer<TableAutoRefreshGateArg> {
+    public static FfiConverterTypeTableAutoRefreshGateArg INSTANCE = new FfiConverterTypeTableAutoRefreshGateArg();
+
+    public override TableAutoRefreshGateArg Read(BigEndianStream stream) {
+        return new TableAutoRefreshGateArg(
+            IsTableTab: FfiConverterBoolean.INSTANCE.Read(stream),
+            PreviousTickFailed: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasLoaded: FfiConverterBoolean.INSTANCE.Read(stream),
+            WindowIsVisible: FfiConverterBoolean.INSTANCE.Read(stream),
+            IsSelectedInWindow: FfiConverterBoolean.INSTANCE.Read(stream),
+            IsConnected: FfiConverterBoolean.INSTANCE.Read(stream),
+            IsDataView: FfiConverterBoolean.INSTANCE.Read(stream),
+            HoldsTransaction: FfiConverterBoolean.INSTANCE.Read(stream),
+            HoldsUnsavedWork: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasSidebarDataWork: FfiConverterBoolean.INSTANCE.Read(stream),
+            IsEditingCell: FfiConverterBoolean.INSTANCE.Read(stream),
+            GridHoldsTransientUi: FfiConverterBoolean.INSTANCE.Read(stream),
+            GridIsTrackingInteraction: FfiConverterBoolean.INSTANCE.Read(stream),
+            InspectorHoldsValueWindow: FfiConverterBoolean.INSTANCE.Read(stream),
+            IsLoading: FfiConverterBoolean.INSTANCE.Read(stream),
+            IsCountPending: FfiConverterBoolean.INSTANCE.Read(stream),
+            IsLoadingMore: FfiConverterBoolean.INSTANCE.Read(stream),
+            ShowsSafeModePrompt: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasSelection: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasPrimaryKey: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TableAutoRefreshGateArg value) {
+        return 0
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsTableTab)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.PreviousTickFailed)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasLoaded)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.WindowIsVisible)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsSelectedInWindow)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsConnected)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsDataView)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HoldsTransaction)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HoldsUnsavedWork)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasSidebarDataWork)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsEditingCell)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.GridHoldsTransientUi)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.GridIsTrackingInteraction)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.InspectorHoldsValueWindow)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsLoading)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsCountPending)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsLoadingMore)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.ShowsSafeModePrompt)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasSelection)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasPrimaryKey);
+    }
+
+    public override void Write(TableAutoRefreshGateArg value, BigEndianStream stream) {
+            FfiConverterBoolean.INSTANCE.Write(value.IsTableTab, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.PreviousTickFailed, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasLoaded, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.WindowIsVisible, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsSelectedInWindow, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsConnected, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsDataView, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HoldsTransaction, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HoldsUnsavedWork, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasSidebarDataWork, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsEditingCell, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.GridHoldsTransientUi, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.GridIsTrackingInteraction, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.InspectorHoldsValueWindow, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsLoading, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsCountPending, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsLoadingMore, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.ShowsSafeModePrompt, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasSelection, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasPrimaryKey, stream);
+    }
+}
+
+
+
 internal record TableDesignerPlan (
     ulong PlanId, 
     string[] Statements, 
@@ -79833,6 +80119,192 @@ class FfiConverterTypeSyntaxProblemTag : FfiConverterRustBuffer<SyntaxProblemTag
 
 
 
+internal record TableAutoRefreshDecisionInfo {
+    
+    public record Refresh: TableAutoRefreshDecisionInfo {}
+    
+    
+    public record Wait (
+        TableAutoRefreshPauseTag Pause
+    ) : TableAutoRefreshDecisionInfo {}
+    
+    public record Stop: TableAutoRefreshDecisionInfo {}
+    
+    
+
+    
+}
+
+class FfiConverterTypeTableAutoRefreshDecisionInfo : FfiConverterRustBuffer<TableAutoRefreshDecisionInfo>{
+    public static FfiConverterRustBuffer<TableAutoRefreshDecisionInfo> INSTANCE = new FfiConverterTypeTableAutoRefreshDecisionInfo();
+
+    public override TableAutoRefreshDecisionInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new TableAutoRefreshDecisionInfo.Refresh(
+                );
+            case 2:
+                return new TableAutoRefreshDecisionInfo.Wait(
+                    FfiConverterTypeTableAutoRefreshPauseTag.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new TableAutoRefreshDecisionInfo.Stop(
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTableAutoRefreshDecisionInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(TableAutoRefreshDecisionInfo value) {
+        switch (value) {
+            case TableAutoRefreshDecisionInfo.Refresh variant_value:
+                return 4;
+            case TableAutoRefreshDecisionInfo.Wait variant_value:
+                return 4
+                    + FfiConverterTypeTableAutoRefreshPauseTag.INSTANCE.AllocationSize(variant_value.Pause);
+            case TableAutoRefreshDecisionInfo.Stop variant_value:
+                return 4;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTableAutoRefreshDecisionInfo.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(TableAutoRefreshDecisionInfo value, BigEndianStream stream) {
+        switch (value) {
+            case TableAutoRefreshDecisionInfo.Refresh variant_value:
+                stream.WriteInt(1);
+                break;
+            case TableAutoRefreshDecisionInfo.Wait variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypeTableAutoRefreshPauseTag.INSTANCE.Write(variant_value.Pause, stream);
+                break;
+            case TableAutoRefreshDecisionInfo.Stop variant_value:
+                stream.WriteInt(3);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTableAutoRefreshDecisionInfo.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum TableAutoRefreshIntervalTag: int {
+    Off,
+    FiveSeconds,
+    TenSeconds,
+    ThirtySeconds,
+    OneMinute,
+    FiveMinutes
+}
+
+class FfiConverterTypeTableAutoRefreshIntervalTag: FfiConverterRustBuffer<TableAutoRefreshIntervalTag> {
+    public static FfiConverterTypeTableAutoRefreshIntervalTag INSTANCE = new FfiConverterTypeTableAutoRefreshIntervalTag();
+
+    public override TableAutoRefreshIntervalTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return TableAutoRefreshIntervalTag.Off;
+            case 2: return TableAutoRefreshIntervalTag.FiveSeconds;
+            case 3: return TableAutoRefreshIntervalTag.TenSeconds;
+            case 4: return TableAutoRefreshIntervalTag.ThirtySeconds;
+            case 5: return TableAutoRefreshIntervalTag.OneMinute;
+            case 6: return TableAutoRefreshIntervalTag.FiveMinutes;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTableAutoRefreshIntervalTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(TableAutoRefreshIntervalTag value) {
+        return 4;
+    }
+
+    public override void Write(TableAutoRefreshIntervalTag value, BigEndianStream stream) {
+        switch (value) {
+            case TableAutoRefreshIntervalTag.Off: stream.WriteInt(1); break;
+            case TableAutoRefreshIntervalTag.FiveSeconds: stream.WriteInt(2); break;
+            case TableAutoRefreshIntervalTag.TenSeconds: stream.WriteInt(3); break;
+            case TableAutoRefreshIntervalTag.ThirtySeconds: stream.WriteInt(4); break;
+            case TableAutoRefreshIntervalTag.OneMinute: stream.WriteInt(5); break;
+            case TableAutoRefreshIntervalTag.FiveMinutes: stream.WriteInt(6); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTableAutoRefreshIntervalTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum TableAutoRefreshPauseTag: int {
+    NotVisible,
+    Disconnected,
+    OtherViewMode,
+    OpenTransaction,
+    UnsavedChanges,
+    Editing,
+    Interacting,
+    ValueWindowOpen,
+    Loading,
+    SafeModePrompt,
+    UnkeyedSelection
+}
+
+class FfiConverterTypeTableAutoRefreshPauseTag: FfiConverterRustBuffer<TableAutoRefreshPauseTag> {
+    public static FfiConverterTypeTableAutoRefreshPauseTag INSTANCE = new FfiConverterTypeTableAutoRefreshPauseTag();
+
+    public override TableAutoRefreshPauseTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return TableAutoRefreshPauseTag.NotVisible;
+            case 2: return TableAutoRefreshPauseTag.Disconnected;
+            case 3: return TableAutoRefreshPauseTag.OtherViewMode;
+            case 4: return TableAutoRefreshPauseTag.OpenTransaction;
+            case 5: return TableAutoRefreshPauseTag.UnsavedChanges;
+            case 6: return TableAutoRefreshPauseTag.Editing;
+            case 7: return TableAutoRefreshPauseTag.Interacting;
+            case 8: return TableAutoRefreshPauseTag.ValueWindowOpen;
+            case 9: return TableAutoRefreshPauseTag.Loading;
+            case 10: return TableAutoRefreshPauseTag.SafeModePrompt;
+            case 11: return TableAutoRefreshPauseTag.UnkeyedSelection;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTableAutoRefreshPauseTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(TableAutoRefreshPauseTag value) {
+        return 4;
+    }
+
+    public override void Write(TableAutoRefreshPauseTag value, BigEndianStream stream) {
+        switch (value) {
+            case TableAutoRefreshPauseTag.NotVisible: stream.WriteInt(1); break;
+            case TableAutoRefreshPauseTag.Disconnected: stream.WriteInt(2); break;
+            case TableAutoRefreshPauseTag.OtherViewMode: stream.WriteInt(3); break;
+            case TableAutoRefreshPauseTag.OpenTransaction: stream.WriteInt(4); break;
+            case TableAutoRefreshPauseTag.UnsavedChanges: stream.WriteInt(5); break;
+            case TableAutoRefreshPauseTag.Editing: stream.WriteInt(6); break;
+            case TableAutoRefreshPauseTag.Interacting: stream.WriteInt(7); break;
+            case TableAutoRefreshPauseTag.ValueWindowOpen: stream.WriteInt(8); break;
+            case TableAutoRefreshPauseTag.Loading: stream.WriteInt(9); break;
+            case TableAutoRefreshPauseTag.SafeModePrompt: stream.WriteInt(10); break;
+            case TableAutoRefreshPauseTag.UnkeyedSelection: stream.WriteInt(11); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeTableAutoRefreshPauseTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal record TableSaveOutcome {
     
     public record Done: TableSaveOutcome {}
@@ -89712,6 +90184,37 @@ class FfiConverterOptionalTypeSyntaxProblemTag: FfiConverterRustBuffer<SyntaxPro
         } else {
             stream.WriteByte(1);
             FfiConverterTypeSyntaxProblemTag.INSTANCE.Write((SyntaxProblemTag)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeTableAutoRefreshIntervalTag: FfiConverterRustBuffer<TableAutoRefreshIntervalTag?> {
+    public static FfiConverterOptionalTypeTableAutoRefreshIntervalTag INSTANCE = new FfiConverterOptionalTypeTableAutoRefreshIntervalTag();
+
+    public override TableAutoRefreshIntervalTag? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TableAutoRefreshIntervalTag? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.AllocationSize((TableAutoRefreshIntervalTag)value);
+        }
+    }
+
+    public override void Write(TableAutoRefreshIntervalTag? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.Write((TableAutoRefreshIntervalTag)value, stream);
         }
     }
 }
@@ -101318,6 +101821,52 @@ class FfiConverterSequenceTypeSyncProviderTag: FfiConverterRustBuffer<SyncProvid
 
 
 
+class FfiConverterSequenceTypeTableAutoRefreshIntervalTag: FfiConverterRustBuffer<TableAutoRefreshIntervalTag[]> {
+    public static FfiConverterSequenceTypeTableAutoRefreshIntervalTag INSTANCE = new FfiConverterSequenceTypeTableAutoRefreshIntervalTag();
+
+    public override TableAutoRefreshIntervalTag[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new TableAutoRefreshIntervalTag[length];
+        var readFn = FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(TableAutoRefreshIntervalTag[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(TableAutoRefreshIntervalTag[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeTeamEncryptionBlockerTag: FfiConverterRustBuffer<TeamEncryptionBlockerTag[]> {
     public static FfiConverterSequenceTypeTeamEncryptionBlockerTag INSTANCE = new FfiConverterSequenceTypeTeamEncryptionBlockerTag();
 
@@ -102837,6 +103386,14 @@ internal static class CoreMethods {
     }
 
 
+    public static TableAutoRefreshDecisionInfo EvaluateTableAutoRefresh(TableAutoRefreshGateArg @gate) {
+        return FfiConverterTypeTableAutoRefreshDecisionInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_evaluate_table_auto_refresh(FfiConverterTypeTableAutoRefreshGateArg.INSTANCE.Lower(@gate), ref _status)
+));
+    }
+
+
     public static PaneStateInfo ResolvePaneState(PaneReadArg @read) {
         return FfiConverterTypePaneStateInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
@@ -102857,6 +103414,46 @@ internal static class CoreMethods {
         return FfiConverterTypeSafeModeTag.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_safe_mode_for_tile(FfiConverterTypeSafeModeTileTag.INSTANCE.Lower(@tile), FfiConverterBoolean.INSTANCE.Lower(@asksForEveryStatement), ref _status)
+));
+    }
+
+
+    public static TableAutoRefreshIntervalTag? TableAutoRefreshIntervalFromSeconds(ulong @seconds) {
+        return FfiConverterOptionalTypeTableAutoRefreshIntervalTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_table_auto_refresh_interval_from_seconds(FfiConverterUInt64.INSTANCE.Lower(@seconds), ref _status)
+));
+    }
+
+
+    public static bool TableAutoRefreshIntervalIsOn(TableAutoRefreshIntervalTag @interval) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_table_auto_refresh_interval_is_on(FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.Lower(@interval), ref _status)
+));
+    }
+
+
+    public static ulong TableAutoRefreshIntervalSeconds(TableAutoRefreshIntervalTag @interval) {
+        return FfiConverterUInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_table_auto_refresh_interval_seconds(FfiConverterTypeTableAutoRefreshIntervalTag.INSTANCE.Lower(@interval), ref _status)
+));
+    }
+
+
+    public static TableAutoRefreshIntervalTag[] TableAutoRefreshIntervals() {
+        return FfiConverterSequenceTypeTableAutoRefreshIntervalTag.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_table_auto_refresh_intervals( ref _status)
+));
+    }
+
+
+    public static bool TableAutoRefreshPauseHasNote(TableAutoRefreshPauseTag @pause) {
+        return FfiConverterBoolean.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_table_auto_refresh_pause_has_note(FfiConverterTypeTableAutoRefreshPauseTag.INSTANCE.Lower(@pause), ref _status)
 ));
     }
 

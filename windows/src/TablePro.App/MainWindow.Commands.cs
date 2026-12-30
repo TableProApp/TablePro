@@ -46,6 +46,7 @@ public sealed partial class MainWindow
         MenuShareResult.IsEnabled = workspace?.CanShareResult ?? false;
         MenuShareQuery.IsEnabled = workspace?.CanShareQuery ?? false;
         MenuRefresh.IsEnabled = workspace is not null;
+        UpdateAutoRefreshMenu(tab as TableTabView);
         MenuEditConnection.IsEnabled = front?.ConnectionId is not null;
         MenuReconnect.IsEnabled = front is { State: ConnectionState.Connected or ConnectionState.Failed };
         MenuDisconnect.IsEnabled = front is not null;
@@ -321,6 +322,20 @@ public sealed partial class MainWindow
         TableTabView table => table.FindableResults,
         _ => null,
     };
+
+    private void OnDatabaseMenuOpening(object sender, RoutedEventArgs e) =>
+        UpdateAutoRefreshMenu(Workspace?.ActiveTab as TableTabView);
+
+    private void UpdateAutoRefreshMenu(TableTabView? table)
+    {
+        MenuAutoRefresh.IsEnabled = table is not null;
+        TableAutoRefreshMenu.Populate(
+            MenuAutoRefresh.Items,
+            "TableAutoRefreshMenuBar",
+            table?.AutoRefreshInterval,
+            table?.AutoRefreshPause,
+            interval => table?.SetAutoRefreshInterval(interval));
+    }
 
     private async void OnRefresh(object sender, RoutedEventArgs e)
     {

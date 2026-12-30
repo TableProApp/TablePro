@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -29,6 +30,40 @@ internal static class CellEditorFlyouts
     private const int LastCalendarYear = 9000;
 
     private const double MaxChoicesHeight = 320;
+
+    private static readonly ConditionalWeakTable<DataGridView, OpenCounter> OpenByGrid = [];
+
+    private sealed class OpenCounter
+    {
+        public int Count;
+    }
+
+    public static bool HasOpenFlyout(DataGridView grid) =>
+        OpenByGrid.TryGetValue(grid, out var counter) && counter.Count > 0;
+
+    private static void TrackOpen(FlyoutBase flyout, DataGridView grid)
+    {
+        var tracked = false;
+        flyout.Opened += (_, _) =>
+        {
+            if (tracked)
+            {
+                return;
+            }
+            tracked = true;
+            OpenByGrid.GetOrCreateValue(grid).Count++;
+        };
+        flyout.Closed += (_, _) =>
+        {
+            if (!tracked)
+            {
+                return;
+            }
+            tracked = false;
+            var counter = OpenByGrid.GetOrCreateValue(grid);
+            counter.Count = Math.Max(0, counter.Count - 1);
+        };
+    }
 
     // As macOS opens them: a boolean toggles at once; an enum, a set, a date or a time opens its own editor.
     public static void Open(CellEditor editor, CellEditRequest request)
@@ -356,6 +391,7 @@ internal static class CellEditorFlyouts
     // At the cell, as a menu opened from the keyboard goes: under it, left edges aligned.
     private static void ShowMenu(MenuFlyout menu, DataGridView grid)
     {
+        TrackOpen(menu, grid);
         grid.ScrollIntoView(grid.FocusedRow, grid.FocusedColumn);
         var at = grid.FocusedCellMenuPoint() is { } point ? new FlyoutShowOptions { Position = point } : null;
         GridMenus.Show(menu, grid, at);
@@ -363,6 +399,7 @@ internal static class CellEditorFlyouts
 
     private static void ShowFlyout(Flyout flyout, DataGridView grid)
     {
+        TrackOpen(flyout, grid);
         grid.ScrollIntoView(grid.FocusedRow, grid.FocusedColumn);
         var options = new FlyoutShowOptions { Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
         if (grid.FocusedCellMenuPoint() is { } point)

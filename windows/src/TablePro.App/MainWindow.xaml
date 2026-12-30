@@ -233,10 +233,13 @@
                 <ToggleMenuFlyoutItem x:Uid="MenuWrapText" x:Name="MenuWrapText" Click="OnToggleWrapText" IsEnabled="False" />
             </MenuBarItem>
 
-            <MenuBarItem x:Uid="DatabaseMenu" x:Name="DatabaseMenu">
+            <MenuBarItem x:Uid="DatabaseMenu" x:Name="DatabaseMenu" PointerEntered="OnDatabaseMenuOpening" GotFocus="OnDatabaseMenuOpening">
                 <MenuFlyoutItem x:Uid="MenuRefresh" x:Name="MenuRefresh" Click="OnRefresh" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Refresh" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <MenuFlyoutSubItem x:Uid="MenuAutoRefresh" x:Name="MenuAutoRefresh" AutomationProperties.AutomationId="MenuAutoRefresh" IsEnabled="False">
+                    <MenuFlyoutSubItem.Icon><SymbolIcon Symbol="Clock" /></MenuFlyoutSubItem.Icon>
+                </MenuFlyoutSubItem>
                 <MenuFlyoutItem x:Uid="MenuSwitchDatabase" x:Name="MenuSwitchDatabase" Click="OnSwitchDatabase" IsEnabled="False">
                     <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE1D3;" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>

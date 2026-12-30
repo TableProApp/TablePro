@@ -87,7 +87,9 @@ internal sealed partial class HeaderCell : Microsoft.UI.Xaml.Controls.Grid
         _grip.PointerPressed += OnGripPressed;
         _grip.PointerMoved += OnGripMoved;
         _grip.PointerReleased += OnGripReleased;
-        _grip.PointerCaptureLost += (_, _) => _dragging = false;
+        _grip.PointerCaptureLost += (_, _) => SetResizing(false);
+        _grip.PointerCanceled += (_, _) => SetResizing(false);
+        Unloaded += (_, _) => SetResizing(false);
         _grip.Tapped += (_, e) => e.Handled = true;
         _grip.DoubleTapped += OnGripDoubleTapped;
         Instances++;
@@ -257,13 +259,23 @@ internal sealed partial class HeaderCell : Microsoft.UI.Xaml.Controls.Grid
         }
     }
 
+    private void SetResizing(bool resizing)
+    {
+        if (_dragging == resizing)
+        {
+            return;
+        }
+        _dragging = resizing;
+        _grid.SetColumnResizing(resizing);
+    }
+
     private void OnGripPressed(object sender, PointerRoutedEventArgs e)
     {
         if (Column < 0)
         {
             return;
         }
-        _dragging = _grip.CapturePointer(e.Pointer);
+        SetResizing(_grip.CapturePointer(e.Pointer));
         _dragStartX = e.GetCurrentPoint(_grid).Position.X;
         _dragStartWidth = _grid.Columns.Width(Column);
         e.Handled = true;
@@ -284,7 +296,7 @@ internal sealed partial class HeaderCell : Microsoft.UI.Xaml.Controls.Grid
         if (_dragging)
         {
             _grip.ReleasePointerCapture(e.Pointer);
-            _dragging = false;
+            SetResizing(false);
             e.Handled = true;
         }
     }

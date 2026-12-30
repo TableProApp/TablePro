@@ -688,6 +688,32 @@ internal sealed class FakeResults : IResultsView
 
     public int KeptSets { get; private set; }
 
+    public int QuietRuns { get; private set; }
+
+    public int QuietDropped { get; private set; }
+
+    public Action? OnQuietRead { get; set; }
+
+    public async Task<bool> ShowQuietRunAsync(
+        ITabRun run,
+        GridSort sort,
+        int visibleColumns,
+        QuietRunOptions options,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        QuietRuns++;
+        OnQuietRead?.Invoke();
+        if (!options.ShouldApply())
+        {
+            QuietDropped++;
+            return false;
+        }
+
+        await ShowRunAsync(run, sort, visibleColumns, keptSets: 0, cancellationToken).ConfigureAwait(true);
+        return true;
+    }
+
     public async Task ShowRunAsync(ITabRun run, GridSort sort, int visibleColumns, int keptSets,
         CancellationToken cancellationToken)
     {
@@ -933,6 +959,8 @@ internal sealed class FakeTableView : ITableTabView
     public int ClosesAsked { get; private set; }
 
     public int SavesCancelled { get; private set; }
+
+    public AutoRefreshHostState AutoRefreshHost { get; set; } = new();
 
     public List<CoreError> StructureFailures { get; } = [];
 

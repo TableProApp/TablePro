@@ -13444,4 +13444,55 @@ New fingerprint: {2}</value>
   <data name="TitleBarTabs.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tabs</value>
   </data>
+  <data name="AutoRefreshTableButton.Label" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="AutoRefreshTableButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Reload this table on a timer</value>
+  </data>
+  <data name="MenuAutoRefresh.Text" xml:space="preserve">
+    <value>Auto refresh</value>
+  </data>
+  <data name="MenuAutoRefresh.AccessKey" xml:space="preserve">
+    <value>A</value>
+  </data>
+  <data name="TableAutoRefreshOff" xml:space="preserve">
+    <value>Off</value>
+  </data>
+  <data name="TableAutoRefreshFiveSeconds" xml:space="preserve">
+    <value>Every 5 seconds</value>
+  </data>
+  <data name="TableAutoRefreshTenSeconds" xml:space="preserve">
+    <value>Every 10 seconds</value>
+  </data>
+  <data name="TableAutoRefreshThirtySeconds" xml:space="preserve">
+    <value>Every 30 seconds</value>
+  </data>
+  <data name="TableAutoRefreshOneMinute" xml:space="preserve">
+    <value>Every minute</value>
+  </data>
+  <data name="TableAutoRefreshFiveMinutes" xml:space="preserve">
+    <value>Every 5 minutes</value>
+  </data>
+  <data name="TableAutoRefreshPauseDisconnected" xml:space="preserve">
+    <value>Auto Refresh waits until the connection is back.</value>
+  </data>
+  <data name="TableAutoRefreshPauseOpenTransaction" xml:space="preserve">
+    <value>Auto Refresh waits while a transaction is open.</value>
+  </data>
+  <data name="TableAutoRefreshPauseUnsavedChanges" xml:space="preserve">
+    <value>Auto Refresh waits while the table has unsaved changes.</value>
+  </data>
+  <data name="TableAutoRefreshPauseEditing" xml:space="preserve">
+    <value>Auto Refresh waits while a cell is being edited.</value>
+  </data>
+  <data name="TableAutoRefreshPauseValueWindowOpen" xml:space="preserve">
+    <value>Auto Refresh waits while a value is open in its own window.</value>
+  </data>
+  <data name="TableAutoRefreshPauseLoading" xml:space="preserve">
+    <value>Auto Refresh waits while rows load.</value>
+  </data>
+  <data name="TableAutoRefreshPauseUnkeyedSelection" xml:space="preserve">
+    <value>Auto Refresh waits while rows are selected in a table without a primary key.</value>
+  </data>
 </root>

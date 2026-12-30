@@ -404,6 +404,8 @@ public sealed partial class DataGridView : UserControl, IGridWindow
 
     public double HeaderHeight => _headerHeight;
 
+    public bool IsTrackingInteraction => _dragging || IsMovingColumn || _resizingColumns > 0 || IsGliding;
+
     public static bool IsSoftwareRendering => s_device?.IsSoftware ?? false;
 
     public event EventHandler<GridSort>? SortRequested;
@@ -577,35 +579,77 @@ public sealed partial class DataGridView : UserControl, IGridWindow
     }
 
     // For a list read on a timer: the view, sort and selection stay, the selection on row where the host names one.
-    public void ReplaceData(IGridData data, int? row)
+    public void ReplaceData(IGridData data, int? row) =>
+        ReplaceData(data, row, row, hasSelectionOverride: row is not null, resetSelection: false);
+
+    // For a table auto-refresh: keeps scroll position, column widths, sort, and PK-matched selection rows.
+    public void ReplaceData(IGridData data, int? anchorRow, int? focusRow, bool resetSelection) =>
+        ReplaceData(data, anchorRow, focusRow, hasSelectionOverride: anchorRow is not null && focusRow is not null, resetSelection);
+
+    private void ReplaceData(
+        IGridData data,
+        int? anchorRowOverride,
+        int? focusRowOverride,
+        bool hasSelectionOverride,
+        bool resetSelection)
     {
         ArgumentNullException.ThrowIfNull(data);
         var (x, y, sort, kind) = (_viewX, _viewY, _sort, _selection.Kind);
-        var (anchorRow, anchorColumn) = (row ?? _selection.AnchorRow, _selection.AnchorColumn);
-        var (focusRow, focusColumn) = (row ?? _selection.FocusRow, _selection.FocusColumn);
+        var wraps = _wrapsText;
+        var wrapAnchor = wraps ? FirstRowAnchor() : default;
+        var savedAnchorRow = anchorRowOverride ?? _selection.AnchorRow;
+        var savedAnchorColumn = _selection.AnchorColumn;
+        var savedFocusRow = focusRowOverride ?? _selection.FocusRow;
+        var savedFocusColumn = _selection.FocusColumn;
         SetData(data);
         // Not through Sort, which says the order out loud on every read.
         _sort = sort;
         RebindHeaders();
-        // Everything, kept as such, would take in the rows that are new beside the one named.
-        if (kind == SelectionKind.Rows || (kind == SelectionKind.All && row is not null))
+        if (resetSelection)
         {
-            _selection.SelectRows(anchorRow, extend: false, anchorColumn);
-            _selection.SelectRows(focusRow, extend: true, focusColumn);
+            _selection.Select(0, 0, extend: false);
+        }
+        // Everything, kept as such, would take in the rows that are new beside the one named.
+        else if (kind == SelectionKind.Rows || (kind == SelectionKind.All && hasSelectionOverride))
+        {
+            _selection.SelectRows(savedAnchorRow, extend: false, savedAnchorColumn);
+            _selection.SelectRows(savedFocusRow, extend: true, savedFocusColumn);
         }
         else
         {
-            _selection.Select(anchorRow, anchorColumn, extend: false);
-            _selection.Select(focusRow, focusColumn, extend: true);
+            _selection.Select(savedAnchorRow, savedAnchorColumn, extend: false);
+            _selection.Select(savedFocusRow, savedFocusColumn, extend: true);
             if (kind == SelectionKind.All)
             {
                 _selection.SelectAll();
             }
         }
         _selection.Clamp(RowCount, ColumnCount);
-        // ScrollTo clamps to the ScrollViewer's extent, which takes the new height in a layout pass.
-        _scroller.UpdateLayout();
-        ScrollTo(x, y);
+        if (wraps && RowCount > 0)
+        {
+            var targetRow = Math.Clamp(wrapAnchor.Row, 0, RowCount - 1);
+            // Measure through targetRow so RowTop reflects wrapped rows above the viewport.
+            if (targetRow > 0 || wrapAnchor.Part > 0)
+            {
+                for (var r = 0; r <= targetRow; r++)
+                {
+                    MeasureRow(r);
+                }
+            }
+            UpdateExtent();
+            // ScrollTo clamps to the ScrollViewer's extent, which takes the new height in a layout pass.
+            _scroller.UpdateLayout();
+            var targetY = targetRow == 0 && wrapAnchor.Part == 0
+                ? 0
+                : RowTop(targetRow) + (wrapAnchor.Part * RowHeightOf(targetRow));
+            ScrollTo(x, targetY);
+        }
+        else
+        {
+            // ScrollTo clamps to the ScrollViewer's extent, which takes the new height in a layout pass.
+            _scroller.UpdateLayout();
+            ScrollTo(x, y);
+        }
         UpdateSelectionBoxes();
         UpdateFocusBox();
     }
