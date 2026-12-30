@@ -237,8 +237,9 @@ internal enum TeamKeysPresentation {
             return String(
                 format: String(
                     localized: """
-                        Confirm %@ again, so the team key can change. This Mac needs that after you recover your keys on it. Until \
-                        then your changes to this team wait here, and a lost computer can still open what the team shares.
+                        Confirm %@ again, so the team key can change. That's needed once after you use your recovery key. Compare the \
+                        words with each person first, and remove anyone you don't know from the team. Until then your changes to this \
+                        team wait here, and a lost computer can still open what the team shares.
                         """
                 ),
                 names(unconfirmed)

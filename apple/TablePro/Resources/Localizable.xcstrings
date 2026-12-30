@@ -124834,7 +124834,7 @@
         }
       }
     },
-    "Confirm %@ again, so the team key can change. This Mac needs that after you recover your keys on it. Until then your changes to this team wait here, and a lost computer can still open what the team shares." : {
+    "Confirm %@ again, so the team key can change. That's needed once after you use your recovery key. Compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares." : {
 
     },
     "Confirm Again…" : {
@@ -225946,9 +225946,6 @@
         }
       }
     },
-    "If another computer of yours can still open this team, confirm its members there instead." : {
-
-    },
     "If another of your computers has a newer copy, start over there instead." : {
 
     },
@@ -226818,6 +226815,9 @@
           }
         }
       }
+    },
+    "If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team." : {
+
     },
     "Ignore" : {
       "localizations" : {

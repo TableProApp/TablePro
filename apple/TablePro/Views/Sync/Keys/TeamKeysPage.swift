@@ -271,7 +271,7 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
-            Text("If another computer of yours can still open this team, confirm its members there instead.")
+            Text("If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:
