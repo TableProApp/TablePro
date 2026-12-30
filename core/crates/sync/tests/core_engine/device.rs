@@ -131,10 +131,6 @@ impl Wire {
         self.offline.store(offline, Ordering::SeqCst);
     }
 
-    pub fn after_next_page(&self, then: AfterPage) {
-        *self.after_page.lock().unwrap() = Some(then);
-    }
-
     fn link(&self) -> Result<(), TransportError> {
         if self.offline.load(Ordering::SeqCst) {
             return Err(TransportError::Network {
@@ -142,6 +138,10 @@ impl Wire {
             });
         }
         Ok(())
+    }
+
+    pub fn after_next_page(&self, then: AfterPage) {
+        *self.after_page.lock().unwrap() = Some(then);
     }
 
     // The next push never reaches the server.

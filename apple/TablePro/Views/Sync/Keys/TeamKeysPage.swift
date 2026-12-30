@@ -284,7 +284,8 @@ private struct TeamKeyStatusSection: View {
             if model.team.managesKeys {
                 Text(verbatim: String(localized: """
                     If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. \
-                    To change it from here instead, check who is on this team first.
+                    To change it from here instead, check who is on this team first. Everyone marked Confirmed gets the new \
+                    key, and a lost computer may have confirmed someone.
                     """))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

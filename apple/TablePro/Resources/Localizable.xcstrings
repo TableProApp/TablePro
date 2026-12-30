@@ -50864,6 +50864,9 @@
         }
       }
     },
+    "A lost computer may have confirmed someone, so check who is marked Confirmed first." : {
+
+    },
     "A map has no \"values\"." : {
       "localizations" : {
         "fr" : {
@@ -226825,7 +226828,7 @@
     "If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team." : {
 
     },
-    "If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. To change it from here instead, check who is on this team first." : {
+    "If you used your recovery key on another computer, confirm everyone there, and the key changes by itself. To change it from here instead, check who is on this team first. Everyone marked Confirmed gets the new key, and a lost computer may have confirmed someone." : {
 
     },
     "Ignore" : {
@@ -489354,9 +489357,6 @@
       }
     },
     "They get an email when encryption starts, if your server sends mail." : {
-
-    },
-    "They go up once the key change is finished. A computer that holds the key finishes it the next time it syncs." : {
 
     },
     "They stay on this Mac and stop syncing to your other devices." : {

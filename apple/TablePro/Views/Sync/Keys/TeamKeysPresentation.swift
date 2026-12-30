@@ -223,9 +223,11 @@ internal enum TeamKeysPresentation {
     }
 
     static func rotationMessage(encrypted: Bool) -> String {
-        encrypted
+        let change = encrypted
             ? String(localized: "Every confirmed member gets the new key. Changes to this team's library go up again once it is done.")
             : String(localized: "Every confirmed member gets the new key. New passwords for this team can be saved again once it is done.")
+        let check = String(localized: "A lost computer may have confirmed someone, so check who is marked Confirmed first.")
+        return change + "\n\n" + check
     }
 
     static func rotationWaitsText(for members: [TeamMemberKeys], managesKeys: Bool) -> String {
