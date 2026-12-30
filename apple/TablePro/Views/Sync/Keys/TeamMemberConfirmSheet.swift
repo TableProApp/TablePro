@@ -28,7 +28,7 @@ internal struct TeamMemberConfirmSheet: View {
     var body: some View {
         AccountKeysSheetLayout(
             title: comparesAgain
-                ? String(format: String(localized: "Compare %@'s Words"), member.displayName)
+                ? String(format: String(localized: "Compare Words with %@"), member.displayName)
                 : String(format: String(localized: "Confirm %@"), member.displayName),
             message: nil,
             identifier: "team-member-confirm-sheet"

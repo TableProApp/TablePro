@@ -319,7 +319,6 @@ public sealed class TeamKeysTests
         var member = Model(new KeysTeam(Team, "Data", TeamRole.Member));
         await admin.LoadAsync();
         await member.LoadAsync();
-        _calls.Calls.Clear();
 
         Assert.True(await admin.ConfirmAsync(admin.Member("A")!, shown));
         Assert.True(await member.ConfirmAsync(member.Member("A")!, shown));

@@ -25866,8 +25866,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr();
-            if (checksum != 20487) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr` checksum `20487`, library returned `{checksum}`");
+            if (checksum != 55443) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr` checksum `55443`, library returned `{checksum}`");
             }
         }
         {
@@ -41241,7 +41241,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<ApprovalSessionInfo> ChooseApprovalRequest(string @request);
     /// <exception cref="CoreException"></exception>
-    Task<bool> CompareFingerprintQr(string @account, string @text);
+    Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text);
     /// <exception cref="CoreException"></exception>
     Task<ApprovalSessionInfo> ConfirmApprovalSession(string @request);
     /// <exception cref="CoreException"></exception>
@@ -41849,22 +41849,22 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<bool> CompareFingerprintQr(string @account, string @text) {
+    public async Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_compare_fingerprint_qr(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@text));
         }),
         // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_i8(future, continuation, data),
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
         // Complete
         (ulong future, ref UniffiRustCallStatus status) => {
-            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_i8(future, ref status);
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
         },
         // Free
-        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_i8(future),
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
-        (result) => FfiConverterBoolean.INSTANCE.Lift(result),
+        (result) => FfiConverterTypeScannedCodeInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -77531,6 +77531,92 @@ class FfiConverterTypeScanDepthTag: FfiConverterRustBuffer<ScanDepthTag> {
             case ScanDepthTag.Presence: stream.WriteInt(1); break;
             case ScanDepthTag.Inventory: stream.WriteInt(2); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScanDepthTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record ScannedCodeInfo {
+    
+    public record Matches: ScannedCodeInfo {}
+    
+    
+    public record Differs: ScannedCodeInfo {}
+    
+    
+    public record Own: ScannedCodeInfo {}
+    
+    
+    public record Someone (
+        string Account
+    ) : ScannedCodeInfo {}
+    
+
+    
+}
+
+class FfiConverterTypeScannedCodeInfo : FfiConverterRustBuffer<ScannedCodeInfo>{
+    public static FfiConverterRustBuffer<ScannedCodeInfo> INSTANCE = new FfiConverterTypeScannedCodeInfo();
+
+    public override ScannedCodeInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new ScannedCodeInfo.Matches(
+                );
+            case 2:
+                return new ScannedCodeInfo.Differs(
+                );
+            case 3:
+                return new ScannedCodeInfo.Own(
+                );
+            case 4:
+                return new ScannedCodeInfo.Someone(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScannedCodeInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ScannedCodeInfo value) {
+        switch (value) {
+            case ScannedCodeInfo.Matches variant_value:
+                return 4;
+            case ScannedCodeInfo.Differs variant_value:
+                return 4;
+            case ScannedCodeInfo.Own variant_value:
+                return 4;
+            case ScannedCodeInfo.Someone variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScannedCodeInfo.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(ScannedCodeInfo value, BigEndianStream stream) {
+        switch (value) {
+            case ScannedCodeInfo.Matches variant_value:
+                stream.WriteInt(1);
+                break;
+            case ScannedCodeInfo.Differs variant_value:
+                stream.WriteInt(2);
+                break;
+            case ScannedCodeInfo.Own variant_value:
+                stream.WriteInt(3);
+                break;
+            case ScannedCodeInfo.Someone variant_value:
+                stream.WriteInt(4);
+                FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScannedCodeInfo.Write()", value));
         }
     }
 }

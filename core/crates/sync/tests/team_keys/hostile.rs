@@ -531,11 +531,24 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
 #[tokio::test]
 async fn a_held_restart_waits_while_its_signer_has_other_keys_on_offer() {
     let s = staged().await;
+    let p_signer = signer(&s.p).await;
+    team_pass(&s.t.owner, s.t.team).await;
+    s.t.owner
+        .service
+        .rotate_team(s.t.team, vec![s.p.account])
+        .await
+        .unwrap();
     team_pass(&s.p, s.t.team).await;
-    let held = s.p.service.team_keys(s.t.team).await.unwrap().version.unwrap();
     let restart = ScopeKey::generate().unwrap();
-    let next = held.get() + 1;
-    served(&s.p, s.t.team, &[restart_object(s.t.team, next, &restart, &s.m)]).await;
+    served(
+        &s.p,
+        s.t.team,
+        &[
+            restart_object(s.t.team, 3, &restart, &s.m),
+            wrap_object(s.t.team, 3, &restart, &s.m, &p_signer),
+        ],
+    )
+    .await;
     let shown = s.p.service.held_restart(s.t.team).await.unwrap().unwrap();
     s.p.service
         .account_words_differ(s.m.account, shown.words.ik)
