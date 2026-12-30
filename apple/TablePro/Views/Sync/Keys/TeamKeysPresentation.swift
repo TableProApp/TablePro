@@ -446,6 +446,12 @@ internal enum TeamKeysFailureText {
             String(localized: "This item is still being moved. Try again once it has arrived.")
         case "sync.team_library.in_conflict":
             String(localized: "This item was changed in two places. Choose which version to keep, then try again.")
+        case "sync.team_library.id_case_collision", "id_case_collision":
+            String(localized: "The team has two items under this id, so TablePro can't move it.")
+        case "too_large":
+            String(localized: "This item is too large for the team library.")
+        case "quota_exceeded":
+            String(localized: "The team library is full.")
         default:
             nil
         }

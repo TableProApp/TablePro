@@ -50,7 +50,7 @@ extension MainContentCoordinator {
 
     /// The present tabs are read here, after the disk read, because more can arrive while it is in
     /// flight. `RestoredTabMerge` says why this merges.
-    private func applyRestoredGroup(
+    func applyRestoredGroup(
         _ tabs: [QueryTab],
         selectedTabId: UUID?,
         activeDatabase: String? = nil,
@@ -90,6 +90,7 @@ extension MainContentCoordinator {
         for renamedId in merge.renamedTabIds {
             tabManager.markTabRenamed(renamedId)
         }
+        followTeamQueries()
 
         guard let selected = tabManager.selectedTab else { return }
         let selectedIsRestored = merge.restoredTabIds.contains(selected.id)

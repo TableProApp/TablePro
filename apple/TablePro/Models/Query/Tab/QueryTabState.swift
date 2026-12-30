@@ -62,6 +62,7 @@ struct PersistedTab: Codable {
     var schemaName: String?
     var sourceFileURL: URL?
     var sourceFileEncoding: FileTextEncoding?
+    var teamOrigin: TeamQueryOrigin?
     var erDiagramSchemaKey: String?
     var objectRef: DatabaseObjectRef?
     var versionHistorySubject: VersionHistorySubject?
@@ -101,6 +102,7 @@ struct PersistedTab: Codable {
         schemaName: String? = nil,
         sourceFileURL: URL? = nil,
         sourceFileEncoding: FileTextEncoding? = nil,
+        teamOrigin: TeamQueryOrigin? = nil,
         erDiagramSchemaKey: String? = nil,
         objectRef: DatabaseObjectRef? = nil,
         versionHistorySubject: VersionHistorySubject? = nil,
@@ -133,6 +135,7 @@ struct PersistedTab: Codable {
         self.schemaName = schemaName
         self.sourceFileURL = sourceFileURL
         self.sourceFileEncoding = sourceFileEncoding
+        self.teamOrigin = teamOrigin
         self.erDiagramSchemaKey = erDiagramSchemaKey
         self.objectRef = objectRef
         self.versionHistorySubject = versionHistorySubject
@@ -156,7 +159,7 @@ struct PersistedTab: Codable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, automaticTitle, query, tabType, tableName, isView, objectTypeRawValue, databaseName, schemaName
-        case sourceFileURL, sourceFileEncoding, erDiagramSchemaKey, objectRef, versionHistorySubject, queryParameters
+        case sourceFileURL, sourceFileEncoding, teamOrigin, erDiagramSchemaKey, objectRef, versionHistorySubject, queryParameters
         case isParameterPanelVisible, unrepeatableCall
         case sortColumns, sortSource, restoredPage, restoredPageSize, cursorOffset, cursorLength
         case collapsedFoldRanges
@@ -180,6 +183,8 @@ struct PersistedTab: Codable {
         schemaName = try container.decodeIfPresent(String.self, forKey: .schemaName)
         sourceFileURL = try container.decodeIfPresent(URL.self, forKey: .sourceFileURL)
         sourceFileEncoding = try container.decodeIfPresent(FileTextEncoding.self, forKey: .sourceFileEncoding)
+        // One a newer build shapes otherwise leaves a plain query tab, not a lost one.
+        teamOrigin = try? container.decodeIfPresent(TeamQueryOrigin.self, forKey: .teamOrigin)
         erDiagramSchemaKey = try container.decodeIfPresent(String.self, forKey: .erDiagramSchemaKey)
         objectRef = try container.decodeIfPresent(DatabaseObjectRef.self, forKey: .objectRef)
         versionHistorySubject = try container.decodeIfPresent(VersionHistorySubject.self, forKey: .versionHistorySubject)
@@ -777,6 +782,7 @@ struct TabQueryContent: Equatable {
     var sourceFileEncoding: FileTextEncoding?
     var diskChange: SourceFileDiskChange?
     var dismissedDiskChange: SourceFileDiskChange?
+    var teamOrigin: TeamQueryOrigin?
 
     static let maxPersistableQuerySize = 500_000
 
@@ -790,7 +796,8 @@ struct TabQueryContent: Equatable {
         savedFileStamp: FileStamp? = nil,
         sourceFileEncoding: FileTextEncoding? = nil,
         diskChange: SourceFileDiskChange? = nil,
-        dismissedDiskChange: SourceFileDiskChange? = nil
+        dismissedDiskChange: SourceFileDiskChange? = nil,
+        teamOrigin: TeamQueryOrigin? = nil
     ) {
         self.queryStorage = QueryStorage(query)
         self.queryParameters = queryParameters
@@ -802,6 +809,7 @@ struct TabQueryContent: Equatable {
         self.sourceFileEncoding = sourceFileEncoding
         self.diskChange = diskChange
         self.dismissedDiskChange = dismissedDiskChange
+        self.teamOrigin = teamOrigin
     }
 
     // Once the person edits the call it is their statement, and goes the way any typed statement does.
@@ -831,6 +839,7 @@ struct TabQueryContent: Equatable {
             && lhs.sourceFileEncoding == rhs.sourceFileEncoding
             && lhs.queryParameters == rhs.queryParameters
             && lhs.unrepeatableCall == rhs.unrepeatableCall
+            && lhs.teamOrigin == rhs.teamOrigin
             && (lhs.queryStorage === rhs.queryStorage || sameText(lhs.query, rhs.query))
             && sameText(lhs.savedFileContent, rhs.savedFileContent)
     }

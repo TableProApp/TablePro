@@ -371,7 +371,7 @@ struct MainContentView: View {
             hasStructureChanges: selectedStructureSession?.hasChanges ?? false,
             diagramEditsRevision: toolbarState.diagramEditsRevision,
             selectedTabId: tabManager.selectedTabId,
-            isFileDirty: tabManager.selectedTab?.content.isFileDirty ?? false,
+            isFileDirty: tabManager.selectedTab?.content.isDocumentDirty ?? false,
             hasCreateTablePending: toolbarState.hasCreateTablePending,
             hasPrincipalChanges: toolbarState.hasPrincipalChanges,
             hasTypeChanges: toolbarState.hasTypeChanges

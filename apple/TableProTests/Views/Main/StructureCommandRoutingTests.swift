@@ -129,6 +129,77 @@ struct StructureCommandRoutingTests {
         #expect(actions.resolvedRedoTitle == draft.redoMenuItemTitle)
     }
 
+    private final class UndoTarget {
+        var isMoved = true
+    }
+
+    // AppKit gives the keyboard only to a list that has a column.
+    private func makeWindowWithList(for coordinator: MainContentCoordinator) -> (NSWindow, SidebarOutlineView) {
+        let window = NSWindow()
+        window.isReleasedWhenClosed = false
+        let list = SidebarOutlineView()
+        list.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name")))
+        window.contentView = NSView()
+        window.contentView?.addSubview(list)
+        coordinator.contentWindow = window
+        return (window, list)
+    }
+
+    private func registerMove(on undoManager: UndoManager, _ target: UndoTarget) {
+        undoManager.registerUndo(withTarget: target) { [weak undoManager] target in
+            target.isMoved.toggle()
+            undoManager?.registerUndo(withTarget: target) { $0.isMoved.toggle() }
+        }
+        undoManager.setActionName("Move to Acme")
+    }
+
+    @Test("With the sidebar's list focused, Undo takes a move back whatever tab is in front", arguments: [true, false])
+    func sidebarUndoGoesFirst(createsTable: Bool) throws {
+        let (actions, coordinator) = makeSUT()
+        defer { coordinator.teardown() }
+        let (window, list) = makeWindowWithList(for: coordinator)
+        let undoManager = try #require(coordinator.browseUndoManager)
+        try #require(list.undoManager === undoManager)
+        if createsTable {
+            try showCreateTable(in: coordinator).changeManager.addNewColumn()
+        } else {
+            try showStructure(of: coordinator).changeManager.addNewColumn()
+        }
+        let tabTitle = actions.resolvedUndoTitle
+        let target = UndoTarget()
+        registerMove(on: undoManager, target)
+
+        window.makeFirstResponder(list)
+        try #require(window.firstResponder === list)
+        #expect(actions.canUndo)
+        #expect(actions.resolvedUndoTitle == undoManager.undoMenuItemTitle)
+        actions.undoChange()
+        #expect(!target.isMoved)
+
+        #expect(actions.canRedo)
+        #expect(actions.resolvedRedoTitle == undoManager.redoMenuItemTitle)
+        actions.redoChange()
+        #expect(target.isMoved)
+
+        window.makeFirstResponder(nil)
+        #expect(actions.resolvedUndoTitle == tabTitle)
+    }
+
+    @Test("With nothing of the sidebar's to undo, the tab in front keeps Undo")
+    func sidebarWithNothingToUndo() throws {
+        let (actions, coordinator) = makeSUT()
+        defer { coordinator.teardown() }
+        let (window, list) = makeWindowWithList(for: coordinator)
+        let session = try showStructure(of: coordinator)
+        session.changeManager.addNewColumn()
+        window.makeFirstResponder(list)
+        try #require(window.firstResponder === list)
+
+        #expect(actions.resolvedUndoTitle == session.undoMenuItemTitle)
+        actions.undoChange()
+        #expect(!session.hasChanges)
+    }
+
     // MARK: - Discard Changes
 
     @Test("Discard Changes follows the session's staged edits")
