@@ -123,6 +123,93 @@ struct MainContentCoordinatorAutoRefreshTests {
         withExtendedLifetime(paneState) {}
     }
 
+    @Test("Rows selected during a tick's read in a table without a primary key stay selected")
+    func unkeyedSelectionMadeMidReadIsKept() async {
+        let harness = AutoRefreshHarness()
+        defer { harness.tearDown() }
+        harness.coordinator.tabManager.mutate(tabId: harness.tabId) { $0.tableContext.primaryKeyColumns = [] }
+        let model = harness.coordinator.gridModel(forTab: harness.tabId)
+
+        let read = await harness.beginHeldTick()
+        model.selectRows([.existing(0)])
+        await harness.finishTick(read)
+
+        #expect(harness.loadedRowCount == 1)
+        #expect(model.selectedRowIDs == [.existing(0)])
+        #expect(harness.tab?.autoRefreshPause == .unkeyedSelection)
+        #expect(harness.tab?.autoRefreshInterval == .fiveSeconds)
+    }
+
+    @Test("A transaction opened during a tick's read holds its rows back")
+    func transactionOpenedMidReadHoldsTheRows() async {
+        let harness = AutoRefreshHarness()
+        defer { harness.tearDown() }
+        let tracker = DatabaseManager.shared.sessionTransactions
+        let key = SessionTransactionTracker.Key(connectionId: harness.connection.id, lane: nil)
+        defer { tracker.record(.idle, on: harness.driver, for: key) }
+
+        let read = await harness.beginHeldTick()
+        tracker.record(.inTransaction, on: harness.driver, for: key)
+        await harness.finishTick(read)
+
+        #expect(harness.loadedRowCount == 1)
+        #expect(harness.tab?.autoRefreshPause == .openTransaction)
+    }
+
+    @Test("A tick's read leaves the rows editable, and an edit staged meanwhile outlives it")
+    func editStagedMidReadIsKept() async {
+        let harness = AutoRefreshHarness()
+        defer { harness.tearDown() }
+        harness.makeEditable()
+
+        let read = await harness.beginHeldTick()
+        #expect(harness.coordinator.tabExecution.isExecuting(harness.tabId))
+        #expect(harness.coordinator.canEditActiveResult)
+        #expect(harness.coordinator.rowEditingCoordinator.inspectorStagingAvailability(tabId: harness.tabId) == .open)
+        harness.coordinator.stageInspectorFieldEdit(
+            columnIndex: 1, value: .text("edited"), rowIDs: [.existing(0)], continuity: .discrete
+        )
+        await harness.finishTick(read)
+
+        #expect(harness.coordinator.changeManager.hasChanges)
+        #expect(harness.loadedRowCount == 1)
+        #expect(harness.tab?.autoRefreshPause == .unsavedChanges)
+    }
+
+    @Test("A save ends the read a tick started, and its failure does not turn Auto Refresh off")
+    func saveEndsTheTicksRead() async {
+        let harness = AutoRefreshHarness()
+        defer { harness.tearDown() }
+
+        let read = await harness.beginHeldTick()
+        #expect(harness.coordinator.rowEditingCoordinator.beginSaveInFlight(tabId: harness.tabId))
+        #expect(!harness.coordinator.tabExecution.isExecuting(harness.tabId))
+        #expect(harness.coordinator.autoRefreshGate(forTab: harness.tabId).decision == .wait(.loading))
+        harness.coordinator.rowEditingCoordinator.endSaveInFlight()
+        harness.coordinator.tabManager.mutate(tabId: harness.tabId) { $0.execution.errorMessage = "Save failed" }
+        await harness.finishTick(read)
+
+        #expect(harness.loadedRowCount == 1, "rows read before the write must not land after it")
+        #expect(harness.tab?.autoRefreshInterval == .fiveSeconds)
+        #expect(harness.tab?.execution.errorMessage == "Save failed")
+    }
+
+    @Test("A load the user asks for replaces a tick's read instead of being refused")
+    func userLoadReplacesTheTicksRead() async throws {
+        let harness = AutoRefreshHarness()
+        defer { harness.tearDown() }
+
+        let read = await harness.beginHeldTick()
+        #expect(!harness.coordinator.tabExecution.isLocked(harness.tabId))
+        harness.coordinator.runQuery(onTab: harness.tabId, viewport: .firstRow)
+        #expect(harness.coordinator.tabExecution.isLocked(harness.tabId))
+        let load = try #require(harness.coordinator.queryTasks.task(for: harness.tabId))
+        await read.open()
+        await load.value
+
+        #expect(harness.loadedRowCount == 2)
+    }
+
     @Test("A tick waits while the tab's database holds an open transaction")
     func openTransactionPauses() async throws {
         let harness = AutoRefreshHarness()
@@ -289,6 +376,33 @@ private final class AutoRefreshHarness {
         await clock.waitUntilSleeping()
         clock.advance(by: .seconds(5))
         await clock.waitUntilSleeping()
+    }
+
+    // A tick whose read waits on the gate it returns.
+    func beginHeldTick() async -> AsyncGate {
+        let read = AsyncGate()
+        driver.holdReads(on: read)
+        start()
+        await clock.waitUntilSleeping()
+        clock.advance(by: .seconds(5))
+        await read.arrived(1)
+        return read
+    }
+
+    func finishTick(_ read: AsyncGate) async {
+        await read.open()
+        await clock.waitUntilSleeping()
+    }
+
+    func makeEditable() {
+        coordinator.tabManager.mutate(tabId: tabId) { $0.tableContext.isEditable = true }
+        coordinator.changeManager.configureForTable(
+            tableName: "jobs",
+            columns: ["id", "name"],
+            primaryKeyColumns: ["id"],
+            databaseType: .postgresql,
+            generatedColumns: []
+        )
     }
 
     func tearDown() {

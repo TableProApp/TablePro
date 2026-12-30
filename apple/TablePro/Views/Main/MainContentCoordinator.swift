@@ -1060,7 +1060,8 @@ final class MainContentCoordinator: ObservableObject {
         target: AIQueryTarget = .selectionOrStatementAtCursor
     ) {
         guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
-        guard !tabExecution.isExecuting(tabId) else {
+        // Refused during a tick's read, a sort, a filter or a page turn would change the query and leave the old rows under it.
+        guard !tabExecution.isLocked(tabId) else {
             traceExecutionBlocked(tabId: tabId, site: "runQuery")
             return
         }
@@ -1225,7 +1226,8 @@ final class MainContentCoordinator: ObservableObject {
                 if tabManager.selectedTabId != tabId {
                     declineTableLoad(for: tabId)
                 }
-                lazyLoadCurrentTabIfNeeded(trigger: trigger)
+                // Another tab's first load is no tick, whose rows may be dropped.
+                lazyLoadCurrentTabIfNeeded(trigger: trigger == .autoRefresh ? .userInitiated : trigger)
                 return
             }
             switch decision {

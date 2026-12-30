@@ -58,7 +58,9 @@ extension QueryExecutionCoordinator {
     }
 
     func startSingleRun(_ request: SingleRunRequest, onTab tabId: UUID) {
-        guard let run = TabRun.begin(onTab: tabId, parameters: request.bound?.parameters ?? [], in: parent) else { return }
+        guard let run = TabRun.begin(
+            onTab: tabId, parameters: request.bound?.parameters ?? [], trigger: request.trigger, in: parent
+        ) else { return }
         runSingle(request, in: run)
     }
 
@@ -203,8 +205,8 @@ extension QueryExecutionCoordinator {
                     schemaTask?.cancel()
                     return
                 }
-                // A menu or value window opened during the read names rows by position, so a tick's rows wait for the next one.
-                guard trigger != .autoRefresh || !parent.autoRefreshHeldByTransientUI(tabId) else {
+                // The tab may have changed since the tick, so its rows go in only if a refresh may still run.
+                guard trigger != .autoRefresh || parent.autoRefreshMayInstallRows(tabId) else {
                     schemaTask?.cancel()
                     return
                 }

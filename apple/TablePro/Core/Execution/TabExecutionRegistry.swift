@@ -63,6 +63,8 @@ internal struct TabExecutionRegistry {
         /// `COMMIT` is on the wire, and read by `stop` and `isStoppable` alone: a tab close, a
         /// retarget, a supersede and a lost session all end the claim regardless.
         var isUninterruptible = false
+        // A tick's read, whose rows are dropped if they would replace anything the user did meanwhile.
+        let yieldsToUser: Bool
     }
 
     private var entries: [UUID: Entry] = [:]
@@ -73,9 +75,13 @@ internal struct TabExecutionRegistry {
 
     internal init() {}
 
-    internal mutating func claim(_ tabId: UUID, startedAt: ContinuousClock.Instant = .now) -> TabExecutionClaim {
+    internal mutating func claim(
+        _ tabId: UUID,
+        startedAt: ContinuousClock.Instant = .now,
+        yieldsToUser: Bool = false
+    ) -> TabExecutionClaim {
         lastEpoch += 1
-        entries[tabId] = Entry(epoch: lastEpoch, startedAt: startedAt)
+        entries[tabId] = Entry(epoch: lastEpoch, startedAt: startedAt, yieldsToUser: yieldsToUser)
         stoppedEpochs.removeValue(forKey: tabId)
         contentEpochs[tabId] = lastEpoch
         return TabExecutionClaim(tabId: tabId, epoch: lastEpoch, startedAt: startedAt)
@@ -253,6 +259,15 @@ internal struct TabExecutionRegistry {
 
     internal func isExecuting(_ tabId: UUID) -> Bool {
         entries[tabId] != nil
+    }
+
+    internal func isYielding(_ tabId: UUID) -> Bool {
+        entries[tabId]?.yieldsToUser == true
+    }
+
+    // Whether the tab's execution refuses edits and other loads: every one but a tick's read does.
+    internal func isLocked(_ tabId: UUID) -> Bool {
+        isExecuting(tabId) && !isYielding(tabId)
     }
 
     internal func startedAt(_ tabId: UUID) -> ContinuousClock.Instant? {
