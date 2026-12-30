@@ -37,5 +37,5 @@ mod workspace_call;
 mod write_batch;
 
 pub use dialect::PgDialect;
-pub use driver::PgDriver;
+pub use driver::{KingbaseDriver, PgDriver};
 pub use pool::WORKSPACE_POOL_MAX_SIZE;
