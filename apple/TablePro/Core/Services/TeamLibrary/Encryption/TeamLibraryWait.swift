@@ -35,6 +35,12 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
                  .updateNeeded, .rotationBlocked: false
             }
         }
+
+        // An unencrypted library takes changes until its server's date.
+        var holdsMoves: Bool {
+            if case .encryptionRequired = self { return false }
+            return !yieldsToOthers
+        }
     }
 
     let teamID: String

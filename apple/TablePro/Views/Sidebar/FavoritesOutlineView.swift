@@ -15,27 +15,16 @@ internal struct FavoritesOutlineInput {
     internal let isNarrowingDatabases: Bool
     internal let tables: [FavoriteTableRow]
     internal let queryNodes: [FavoriteNode]
-    internal let teamQueries: [FavoritesOutlineTeamQuery]
+    internal let teamSections: [TeamLibrarySection]
     internal let renamingFolderId: UUID?
     internal let allFolders: [SQLFavoriteFolder]
     internal let teamLibraryTeams: [TeamLibraryTeam]
     internal let hasTeamLibraryConflicts: Bool
     internal var linkedFileGitStates: [UUID: LinkedFileGitState] = [:]
     internal var linkedFolderGitStates: [UUID: LinkedFolderGitMenuState] = [:]
-}
-
-internal struct FavoritesOutlineTeamQuery {
-    internal let id: String
-    internal let name: String
-    internal let detail: String?
-    internal let canWrite: Bool
-
-    internal init(_ query: TeamLibraryQuery) {
-        id = query.id
-        name = query.name
-        detail = query.detail
-        canWrite = query.canWrite
-    }
+    internal var moveRules = QueryMoveRules()
+    // My Queries keeps its header with no rows, so a team's first query has somewhere to be dropped.
+    internal var showsEmptyQueries = false
 }
 
 internal struct FavoritesOutlineActions {
@@ -45,6 +34,7 @@ internal struct FavoritesOutlineActions {
     // The folder whose rename ended, so the end of one never clears a request made for another.
     internal let cancelRename: (UUID) -> Void
     internal let performMenuCommand: (FavoritesMenuCommand) -> Void
+    internal var moveQueries: (QueryMoveRequest, UndoManager?, NSWindow?) -> Void = { _, _, _ in }
 }
 
 internal struct FavoritesOutlineView<Row: View>: NSViewRepresentable {
@@ -64,11 +54,12 @@ internal struct FavoritesOutlineView<Row: View>: NSViewRepresentable {
             outlineView: outlineView,
             configuration: SidebarOutlineScaffold.Configuration(
                 columnIdentifier: "FavoritesColumn",
-                allowsMultipleSelection: false,
+                allowsMultipleSelection: true,
                 rowSizePreference: rowSizePreference
             )
         )
         outlineView.setDraggingSourceOperationMask(.copy, forLocal: false)
+        outlineView.registerForDraggedTypes([.tableProSavedQuery])
 
         outlineView.dataSource = context.coordinator
         outlineView.delegate = context.coordinator
@@ -122,6 +113,41 @@ internal final class FavoritesNSOutlineView: SidebarOutlineView {
         favoritesCoordinator?.performMenuCommand(command)
     }
 
+    // Query > Saved Query, on the selected rows.
+    @objc internal func editSavedQuery(_ sender: Any?) {
+        perform(.edit)
+    }
+
+    @objc internal func copyToMyQueries(_ sender: Any?) {
+        perform(.copyToMyQueries)
+    }
+
+    @objc internal func moveSavedQueries(_ sender: Any?) {
+        guard let place = Self.destination(of: sender) else { return }
+        perform(.move(place))
+    }
+
+    @objc internal func showMoveStatus(_ sender: Any?) {
+        perform(.showMoveStatus)
+    }
+
+    @objc internal func cancelMove(_ sender: Any?) {
+        perform(.cancelMove)
+    }
+
+    private func perform(_ action: SavedQueryAction) {
+        guard let command = favoritesCoordinator?.command(for: action) else { return }
+        favoritesCoordinator?.performMenuCommand(command)
+    }
+
+    private func canPerform(_ action: SavedQueryAction?) -> Bool {
+        action.flatMap { favoritesCoordinator?.command(for: $0) } != nil
+    }
+
+    private static func destination(of sender: Any?) -> QueryPlace? {
+        ((sender as? NSMenuItem)?.representedObject as? SavedQueryDestination)?.place
+    }
+
     override internal func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
         case #selector(copyPath(_:)):
@@ -130,6 +156,16 @@ internal final class FavoritesNSOutlineView: SidebarOutlineView {
             return favoritesCoordinator?.selectedFilePath?.relative != nil
         case #selector(shareQuery(_:)):
             return ShareAvailability.isAvailable && favoritesCoordinator?.selectedShareCommand != nil
+        case #selector(editSavedQuery(_:)):
+            return canPerform(.edit)
+        case #selector(copyToMyQueries(_:)):
+            return canPerform(.copyToMyQueries)
+        case #selector(moveSavedQueries(_:)):
+            return canPerform(Self.destination(of: item).map(SavedQueryAction.move))
+        case #selector(showMoveStatus(_:)):
+            return canPerform(.showMoveStatus)
+        case #selector(cancelMove(_:)):
+            return canPerform(.cancelMove)
         default:
             return super.validateUserInterfaceItem(item)
         }
@@ -141,6 +177,8 @@ internal protocol FavoritesOutlineKeyHandling: AnyObject {
     var selectedFilePath: FavoriteFilePath? { get }
     // Share… for the selected saved query or linked file, nil for anything else.
     var selectedShareCommand: FavoritesMenuCommand? { get }
+    // What a Query > Saved Query command does to the selected rows; nil dims it.
+    func command(for action: SavedQueryAction) -> FavoritesMenuCommand?
     func performPrimaryAction()
     func performDelete()
     func performMenuCommand(_ command: FavoritesMenuCommand)

@@ -5,10 +5,7 @@
 
 import Foundation
 
-/// What a Favorites row can be selected for, and how that maps onto the selection the app persists.
 internal enum FavoritesOutlineSelection {
-    /// Section titles stand for nothing, so they refuse selection. Everything else is a real object,
-    /// including Team Library rows, which used to be plain buttons the keyboard could never reach.
     internal static func isSelectable(_ kind: FavoritesOutlineNode.Kind) -> Bool {
         guard case .header = kind else { return true }
         return false
@@ -26,12 +23,11 @@ internal enum FavoritesOutlineSelection {
             return .table(database: row.entry.database, schema: row.entry.schema, name: row.entry.name)
         case .query(let node):
             return .node(id: node.id)
-        case .teamQuery(let id, _, _):
-            return .node(id: FavoritesOutlineNode.teamQueryId(id))
+        case .team(let node):
+            return .node(id: node.id)
         }
     }
 
-    /// The id a persisted selection points at, so a reload can find the row again.
     internal static func nodeId(for selection: FavoriteSelection) -> String {
         switch selection {
         case .table(let database, let schema, let name):
@@ -41,7 +37,6 @@ internal enum FavoritesOutlineSelection {
         }
     }
 
-    /// Type-select needs the name a user would actually type. A section title is not one.
     internal static func matchString(for kind: FavoritesOutlineNode.Kind) -> String? {
         switch kind {
         case .header:
@@ -52,8 +47,8 @@ internal enum FavoritesOutlineSelection {
             return entry.database
         case .table(let row):
             return row.entry.name
-        case .teamQuery(_, let name, _):
-            return name
+        case .team(let node):
+            return node.name
         case .query(let node):
             switch node.content {
             case .favorite(let favorite): return favorite.name

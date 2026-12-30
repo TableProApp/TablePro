@@ -3,7 +3,7 @@ using TablePro.Interop;
 namespace TablePro.App.Model;
 
 // The core's Team Library and team key calls as the team models make them, so each model is tested without the core.
-public interface ITeamCalls : ITeamEncryptionCalls
+public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls
 {
     // The owner the engine's sign-in binds Team Library to, null while there is no engine. A Team Library call takes the
     // owner the caller read under the sign-in it means, and another account's engine refuses it.
@@ -106,4 +106,32 @@ public interface ITeamEncryptionCalls
     Task<TeamRestartPreview> GetTeamRestartPreviewAsync(TeamLibraryOwner owner, string teamId);
 
     Task<int> RemoveUnreadableTeamItemsAsync(TeamLibraryOwner owner, string teamId);
+}
+
+// The core's calls that move a saved query, or save and copy a team's own (core ADR 0157), with the owner as above.
+public interface IQueryMoveCalls
+{
+    Task<QueryMoveAnswer> MoveSavedQueriesAsync(
+        TeamLibraryOwner owner,
+        QueryPlace source,
+        QueryPlace target,
+        string? toFolder,
+        IReadOnlyList<TeamItemRef> items);
+
+    Task<IReadOnlyList<QueryMoveStatus>> GetQueryMovesAsync(TeamLibraryOwner owner);
+
+    Task<bool> AnswerQueryMoveAsync(
+        TeamLibraryOwner owner,
+        QueryMoveStatus move,
+        QueryMoveState.Differs? seen,
+        QueryMoveKeep keep);
+
+    Task DismissQueryMoveAsync(TeamLibraryOwner owner, QueryMoveStatus move);
+
+    Task<TeamPublish> SaveTeamQueryAsync(TeamLibraryOwner owner, string teamId, TeamQueryEdit opened, TeamQueryEdit edited);
+
+    Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
+        TeamLibraryOwner owner,
+        string teamId,
+        IReadOnlyList<TeamItemRef> items);
 }

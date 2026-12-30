@@ -121,8 +121,14 @@ public sealed record TeamQueryEdit(
 // After the pass a publish starts: Edits 0 when the team already held everything as sent. Conflicts wait for Keep mine
 // or Keep theirs; Unsent stay on this device, with the pass's error code. SecretsLeftOut says why the connections went
 // up without their passwords (sync.team_library.passwords_off, .not_confirmed, .rotation_due, .passwords_role or
-// .interactive_sign_in_required).
-public sealed record TeamPublish(int Edits, int Conflicts, int Unsent, string? Problem, string? SecretsLeftOut = null);
+// .interactive_sign_in_required). LeftOut are the items of a publish of everything that a move has, which it didn't send.
+public sealed record TeamPublish(
+    int Edits,
+    int Conflicts,
+    int Unsent,
+    string? Problem,
+    string? SecretsLeftOut = null,
+    IReadOnlyList<TeamItemRef>? LeftOut = null);
 
 public enum UnsentTeamEditState
 {
@@ -342,17 +348,7 @@ public sealed partial class TableProSync
         ArgumentNullException.ThrowIfNull(queries);
         Native.TeamFolderArg[] folderArgs =
             [.. folders.Select(folder => new Native.TeamFolderArg(folder.Id, folder.Name, folder.ParentId, folder.SortOrder))];
-        Native.TeamQueryArg[] queryArgs =
-        [
-            .. queries.Select(query => new Native.TeamQueryArg(
-                query.Id,
-                query.Name,
-                query.Query,
-                query.Keyword,
-                query.FolderId,
-                query.ConnectionId,
-                query.SortOrder)),
-        ];
+        Native.TeamQueryArg[] queryArgs = [.. queries.Select(Mapping.Query)];
         return Mapping.Publish(await CoreCall.RunAsync(
             () => _service.PublishTeamSavedQueries(expected, teamId, folderArgs, queryArgs)).ConfigureAwait(false));
     }

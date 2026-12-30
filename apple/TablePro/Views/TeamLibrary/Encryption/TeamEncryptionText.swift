@@ -414,9 +414,9 @@ internal enum TeamEncryptionText {
         return TeamKeysFailureText.message(error)
     }
 
-    // Only the owner's Mac encrypts a library.
-    static func failure(code: String) -> String {
-        text(code, isOwner: true) ?? TeamKeysFailureText.message(code: code)
+    // Only the owner's Mac encrypts a library, so its codes speak to the owner unless told otherwise.
+    static func failure(code: String, isOwner: Bool = true) -> String {
+        text(code, isOwner: isOwner) ?? TeamKeysFailureText.message(code: code)
     }
 
     private static func text(_ code: String, isOwner: Bool) -> String? {

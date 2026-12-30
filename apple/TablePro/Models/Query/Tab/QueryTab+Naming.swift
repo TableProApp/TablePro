@@ -9,16 +9,16 @@ extension QueryTab {
         automaticTitle ?? title
     }
 
-    // A file tab is named by its file, and every other kind by what it shows.
+    // A file or a team's query names its tab, and every other kind by what it shows.
     var canBeRenamed: Bool {
-        tabType == .query && content.sourceFileURL == nil
+        tabType == .query && !content.hasDocument
     }
 
     // The one test move, merge and reopen share: only a number the app handed out gives way to a repeat.
     var renumbersOnCollision: Bool {
         tabType == .query
             && automaticTitle == nil
-            && content.sourceFileURL == nil
+            && !content.hasDocument
             && Self.isDefaultQueryTitle(title)
     }
 
@@ -29,7 +29,7 @@ extension QueryTab {
     // Holds nothing of the user's, a name included, so a linked file or an opened query may take it over.
     var isBlankQueryTab: Bool {
         tabType == .query
-            && content.sourceFileURL == nil
+            && !content.hasDocument
             && !isNamedByUser
             && content.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

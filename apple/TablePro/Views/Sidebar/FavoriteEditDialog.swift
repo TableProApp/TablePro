@@ -10,6 +10,7 @@ import TableProAutocomplete
 internal struct FavoriteDialogQuery: Identifiable {
     let id = UUID()
     let query: String
+    var onSaved: @MainActor () -> Void = {}
 }
 
 internal struct FavoriteEditDialog: View {
@@ -20,6 +21,7 @@ internal struct FavoriteEditDialog: View {
     let initialQuery: String?
     let folderId: UUID?
     let folders: [SQLFavoriteFolder]
+    let onSaved: @MainActor () -> Void
 
     @State private var name: String
     @State private var query: String
@@ -80,8 +82,10 @@ internal struct FavoriteEditDialog: View {
         favorite: SQLFavorite? = nil,
         initialQuery: String? = nil,
         folderId: UUID? = nil,
-        folders: [SQLFavoriteFolder] = []
+        folders: [SQLFavoriteFolder] = [],
+        onSaved: @escaping @MainActor () -> Void = {}
     ) {
+        self.onSaved = onSaved
         self.connectionId = connectionId
         self.favorite = favorite
         self.initialQuery = initialQuery
@@ -278,6 +282,7 @@ internal struct FavoriteEditDialog: View {
                 success = await SQLFavoriteManager.shared.addFavorite(draft.newFavorite())
             }
             if success {
+                onSaved()
                 dismiss()
             } else {
                 isSaving = false

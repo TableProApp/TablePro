@@ -15,7 +15,8 @@ public sealed record TeamQuery(
     string? FolderId,
     long SortOrder,
     string? UpdatedBy,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    string? ConnectionId = null);
 
 public sealed record TeamFolder(
     string Team,
@@ -51,6 +52,9 @@ public abstract record TeamPublishOutcome
     private TeamPublishOutcome()
     {
     }
+
+    // Items a publish of everything didn't send, since a move has them.
+    public int LeftOut { get; init; }
 
     public sealed record Unchanged : TeamPublishOutcome
     {
@@ -115,7 +119,8 @@ public static class TeamItems
             Text(fields, "folder_client_id"),
             Number(fields, "sort_order"),
             item.UpdatedBy,
-            item.UpdatedAt);
+            item.UpdatedAt,
+            Text(fields, "connection_client_id"));
     }
 
     public static TeamFolder? Folder(string team, TeamItem item)
@@ -170,18 +175,22 @@ public static class TeamItems
     public static string WriterKey(string scope, string kind, string id) =>
         scope + "\n" + kind + "\n" + id.ToLowerInvariant();
 
-    // Every saved query and folder this computer holds, as a publish sends them: ids in upper-case UUID text.
+    // Every saved query and folder this computer holds but those on their way, as a publish sends them: ids in upper-case
+    // UUID text.
     public static (IReadOnlyList<TeamFolderEdit> Folders, IReadOnlyList<TeamQueryEdit> Queries) Edits(
-        SavedQueryContents contents)
+        SavedQueryContents contents,
+        IReadOnlySet<QueryItemKey> leftOut)
     {
         ArgumentNullException.ThrowIfNull(contents);
+        ArgumentNullException.ThrowIfNull(leftOut);
+        bool Goes(TeamItemKind kind, Guid id) => !leftOut.Contains(new QueryItemKey(kind, Id(id)));
         return (
-            [.. contents.Folders.Select(folder => new TeamFolderEdit(
+            [.. contents.Folders.Where(folder => Goes(TeamItemKind.Folder, folder.Id)).Select(folder => new TeamFolderEdit(
                 Id(folder.Id),
                 folder.Name,
                 folder.ParentId is { } parent ? Id(parent) : null,
                 folder.Order))],
-            [.. contents.Queries.Select(query => new TeamQueryEdit(
+            [.. contents.Queries.Where(query => Goes(TeamItemKind.Query, query.Id)).Select(query => new TeamQueryEdit(
                 Id(query.Id),
                 query.Name,
                 query.Sql,
@@ -218,7 +227,7 @@ public static class TeamItems
 // Team Library on the core engine (core ADR 0054) for the sign-in in front: the teams and their saved queries, the
 // edits the teams have not taken yet, and what both sides changed. Nothing of a sign-in shows once it ends, and a
 // publish is bound to the sign-in shown when its team was picked. Everything runs on the UI thread.
-public sealed class TeamLibraryModel
+public sealed partial class TeamLibraryModel
 {
     private static readonly HashSet<string> Retryable = new(StringComparer.Ordinal)
     {
@@ -336,7 +345,9 @@ public sealed class TeamLibraryModel
     }
 
     // A failed read keeps what shows. Another sign-in clears it all first.
-    public async Task RefreshAsync()
+    public Task RefreshAsync() => _reading = ReadAsync();
+
+    private async Task ReadAsync()
     {
         FollowSignIn();
         if (_shown is null)
@@ -354,6 +365,7 @@ public sealed class TeamLibraryModel
             var statuses = await calls.GetTeamScopeStatusAsync(owner).ConfigureAwait(true);
             var unsent = await calls.GetUnsentTeamEditsAsync(owner).ConfigureAwait(true);
             var conflicts = await calls.GetConflictsAsync().ConfigureAwait(true);
+            var moves = await calls.GetQueryMovesAsync(owner).ConfigureAwait(true);
             if (generation != _generation)
             {
                 return;
@@ -363,6 +375,7 @@ public sealed class TeamLibraryModel
             Teams = [.. teams.Select(TeamItems.View)];
             Statuses = statuses;
             Unsent = unsent;
+            _moves = moves;
             LoadFailure = null;
             if (read == _conflictReads)
             {
@@ -424,13 +437,26 @@ public sealed class TeamLibraryModel
     }
 
     // Every saved query and folder this computer holds: the core removes what this computer published and no longer
-    // holds.
+    // holds. Read gives them once the team's keys exist and no move runs, and after the moves are listed, or one that
+    // ended meanwhile would go up as a second copy.
     public Task<TeamPublishOutcome> PublishSavedQueriesAsync(
         TeamDestination destination,
-        IReadOnlyList<TeamFolderEdit> folders,
-        IReadOnlyList<TeamQueryEdit> queries) =>
-        PublishAsync(destination, (calls, owner) =>
-            calls.PublishTeamSavedQueriesAsync(owner, destination.TeamId, folders, queries));
+        Func<Task<SavedQueryContents>> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        return PublishAsync(destination, (calls, owner) => OneAtATimeAsync(async () =>
+        {
+            var leftOut = QueryMoveList.LeftOutOfPublish(await calls.GetQueryMovesAsync(owner).ConfigureAwait(true));
+            var contents = await read().ConfigureAwait(true);
+            var (folders, queries) = TeamItems.Edits(contents, leftOut);
+            var publish = await calls.PublishTeamSavedQueriesAsync(owner, destination.TeamId, folders, queries)
+                .ConfigureAwait(true);
+            var stayed = contents.Folders.Select(folder => new TeamItemRef(TeamItemKind.Folder, folder.Id.ToString()))
+                .Concat(contents.Queries.Select(query => new TeamItemRef(TeamItemKind.Query, query.Id.ToString())))
+                .Where(item => leftOut.Contains(QueryItemKey.Of(item)));
+            return publish with { LeftOut = [.. stayed.Concat(publish.LeftOut ?? []).DistinctBy(QueryItemKey.Of)] };
+        }));
+    }
 
     // The saved connections named: the core seals the passwords they sign in with for the team.
     public Task<TeamPublishOutcome> PublishConnectionsAsync(TeamDestination destination, IReadOnlyList<Guid> connections) =>
@@ -578,6 +604,7 @@ public sealed class TeamLibraryModel
         Statuses = [];
         Unsent = [];
         Conflicts = [];
+        _moves = [];
         LoadFailure = null;
         ConflictFailure = null;
         Changed?.Invoke(this, EventArgs.Empty);
@@ -592,6 +619,12 @@ public sealed class TeamLibraryModel
     public static TeamPublishOutcome Outcome(TeamPublish publish)
     {
         ArgumentNullException.ThrowIfNull(publish);
+        var outcome = Ended(publish);
+        return publish.LeftOut is { Count: > 0 } left ? outcome with { LeftOut = left.Count } : outcome;
+    }
+
+    private static TeamPublishOutcome Ended(TeamPublish publish)
+    {
         if (publish.Conflicts > 0)
         {
             return new TeamPublishOutcome.Conflicts(publish.Conflicts);

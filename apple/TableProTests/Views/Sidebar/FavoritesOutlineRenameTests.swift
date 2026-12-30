@@ -42,7 +42,7 @@ private struct OutlineHarness: View {
                     isNarrowingDatabases: false,
                     tables: [],
                     queryNodes: FavoritesTreeBuilder.build(folders: model.folders, favorites: model.favorites),
-                    teamQueries: [],
+                    teamSections: [],
                     renamingFolderId: model.renamingFolderId,
                     allFolders: model.folders,
                     teamLibraryTeams: [],
