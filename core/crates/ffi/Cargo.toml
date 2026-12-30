@@ -21,9 +21,11 @@ engines = [
     "cloudflared1",
     "cloudflarer2sql",
     "duckdb",
+    "elasticsearch",
     "etcd",
     "firestore",
     "hana",
+    "influxdb",
     "kafka",
     "kingbasees",
     "libsql",
@@ -31,6 +33,7 @@ engines = [
     "mongodb",
     "mssql",
     "mysql",
+    "neo4j",
     "oracle",
     "postgres",
     "qdrant",
@@ -39,7 +42,9 @@ engines = [
     "spanner",
     "sqlite",
     "starrocks",
+    "surrealdb",
     "trino",
+    "typesense",
     "weaviate",
 ]
 # One feature per engine, for an app that links only some, as Android does.
@@ -50,9 +55,11 @@ clickhouse = ["dep:tablepro-driver-clickhouse"]
 cloudflared1 = ["dep:tablepro-driver-cloudflared1"]
 cloudflarer2sql = ["dep:tablepro-driver-cloudflarer2sql"]
 duckdb = ["dep:tablepro-driver-duckdb"]
+elasticsearch = ["dep:tablepro-driver-elasticsearch"]
 etcd = ["dep:tablepro-driver-etcd"]
 firestore = ["dep:tablepro-driver-firestore"]
 hana = ["dep:tablepro-driver-hana"]
+influxdb = ["dep:tablepro-driver-influxdb"]
 kafka = ["dep:tablepro-driver-kafka"]
 # KingbaseES ships inside the PostgreSQL crate, so its engine comes with postgres.
 kingbasees = ["postgres"]
@@ -61,6 +68,7 @@ memcached = ["dep:tablepro-driver-memcached"]
 mongodb = ["dep:tablepro-driver-mongodb"]
 mssql = ["dep:tablepro-driver-mssql"]
 mysql = ["dep:tablepro-driver-mysql"]
+neo4j = ["dep:tablepro-driver-neo4j"]
 postgres = ["dep:tablepro-driver-postgres"]
 qdrant = ["dep:tablepro-driver-qdrant"]
 redis = ["dep:tablepro-driver-redis"]
@@ -69,7 +77,9 @@ spanner = ["dep:tablepro-driver-spanner"]
 sqlite = ["dep:tablepro-driver-sqlite"]
 # StarRocks ships inside the MySQL crate, so its engine comes with mysql.
 starrocks = ["mysql"]
+surrealdb = ["dep:tablepro-driver-surrealdb"]
 trino = ["dep:tablepro-driver-trino"]
+typesense = ["dep:tablepro-driver-typesense"]
 weaviate = ["dep:tablepro-driver-weaviate"]
 # The one engine the Apple apps run on the core (docs/decisions/0010-macos-on-the-core.md).
 oracle = ["dep:tablepro-driver-oracle"]
@@ -100,15 +110,18 @@ tablepro-driver-clickhouse = { workspace = true, optional = true }
 tablepro-driver-cloudflared1 = { workspace = true, optional = true }
 tablepro-driver-cloudflarer2sql = { workspace = true, optional = true }
 tablepro-driver-duckdb = { workspace = true, optional = true }
+tablepro-driver-elasticsearch = { workspace = true, optional = true }
 tablepro-driver-etcd = { workspace = true, optional = true }
 tablepro-driver-firestore = { workspace = true, optional = true }
 tablepro-driver-hana = { workspace = true, optional = true }
+tablepro-driver-influxdb = { workspace = true, optional = true }
 tablepro-driver-kafka = { workspace = true, optional = true }
 tablepro-driver-libsql = { workspace = true, optional = true }
 tablepro-driver-memcached = { workspace = true, optional = true }
 tablepro-driver-mongodb = { workspace = true, optional = true }
 tablepro-driver-mssql = { workspace = true, optional = true }
 tablepro-driver-mysql = { workspace = true, optional = true }
+tablepro-driver-neo4j = { workspace = true, optional = true }
 tablepro-driver-oracle = { workspace = true, optional = true }
 tablepro-driver-postgres = { workspace = true, optional = true }
 tablepro-driver-qdrant = { workspace = true, optional = true }
@@ -117,6 +130,8 @@ tablepro-driver-spanner = { workspace = true, optional = true }
 tablepro-driver-trino = { workspace = true, optional = true }
 tablepro-driver-redis = { workspace = true, optional = true }
 tablepro-driver-sqlite = { workspace = true, optional = true }
+tablepro-driver-surrealdb = { workspace = true, optional = true }
+tablepro-driver-typesense = { workspace = true, optional = true }
 tablepro-driver-weaviate = { workspace = true, optional = true }
 tablepro-foreign-import.workspace = true
 tablepro-keys.workspace = true

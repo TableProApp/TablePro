@@ -4,7 +4,8 @@ use tablepro_core::sql_syntax::{SqlGrammar, SyntaxKind, syntax_tokens};
 use crate::window_abi::{TpStatementSpan, TpSyntaxToken};
 
 // Indexed by the grammar codes of `tablepro_syntax_tokens`, in `SqlGrammar`'s declaration order.
-const GRAMMARS: [SqlGrammar; 10] = [
+// Etcd keeps its slot though no driver links it yet, so the codes past it stay put.
+const GRAMMARS: [SqlGrammar; 16] = [
     SqlGrammar::PostgreSql,
     SqlGrammar::MySql,
     SqlGrammar::Sqlite,
@@ -15,6 +16,12 @@ const GRAMMARS: [SqlGrammar; 10] = [
     SqlGrammar::Oracle,
     SqlGrammar::Redis,
     SqlGrammar::Mongo,
+    SqlGrammar::Surreal,
+    SqlGrammar::Cypher,
+    SqlGrammar::Etcd,
+    SqlGrammar::Elasticsearch,
+    SqlGrammar::Influx,
+    SqlGrammar::Typesense,
 ];
 
 // How an editor reads its text, for the calls that take no session; in `SqlGrammar`'s declaration order.
@@ -30,7 +37,12 @@ pub enum SqlGrammarTag {
     Oracle,
     Redis,
     Mongo,
+    Surreal,
+    Cypher,
     Etcd,
+    Elasticsearch,
+    Influx,
+    Typesense,
 }
 
 impl From<SqlGrammarTag> for SqlGrammar {
@@ -46,7 +58,12 @@ impl From<SqlGrammarTag> for SqlGrammar {
             SqlGrammarTag::Oracle => Self::Oracle,
             SqlGrammarTag::Redis => Self::Redis,
             SqlGrammarTag::Mongo => Self::Mongo,
+            SqlGrammarTag::Surreal => Self::Surreal,
+            SqlGrammarTag::Cypher => Self::Cypher,
             SqlGrammarTag::Etcd => Self::Etcd,
+            SqlGrammarTag::Elasticsearch => Self::Elasticsearch,
+            SqlGrammarTag::Influx => Self::Influx,
+            SqlGrammarTag::Typesense => Self::Typesense,
         }
     }
 }
