@@ -1744,9 +1744,15 @@ fn sqlparser_semicolons(grammar: SqlGrammar, text: &str) -> Result<Vec<usize>, T
         SqlGrammar::DuckDb => &DuckDbDialect {},
         SqlGrammar::Cql => &GenericDialect {},
         SqlGrammar::Oracle => &OracleDialect {},
-        // Commands and the shell have no SQL tokenizer to agree with, and
-        // no agreed case is a Redis or a MongoDB one.
-        SqlGrammar::Redis | SqlGrammar::Mongo => return Ok(Vec::new()),
+        // The engines whose language is not SQL have no SQL tokenizer to agree with.
+        SqlGrammar::Redis
+        | SqlGrammar::Mongo
+        | SqlGrammar::Surreal
+        | SqlGrammar::Cypher
+        | SqlGrammar::Etcd
+        | SqlGrammar::Elasticsearch
+        | SqlGrammar::Influx
+        | SqlGrammar::Typesense => return Ok(Vec::new()),
     };
     let tokens = Tokenizer::new(dialect, text)
         .with_unescape(false)
@@ -1931,4 +1937,34 @@ fn a_qualified_name_and_a_range_keep_their_dots() {
         .map(|token| &text[token.range.clone()])
         .collect();
     assert_eq!(numbers, ["1", "2", "1", "2"]);
+}
+
+// The engines whose language has its own module in `sql_syntax` route
+// `statement_access` to it. The module's own tests cover each in depth;
+// this checks the dispatch is wired from the public boundary.
+#[test]
+fn the_new_engine_grammars_tell_reads_from_writes() {
+    let cases = [
+        (SqlGrammar::Surreal, "SELECT * FROM person", StatementAccess::Read),
+        (SqlGrammar::Surreal, "CREATE person SET name = 'ann'", StatementAccess::Write),
+        (SqlGrammar::Surreal, "REMOVE TABLE person", StatementAccess::Destructive),
+        (SqlGrammar::Cypher, "MATCH (n) RETURN n", StatementAccess::Read),
+        (SqlGrammar::Cypher, "CREATE (n:Person)", StatementAccess::Write),
+        (SqlGrammar::Cypher, "MATCH (n) DETACH DELETE n", StatementAccess::Destructive),
+        (SqlGrammar::Etcd, "get /a", StatementAccess::Read),
+        (SqlGrammar::Etcd, "put a b", StatementAccess::Write),
+        (SqlGrammar::Etcd, "del a --prefix", StatementAccess::Destructive),
+        (SqlGrammar::Elasticsearch, "GET /books/_search\n{}", StatementAccess::Read),
+        (SqlGrammar::Elasticsearch, "POST /books/_doc\n{}", StatementAccess::Write),
+        (SqlGrammar::Elasticsearch, "DELETE /books", StatementAccess::Destructive),
+        (SqlGrammar::Influx, "SHOW DATABASES", StatementAccess::Read),
+        (SqlGrammar::Influx, "CREATE DATABASE d", StatementAccess::Write),
+        (SqlGrammar::Influx, "DROP MEASUREMENT cpu", StatementAccess::Destructive),
+        (SqlGrammar::Typesense, "GET /collections", StatementAccess::Read),
+        (SqlGrammar::Typesense, "POST /collections/books/documents\n{}", StatementAccess::Write),
+        (SqlGrammar::Typesense, "DELETE /collections/books", StatementAccess::Destructive),
+    ];
+    for (grammar, text, access) in cases {
+        assert_eq!(statement_access(text, grammar), access, "{grammar:?}: {text}");
+    }
 }

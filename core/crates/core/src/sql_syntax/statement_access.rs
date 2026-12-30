@@ -230,6 +230,12 @@ pub fn statement_access(sql: &str, grammar: SqlGrammar) -> StatementAccess {
     match grammar {
         SqlGrammar::Redis => return crate::sql_syntax::redis::script_access(sql),
         SqlGrammar::Mongo => return crate::sql_syntax::mongo::script_access(sql),
+        SqlGrammar::Surreal => return crate::sql_syntax::surreal::script_access(sql),
+        SqlGrammar::Cypher => return crate::sql_syntax::cypher::script_access(sql),
+        SqlGrammar::Etcd => return crate::sql_syntax::etcd::script_access(sql),
+        SqlGrammar::Elasticsearch => return crate::sql_syntax::elasticsearch::script_access(sql),
+        SqlGrammar::Influx => return crate::sql_syntax::influx::script_access(sql),
+        SqlGrammar::Typesense => return crate::sql_syntax::typesense::script_access(sql),
         _ => {}
     }
     let written = access_as_sent(sql, grammar, CLIENT_SPLITS);

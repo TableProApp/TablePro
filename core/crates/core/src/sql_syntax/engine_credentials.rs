@@ -18,6 +18,12 @@ impl SqlGrammar {
             "oracle" | "Oracle" => Some(Self::Oracle),
             "redis" | "Redis" => Some(Self::Redis),
             "mongodb" | "MongoDB" => Some(Self::Mongo),
+            "surrealdb" | "SurrealDB" => Some(Self::Surreal),
+            "neo4j" | "Neo4j" => Some(Self::Cypher),
+            "etcd" => Some(Self::Etcd),
+            "elasticsearch" | "Elasticsearch" => Some(Self::Elasticsearch),
+            "influxdb" | "InfluxDB" => Some(Self::Influx),
+            "typesense" | "Typesense" => Some(Self::Typesense),
             _ => None,
         }
     }
@@ -27,7 +33,8 @@ impl SqlGrammar {
         classify_for_history(self, self.credential_rules(), sql)
     }
 
-    // Redis and MongoDB carry a secret in a command's arguments, which their own rules read.
+    // The engines whose language is not SQL carry a secret in a command's arguments, which their own module reads
+    // (`classify_for_history` dispatches to it), so the rules here are never consulted for them.
     const fn credential_rules(self) -> &'static CredentialRules {
         match self {
             Self::PostgreSql => &POSTGRESQL,
@@ -38,7 +45,14 @@ impl SqlGrammar {
             Self::DuckDb => &DUCKDB,
             Self::Cql => &CQL,
             Self::Oracle => &ORACLE,
-            Self::Redis | Self::Mongo => &ARGUMENTS,
+            Self::Redis
+            | Self::Mongo
+            | Self::Surreal
+            | Self::Cypher
+            | Self::Etcd
+            | Self::Elasticsearch
+            | Self::Influx
+            | Self::Typesense => &ARGUMENTS,
         }
     }
 }
