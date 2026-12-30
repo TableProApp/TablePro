@@ -1,0 +1,121 @@
+// Computers of Ana's whose approval a restore undid, or that were still waiting for one. Each gets in again, by asking or
+// with the recovery key, and nothing written on it is lost.
+
+use tablepro_sync::api::key_flows::ApprovalFlows;
+use tablepro_sync::api::team_library::TeamLibraryControl;
+
+use crate::computer::Computer;
+use crate::rehearsal::Rehearsal;
+use crate::restored::small_library;
+use crate::stack::{Backup, in_the_database, kill_server};
+use crate::team::{Step, check, convert_to_the_end, settle};
+
+enum Way {
+    Asks,
+    Recovers,
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_computer_approved_after_the_backup_asks_again() {
+    Box::pin(approved_after_the_backup(Way::Asks)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn a_computer_approved_after_the_backup_recovers() {
+    Box::pin(approved_after_the_backup(Way::Recovers)).await;
+}
+
+async fn approved_after_the_backup(way: Way) {
+    let mut team = Box::pin(encrypted()).await;
+    let second = another(&team, "Second").await;
+    let backup = Backup::taken().await;
+    second.approved_by(&team.ana).await;
+    settle(&[&second]).await;
+    let everyone = [&second, &team.ana, &team.ben, &team.chi];
+    reads(&team, "approved after the backup", &everyone).await;
+
+    let down = kill_server().await;
+    let edit = team.library.change_query(team.library.queries[0].id);
+    let saved = second
+        .sync()
+        .save_team_queries(team.team, Vec::new(), vec![edit])
+        .await
+        .expect("an edit kept while the server is away");
+    assert!(saved.unsent > 0, "{saved:?}");
+    down.restore(&backup).await;
+    down.start().await;
+    settle(&[&team.ana, &team.ben, &team.chi, &second]).await;
+    assert!(!second.is_approved().await, "the server knows of no approval");
+
+    match way {
+        Way::Asks => {
+            second.approved_by(&team.ana).await;
+            reads(&team, "approved again", &[&second, &team.ana, &team.ben, &team.chi]).await;
+        }
+        Way::Recovers => recovers(&team, &second, "recovered").await,
+    }
+}
+
+// One asked just before the restore and hears of both new epochs. The other was off all along.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires a tablepro-cloud stack"]
+async fn computers_waiting_through_two_restores_get_in() {
+    let team = Box::pin(encrypted()).await;
+    let asks = another(&team, "Asks").await;
+    let off = another(&team, "Off").await;
+    let backup = Backup::taken().await;
+    asks.keys().request_approval().await.expect("a request");
+    settle(&[&team.ana, &asks]).await;
+    for _ in 0..2 {
+        let down = kill_server().await;
+        down.restore(&backup).await;
+        down.start().await;
+        settle(&[&team.ana, &team.ben, &team.chi, &asks]).await;
+    }
+    asks.approved_by(&team.ana).await;
+    let everyone = [&asks, &team.ana, &team.ben, &team.chi];
+    reads(&team, "asked after two restores", &everyone).await;
+    recovers(&team, &off, "recovered after two restores").await;
+}
+
+pub async fn encrypted() -> Rehearsal {
+    let mut team = Box::pin(Rehearsal::started(small_library())).await;
+    Box::pin(team.confirm(&team.chi)).await;
+    team.turn_on().await;
+    convert_to_the_end(&team.ana, team.team).await;
+    // What is written from here on was never in the clear.
+    team.library.new_mark();
+    team
+}
+
+// Signed in and not approved.
+pub async fn another(team: &Rehearsal, label: &str) -> Computer {
+    let mut computer = Computer::signed_in(&team.stack, &team.ana.user, label).await;
+    computer.open().await;
+    settle(&[&computer]).await;
+    assert!(!computer.is_approved().await);
+    computer
+}
+
+// The recovery key makes new account keys, which leaves Ana's other computers out until each is approved again. What it
+// does to the teammates is `recovered.rs`'s.
+async fn recovers(team: &Rehearsal, computer: &Computer, name: &str) {
+    computer.recover(&team.ana).await;
+    settle(&[computer, &team.ana]).await;
+    assert!(!team.ana.is_approved().await, "{name}");
+    team.ana.approved_by(computer).await;
+    reads(team, name, &[computer, &team.ana]).await;
+}
+
+async fn reads(team: &Rehearsal, name: &str, computers: &[&Computer]) {
+    let step = Step {
+        name,
+        reads: computers,
+        kept_out: &[],
+    };
+    check(team.team, &team.library, step).await;
+    let found = in_the_database(&[team.library.mark.clone()]).await;
+    assert!(found.is_empty(), "{name}: the database holds {found:?}");
+}

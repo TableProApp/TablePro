@@ -15,7 +15,7 @@ use crate::team::{
     Step, check, check_unencrypted, convert_to_the_end, convert_until_asked, decide, encryption, settle, shows, went_up,
 };
 
-fn small_library() -> Library {
+pub fn small_library() -> Library {
     let mut library = Library::new();
     let folder = library.add_folder("Reports", None);
     for name in ["Orders", "Signups", "Refunds"] {
