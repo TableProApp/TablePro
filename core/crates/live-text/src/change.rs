@@ -1,18 +1,30 @@
+use std::fmt;
+
 use crate::error::{EditError, TextError};
 use crate::shape::{Builder, First, Part, Shape, Walk};
-use crate::text::{self, Text};
+use crate::text::{self, Hidden, Text};
 use crate::wire;
 
 // Far above any text a session holds, and low enough that no sum of lengths overflows.
 const MAX_LENGTH: usize = 1 << 28;
 
 /// Replaces `delete` units at `at`. In a list, every `at` is a place in the text before the first of them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Edit {
     pub at: u32,
     pub delete: u32,
     /// UTF-16, since an editor may hand over half of a surrogate pair.
     pub insert: Vec<u16>,
+}
+
+impl fmt::Debug for Edit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Edit")
+            .field("at", &self.at)
+            .field("delete", &self.delete)
+            .field("insert", &Hidden(self.insert.len()))
+            .finish()
+    }
 }
 
 impl Edit {
@@ -30,10 +42,19 @@ impl Edit {
 }
 
 // `inserted` is the text of all inserts in order. Adjusting a change never touches it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Change {
     pub(crate) shape: Shape,
     pub(crate) inserted: Vec<u16>,
+}
+
+impl fmt::Debug for Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Change")
+            .field("shape", &self.shape)
+            .field("inserted", &Hidden(self.inserted.len()))
+            .finish()
+    }
 }
 
 // `Deletes` leaves the inserts for later batches, for a change that is too long only on the way.

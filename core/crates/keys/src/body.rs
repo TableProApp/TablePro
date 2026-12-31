@@ -411,8 +411,16 @@ fn parse_wrap(target: WrapTarget, value: &JsonValue) -> Result<WrapBody, KeysErr
 
 // The clear fields of a `secret_envelope` or a `history_entry`: `suite`, `kv`, `nonce`, `ct`.
 pub fn parse_sealed(fields: &[u8]) -> Result<Sealed, KeysError> {
-    let value = parse_fields(fields)?;
-    let mut members = Members::of(&value)?;
+    sealed_of(&parse_fields(fields)?)
+}
+
+// A snapshot of a live log is no record, and can be longer than one.
+pub fn parse_sealed_snapshot(fields: &[u8]) -> Result<Sealed, KeysError> {
+    sealed_of(&json::parse_up_to(fields, crate::live::MAX_SNAPSHOT_FIELDS)?)
+}
+
+fn sealed_of(value: &JsonValue) -> Result<Sealed, KeysError> {
+    let mut members = Members::of(value)?;
     check_suite(&mut members)?;
     let kv = members.version("kv")?;
     let nonce = bytes(&mut members, "nonce")?;

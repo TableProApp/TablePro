@@ -453,7 +453,7 @@ core/crates/keys/scripts/update-vectors.sh
 
 A case that changed in a file nobody meant to touch means that stored data no longer opens.
 
-`live.json` has the messages of live editing ([0164](decisions/0164-people-edit-a-vault-s-query-together-and-the-server-orders-the-edits.md#encryption)). The cases under `logs` give a list of numbered batches and what each one counts as. `core/crates/keys/fuzz/fuzz_targets/live.rs` plays logs with changed batches against a device that was there, one that is stored and read back, and some that joined later, and all have to agree. Run it as the ones of [the merge](#the-merge), from `core/crates/keys`.
+`live.json` has the messages of live editing ([0164](decisions/0164-people-edit-a-vault-s-query-together-and-the-server-orders-the-edits.md#encryption)). The cases under `logs` give a list of numbered batches and what each one counts as. Those under `window` number one batch 501 and 502 times, which is where it gets too old. `core/crates/keys/fuzz/fuzz_targets/live.rs` plays logs with changed batches against a device that was there, one that is stored and read back, and some that joined later, and all have to agree. Run it as the ones of [the merge](#the-merge), from `core/crates/keys`.
 
 ## The script planner
 

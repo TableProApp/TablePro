@@ -1,11 +1,13 @@
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 use crate::change::Change;
 use crate::error::ReadError;
-use crate::limits::{MAX_BATCH_BYTES, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_SAVING, MAX_SELECTIONS};
+use crate::limits::{
+    MAX_BATCH_BYTES, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_SAVING, MAX_SELECTIONS, MAX_SNAPSHOT_BYTES,
+};
 use crate::selection::Selection;
 use crate::shape::{Op, Shape};
-use crate::text;
+use crate::text::{self, Hidden};
 
 // Every message has one spelling: its members in this order, no spaces, one escape per character. So two versions of
 // the app cannot read one batch differently, and a batch with anything else in it counts as empty for all of them.
@@ -13,9 +15,6 @@ use crate::text;
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 const MAX_PRESENCE_BYTES: usize = 4096;
-
-// Every character may need six bytes.
-const MAX_SNAPSHOT_BYTES: usize = 6 * MAX_MERGED_BYTES + 4096;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
@@ -50,7 +49,7 @@ pub struct HasOpen {
     pub gone: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub at: u64,
     pub chain: [u8; 32],
@@ -175,6 +174,15 @@ impl HasOpen {
         reader.expect("}")?;
         reader.end()?;
         Ok(Self { count, gone })
+    }
+}
+
+impl fmt::Debug for Snapshot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Snapshot")
+            .field("at", &self.at)
+            .field("text", &Hidden(self.text.len()))
+            .finish_non_exhaustive()
     }
 }
 

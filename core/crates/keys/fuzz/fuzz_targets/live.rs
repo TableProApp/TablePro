@@ -1,10 +1,15 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use tablepro_keys::encoding::{AccountId, LiveLogId, LiveSessionId, Origin, TeamId, Version, uuid_from_wire};
+use tablepro_keys::encoding::{
+    AccountId, KeyPurpose, LiveLogId, LiveSessionId, Origin, TeamId, Version, uuid_from_wire,
+};
 use tablepro_keys::envelope::Sealed;
-use tablepro_keys::keys::ScopeKey;
-use tablepro_keys::live::{Adoption, BatchHead, LiveChain, LiveLog, Opened, Sender, SnapshotHead, VaultKey};
+use tablepro_keys::keys::{ScopeKey, Signature};
+use tablepro_keys::live::{
+    Adoption, BatchHead, LiveChain, LiveLog, Opened, SealingKey, Sender, VaultKey, open_snapshot,
+};
+use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 
 fn log() -> LiveLog {
     let id = uuid_from_wire("019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63").expect("id");
@@ -20,11 +25,35 @@ fn key(kv: Version) -> ScopeKey {
     ScopeKey::from_bytes([kv.get() as u8; 32])
 }
 
+fn record(kv: Version) -> VersionRecord {
+    let vault = uuid_from_wire("019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63").expect("id");
+    VersionRecord {
+        key: KeyRef {
+            owner: vault,
+            purpose: KeyPurpose::Team,
+            version: kv,
+        },
+        start: Start::Next,
+        kid: key(kv).kid().expect("kid"),
+        signer: AccountId(vault),
+        signer_av: kv,
+        sig: Signature([0; 64]),
+    }
+}
+
 // Whatever the server numbers, a device that was there from the start, one that is stored and read back at each step,
 // and one that joined at a mark say the same of it.
 fuzz_target!(|data: &[u8]| {
-    if let Ok(chain) = LiveChain::from_bytes(log(), data) {
-        assert_eq!(chain.to_bytes(), data);
+    // The log's own fingerprint in front, or no input would ever get past it.
+    let mut stored = LiveChain::start(log(), "", kv(0))
+        .expect("start")
+        .to_bytes()
+        .expect("bytes");
+    stored.truncate(33);
+    stored.extend_from_slice(data);
+    let position = data.first_chunk().map_or(0, |at| u64::from_be_bytes(*at));
+    if let Ok(chain) = LiveChain::from_bytes(log(), position, &stored) {
+        assert_eq!(chain.to_bytes().expect("bytes"), stored);
     }
     let id = uuid_from_wire("019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8").expect("id");
     let from = Sender {
@@ -32,6 +61,10 @@ fuzz_target!(|data: &[u8]| {
         session: LiveSessionId(id),
     };
     let keys: Vec<ScopeKey> = (0..3).map(|byte| key(kv(byte))).collect();
+    let records: Vec<VersionRecord> = (0..3).map(|byte| record(kv(byte))).collect();
+    let sealing: Vec<SealingKey> = (0..3)
+        .map(|at| SealingKey::new(&records[at], &keys[at]).expect("a key and its record"))
+        .collect();
     let find = |kv: Version| keys.get(kv.get() as usize - 1).map_or(VaultKey::NotYet, VaultKey::Held);
     let start = LiveChain::start(log(), "SELECT 1", kv(0)).expect("start");
     let mut devices = vec![start.clone(), start];
@@ -46,7 +79,7 @@ fuzz_target!(|data: &[u8]| {
             mark: flags & 1 == 1,
             adopts: (flags & 2 == 2).then(|| Adoption::new("tag", u64::from(back))),
         };
-        let mut sealed = match devices[0].seal_batch(&key(kv(version)), kv(version), &head, &[change]) {
+        let mut sealed = match devices[0].seal_batch(sealing[usize::from(version % 3)], &head, &[change]) {
             Ok(sealed) => sealed,
             Err(_) => Sealed {
                 kv: kv(version),
@@ -63,7 +96,10 @@ fuzz_target!(|data: &[u8]| {
             4 if !sent.is_empty() => (head, sealed) = sent[usize::from(change) % sent.len()].clone(),
             _ => {}
         }
-        devices[1] = LiveChain::from_bytes(log(), &devices[1].to_bytes()).expect("what was stored");
+        devices[1] = {
+            let bytes = devices[1].to_bytes().expect("bytes");
+            LiveChain::from_bytes(log(), position, &bytes).expect("what was stored")
+        };
         // Some versions are of another suite, for everyone alike.
         let other_suite = flags & 12 == 12;
         let find = |kv: Version| if other_suite { VaultKey::OtherSuite } else { find(kv) };
@@ -77,17 +113,14 @@ fuzz_target!(|data: &[u8]| {
         assert!(results.iter().all(|result| *result == results[0]), "{results:?}");
         assert!(devices.iter().all(|device| *device == devices[0]));
         if devices.len() < 6
-            && let Ok((head, sealed)) = devices[0].seal_snapshot(&key(kv(2)), kv(2), from, b"text")
+            && let Ok((head, sealed)) = devices[0].seal_snapshot(sealing[2], from, b"text")
         {
             assert!(sealed.kv >= head.log_kv);
-            if let Ok(joined) = join(&head, &devices[0]) {
+            let opened = open_snapshot(&keys[2], &log(), kv(2), &head, &sealed).expect("as it was sealed");
+            if let Ok(joined) = LiveChain::join(opened, head.number, devices[0].chain(), "SELECT 1") {
                 devices.push(joined);
             }
         }
         sent.push((head, sealed));
     }
 });
-
-fn join(head: &SnapshotHead, there: &LiveChain) -> Result<LiveChain, tablepro_keys::KeysError> {
-    LiveChain::join(log(), head, head.number, there.chain(), "SELECT 1")
-}

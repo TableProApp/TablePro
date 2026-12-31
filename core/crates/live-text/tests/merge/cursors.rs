@@ -1,8 +1,8 @@
 use live_text::limits::{FORMAT, MAX_CURSORS, MAX_NUMBER};
-use live_text::{Edit, Heard, Incoming, Met, Selection, Session, State, UndoStep, Writer};
+use live_text::{Edit, Heard, Incoming, Met, Presence, Selection, Session, State, UndoStep, Writer};
 
 use crate::rng::Rng;
-use crate::support::{deliver, hash, meet, post, replace, type_at};
+use crate::support::{deliver, hash, meet, meet_due, post, replace, type_at};
 
 fn join(id: u128, text: &str) -> Session {
     Session::join(Writer(id), hash, FORMAT, 0, text).expect("a text that opens")
@@ -52,7 +52,9 @@ fn a_cursor_for_a_newer_text_waits_for_it() {
         ..batch
     };
     type_at(&mut mine, 0, "x");
-    mine.receive(1, batch).expect("the next number");
+    let applied = mine.receive(1, batch).expect("the next number");
+    assert_eq!(mine.cursors().count(), 0);
+    meet_due(&mut mine, applied);
     assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
     mine.drop_cursor(Writer(2));
     assert_eq!(mine.cursors().count(), 0);
@@ -102,6 +104,49 @@ fn an_old_cursor_message_is_left_out() {
     }
     mine.drop_cursor(Writer(2));
     assert_eq!(mine.meet(Writer(2), new), Ok(Met::NotCompared));
+    assert_eq!(mine.cursors().count(), 0);
+}
+
+// It waits for a text that isn't here, and the person leaves meanwhile. Shown again, it is an old one.
+#[test]
+fn a_message_that_waited_does_not_come_back_after_its_writer_left() {
+    let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
+    type_at(&mut theirs, 2, "c");
+    let batch = post(&mut theirs, Writer(2));
+    let second = {
+        deliver(&mut [&mut theirs], 1, &batch);
+        theirs.presence([0; 32]).expect("nothing waits");
+        theirs.presence([0; 32]).expect("nothing waits")
+    };
+    let first = Presence {
+        count: 1,
+        ..second.clone()
+    };
+    assert_eq!(mine.meet(Writer(2), second.clone()), Ok(Met::NotCompared));
+    assert_eq!(mine.meet(Writer(2), first), Ok(Met::NotCompared));
+    let mut there = mine.clone();
+    let due = there.receive(1, batch.clone()).expect("the next number").due;
+    assert_eq!(due, [(Writer(2), second.clone())]);
+    mine.drop_cursor(Writer(2));
+    assert_eq!(mine.meet(Writer(2), second), Ok(Met::NotCompared));
+    assert_eq!(mine.receive(1, batch).expect("the next number").due, []);
+}
+
+// Someone leaves right after typing, and the message is here before the batch.
+#[test]
+fn a_caret_goes_at_once_when_its_writer_leaves() {
+    let mut mine = join(1, "ab");
+    meet(&mut mine, Writer(2), 0, vec![span(1, 1)]);
+    assert_eq!(mine.cursors().count(), 1);
+    let gone = Presence {
+        count: u64::from(u32::MAX),
+        at: 1,
+        chain: [0; 32],
+        text: [0; 32],
+        selections: Vec::new(),
+        gone: true,
+    };
+    assert_eq!(mine.meet(Writer(2), gone), Ok(Met::NotCompared));
     assert_eq!(mine.cursors().count(), 0);
 }
 

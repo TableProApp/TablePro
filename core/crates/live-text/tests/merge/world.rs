@@ -8,7 +8,7 @@ use live_text::{
 
 use crate::rng::Rng;
 use crate::slow::{Logged, rebuild};
-use crate::support::{apply, hash, units};
+use crate::support::{apply, hash, meet_due, units};
 
 // With the small limits, batches come back and texts get too long. The server slips then too, and numbers a batch it
 // should refuse.
@@ -480,6 +480,8 @@ impl World {
                 self.server.snapshot = (number, text);
             }
             outcome.empty += usize::from(!applied.counted);
+            meet_due(&mut device.session, applied);
+            assert_ne!(device.session.delivery(), Delivery::Split);
             device.check();
         }
     }

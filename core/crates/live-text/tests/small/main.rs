@@ -21,6 +21,7 @@ pub mod limits {
     pub const MAX_UNDO_STEPS: usize = 5;
     pub const MAX_UNDO_WORK: usize = 12;
     pub const MAX_UNDO_UNITS: usize = 60;
+    pub const MAX_SNAPSHOT_BYTES: usize = 6 * MAX_MERGED_BYTES + 4096;
     pub const MAX_SAVING: usize = 10;
     pub const MAX_NUMBER: u64 = (1 << 53) - 1;
 }

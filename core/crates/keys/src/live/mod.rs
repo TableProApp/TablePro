@@ -19,12 +19,19 @@ use crate::envelope::{Sealed, check_sealed_len};
 use crate::keys::ScopeKey;
 use crate::padding;
 use crate::record_id::check_record_id;
+use crate::scope_key::VersionRecord;
 
 // How far behind its writer may be. live-text has the same limit.
 pub const MAX_BEHIND: usize = 500;
 
 // The largest integer every JSON reader keeps.
 pub const MAX_NUMBER: u64 = (1 << 53) - 1;
+
+// One snapshot before it is sealed. live-text has the same limit.
+pub const MAX_SNAPSHOT: usize = 6 * (512 << 10) + 4096;
+
+// The same one as the JSON of its sealed fields. Base64 and the padding make it 4.2 MB.
+pub const MAX_SNAPSHOT_FIELDS: usize = 4_500_000;
 
 const CHAIN_FORMAT: u8 = 1;
 
@@ -83,6 +90,13 @@ impl LiveLog {
             return Err(KeysError::encoding("no log, only its place"));
         }
         Ok(())
+    }
+
+    // Tells a stored chain from another log's. It never leaves the device.
+    fn fingerprint(&self) -> Result<[u8; 32], KeysError> {
+        self.frame(Label::LiveLog)
+            .finish()
+            .map(|context| crypto::sha256(&context))
     }
 
     pub(crate) fn frame(&self, label: Label) -> Frame {
@@ -154,6 +168,35 @@ pub struct SnapshotHead {
     pub from: Sender,
     pub number: u64,
     pub log_kv: Version,
+}
+
+// The vault's key with the version it is of. Under another version's number, a batch would be empty for everyone.
+#[derive(Debug, Clone, Copy)]
+pub struct SealingKey<'k> {
+    key: &'k ScopeKey,
+    kv: Version,
+    scope: Scope,
+}
+
+impl<'k> SealingKey<'k> {
+    // `record` is one the device has verified.
+    pub fn new(record: &VersionRecord, key: &'k ScopeKey) -> Result<Self, KeysError> {
+        record.check_key(key)?;
+        Ok(Self {
+            key,
+            kv: record.key.version,
+            scope: record.key.scope(),
+        })
+    }
+
+    fn check_is_for(&self, log: &LiveLog) -> Result<(), KeysError> {
+        if self.scope != Scope::Team(log.vault) {
+            return Err(KeysError::Mismatch {
+                what: "a key is of another vault than the log",
+            });
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn live_key(key: &ScopeKey, log: &LiveLog) -> Result<Zeroizing<[u8; 32]>, KeysError> {
@@ -326,14 +369,18 @@ impl LiveChain {
     }
 
     // `number`, `chain` and `text` are what the snapshot says inside.
-    pub fn join(
+    pub fn join(snapshot: OpenedSnapshot, number: u64, chain: [u8; 32], text: &str) -> Result<Self, KeysError> {
+        Self::join_at(snapshot.log, &snapshot.head, number, chain, text)
+    }
+
+    // `head` has to come from a snapshot that opened.
+    pub(crate) fn join_at(
         log: LiveLog,
         head: &SnapshotHead,
         number: u64,
         chain: [u8; 32],
         text: &str,
     ) -> Result<Self, KeysError> {
-        log.check_is_one()?;
         if number != head.number {
             return Err(KeysError::Mismatch {
                 what: "a snapshot is of another number than its head says",
@@ -372,29 +419,25 @@ impl LiveChain {
         self.recent.get(self.recent.len().checked_sub(back + 1)?)
     }
 
-    pub fn seal_batch(
-        &self,
-        key: &ScopeKey,
-        kv: Version,
-        head: &BatchHead,
-        plaintext: &[u8],
-    ) -> Result<Sealed, KeysError> {
-        self.seal_batch_with(key, kv, head, plaintext, crypto::random_array()?)
+    // Store what comes back in the same write as the chain and live-text's `State`. After a mark it can't be sealed
+    // again.
+    pub fn seal_batch(&self, key: SealingKey<'_>, head: &BatchHead, plaintext: &[u8]) -> Result<Sealed, KeysError> {
+        self.seal_batch_with(key, head, plaintext, crypto::random_array()?)
     }
 
     pub(crate) fn seal_batch_with(
         &self,
-        key: &ScopeKey,
-        kv: Version,
+        key: SealingKey<'_>,
         head: &BatchHead,
         plaintext: &[u8],
         nonce: [u8; NONCE_LEN],
     ) -> Result<Sealed, KeysError> {
-        check_not_below(self.log_kv, kv)?;
+        key.check_is_for(&self.log)?;
+        check_not_below(self.log_kv, key.kv)?;
         check_head(head)?;
         let seen = self.at(head.after).ok_or(KeysError::Session)?;
-        let aad = batch_aad(&self.log, kv, head, seen)?;
-        seal(&*live_key(key, &self.log)?, kv, &aad, plaintext, nonce)
+        let aad = batch_aad(&self.log, key.kv, head, seen)?;
+        seal(&*live_key(key.key, &self.log)?, key.kv, &aad, plaintext, nonce)
     }
 
     // The next numbered batch, ours too. An error is the server's doing, such as a gap or a body no writer makes, and
@@ -450,23 +493,25 @@ impl LiveChain {
     // can be sent later.
     pub fn seal_snapshot(
         &self,
-        key: &ScopeKey,
-        kv: Version,
+        key: SealingKey<'_>,
         from: Sender,
         plaintext: &[u8],
     ) -> Result<(SnapshotHead, Sealed), KeysError> {
-        self.seal_snapshot_with(key, kv, from, plaintext, crypto::random_array()?)
+        self.seal_snapshot_with(key, from, plaintext, crypto::random_array()?)
     }
 
     pub(crate) fn seal_snapshot_with(
         &self,
-        key: &ScopeKey,
-        kv: Version,
+        key: SealingKey<'_>,
         from: Sender,
         plaintext: &[u8],
         nonce: [u8; NONCE_LEN],
     ) -> Result<(SnapshotHead, Sealed), KeysError> {
-        check_not_below(self.log_kv, kv)?;
+        key.check_is_for(&self.log)?;
+        check_not_below(self.log_kv, key.kv)?;
+        if plaintext.len() > MAX_SNAPSHOT {
+            return Err(KeysError::encoding("a snapshot longer than anyone reads"));
+        }
         if self.recent.len() != 1 {
             return Err(KeysError::Session);
         }
@@ -475,8 +520,8 @@ impl LiveChain {
             number: self.position,
             log_kv: self.log_kv,
         };
-        let aad = snapshot_aad(&self.log, kv, &head)?;
-        let sealed = seal(&*live_key(key, &self.log)?, kv, &aad, plaintext, nonce)?;
+        let aad = snapshot_aad(&self.log, key.kv, &head)?;
+        let sealed = seal(&*live_key(key.key, &self.log)?, key.kv, &aad, plaintext, nonce)?;
         Ok((head, sealed))
     }
 
@@ -493,34 +538,37 @@ impl LiveChain {
         }
     }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(13 + 32 * self.recent.len());
+    pub fn to_bytes(&self) -> Result<Vec<u8>, KeysError> {
+        let mut out = Vec::with_capacity(45 + 32 * self.recent.len());
         out.push(CHAIN_FORMAT);
+        out.extend_from_slice(&self.log.fingerprint()?);
         out.extend_from_slice(&self.position.to_be_bytes());
         out.extend_from_slice(&self.log_kv.get().to_be_bytes());
         out.extend(self.recent.iter().flatten());
-        out
+        Ok(out)
     }
 
-    pub fn from_bytes(log: LiveLog, bytes: &[u8]) -> Result<Self, KeysError> {
+    // `position` is that of the `State` stored with it.
+    pub fn from_bytes(log: LiveLog, position: u64, bytes: &[u8]) -> Result<Self, KeysError> {
         const DAMAGED: KeysError = KeysError::Encoding {
             what: "a stored chain is damaged or in a later format",
         };
         let (format, rest) = bytes.split_first().ok_or(DAMAGED)?;
-        let (position, rest) = rest.split_first_chunk::<8>().ok_or(DAMAGED)?;
+        let (fingerprint, rest) = rest.split_first_chunk::<32>().ok_or(DAMAGED)?;
+        let (at, rest) = rest.split_first_chunk::<8>().ok_or(DAMAGED)?;
         let (log_kv, rest) = rest.split_first_chunk::<4>().ok_or(DAMAGED)?;
         let (recent, []) = rest.as_chunks::<32>() else {
             return Err(DAMAGED);
         };
-        let position = u64::from_be_bytes(*position);
+        let at = u64::from_be_bytes(*at);
         let kept = recent.len();
-        if *format != CHAIN_FORMAT
-            || position > MAX_NUMBER
-            || kept == 0
-            || kept > MAX_BEHIND + 1
-            || kept as u64 > position + 1
-        {
+        if *format != CHAIN_FORMAT || at > MAX_NUMBER || kept == 0 || kept > MAX_BEHIND + 1 || kept as u64 > at + 1 {
             return Err(DAMAGED);
+        }
+        if *fingerprint != log.fingerprint()? || at != position {
+            return Err(KeysError::Mismatch {
+                what: "a stored chain is of another log or another place in it",
+            });
         }
         Ok(Self {
             log,
@@ -539,46 +587,63 @@ fn check_head(head: &BatchHead) -> Result<(), KeysError> {
     Ok(())
 }
 
-// `key` is the vault's at `sealed.kv`. Then give what is inside to `LiveChain::join`.
+// A snapshot that opened, with the head that was authenticated with it. Read the plaintext, then join with it.
+pub struct OpenedSnapshot {
+    log: LiveLog,
+    head: SnapshotHead,
+    under_older_key: bool,
+    plaintext: Zeroizing<Vec<u8>>,
+}
+
+impl OpenedSnapshot {
+    pub fn plaintext(&self) -> &[u8] {
+        &self.plaintext
+    }
+
+    // Someone who is out of the vault by now can have made it, and the log after it. Right after a key change an honest
+    // one is under the older key too, so it isn't refused: show the difference to the saved query first.
+    pub fn is_under_older_key(&self) -> bool {
+        self.under_older_key
+    }
+}
+
+impl fmt::Debug for OpenedSnapshot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OpenedSnapshot")
+            .field("head", &self.head)
+            .field("under_older_key", &self.under_older_key)
+            .finish_non_exhaustive()
+    }
+}
+
+// `key` is the vault's at `sealed.kv`, and `newest` the newest version this device holds.
 pub fn open_snapshot(
     key: &ScopeKey,
     log: &LiveLog,
+    newest: Version,
     head: &SnapshotHead,
     sealed: &Sealed,
-) -> Result<Zeroizing<Vec<u8>>, KeysError> {
+) -> Result<OpenedSnapshot, KeysError> {
+    log.check_is_one()?;
     check_sealed_len(&sealed.ct)?;
     check_not_below(head.log_kv, sealed.kv)?;
     if head.number > MAX_NUMBER {
         return Err(KeysError::encoding("a number past 2^53-1"));
     }
-    open(&*live_key(key, log)?, &snapshot_aad(log, sealed.kv, head)?, sealed)
-}
-
-pub fn seal_presence(
-    key: &ScopeKey,
-    log: &LiveLog,
-    kv: Version,
-    from: Sender,
-    plaintext: &[u8],
-) -> Result<Sealed, KeysError> {
-    seal_presence_with(key, log, kv, from, plaintext, crypto::random_array()?)
-}
-
-pub(crate) fn seal_presence_with(
-    key: &ScopeKey,
-    log: &LiveLog,
-    kv: Version,
-    from: Sender,
-    plaintext: &[u8],
-    nonce: [u8; NONCE_LEN],
-) -> Result<Sealed, KeysError> {
-    seal(
-        &*presence_key(key, log)?,
-        kv,
-        &presence_aad(log, kv, from)?,
+    let plaintext = open(&*live_key(key, log)?, &snapshot_aad(log, sealed.kv, head)?, sealed)?;
+    Ok(OpenedSnapshot {
+        log: log.clone(),
+        head: *head,
+        under_older_key: sealed.kv < newest,
         plaintext,
-        nonce,
-    )
+    })
+}
+
+pub fn seal_presence(key: SealingKey<'_>, log: &LiveLog, from: Sender, plaintext: &[u8]) -> Result<Sealed, KeysError> {
+    key.check_is_for(log)?;
+    let aad = presence_aad(log, key.kv, from)?;
+    let nonce = crypto::random_array()?;
+    seal(&*presence_key(key.key, log)?, key.kv, &aad, plaintext, nonce)
 }
 
 // `newest` is the vault's newest version this device holds. A cursor message is in no log, so unlike a batch it can be

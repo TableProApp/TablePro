@@ -91,8 +91,12 @@ impl From<u64> for JsonNumber {
 pub const MAX_JSON_LEN: usize = 4 << 20;
 
 pub fn parse(bytes: &[u8]) -> Result<JsonValue, KeysError> {
-    if bytes.len() > MAX_JSON_LEN {
-        return Err(KeysError::encoding("JSON longer than a 4 MiB page"));
+    parse_up_to(bytes, MAX_JSON_LEN)
+}
+
+pub(crate) fn parse_up_to(bytes: &[u8], limit: usize) -> Result<JsonValue, KeysError> {
+    if bytes.len() > limit {
+        return Err(KeysError::encoding("JSON longer than its limit"));
     }
     let text = std::str::from_utf8(bytes).map_err(|_| KeysError::encoding("JSON is not UTF-8"))?;
     let mut reader = Reader { text, at: 0 };

@@ -3277,6 +3277,197 @@
         ]
       },
       "error": "keys.session"
+    },
+    {
+      "name": "a mark that is one only inside or only beside",
+      "op": "live_log",
+      "input": {
+        "origin": "https://sync.example.com",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "log": "B1031616-D19D-48E7-8CFF-CE2A954FCED8",
+        "format": 1,
+        "keys": [
+          {
+            "kv": 3,
+            "suite": "tp1",
+            "key_hex": "7ce74e4bdf62f0f01c46a34bf8f08c6531db4e0e86ac99b0fc86f71502622dc9"
+          }
+        ],
+        "from": {
+          "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+          "session": "575D8876-A33D-4438-8BB0-8BF525DB7CDB",
+          "number": 0,
+          "log_kv": 3,
+          "chain_hex": "5ba85b1c8853f5ec35e305548cd9d958c20625819927ad1539b7ca93c14b44ac",
+          "text": "SELECT id, tổng\nFROM \"đơn hàng\""
+        },
+        "batches": [
+          {
+            "what": "a mark inside, and none beside it",
+            "number": 1,
+            "head": {
+              "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+              "session": "575D8876-A33D-4438-8BB0-8BF525DB7CDB",
+              "count": 1,
+              "after": 0,
+              "mark": false,
+              "adopts": null
+            },
+            "fields": {
+              "suite": "tp1",
+              "kv": 3,
+              "nonce": "JMOlJRJkfhqS9wD5",
+              "ct": "kzs3s2ZZLNVR6aR1s5_jyLtH_j3FlgidSrZHjfg9c0mF39Ti1dVL6A7uTs_AnoA5yu9Fvphwsgi-WuFCefYVjkdf6uqJmW_N7MzdkwZ0gsY"
+            }
+          },
+          {
+            "what": "written before it",
+            "number": 2,
+            "head": {
+              "account": "019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90",
+              "session": "42D10CF3-ED5D-466A-A0D4-54E9BB51EE4E",
+              "count": 1,
+              "after": 0,
+              "mark": false,
+              "adopts": null
+            },
+            "fields": {
+              "suite": "tp1",
+              "kv": 3,
+              "nonce": "f3Xr5P1YW9Sk9PHD",
+              "ct": "hF0qxBzm6KGYu53FVZQkQXiPZum4VfCxQM6LKb7s1OJLo6-l0pWRQrfCf3V7JK1OAfaqPGXmpkKfskdhxi3RVZ_exyc2VcYQc1cQQEDlgp8"
+            }
+          },
+          {
+            "what": "a mark beside it, and an edit inside",
+            "number": 3,
+            "head": {
+              "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+              "session": "575D8876-A33D-4438-8BB0-8BF525DB7CDB",
+              "count": 2,
+              "after": 2,
+              "mark": true,
+              "adopts": null
+            },
+            "fields": {
+              "suite": "tp1",
+              "kv": 3,
+              "nonce": "TwjawqwCUE72NFjw",
+              "ct": "cNvWvJMB-yS-HYSP7us5lS53My-Dh2gwYvcZc4BMjeC0LQwNAlxrVF1aEOwgvRQwnRQDNlNlkEtTId2D83z1uJc-VIciV1L_br6p1b84dmI"
+            }
+          },
+          {
+            "what": "written before both",
+            "number": 4,
+            "head": {
+              "account": "019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90",
+              "session": "42D10CF3-ED5D-466A-A0D4-54E9BB51EE4E",
+              "count": 2,
+              "after": 0,
+              "mark": false,
+              "adopts": null
+            },
+            "fields": {
+              "suite": "tp1",
+              "kv": 3,
+              "nonce": "bOhxTAaz-KVmup_4",
+              "ct": "EJPwllTf8RzOmsdkJ1kaWaM_GXdjM-DXxIDfjez7jU3NqTDPhXtUNzDbrOo8dxCTG-T8JiWnyPYk7RFXa1DJ2c8igcvFRh77Cqmo0Gz2eJg"
+            }
+          }
+        ]
+      },
+      "output": {
+        "results": [
+          {
+            "plaintext": "{\"v\":1,\"c\":[],\"mark\":true}",
+            "chain_hex": "1d71c4868cbd481a2c22b515cdf9a09a1f8df7189a93c0854695be946dab5b4d"
+          },
+          {
+            "plaintext": "{\"v\":1,\"c\":[[0,0,\"xxxxxxxxxxxxxxxxxx\"]]}",
+            "chain_hex": "7d56ed0e50d334296812c865035a3e605d88f2ab0e502421bb1cca47d528ec9d"
+          },
+          {
+            "plaintext": "{\"v\":1,\"c\":[[0,0,\"xxxxxxxxxxxxxxxxxx\"]]}",
+            "chain_hex": "e9a1a2fed74e231bd16f24e12687ee5f5abd9d4e81ec729984ead3a1b69c1547"
+          },
+          {
+            "empty": "behind",
+            "chain_hex": "6be9f1be81a645a76f9c6d895b8a9424ee7240ee5bcb01b6e41d80713a585d7e"
+          }
+        ]
+      }
+    }
+  ],
+  "window": [
+    {
+      "name": "a batch 500 behind still opens",
+      "op": "live_repeated",
+      "input": {
+        "origin": "https://sync.example.com",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "log": "B1031616-D19D-48E7-8CFF-CE2A954FCED8",
+        "format": 1,
+        "base": "SELECT id, tổng\nFROM \"đơn hàng\"",
+        "key_hex": "7ce74e4bdf62f0f01c46a34bf8f08c6531db4e0e86ac99b0fc86f71502622dc9",
+        "head": {
+          "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+          "session": "97AEFDF1-D928-4745-AB34-F97B81892685",
+          "count": 1,
+          "after": 0,
+          "mark": false,
+          "adopts": null
+        },
+        "fields": {
+          "suite": "tp1",
+          "kv": 3,
+          "nonce": "iARX8x_yJfZE5p83",
+          "ct": "e6KLeOnaBkroVn8QiOyQCs4vhEIgMkhDhUH3mVFfmt-CGDJvIKfLY2rOomNf2q8d6gUpmv1l_ZnScCoXbFogr-onVr_ORO2t_FpEO9m5FhQ"
+        },
+        "times": 501
+      },
+      "output": {
+        "opened": 501,
+        "last": "opens",
+        "chain_hex": "6a7b39f3a4eca3a6ae2690ec42408be959c13bcb4397e2bc2a83ba06a511638e"
+      }
+    },
+    {
+      "name": "a batch 501 behind is empty",
+      "op": "live_repeated",
+      "input": {
+        "origin": "https://sync.example.com",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "log": "B1031616-D19D-48E7-8CFF-CE2A954FCED8",
+        "format": 1,
+        "base": "SELECT id, tổng\nFROM \"đơn hàng\"",
+        "key_hex": "7ce74e4bdf62f0f01c46a34bf8f08c6531db4e0e86ac99b0fc86f71502622dc9",
+        "head": {
+          "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+          "session": "97AEFDF1-D928-4745-AB34-F97B81892685",
+          "count": 1,
+          "after": 0,
+          "mark": false,
+          "adopts": null
+        },
+        "fields": {
+          "suite": "tp1",
+          "kv": 3,
+          "nonce": "iARX8x_yJfZE5p83",
+          "ct": "e6KLeOnaBkroVn8QiOyQCs4vhEIgMkhDhUH3mVFfmt-CGDJvIKfLY2rOomNf2q8d6gUpmv1l_ZnScCoXbFogr-onVr_ORO2t_FpEO9m5FhQ"
+        },
+        "times": 502
+      },
+      "output": {
+        "opened": 501,
+        "last": "behind",
+        "chain_hex": "a7f595189c1687d1c95de9493e3841cf799464dc789be907ad7dd18a57b915c2"
+      }
     }
   ]
 }

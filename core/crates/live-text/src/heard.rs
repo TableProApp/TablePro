@@ -13,7 +13,7 @@ pub struct Heard(BTreeMap<Writer, u64>);
 
 impl Heard {
     pub fn is_new(&mut self, from: Writer, count: u64) -> bool {
-        if count <= self.0.get(&from).copied().unwrap_or_default() {
+        if !self.is_above(from, count) {
             return false;
         }
         if self.0.len() >= MOST && !self.0.contains_key(&from) {
@@ -21,5 +21,9 @@ impl Heard {
         }
         self.0.insert(from, count);
         true
+    }
+
+    pub(crate) fn is_above(&self, from: Writer, count: u64) -> bool {
+        count > self.0.get(&from).copied().unwrap_or_default()
     }
 }

@@ -4,7 +4,7 @@ use live_text::{
 };
 
 use crate::rng::Rng;
-use crate::support::{hash, post, type_at};
+use crate::support::{hash, meet_due, post, type_at};
 
 const OLD: Writer = Writer(1);
 const NEW: Writer = Writer(2);
@@ -76,11 +76,15 @@ fn a_cursor_that_waited_names_who_sent_it() {
     assert_eq!(new.delivery(), Delivery::UpToDate);
     let applied = new.receive(2, batch).expect("the next number");
     assert_eq!(applied.edits.len(), 1);
+    let [(from, presence)] = &applied.due[..] else {
+        panic!("{:?}", applied.due)
+    };
+    assert_eq!(new.meet(*from, presence.clone()), Ok(Met::Different));
     assert_split(&mut new, OLD, "xSELECT 2");
 }
 
 // Two waited for the same number. The first one matching doesn't clear the second, and the first one that differs is
-// named.
+// named. The session doesn't judge them by the text alone: they come back, so that their chains are compared too.
 #[test]
 fn each_cursor_that_waited_is_compared() {
     let (mut old, new) = old_and_new("SELECT 1");
@@ -94,7 +98,14 @@ fn each_cursor_that_waited_is_compared() {
         let mut new = new.clone();
         assert_eq!(new.meet(OLD, first.clone()), Ok(Met::NotCompared));
         assert_eq!(new.meet(Writer(3), wrong.clone()), Ok(Met::NotCompared));
-        new.receive(2, mark(1)).expect("the next number");
+        let due = new.receive(2, mark(1)).expect("the next number").due;
+        assert_eq!(due, [(OLD, first.clone()), (Writer(3), wrong.clone())]);
+        assert_eq!((new.delivery(), new.matched()), (Delivery::UpToDate, false));
+        let results: Vec<_> = due
+            .into_iter()
+            .map(|(from, presence)| new.meet(from, presence))
+            .collect();
+        assert_eq!(results.contains(&Err(ReceiveError::Split)), by == OLD);
         assert_eq!((new.delivery(), new.split_by()), (Delivery::Split, Some(by)));
     }
 }
@@ -150,7 +161,9 @@ fn a_newcomer_writes_no_snapshot_before_its_text_matched_someones() {
     let presence = old.presence([0; 32]).expect("nothing waits");
     assert_eq!(new.meet(OLD, presence), Ok(Met::NotCompared));
     assert!(!new.matched());
-    new.receive(2, mark(1)).expect("the next number");
+    let applied = new.receive(2, mark(1)).expect("the next number");
+    assert!(!new.matched());
+    meet_due(&mut new, applied);
     assert!(new.matched());
     assert_eq!(new.snapshot_text(false).as_deref(), Some("SELECT 1"));
     let state = State::read(&new.state().write()).expect("a state of ours");
@@ -162,12 +175,27 @@ fn only_a_text_at_the_same_number_is_a_match() {
     let (mut old, mut new) = old_and_new("SELECT 1");
     let presence = old.presence([0; 32]).expect("nothing waits");
 
-    // It says what it had at 1 itself, so it can compare that later too.
-    let mut said = new.clone();
-    said.presence([0; 32]).expect("nothing waits");
-    said.receive(2, mark(1)).expect("the next number");
-    assert_eq!(said.meet(OLD, presence.clone()), Ok(Met::Same));
-    assert!(said.matched());
+    // It says what it had at 1 itself, so it can compare that later too. Once a mark has passed, the same text says
+    // nothing about the history, and another text still says that they differ.
+    let edit = Incoming {
+        mark: false,
+        batch: Some(Batch::default()),
+        ..mark(1)
+    };
+    let other = Presence {
+        text: [1; 32],
+        ..presence.clone()
+    };
+    for (next, met) in [(edit, Met::Same), (mark(1), Met::NotCompared)] {
+        let mut said = new.clone();
+        said.presence([0; 32]).expect("nothing waits");
+        said.receive(2, next).expect("the next number");
+        let mut split = said.clone();
+        assert_eq!(said.meet(OLD, presence.clone()), Ok(met));
+        let same = met == Met::Same;
+        assert_eq!((said.matched(), said.compared_at(OLD)), (same, same.then_some(1)));
+        assert_eq!(split.meet(OLD, other.clone()), Ok(Met::Different));
+    }
 
     let gone = Presence {
         gone: true,
@@ -191,6 +219,27 @@ fn only_a_text_at_the_same_number_is_a_match() {
     assert_eq!(new.meet(OLD, other_text), Ok(Met::Different));
     assert!(!new.matched());
     assert_eq!(new.meet(OLD, presence), Err(ReceiveError::Split));
+}
+
+// The server lets each message through only after a later mark. Nothing splits, and nothing says that it is one
+// history.
+#[test]
+fn messages_that_all_come_too_late_leave_someone_not_compared() {
+    let (mut old, mut new) = old_and_new("SELECT 1");
+    let first = old.presence([0; 32]).expect("nothing waits");
+    assert_eq!(new.meet(OLD, first), Ok(Met::Same));
+    assert_eq!((new.compared_at(OLD), new.compared_at(Writer(3))), (Some(1), None));
+    for number in 2..6 {
+        let late = old.presence([0; 32]).expect("nothing waits");
+        for session in [&mut old, &mut new] {
+            session.receive(number, mark(number - 1)).expect("the next number");
+        }
+        assert_eq!(new.meet(OLD, late), Ok(Met::NotCompared));
+        assert_eq!(new.compared_at(OLD), Some(1));
+    }
+    let in_time = old.presence([0; 32]).expect("nothing waits");
+    assert_eq!(new.meet(OLD, in_time), Ok(Met::Same));
+    assert_eq!(new.compared_at(OLD), Some(5));
 }
 
 struct Tab {
@@ -239,8 +288,9 @@ impl Room {
         let session = &mut self.tabs[index].session;
         while let Some(incoming) = self.log.get(session.position() as usize) {
             let number = session.position() + 1;
-            session.receive(number, incoming.clone()).expect("the next number");
-            if session.delivery() == Delivery::Split {
+            let applied = session.receive(number, incoming.clone()).expect("the next number");
+            let split = |(from, presence)| session.meet(from, presence) == Ok(Met::Different);
+            if applied.due.into_iter().any(split) {
                 break;
             }
         }

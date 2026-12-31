@@ -1,7 +1,7 @@
 use live_text::limits::{FORMAT, MAX_BATCH_BYTES, MAX_EDITS, MAX_SAVING, MAX_SELECTIONS};
 use live_text::{
-    Batch, Change, Edit, HasOpen, Incoming, Presence, ReadError, Selection, Session, Snapshot, State, StateError,
-    Writer,
+    Batch, Change, Edit, HasOpen, Incoming, Presence, Purpose, ReadError, Selection, Session, Snapshot, State,
+    StateError, UndoStep, Writer,
 };
 
 use crate::rng::Rng;
@@ -60,6 +60,48 @@ fn a_message_reads_back_as_it_was_written() {
 }
 
 // The bytes other versions of the app will have to write and read.
+// Logs and crash reports print these.
+#[test]
+fn debug_never_prints_a_query() {
+    let mut mine = Session::join(Writer(1), hash, FORMAT, 0, "SECRET base").expect("a text that opens");
+    mine.edited(&[Edit::new(0, 6, "SECRET typing")], &[], UndoStep::New)
+        .expect("an edit in the text");
+    let outgoing = mine
+        .send(Purpose::Typing)
+        .expect("it may send")
+        .expect("something to send");
+    mine.edited(&[Edit::new(0, 0, "SECRET later")], &[], UndoStep::New)
+        .expect("an edit in the text");
+    let incoming = Incoming {
+        from: Writer(2),
+        count: 1,
+        after: 0,
+        mark: false,
+        batch: Some(outgoing.batch.clone()),
+    };
+    let snapshot = Snapshot {
+        at: 1,
+        chain: [0; 32],
+        text: "SECRET base".into(),
+        saving: Vec::new(),
+    };
+    let mut reader = Session::join(Writer(3), hash, FORMAT, 0, "SECRET base").expect("a text that opens");
+    let printed = [
+        format!("{:?}", mine.state()),
+        format!("{snapshot:?}"),
+        format!("{:?}", outgoing.batch),
+        format!("{incoming:?}"),
+        format!("{outgoing:?}"),
+        format!("{mine:?}"),
+        format!("{:?}", reader.receive(1, incoming)),
+        format!("{:?}", outgoing.batch.change.edits()),
+    ];
+    for text in printed {
+        assert!(text.contains("hidden"), "{text}");
+        assert!(!text.contains("SECRET") && !text.contains("83, 69, 67"), "{text}");
+    }
+}
+
 #[test]
 fn the_format_is_this() {
     let batch = Batch {

@@ -108,6 +108,9 @@ pub struct Applied {
     pub counted: bool,
     /// The hash of a saved text that is in this log from now on.
     pub saving: Option<[u8; 32]>,
+    /// Cursor messages that waited for this text. Compare their chains and give them to `meet` before the next batch,
+    /// as if they had just come.
+    pub due: Vec<(Writer, Presence)>,
 }
 
 /// What someone's cursor message says of our text.
@@ -116,8 +119,8 @@ pub enum Met {
     Same,
     /// The session has split.
     Different,
-    /// It is ours or an old one, or we have no text to compare for its place. If we aren't there yet it waits, and
-    /// `matched` or `Delivery::Split` tells later.
+    /// It is ours or an old one, or we have no text to compare for its place. If we aren't there yet, it waits and
+    /// comes back in `Applied::due`.
     NotCompared,
 }
 
@@ -126,6 +129,8 @@ struct Cursor {
     shown: Vec<Selection>,
     // For a text that has not arrived yet.
     waiting: Option<Presence>,
+    // The newest number at which this person's history was ours.
+    compared: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -479,8 +484,7 @@ impl Session {
         })
     }
 
-    /// Takes batch `number`, our own ones too. They have to come in order, without a gap. A cursor that waited for this
-    /// text can show that the texts differ, so look at `delivery` after it.
+    /// Takes batch `number`, our own ones too. They have to come in order, without a gap. Then look at `Applied::due`.
     pub fn receive(&mut self, number: u64, incoming: Incoming) -> Result<Applied, ReceiveError> {
         let expected = self.position + 1;
         if self.split_by.is_some() {
@@ -502,11 +506,11 @@ impl Session {
                 Some(batch) if batch.change == sent.change && batch.mark == sent.mark => {
                     self.returns = 0;
                     self.number(from, &sent.change, sent.mark);
-                    self.show_waiting_cursors();
                     return Ok(Applied {
                         edits: Vec::new(),
                         counted: true,
                         saving: batch.saving,
+                        due: self.take_due(),
                     });
                 }
                 _ => {
@@ -517,16 +521,15 @@ impl Session {
         }
         let Some(batch) = placed else {
             self.number(from, &Change::identity(self.numbered.len()), incoming.mark);
-            self.show_waiting_cursors();
             return Ok(Applied {
                 edits: Vec::new(),
                 counted: false,
                 saving: None,
+                due: self.take_due(),
             });
         };
         let edits = self.pass_ours(from, batch.change.clone());
         self.number(from, &batch.change, batch.mark);
-        self.show_waiting_cursors();
         if !batch.selections.is_empty() {
             self.show_cursor(from, batch.selections);
         }
@@ -534,6 +537,7 @@ impl Session {
             edits,
             counted: true,
             saving: batch.saving,
+            due: self.take_due(),
         })
     }
 
@@ -561,26 +565,30 @@ impl Session {
         })
     }
 
-    /// Takes someone's cursor message that opened, once its chain was compared.
+    /// Takes someone's cursor message that opened, once its chain was compared. One for a text that isn't here yet
+    /// waits and comes back in `Applied::due`, since its chain can't be compared before that either.
     pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<Met, ReceiveError> {
         if self.split_by.is_some() {
             return Err(ReceiveError::Split);
         }
-        if from == self.me || !self.heard.is_new(from, presence.count) {
+        if from == self.me || !self.heard.is_above(from, presence.count) {
             return Ok(Met::NotCompared);
         }
+        if presence.at > self.position && !presence.gone {
+            if let Some(cursor) = self.cursor(from)
+                && cursor.waiting.as_ref().is_none_or(|held| held.count < presence.count)
+            {
+                cursor.waiting = Some(presence);
+            }
+            return Ok(Met::NotCompared);
+        }
+        self.heard.is_new(from, presence.count);
         Ok(self.take_presence(from, presence))
     }
 
     fn take_presence(&mut self, from: Writer, presence: Presence) -> Met {
         if presence.gone {
             self.drop_cursor(from);
-            return Met::NotCompared;
-        }
-        if presence.at > self.position {
-            if let Some(cursor) = self.cursor(from) {
-                cursor.waiting = Some(presence);
-            }
             return Met::NotCompared;
         }
         let ours = if presence.at == self.position {
@@ -592,9 +600,15 @@ impl Session {
             self.split_by = Some(from);
             return Met::Different;
         }
-        self.matched |= ours.is_some();
+        // From before the last mark nobody can say whether the history was the same, only that the text was.
+        let same_history = self.start_of(presence.at).is_some();
+        if same_history && let Some(cursor) = self.cursor(from) {
+            cursor.compared = Some(presence.at);
+        }
+        let same = ours.is_some() && same_history;
+        self.matched |= same;
         self.set_cursor(from, presence.at, presence.selections);
-        if ours.is_some() { Met::Same } else { Met::NotCompared }
+        if same { Met::Same } else { Met::NotCompared }
     }
 
     fn set_cursor(&mut self, from: Writer, at: u64, mut selections: Vec<Selection>) {
@@ -613,7 +627,16 @@ impl Session {
     }
 
     pub fn drop_cursor(&mut self, from: Writer) {
-        self.cursors.remove(&from);
+        if let Some(waiting) = self.cursors.remove(&from).and_then(|cursor| cursor.waiting) {
+            self.heard.is_new(from, waiting.count);
+        }
+    }
+
+    /// The newest number at which this person's history was the same as ours. The server can hold back each cursor
+    /// message until a later mark has passed, and then nothing is ever compared. So if this stands still for minutes
+    /// while the log goes on or messages come, say that they haven't been compared for a while.
+    pub fn compared_at(&self, from: Writer) -> Option<u64> {
+        self.cursors.get(&from)?.compared
     }
 
     pub fn cursors(&self) -> impl Iterator<Item = (Writer, &[Selection])> {
@@ -825,21 +848,15 @@ impl Session {
         }
     }
 
-    fn show_waiting_cursors(&mut self) {
+    fn take_due(&mut self) -> Vec<(Writer, Presence)> {
         let position = self.position;
-        let due: Vec<_> = self
-            .cursors
+        self.cursors
             .iter_mut()
             .filter_map(|(writer, cursor)| {
                 let presence = cursor.waiting.take_if(|presence| presence.at <= position)?;
                 Some((*writer, presence))
             })
-            .collect();
-        for (writer, presence) in due {
-            if self.take_presence(writer, presence) == Met::Different {
-                return;
-            }
-        }
+            .collect()
     }
 
     fn move_cursors(&mut self, shape: &Shape) {

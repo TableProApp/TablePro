@@ -6,16 +6,19 @@ use super::out::{arr, b, case, fields, file, h, n, null, obj, refused, s};
 use super::verify::{In, Outputs};
 use crate::KeysError;
 use crate::body::{parse_sealed, sealed_json};
-use crate::encoding::{Label, LiveLogId, LiveSessionId, SUITE, TeamId, Version, uuid_from_wire, uuid_to_wire};
+use crate::encoding::{
+    AccountId, KeyPurpose, Label, LiveLogId, LiveSessionId, SUITE, TeamId, Version, uuid_from_wire, uuid_to_wire,
+};
 use crate::envelope::Sealed;
 use crate::json::JsonValue;
-use crate::keys::ScopeKey;
+use crate::keys::{ScopeKey, Signature};
 use crate::live::{
-    Adoption, BatchHead, LiveChain, LiveLog, Opened, Sender, SnapshotHead, VaultKey, batch_aad, chain_input,
-    chain_start, chain_start_input, chain_step, live_key, open, open_presence, open_snapshot, presence_aad,
-    presence_key, seal, snapshot_aad,
+    Adoption, BatchHead, LiveChain, LiveLog, Opened, SealingKey, Sender, SnapshotHead, VaultKey, batch_aad,
+    chain_input, chain_start, chain_start_input, chain_step, live_key, open, open_presence, open_snapshot,
+    presence_aad, presence_key, seal, snapshot_aad,
 };
 use crate::padding;
+use crate::scope_key::{KeyRef, Start, VersionRecord};
 
 const QUERY: &str = "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44";
 const OTHER_QUERY: &str = "0b9e4a27-5c1d-4f38-8e62-7a0d3c9b1e55";
@@ -29,6 +32,22 @@ type Members = Vec<(&'static str, JsonValue)>;
 
 fn key(kv: u32) -> ScopeKey {
     scope_key(&format!("live/VK {kv}"))
+}
+
+fn record(kv: u32) -> VersionRecord {
+    let owner = uuid_from_wire(TEAM_T).expect("vault");
+    VersionRecord {
+        key: KeyRef {
+            owner,
+            purpose: KeyPurpose::Team,
+            version: Version::new(kv).expect("version"),
+        },
+        start: Start::Next,
+        kid: key(kv).kid().expect("kid"),
+        signer: AccountId(owner),
+        signer_av: Version::FIRST,
+        sig: Signature([0; 64]),
+    }
 }
 
 fn session(name: &str) -> String {
@@ -205,7 +224,8 @@ pub(super) fn run(op: &str, input: &mut In<'_>) -> Result<Outputs, KeysError> {
         }
         "open_live_snapshot" => {
             let (key, head, sealed) = (key_of(input), snapshot_head_of(input), sealed_of(input)?);
-            vec![("plaintext", text(&open_snapshot(&key, &log, &head, &sealed)?))]
+            let opened = open_snapshot(&key, &log, sealed.kv, &head, &sealed)?;
+            vec![("plaintext", text(opened.plaintext()))]
         }
         "open_live_presence" => {
             let (key, from, sealed) = (key_of(input), presence_head_of(input), sealed_of(input)?);
@@ -213,6 +233,7 @@ pub(super) fn run(op: &str, input: &mut In<'_>) -> Result<Outputs, KeysError> {
             vec![("plaintext", text(&open_presence(&key, &log, newest, from, &sealed)?))]
         }
         "live_log" => run_log(log, input)?,
+        "live_repeated" => run_repeated(log, input)?,
         other => panic!("no verifier for op {other}"),
     })
 }
@@ -242,7 +263,7 @@ fn run_log(log: LiveLog, input: &mut In<'_>) -> Result<Outputs, KeysError> {
             number: from.u64("number"),
             log_kv: from.version("log_kv"),
         };
-        LiveChain::join(log, &head, head.number, from.hex32("chain_hex"), from.str("text"))?
+        LiveChain::join_at(log, &head, head.number, from.hex32("chain_hex"), from.str("text"))?
     };
     let mut results = Vec::new();
     for batch in items(input, "batches") {
@@ -261,6 +282,26 @@ fn run_log(log: LiveLog, input: &mut In<'_>) -> Result<Outputs, KeysError> {
         results.push(obj(vec![result, ("chain_hex", h(&chain.chain()))]));
     }
     Ok(vec![("results", arr(results))])
+}
+
+// One batch, numbered as often as `times` says from 1 on. It was written on 0 each time, so it leaves the window.
+fn run_repeated(log: LiveLog, input: &mut In<'_>) -> Result<Outputs, KeysError> {
+    let (key, head, sealed) = (key_of(input), batch_head_of(input), sealed_of(input)?);
+    let mut chain = LiveChain::start(log, input.str("base"), sealed.kv)?;
+    let (mut opened, mut last) = (0, "opens");
+    for number in 1..=input.u64("times") {
+        last = match chain.open_batch(|_| VaultKey::Held(&key), number, &head, &sealed)? {
+            Opened::Batch(_) => "opens",
+            Opened::Empty(empty) => empty.name(),
+            Opened::NeedsKey(_) => "needs_key",
+        };
+        opened += u64::from(last == "opens");
+    }
+    Ok(vec![
+        ("opened", n(opened)),
+        ("last", s(last)),
+        ("chain_hex", h(&chain.chain())),
+    ])
 }
 
 fn computed(name: &str, op: &str, input: Members) -> JsonValue {
@@ -678,8 +719,7 @@ impl Script {
         let sealed = self
             .chain
             .seal_batch_with(
-                &key(kv),
-                Version::new(kv).expect("version"),
+                SealingKey::new(&record(kv), &key(kv)).expect("a key and its record"),
                 &batch_head_of(&mut In::of(&holder)),
                 plaintext.as_bytes(),
                 draw(&format!("live/log/{name}/nonce")),
@@ -733,6 +773,60 @@ fn adoption_case(name: &str, what: &str, plaintext: &str, mark: bool) -> JsonVal
         ("batches", arr(script.batches)),
     ]);
     computed(name, "live_log", input)
+}
+
+// A mark only inside the seal moves no window, and one only beside it does. The merge counts both as empty.
+fn two_marks_case() -> JsonValue {
+    let log = obj(place());
+    let three = Version::new(3).expect("version");
+    let mut script = Script {
+        chain: LiveChain::start(log_of(&mut In::of(&log)), BASE, three).expect("chain(0)"),
+        batches: Vec::new(),
+    };
+    let start = from_json(&script.chain, 3);
+    let late = script.seal("two marks/late", ACCOUNT_M, 1, 0, false, 3);
+    let later = script.seal("two marks/later", ACCOUNT_M, 2, 0, false, 3);
+    let inside = script.seal_as(
+        "two marks/inside",
+        batch_head(ACCOUNT_A, ACCOUNT_A, 1, 0, false),
+        MARK,
+        3,
+    );
+    script.number("a mark inside, and none beside it", &inside);
+    script.number("written before it", &late);
+    let beside = batch_head(ACCOUNT_A, ACCOUNT_A, 2, 2, true);
+    let beside = script.seal_as("two marks/beside", beside, &insert_of(40), 3);
+    script.number("a mark beside it, and an edit inside", &beside);
+    script.number("written before both", &later);
+    let mut input = place();
+    let key = vec![("kv", n(3)), ("suite", s(SUITE)), ("key_hex", h(key(3).expose()))];
+    input.extend([
+        ("keys", arr(vec![obj(key)])),
+        ("from", start),
+        ("batches", arr(script.batches)),
+    ]);
+    computed("a mark that is one only inside or only beside", "live_log", input)
+}
+
+fn repeated_cases() -> Vec<JsonValue> {
+    let batch = first_batch("one batch, numbered again and again", &insert_of(40), false);
+    [
+        ("a batch 500 behind still opens", 501),
+        ("a batch 501 behind is empty", 502),
+    ]
+    .into_iter()
+    .map(|(name, times)| {
+        let mut input = place();
+        input.extend([
+            ("base", s(BASE)),
+            ("key_hex", h(key(3).expose())),
+            ("head", batch_head(ACCOUNT_A, "A", 1, 0, false)),
+            ("fields", output(&batch, "fields")),
+            ("times", n(times)),
+        ]);
+        computed(name, "live_repeated", input)
+    })
+    .collect()
 }
 
 fn from_json(chain: &LiveChain, log_kv: u32) -> JsonValue {
@@ -878,6 +972,7 @@ fn log_cases() -> Vec<JsonValue> {
             input(both(), &start, &script.batches[1..2]),
             "keys.session",
         ),
+        two_marks_case(),
     ]
 }
 
@@ -907,6 +1002,7 @@ pub(super) fn live() -> JsonValue {
             ("presence", arr(presence_cases())),
             ("open", arr(open_cases())),
             ("logs", arr(log_cases())),
+            ("window", arr(repeated_cases())),
         ],
     )
 }

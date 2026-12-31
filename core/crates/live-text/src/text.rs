@@ -1,9 +1,19 @@
 use std::borrow::Cow;
+use std::fmt;
 
 use crate::error::TextError;
 use crate::shape::Shape;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+// In place of a query in what `Debug` prints, with its length. Logs and crash reports get that.
+pub(crate) struct Hidden(pub usize);
+
+impl fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<{} hidden>", self.0)
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Text {
     units: Vec<u16>,
     bytes: usize,
@@ -15,6 +25,12 @@ pub fn with_plain_line_ends(text: &str) -> Cow<'_, str> {
         Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
         Cow::Borrowed(text)
+    }
+}
+
+impl fmt::Debug for Text {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        Hidden(self.units.len()).fmt(f)
     }
 }
 
