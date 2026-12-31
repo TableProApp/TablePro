@@ -66483,6 +66483,11 @@ internal record DeviceItemTag {
         string Reset
     ) : DeviceItemTag {}
     
+    public record LiveDraftKey (
+        string Origin,
+        string Account
+    ) : DeviceItemTag {}
+    
     public record StateMacKey (
         string State
     ) : DeviceItemTag {}
@@ -66526,14 +66531,19 @@ class FfiConverterTypeDeviceItemTag : FfiConverterRustBuffer<DeviceItemTag>{
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 4:
-                return new DeviceItemTag.StateMacKey(
+                return new DeviceItemTag.LiveDraftKey(
+                    FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 5:
-                return new DeviceItemTag.AnchorRoot(
+                return new DeviceItemTag.StateMacKey(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 6:
+                return new DeviceItemTag.AnchorRoot(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            case 7:
                 return new DeviceItemTag.AnchorCheckpoint(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream),
@@ -66561,6 +66571,10 @@ class FfiConverterTypeDeviceItemTag : FfiConverterRustBuffer<DeviceItemTag>{
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Origin)
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account)
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Reset);
+            case DeviceItemTag.LiveDraftKey variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Origin)
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account);
             case DeviceItemTag.StateMacKey variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.State);
@@ -66597,16 +66611,21 @@ class FfiConverterTypeDeviceItemTag : FfiConverterRustBuffer<DeviceItemTag>{
                 FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Reset, stream);
                 break;
-            case DeviceItemTag.StateMacKey variant_value:
+            case DeviceItemTag.LiveDraftKey variant_value:
                 stream.WriteInt(4);
-                FfiConverterString.INSTANCE.Write(variant_value.State, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Origin, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
                 break;
-            case DeviceItemTag.AnchorRoot variant_value:
+            case DeviceItemTag.StateMacKey variant_value:
                 stream.WriteInt(5);
                 FfiConverterString.INSTANCE.Write(variant_value.State, stream);
                 break;
-            case DeviceItemTag.AnchorCheckpoint variant_value:
+            case DeviceItemTag.AnchorRoot variant_value:
                 stream.WriteInt(6);
+                FfiConverterString.INSTANCE.Write(variant_value.State, stream);
+                break;
+            case DeviceItemTag.AnchorCheckpoint variant_value:
+                stream.WriteInt(7);
                 FfiConverterString.INSTANCE.Write(variant_value.State, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Checkpoint, stream);
                 FfiConverterUInt32.INSTANCE.Write(variant_value.Part, stream);
