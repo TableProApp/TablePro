@@ -263,6 +263,11 @@ fn vector_column() -> ColumnInfo {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "fixtures build answers with json!; key order is irrelevant to the assertions"
+    )]
+
     use super::*;
 
     fn point(json: &str) -> Point {

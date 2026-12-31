@@ -6,6 +6,7 @@ use reqwest::StatusCode;
 use reqwest::header::{HeaderMap, RETRY_AFTER};
 
 use crate::api::transport::{StepUpChallenge, TransportError};
+use crate::api::vaults::VaultRefusal;
 
 // 0051, Step-up: the app steps up with `max_age=300`, so a challenge that names no age asks for that one.
 const STEP_UP_MAX_AGE_SECS: u64 = 300;
@@ -71,11 +72,14 @@ pub(super) fn refusal(status: StatusCode, headers: &HeaderMap, body: &[u8]) -> T
         Some("key_device_changed") => TransportError::KeyDeviceChanged,
         Some("idempotency_mismatch") => TransportError::IdempotencyMismatch,
         Some("restore_check_unavailable") => TransportError::RestoreCheckUnavailable { retry_after_ms },
-        Some(code) => TransportError::Server {
-            status: status.as_u16(),
-            code: code.to_owned(),
-            retry_after_ms,
-        },
+        Some(code) => VaultRefusal::parse(code).map_or_else(
+            || TransportError::Server {
+                status: status.as_u16(),
+                code: code.to_owned(),
+                retry_after_ms,
+            },
+            TransportError::Vault,
+        ),
         // A proxy's answer, which carries no problem of the server's.
         None => TransportError::Server {
             status: status.as_u16(),
@@ -111,6 +115,19 @@ mod tests {
             (422, "epoch_changed", TransportError::EpochChanged),
             (422, "idempotency_mismatch", TransportError::IdempotencyMismatch),
             (412, "key_device_changed", TransportError::KeyDeviceChanged),
+            (409, "too_many_vaults", TransportError::Vault(VaultRefusal::TooMany)),
+            (403, "vault_role_required", TransportError::Vault(VaultRefusal::Role)),
+            (
+                409,
+                "person_needs_seat",
+                TransportError::Vault(VaultRefusal::PersonNeedsSeat),
+            ),
+            (
+                409,
+                "vault_owner_fixed",
+                TransportError::Vault(VaultRefusal::OwnerFixed),
+            ),
+            (409, "first_vault", TransportError::Vault(VaultRefusal::First)),
         ];
         for (status, code, expected) in cases {
             let status = StatusCode::from_u16(status).unwrap();

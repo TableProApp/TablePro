@@ -124,6 +124,9 @@ public enum TeamLibraryNotice
     NoTeamKeyOwner,
     RestartHeld,
     KeyStopped,
+
+    // The next key is there, and it hangs on someone whose words this person has to compare first.
+    CompareWords,
     KeyEnded,
     KeyEndedOwner,
     UpdateNeeded,
@@ -170,6 +173,7 @@ public static class TeamLibraryNotices
             TeamAccess.NoTeamKey => isOwner ? TeamLibraryNotice.NoTeamKeyOwner : TeamLibraryNotice.NoTeamKey,
             TeamAccess.RestartHeld => TeamLibraryNotice.RestartHeld,
             TeamAccess.KeyStopped => TeamLibraryNotice.KeyStopped,
+            TeamAccess.CompareWords => TeamLibraryNotice.CompareWords,
             TeamAccess.KeyEnded => isOwner ? TeamLibraryNotice.KeyEndedOwner : TeamLibraryNotice.KeyEnded,
             TeamAccess.UpdateNeeded => TeamLibraryNotice.UpdateNeeded,
             TeamAccess.RotationBlocked => TeamLibraryNotice.RotationBlocked,
@@ -185,9 +189,11 @@ public static class TeamLibraryNotices
         TeamLibraryNotice.SignIn => TeamLibraryNoticeAction.SignIn,
         TeamLibraryNotice.WaitingForConfirmation => TeamLibraryNoticeAction.ShowWords,
         TeamLibraryNotice.SetUpKeys or TeamLibraryNotice.ApproveComputer => TeamLibraryNoticeAction.OpenAccountKeys,
-        // The Team keys page says why a key stopped and whom a rotation waits for, and looks for newer keys again.
+        // The Team keys page says why a key stopped and whom a rotation waits for, compares words, and looks for newer
+        // keys again.
         TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.RestartHeld
-            or TeamLibraryNotice.KeyStopped or TeamLibraryNotice.UpdateNeeded or TeamLibraryNotice.RotationBlocked =>
+            or TeamLibraryNotice.KeyStopped or TeamLibraryNotice.CompareWords or TeamLibraryNotice.UpdateNeeded
+            or TeamLibraryNotice.RotationBlocked =>
             TeamLibraryNoticeAction.OpenTeamKeys,
         _ => TeamLibraryNoticeAction.None,
     };

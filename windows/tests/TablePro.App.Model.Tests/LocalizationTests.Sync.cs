@@ -14,6 +14,7 @@ public sealed partial class LocalizationTests
         "sync/src/api/transport.rs",
         "sync/src/api/device_store.rs",
         "sync/src/api/team_library.rs",
+        "sync/src/api/vaults.rs",
         "keys/src/error.rs",
         "account/src/account_error.rs",
         "account/src/server.rs",
@@ -222,6 +223,7 @@ public sealed partial class LocalizationTests
             .ToList();
 
         Assert.Contains("sync.network", codes);
+        Assert.Contains("sync.first_vault", codes);
         Assert.Contains("keys.recovery_key", codes);
         Assert.Contains("account.step_up_required", codes);
         var unworded = codes.Where(code => !s_strings.Value.ContainsKey("Error_" + code.Replace('.', '_'))).ToList();

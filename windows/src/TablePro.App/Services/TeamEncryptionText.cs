@@ -58,6 +58,7 @@ internal static class TeamEncryptionText
     public static string? KeyHoldsEdits(TeamAccess? access) => access switch
     {
         TeamAccess.KeyStopped or TeamAccess.RotationBlocked => Strings.Get("TeamKeyHoldsEdits"),
+        TeamAccess.CompareWords => Strings.Get("TeamKeyComparesFirst"),
         TeamAccess.KeyEnded or TeamAccess.UpdateNeeded => Strings.Get("TeamKeyEndedEdits"),
         _ => null,
     };

@@ -178,7 +178,7 @@ impl ServiceSync {
                 Some(TeamLibraryError::KeyStopped) => TeamAccess::KeyStopped,
                 Some(_) => TeamAccess::RestartHeld,
                 None if behind_key_change == Some(Start::Over) => TeamAccess::RestartHeld,
-                None if behind_key_change == Some(Start::Next) => TeamAccess::KeyStopped,
+                None if behind_key_change == Some(Start::Next) => TeamAccess::CompareWords,
                 None if self.keys.team_needs_update(team).await? => TeamAccess::UpdateNeeded,
                 None if self.keys.team_rotation_blocked(team).await? => TeamAccess::RotationBlocked,
                 None if rotation_due => TeamAccess::RotationDue,
@@ -199,6 +199,9 @@ impl ServiceSync {
         }
         if behind_key_change == Some(Start::Over) || matches!(self.keys.held_restart(team).await, Ok(Some(_))) {
             return Ok(TeamAccess::RestartHeld);
+        }
+        if behind_key_change == Some(Start::Next) {
+            return Ok(TeamAccess::CompareWords);
         }
         Ok(if self.waits_only_for_update(team).await? {
             TeamAccess::UpdateNeeded
@@ -234,7 +237,7 @@ impl ServiceSync {
         };
         let code = match access {
             TeamAccess::KeyEnded => TeamLibraryError::KeyEnded.code(),
-            TeamAccess::KeyStopped => TeamLibraryError::KeyStopped.code(),
+            TeamAccess::KeyStopped | TeamAccess::CompareWords => TeamLibraryError::KeyStopped.code(),
             TeamAccess::RestartHeld | TeamAccess::WaitingForConfirmation => TeamLibraryError::NotConfirmed.code(),
             TeamAccess::NoTeamKey => TeamLibraryError::NoTeamKey.code(),
             TeamAccess::RotationDue => ROTATION_DUE,

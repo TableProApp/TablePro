@@ -4,10 +4,11 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
-use tablepro_account::{Account, Device};
+use tablepro_account::{Account, Device, TeamMember};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId};
 use tablepro_sync::api::ids::parse_typeid;
 use tablepro_sync::api::key_flows::{AccountDevice, ApprovalRequest, ReviewedDevice};
+use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::TeamScopeRow;
 use tablepro_sync::api::{DeviceRowId, ScopeName};
 use tablepro_sync::http::{Binding, SignIn};
@@ -16,6 +17,14 @@ use tablepro_sync::http::{Binding, SignIn};
 pub struct Person {
     pub name: Option<String>,
     pub email: Option<String>,
+}
+
+// Someone in a team. `role` is None when this version doesn't know it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TeamPerson {
+    pub account: AccountId,
+    pub role: Option<Role>,
+    pub has_seat: bool,
 }
 
 // The server lists a scope's people by the team that owns it.
@@ -37,6 +46,7 @@ async fn still_bound(account: &Account, binding: &Binding) -> bool {
 pub struct Names {
     teams: HashMap<TeamId, String>,
     people: HashMap<(TeamId, AccountId), Person>,
+    members: HashMap<TeamId, Vec<TeamPerson>>,
 }
 
 impl Names {
@@ -72,6 +82,26 @@ impl Names {
         }
     }
 
+    pub fn list_members(&mut self, team: TeamId, members: Vec<TeamMember>) {
+        let mut listed = Vec::with_capacity(members.len());
+        for member in members {
+            let Some(account) = parse_typeid("acct_", &member.account_id).map(AccountId) else {
+                continue;
+            };
+            listed.push(TeamPerson {
+                account,
+                role: Role::parse(&member.role),
+                has_seat: member.has_seat,
+            });
+            let person = Person {
+                name: member.name,
+                email: Some(member.email),
+            };
+            self.people.insert((team, account), person);
+        }
+        self.members.insert(team, listed);
+    }
+
     async fn read_unchecked(account: &Account, teams: &[TeamId], scopes: &[TeamScopeRow]) -> Self {
         let mut names = Self::default();
         match account.profile().await {
@@ -95,18 +125,7 @@ impl Names {
                 .team_members(&ScopeName::Team(owning_team(scopes, *team)).wire())
                 .await
             {
-                Ok(members) => {
-                    for member in members {
-                        let Some(id) = parse_typeid("acct_", &member.account_id) else {
-                            continue;
-                        };
-                        let person = Person {
-                            name: member.name,
-                            email: Some(member.email),
-                        };
-                        names.people.insert((*team, AccountId(id)), person);
-                    }
-                }
+                Ok(members) => names.list_members(*team, members),
                 Err(error) => tracing::debug!(%error, "the team's member list gave no names"),
             }
         }
@@ -119,6 +138,11 @@ impl Names {
 
     pub fn person(&self, team: TeamId, account: AccountId) -> Person {
         self.people.get(&(team, account)).cloned().unwrap_or_default()
+    }
+
+    // In the order they joined. None when the list couldn't be read, which an empty team is not.
+    pub fn members(&self, team: TeamId) -> Option<&[TeamPerson]> {
+        self.members.get(&team).map(Vec::as_slice)
     }
 
     #[cfg(any(test, feature = "fakes"))]

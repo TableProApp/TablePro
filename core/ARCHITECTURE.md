@@ -25,6 +25,7 @@ core/crates/
 ├── account/                       the TablePro account: sign-in, device, entitlement, the feature gate and the policy gate
 ├── cloud-api/                     tablepro-cloud's /v2 client, generated from the vendored document
 ├── keys/                          end-to-end keys for TablePro Sync: suite tp1, key objects, wraps, envelopes
+├── live-text/                     merges what several people type in one query
 ├── sync/                          the sync engine for TablePro Sync and iCloud, its state file and the key flows
 │   └── testing/                   dev-only fakes: the /v2 server, CloudKit, the device store, the state file, the key flows
 ├── sync-host/                     one app's running sync over its stores: the engines, routing, moves, secrets, Team Library
@@ -78,7 +79,7 @@ core/crates/
 | `ai` | `core`, `net` |
 | `cloud-api` | no workspace crate |
 | `account` | `cloud-api`, `core`, `storage` |
-| `keys` | no workspace crate |
+| `keys`, `live-text` | no workspace crate |
 | `sync` | `account`, `cloud-api`, `core`, `keys`, `records`, `storage` |
 | `sync/testing` (`tablepro-sync-testing`) | `keys`, `records`, `sync` |
 | `sync-host` | `account`, `core`, `keys`, `records`, `session`, `ssh`, `storage`, `sync` |
@@ -91,7 +92,7 @@ The rules behind the table:
 - **A driver depends on `core`**, on `net` when it uses TLS or TCP, and on `process` when it starts a program. Drivers never depend on each other, on `session` or on `ssh`.
 - **`session` names no driver.** It finds them through `DriverRegistry`, and gets SSH through the `SshTunnels` the app passes in. Only an app, or `ffi` for an app outside Rust, names every driver.
 - **`process` is the only place that starts a program.** It looks tools up on the PATH of the person's login shell. Clippy refuses a `Command` made anywhere else ([0131](docs/decisions/0131-tools-are-found-through-the-login-shell-environment.md)).
-- **`keys` does no I/O**, so the encryption can be tested on its own ([0056](docs/decisions/0056-end-to-end-keys-per-account-and-device.md)).
+- **`keys` does no I/O**, so the encryption can be tested on its own ([0056](docs/decisions/0056-end-to-end-keys-per-account-and-device.md)). Neither does `live-text`, which also has no dependencies ([0164](docs/decisions/0164-people-edit-a-vault-s-query-together-and-the-server-orders-the-edits.md)).
 - **No core crate depends on a GUI toolkit or a platform crate.** What a platform does its own way comes in through a trait ([Platforms](#platforms)).
 - **`test-support`, `test-fixtures` and `sync/testing` are for tests only.** The one exception is `session`, which takes `test-support` behind its `fakes` feature.
 

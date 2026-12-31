@@ -79,6 +79,9 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success);
         var runs = app.Find("HistoryList");
+        bool OnRun() => AppSession.Holds(() =>
+            app.FindByNamePrefix(FiveTracks, runs).Properties.HasKeyboardFocus.ValueOrDefault);
+        app.Click(app.FindByNamePrefix(FiveTracks, runs), OnRun);
         app.RightClick(app.FindByNamePrefix(FiveTracks, runs), () => app.TryFindMenuItem("Pin") is not null);
         app.FindMenuItem("Pin").Patterns.Invoke.Pattern.Invoke();
         var pinned = Retry.WhileFalse(
@@ -86,7 +89,8 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success;
         Assert.True(pinned, app.FindByNamePrefix(FiveTracks, runs).Name);
-        // The list is built again with the pinned run first, and UI Automation lists a row before it is drawn.
+        Assert.True(Retry.WhileFalse(OnRun, AppSession.Wait, throwOnTimeout: false).Success, "the run lost the keyboard");
+        // UI Automation lists a row before it is drawn.
         Assert.True(Retry.WhileFalse(
             () => AppSession.Holds(() => app.FindByNamePrefix(FiveTracks, runs) is { IsOffscreen: false } row && row.BoundingRectangle.Height > 0),
             AppSession.Wait,

@@ -37,7 +37,7 @@ pub(super) enum Confirmed {
     Owed,
 }
 
-fn rejected(code: RejectedCode) -> SyncError {
+pub(super) fn rejected(code: RejectedCode) -> SyncError {
     SyncError::Rejected { code }
 }
 
@@ -59,7 +59,7 @@ fn settle(outcomes: &[ChangeOutcome]) -> Result<(), SyncError> {
     Err(rejected(code))
 }
 
-fn holders_of(recipients: &[AccountCertificate]) -> BTreeSet<Holder> {
+pub(super) fn holders_of(recipients: &[AccountCertificate]) -> BTreeSet<Holder> {
     recipients
         .iter()
         .map(|certificate| Holder {
@@ -69,7 +69,7 @@ fn holders_of(recipients: &[AccountCertificate]) -> BTreeSet<Holder> {
         .collect()
 }
 
-fn team_row(team: TeamId, version: Version, record: [u8; 32], holders: BTreeSet<Holder>) -> KeyVersionRow {
+pub(super) fn team_row(team: TeamId, version: Version, record: [u8; 32], holders: BTreeSet<Holder>) -> KeyVersionRow {
     KeyVersionRow {
         scope: ScopeName::Team(team),
         purpose: tablepro_keys::encoding::KeyPurpose::Team,
@@ -83,7 +83,7 @@ fn team_row(team: TeamId, version: Version, record: [u8; 32], holders: BTreeSet<
 }
 
 impl KeyService {
-    async fn acting(&self, txn: &mut dyn StateTxn) -> Result<OwnAccount, SyncError> {
+    pub(super) async fn acting(&self, txn: &mut dyn StateTxn) -> Result<OwnAccount, SyncError> {
         self.may_handle_secrets()?;
         self.no_second_change_waiting(txn).await?;
         self.own_account(txn).await?.ok_or(SyncError::NotAllowed {
