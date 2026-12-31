@@ -636,6 +636,7 @@ impl KeyService {
             self.publish_certificates(team, false).await?;
         }
         self.start_requested(team).await?;
+        self.confirm_added(team, &roster).await?;
         let owed = {
             let mut txn = self.begin().await?;
             self.owes_rotation(&mut *txn, team).await?
@@ -690,7 +691,7 @@ impl KeyService {
         self.tell_judged(&judged).await
     }
 
-    async fn team_version(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
+    pub(super) async fn team_version(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
         let mut txn = self.begin().await?;
         let book = self.load_team(&mut *txn, team).await?;
         Ok(book.row().map(|row| row.version))

@@ -102,7 +102,7 @@ pub(crate) struct EpochRow {
     pub(crate) cuts: BTreeMap<ScopeOwner, u64>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Team {
     pub(crate) members: BTreeMap<AccountId, Role>,
     pub(crate) rotation_due: bool,
@@ -126,6 +126,8 @@ pub(crate) struct Team {
     pub(crate) name: Option<String>,
     // Who made the scope as a vault of `owned_by`, as `GET vaults` says.
     pub(crate) creator: Option<AccountId>,
+    // The idempotency key and name the vault was made with.
+    pub(crate) made_with: Option<(String, String)>,
     // How many live items the team's plan takes.
     pub(crate) item_limit: Option<usize>,
 }
@@ -596,6 +598,7 @@ impl FakeServer {
                 owned_by: None,
                 name: None,
                 creator: None,
+                made_with: None,
                 item_limit: None,
             },
         );

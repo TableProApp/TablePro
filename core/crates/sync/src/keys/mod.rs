@@ -24,7 +24,7 @@ mod stop;
 mod team;
 
 use std::any::Any;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -128,6 +128,8 @@ pub struct KeyService {
     taken_back: Mutex<HashMap<RequestId, SessionPhase>>,
     // Where each team's last rotation from this device applied, which met the team's `rotation_due` mark.
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
+    // Whom this person put in a team and compared before, until the next roster read there.
+    added: Mutex<BTreeSet<(TeamId, AccountId)>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
     personal_unlisted: AtomicBool,
     // A restore lost this device's approval, which nothing puts back (0051, After a restore). Each push-back says so
@@ -170,6 +172,7 @@ impl KeyService {
             comparisons: Mutex::new(HashMap::new()),
             taken_back: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
+            added: Mutex::new(BTreeSet::new()),
             personal_unlisted: AtomicBool::new(false),
             approval_lost: AtomicBool::new(false),
             epochs_left: Mutex::default(),
@@ -197,6 +200,10 @@ impl KeyService {
 
     pub(crate) fn taken_back(&self) -> MutexGuard<'_, HashMap<RequestId, SessionPhase>> {
         lock(&self.taken_back)
+    }
+
+    pub(crate) fn added(&self) -> MutexGuard<'_, BTreeSet<(TeamId, AccountId)>> {
+        lock(&self.added)
     }
 
     pub(crate) fn met_rotations(&self) -> MutexGuard<'_, HashMap<TeamId, MetRotation>> {

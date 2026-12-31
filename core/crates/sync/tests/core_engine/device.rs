@@ -19,9 +19,9 @@ use tablepro_sync::api::adapter::{LocalChange, LocalRecords, PulledWriter, Recor
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::AdapterError;
-use tablepro_sync::api::ids::{DeviceRowId, KindName, ScopeName};
+use tablepro_sync::api::ids::{DeviceRowId, IdempotencyKey, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState, VaultMaker};
-use tablepro_sync::api::scopes::ScopesAnswer;
+use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, RowRange, ScopeRow, StateFiles, StateIdentity, StateStore, Table};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
@@ -29,6 +29,7 @@ use tablepro_sync::api::transport::{
     ChangeOp, ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
     PushAnswer, PushBatch, RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
+use tablepro_sync::api::vaults::{self, TeamVaults};
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
 use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts, open_service_state};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
@@ -64,6 +65,7 @@ pub struct Wire {
     envelopes_refused: Mutex<Option<RejectedCode>>,
     vaults_unanswered: AtomicBool,
     next_vaults_unanswered: AtomicBool,
+    vault_made_unheard: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -105,6 +107,7 @@ impl Wire {
             envelopes_refused: Mutex::new(None),
             vaults_unanswered: AtomicBool::new(false),
             next_vaults_unanswered: AtomicBool::new(false),
+            vault_made_unheard: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -177,6 +180,11 @@ impl Wire {
 
     pub fn fail_next_vault_list(&self) {
         self.next_vaults_unanswered.store(true, Ordering::SeqCst);
+    }
+
+    // The next vault is made, and its answer lost.
+    pub fn lose_next_vault_made(&self) {
+        self.vault_made_unheard.store(true, Ordering::SeqCst);
     }
 
     // The same of every envelope. Items land.
@@ -401,6 +409,54 @@ impl ServiceTransport for Wire {
             });
         }
         self.client.vault_makers(team).await
+    }
+
+    async fn vaults(&self, team: TeamId) -> Result<TeamVaults, TransportError> {
+        self.link()?;
+        self.client.vaults(team).await
+    }
+
+    async fn create_vault(
+        &self,
+        team: TeamId,
+        name: String,
+        key: IdempotencyKey,
+        proof: DpopKey,
+    ) -> Result<vaults::Vault, TransportError> {
+        self.link()?;
+        let made = self.client.create_vault(team, name, key, proof).await?;
+        if self.vault_made_unheard.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
+        Ok(made)
+    }
+
+    async fn rename_vault(&self, vault: TeamId, name: String, proof: DpopKey) -> Result<vaults::Vault, TransportError> {
+        self.link()?;
+        self.client.rename_vault(vault, name, proof).await
+    }
+
+    async fn put_vault_person(
+        &self,
+        vault: TeamId,
+        account: AccountId,
+        role: Role,
+        proof: DpopKey,
+    ) -> Result<vaults::Vault, TransportError> {
+        self.link()?;
+        self.client.put_vault_person(vault, account, role, proof).await
+    }
+
+    async fn remove_vault_person(&self, vault: TeamId, account: AccountId, proof: Proof) -> Result<(), TransportError> {
+        self.link()?;
+        self.client.remove_vault_person(vault, account, proof).await
+    }
+
+    async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.link()?;
+        self.client.delete_vault(vault, proof).await
     }
 
     async fn remove_device_row(

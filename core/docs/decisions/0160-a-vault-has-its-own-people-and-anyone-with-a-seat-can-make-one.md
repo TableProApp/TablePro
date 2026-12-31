@@ -35,6 +35,8 @@ Each vault has its own list of people, each with one role.
 
 - **Anyone with a seat can make one,** a team Viewer too. They become an Admin of it.
 - **The creator's device signs key version 1** and wraps it to its own account and the team owner's in one change set. The server refuses the set without the owner's wrap. If the device never confirmed the owner's words, it asks for that first.
+- **A lost answer makes no second vault.** The app sends the same idempotency key for the same name until the server answers. It forgets that when it closes, and the vault then shows in the list.
+- **The app offers it when the server says so** (`creation_open` beside the list of vaults). A server that doesn't say names a team's first vault only while it takes new ones, so the name is the sign there.
 - **An owner with no account key yet doesn't hold it up.** The server then takes the set without their wrap. They are the vault's Owner and wait for its key like anyone else, until an Admin confirms them. This is a choice: a vault that waited for the owner would block people over a setup they can't do.
 - **It can cost the vault's items.** If the last person who holds the key leaves or loses it before the owner gets it, the owner can only restart the key (0056, No holder left), and nobody can open the items sealed before that. That includes queries that were moved in, which have no copy in My Queries. The app warns whoever is the only holder, when they make the vault and before they leave it.
 - **It starts `sealed`,** and the creator's device writes the marker.
@@ -43,7 +45,8 @@ Each vault has its own list of people, each with one role.
 
 ### Adding, removing and transfer
 
-- **Adding someone this account already confirmed wraps the key at once.** Pins are per account, so one comparison of words covers every vault. Anyone else goes through the words first.
+- **Adding someone this account already compared wraps the key at once,** in the pass that reads them there, while no alert is open. Pins are per account, so one comparison of words covers every vault. Anyone else goes through the words first, someone this account confirmed without comparing too: the server picked who was added under that name.
+- **The device forgets whom it still had to wrap for when the app closes.** The row then asks to confirm them.
 - **Taking someone out of a vault marks that vault `rotation_due`.** Taking them out of the team marks each vault they were in, and so does a lost computer.
 - **A new team owner becomes the Owner of every vault,** and the one before an Admin. The new Owner waits for the key in each vault where they don't hold it, and the app names who can confirm them.
 - **At most 500 people hold a vault's key,** where 0056 said 5,000. One rotation wraps the key for each of them in one change set, which has to fit a 4 MiB push. About 7,500 people fit under `tp1`, and about 590 under the post-quantum `tp2` that comes next, whose wraps are that much larger. The server's limit changes only after the largest team is checked against it.

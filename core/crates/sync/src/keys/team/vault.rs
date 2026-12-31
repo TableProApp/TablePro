@@ -8,7 +8,7 @@ use tablepro_keys::keys::ScopeKey;
 use tablepro_keys::scope_key::Start;
 use tablepro_keys::trust::PinHow;
 
-use super::book::{Founders, Joining, Newcomers, TeamBook};
+use super::book::{Founders, Joining, Newcomers, TeamBook, account_holds};
 use super::build::{self, NewVersion};
 use super::facts::TeamFacts;
 use super::service_facts::{FactsCache, ServiceFacts};
@@ -313,6 +313,82 @@ impl KeyService {
         let judged = self.judge_team(&mut *txn, vault).await?;
         txn.commit().await?;
         self.tell_judged(&judged).await
+    }
+
+    // Whether nothing is left for the person to do about someone they put in this vault: they have the key, or this
+    // device wraps it to them once it reads them there.
+    pub(super) async fn note_added(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        let mut txn = self.begin().await?;
+        let has_key = {
+            let book = self.load_team(&mut *txn, vault).await?;
+            let mut cache = FactsCache::default();
+            let mut facts = ServiceFacts {
+                service: self,
+                txn: &mut *txn,
+                scope: ScopeName::Team(vault),
+                cache: &mut cache,
+            };
+            match book.row() {
+                Some(row) if account_holds(self.origin(), &mut facts, &row.holders, account).await? => return Ok(true),
+                Some(_) => true,
+                None => false,
+            }
+        };
+        let gets_one = has_key || self.requested(&mut *txn, vault).await?.is_some();
+        drop(txn);
+        let follows = gets_one && self.wraps_unasked(vault, account).await?;
+        if follows {
+            self.added().insert((vault, account));
+        }
+        Ok(follows)
+    }
+
+    // Only on a comparison that still stands. While members are unproven a confirmation says the person knows them, so it
+    // has to be the person's own (0108).
+    async fn wraps_unasked(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        if self.awaits_proof(vault, &[]).await? {
+            return Ok(false);
+        }
+        let mut txn = self.begin().await?;
+        if self.owes_rotation(&mut *txn, vault).await? {
+            return Ok(false);
+        }
+        Ok(self
+            .pin(&mut *txn, account)
+            .await?
+            .is_some_and(|pin| pin.how == PinHow::Compared && !pin.alert))
+    }
+
+    // Each person put in this vault since the last roster gets its key, if their comparison still stands. A failure
+    // leaves them to the row's Confirm, but for one the next pass can get past.
+    pub(super) async fn confirm_added(&self, vault: TeamId, roster: &Roster) -> Result<(), SyncError> {
+        let added: Vec<AccountId> = self
+            .added()
+            .iter()
+            .filter(|(team, account)| *team == vault && roster.members.iter().any(|member| member.account == *account))
+            .map(|(_, account)| *account)
+            .collect();
+        if added.is_empty() || self.team_version(vault).await?.is_none() {
+            return Ok(());
+        }
+        for account in added {
+            let confirmed = if self.wraps_unasked(vault, account).await? {
+                self.confirm(vault, account).await.map(|_| ())
+            } else {
+                Ok(())
+            };
+            match &confirmed {
+                Err(SyncError::Transport(_)) => return confirmed,
+                // This pass changes the key, and the next one wraps that.
+                Err(SyncError::TeamKeyChangeFirst) => continue,
+                _ => {}
+            }
+            self.added().remove(&(vault, account));
+            if let Err(error) = confirmed {
+                tracing::debug!(code = error.code(), "someone put in a vault waits to be confirmed");
+            }
+        }
+        Ok(())
     }
 
     pub(super) async fn vault_status(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {

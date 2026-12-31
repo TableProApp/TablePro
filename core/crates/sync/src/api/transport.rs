@@ -9,8 +9,9 @@ use tablepro_keys::keys::Ed25519Seed;
 use super::events::{EventStream, NoStream};
 use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
 use super::key_flows::VaultMaker;
-use super::scopes::{LibraryState, ScopesAnswer};
+use super::scopes::{LibraryState, Role, ScopesAnswer};
 use super::team_encryption::TeamRiskDevice;
+use super::vaults::{TeamVaults, Vault, VaultRefusal};
 
 // What both providers do under the engine (0054, Transports): pull a page from a cursor and push a batch, with an
 // answer per change. The service transport speaks `/v2/sync` over the generated client; the CloudKit one maps these to
@@ -64,6 +65,54 @@ pub trait ServiceTransport: Transport {
     // closed to the team.
     async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
         let _ = team;
+        Err(TransportError::NotFound)
+    }
+
+    // The same list as an app shows it (0160).
+    async fn vaults(&self, team: TeamId) -> Result<TeamVaults, TransportError> {
+        let _ = team;
+        Err(TransportError::NotFound)
+    }
+
+    // `POST /v2/sync/teams/{team}/vaults`. The same key and name answer the vault the first call made.
+    async fn create_vault(
+        &self,
+        team: TeamId,
+        name: String,
+        key: IdempotencyKey,
+        proof: DpopKey,
+    ) -> Result<Vault, TransportError> {
+        let _ = (team, name, key, proof);
+        Err(TransportError::NotFound)
+    }
+
+    // `PATCH /v2/sync/vaults/{vault}`.
+    async fn rename_vault(&self, vault: TeamId, name: String, proof: DpopKey) -> Result<Vault, TransportError> {
+        let _ = (vault, name, proof);
+        Err(TransportError::NotFound)
+    }
+
+    // `PUT /v2/sync/vaults/{vault}/people/{account}`, for someone new and for another role.
+    async fn put_vault_person(
+        &self,
+        vault: TeamId,
+        account: AccountId,
+        role: Role,
+        proof: DpopKey,
+    ) -> Result<Vault, TransportError> {
+        let _ = (vault, account, role, proof);
+        Err(TransportError::NotFound)
+    }
+
+    // `DELETE /v2/sync/vaults/{vault}/people/{account}`. An account with no keys leaves without a proof.
+    async fn remove_vault_person(&self, vault: TeamId, account: AccountId, proof: Proof) -> Result<(), TransportError> {
+        let _ = (vault, account, proof);
+        Err(TransportError::NotFound)
+    }
+
+    // `DELETE /v2/sync/vaults/{vault}`, which needs a fresh step-up unless the vault is unused.
+    async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        let _ = (vault, proof);
         Err(TransportError::NotFound)
     }
 
@@ -421,6 +470,8 @@ pub enum TransportError {
     InteractiveSignInRequired,
     #[error("the scope is not reachable")]
     NotFound,
+    #[error("the server refused the change of a vault: {}", .0.code())]
+    Vault(VaultRefusal),
     #[error("the same idempotency key is still running")]
     IdempotencyInProgress,
     #[error("the request was malformed")]
@@ -468,6 +519,7 @@ impl TransportError {
             Self::DeviceNotApproved => "sync.device_not_approved",
             Self::InteractiveSignInRequired => "sync.interactive_sign_in_required",
             Self::NotFound => "sync.not_found",
+            Self::Vault(refusal) => refusal.code(),
             Self::IdempotencyInProgress => "sync.idempotency_in_progress",
             Self::ValidationFailed => "sync.validation_failed",
             Self::CursorExpired => "sync.cursor_expired",

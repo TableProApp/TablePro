@@ -15,6 +15,7 @@ pub mod state;
 pub mod team_encryption;
 pub mod team_library;
 pub mod transport;
+pub mod vaults;
 
 pub use adapter::{
     HostSettings, LocalChange, LocalRecord, LocalRecords, PulledWriter, RecordAdapter, SettingsDocument, StoreStamp,

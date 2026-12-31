@@ -67,6 +67,16 @@ impl TeamFlows for KeyService {
         self.needs_maker(vault).await
     }
 
+    async fn confirm_once_read(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        let _serial = self.serialized().await;
+        self.note_added(vault, account).await
+    }
+
+    async fn confirm_no_more(&self, vault: TeamId, account: AccountId) {
+        let _serial = self.serialized().await;
+        self.added().remove(&(vault, account));
+    }
+
     async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
         let _serial = self.serialized().await;
         self.vault_status(vault).await
