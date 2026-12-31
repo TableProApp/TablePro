@@ -1,7 +1,6 @@
-/// The language an engine's editor takes. Every variant but `Redis` and
-/// `Mongo` is a dialect of SQL. Redis's commands and MongoDB's shell share
-/// none of their rules: theirs live in `sql_syntax::redis` and
-/// `sql_syntax::mongo`.
+/// The language an engine's editor takes. The SQL variants are listed in
+/// `SQL`; the rest each have their own rules, which live in a module of
+/// `sql_syntax` named for the engine (`redis`, `mongo`, `surreal`, ...).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SqlGrammar {
     PostgreSql,
@@ -15,6 +14,18 @@ pub enum SqlGrammar {
     Oracle,
     Redis,
     Mongo,
+    /// SurrealDB's SurrealQL.
+    Surreal,
+    /// Neo4j's Cypher.
+    Cypher,
+    /// etcd's key-value commands.
+    Etcd,
+    /// Elasticsearch's Kibana-console requests.
+    Elasticsearch,
+    /// InfluxDB's InfluxQL.
+    Influx,
+    /// Typesense's REST-console requests.
+    Typesense,
 }
 
 impl SqlGrammar {
@@ -63,11 +74,18 @@ impl SqlGrammar {
             Self::DuckDb => Some(&DUCKDB),
             Self::Cql => Some(&GENERIC),
             Self::Oracle => Some(&ORACLE),
-            Self::Redis | Self::Mongo => None,
+            Self::Redis
+            | Self::Mongo
+            | Self::Surreal
+            | Self::Cypher
+            | Self::Etcd
+            | Self::Elasticsearch
+            | Self::Influx
+            | Self::Typesense => None,
         }
     }
 
     pub fn is_sql(self) -> bool {
-        !matches!(self, Self::Redis | Self::Mongo)
+        self.parser_dialect().is_some()
     }
 }
