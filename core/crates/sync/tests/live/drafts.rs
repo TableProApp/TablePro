@@ -10,6 +10,7 @@ use tablepro_keys::encoding::{AccountId, LiveLogId, LiveSessionId, Origin, TeamI
 use tablepro_keys::envelope::Sealed;
 use tablepro_keys::live::{Adoption, Sender};
 use tablepro_sync::api::device_store::{DeviceItem, DeviceStoreError, HostDeviceStore};
+use tablepro_sync::api::error::StateError;
 use tablepro_sync::api::ids::EpochId;
 use tablepro_sync::live::{Draft, HeldDraft, LiveDrafts, QueryPlace, SentBatch, Stored};
 use tablepro_sync_testing::device_store::FakeDeviceStore;
@@ -144,6 +145,57 @@ async fn an_app_that_never_edits_together_gets_no_file_and_no_key() {
     assert!(device.store.is_empty());
     // The failure still waits: nothing asked the store.
     assert_eq!(drafts.erase().await.unwrap_err().code(), "sync.device_store.locked");
+    drafts.erase().await.unwrap();
+    assert!(files(device.dir.path()).is_empty());
+}
+
+#[tokio::test]
+async fn of_two_processes_that_start_the_first_draft_only_one_makes_the_key() {
+    let place = query(1, "a");
+    let device = Device::new();
+    let (first, second) = (device.drafts(), device.drafts());
+    let write = device
+        .store
+        .hold_write(|item| matches!(item, DeviceItem::LiveDraftKey { .. }), 1);
+    let theirs = draft(false);
+
+    let both = async {
+        write.landed.await.unwrap();
+        let saved = second.save(&place, &theirs).await;
+        let erased = second.erase().await;
+        write.release.send(()).unwrap();
+        (saved, erased)
+    };
+    let mine = draft(true);
+    let (saved, (refused, erased)) = tokio::join!(first.save(&place, &mine), both);
+
+    saved.unwrap();
+    assert_eq!(refused.unwrap_err().code(), StateError::Busy.code());
+    assert_eq!(erased.unwrap_err().code(), StateError::Busy.code());
+    assert_eq!(second.load(&place).await.unwrap_err().code(), StateError::Busy.code());
+    first.close().await;
+    assert_eq!(second.load(&place).await.unwrap(), stored(draft(true)));
+}
+
+#[tokio::test]
+async fn a_row_no_build_writes_takes_no_other_draft_with_it() {
+    for change in [
+        "UPDATE drafts SET vault = x'01' WHERE query = 'b'",
+        "UPDATE drafts SET ct = 'x' WHERE query = 'b'",
+    ] {
+        let place = query(1, "a");
+        let device = Device::with(&[(&place, true), (&query(1, "b"), true)]).await;
+        device.sql(change).await;
+        let drafts = device.drafts();
+        let held = HeldDraft {
+            place: place.clone(),
+            unsent: true,
+        };
+
+        assert_eq!(drafts.held().await.unwrap(), vec![held], "{change}");
+        assert_eq!(drafts.load(&query(1, "b")).await.unwrap(), Stored::Nothing, "{change}");
+        assert_eq!(drafts.load(&place).await.unwrap(), stored(draft(true)), "{change}");
+    }
 }
 
 #[tokio::test]
@@ -153,7 +205,8 @@ async fn a_draft_comes_back_whole_after_a_restart_and_only_sealed_in_the_file() 
 
     assert_eq!(device.drafts().load(&place).await.unwrap(), stored(draft(true)));
     assert!(device.store.holds(&item()));
-    assert_eq!(files(device.dir.path()).len(), 1);
+    // The draft and the lock.
+    assert_eq!(files(device.dir.path()).len(), 2);
     assert!(!holds(&device, TYPED));
     assert!(!holds(&device, "a tag"));
 }

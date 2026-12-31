@@ -145,7 +145,7 @@ async fn whole<T: Send + 'static>(
 }
 
 // One process per state file (0054, Scheduling). The lock lives beside the file, so deleting the file never frees it.
-fn take_lock(path: &Path) -> Result<File, StateError> {
+pub(crate) fn take_lock(path: &Path) -> Result<File, StateError> {
     if let Some(parent) = path.parent() {
         tablepro_storage::fs::ensure_private_dir(parent).map_err(io)?;
     }

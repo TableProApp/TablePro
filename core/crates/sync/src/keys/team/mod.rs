@@ -38,8 +38,8 @@ use self::write::Confirmed;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
-    HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, OpenedEnvelope, OpenedRecords, RecordToOpen, RecordToSeal,
-    Roster, SealedOut, TeamFlows, TeamKeys, VaultKey, VaultKeyAt,
+    HeldEnvelope, HeldRestart, HeldVaultKey, KeyApplied, KeyArrival, OpenedEnvelope, OpenedRecords, RecordToOpen,
+    RecordToSeal, Roster, SealedOut, TeamFlows, TeamKeys, VaultKey, VaultKeyAt,
 };
 use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn,
@@ -244,6 +244,11 @@ impl TeamFlows for KeyService {
     async fn vault_key_at(&self, vault: TeamId, version: Version) -> Result<VaultKeyAt, SyncError> {
         let _serial = self.serialized().await;
         self.key_at(vault, version).await
+    }
+
+    async fn vault_sealing_key(&self, vault: TeamId) -> Result<HeldVaultKey, SyncError> {
+        let _serial = self.serialized().await;
+        self.live_sealing_key(vault).await
     }
 
     async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {

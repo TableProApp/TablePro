@@ -2,6 +2,7 @@
 // under a key in the device's store. What can't be opened any more is no draft, never a reason to keep the person out of
 // the query: the server has the log, and only typing that had no number is lost.
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -21,6 +22,7 @@ use zeroize::Zeroizing;
 use super::draft::{Draft, FORMAT};
 use crate::api::device_store::{DeviceItem, HostDeviceStore};
 use crate::api::error::{StateError, SyncError};
+use crate::state::take_lock;
 
 const FILE_LABEL: &str = "tablepro/v1/state-file/live";
 
@@ -54,11 +56,15 @@ pub struct LiveDrafts {
     origin: Origin,
     account: AccountId,
     device_store: Arc<dyn HostDeviceStore>,
-    open: Mutex<Option<Open>>,
+    held: Mutex<Held>,
 }
 
-struct Open {
-    pool: SqlitePool,
+// Taken before the key is read or made and before the file is opened, and kept while either is held. Without it two
+// processes that find no key each store one, and what the first wrote never opens again.
+#[derive(Default)]
+struct Held {
+    lock: Option<File>,
+    pool: Option<SqlitePool>,
     key: Option<DraftKey>,
 }
 
@@ -93,7 +99,7 @@ impl LiveDrafts {
             origin,
             account,
             device_store,
-            open: Mutex::default(),
+            held: Mutex::default(),
         }
     }
 
@@ -101,15 +107,15 @@ impl LiveDrafts {
         &self.path
     }
 
-    // A locked device store is an error, not an empty answer: the draft is still there.
+    // A locked device store is an error, not an empty answer: the draft is still there. So is a file another process has.
     pub async fn load(&self, place: &QueryPlace) -> Result<Stored, SyncError> {
-        let mut held = self.open.lock().await;
+        let mut held = self.held.lock().await;
         let row = match self.read_row(&mut held, place).await {
             Err(error) if damaged(&error) => {
                 self.start_over(&mut held).await?;
                 None
             }
-            read => read.map_err(sql)?,
+            read => read?,
         };
         let Some(row) = row else {
             return Ok(Stored::Nothing);
@@ -123,7 +129,7 @@ impl LiveDrafts {
     // The batch in it goes out only once this returned.
     pub async fn save(&self, place: &QueryPlace, draft: &Draft) -> Result<(), SyncError> {
         let plaintext = Zeroizing::new(draft.write()?);
-        let mut held = self.open.lock().await;
+        let mut held = self.held.lock().await;
         for again in [false, true] {
             let key = self.key_to_seal(&mut held).await?;
             let sealed = seal_draft(&key, &self.place(place), FORMAT, &plaintext)?;
@@ -131,7 +137,7 @@ impl LiveDrafts {
                 Ok(true) => return Ok(()),
                 Ok(false) => return Err(StateError::NewerFormat.into()),
                 Err(error) if damaged(&error) && !again => self.start_over(&mut held).await?,
-                Err(error) => return Err(sql(error)),
+                Err(error) => return Err(error.into()),
             }
         }
         Ok(())
@@ -148,13 +154,13 @@ impl LiveDrafts {
 
     // What the person is asked about before the drafts go.
     pub async fn held(&self) -> Result<Vec<HeldDraft>, SyncError> {
-        let mut held = self.open.lock().await;
+        let mut held = self.held.lock().await;
         let rows = match self.read_rows(&mut held).await {
             Err(error) if damaged(&error) => {
                 self.start_over(&mut held).await?;
                 Vec::new()
             }
-            read => read.map_err(sql)?,
+            read => read?,
         };
         if rows.is_empty() {
             return Ok(Vec::new());
@@ -180,16 +186,31 @@ impl LiveDrafts {
 
     // At Sign Out and when the account is removed. The key goes first, so a run that is cut off leaves nothing that opens.
     pub async fn erase(&self) -> Result<(), SyncError> {
-        let mut held = self.open.lock().await;
+        let mut held = self.held.lock().await;
+        // The lock is a file, and an app that never edited together gets none.
+        if !std::fs::exists(&self.path).map_err(io)? && self.device_store.load(self.item()).await?.is_none() {
+            return Ok(());
+        }
+        self.lock(&mut held)?;
         let key = self.device_store.delete(self.item()).await;
         self.start_over(&mut held).await?;
+        *held = Held::default();
         Ok(key?)
     }
 
     pub async fn close(&self) {
-        if let Some(open) = self.open.lock().await.take() {
-            open.pool.close().await;
+        let mut held = self.held.lock().await;
+        if let Some(pool) = held.pool.take() {
+            pool.close().await;
         }
+        *held = Held::default();
+    }
+
+    fn lock(&self, held: &mut Held) -> Result<(), StateError> {
+        if held.lock.is_none() {
+            held.lock = Some(take_lock(&self.path)?);
+        }
+        Ok(())
     }
 
     fn item(&self) -> DeviceItem {
@@ -213,19 +234,7 @@ impl LiveDrafts {
         if row.format > i64::from(FORMAT) {
             return Stored::Newer;
         }
-        let read = || -> Result<Draft, SyncError> {
-            let nonce = row
-                .nonce
-                .as_slice()
-                .try_into()
-                .map_err(|_| SyncError::Malformed { what: "live draft" })?;
-            let sealed = SealedDraft {
-                nonce,
-                ct: row.ct.clone(),
-            };
-            Draft::read(&open_draft(key, &self.place(&row.place), FORMAT, &sealed)?)
-        };
-        match read() {
+        match self.draft_in(key, row) {
             Ok(draft) => Stored::Draft(Box::new(draft)),
             Err(error) => {
                 tracing::warn!(code = error.code(), "a live draft does not open");
@@ -234,42 +243,46 @@ impl LiveDrafts {
         }
     }
 
-    async fn connected<'a>(&self, held: &'a mut Option<Open>) -> Result<Option<&'a SqlitePool>, sqlx::Error> {
-        if held.is_none() {
+    fn draft_in(&self, key: &DraftKey, row: &SealedRow) -> Result<Draft, SyncError> {
+        let malformed = || SyncError::Malformed { what: "live draft" };
+        let format = u32::try_from(row.format).map_err(|_| malformed())?;
+        let sealed = SealedDraft {
+            nonce: row.nonce.as_slice().try_into().map_err(|_| malformed())?,
+            ct: row.ct.clone(),
+        };
+        Draft::read(format, &open_draft(key, &self.place(&row.place), format, &sealed)?)
+    }
+
+    async fn connected<'a>(&self, held: &'a mut Held) -> Result<Option<&'a SqlitePool>, FileError> {
+        if held.pool.is_none() {
             if !std::fs::exists(&self.path).map_err(sqlx::Error::Io)? {
                 return Ok(None);
             }
-            *held = Some(Open {
-                pool: connect(&self.path).await?,
-                key: None,
-            });
+            self.lock(held)?;
+            held.pool = Some(connect(&self.path).await?);
         }
-        Ok(held.as_ref().map(|open| &open.pool))
+        Ok(held.pool.as_ref())
     }
 
     // None once it is lost.
-    async fn key(&self, held: &mut Option<Open>) -> Result<Option<DraftKey>, SyncError> {
-        if let Some(key) = held.as_ref().and_then(|open| open.key.clone()) {
-            return Ok(Some(key));
+    async fn key(&self, held: &mut Held) -> Result<Option<DraftKey>, SyncError> {
+        if held.key.is_none() {
+            held.key = self
+                .device_store
+                .load(self.item())
+                .await?
+                .and_then(|bytes| DraftKey::from_bytes(&bytes).ok());
         }
-        let key = self
-            .device_store
-            .load(self.item())
-            .await?
-            .and_then(|bytes| DraftKey::from_bytes(&bytes).ok());
-        if let Some(open) = held {
-            open.key.clone_from(&key);
-        }
-        Ok(key)
+        Ok(held.key.clone())
     }
 
-    // Makes the key with the first draft, and the file before it.
-    async fn key_to_seal(&self, held: &mut Option<Open>) -> Result<DraftKey, SyncError> {
-        match self.connected(held).await {
+    // The first draft makes the key and then the file: a draft under a key the store doesn't have yet would be lost with
+    // the next crash.
+    async fn key_to_seal(&self, held: &mut Held) -> Result<DraftKey, SyncError> {
+        self.lock(held)?;
+        match self.connected(held).await.map(|_| ()) {
             Err(error) if damaged(&error) => self.start_over(held).await?,
-            connected => {
-                connected.map_err(sql)?;
-            }
+            connected => connected?,
         }
         let key = match self.key(held).await? {
             Some(key) => key,
@@ -279,53 +292,43 @@ impl LiveDrafts {
                 let key = DraftKey::random()?;
                 let bytes = Zeroizing::new(key.expose().to_vec());
                 self.device_store.store(self.item(), bytes).await?;
+                held.key = Some(key.clone());
                 key
             }
         };
-        if held.is_none() {
+        if held.pool.is_none() {
             tablepro_storage::fs::create_private_file_if_missing(&self.path).map_err(io)?;
-            *held = Some(Open {
-                pool: connect(&self.path).await.map_err(sql)?,
-                key: Some(key.clone()),
-            });
+            held.pool = Some(connect(&self.path).await.map_err(sql)?);
         }
         Ok(key)
     }
 
-    async fn read_row(&self, held: &mut Option<Open>, place: &QueryPlace) -> Result<Option<SealedRow>, sqlx::Error> {
+    async fn read_row(&self, held: &mut Held, place: &QueryPlace) -> Result<Option<SealedRow>, FileError> {
         let Some(pool) = self.connected(held).await? else {
             return Ok(None);
         };
-        sqlx::query("SELECT vault, query, format, nonce, ct FROM drafts WHERE vault = ? AND query = ?")
+        let row = sqlx::query("SELECT vault, query, format, nonce, ct FROM drafts WHERE vault = ? AND query = ?")
             .bind(place.vault.0.as_bytes().as_slice())
             .bind(&place.record_id)
             .fetch_optional(pool)
-            .await?
-            .map(|row| sealed_row(&row))
-            .transpose()
+            .await?;
+        Ok(row.as_ref().and_then(sealed_row))
     }
 
-    async fn read_rows(&self, held: &mut Option<Open>) -> Result<Vec<SealedRow>, sqlx::Error> {
+    async fn read_rows(&self, held: &mut Held) -> Result<Vec<SealedRow>, FileError> {
         let Some(pool) = self.connected(held).await? else {
             return Ok(Vec::new());
         };
-        sqlx::query("SELECT vault, query, format, nonce, ct FROM drafts ORDER BY vault, query")
+        let rows = sqlx::query("SELECT vault, query, format, nonce, ct FROM drafts ORDER BY vault, query")
             .fetch_all(pool)
-            .await?
-            .iter()
-            .map(sealed_row)
-            .collect()
+            .await?;
+        Ok(rows.iter().filter_map(sealed_row).collect())
     }
 
     // False when a later build's row is there.
-    async fn write_row(
-        &self,
-        held: &mut Option<Open>,
-        place: &QueryPlace,
-        sealed: &SealedDraft,
-    ) -> Result<bool, sqlx::Error> {
+    async fn write_row(&self, held: &mut Held, place: &QueryPlace, sealed: &SealedDraft) -> Result<bool, FileError> {
         let Some(pool) = self.connected(held).await? else {
-            return Err(sqlx::Error::PoolClosed);
+            return Err(sqlx::Error::PoolClosed.into());
         };
         let written = sqlx::query(
             "INSERT INTO drafts (vault, query, format, nonce, ct) VALUES (?, ?, ?, ?, ?) \
@@ -343,8 +346,8 @@ impl LiveDrafts {
     }
 
     async fn delete(&self, vault: TeamId, query: Option<&str>) -> Result<(), SyncError> {
-        let mut held = self.open.lock().await;
-        let deleted: Result<(), sqlx::Error> = async {
+        let mut held = self.held.lock().await;
+        let deleted: Result<(), FileError> = async {
             let Some(pool) = self.connected(&mut held).await? else {
                 return Ok(());
             };
@@ -360,13 +363,13 @@ impl LiveDrafts {
         .await;
         match deleted {
             Err(error) if damaged(&error) => self.start_over(&mut held).await,
-            deleted => deleted.map_err(sql),
+            deleted => Ok(deleted?),
         }
     }
 
-    async fn start_over(&self, held: &mut Option<Open>) -> Result<(), SyncError> {
-        if let Some(open) = held.take() {
-            open.pool.close().await;
+    async fn start_over(&self, held: &mut Held) -> Result<(), SyncError> {
+        if let Some(pool) = held.pool.take() {
+            pool.close().await;
         }
         // The WAL first: one left beside a new file of the same name would be replayed into it.
         for suffix in ["-wal", "-shm", ""] {
@@ -416,28 +419,54 @@ async fn connect(path: &Path) -> Result<SqlitePool, sqlx::Error> {
     Ok(pool)
 }
 
-fn sealed_row(row: &sqlx::sqlite::SqliteRow) -> Result<SealedRow, sqlx::Error> {
-    let vault: Vec<u8> = row.try_get("vault")?;
-    Ok(SealedRow {
+// None for a row no build writes. Only that one is lost, not the file.
+fn sealed_row(row: &sqlx::sqlite::SqliteRow) -> Option<SealedRow> {
+    let vault: Vec<u8> = row.try_get("vault").ok()?;
+    Some(SealedRow {
         place: QueryPlace {
-            vault: TeamId(Uuid::from_slice(&vault).map_err(|error| sqlx::Error::Decode(error.into()))?),
-            record_id: row.try_get("query")?,
+            vault: TeamId(Uuid::from_slice(&vault).ok()?),
+            record_id: row.try_get("query").ok()?,
         },
-        format: row.try_get("format")?,
-        nonce: row.try_get("nonce")?,
-        ct: row.try_get("ct")?,
+        format: row.try_get("format").ok()?,
+        nonce: row.try_get("nonce").ok()?,
+        ct: row.try_get("ct").ok()?,
     })
 }
 
-// SQLITE_CORRUPT and SQLITE_NOTADB, with their extended codes in the bits above the first byte, and a row no build
-// writes.
-fn damaged(error: &sqlx::Error) -> bool {
+#[derive(Debug)]
+enum FileError {
+    Sql(sqlx::Error),
+    Held(StateError),
+}
+
+impl From<sqlx::Error> for FileError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Sql(error)
+    }
+}
+
+impl From<StateError> for FileError {
+    fn from(error: StateError) -> Self {
+        Self::Held(error)
+    }
+}
+
+impl From<FileError> for SyncError {
+    fn from(error: FileError) -> Self {
+        match error {
+            FileError::Sql(error) => sql(error),
+            FileError::Held(error) => error.into(),
+        }
+    }
+}
+
+// SQLITE_CORRUPT and SQLITE_NOTADB, with their extended codes in the bits above the first byte.
+fn damaged(error: &FileError) -> bool {
     match error {
-        sqlx::Error::Database(database) => database
+        FileError::Sql(sqlx::Error::Database(database)) => database
             .code()
             .and_then(|code| code.parse::<i64>().ok())
             .is_some_and(|code| matches!(code & 0xff, 11 | 26)),
-        sqlx::Error::ColumnDecode { .. } | sqlx::Error::Decode(_) => true,
         _ => false,
     }
 }
@@ -452,3 +481,7 @@ fn io(error: impl std::fmt::Display) -> SyncError {
     }
     .into()
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

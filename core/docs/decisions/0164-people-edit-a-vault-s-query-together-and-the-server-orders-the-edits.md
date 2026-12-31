@@ -310,6 +310,10 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 
 **It is a file of its own.** The state file of [0054](0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md) writes its anchor to the device's key store with every commit, which is too much for two batches a second. That anchor is there to show an old copy of the file. An old draft shows by itself: the device reads the log to its end before it sends anything, and finds its own later batches there.
 
+**An old draft never sends its typing by itself.** Someone who restores the folder from a backup while the key is still in the key store puts such a draft back. What it holds as not sent may have gone out since, under a count it doesn't know, and would be in the text twice. So if the log has a batch of this session with a higher count than the draft knows, nothing in the draft goes out: the app shows both texts, as when a log has ended, and the person picks.
+
+**One process has the file.** A lock file beside it is taken before the key is read or made, and before a draft is erased. Without it, two processes that start at once each make a key, and the draft of one never opens again. The second one gets `sync.state.busy`. The lock file is empty and stays.
+
 **The key** is 32 random bytes for each account, in the device's key store with the keys of 0056. It never leaves the device, and the first draft makes it. It is not derived from the vault's key, since a draft has to open after that key changed, and typing must not be lost when this person is taken out of the vault.
 
 ```
@@ -317,16 +321,17 @@ AAD = LP("tablepro/v1/live-draft") || LP("tp1") || LP(origin) || LP(account) || 
 ```
 
 - **AES-256-GCM under a random nonce,** padded as every message. At 10 writes a second without a pause, 2^32 of them take 13 years.
-- **The vault's id and the query's id are readable in the file,** as in the state file. So is the row's format, so a build can tell a later one's row and keep it.
+- **Someone who reads the disk learns** which queries of which vaults have a draft, how long each is after padding, when the file was last written, and about how often: the WAL keeps each written copy of a row until the next checkpoint. The name of the file is a hash of the server and the account. The row's format is readable too: each row opens under its own, and a build keeps the row of a later one.
 - **A row moved to another query, account or server doesn't open.** Someone who can write to the disk can still put back an older row, or delete the file.
 
-**What can't be opened is no draft.** That goes for a lost key, a changed row and a file that is no database. The query opens, the log gives the text, and typing that had no number is gone. The next draft starts a new file with a new key. A key store that is only locked or away is an error, and nothing is written over.
+**What can't be opened is no draft.** That goes for a lost key, a changed row and a file that is no database. The query opens, the log gives the text, and typing that had no number is gone. A changed row takes no other with it. After a lost key or a broken file the next draft starts a new file. A key store that is only locked or away is an error, and nothing is written over.
 
 **When a draft goes:**
 
 - When the person leaves the session and nothing of theirs waits for a number: the row.
 - When the vault is lost: its rows, after the person was offered what never went out.
-- At Sign Out and when the account is removed: the key first, then the file. If there is typing that never went out, the person is asked before, as about unsent changes.
+- At Sign Out and when the account is removed: the key first, then the file. If there is typing that never went out, the person is asked before, as about unsent changes. Sign Out writes down that the key goes, together with the account's other keys, so one that is cut off leaves no draft that opens.
+- Not when the server put the account on a new device row: the next sign-in goes on with the drafts.
 
 An app that never edits together has no such file and no such key.
 

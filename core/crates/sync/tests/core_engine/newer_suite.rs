@@ -152,6 +152,8 @@ async fn a_live_batch_under_a_version_past_this_suite_waits_for_an_update() {
     let at = |version: u32| mac.keys.vault_key_at(team, Version::new(version).unwrap());
     assert!(matches!(at(2).await.unwrap(), VaultKeyAt::NeedsUpdate));
     assert!(matches!(at(1).await.unwrap(), VaultKeyAt::Held(_)));
+    let sealing = mac.keys.vault_sealing_key(team).await.unwrap_err();
+    assert_eq!(sealing.code(), "sync.not_allowed");
 }
 
 #[tokio::test]

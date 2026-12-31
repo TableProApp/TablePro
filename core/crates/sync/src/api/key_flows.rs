@@ -641,10 +641,16 @@ pub trait TeamFlows: Send + Sync {
     }
 
     // The key a live message under `version` opens with (0164). What this device can't read now is an answer, not an error:
-    // the session waits for it.
+    // the session waits for it. Only for opening: it says nothing about whether this version may still be written under.
     async fn vault_key_at(&self, vault: TeamId, version: Version) -> Result<VaultKeyAt, SyncError> {
         let _ = (vault, version);
         unimplemented("keys.vault_key_at")
+    }
+
+    // The key each live message is sealed under, asked for again for every one. Refused as a push is.
+    async fn vault_sealing_key(&self, vault: TeamId) -> Result<HeldVaultKey, SyncError> {
+        let _ = vault;
+        unimplemented("keys.vault_sealing_key")
     }
 
     // Whether this account holds the team's newest key, so a copy sealed under it opens here. False for a member no holder

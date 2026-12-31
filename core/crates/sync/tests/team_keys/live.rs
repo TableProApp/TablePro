@@ -3,6 +3,7 @@
 
 use tablepro_keys::encoding::{LiveLogId, LiveSessionId, TeamId};
 use tablepro_keys::live::{BatchHead, LiveChain, LiveLog, Opened, Sender, VaultKey};
+use tablepro_sync::api::error::{RejectedCode, SyncError};
 use tablepro_sync::api::key_flows::{TeamFlows, VaultKeyAt};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync_testing::service::FakeServer;
@@ -93,9 +94,8 @@ async fn a_batch_sealed_by_one_person_opens_with_the_key_the_other_asks_for() {
         mark: false,
         adopts: None,
     };
-    let VaultKeyAt::Held(sealing) = owner.service.vault_key_at(team, v(1)).await.unwrap() else {
-        panic!("the owner has it");
-    };
+    let sealing = owner.service.vault_sealing_key(team).await.unwrap();
+    assert_eq!(sealing.version(), v(1));
     let VaultKeyAt::Held(opening) = member.service.vault_key_at(team, v(1)).await.unwrap() else {
         panic!("the member has it");
     };
@@ -110,4 +110,51 @@ async fn a_batch_sealed_by_one_person_opens_with_the_key_the_other_asks_for() {
         .unwrap();
 
     assert!(matches!(opened, Opened::Batch(plaintext) if *plaintext == *b"an edit"));
+}
+
+#[tokio::test]
+async fn what_only_reads_or_is_due_a_rotation_opens_and_does_not_seal() {
+    let server = FakeServer::new();
+    let (owner_id, member_id) = (new_account(), new_account());
+    let team = new_team();
+    server.add_team(team, &[(owner_id, Role::Owner), (member_id, Role::Editor)]);
+    let owner = Device::new(&server, owner_id, "owner-row").await;
+    owner.genesis().await;
+    let member = Device::new(&server, member_id, "member-row").await;
+    member.genesis().await;
+    owner.service.create_team_keys(team).await.unwrap();
+    team_pass(&owner, team).await;
+    member.service.publish_member_certificate(team).await.unwrap();
+    team_pass(&member, team).await;
+    assert!(member.service.vault_sealing_key(team).await.is_err());
+    team_pass(&owner, team).await;
+    owner.service.confirm_member(team, member_id).await.unwrap();
+    team_pass(&member, team).await;
+    assert_eq!(member.service.vault_sealing_key(team).await.unwrap().version(), v(1));
+
+    server.set_role(team, member_id, Some(Role::Member));
+    team_pass(&member, team).await;
+    let refused = member.service.vault_sealing_key(team).await.unwrap_err();
+    assert_eq!(
+        refused,
+        SyncError::Rejected {
+            code: RejectedCode::Role
+        }
+    );
+    assert_eq!(said(&member, team, 1).await, "held");
+
+    server.set_role(team, member_id, None);
+    team_pass(&owner, team).await;
+    let refused = owner.service.vault_sealing_key(team).await.unwrap_err();
+    assert_eq!(
+        refused,
+        SyncError::Rejected {
+            code: RejectedCode::RotationDue
+        }
+    );
+    assert_eq!(said(&owner, team, 1).await, "held");
+
+    owner.service.rotate_team(team, Vec::new()).await.unwrap();
+    team_pass(&owner, team).await;
+    assert_eq!(owner.service.vault_sealing_key(team).await.unwrap().version(), v(2));
 }

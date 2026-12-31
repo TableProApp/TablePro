@@ -12,7 +12,8 @@ use uuid::Uuid;
 use crate::api::error::SyncError;
 use crate::api::ids::EpochId;
 
-// Raised with every change to `Wire`. A build keeps a row of a later one as it is.
+// Raised with every change to `Wire`, which then stays beside the new one: `read` still has to open the older rows. A
+// build keeps a row of a later one as it is.
 pub(super) const FORMAT: u32 = 1;
 
 // All of it is written at once: each part is useless at another place in the log than the others.
@@ -123,8 +124,15 @@ impl Draft {
         serde_json::to_vec(&wire).map_err(|_| malformed())
     }
 
-    pub(super) fn read(bytes: &[u8]) -> Result<Self, SyncError> {
-        let wire: Wire = serde_json::from_slice(bytes).map_err(|_| malformed())?;
+    // `format` is the row's own, not this build's.
+    pub(super) fn read(format: u32, bytes: &[u8]) -> Result<Self, SyncError> {
+        match format {
+            1 => Self::from_wire(serde_json::from_slice(bytes).map_err(|_| malformed())?),
+            _ => Err(malformed()),
+        }
+    }
+
+    fn from_wire(wire: Wire) -> Result<Self, SyncError> {
         let sending = match wire.sending {
             Some(batch) => Some(SentBatch {
                 count: batch.count,
