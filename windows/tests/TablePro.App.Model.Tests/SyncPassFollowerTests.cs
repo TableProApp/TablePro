@@ -6,8 +6,8 @@ public sealed class SyncPassFollowerTests
 {
     private static readonly DateTimeOffset Noon = new(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly FakeSyncEngine _engine = new();
     private readonly SyncPassFollower _follower;
+    private DateTimeOffset? _lastPass;
     private Func<Task<string?>> _read = () => Task.FromResult<string?>("one");
     private int _reads;
     private int _library;
@@ -16,7 +16,7 @@ public sealed class SyncPassFollowerTests
     public SyncPassFollowerTests()
     {
         _follower = new SyncPassFollower(
-            () => _engine.Status.LastPass,
+            () => _lastPass,
             () =>
             {
                 _reads++;
@@ -26,9 +26,9 @@ public sealed class SyncPassFollowerTests
             () => _history++);
     }
 
-    private Task PassAsync(int minute, string? problem = null)
+    private Task PassAsync(int minute)
     {
-        _engine.Status = _engine.Status with { LastPass = Noon.AddMinutes(minute), Problem = problem };
+        _lastPass = Noon.AddMinutes(minute);
         _follower.Follow();
         return _follower.Reading;
     }
@@ -54,20 +54,10 @@ public sealed class SyncPassFollowerTests
     public async Task ASignalWithoutANewPassReadsNothing()
     {
         await PassAsync(1);
-        _engine.Status = _engine.Status with { Phase = SyncPhase.Syncing };
         _follower.Follow();
         await _follower.Reading;
 
         Assert.Equal((1, 1), (_reads, _history));
-    }
-
-    // The pull is in the stores by then, whatever became of the push after it.
-    [Fact]
-    public async Task APassThatFailedIsFollowedToo()
-    {
-        await PassAsync(1, problem: "sync.rate_limited");
-
-        Assert.Equal((1, 1), (_library, _history));
     }
 
     [Fact]
