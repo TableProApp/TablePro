@@ -142,7 +142,7 @@ public sealed partial class SavedQueriesPane
         {
             bar = (Strings.Sentences(
                     Strings.Plural("TeamUnsentNotice", library.Unsent.Count, library.Unsent.Count),
-                    library.UnsentProblem is { } problem ? TeamText.Problem(problem) : null,
+                    library.UnsentProblem is { } problem ? TeamText.Waits(problem) : null,
                     Strings.List(library.Unsent.Select(TeamText.Unsent))),
                 InfoBarSeverity.Informational,
                 TeamButton("TeamDiscardUnsent", "TeamDiscardEllipsis", DiscardAsync));

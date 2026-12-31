@@ -100,6 +100,43 @@ public sealed class HistoryList
     // The same text again, as after a run was recorded.
     public Task RefreshAsync() => ReadAsync(after: null);
 
+    // A read nobody asked for, as after a sync pass: every page read so far stays, and a list with nothing new, or a
+    // read that failed, leaves what shows alone.
+    public async Task FollowAsync()
+    {
+        if (IsLoading || Failure is not null)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+            return;
+        }
+
+        var generation = ++_generation;
+        HistoryPage page;
+        try
+        {
+            page = await _store.SearchAsync(
+                    Text, _connectionId, ProjectId, null, Math.Max(_pageSize, Entries.Count), CancellationToken.None)
+                .ConfigureAwait(true);
+        }
+        catch (TableProException)
+        {
+            return;
+        }
+
+        if (generation != _generation)
+        {
+            return;
+        }
+
+        List<HistoryEntry> found = [.. page.Entries.Where(entry => !_deleted.Contains(entry.Id))];
+        _next = page.Next;
+        if (!found.SequenceEqual(Entries))
+        {
+            Entries = found;
+            OnChanged();
+        }
+    }
+
     public Task LoadMoreAsync() => IsLoading || _next is not { } next ? Task.CompletedTask : ReadAsync(next);
 
     public async Task DeleteAsync(HistoryEntry entry)

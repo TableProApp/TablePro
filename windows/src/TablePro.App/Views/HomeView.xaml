@@ -179,7 +179,7 @@
             <TreeView.ItemTemplate>
                 <DataTemplate x:DataType="local:LibraryItem">
                     <TreeViewItem
-                        AutomationProperties.Name="{x:Bind AccessibleName}"
+                        AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}"
                         ContextRequested="OnLibraryContextRequested"
                         DoubleTapped="OnLibraryDoubleTapped"
                         HorizontalContentAlignment="Stretch"
@@ -196,11 +196,11 @@
                             <!-- Its children in the order the panel lays them out in. -->
                             <local:LibraryRowPanel>
                                 <Viewbox Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw">
-                                    <ContentPresenter Content="{x:Bind Glyph}" />
+                                    <ContentPresenter Content="{x:Bind Glyph, Mode=OneWay}" />
                                 </Viewbox>
                                 <TextBlock
-                                    local:CutText.Tip="{x:Bind Title}"
-                                    Text="{x:Bind Title}"
+                                    local:CutText.Tip="{x:Bind Title, Mode=OneWay}"
+                                    Text="{x:Bind Title, Mode=OneWay}"
                                     TextTrimming="CharacterEllipsis"
                                     TextWrapping="NoWrap"
                                     VerticalAlignment="Center"
@@ -222,15 +222,15 @@
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Glyph="&#xE7F8;"
                                     VerticalAlignment="Center"
-                                    Visibility="{x:Bind LocalOnlyVisibility}" />
+                                    Visibility="{x:Bind LocalOnlyVisibility, Mode=OneWay}" />
                                 <TextBlock
-                                    local:CutText.Tip="{x:Bind Detail}"
+                                    local:CutText.Tip="{x:Bind Detail, Mode=OneWay}"
                                     Margin="12,0,0,0"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="{x:Bind Detail}"
+                                    Text="{x:Bind Detail, Mode=OneWay}"
                                     TextTrimming="CharacterEllipsis"
                                     VerticalAlignment="Center" />
-                                <ItemsRepeater VerticalAlignment="Center" ItemsSource="{x:Bind Tags}" Visibility="{x:Bind TagsVisibility}">
+                                <ItemsRepeater VerticalAlignment="Center" ItemsSource="{x:Bind Tags, Mode=OneWay}" Visibility="{x:Bind TagsVisibility, Mode=OneWay}">
                                     <ItemsRepeater.Layout>
                                         <StackLayout Orientation="Horizontal" Spacing="12" />
                                     </ItemsRepeater.Layout>

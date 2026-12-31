@@ -69,7 +69,7 @@ public sealed partial class SavedQueriesPane : IQueryMoveView
     private void SetSelecting(bool selecting)
     {
         SelectQueriesButton.IsChecked = selecting;
-        QueryTree.SelectionMode = selecting ? TreeViewSelectionMode.Multiple : TreeViewSelectionMode.Single;
+        RowBoxes.Show(QueryTree, selecting);
     }
 
     // Listed always and off when they can't run, so each is found in one place.

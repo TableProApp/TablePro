@@ -47,6 +47,21 @@ public sealed class ConnectionLibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task TheDigestChangesWithTheLibraryAndNotWithARead()
+    {
+        var library = _core.Library;
+        var saved = await library.SaveAsync(Network("shop"), ConnectionSecrets.None);
+        var first = await library.GetDigestAsync();
+        await library.GetSnapshotAsync();
+        var read = await library.GetDigestAsync();
+        await library.RenameAsync(saved.Id!.Value, "orders");
+
+        Assert.NotNull(first);
+        Assert.Equal(first, read);
+        Assert.NotEqual(first, await library.GetDigestAsync());
+    }
+
+    [Fact]
     public async Task AnAccessTokenSignInComesBackAndLeavesWithItsMethod()
     {
         var library = _core.Library;

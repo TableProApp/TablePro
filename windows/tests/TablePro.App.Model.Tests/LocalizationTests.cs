@@ -155,6 +155,20 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void EnterNeverSaysThatComparedWordsMatch()
+    {
+        var found = Files("*.cs")
+            .SelectMany(file =>
+            {
+                var code = File.ReadAllText(file);
+                return MatchAsDefault().Matches(code).Select(match => $"{Relative(file)}:{Line(code, match.Index)}: {match.Value}");
+            })
+            .ToList();
+
+        Assert.Empty(found);
+    }
+
+    [Fact]
     public void EveryNameTheCodeReadsIsInTheStrings()
     {
         var strings = s_strings.Value;
@@ -464,4 +478,7 @@ public sealed partial class LocalizationTests
     // A capital after a full stop or a colon starts a sentence of its own.
     [GeneratedRegex(@"(?<=[^\s.?!:] )[A-Z][a-z]")]
     private static partial Regex CapitalInside();
+
+    [GeneratedRegex(@"PrimaryButtonText = [^;]*""\w*WordsMatch""[^;]*;")]
+    private static partial Regex MatchAsDefault();
 }

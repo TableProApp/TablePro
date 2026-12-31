@@ -73,6 +73,8 @@ public sealed partial class WorkspaceView : UserControl
             UpdateTearOut();
             _workbench.HistoryCleared -= OnHistoryRecorded;
             _workbench.HistoryCleared += OnHistoryRecorded;
+            _workbench.HistoryPulled -= OnHistoryPulled;
+            _workbench.HistoryPulled += OnHistoryPulled;
             _workbench.ScopeChanged -= OnScopeChanged;
             _workbench.ScopeChanged += OnScopeChanged;
             _workbench.SavedQueriesChanged -= OnSavedQueriesChanged;
@@ -96,6 +98,7 @@ public sealed partial class WorkspaceView : UserControl
         Unloaded += (_, _) =>
         {
             _workbench.HistoryCleared -= OnHistoryRecorded;
+            _workbench.HistoryPulled -= OnHistoryPulled;
             _workbench.ScopeChanged -= OnScopeChanged;
             _workbench.SavedQueriesChanged -= OnSavedQueriesChanged;
             _workbench.SettingsChanged -= OnSettingsChanged;
