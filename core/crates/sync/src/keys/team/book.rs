@@ -225,16 +225,6 @@ impl TeamBook {
         self.versions.get(&version).map(|item| &item.value)
     }
 
-    // Whose open alert keeps this device from the version after the one it has.
-    pub(crate) async fn next_waits_on(&self, facts: &mut dyn TeamFacts) -> Result<Option<AccountId>, SyncError> {
-        let next = self.row.as_ref().and_then(|row| row.version.next().ok());
-        let Some(record) = next.and_then(|next| self.version_record(next)) else {
-            return Ok(None);
-        };
-        let alert = facts.pin(record.signer).await?.is_some_and(|pin| pin.alert);
-        Ok(alert.then_some(record.signer))
-    }
-
     pub(crate) fn ring(&self, version: Version) -> Option<&Ring> {
         self.rings.get(&version)
     }
@@ -540,9 +530,13 @@ impl TeamBook {
         Ok(())
     }
 
-    // How the next version starts, when `step` holds it because its signer's key change is open. The row stays as it is,
-    // so this is only what the person is told.
-    pub(crate) async fn held_behind_key_change(&self, facts: &mut dyn TeamFacts) -> Result<Option<Start>, SyncError> {
+    // Whose open alert has `step` hold the next version, and how that one starts: its signer's, or that of someone who
+    // confirmed them on the way. The row stays as it is, so this is only what the person is told. A record its signer
+    // didn't sign names nobody: taking it would stop the team here.
+    pub(crate) async fn held_behind_key_change(
+        &self,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<Option<(AccountId, Start)>, SyncError> {
         let Some(row) = self.row.as_ref().filter(|row| row.state == KeyVersionState::Ok) else {
             return Ok(None);
         };
@@ -550,15 +544,47 @@ impl TeamBook {
             return Ok(None);
         };
         let record = &item.value;
-        if !facts.pin(record.signer).await?.is_some_and(|pin| pin.alert) {
-            return Ok(None);
-        }
         let Some(Certificate::Alerted(signer) | Certificate::Usable(signer)) =
             facts.certificate(record.signer, record.signer_av).await?
         else {
             return Ok(None);
         };
-        Ok(record.verify(&self.origin, &signer.ask).is_ok().then_some(record.start))
+        if record.verify(&self.origin, &signer.ask).is_err() {
+            return Ok(None);
+        }
+        if facts.pin(record.signer).await?.is_some_and(|pin| pin.alert) {
+            return Ok(Some((record.signer, record.start)));
+        }
+        if record.start == Start::Over || self.signed_by_a_holder(row, record, facts).await? {
+            return Ok(None);
+        }
+        let mut settled = Settled::offered(facts, None);
+        if !self.signed_by_a_holder(row, record, &mut settled).await? {
+            return Ok(None);
+        }
+        let alerts = settled.alerts;
+        for account in &alerts {
+            let mut settled = Settled::offered(facts, Some(*account));
+            if !self.signed_by_a_holder(row, record, &mut settled).await? {
+                return Ok(Some((*account, record.start)));
+            }
+        }
+        Ok(alerts.first().map(|account| (*account, record.start)))
+    }
+
+    // Whether `record` comes from someone who holds the version of `row`, as `grow` and `step` judge it.
+    async fn signed_by_a_holder(
+        &self,
+        row: &KeyVersionRow,
+        record: &VersionRecord,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<bool, SyncError> {
+        let Check::Pass((signer, _)) = usable_signer(facts, record.signer, record.signer_av).await? else {
+            return Ok(false);
+        };
+        let held = row.holders.iter().copied().collect();
+        let (held, _) = self.wrapped(row.version, held, facts).await?;
+        holds_set(&self.origin, facts, &held, &signer).await
     }
 
     // A flow that uses the version the device holds checks first that the record it holds there is the anchored one.

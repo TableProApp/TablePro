@@ -22,7 +22,7 @@ use tablepro_sync::api::key_flows::{
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, Table};
-use tablepro_sync::api::transport::ServiceTransport;
+use tablepro_sync::api::transport::{RejectedCode, ServiceTransport};
 use tablepro_sync_testing::service::{FakeServer, ScopeOwner};
 
 use super::flows::new_team;
@@ -231,7 +231,9 @@ impl World {
             match pass(&used.device, vault).await {
                 Ok(()) => {}
                 // The app tries again later: here it's opened again an hour from now.
-                Err(SyncError::Rejected { .. }) => {
+                Err(SyncError::Rejected {
+                    code: RejectedCode::BadStatement,
+                }) => {
                     self.server.advance_clock(HOUR_US);
                     used.device = used.device.restarted();
                 }

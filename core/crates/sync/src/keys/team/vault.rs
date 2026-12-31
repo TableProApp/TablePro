@@ -348,7 +348,7 @@ impl KeyService {
                 return Ok(Some(VaultKey::Reading));
             }
             // The next version is there, and nothing is written under this one any more.
-            if let Some(account) = book.next_waits_on(&mut facts).await? {
+            if let Some((account, _)) = book.held_behind_key_change(&mut facts).await? {
                 return Ok(Some(self.on_alert(&mut *facts.txn, account).await?));
             }
             let holds = book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?;

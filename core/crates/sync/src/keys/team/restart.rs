@@ -122,7 +122,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        book.held_behind_key_change(&mut facts).await
+        Ok(book.held_behind_key_change(&mut facts).await?.map(|(_, start)| start))
     }
 
     // The restart the team row is held at, the version after the one held, and its signer's certificate in the team,

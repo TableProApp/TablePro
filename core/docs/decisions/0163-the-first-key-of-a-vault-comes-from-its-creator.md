@@ -116,7 +116,7 @@ The core answers one of these for each vault but the first (`vault_key`), and th
 | `Held { newcomers_wait }` | This device has it, and someone new may be refused | As `newcomers_wait` says |
 | `Stopped` | This device's key of the vault stopped or ended | The team's row says why (0056) |
 
-A device that has a version and an open alert on whoever signed the next one stays on the version it has (0056). The server refuses what it writes under that one (`key_version_stale`), so the change stays on the device and goes up, under the new version, once the alert is settled. Until then it can't read what the others write. The row names the person, since nothing else ends that.
+A device that has a version and an open alert on whoever signed the next one, or on someone who confirmed them on the way, stays on the version it has (0056). The server refuses what it writes under that one (`key_version_stale`), so the change stays on the device and goes up, under the new version, once the alert is settled. Until then it can't read what the others write. The row names the person, since nothing else ends that, and `access` says `compare_words`. The app leads to comparing their words and never offers to accept the key without: a server can make up a key, and it signs validly. A next version its signer didn't sign changes nothing in the row, since the person would only stop the device by settling the alert for it.
 
 What comes next, as far as this device can tell. It reads who holds the key. It can't read what another device still has to ask its own person.
 

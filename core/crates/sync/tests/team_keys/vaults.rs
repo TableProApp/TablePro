@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_keys::encoding::{AccountId, TeamId};
-use tablepro_keys::keys::Ed25519Seed;
+use tablepro_keys::keys::{Ed25519Seed, ScopeKey};
 use tablepro_keys::trust::PinHow;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
@@ -20,7 +20,7 @@ use tablepro_sync_testing::service::FakeServer;
 
 use super::flows::{new_team, pull_team, v, wrapped_to};
 use super::harness::{Device, new_account};
-use super::hostile::{certificate, served, signer};
+use super::hostile::{certificate, impostor, served, signer, version_object};
 
 struct Vault {
     server: Arc<FakeServer>,
@@ -492,6 +492,64 @@ async fn a_holder_who_doubts_whoever_changed_the_key_is_told_to_settle_that() {
     );
     compare(&t.creator, owner).await;
     settled(&[&t.owner, &t.creator], t.vault, 2).await;
+}
+
+// X confirmed Y, and Y signed the next key. The alert is on X alone.
+#[tokio::test]
+async fn a_holder_who_doubts_whoever_confirmed_the_next_signer_is_told_to_settle_that() {
+    let (between_id, signer_id) = (new_account(), new_account());
+    let t = made(&[(between_id, Role::Admin)]).await;
+    compare(&t.creator, t.owner.account).await;
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    let between = member(&t.server, between_id, "between-row").await;
+    pass(&between, t.vault).await.unwrap();
+    settled(&[&t.creator, &t.owner], t.vault, 1).await;
+    t.creator.service.confirm_member(t.vault, between_id).await.unwrap();
+    settled(&[&t.creator, &between], t.vault, 1).await;
+    let shown = t.creator.service.fingerprint(between_id).await.unwrap();
+    t.creator
+        .service
+        .account_words_differ(between_id, shown.ik)
+        .await
+        .unwrap();
+
+    t.server.set_role(t.vault, signer_id, Some(Role::Admin));
+    let next = member(&t.server, signer_id, "next-row").await;
+    pass(&next, t.vault).await.unwrap();
+    pass(&between, t.vault).await.unwrap();
+    between.service.confirm_member(t.vault, signer_id).await.unwrap();
+    pass(&between, t.vault).await.unwrap();
+    pass(&next, t.vault).await.unwrap();
+    t.server.set_rotation_due(t.vault, true);
+    pass(&next, t.vault).await.unwrap();
+    pass(&t.creator, t.vault).await.unwrap();
+
+    assert_eq!(version(&next, t.vault).await, 2);
+    assert_eq!(version(&t.creator, t.vault).await, 1);
+    assert_eq!(
+        said(&t.creator, t.vault).await,
+        VaultKey::WordsDiffer { account: between_id }
+    );
+    compare(&t.creator, between_id).await;
+    settled(&[&next, &t.creator], t.vault, 2).await;
+}
+
+// Settling the alert for a made-up version would only stop the device.
+#[tokio::test]
+async fn a_next_version_its_signer_did_not_sign_asks_the_person_nothing() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    compare(&t.creator, owner).await;
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    settled(&[&t.creator, &t.owner], t.vault, 1).await;
+    let shown = t.creator.service.fingerprint(owner).await.unwrap();
+    t.creator.service.account_words_differ(owner, shown.ik).await.unwrap();
+
+    let by = impostor(&t.owner).await;
+    let made_up = version_object(t.vault, 2, &ScopeKey::generate().unwrap(), &by);
+    served(&t.creator, t.vault, &[made_up]).await;
+
+    assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
 }
 
 // The pull was cut off after the key came and before the roster was read, so nothing says yet who made the vault now.

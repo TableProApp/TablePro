@@ -38,6 +38,14 @@ pub(super) async fn signer(device: &Device) -> Signer {
     }
 }
 
+// Who a server says signed something: their account and certificate, over keys it made up.
+pub(super) async fn impostor(device: &Device) -> Signer {
+    Signer {
+        keys: AccountKeys::generate().unwrap(),
+        ..signer(device).await
+    }
+}
+
 fn team_key(team: TeamId, version: u32) -> KeyRef {
     KeyRef {
         owner: team.0,
@@ -68,7 +76,7 @@ pub(super) fn certificate(by: &Signer, at: u32, ik: &Ed25519Seed) -> KeyObject {
     }
 }
 
-fn version_object(team: TeamId, number: u32, key: &ScopeKey, by: &Signer) -> KeyObject {
+pub(super) fn version_object(team: TeamId, number: u32, key: &ScopeKey, by: &Signer) -> KeyObject {
     let record = VersionRecord::sign(
         &super::harness::origin(),
         team_key(team, number),

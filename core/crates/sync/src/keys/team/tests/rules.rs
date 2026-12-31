@@ -331,7 +331,9 @@ async fn a_next_version_behind_its_signers_open_key_change_says_how_it_starts() 
         ),
         ("this account's own restart", 6, over, (&t.me, 1), None),
     ];
+    let owner_id = owner.id;
     for (case, number, start, by, expected) in cases {
+        let expected = expected.map(|start| (owner_id, start));
         let below = key();
         let below = (start == Start::Next).then_some(&below);
         let mut team = book(&t.me, Some(row(5, &[t.a.holder(1)], KeyVersionState::Ok)));
@@ -347,6 +349,39 @@ async fn a_next_version_behind_its_signers_open_key_change_says_how_it_starts() 
             assert_eq!((held.version, held.state), (v(5), KeyVersionState::Ok), "{case}");
         }
     }
+}
+
+// A reset their key and was confirmed again, confirmed a newcomer, and the newcomer signed the next version.
+#[tokio::test]
+async fn a_next_version_behind_whoever_confirmed_its_signer_names_them() {
+    let mut t = five();
+    let newcomer = Account::generated(4, 1);
+    t.facts.know(&newcomer, 1);
+    t.a.change_ik(2, false);
+    t.facts.alert(&t.a, 2);
+    let (five_key, six) = (key(), key());
+    let again = wrap(5, &five_key, (&t.m, 1), (&t.a, 2));
+    let confirmed = wrap(5, &five_key, (&t.a, 2), (&newcomer, 1));
+    let next = version(6, Start::Next, &six, Some(&five_key), (&newcomer, 1), &[(&t.me, 1)]);
+    let held = row(5, &[t.a.holder(1), t.m.holder(1), t.me.holder(1)], KeyVersionState::Ok);
+    let mut team = book(&t.me, Some(held.clone()));
+    insert_all(&mut team, &[again, confirmed]);
+    insert_all(&mut team, &next);
+    team.advance(&mut t.facts).await.unwrap();
+
+    assert_eq!(team.row().unwrap().version, v(5));
+    assert_eq!(
+        team.held_behind_key_change(&mut t.facts).await.unwrap(),
+        Some((t.a.id, Start::Next))
+    );
+
+    let mut unconfirmed = book(&t.me, Some(held));
+    insert_all(&mut unconfirmed, &next);
+    assert_eq!(
+        unconfirmed.held_behind_key_change(&mut t.facts).await.unwrap(),
+        None,
+        "no alert is what keeps out a signer nobody confirmed"
+    );
 }
 
 // 0064: a device that held a version holds another account's restart until the person compares words, rather than
