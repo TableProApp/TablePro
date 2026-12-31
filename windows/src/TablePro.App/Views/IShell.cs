@@ -38,6 +38,9 @@ internal interface IShell
     // Settings > Sync > Team keys, which leads back to Settings.
     void ShowTeamKeys();
 
+    // A vault's own page, which leads back to Team keys.
+    void ShowVault(VaultTeam team, string vault);
+
     // Settings > Sync > Review, the changes waiting for approval, which leads back to Settings.
     void ShowSyncApprovals();
 
