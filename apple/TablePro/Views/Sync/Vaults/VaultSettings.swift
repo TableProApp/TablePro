@@ -91,6 +91,10 @@ internal struct TeamVaultsSection: View {
                     FormFooter { Text(verbatim: VaultText.pausedListNote) }
                 }
             }
+        } else if let failure = vaults.listFailure(of: team.id) {
+            VaultLoadFailureSection(title: String(localized: "Vaults"), failure: failure) {
+                Task { _ = try? await vaults.load(team.id) }
+            }
         }
     }
 

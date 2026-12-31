@@ -39,6 +39,8 @@ internal final class TeamVaults: ObservableObject {
     @Published private(set) var teams: [VaultTeam] = []
     // Teams the library still reads though their plan or the server's license ended. The server's list says nothing of it.
     @Published private(set) var pausedTeams: Set<String> = []
+    // Why the latest read of a team's list failed.
+    @Published private(set) var failures: [String: String] = [:]
     let service: any TeamVaultsService
     // Such a sign-in changes no vault, and the server gives it no names.
     private let signedInWithLicenseKey: @MainActor () -> Bool
@@ -49,6 +51,8 @@ internal final class TeamVaults: ObservableObject {
     private var readAt: [String: Date] = [:]
     private var signIn = 0
     private var scopes: [String: String] = [:]
+    // The library syncs a vault other than the first of these.
+    private var teamsWithVaults: Set<String> = []
     private var observers: Set<AnyCancellable> = []
 
     init(
@@ -99,6 +103,11 @@ internal final class TeamVaults: ObservableObject {
         teams.filter { canMake(in: $0.id) }
     }
 
+    // Only for a team known to have vaults: another one may be on a server that has none.
+    func listFailure(of teamID: String) -> String? {
+        lists[teamID] == nil && teamsWithVaults.contains(teamID) ? failures[teamID] : nil
+    }
+
     func vault(_ id: String, of teamID: String) -> VaultInfo? {
         lists[teamID]?.vaults.first { $0.id == id }
     }
@@ -145,10 +154,18 @@ internal final class TeamVaults: ObservableObject {
         do {
             loaded = try await service.teamVaults(team: teamID)
         } catch {
-            guard case .Failed(let info)? = error as? CoreError, info.code == "sync.not_found" else { throw error }
+            guard case .Failed(let info)? = error as? CoreError, info.code == "sync.not_found" else {
+                if started == signIn, reads[teamID] == read {
+                    failures[teamID] = VaultText.failure(error)
+                }
+                throw error
+            }
             loaded = nil
         }
         guard started == signIn else { return nil }
+        if reads[teamID] == read, failures[teamID] != nil {
+            failures[teamID] = nil
+        }
         if reads[teamID] == read, lists[teamID] != loaded {
             lists[teamID] = loaded
         }
@@ -159,7 +176,9 @@ internal final class TeamVaults: ObservableObject {
         if scopes.isEmpty {
             signIn += 1
             self.scopes = [:]
+            teamsWithVaults = []
             lists = [:]
+            failures = [:]
             teams = []
             pausedTeams = []
             readAt = [:]
@@ -176,6 +195,7 @@ internal final class TeamVaults: ObservableObject {
         if paused != pausedTeams {
             pausedTeams = paused
         }
+        teamsWithVaults = Set(scopes.filter { $0.id != $0.teamID }.map(\.teamID))
         guard next != self.scopes else { return }
         self.scopes = next
         for team in named {

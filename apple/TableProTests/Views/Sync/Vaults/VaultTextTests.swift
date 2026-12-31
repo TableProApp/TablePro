@@ -142,19 +142,18 @@ struct VaultTextTests {
 
     @Test("Leaving says what goes, what stays, what was never sent, and that the last key goes with its only holder")
     func leaving() {
-        let plain = VaultText.leaving(vault: "Production", team: "Acme", unsent: 0, isOnlyHolder: false)
+        let plain = VaultText.leaving(vault: "Production", unsent: 0, isOnlyHolder: false)
         #expect(plain.title == "Leave “Production”?")
-        #expect(plain.message.contains("go from your lists"))
-        #expect(plain.message.contains("You stay in “Acme”"))
-        #expect(plain.message.contains("Everyone else keeps the vault"))
+        #expect(plain.message.contains("leave your lists now and your other devices at their next sync"))
+        #expect(plain.message.contains("Someone with “Can manage” has to add you again"))
         #expect(!plain.message.contains("lost"))
 
-        let last = VaultText.leaving(vault: "Production", team: "Acme", unsent: 2, isOnlyHolder: true)
+        let last = VaultText.leaving(vault: "Production", unsent: 2, isOnlyHolder: true)
         #expect(last.message.contains("nobody can ever open"))
         #expect(last.message.contains("2 changes you made here weren't sent. They stay on this Mac with its copy of the vault"))
         #expect(last.message.contains("Settings > Account > Teams"))
         #expect(!last.message.contains("lost"))
-        #expect(!last.message.contains("Everyone else keeps the vault"))
+        #expect(!last.message.contains("add you again"))
     }
 
     @Test("Deleting says it takes everything from everyone, and that databases and personal lists stay")
@@ -191,8 +190,8 @@ struct VaultTextTests {
 
     @Test("Removing someone promises nothing before the key has changed")
     func removal() {
-        let message = VaultText.removal(of: "Ana", from: "Production", team: "Acme").message
-        #expect(message.contains("Until the vault's key has changed, they may still be able to read what's new"))
+        let message = VaultText.removal(of: "Ana", from: "Production").message
+        #expect(message.contains("Until its key has changed, they may still read what's new"))
         #expect(!message.contains("no longer"))
     }
 
@@ -216,6 +215,28 @@ struct VaultTextTests {
         #expect(VaultText.permission(of: ana) == "No access")
         #expect(VaultText.status(of: ana, keys: nil, teamName: "Acme")?.contains("With a seat they have “Can edit” again") == true)
         #expect(VaultText.permission(of: TeamVaultFixtures.member(TeamVaultFixtures.ana, .editor)) == "Can edit")
+    }
+
+    @Test("Who makes a vault reads who else can open it, and what is lost if they leave before that")
+    func onlyHolder() {
+        let member = VaultText.onlyHolderNote(owner: TeamVaultFixtures.mina)
+        #expect(member.hasPrefix("Mina owns the team and can open this vault too."))
+        #expect(member.contains("If you leave before that, everything in it is lost."))
+        #expect(VaultText.onlyHolderNote(owner: TeamVaultFixtures.you).contains("your recovery key"))
+    }
+
+    @Test("Your own row speaks to you")
+    func ownStatus() {
+        func status(hasSeat: Bool = true, _ status: MemberKeyStatusTag) -> String? {
+            let you = TeamVaultFixtures.you
+            let keys = TeamMemberKeys(
+                account: you.account, name: you.name, email: you.email, isYou: true, role: .editor, status: status, isHolder: false
+            )
+            return VaultText.status(of: TeamVaultFixtures.member(you, .editor, hasSeat: hasSeat), keys: keys, teamName: "Acme")
+        }
+        #expect(status(.awaitingConfirmation) == "You can't open it until someone confirms you")
+        #expect(status(.noKeys) == "You haven't set up your keys")
+        #expect(status(hasSeat: false, .holder)?.contains("With a seat you have “Can edit” again") == true)
     }
 
     @Test("People without a name are told apart, and the page says why they have none")

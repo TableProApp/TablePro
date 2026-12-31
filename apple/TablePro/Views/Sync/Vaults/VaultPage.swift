@@ -83,7 +83,8 @@ internal struct VaultPage: View {
     }
 }
 
-private struct VaultLoadFailureSection: View {
+internal struct VaultLoadFailureSection: View {
+    var title: String?
     let failure: String
     let retry: () -> Void
 
@@ -94,6 +95,10 @@ private struct VaultLoadFailureSection: View {
                 Spacer(minLength: 12)
                 Button(String(localized: "Try Again"), action: retry)
                     .fixedSize()
+            }
+        } header: {
+            if let title {
+                Text(verbatim: title)
             }
         }
     }
@@ -434,6 +439,7 @@ private struct VaultPresentations: ViewModifier {
                 Color.clear
                     .errorAlert($keys.failure) { $0.presentation }
             }
+            // Return never answers a question that takes a vault from someone.
             .messageAlert($model.pendingRemoval) { [model] removal in
                 let person = VaultText.name(removal.member.person)
                 let remove: @MainActor () -> Void = { Task { await model.remove(removal) } }
@@ -441,21 +447,17 @@ private struct VaultPresentations: ViewModifier {
                     let question = VaultText.riskyRemoval(of: removal.member.person, from: vault.name, risk)
                     return .loss(question.title, message: question.message, verb: String(localized: "Remove from Vault"), onConfirm: remove)
                 }
-                let question = VaultText.removal(of: person, from: vault.name, team: model.team.name)
-                return .command(question.title, message: question.message, verb: String(localized: "Remove"), onConfirm: remove)
+                let question = VaultText.removal(of: person, from: vault.name)
+                return .loss(question.title, message: question.message, verb: String(localized: "Remove"), onConfirm: remove)
             }
             .messageAlert($model.pendingLeave) { [model] leaving in
                 let question = VaultText.leaving(
                     vault: vault.name,
-                    team: model.team.name,
                     unsent: leaving.unsent,
                     isOnlyHolder: leaving.isOnlyHolder
                 )
                 let leave: @MainActor () -> Void = { Task { await model.leave(leaving) } }
-                // Return never answers a question that loses something.
-                return leaving.isOnlyHolder
-                    ? .loss(question.title, message: question.message, verb: String(localized: "Leave"), onConfirm: leave)
-                    : .command(question.title, message: question.message, verb: String(localized: "Leave"), onConfirm: leave)
+                return .loss(question.title, message: question.message, verb: String(localized: "Leave"), onConfirm: leave)
             }
             .messageAlert(isPresented: $keys.asksRotationWithoutThem) { [keys] in
                 let members = keys.rotationWaitsFor

@@ -176,6 +176,33 @@ struct TeamVaultsTests {
         #expect(vaults.teamsToMakeIn == [TeamVaultFixtures.team])
     }
 
+    @Test("A list that was never read says why only for a team known to have vaults, until a read works or the sign-in ends")
+    func unreadList() async throws {
+        let team = TeamVaultFixtures.team
+        let service = FakeTeamVaultsService()
+        service.update { $0.failures["teamVaults"] = TeamKeysFixtures.failure("sync.http_500") }
+        let vaults = TeamVaults(service: service)
+        await #expect(throws: CoreError.self) { try await vaults.load(team.id) }
+        #expect(vaults.listFailure(of: team.id) == nil)
+
+        let first = TeamVaultFixtures.scope(isPaused: false)
+        let production = TeamLibraryScope(id: "vault", teamID: team.id, name: "Production", teamName: team.name, isPaused: false)
+        vaults.follow([first, production])
+        #expect(vaults.listFailure(of: team.id) != nil)
+
+        service.update { $0.failures = [:] }
+        _ = try await vaults.load(team.id)
+        #expect(vaults.listFailure(of: team.id) == nil)
+
+        service.update { $0.failures["teamVaults"] = TeamKeysFixtures.failure("sync.http_500") }
+        await #expect(throws: CoreError.self) { try await vaults.load(team.id) }
+        #expect(vaults.lists[team.id] != nil)
+        #expect(vaults.listFailure(of: team.id) == nil)
+
+        vaults.follow([])
+        #expect(vaults.failures.isEmpty)
+    }
+
     @Test("Without the library no vault can be made, and the ones there are still show, to leave or delete")
     func noLibrary() async throws {
         let vaults = TeamVaults(service: FakeTeamVaultsService(), hasLibrary: { false })
