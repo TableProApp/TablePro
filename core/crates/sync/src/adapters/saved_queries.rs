@@ -290,6 +290,12 @@ impl RecordAdapter for SavedQueryAdapter {
         SAVED_QUERY_STORE
     }
 
+    fn connection_gone(&self, connection: Uuid) -> bool {
+        self.connections
+            .as_ref()
+            .is_some_and(|connections| connections.gone(connection))
+    }
+
     async fn identity(&self) -> Result<StoreStamp, AdapterError> {
         saved_query_identity(&self.database).await
     }

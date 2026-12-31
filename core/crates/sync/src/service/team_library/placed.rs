@@ -220,6 +220,11 @@ impl Placed {
         row.wrote.as_ref() == Some(&self.whole())
     }
 
+    pub(super) fn without_connection(mut self, gone: impl Fn(Uuid) -> bool) -> Self {
+        self.connection = self.connection.filter(|id| !Uuid::parse_str(id).is_ok_and(&gone));
+        self
+    }
+
     pub(super) fn copy(&self) -> QueryCopy {
         QueryCopy {
             digest: self.content(),

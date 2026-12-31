@@ -64,9 +64,7 @@ struct SyncMoveSheet: View {
 
             primaryButton
         }
-        // Not fittedSheet, as in SignInSheet: it keeps the height it opened at, and the plan arrives after that.
-        .frame(width: 480)
-        .fixedSize(horizontal: false, vertical: true)
+        .resizingSheet(width: 480)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-sync-move-sheet")
     }
