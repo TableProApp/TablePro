@@ -42,11 +42,61 @@ public sealed partial class ShellTests
             app.FindByName(family, grid);
         }
 
+        var cassandra = app.FindInView("Engine_cassandra", form);
         var wide = app.FindByName("Wide-column", grid);
-        var cassandra = app.Find("Engine_cassandra", form);
+        Assert.False(wide.IsOffscreen);
         Assert.True(cassandra.BoundingRectangle.Top > wide.BoundingRectangle.Top);
         Assert.Null(grid.FindFirstDescendant(condition => condition.ByName("Files")));
         app.Screenshot("13-engine-families", form);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheWheelAndTheArrowKeysReachTheLastEngines(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        var grid = app.Find("EngineGrid", form);
+        app.Find("Engine_cassandra", form);
+
+        app.Front(form);
+        var bounds = grid.BoundingRectangle;
+        Mouse.MoveTo(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
+        Assert.True(Turned(-1, "Engine_cassandra"), "The wheel did not reach Cassandra.");
+        app.Screenshot("13-engine-wheel", form);
+        Assert.True(Turned(1, "Engine_mysql"), "The wheel did not come back to MySQL.");
+
+        app.Find("EngineSearch", form).Focus();
+        app.Chord(form, () => app.Find("FromUrlButton", form).Properties.HasKeyboardFocus.ValueOrDefault, VirtualKeyShort.TAB);
+        app.Chord(form, EngineHasFocus, VirtualKeyShort.TAB);
+        Assert.True(
+            Retry.WhileFalse(
+                () =>
+                {
+                    Keyboard.Type(VirtualKeyShort.DOWN);
+                    return InView("Engine_cassandra");
+                },
+                AppSession.Wait,
+                throwOnTimeout: false).Success,
+            "The Down key did not reach Cassandra.");
+        Assert.True(EngineHasFocus());
+        app.Screenshot("13-engine-keys", form);
+
+        bool InView(string id) => app.TryFind(id, form) is { IsOffscreen: false };
+
+        bool EngineHasFocus() => AppSession.Holds(() =>
+            app.Window.Automation.FocusedElement()?.Properties.AutomationId.ValueOrDefault
+                ?.StartsWith("Engine_", StringComparison.Ordinal) == true);
+
+        bool Turned(double lines, string id) => Retry.WhileFalse(
+            () =>
+            {
+                Mouse.Scroll(lines);
+                return InView(id);
+            },
+            AppSession.Wait,
+            throwOnTimeout: false).Success;
     }
 
     [Theory]
