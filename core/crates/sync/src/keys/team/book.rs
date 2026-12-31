@@ -564,8 +564,9 @@ impl TeamBook {
 
     // Whose open alert has `step` hold the next version, and how that one starts: its signer's, or that of someone who
     // confirmed them on the way. The row stays as it is, so this is only what the person is told. Nobody is named when
-    // `step` would refuse the version whichever alerts are settled. One its signer wrote before they changed their key
-    // still names them: it stops the team here once that key is accepted, and then an owner or admin confirms again.
+    // `step` would refuse the version whichever alerts are settled. Two still name its signer, and stop the team here
+    // once that key is accepted, since nothing goes up under the version held either way: one they wrote before they
+    // changed their key, and a restart over a version this account holds.
     pub(crate) async fn held_behind_key_change(
         &self,
         facts: &mut dyn TeamFacts,
@@ -587,8 +588,7 @@ impl TeamBook {
         }
         if record.start == Start::Over {
             let alert = facts.pin(record.signer).await?.is_some_and(|pin| pin.alert);
-            let taken = alert && !account_holds(&self.origin, facts, &row.holders, self.me).await?;
-            return Ok(taken.then_some((record.signer, record.start)));
+            return Ok(alert.then_some((record.signer, record.start)));
         }
         if self.signed_by_a_holder(row, record, facts).await? {
             return Ok(None);

@@ -411,7 +411,7 @@ async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
 async fn removes_a_device(device: &Device, recovery: SecretString, vault: TeamId) {
     let scope = RowKey::Scope(ScopeName::Team(vault));
     let Some(Row::Scope(row)) = device.get(scope).await else {
-        panic!("no scope row");
+        unreachable!("no scope row");
     };
     let refills = Row::Scope(ScopeRow {
         refill: true,

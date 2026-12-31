@@ -229,7 +229,6 @@ impl World {
         let used = &mut self.people[who].computers[computer];
         if inside {
             match pass(&used.device, vault).await {
-                Ok(()) => {}
                 // The app tries again later: here it's opened again an hour from now.
                 Err(SyncError::Rejected {
                     code: RejectedCode::BadStatement,
@@ -237,7 +236,7 @@ impl World {
                     self.server.advance_clock(HOUR_US);
                     used.device = used.device.restarted();
                 }
-                Err(error) => panic!("{error:?}"),
+                other => other.unwrap(),
             }
             flows(&used.device).await;
         } else if let Some(Row::Scope(mut row)) = used.device.get(RowKey::Scope(ScopeName::Team(vault))).await {
@@ -325,7 +324,7 @@ impl World {
         device.service.recover(recovery).await.unwrap();
         device.server_approves().await;
         let KeyState::Approved { av, .. } = device.key_state().await else {
-            panic!("not approved");
+            unreachable!("not approved");
         };
         let next = Version::new(av.get() + 1).unwrap();
         device.service.resume_rotation(next).await.unwrap();

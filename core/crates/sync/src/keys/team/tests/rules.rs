@@ -355,22 +355,6 @@ async fn a_next_version_behind_its_signers_open_key_change_says_how_it_starts() 
     }
 }
 
-// A holder never takes a restart (0056, Teams), so accepting the key would only stop them.
-#[tokio::test]
-async fn a_restart_behind_a_key_change_asks_a_holder_nothing() {
-    let mut t = five();
-    t.a.change_ik(2, false);
-    t.facts.alert(&t.a, 2);
-    let held = [t.a.holder(1), t.me.holder(1)];
-    let mut team = book(&t.me, Some(row(5, &held, KeyVersionState::Ok)));
-    insert_all(
-        &mut team,
-        &version(6, Start::Over, &key(), None, (&t.a, 2), &[(&t.me, 1)]),
-    );
-
-    assert_eq!(team.held_behind_key_change(&mut t.facts).await.unwrap(), None);
-}
-
 // A, M and P reset theirs. M and P each confirmed the signer, so either is enough, and A has nothing to do with it.
 #[tokio::test]
 async fn of_several_open_alerts_the_one_that_is_enough_alone_is_named() {
