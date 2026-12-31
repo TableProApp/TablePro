@@ -197,6 +197,7 @@ fn a_second_scope_of_a_team_takes_its_own_name_and_the_people_of_the_team() {
 fn a_team_s_list_gives_each_role_and_seat_and_an_unread_one_is_no_empty_team() {
     use tablepro_account::TeamMember;
     use tablepro_keys::encoding::{AccountId, TeamId};
+    use tablepro_sync::api::ids::typeid;
     use tablepro_sync::api::scopes::Role;
 
     use super::TeamPerson;
@@ -219,9 +220,9 @@ fn a_team_s_list_gives_each_role_and_seat_and_an_unread_one_is_no_empty_team() {
     names.list_members(
         acme,
         vec![
-            member(ana.to_wire(), "editor", true),
+            member(typeid("acct_", ana.0), "editor", true),
             member("acct_?".to_owned(), "member", true),
-            member(bo.to_wire(), "billing", false),
+            member(typeid("acct_", bo.0), "billing", false),
         ],
     );
     names.list_members(empty, Vec::new());
