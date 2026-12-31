@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_records::Kind;
 
 use super::{ServiceSync, Session, begin};
@@ -16,6 +17,7 @@ impl ServiceSync {
     pub(super) async fn poll_scopes(&self, session: &mut Session) -> Result<ScopesBody, SyncError> {
         let proof = self.keys.dpop_key().await?.map_or(Proof::None, Proof::Dpop);
         let held = session.body.is_some().then(|| session.etag.clone()).flatten();
+        let added = self.keys.people_to_confirm().await;
         match self.transport.scopes(held, proof).await? {
             ScopesAnswer::Body {
                 mut body,
@@ -32,12 +34,26 @@ impl ServiceSync {
         }
         if let Some(body) = &session.body {
             self.offer_events(body);
+            self.forget_taken_out(added, body).await;
         }
         session.body.clone().ok_or(SyncError::Transport(TransportError::Server {
             status: 304,
             code: "not_modified_without_body".to_owned(),
             retry_after_ms: None,
         }))
+    }
+
+    // `added` were all put in before the server wrote `body`, so whoever it leaves out was taken out since. Put back by
+    // someone else, they are that person's to confirm.
+    async fn forget_taken_out(&self, added: Vec<(TeamId, AccountId)>, body: &ScopesBody) {
+        for (vault, account) in added {
+            let listed = body.scopes.iter().any(|info| {
+                info.scope == ScopeName::Team(vault) && info.members.iter().any(|member| member.account == account)
+            });
+            if !listed {
+                self.keys.confirm_no_more(vault, account).await;
+            }
+        }
     }
 
     // Every team scope the body lists, so a device can tell a first vault from one it never heard of. A scope once

@@ -25,7 +25,7 @@ public sealed partial class ShellTests
         var name = $"New {engine} file";
         app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
         var form = app.WaitForWindow("New connection");
-        app.Click(app.Find($"Engine_{engine}", form), () => app.TryFind("FileBox", form) is not null, form);
+        app.Click(app.FindInView($"Engine_{engine}", form), () => app.TryFind("FileBox", form) is not null, form);
         app.Find("NameBox", form).AsTextBox().Text = name;
         app.Click(app.Find("NewFileButton", form), () => SaveDialog(app, form) is not null, form);
         SaveInFileDialog(app, form, file);

@@ -143,6 +143,12 @@ impl KeyService {
         })
     }
 
+    // Also before a pass read the vault, whose row then says no more than `Reading`.
+    pub(super) async fn key_requested(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let mut txn = self.begin().await?;
+        Ok(self.requested(&mut *txn, vault).await?.is_some())
+    }
+
     async fn drop_request(&self, mut txn: Box<dyn StateTxn>, vault: TeamId) -> Result<(), SyncError> {
         txn.delete(&RowKey::VaultRequest(vault)).await?;
         txn.commit().await?;
@@ -312,7 +318,99 @@ impl KeyService {
         }
         let judged = self.judge_team(&mut *txn, vault).await?;
         txn.commit().await?;
+        // What the pull held back until then opens in the next pass.
+        if judged.joined() {
+            self.hooks().pass_soon();
+        }
         self.tell_judged(&judged).await
+    }
+
+    // Whether this device wraps the key to someone put in this vault once it reads them there. What it stored about who
+    // has the key doesn't count: another Admin may have taken them out and changed it since.
+    pub(super) async fn note_added(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        let follows = self.hands_on(vault).await? && self.wraps_unasked(vault, account).await?;
+        if follows {
+            self.added().insert((vault, account));
+        }
+        Ok(follows)
+    }
+
+    // Whether this device has the key to give, or starts it, and someone new would take it from here.
+    async fn hands_on(&self, vault: TeamId) -> Result<bool, SyncError> {
+        if self.key_requested(vault).await? {
+            return Ok(true);
+        }
+        match self.vault_status(vault).await? {
+            Some(VaultKey::Held { newcomers_wait: None }) => return Ok(true),
+            // This device's next pass changes the key, for them too.
+            Some(VaultKey::Held {
+                newcomers_wait: Some(VaultKeyEnd::Opens { people }),
+            }) => return Ok(people.contains(&self.account())),
+            Some(_) => return Ok(false),
+            None => {}
+        }
+        // A team's first vault, which has no such row.
+        let mut txn = self.begin().await?;
+        let book = self.load_team(&mut *txn, vault).await?;
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn: &mut *txn,
+            scope: ScopeName::Team(vault),
+            cache: &mut cache,
+        };
+        Ok(book.row().is_some_and(|row| row.state == KeyVersionState::Ok)
+            && book.held_behind_key_change(&mut facts).await?.is_none()
+            && book.own_holds(&mut facts).await?
+            && !secrets::out_of_reach(self, &book, &mut facts).await?)
+    }
+
+    // Only on a comparison that still stands. While members are unproven a confirmation says the person knows them, so it
+    // has to be the person's own (0108).
+    async fn wraps_unasked(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        if self.awaits_proof(vault, &[]).await? {
+            return Ok(false);
+        }
+        let mut txn = self.begin().await?;
+        if self.owes_rotation(&mut *txn, vault).await? {
+            return Ok(false);
+        }
+        Ok(self
+            .pin(&mut *txn, account)
+            .await?
+            .is_some_and(|pin| pin.how == PinHow::Compared && !pin.alert))
+    }
+
+    // Each person put in this vault since the last roster gets its key, if their comparison still stands. A failure
+    // leaves them to the row's Confirm, but for one the next pass can get past.
+    pub(super) async fn confirm_added(&self, vault: TeamId, roster: &Roster) -> Result<(), SyncError> {
+        let added: Vec<AccountId> = self
+            .added()
+            .iter()
+            .filter(|(team, account)| *team == vault && roster.members.iter().any(|member| member.account == *account))
+            .map(|(_, account)| *account)
+            .collect();
+        if added.is_empty() || self.team_version(vault).await?.is_none() {
+            return Ok(());
+        }
+        for account in added {
+            let confirmed = if self.wraps_unasked(vault, account).await? {
+                self.confirm(vault, account).await.map(|_| ())
+            } else {
+                Ok(())
+            };
+            match &confirmed {
+                Err(SyncError::Transport(_)) => return confirmed,
+                // This pass changes the key, and the next one wraps that.
+                Err(SyncError::TeamKeyChangeFirst) => continue,
+                _ => {}
+            }
+            self.added().remove(&(vault, account));
+            if let Err(error) = confirmed {
+                tracing::debug!(code = error.code(), "someone put in a vault waits to be confirmed");
+            }
+        }
+        Ok(())
     }
 
     pub(super) async fn vault_status(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
@@ -347,7 +445,7 @@ impl KeyService {
             if row.holders.is_empty() {
                 return Ok(Some(VaultKey::Reading));
             }
-            // The next version is there, and nothing is written under this one any more.
+            // The next version is there, and an honest server takes nothing under this one any more.
             if let Some((account, _)) = book.held_behind_key_change(&mut facts).await? {
                 return Ok(Some(self.on_alert(&mut *facts.txn, account).await?));
             }

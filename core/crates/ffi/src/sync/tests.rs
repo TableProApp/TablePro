@@ -3,9 +3,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use secrecy::{ExposeSecret as _, SecretString};
+use tablepro_account::TeamMember;
 use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version};
 use tablepro_session::runtime::Tasks;
 use tablepro_sync::SyncError;
+use tablepro_sync::api::ids::typeid;
 use tablepro_sync::api::key_flows::{
     MemberKeyStatus, MemberKeys, ReviewedMember, TeamKeys, VaultKey, VaultKeyEnd, VaultKeyWait,
 };
@@ -23,13 +25,14 @@ use tablepro_sync_testing::{FakeCloudKit, FakeDeviceStore, FakeServer};
 use uuid::Uuid;
 
 use super::keys::{
-    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, VaultKeyEndInfo, VaultKeyInfo, VaultKeyWaitInfo,
-    reviewed_member_info, team_keys_info, vault_key_info,
+    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, TeamRoleTag, VaultKeyEndInfo, VaultKeyInfo,
+    VaultKeyWaitInfo, reviewed_member_info, team_keys_info, vault_key_info,
 };
 use super::open::OpenParts;
 use super::service::{
     PassReasonTag, SyncCategoriesArg, SyncConfig, SyncListener, SyncPhaseTag, SyncPlatformTag, SyncService,
 };
+use super::vaults::team_people;
 use crate::account::SyncProviderTag;
 use crate::error::CoreError;
 use crate::runtime;
@@ -915,6 +918,39 @@ fn a_team_s_rows_carry_the_names_the_account_could_read_and_none_for_the_rest() 
         (info.members[1].name.clone(), info.members[1].email.clone()),
         (None, None)
     );
+}
+
+// The app offers people who share no vault with this account, and adds someone back to a first vault with their team role.
+#[test]
+fn a_team_s_people_come_with_their_team_role_and_seat_and_an_unread_list_is_none() {
+    let team = TeamId(Uuid::from_u128(7));
+    let (ana, bo) = (AccountId(Uuid::from_u128(1)), AccountId(Uuid::from_u128(2)));
+    let member = |account: AccountId, name: Option<&str>, role: &str, has_seat| TeamMember {
+        account_id: typeid("acct_", account.0),
+        email: "someone@example.com".to_owned(),
+        name: name.map(str::to_owned),
+        role: role.to_owned(),
+        has_seat,
+    };
+    let mut names = Names::default();
+    let unread = team_people(team, &names, bo);
+    names.list_members(
+        team,
+        vec![
+            member(ana, Some("Ana"), "admin", true),
+            member(bo, None, "billing", false),
+        ],
+    );
+
+    let people = team_people(team, &names, bo).unwrap();
+
+    assert_eq!(unread, None);
+    assert_eq!(people.len(), 2);
+    assert_eq!(people[0].person.account, ana.to_wire());
+    assert_eq!(people[0].person.name.as_deref(), Some("Ana"));
+    assert_eq!((people[0].role, people[0].has_seat), (Some(TeamRoleTag::Admin), true));
+    assert_eq!((people[1].role, people[1].has_seat), (None, false));
+    assert!(people[1].person.is_self && !people[0].person.is_self);
 }
 
 #[test]

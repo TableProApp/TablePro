@@ -20,13 +20,14 @@ pub struct Membership {
     pub has_seat: bool,
 }
 
-// A team's member as its owners and admins see it. The ids are TypeIDs, `acct_...`.
+// Someone on a team's member list. The ids are TypeIDs, `acct_...`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TeamMember {
     pub account_id: String,
     pub email: String,
     pub name: Option<String>,
     pub role: String,
+    pub has_seat: bool,
 }
 
 impl From<types::Member> for TeamMember {
@@ -36,6 +37,7 @@ impl From<types::Member> for TeamMember {
             email: member.email,
             name: member.name.filter(|name| !name.trim().is_empty()),
             role: member.role,
+            has_seat: member.has_seat,
         }
     }
 }

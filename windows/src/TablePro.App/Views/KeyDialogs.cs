@@ -272,8 +272,14 @@ internal static class KeyDialogs
                 body.Children.Add(Paragraph(message));
             }
 
-            dialog.PrimaryButtonText = string.Empty;
-            dialog.SecondaryButtonText = string.Empty;
+            // Each poll renders the words again, and a button without its text is hidden and loses the focus.
+            if (flow.Step != ApprovalStep.Compare)
+            {
+                dialog.PrimaryButtonText = string.Empty;
+                dialog.SecondaryButtonText = string.Empty;
+                dialog.DefaultButton = ContentDialogButton.Primary;
+            }
+
             dialog.CloseButtonText = Strings.Get(flow.HasEnded ? "KeysDone" : "Cancel");
             switch (flow.Step)
             {
@@ -297,7 +303,7 @@ internal static class KeyDialogs
                 case ApprovalStep.Compare:
                     body.Children.Add(Words(flow.Words));
                     body.Children.Add(timeLeft = TimeLeft());
-                    dialog.PrimaryButtonText = Strings.Get("KeysWordsMatch");
+                    AskToCompare(dialog, Strings.Get("KeysWordsMatch"));
                     dialog.SecondaryButtonText = Strings.Get("KeysWordsDiffer");
                     break;
                 case ApprovalStep.Cancelled or ApprovalStep.Refused or ApprovalStep.Withdrawn or ApprovalStep.Expired
@@ -837,6 +843,13 @@ internal static class KeyDialogs
         };
         AutomationProperties.SetAutomationId(dialog, automationId);
         return dialog;
+    }
+
+    // Comparing words is a check by eye, so Enter never says they match.
+    internal static void AskToCompare(ContentDialog dialog, string match)
+    {
+        dialog.PrimaryButtonText = match;
+        dialog.DefaultButton = ContentDialogButton.Close;
     }
 
     internal static TextBlock Paragraph(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };

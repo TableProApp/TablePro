@@ -92,6 +92,8 @@ internal sealed partial class SidePaneHost : UserControl
 
     internal Task RefreshHistoryAsync() => _historyPane?.RefreshAsync() ?? Task.CompletedTask;
 
+    internal Task FollowHistoryAsync() => _historyPane?.FollowAsync() ?? Task.CompletedTask;
+
     internal Task RefreshSavedQueriesAsync() => _savedPane?.RefreshAsync() ?? Task.CompletedTask;
 
     // The pane shows again after a time out of sight.

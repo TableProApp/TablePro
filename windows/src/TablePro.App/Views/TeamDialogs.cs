@@ -315,7 +315,7 @@ internal static class TeamDialogs
         var again = member.Status == MemberKeyStatus.WordsDiffer;
         var dialog = KeyDialogs.Dialog(owner, "TeamConfirmMemberDialog");
         dialog.Title = Strings.Format(again ? "TeamCompareName" : "TeamConfirmTitle", name);
-        dialog.PrimaryButtonText = Strings.Get(model.CanWrapCurrentVersion ? "TeamConfirmButton" : "TeamWordsMatch");
+        KeyDialogs.AskToCompare(dialog, Strings.Get(model.CanWrapCurrentVersion ? "TeamConfirmButton" : "TeamWordsMatch"));
         dialog.SecondaryButtonText = Strings.Get("TeamWordsDontMatch");
         dialog.CloseButtonText = Strings.Get("Cancel");
         dialog.IsPrimaryButtonEnabled = false;
@@ -424,7 +424,7 @@ internal static class TeamDialogs
                         body.Children.Add(Caption(Strings.Get("TeamKeyChangeShares")));
                     }
 
-                    dialog.PrimaryButtonText = Strings.Get("TeamWordsMatch");
+                    KeyDialogs.AskToCompare(dialog, Strings.Get("TeamWordsMatch"));
                     dialog.SecondaryButtonText = Strings.Get("TeamAcceptWithoutComparing");
                 }
             }
@@ -513,7 +513,7 @@ internal static class TeamDialogs
                         body.Children.Add(Caption(TeamText.MemberStatus(MemberKeyStatus.WordsDiffer)));
                     }
 
-                    dialog.PrimaryButtonText = Strings.Get("TeamWordsMatch");
+                    KeyDialogs.AskToCompare(dialog, Strings.Get("TeamWordsMatch"));
                     dialog.SecondaryButtonText = Strings.Get("TeamWordsDontMatch");
                 }
             }

@@ -14,6 +14,7 @@ public sealed partial class LocalizationTests
         "sync/src/api/transport.rs",
         "sync/src/api/device_store.rs",
         "sync/src/api/team_library.rs",
+        "sync/src/api/vaults.rs",
         "keys/src/error.rs",
         "account/src/account_error.rs",
         "account/src/server.rs",
@@ -165,6 +166,37 @@ public sealed partial class LocalizationTests
         Assert.Equal(TeamProblems.SaysWhereEditsStay(code), text.Contains("your edits", StringComparison.Ordinal));
     }
 
+    // TablePro tries again by itself, so the reason for a wait never asks the person to.
+    [Fact]
+    public void NoReasonForAWaitAsksToTryAgain()
+    {
+        string[] retried =
+        [
+            "sync.network", "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "sync.use_dpop_nonce",
+            "sync.idempotency_in_progress",
+        ];
+
+        foreach (var code in retried)
+        {
+            var key = TeamProblems.WaitKey(code);
+            Assert.NotNull(key);
+            var text = s_strings.Value.GetValueOrDefault(key);
+            Assert.False(string.IsNullOrEmpty(text));
+            Assert.DoesNotContain("try again", text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    // The code doesn't say which of the two ended.
+    [Theory]
+    [InlineData("sync.license_expired")]
+    [InlineData(TeamLibraryModel.PullOnly)]
+    public void ASyncThatTakesNoChangesNamesThePlanAndTheServersLicense(string code)
+    {
+        var text = s_strings.Value["Error_" + code.Replace('.', '_')];
+        Assert.Contains("plan", text, StringComparison.Ordinal);
+        Assert.Contains("the server's license", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void EveryValueTheApprovalsPageShowsHasItsWords()
     {
@@ -191,6 +223,7 @@ public sealed partial class LocalizationTests
             .ToList();
 
         Assert.Contains("sync.network", codes);
+        Assert.Contains("sync.first_vault", codes);
         Assert.Contains("keys.recovery_key", codes);
         Assert.Contains("account.step_up_required", codes);
         var unworded = codes.Where(code => !s_strings.Value.ContainsKey("Error_" + code.Replace('.', '_'))).ToList();
