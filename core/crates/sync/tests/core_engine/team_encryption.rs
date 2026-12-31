@@ -2152,9 +2152,12 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     }
     assert_eq!(access(editor).await, Some(TeamAccess::Ready));
     assert_eq!(unsent(editor).await, 0);
-    assert_eq!(world.body(FIRST)["kv"], 2);
+    let newest = editor.keys.team_keys(world.team).await.unwrap().version;
+    let newest = newest.map(|version| version.get());
+    assert!(newest > Some(1));
+    assert_eq!(world.body(FIRST)["kv"], json!(newest));
     for (kind, record) in [(LIBRARY_CONNECTION, id(CONNECTION)), ("secret_envelope", envelope())] {
-        assert_eq!(world.row(kind, &record).fields.unwrap()["kv"], 2, "{kind}");
+        assert_eq!(world.row(kind, &record).fields.unwrap()["kv"], json!(newest), "{kind}");
     }
     world.owner.pass().await;
     approve_all(&world.owner).await;

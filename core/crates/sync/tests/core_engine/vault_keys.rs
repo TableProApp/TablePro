@@ -12,7 +12,7 @@ use tablepro_sync_testing::FakeServer;
 
 use super::device::{Call, Device};
 use super::harness::new_account;
-use super::team_library_sealed::{FIRST, query};
+use super::team_library_sealed::{FIRST, joined, query};
 
 async fn said(device: &Device, vault: TeamId) -> VaultKey {
     device.keys.vault_key(vault).await.unwrap().unwrap()
@@ -146,7 +146,8 @@ async fn a_key_is_taken_on_the_list_that_loads_after_a_failed_one_in_the_same_pa
     server.add_team(vault, &[(owner_id, Role::Owner), (editor_id, Role::Editor)]);
     server.set_vault(vault, team, Some(owner_id));
     let owner = signed_in(&server, owner_id, "dev_owner").await;
-    let editor = signed_in(&server, editor_id, "dev_editor").await;
+    let dir = tempfile::tempdir().unwrap();
+    let editor = joined(&server, editor_id, "dev_editor", dir.path()).await;
     owner.keys.request_vault_key(vault).await.unwrap();
     owner.pass().await;
     owner.keys.confirm_member(vault, editor_id).await.unwrap();
