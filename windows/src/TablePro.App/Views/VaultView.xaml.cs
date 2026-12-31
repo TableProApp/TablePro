@@ -108,9 +108,19 @@ public sealed partial class VaultView : UserControl
 
     private void FocusPlace(string? place)
     {
-        if (place is not null && !_busy && _places.TryGetValue(place, out var control))
+        if (place is null || _busy)
+        {
+            return;
+        }
+
+        if (_places.TryGetValue(place, out var control))
         {
             control.Loaded += (_, _) => control.Focus(FocusState.Programmatic);
+        }
+        else
+        {
+            // What had it is gone, such as the row of someone just removed.
+            BackButton.Focus(FocusState.Programmatic);
         }
     }
 
@@ -170,7 +180,7 @@ public sealed partial class VaultView : UserControl
                 Strings.Error(keys)));
         }
 
-        if ((model.LoadFailure ?? model.KeysFailure) is { } load)
+        if (model.ShownLoadFailure is { } load)
         {
             var bar = Bar("VaultLoadFailure", InfoBarSeverity.Warning, string.Empty, VaultText.Failure(load));
             bar.ActionButton = ActionButton("VaultTryAgain", "AccountTryAgain", model.LoadAsync);
@@ -233,6 +243,10 @@ public sealed partial class VaultView : UserControl
             case VaultKeyAct.CreateKey:
                 await model.CreateKeyAsync().ConfigureAwait(true);
                 break;
+            case VaultKeyAct.CreateTeamKeys:
+                await keys.CreateKeysAsync().ConfigureAwait(true);
+                await model.LoadAsync().ConfigureAwait(true);
+                break;
             case VaultKeyAct.CompareWords compare when model.Member(compare.Account) is { } member:
                 await (member.Status == MemberKeyStatus.Alert
                         || (compare.KeysChanged && member.Status != MemberKeyStatus.WordsDiffer)
@@ -288,7 +302,7 @@ public sealed partial class VaultView : UserControl
             Host.Children.Add(TeamKeyCards.Card(
                 "VaultPerson",
                 VaultText.Title(member.Person),
-                VaultText.Say(VaultPeople.Status(member, keys?.Status, team)),
+                VaultText.Say(model.Status(member, team)),
                 controls));
         }
 

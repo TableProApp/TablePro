@@ -343,11 +343,78 @@ public sealed class VaultPageTests
     public async Task AFirstVaultsKeyIsItsTeams()
     {
         _calls.VaultKey = null;
-        _calls.Keys = _calls.Keys! with { Version = null };
+        _calls.Keys = _calls.Keys! with { Holder = false };
         var page = await OpenAsync(Vault(id: Team, name: "Everyone"));
 
         Assert.Equal("VaultKey_FirstClosed", page.Note?.Lines[0].Key);
         Assert.Equal(new VaultWord.Text("Acme"), page.Note?.Lines[0].Words[0]);
+    }
+
+    [Theory]
+    [InlineData(TeamRole.Owner, "VaultKey_FirstNoKeyYou")]
+    [InlineData(TeamRole.Admin, "VaultKey_FirstNoKey")]
+    [InlineData(TeamRole.Member, "VaultKey_FirstNoKey")]
+    public async Task OnlyTheNoteSaysThatNobodyHasAFirstVaultsKey(TeamRole role, string note)
+    {
+        _calls.VaultKey = null;
+        _calls.Keys = _calls.Keys! with
+        {
+            Version = null,
+            Holder = false,
+            Members = [Unconfirmed(Me), Unconfirmed(Ben)],
+        };
+        var cleo = Member(Cleo, TeamRole.Editor, keys: false);
+        var page = await OpenAsync(Vault(role, id: Team, name: "Everyone", more: [Member(Ben, TeamRole.Editor), cleo]));
+
+        Assert.Equal(note, page.Note?.Lines[0].Key);
+        Assert.Equal(role == TeamRole.Owner, page.Note?.Act is VaultKeyAct.CreateTeamKeys);
+        Assert.All(page.Vault!.People, member => Assert.Null(page.Status(member, "Acme")));
+        Assert.Equal("VaultPerson_NoSeat", page.Status(cleo with { HasSeat = false }, "Acme")?.Key);
+    }
+
+    // The key's holders are known only to a computer that opens the vault, which reads everyone else as unconfirmed.
+    [Theory]
+    [InlineData(true, null, "VaultPerson_Unconfirmed")]
+    [InlineData(false, "VaultPerson_UnconfirmedYou", null)]
+    public async Task WhoWaitsIsSaidOnlyWhereItIsKnown(bool holder, string? me, string? ben)
+    {
+        _calls.Keys = _calls.Keys! with
+        {
+            Holder = holder,
+            Members =
+            [
+                holder ? Unconfirmed(Me) with { Status = MemberKeyStatus.Holder, Holder = true } : Unconfirmed(Me),
+                Unconfirmed(Ana) with { Holder = true },
+                Unconfirmed(Ben),
+            ],
+        };
+        var page = await OpenAsync(Vault(more: Member(Ben, TeamRole.Editor)));
+
+        Assert.Equal(me, page.Status(Member(Me, TeamRole.Admin), "Acme")?.Key);
+        Assert.Equal(ben, page.Status(Member(Ben, TeamRole.Editor), "Acme")?.Key);
+    }
+
+    private static MemberKeys Unconfirmed(VaultPerson person) => new(
+        person.Account,
+        person.Name,
+        person.Email,
+        person.IsSelf,
+        TeamRole.Admin,
+        MemberKeyStatus.AwaitingConfirmation,
+        false);
+
+    [Fact]
+    public async Task ARefusalTheNextReadGetsTooIsSaidOnce()
+    {
+        var page = await OpenAsync(Vault());
+        _calls.Fails["rename-vault"] = SyncErrors.Of("sync.server");
+        _calls.Fails["vaults"] = SyncErrors.Of("sync.server");
+
+        await page.RenameAsync("Store");
+
+        Assert.Equal("sync.server", page.Failure?.Error.Code);
+        Assert.Equal("sync.server", page.LoadFailure?.Code);
+        Assert.Null(page.ShownLoadFailure);
     }
 
     [Fact]

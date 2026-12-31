@@ -34,6 +34,9 @@ public abstract record VaultKeyAct
 
     public sealed record CreateKey : VaultKeyAct;
 
+    // A first vault opens with the team's keys, which only the team's owner makes.
+    public sealed record CreateTeamKeys : VaultKeyAct;
+
     // KeysChanged: the new key is accepted first, in another dialog than the words of a key never compared.
     public sealed record CompareWords(string Account, bool KeysChanged = false) : VaultKeyAct;
 
@@ -105,6 +108,9 @@ public static class VaultKeyNotes
         {
             null or TeamKeyStatus.Holder => null,
             TeamKeyStatus.ReadingKeys => Info("VaultKey_Reading"),
+            TeamKeyStatus.NoKeys when firstVaultOf is not null => reader.IsOwner
+                ? Info("VaultKey_FirstNoKeyYou") with { Act = new VaultKeyAct.CreateTeamKeys() }
+                : Info("VaultKey_FirstNoKey"),
             TeamKeyStatus.NoKeys or TeamKeyStatus.NoHolderLeft or TeamKeyStatus.AwaitingAnotherAdmin =>
                 firstVaultOf is { } team
                     ? Warning("VaultKey_FirstClosed", new VaultWord.Text(team))

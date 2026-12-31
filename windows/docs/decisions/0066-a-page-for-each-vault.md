@@ -21,4 +21,5 @@ A vault has its own people and its own key ([core 0160](../../../core/docs/decis
 ## Consequences
 
 - The window's UI tests have no team to sign in to, so the pages are covered by tests of their models.
-- The page is drawn again whole after each change, and puts the keyboard back on the control it was on.
+- The page is drawn again whole after each change, and puts the keyboard back on the control it was on. When that one is gone, the keyboard goes to the page's back button.
+- A computer that can't open a vault doesn't know who else can, so its page says nothing about anyone waiting for a confirmation.

@@ -62,6 +62,8 @@ public sealed partial class LocalizationTests
     // The notes that come from the team keys call, which VaultPageTests reach one at a time.
     [Theory]
     [InlineData("VaultKey_FirstClosed", 1)]
+    [InlineData("VaultKey_FirstNoKeyYou", 0)]
+    [InlineData("VaultKey_FirstNoKey", 0)]
     [InlineData("VaultKey_AwaitingConfirmation", 0)]
     [InlineData("VaultKey_Ended", 0)]
     [InlineData("VaultKey_UpdateNeeded", 0)]

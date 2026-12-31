@@ -82,6 +82,10 @@ public sealed class VaultPageModel
 
     public CoreError? KeysFailure => LoadFailure is null ? Keys?.LoadFailure : null;
 
+    // A refused change reads the vault again, and the same refusal is said once.
+    public CoreError? ShownLoadFailure => (LoadFailure ?? KeysFailure) is { } load
+        && load.Code != Failure?.Error.Code && load.Code != Keys?.Failure?.Code ? load : null;
+
     public VaultWork? Work { get; private set; }
 
     // Whose row the work is about.
@@ -141,6 +145,29 @@ public sealed class VaultPageModel
         var typed = name.Trim();
         return TakesChanges && Work is null && typed != Vault?.Name && VaultDraft.IsName(typed);
     }
+
+    // What is in someone's way, null for nothing. While nobody has the key, only the note says so.
+    public VaultLine? Status(VaultMember member, string team)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        if (member.HasSeat && (Key is VaultKey.NoKey || Keys?.Status == TeamKeyStatus.NoKeys))
+        {
+            return null;
+        }
+
+        var status = Keys?.Member(member.Person.Account)?.Status;
+        if (status == MemberKeyStatus.AwaitingConfirmation && !KnowsWaits(member))
+        {
+            status = null;
+        }
+
+        return VaultPeople.Status(member, status, team);
+    }
+
+    // Everyone reads as unconfirmed to a computer that can't open the vault itself.
+    private bool KnowsWaits(VaultMember member) => member.Person.IsSelf
+        ? Keys?.Status is TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin
+        : Keys?.Snapshot is { Holder: true };
 
     public VaultKeyNote? Note
     {
