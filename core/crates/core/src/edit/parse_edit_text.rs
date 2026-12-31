@@ -39,19 +39,23 @@ pub fn parse_edit_text_with(
     let accepts_empty = column.column_type.kind.accepts_empty_string();
     let empty = input.is_empty() || (!accepts_empty && input.trim().is_empty());
     if !empty {
-        if let Some(array) = array {
+        let value = if let Some(array) = array {
             let kept = read.filter(|read| {
                 matches!(edit_text_with(read, &column.column_type, dialect), EditText::Editable(text) if text == input)
             });
-            return match kept {
-                Some(read) => Ok(CellInput::Value(read.clone())),
-                None => parse_array(input, &column.column_type, array).map(CellInput::Value),
-            };
-        }
-        if let Some(value) = read.and_then(|read| parse_as_read(input, read, &column.column_type)) {
+            if let Some(read) = kept {
+                return Ok(CellInput::Value(read.clone()));
+            }
+            parse_array(input, &column.column_type, array)?
+        } else if let Some(value) = read.and_then(|read| parse_as_read(input, read, &column.column_type)) {
             return Ok(CellInput::Value(value));
+        } else {
+            parse_literal_text(input, &column.column_type)?
+        };
+        if let Some(dialect) = dialect {
+            dialect.refuse_misfit(&value, &column.column_type)?;
         }
-        return parse_literal_text(input, &column.column_type).map(CellInput::Value);
+        return Ok(CellInput::Value(value));
     }
     match empty_input_meaning(column, context) {
         EmptyInputMeaning::EmptyText => Ok(CellInput::Value(Value::Text(String::new()))),
@@ -257,6 +261,18 @@ mod tests {
     fn typed_array(input: &str, column: &ColumnInfo, read: Option<&Value>) -> Result<CellInput, EditParseError> {
         let dialect = TestDialect::default().with_array_text();
         parse_edit_text_with(input, column, EditContext::UpdateRow, read, Some(&dialect))
+    }
+
+    #[test]
+    fn a_value_the_engine_would_store_as_another_one_is_refused() {
+        let dialect = TestDialect::default().holding_dates_from(1970);
+        let typed = |input: &str| {
+            let day = column(ColumnKind::Date, true);
+            parse_edit_text_with(input, &day, EditContext::UpdateRow, None, Some(&dialect))
+        };
+
+        assert_eq!(typed("1969-12-31"), Err(EditParseError::DateOutOfRange));
+        assert!(matches!(typed("1970-01-01"), Ok(CellInput::Value(Value::Date(_)))));
     }
 
     #[test]

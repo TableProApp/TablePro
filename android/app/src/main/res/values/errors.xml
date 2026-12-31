@@ -77,6 +77,7 @@
     <string name="edit_invalid_uuid">Enter a UUID.</string>
     <string name="edit_invalid_json">Enter valid JSON.</string>
     <string name="edit_invalid_date">Enter a date as YYYY-MM-DD.</string>
+    <string name="edit_date_out_of_range">This date is outside the range the column holds.</string>
     <string name="edit_invalid_time">Enter a time as HH:MM:SS.</string>
     <string name="edit_time_out_of_range">This time is outside the range the column holds.</string>
     <string name="edit_invalid_timestamp">Enter a date and time as YYYY-MM-DD HH:MM:SS.</string>
