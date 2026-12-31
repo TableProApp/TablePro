@@ -511,12 +511,16 @@ struct QueryMoveFlowTests {
         #expect(try #require(question).lead == lead)
     }
 
-    @Test("Without the server a move says it goes on by itself, and nothing to try again")
-    func offlineNotice() throws {
+    @Test("While the server can't be reached or is busy, a move says it goes on by itself, and nothing to try again", arguments: [
+        ("sync.network", "TablePro couldn't reach the server. It finishes the move by itself once it can."),
+        ("sync.rate_limited", "The team library is busy right now. TablePro finishes the move by itself after that."),
+        ("sync.server", "The team library had a problem on its side. TablePro finishes the move by itself after that.")
+    ])
+    func noticeWithoutServer(problem: String, text: String) throws {
         let key = QueryMoveFixture.entry("q1", .waiting).item
-        let notice = try #require(QueryMoveText.waitingNotice(for: [key], problem: "sync.network", isOwner: true))
+        let notice = try #require(QueryMoveText.waitingNotice(for: [key], problem: problem, isOwner: true))
 
-        #expect(notice.text == "TablePro couldn't reach the server. It finishes the move by itself once it can.")
+        #expect(notice.text == text)
     }
 
     @Test("Keeping one says when the other place keeps its copy too")

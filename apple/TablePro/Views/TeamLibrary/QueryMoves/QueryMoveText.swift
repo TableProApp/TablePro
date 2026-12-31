@@ -175,14 +175,17 @@ internal enum QueryMoveText {
 
     static func waitingNotice(for items: [QueryItemKey], problem: String?, isOwner: Bool) -> TeamLibraryPublishing.Message? {
         guard let problem else { return nil }
+        let failure = TeamLibraryFailure(code: problem)
+        let why = switch failure {
+        // The code's own words say to try again.
+        case .rateLimited, .server: TeamLibraryPublishing.failureText(failure)
+        default: reason(code: problem, isOwner: isOwner)
+        }
         return TeamLibraryPublishing.Message(
             title: String(localized: "Not Moved Yet"),
-            text: problem == "sync.network"
+            text: failure == .offline
                 ? String(localized: "TablePro couldn't reach the server. It finishes the move by itself once it can.")
-                : String(
-                    format: String(localized: "%@ TablePro finishes the move by itself after that."),
-                    reason(code: problem, isOwner: isOwner)
-                ),
+                : String(format: String(localized: "%@ TablePro finishes the move by itself after that."), why),
             isError: false,
             wait: .move(Set(items))
         )
