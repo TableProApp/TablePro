@@ -1,8 +1,8 @@
 namespace TablePro.App.Model;
 
-// What a rebuild of a tree's rows puts back: the row picked, the ones checked, the keyboard focus and how far down the
-// tree was, null when that stays as it is.
-public sealed record QueryTreeState(string? Selected, IReadOnlySet<string> Checked, bool HasFocus, double? Offset = null)
+// What a tree's rows get back once a change settled: the row picked, the ones checked, and the row that had the
+// keyboard focus when it moved elsewhere in the tree.
+public sealed record QueryTreeState(string? Selected, IReadOnlySet<string> Checked, string? Focused)
 {
     // A rebuild that starts before the last one put its state back finds a tree without it.
     public QueryTreeState Over(QueryTreeState? pending) => pending is null
@@ -10,6 +10,5 @@ public sealed record QueryTreeState(string? Selected, IReadOnlySet<string> Check
         : new QueryTreeState(
             Selected ?? pending.Selected,
             Checked.Union(pending.Checked).ToHashSet(StringComparer.Ordinal),
-            HasFocus || pending.HasFocus,
-            pending.Offset ?? Offset);
+            Focused ?? pending.Focused);
 }
