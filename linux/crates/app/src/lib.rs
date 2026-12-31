@@ -161,10 +161,12 @@ mod tests {
         }
     }
 
-    /// Software centres, apt, dnf and the man page describe the app by
-    /// the engines it connects to.
+    /// Software centres, apt, dnf and the man page describe the app by the
+    /// engines it connects to. Keywords, which people search by, names every
+    /// engine that's on; the prose names a few as examples and never one
+    /// that's off, so no package advertises an engine this build can't reach.
     #[test]
-    fn package_descriptions_name_every_engine() {
+    fn keywords_name_every_engine_and_no_description_names_an_off_one() {
         fn section(path: &str, start: &str, end: Option<&str>) -> String {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let text = std::fs::read_to_string(root.join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
@@ -185,9 +187,10 @@ mod tests {
         let metainfo = "data/app.tablepro.TablePro.metainfo.xml.in.in";
         let control = "build-aux/debian/control";
         let spec = "build-aux/rpm/tablepro.spec";
+        let keywords = section(desktop, "\nKeywords=", Some("\n"));
         let descriptions = [
             ("desktop Comment", section(desktop, "\nComment=", Some("\n"))),
-            ("desktop Keywords", section(desktop, "\nKeywords=", Some("\n"))),
+            ("desktop Keywords", keywords.clone()),
             ("metainfo", section(metainfo, "<description>", Some("</description>"))),
             ("man page", section("data/tablepro.1", ".SH DESCRIPTION", Some(".SH "))),
             // The binary package's stanza ends the file.
@@ -195,11 +198,28 @@ mod tests {
             ("rpm spec", section(spec, "\n%description", Some("\n%prep"))),
         ];
 
+        // What people search by, so every engine that's on is here.
         for driver in build_registry().iter() {
             for engine in driver.display_name().split(" / ") {
-                for (place, text) in &descriptions {
-                    assert!(text.contains(engine), "{place} does not name {engine}: {text}");
-                }
+                assert!(keywords.contains(engine), "Keywords does not name {engine}: {keywords}");
+            }
+        }
+
+        // The engines gated out of the default build (core ADR 0165). No
+        // description names one, so no package offers an engine it can't reach.
+        const OFF_ENGINES: &[&str] = &[
+            "Neo4j",
+            "Snowflake",
+            "BigQuery",
+            "Bigtable",
+            "Spanner",
+            "Firestore",
+            "Cloudflare D1",
+            "Cloudflare R2 SQL",
+        ];
+        for (place, text) in &descriptions {
+            for off in OFF_ENGINES {
+                assert!(!text.contains(off), "{place} names {off}, which is off: {text}");
             }
         }
     }
