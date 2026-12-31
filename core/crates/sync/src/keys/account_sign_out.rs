@@ -20,7 +20,7 @@ use crate::api::transport::{DpopKey, TransportError};
 impl KeyService {
     pub(crate) async fn erase_on_sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         let _serial = self.serialized().await;
-        match self.record_sign_out().await? {
+        match self.record_sign_out(true).await? {
             Some(signing_out) => self.finish_signing_out(&signing_out).await,
             None => Ok(SignOutOutcome::Revoked),
         }
@@ -30,19 +30,27 @@ impl KeyService {
     // erase with no revoke, since that sign-in proves only its own row. A cut-off run finishes the same way.
     pub async fn erase_replaced_row(&self) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
-        match self.record_sign_out().await? {
+        match self.record_sign_out(false).await? {
             Some(signing_out) => self.erase_signed_out(&signing_out).await,
             None => Ok(()),
         }
     }
 
     // What the erase takes, written down before anything goes. None for a device with no store, which holds no keys;
-    // one whose store is only away this session still holds them there, and is not told they are gone.
-    async fn record_sign_out(&self) -> Result<Option<SigningOut>, SyncError> {
+    // one whose store is only away this session still holds them there, and is not told they are gone. `by_person` takes
+    // the live draft key too: the app asked about typing that never went out before it called (0164).
+    async fn record_sign_out(&self, by_person: bool) -> Result<Option<SigningOut>, SyncError> {
         match self.signing_out().await {
-            Ok(Some(signing_out)) => Ok(Some(signing_out)),
+            Ok(Some(mut signing_out)) => {
+                if by_person && !signing_out.drafts && self.holds_draft_key().await? {
+                    signing_out.drafts = true;
+                    self.start_signing_out(&signing_out).await?;
+                }
+                Ok(Some(signing_out))
+            }
             Ok(None) => {
-                let signing_out = self.what_sign_out_erases().await?;
+                let mut signing_out = self.what_sign_out_erases().await?;
+                signing_out.drafts = by_person && self.holds_draft_key().await?;
                 self.start_signing_out(&signing_out).await?;
                 Ok(Some(signing_out))
             }
@@ -93,7 +101,16 @@ impl KeyService {
                 resets.push(reset);
             }
         }
-        Ok(SigningOut { keys, resets })
+        Ok(SigningOut {
+            keys,
+            resets,
+            drafts: false,
+        })
+    }
+
+    async fn holds_draft_key(&self) -> Result<bool, SyncError> {
+        let items = self.account_items().await?;
+        Ok(items.iter().any(|item| matches!(item, DeviceItem::LiveDraftKey { .. })))
     }
 
     // The key items the store lists for this origin and account. It lists them by their names, so it finds keys no
@@ -155,7 +172,9 @@ impl KeyService {
             match item {
                 DeviceItem::AccountKeys { av, .. } => self.erase_account_keys(av).await?,
                 DeviceItem::ResetKeys { reset, .. } => self.erase_reset_keys(reset).await?,
+                DeviceItem::LiveDraftKey { .. } if signing_out.drafts => self.device_store().delete(item).await?,
                 DeviceItem::DeviceKeys { .. }
+                | DeviceItem::LiveDraftKey { .. }
                 | DeviceItem::StateMacKey { .. }
                 | DeviceItem::AnchorRoot { .. }
                 | DeviceItem::AnchorCheckpoint { .. } => {}

@@ -5,6 +5,8 @@
 // Every device has to reach the same verdict on a numbered batch, also one that joined at a snapshot. So a verdict
 // rests only on what came since the last mark.
 
+pub mod draft;
+
 use std::collections::VecDeque;
 use std::fmt;
 
