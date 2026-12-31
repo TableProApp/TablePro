@@ -5,6 +5,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 @testable import TablePro
 import TableProPluginKit
 import TableProTestSupport
@@ -300,6 +301,306 @@ extension GlobalStateSuites {
 
             #expect(first.windowState.selectedTables == [archived])
             #expect(second.outlineView.selectedRowIndexes == [1])
+        }
+    }
+
+    @MainActor
+    struct SidebarFilterSubmitTests {
+        @MainActor
+        private final class Fixture {
+            let connection: DatabaseConnection
+            let main: MainContentCoordinator
+            let tree = DatabaseTreeOutlineCoordinator()
+            let outlineView = DatabaseTreeNSOutlineView()
+            let windowState: WindowSidebarState
+            let sidebarState: SharedSidebarState
+            let container = SidebarContainerViewController()
+            let window: NSWindow
+            let field: NSSearchField
+            private let suite: EphemeralDefaults
+
+            init(type: DatabaseType = .sqlite, database: String = "app.db") throws {
+                suite = try EphemeralDefaults()
+                connection = TestFixtures.makeConnection(database: database, type: type)
+                let driver = MockDatabaseDriver(connection: connection)
+                var session = ConnectionSession(connection: connection, driver: driver)
+                session.status = .connected
+                session.browseDatabase = database
+                DatabaseManager.shared.injectSession(session, for: connection.id)
+                main = MainContentCoordinator(
+                    connection: connection,
+                    tabManager: QueryTabManager(),
+                    toolbarState: ConnectionToolbarState()
+                )
+                windowState = WindowSidebarState(connectionId: connection.id, defaults: suite.defaults)
+                sidebarState = SharedSidebarState.forConnection(connection.id)
+
+                let scrollView = SidebarOutlineScaffold.makeScrollView(
+                    outlineView: outlineView,
+                    configuration: SidebarOutlineScaffold.Configuration(
+                        columnIdentifier: "DatabaseTreeColumn",
+                        allowsMultipleSelection: true,
+                        rowSizePreference: .medium
+                    )
+                )
+                tree.connectionId = connection.id
+                tree.databaseType = type
+                tree.windowState = windowState
+                tree.sidebarState = sidebarState
+                tree.mainCoordinator = main
+                tree.activeDatabase = database
+                outlineView.dataSource = tree
+                outlineView.delegate = tree
+                outlineView.primaryActionTarget = tree
+                outlineView.selectionClearing = tree
+                tree.attach(outlineView: outlineView)
+
+                container.view.frame = NSRect(x: 0, y: 0, width: 280, height: 600)
+                container.updateSidebarState(sidebarState)
+                let pane = NSViewController()
+                pane.view = scrollView
+                container.show(pane)
+
+                window = NSWindow(
+                    contentRect: NSRect(x: 0, y: 0, width: 280, height: 600),
+                    styleMask: [.titled],
+                    backing: .buffered,
+                    defer: false
+                )
+                window.isReleasedWhenClosed = false
+                window.contentView = container.view
+                window.makeKeyAndOrderFront(nil)
+                field = try #require(container.view.firstDescendant(of: NSSearchField.self))
+            }
+
+            func tearDown() {
+                _ = window.makeFirstResponder(nil)
+                container.updateSidebarState(nil)
+                outlineView.dataSource = nil
+                outlineView.delegate = nil
+                window.contentView = nil
+                window.orderOut(nil)
+                main.teardown()
+                SharedSidebarState.removeConnection(connection.id)
+                DatabaseManager.shared.removeSession(for: connection.id)
+            }
+
+            func show(_ nodes: [DatabaseTreeNode], children: [CatalogName: [DatabaseTreeNode]] = [:]) {
+                var cache = children
+                cache[""] = nodes
+                tree.childrenCache = cache
+                for list in cache.values {
+                    for node in list { tree.nodeCache[node.id] = node }
+                }
+                outlineView.reloadData()
+            }
+
+            func tableNode(_ name: String, database: String = "app.db", schema: String? = nil) -> DatabaseTreeNode {
+                let table = TestFixtures.makeTableInfo(name: name, schema: schema)
+                let ref = DatabaseTreeTableRef(database: database, schema: schema, table: table)
+                return DatabaseTreeNode(id: name, kind: .table(ref))
+            }
+
+            @discardableResult
+            func pressReturnInFilter() -> Bool {
+                container.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+            }
+
+            @discardableResult
+            func pressDownInFilter() -> Bool {
+                container.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.moveDown(_:)))
+            }
+
+            var openTables: [String?] { main.tabManager.tabs.map(\.tableContext.tableName) }
+            var selectedNames: Set<String> { Set(windowState.selectedTables.map(\.table.name)) }
+        }
+
+        @Test("First Return focuses the list and opens a Preview Tab; second Return promotes it",
+              .appSettings { $0.tabs.tableClickAction = .openInPreviewTab })
+        func previewThenPromote() async throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            let users = fixture.tableNode("users")
+            let orders = fixture.tableNode("orders")
+            fixture.show([users, orders])
+            fixture.tree.searchText = "u"
+            fixture.container.focusSearchField()
+
+            #expect(fixture.pressReturnInFilter())
+            #expect(fixture.window.firstResponder === fixture.outlineView)
+            #expect(fixture.selectedNames == ["users"])
+            try await waitUntil { fixture.openTables == ["users"] }
+            #expect(fixture.main.tabManager.selectedTab?.isPreview == true)
+
+            fixture.outlineView.insertNewline(nil)
+            try await waitUntil { fixture.main.tabManager.selectedTab?.isPreview == false }
+            #expect(fixture.openTables == ["users"])
+        }
+
+        @Test("Under Select Only, first Return selects without opening and second Return opens a permanent tab",
+              .appSettings { $0.tabs.tableClickAction = .selectOnly })
+        func selectOnlyThenOpenPermanent() async throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            fixture.show([fixture.tableNode("users")])
+            fixture.tree.searchText = "user"
+            fixture.container.focusSearchField()
+
+            #expect(fixture.pressReturnInFilter())
+            #expect(fixture.window.firstResponder === fixture.outlineView)
+            #expect(fixture.selectedNames == ["users"])
+            #expect(fixture.openTables.isEmpty)
+
+            fixture.outlineView.insertNewline(nil)
+            try await waitUntil { fixture.openTables == ["users"] }
+            #expect(fixture.main.tabManager.selectedTab?.isPreview == false)
+        }
+
+        @Test("First Return expands a collapsed container and selects the matching table, not the container",
+              .appSettings { $0.tabs.tableClickAction = .selectOnly })
+        func expandsContainerAndSelectsTable() throws {
+            let fixture = try Fixture(type: .mysql, database: "shop")
+            defer { fixture.tearDown() }
+            let schema = DatabaseTreeNode(id: "schema-public", kind: .schema(database: "shop", schema: "public"))
+            let target = fixture.tableNode("keycloak_group", database: "shop", schema: "public")
+            let other = fixture.tableNode("other_table", database: "shop", schema: "public")
+            fixture.show(
+                [schema, other],
+                children: [
+                    CatalogName(schema.id): [target],
+                ]
+            )
+            fixture.outlineView.selectRowIndexes(IndexSet(integer: fixture.outlineView.row(forItem: other)), byExtendingSelection: false)
+            fixture.tree.searchText = "keycloak"
+            fixture.outlineView.collapseItem(schema)
+
+            fixture.container.focusSearchField()
+            #expect(fixture.pressReturnInFilter())
+            #expect(fixture.outlineView.isItemExpanded(schema))
+            #expect(fixture.selectedNames == ["keycloak_group"])
+            #expect(fixture.window.firstResponder === fixture.outlineView)
+        }
+
+        @Test("First Return opens a Preview Tab even when the first matching table was already selected",
+              .appSettings { $0.tabs.tableClickAction = .openInPreviewTab })
+        func reopensAlreadySelectedTable() async throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            let users = fixture.tableNode("users")
+            fixture.show([users])
+            fixture.outlineView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
+            try await waitUntil { fixture.openTables == ["users"] }
+            fixture.main.tabManager.tabs.removeAll()
+            fixture.main.tabManager.selectedTabId = nil
+            fixture.tree.searchText = "user"
+            fixture.container.focusSearchField()
+
+            #expect(fixture.pressReturnInFilter())
+            try await waitUntil { fixture.openTables == ["users"] }
+            #expect(fixture.main.tabManager.selectedTab?.isPreview == true)
+        }
+
+        @Test("First Return flushes a debounced query before picking the first match",
+              .appSettings { $0.tabs.tableClickAction = .selectOnly })
+        func flushesPendingDebounce() async throws {
+            let fixture = try Fixture(type: .mysql, database: "shop")
+            defer { fixture.tearDown() }
+            let driver = try #require(DatabaseManager.shared.driver(for: fixture.connection.id) as? MockDatabaseDriver)
+            driver.tablesToReturn = [
+                TestFixtures.makeTableInfo(name: "alpha"),
+                TestFixtures.makeTableInfo(name: "beta"),
+            ]
+            await SchemaService.shared.load(
+                connectionId: fixture.connection.id, driver: driver, connection: fixture.connection
+            )
+            fixture.sidebarState.sidebarLayout = .flat
+
+            let clock = ManualClock()
+            let suite = try EphemeralDefaults()
+            var turnEnds: [@MainActor () -> Void] = []
+            let viewModel = SidebarViewModel(
+                pendingTruncates: .constant([]),
+                pendingDeletes: .constant([]),
+                tableOperationOptions: .constant([:]),
+                databaseType: .mysql,
+                connectionId: fixture.connection.id,
+                defaults: suite.defaults,
+                clock: clock,
+                onTurnEnd: { turnEnds.append($0) }
+            )
+            fixture.tree.viewModel = viewModel
+            viewModel.searchText = "a"
+            viewModel.noteSearchRebuild(for: "a")
+            clock.advance(by: .milliseconds(400))
+            turnEnds.forEach { $0() }
+            turnEnds.removeAll()
+            fixture.tree.searchText = "a"
+            fixture.tree.refresh()
+
+            viewModel.searchText = "beta"
+            try await waitUntil { clock.pendingSleeperCount > 0 }
+            #expect(viewModel.filterQuery == "a")
+
+            fixture.container.focusSearchField()
+            #expect(fixture.pressReturnInFilter())
+            #expect(viewModel.filterQuery == "beta")
+            #expect(fixture.tree.searchText == "beta")
+            #expect(fixture.selectedNames == ["beta"])
+        }
+
+        @Test("When only an empty container matches, first Return selects that container",
+              .appSettings { $0.tabs.tableClickAction = .selectOnly })
+        func selectsEmptyContainerFallback() throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            let folder = DatabaseTreeNode(
+                id: "folder-empty",
+                kind: .tableFolder(DatabaseTreeFolderRef(
+                    folder: TableFolder(
+                        scope: DatabaseScope(connectionId: fixture.connection.id, database: "app.db", schema: nil),
+                        name: "Empty"
+                    ),
+                    members: []
+                ))
+            )
+            fixture.show([folder])
+            fixture.tree.searchText = "empty"
+            fixture.container.focusSearchField()
+
+            #expect(fixture.pressReturnInFilter())
+            #expect(fixture.window.firstResponder === fixture.outlineView)
+            #expect(fixture.outlineView.item(atRow: fixture.outlineView.selectedRow) as? DatabaseTreeNode === folder)
+        }
+
+        @Test("When nothing matches, Return consumes the key and keeps focus in the filter field",
+              .appSettings { $0.tabs.tableClickAction = .openInPreviewTab })
+        func emptyResultsKeepFocusInFilter() throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            fixture.show([])
+            fixture.tree.searchText = "missing"
+            fixture.container.focusSearchField()
+            let initialResponder = fixture.window.firstResponder
+
+            #expect(fixture.pressReturnInFilter())
+            #expect(fixture.window.firstResponder === initialResponder)
+            #expect(fixture.openTables.isEmpty)
+        }
+
+        @Test("Down Arrow in the filter field focuses the list and selects the first match",
+              .appSettings { $0.tabs.tableClickAction = .openInPreviewTab })
+        func downArrowSelectsAndPreviews() async throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            fixture.show([fixture.tableNode("users")])
+            fixture.tree.searchText = "user"
+            fixture.container.focusSearchField()
+
+            #expect(fixture.pressDownInFilter())
+            #expect(fixture.window.firstResponder === fixture.outlineView)
+            #expect(fixture.selectedNames == ["users"])
+            try await waitUntil { fixture.openTables == ["users"] }
+            #expect(fixture.main.tabManager.selectedTab?.isPreview == true)
         }
     }
 }

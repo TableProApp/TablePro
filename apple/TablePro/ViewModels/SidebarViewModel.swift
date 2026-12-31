@@ -714,6 +714,17 @@ final class SidebarViewModel: ObservableObject {
         text.trimmingCharacters(in: .whitespaces)
     }
 
+    // Return can arrive while the pacer is still holding the latest keystrokes, so submit applies them now.
+    func flushFilterQuery() {
+        let query = Self.appliedQuery(searchText)
+        guard filterQuery != query else {
+            filterDebounceTask?.cancel()
+            filterDebounceTask = nil
+            return
+        }
+        applyFilterQuery()
+    }
+
     private func applyFilterQuery() {
         filterDebounceTask?.cancel()
         filterDebounceTask = nil

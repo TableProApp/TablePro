@@ -403,8 +403,27 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
 
     // Names the list rather than the next key view: with Keyboard Navigation on, the next key view is a bar button.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard commandSelector == #selector(NSResponder.moveDown(_:)) else { return false }
-        return focusObjectList()
+        switch commandSelector {
+        case #selector(NSResponder.moveDown(_:)):
+            return submitFilter() || focusObjectList()
+        case #selector(NSResponder.insertNewline(_:)):
+            _ = submitFilter()
+            return true
+        default:
+            return false
+        }
+    }
+
+    @discardableResult
+    private func submitFilter() -> Bool {
+        if let tree = mountedObjectTree {
+            return tree.focusFromSearch()
+        }
+        if let queries = (mountedObjectList as? FavoritesNSOutlineView)?.favoritesCoordinator {
+            let hasQuery = !(sidebarState?.queriesSearchText.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
+            return queries.focusFromSearch(hasQuery: hasQuery)
+        }
+        return false
     }
 
     private func writeSearchText(_ text: String) {

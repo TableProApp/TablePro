@@ -310,6 +310,54 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         commitPrimaryAction(for: node)
     }
 
+    @discardableResult
+    internal func focusFromSearch(hasQuery: Bool) -> Bool {
+        guard let outlineView, let window = outlineView.window else { return false }
+        let targetRow: Int?
+        if hasQuery {
+            isApplyingExpansion = true
+            expandMatchingFolders(in: children(of: nil), outlineView: outlineView)
+            isApplyingExpansion = false
+            targetRow = firstRow(in: outlineView) {
+                FavoritesOutlineSelection.isSelectable($0.kind) && !$0.isExpandable
+            } ?? firstRow(in: outlineView) {
+                FavoritesOutlineSelection.isSelectable($0.kind)
+            }
+        } else if outlineView.selectedRowIndexes.isEmpty {
+            targetRow = firstRow(in: outlineView) {
+                FavoritesOutlineSelection.isSelectable($0.kind)
+            }
+        } else {
+            targetRow = nil
+        }
+        if hasQuery, targetRow == nil { return false }
+        guard window.makeFirstResponder(outlineView) else { return false }
+        if let targetRow {
+            isSyncingSelection = true
+            outlineView.selectRowIndexes(IndexSet(integer: targetRow), byExtendingSelection: false)
+            isSyncingSelection = false
+            outlineView.scrollRowToVisible(targetRow)
+            owner.selection = (outlineView.item(atRow: targetRow) as? FavoritesOutlineNode)
+                .flatMap { FavoritesOutlineSelection.selection(for: $0.kind) }
+        }
+        return true
+    }
+
+    private func expandMatchingFolders(in nodes: [FavoritesOutlineNode], outlineView: NSOutlineView) {
+        for node in nodes where node.isExpandable {
+            let kids = children(of: node)
+            guard !kids.isEmpty else { continue }
+            outlineView.expandItem(node)
+            expandMatchingFolders(in: kids, outlineView: outlineView)
+        }
+    }
+
+    private func firstRow(in outlineView: NSOutlineView, where matches: (FavoritesOutlineNode) -> Bool) -> Int? {
+        (0..<outlineView.numberOfRows).first { row in
+            (outlineView.item(atRow: row) as? FavoritesOutlineNode).map(matches) ?? false
+        }
+    }
+
     private func commitPrimaryAction(for node: FavoritesOutlineNode) {
         guard FavoritesOutlineSelection.isSelectable(node.kind) else { return }
         owner.actions.primaryAction(node.kind)

@@ -139,4 +139,73 @@ struct DatabaseTreeSelectionPolicyTests {
         #expect(DatabaseTreeSelection.clickTarget(selectedNodes: [schema], previousRefs: []) == nil)
         #expect(DatabaseTreeSelection.clickTarget(selectedNodes: [], previousRefs: []) == nil)
     }
+
+    // MARK: - Object rows
+
+    @Test("Leaf objects count as objects; sections and containers do not")
+    func leafObjectsAreDistinguishedFromContainers() {
+        let table = tableRef("users")
+        let partition = DatabaseTreePartitionRef(
+            parent: table,
+            partition: PartitionInfo(name: "users_2026", relationType: .table)
+        )
+        let trigger = DatabaseTreeTriggerRef(
+            database: "app",
+            schema: "public",
+            trigger: TriggerInfo(
+                name: "trg_users", timing: "BEFORE", event: "INSERT", statement: "BEGIN END;",
+                table: "users", schema: "public"
+            )
+        )
+        let userType = DatabaseTreeUserTypeRef(
+            database: "app",
+            schema: "public",
+            type: UserDefinedTypeInfo(name: "status", kind: .enumeration, schema: "public")
+        )
+        let serverObject = DatabaseTreeServerObjectRef(
+            database: "app",
+            schema: "public",
+            kind: SidebarServerObjectKind(
+                id: "event", displayName: "Event", pluralDisplayName: "Events",
+                iconName: "calendar", scope: .container
+            ),
+            object: ServerObjectInfo(kindId: "event", name: "nightly", schema: "public")
+        )
+        let redisKey = RedisKeyNode.key(name: "42", fullKey: "user:42", keyType: "hash")
+        let redisNamespace = RedisKeyNode.namespace(name: "user", fullPrefix: "user:", children: [], keyCount: 1)
+        let group = DatabaseTreeObjectGroup(database: "app", schema: "public", kind: .table)
+        let folder = DatabaseTreeFolderRef(
+            folder: TableFolder(
+                scope: DatabaseScope(connectionId: UUID(), database: "app", schema: "public"),
+                name: "Billing"
+            ),
+            members: []
+        )
+        let database = DatabaseMetadata.minimal(name: "app")
+
+        #expect(DatabaseTreeSelection.isObject(.table(table)))
+        #expect(DatabaseTreeSelection.isObject(.partition(partition)))
+        #expect(DatabaseTreeSelection.isObject(.favoriteTable(table)))
+        #expect(DatabaseTreeSelection.isObject(.recentTable(table)))
+        #expect(DatabaseTreeSelection.isObject(.temporaryTable(table)))
+        #expect(DatabaseTreeSelection.isObject(.routine(routineRef("do_thing"))))
+        #expect(DatabaseTreeSelection.isObject(.trigger(trigger)))
+        #expect(DatabaseTreeSelection.isObject(.userType(userType)))
+        #expect(DatabaseTreeSelection.isObject(.serverObject(serverObject)))
+        #expect(DatabaseTreeSelection.isObject(.redisNode(redisKey)))
+
+        #expect(!DatabaseTreeSelection.isObject(.database(database)))
+        #expect(!DatabaseTreeSelection.isObject(.schema(database: "app", schema: "public")))
+        #expect(!DatabaseTreeSelection.isObject(.hierarchicalSchemaSection(schema: "public")))
+        #expect(!DatabaseTreeSelection.isObject(.containerObjectKindSection(group)))
+        #expect(!DatabaseTreeSelection.isObject(.tableFolder(folder)))
+        #expect(!DatabaseTreeSelection.isObject(.objectKindSection(.table)))
+        #expect(!DatabaseTreeSelection.isObject(.favoritesSection))
+        #expect(!DatabaseTreeSelection.isObject(.recentSection))
+        #expect(!DatabaseTreeSelection.isObject(.temporarySection))
+        #expect(!DatabaseTreeSelection.isObject(.foldersSection))
+        #expect(!DatabaseTreeSelection.isObject(.redisKeysSection))
+        #expect(!DatabaseTreeSelection.isObject(.status(.loading)))
+        #expect(!DatabaseTreeSelection.isObject(.redisNode(redisNamespace)))
+    }
 }

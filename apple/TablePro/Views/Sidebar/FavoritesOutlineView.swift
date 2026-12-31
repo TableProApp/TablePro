@@ -182,6 +182,11 @@ internal protocol FavoritesOutlineKeyHandling: AnyObject {
     func performPrimaryAction()
     func performDelete()
     func performMenuCommand(_ command: FavoritesMenuCommand)
+    func focusFromSearch(hasQuery: Bool) -> Bool
     // The selected row's commands, for the sidebar's Actions button.
     func fillActionsMenu(_ menu: NSMenu)
+}
+
+extension FavoritesOutlineKeyHandling {
+    func focusFromSearch(hasQuery: Bool) -> Bool { false }
 }

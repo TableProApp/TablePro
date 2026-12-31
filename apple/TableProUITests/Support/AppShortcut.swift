@@ -59,7 +59,7 @@ internal enum AppShortcut {
         case .toggleHistory: ("y", .command)
         case .toggleInspector: ("i", [.command, .option])
         case .focusObjectList: ("l", [.command, .option, .control])
-        case .focusSidebarFilter: ("f", [.command, .option, .control])
+        case .focusSidebarFilter: ("j", .command)
         case .zoomIn: ("=", .command)
         case .newTerminalTab: ("t", [.command, .control])
         }

@@ -49,16 +49,18 @@ struct FocusCommandMenuTests {
         }
     }
 
-    // Learn one and you have learned the rest; Focus Sidebar Filter had the combination first.
-    @Test("The Focus family shares the modifier the app already uses for it")
-    func theFamilySharesOneModifier() throws {
-        let expected: [ShortcutAction: Character] = [
-            .focusConnections: "0", .focusSidebarSearch: "f", .focusObjectList: "l", .focusEditor: "e",
+    // Pane focus commands share Ctrl-Opt-Cmd; Sidebar Filter uses Cmd-J for frequent access and to stay off Ctrl-Cmd-F fullscreen.
+    @Test("Pane Focus commands share Ctrl-Opt-Cmd while Sidebar Filter uses Cmd-J")
+    func focusFamilyDefaultShortcuts() throws {
+        #expect(KeyboardSettings.defaultShortcuts[.focusSidebarSearch] == .character("j", command: true))
+
+        let paneKeys: [ShortcutAction: Character] = [
+            .focusConnections: "0", .focusObjectList: "l", .focusEditor: "e",
             .focusResults: "r", .focusInspector: "i", .focusAssistant: "a",
         ]
 
-        for action in Self.family {
-            let character = try #require(expected[action])
+        for action in Self.family where action != .focusSidebarSearch {
+            let character = try #require(paneKeys[action])
             #expect(
                 KeyboardSettings.defaultShortcuts[action]
                     == .character(character, command: true, option: true, control: true),

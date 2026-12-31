@@ -818,6 +818,65 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
         perform(DatabaseTreeDoubleClickResolver.resolve(node: node, clickAction: clickAction), on: node, in: outlineView)
     }
 
+    @discardableResult
+    internal func focusFromSearch() -> Bool {
+        guard let outlineView, let window = outlineView.window else { return false }
+        var didRefresh = false
+        if let viewModel {
+            viewModel.flushFilterQuery()
+            if searchText != viewModel.filterQuery {
+                searchText = viewModel.filterQuery
+                viewModel.noteSearchRebuild(for: searchText)
+                refresh()
+                didRefresh = true
+            }
+        }
+        let targetRow: Int?
+        if !searchText.isEmpty {
+            if !didRefresh {
+                outlineView.beginUpdates()
+                applyDesiredExpansion()
+                outlineView.endUpdates()
+            }
+            targetRow = firstRow(in: outlineView, where: { DatabaseTreeSelection.isObject($0.kind) })
+                ?? firstRow(in: outlineView, where: { DatabaseTreeSelection.isSelectable($0.kind) })
+        } else if outlineView.selectedRowIndexes.isEmpty {
+            targetRow = firstRow(in: outlineView, where: { DatabaseTreeSelection.isSelectable($0.kind) })
+        } else {
+            targetRow = nil
+        }
+        if !searchText.isEmpty, targetRow == nil { return false }
+        guard window.makeFirstResponder(outlineView) else { return false }
+        if let targetRow {
+            selectFromSearch(row: targetRow, in: outlineView)
+        }
+        return true
+    }
+
+    private func firstRow(in outlineView: NSOutlineView, where matches: (DatabaseTreeNode) -> Bool) -> Int? {
+        (0..<outlineView.numberOfRows).first { row in
+            (outlineView.item(atRow: row) as? DatabaseTreeNode).map(matches) ?? false
+        }
+    }
+
+    // Selects and opens directly: a collapse during expansion sets `isCollapsingItem` and AppKit skips the delegate
+    // notification when the row was already selected, either of which would swallow the preview open.
+    private func selectFromSearch(row: Int, in outlineView: NSOutlineView) {
+        isSyncingSelection = true
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        isSyncingSelection = false
+        outlineView.scrollRowToVisible(row)
+        let nodes = selectedNodes()
+        lastSelectedNodeIds = nodes.map(\.id)
+        lastSelection = Set(DatabaseTreeSelection.openableRefs(of: nodes))
+        cancelPendingOpen()
+        publishSelection()
+        guard clickAction.opensTable,
+              let target = DatabaseTreeSelection.clickTarget(selectedNodes: nodes, previousRefs: [])
+        else { return }
+        open(target)
+    }
+
     private func perform(
         _ intent: DatabaseTreeDoubleClickIntent,
         on node: DatabaseTreeNode,

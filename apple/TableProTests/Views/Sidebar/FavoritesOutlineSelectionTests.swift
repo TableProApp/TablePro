@@ -3,7 +3,9 @@
 //  TableProTests
 //
 
+import AppKit
 import Foundation
+import SwiftUI
 import TableProPluginKit
 import Testing
 
@@ -150,5 +152,91 @@ struct FavoritesOutlineSelectionTests {
         #expect(databaseGroup.isExpandable)
         #expect(FavoritesOutlineNode(id: "e", kind: .team(QueryMoveFixture.folder("f1"))).isExpandable)
         #expect(!FavoritesOutlineNode(id: "f", kind: .team(QueryMoveFixture.query("q1"))).isExpandable)
+    }
+
+    @Test("Return in a Queries filter expands matching folders, selects the first query, and a second Return opens it")
+    func submitExpandsAndSelectsFirstQueryThenOpens() throws {
+        let connectionId = UUID()
+        defer { FavoritesExpansionState.shared.removeConnection(connectionId) }
+        let folder = SQLFavoriteFolder(name: "Reports")
+        FavoritesExpansionState.shared.setFolderExpanded(folder.id, expanded: false, for: connectionId)
+        let query = SQLFavorite(name: "Daily Active", query: "SELECT 1", folderId: folder.id)
+        let queryNode = FavoriteNode.favorite(query)
+        let folderNode = FavoriteNode.folder(folder, children: [queryNode])
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 280, height: 420),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.orderOut(nil) }
+
+        var selected: FavoriteSelection?
+        var opened: [String] = []
+        let view = FavoritesOutlineView(
+            input: FavoritesOutlineInput(
+                connectionId: connectionId,
+                activeDatabase: nil,
+                databaseGroups: [],
+                databaseEntityName: "Database",
+                databaseEntityNamePlural: "Databases",
+                isNarrowingDatabases: false,
+                tables: [],
+                queryNodes: [folderNode],
+                teamSections: [],
+                renamingFolderId: nil,
+                allFolders: [folder],
+                teamLibraryTeams: [],
+                hasTeamLibraryConflicts: false
+            ),
+            selection: Binding(get: { selected }, set: { selected = $0 }),
+            rowSizePreference: .matchSystem,
+            actions: FavoritesOutlineActions(
+                primaryAction: { kind in
+                    if case .query(let node) = kind { opened.append(node.id) }
+                },
+                deleteSelection: { _ in },
+                commitRename: { _, _ in },
+                cancelRename: { _ in },
+                performMenuCommand: { _ in }
+            ),
+            row: { Text($0.id) }
+        )
+        let outlineView = FavoritesNSOutlineView()
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("FavoritesColumn"))
+        outlineView.addTableColumn(column)
+        outlineView.outlineTableColumn = column
+        let coordinator = view.makeCoordinator()
+        outlineView.dataSource = coordinator
+        outlineView.delegate = coordinator
+        outlineView.favoritesCoordinator = coordinator
+        window.contentView = outlineView
+        coordinator.attach(outlineView: outlineView)
+
+        let state = SharedSidebarState.forConnection(connectionId)
+        defer { SharedSidebarState.removeConnection(connectionId) }
+        state.selectedNavigator = .queries
+        state.queriesSearchText = "daily"
+
+        let container = SidebarContainerViewController()
+        container.view.frame = NSRect(x: 0, y: 0, width: 280, height: 600)
+        container.updateSidebarState(state)
+        defer { container.updateSidebarState(nil) }
+        let pane = NSViewController()
+        pane.view = outlineView
+        container.show(pane)
+        window.contentView = container.view
+        let field = try #require(container.view.firstDescendant(of: NSSearchField.self))
+
+        #expect(container.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(window.firstResponder === outlineView)
+        #expect(selected == .node(id: queryNode.id))
+        #expect(opened.isEmpty)
+        #expect(!FavoritesExpansionState.shared.isFolderExpanded(folder.id, for: connectionId))
+
+        outlineView.insertNewline(nil)
+        #expect(opened == [queryNode.id])
     }
 }
