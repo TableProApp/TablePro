@@ -75,6 +75,9 @@ impl MysqlFixture {
             if let (Some(network), Some(alias)) = (network, &network_alias) {
                 request = request.with_network(network.name()).with_container_name(alias);
             }
+            if let Some(zone) = options.time_zone {
+                request = request.with_env_var("TZ", zone);
+            }
             if let Some(dir) = &options.socket_dir {
                 request = request.with_mount(Mount::bind_mount(dir.display().to_string(), Self::SOCKET_DIR));
             }

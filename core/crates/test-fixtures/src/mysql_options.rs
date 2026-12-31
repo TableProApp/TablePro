@@ -19,6 +19,8 @@ pub struct MysqlOptions {
     /// client that connects through it. It must be writable by the
     /// container's mysql user.
     pub socket_dir: Option<std::path::PathBuf>,
+    // The TZ the server runs in, apart from any session's time_zone.
+    pub time_zone: Option<&'static str>,
 }
 
 impl MysqlOptions {
@@ -29,6 +31,7 @@ impl MysqlOptions {
             trust_function_creators: false,
             server_arguments: Vec::new(),
             socket_dir: None,
+            time_zone: None,
         }
     }
 
@@ -49,6 +52,13 @@ impl MysqlOptions {
     pub fn trusting_function_creators(self) -> Self {
         Self {
             trust_function_creators: true,
+            ..self
+        }
+    }
+
+    pub fn in_time_zone(self, time_zone: &'static str) -> Self {
+        Self {
+            time_zone: Some(time_zone),
             ..self
         }
     }
