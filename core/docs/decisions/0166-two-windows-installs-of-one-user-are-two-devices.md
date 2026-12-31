@@ -27,6 +27,7 @@ Saved passwords have the same names too. Sync and a team's library give a connec
 - No direct package is out yet, so only builds from source change: each signs in, is approved and asks for its passwords once more. What they kept under the old names stays in Credential Manager.
 - The device list shows the computer once per install, with the same name. The registration has no field for which install it is. The other one can be removed there.
 - A Store bundle installed by hand isn't signed by the Store, so it has a scope. Its tester signs in once more when the Store's app replaces it.
+- An older server that takes no install ID keeps one row for both installs, as before. Both show as this device, neither can remove it, and approving one locks the other.
 
 ## Alternatives considered
 

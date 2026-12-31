@@ -306,7 +306,7 @@ impl AccountStatusInfo {
             session_id: signed_in.and_then(|signed_in| signed_in.session_id.clone()),
             problem: signed_in
                 .and_then(|signed_in| signed_in.problem.as_ref())
-                .map(|problem| EntitlementProblemTag::of(problem)),
+                .map(EntitlementProblemTag::of),
             remembered: signed_in.is_some_and(|signed_in| signed_in.remembered),
             has_paid: tablepro_account::support::has_paid(status, server),
             sign_in_method: signed_in
