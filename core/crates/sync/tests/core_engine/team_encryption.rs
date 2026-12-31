@@ -9,7 +9,7 @@ use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows,
+    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -2065,6 +2065,11 @@ async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acce
         (Some(v(1)), KeyVersionState::Ok, None)
     );
     assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+    // What was typed together before still opens, and nothing new is sealed under that key (0164).
+    let opens = world.editor.keys.vault_key_at(world.team, v(1)).await.unwrap();
+    assert!(matches!(opens, VaultKeyAt::Held(_)), "{opens:?}");
+    let sealing = world.editor.keys.vault_sealing_key(world.team).await.unwrap_err();
+    assert_eq!(sealing.code(), "keys.restart_held");
     an_edit_waits(&world, &world.editor).await;
     assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
 }
@@ -2139,6 +2144,8 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     editor.pass().await;
 
     assert_eq!(access(editor).await, Some(TeamAccess::CompareWords));
+    let sealing = editor.keys.vault_sealing_key(world.team).await.unwrap_err();
+    assert_eq!(sealing.code(), "sync.not_allowed");
     an_edit_waits(&world, editor).await;
     publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
     editor.pass().await;

@@ -11,7 +11,7 @@ use tablepro_keys::trust::PinHow;
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ArrivalOrder, HeldRestart, KeyApplied, KeyArrival, KeyNoticeKind, ScannedCode, TeamFlows, VaultKeyAt,
+    AccountFlows, ArrivalOrder, HeldRestart, KeyApplied, KeyArrival, KeyNoticeKind, ScannedCode, TeamFlows,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyObjectRow, KeyVersionState, Row, RowKey, StoppedCause};
@@ -490,13 +490,8 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
             )
             .await;
     assert_eq!(sealed.unwrap_err().code(), "keys.restart_held");
-    // What was typed together before still opens (0164).
     let live = s.p.service.vault_sealing_key(s.t.team).await;
     assert_eq!(live.unwrap_err().code(), "keys.restart_held");
-    assert!(matches!(
-        s.p.service.vault_key_at(s.t.team, v(1)).await.unwrap(),
-        VaultKeyAt::Held(_)
-    ));
 
     // The restart came because no holder is left among the owners and admins; a roster read saying so ends nothing.
     for account in [s.t.owner.account, s.a_before.account] {

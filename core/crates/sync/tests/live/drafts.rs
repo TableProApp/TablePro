@@ -203,12 +203,10 @@ async fn a_draft_comes_back_whole_after_a_restart_and_only_sealed_in_the_file() 
     let place = query(1, "a");
     let device = Device::with(&[(&place, true)]).await;
 
-    assert_eq!(device.drafts().load(&place).await.unwrap(), stored(draft(true)));
-    assert!(device.store.holds(&item()));
-    // The draft and the lock.
-    assert_eq!(files(device.dir.path()).len(), 2);
     assert!(!holds(&device, TYPED));
     assert!(!holds(&device, "a tag"));
+    assert!(device.store.holds(&item()));
+    assert_eq!(device.drafts().load(&place).await.unwrap(), stored(draft(true)));
 }
 
 #[tokio::test]

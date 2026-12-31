@@ -1,7 +1,9 @@
 // The keys live editing opens and seals its messages with (0164, Encryption).
 
+use tablepro_keys::KeysError;
 use tablepro_keys::encoding::{TeamId, Version};
 use tablepro_keys::keys::ScopeKey;
+use tablepro_keys::scope_key::Start;
 
 use super::book::TeamBook;
 use super::secrets;
@@ -13,7 +15,8 @@ use crate::keys::KeyService;
 
 impl KeyService {
     // A batch goes up at once, so what refuses a push refuses it too: a restart that waits for the person's words, a
-    // rotation that is due, a newer suite, a role that only reads.
+    // rotation that is due, a newer suite, a role that only reads. A version that waits for the person to accept a
+    // changed key holds this one back too. The row still says that this one is in order.
     pub(super) async fn live_sealing_key(&self, vault: TeamId) -> Result<HeldVaultKey, SyncError> {
         let mut txn = self.begin().await?;
         let (book, version) = self.sealing_book(&mut *txn, vault).await?;
@@ -24,6 +27,15 @@ impl KeyService {
             scope: ScopeName::Team(vault),
             cache: &mut cache,
         };
+        match book.held_behind_key_change(&mut facts).await? {
+            Some((_, Start::Over)) => return Err(KeysError::RestartHeld.into()),
+            Some((_, Start::Next)) => {
+                return Err(SyncError::NotAllowed {
+                    what: "seal under a team key before the words of whoever changed it are compared",
+                });
+            }
+            None => {}
+        }
         let key = secrets::team_key(self, vault, &book, &mut facts, version, version).await?;
         held_key(&book, version, key)
     }

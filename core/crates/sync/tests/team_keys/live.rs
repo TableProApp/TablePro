@@ -3,9 +3,10 @@
 
 use tablepro_keys::encoding::{LiveLogId, LiveSessionId, TeamId};
 use tablepro_keys::live::{BatchHead, LiveChain, LiveLog, Opened, Sender, VaultKey};
-use tablepro_sync::api::error::{RejectedCode, SyncError};
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::key_flows::{TeamFlows, VaultKeyAt};
 use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::transport::RejectedCode;
 use tablepro_sync_testing::service::FakeServer;
 use uuid::Uuid;
 
@@ -32,8 +33,10 @@ async fn each_version_an_account_was_given_opens_and_the_rest_wait() {
     server.add_team(team, &[(owner_id, Role::Owner), (member_id, Role::Editor)]);
     let owner = Device::new(&server, owner_id, "owner-row").await;
     owner.genesis().await;
+    team_pass(&owner, team).await;
     let member = Device::new(&server, member_id, "member-row").await;
     member.genesis().await;
+    team_pass(&member, team).await;
     assert_eq!(said(&owner, team, 1).await, "not yet");
 
     owner.service.create_team_keys(team).await.unwrap();
@@ -65,8 +68,10 @@ async fn a_batch_sealed_by_one_person_opens_with_the_key_the_other_asks_for() {
     server.add_team(team, &[(owner_id, Role::Owner), (member_id, Role::Editor)]);
     let owner = Device::new(&server, owner_id, "owner-row").await;
     owner.genesis().await;
+    team_pass(&owner, team).await;
     let member = Device::new(&server, member_id, "member-row").await;
     member.genesis().await;
+    team_pass(&member, team).await;
     owner.service.create_team_keys(team).await.unwrap();
     team_pass(&owner, team).await;
     member.service.publish_member_certificate(team).await.unwrap();
@@ -120,8 +125,10 @@ async fn what_only_reads_or_is_due_a_rotation_opens_and_does_not_seal() {
     server.add_team(team, &[(owner_id, Role::Owner), (member_id, Role::Editor)]);
     let owner = Device::new(&server, owner_id, "owner-row").await;
     owner.genesis().await;
+    team_pass(&owner, team).await;
     let member = Device::new(&server, member_id, "member-row").await;
     member.genesis().await;
+    team_pass(&member, team).await;
     owner.service.create_team_keys(team).await.unwrap();
     team_pass(&owner, team).await;
     member.service.publish_member_certificate(team).await.unwrap();
