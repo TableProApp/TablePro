@@ -94,7 +94,8 @@ public sealed record TeamLibraryOwner(string ApiOrigin, string AccountId);
 // while the team's password sync is off, so a publish carries no password. Until those scopes, so offline too,
 // Encryption is null for a team this computer doesn't know as encrypted, and Access for one whose items it lists: null
 // never means Ready. UnreadableItems counts, for the owner after a key restart, what no one can open.
-// WaitingItems counts, for every role, what this computer holds back until the owner's has encrypted it.
+// WaitingItems counts, for every role, what this computer holds back until the owner's has encrypted it. A vault is a team
+// of its own here: VaultOf names the team it belongs to, null for a team's first vault, and Name is that team's.
 public sealed record TeamLibraryTeam(
     string TeamId,
     string? Name,
@@ -105,7 +106,9 @@ public sealed record TeamLibraryTeam(
     TeamEncryption? Encryption = null,
     TeamAccess? Access = null,
     int UnreadableItems = 0,
-    int WaitingItems = 0);
+    int WaitingItems = 0,
+    string? VaultOf = null,
+    string? VaultName = null);
 
 public sealed record TeamFolderEdit(string Id, string Name, string? ParentId, long SortOrder);
 

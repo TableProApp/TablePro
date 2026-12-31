@@ -90,7 +90,7 @@ public sealed partial class TeamLibraryModel
             return team.Role is null ? NotPulled : NotWritable;
         }
 
-        return status is { PullOnly: true } ? PullOnly : null;
+        return team.Paused ? PullOnly : null;
     }
 
     // Whether the last save of the query is still held back, by a conflict or a refusal.
