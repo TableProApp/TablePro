@@ -15,7 +15,6 @@ pub struct State {
     pub me: Writer,
     pub position: u64,
     pub floor: u64,
-    pub floor_text: [u8; 32],
     pub text: String,
     pub history: Vec<(Writer, Shape)>,
     pub count: u64,
@@ -25,8 +24,7 @@ pub struct State {
     pub returns: u32,
     pub send_from: u64,
     pub longest: u64,
-    pub vouched: u64,
-    pub split: bool,
+    pub split_by: Option<Writer>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,19 +41,14 @@ impl State {
         let mut out = vec![STATE_FORMAT];
         number(&mut out, self.format.into());
         out.extend_from_slice(&self.me.0.to_be_bytes());
-        for value in [
-            self.position,
-            self.floor,
-            self.count,
-            self.send_from,
-            self.longest,
-            self.vouched,
-        ] {
+        for value in [self.position, self.floor, self.count, self.send_from, self.longest] {
             number(&mut out, value);
         }
         number(&mut out, self.returns.into());
-        out.push(self.split.into());
-        out.extend_from_slice(&self.floor_text);
+        out.push(self.split_by.is_some().into());
+        if let Some(writer) = self.split_by {
+            out.extend_from_slice(&writer.0.to_be_bytes());
+        }
         string(&mut out, &self.text);
         number(&mut out, self.history.len() as u64);
         for (writer, shape) in &self.history {
@@ -85,10 +78,9 @@ impl State {
             return Err(StateError::UnknownFormat);
         }
         let me = reader.writer()?;
-        let [position, floor, count, send_from, longest, vouched] = [(); 6].map(|()| reader.number());
+        let [position, floor, count, send_from, longest] = [(); 5].map(|()| reader.number());
         let returns = reader.small()?;
-        let split = reader.flag()?;
-        let floor_text = reader.array()?;
+        let split_by = if reader.flag()? { Some(reader.writer()?) } else { None };
         let text = reader.string()?;
         let history = reader.list(|reader| Ok((reader.writer()?, reader.shape()?)))?;
         let unsent = reader.change()?;
@@ -112,7 +104,6 @@ impl State {
             me,
             position: position?,
             floor: floor?,
-            floor_text,
             text,
             history,
             count: count?,
@@ -122,8 +113,7 @@ impl State {
             returns,
             send_from: send_from?,
             longest: longest?.min(MAX_MERGED_BYTES as u64),
-            vouched: vouched?,
-            split,
+            split_by,
         })
     }
 }

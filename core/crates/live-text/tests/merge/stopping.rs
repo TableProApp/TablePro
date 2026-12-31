@@ -400,4 +400,93 @@ fn a_text_saved_outside_comes_in_once_and_for_everyone_alike() {
     deliver(&mut [&mut mine, &mut theirs], 2, &batch);
     assert_eq!(mine.text(), "SELECT 10\nFROM a\nWHERE x\n");
     assert_eq!(mine.text(), theirs.text());
+
+    let word = 0..=mine.text().len() as u32;
+    let mut late = session(Writer(3), base);
+    let own = adopt(&mut late, Writer(3)).expect("nothing is on its way");
+    assert!(late.touches(&own, word));
+}
+
+// It is not in our own text, so nothing of it is left when it does not count. The log does not have the saved text
+// then, and it can be sent again.
+#[test]
+fn an_adopted_text_that_does_not_count_can_be_sent_again() {
+    let saved = "SELECT b, a";
+    let change = Change::between("SELECT a", saved).expect("texts of ours");
+    let (mut mine, mut theirs) = (session(ME, "SELECT a"), session(OTHER, "SELECT a"));
+    let mut results = Vec::new();
+    for number in [2, 3] {
+        let outgoing = mine
+            .adopt(&change, hash(saved.as_bytes()))
+            .expect("it may send")
+            .expect("nothing is on its way");
+        let batch = Incoming {
+            from: ME,
+            count: outgoing.count,
+            after: outgoing.after,
+            batch: Some(outgoing.batch),
+        };
+        if number == 2 {
+            deliver(&mut [&mut mine, &mut theirs], 1, &mark(0));
+        }
+        for session in [&mut mine, &mut theirs] {
+            let applied = session.receive(number, batch.clone()).expect("the next number");
+            results.push((applied.counted, applied.saving));
+        }
+        assert_eq!(mine.delivery(), Delivery::UpToDate);
+    }
+    let in_the_log = (true, Some(hash(saved.as_bytes())));
+    assert_eq!(results, [(false, None), (false, None), in_the_log, in_the_log]);
+    assert_eq!((mine.text().as_str(), theirs.text().as_str()), (saved, saved));
+}
+
+// An app that stored nothing before it sent. The server takes a count once, so the next batch needs a new one.
+#[test]
+fn a_state_older_than_the_last_send_goes_on_behind_it() {
+    let (mut mine, mut theirs) = (session(ME, ""), session(OTHER, ""));
+    let old = mine.state();
+    type_at(&mut mine, 0, "one");
+    let batch = post(&mut mine, ME);
+    let mut mine = Session::restore(old, hash).expect("a state of ours");
+    deliver(&mut [&mut mine, &mut theirs], 1, &batch);
+    type_at(&mut mine, 3, " two");
+    let next = post(&mut mine, ME);
+    assert!(next.count > batch.count);
+    deliver(&mut [&mut mine, &mut theirs], 2, &next);
+    assert_eq!((mine.text().as_str(), theirs.text().as_str()), ("one two", "one two"));
+
+    let mut far = mark(2);
+    (far.from, far.count) = (ME, u64::MAX);
+    deliver(&mut [&mut mine, &mut theirs], 3, &far);
+    type_at(&mut mine, 0, "x");
+    let next = post(&mut mine, ME);
+    deliver(&mut [&mut mine, &mut theirs], 4, &next);
+    assert_eq!(theirs.text(), "xone two");
+}
+
+// What goes away went first, and then someone else took the room.
+#[test]
+fn inserts_that_no_longer_fit_say_so_and_stay_here() {
+    let base = "a".repeat(300_000);
+    let (mut mine, mut theirs) = (session(ME, &base), session(OTHER, &base));
+    let edits = [Edit::new(0, 0, &"b".repeat(290_000)), Edit::new(5_000, 295_000, "")];
+    mine.edited(&edits, &[], UndoStep::New).expect("an edit in the text");
+    let batch = post(&mut mine, ME);
+    deliver(&mut [&mut mine, &mut theirs], 1, &batch);
+    type_at(&mut theirs, 0, &"c".repeat(6_000));
+    let batch = post(&mut theirs, OTHER);
+    deliver(&mut [&mut mine, &mut theirs], 2, &batch);
+    assert_eq!(mine.send(Purpose::Typing), Err(SendError::TooLong));
+    assert_eq!(mine.delivery(), Delivery::Waiting);
+    assert_eq!((mine.text().len(), theirs.text().len()), (301_000, 11_000));
+}
+
+// It would come back empty for everyone, so it does not go out at all.
+#[test]
+fn a_saved_text_that_is_too_long_is_not_adopted() {
+    let base = "a".repeat(400_000);
+    let mut mine = session(ME, &base);
+    let change = Change::from_edits(400_000, &[Edit::new(0, 0, &"b".repeat(200_000))]).expect("an edit in the text");
+    assert_eq!(mine.adopt(&change, [1; 32]), Err(SendError::TooLong));
+    assert_eq!(mine.delivery(), Delivery::UpToDate);
 }

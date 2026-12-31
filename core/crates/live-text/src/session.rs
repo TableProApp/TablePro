@@ -53,8 +53,8 @@ pub enum Delivery {
     OnItsWay,
     /// Our batches came back twice in a row, so no more are sent until `resume`. The text is only on this device.
     Stopped,
-    /// Someone names another text for the same place in the log. Nothing goes out or comes in any more, and the editor
-    /// keeps its text. Say so, and join again from there.
+    /// Someone has another text for the same place in the log (`split_by`). Nothing goes out or comes in any more, and
+    /// the editor keeps its text. Say so, and join again with a new session.
     Split,
 }
 
@@ -80,6 +80,8 @@ pub struct Applied {
     /// What the editor has to change. Empty for our own batch.
     pub edits: Vec<Edit>,
     pub counted: bool,
+    /// The hash of a saved text that is in this log from now on.
+    pub saving: Option<[u8; 32]>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -94,9 +96,8 @@ pub struct Session {
     me: Writer,
     sha256: Sha256,
     position: u64,
-    // The last mark, or where we joined, and the hash of the text there.
+    // The last mark, or where we joined.
     floor: u64,
-    floor_text: [u8; 32],
     // The last text we hashed for a cursor message, ours or theirs.
     hashed: Option<(u64, [u8; 32])>,
     // The text at `position`. `local` has our own edits on top: first `sent`, then `unsent`.
@@ -114,9 +115,7 @@ pub struct Session {
     send_from: u64,
     // The longest the numbered text was since we began to type. A change that goes in parts may reach that again.
     longest: usize,
-    // The mark whose text a numbered batch of ours has named.
-    vouched: u64,
-    split: bool,
+    split_by: Option<Writer>,
     steps: Steps,
     selections: Vec<Selection>,
     cursors: BTreeMap<Writer, Cursor>,
@@ -160,7 +159,7 @@ impl Session {
         if kept != Some(state.history.len() as u64)
             || !follows
             || length != numbered.len()
-            || state.position.max(state.count) > MAX_NUMBER
+            || state.position > MAX_NUMBER
         {
             return Err(StateError::Inconsistent);
         }
@@ -175,7 +174,6 @@ impl Session {
         check_run(&state.run, session.local.len())?;
         session.put_back(&state.unsent)?;
         session.floor = state.floor;
-        session.floor_text = state.floor_text;
         session.history = state.history.into();
         session.count = state.count;
         session.sent = state.sent;
@@ -184,8 +182,7 @@ impl Session {
         session.returns = state.returns;
         session.send_from = state.send_from;
         session.longest = session.numbered.bytes().max(state.longest as usize);
-        session.vouched = state.vouched;
-        session.split = state.split;
+        session.split_by = state.split_by;
         Ok(session)
     }
 
@@ -195,7 +192,6 @@ impl Session {
             me: self.me,
             position: self.position,
             floor: self.floor,
-            floor_text: self.floor_text,
             text: self.numbered.to_string(),
             history: self.history.iter().cloned().collect(),
             count: self.count,
@@ -205,8 +201,7 @@ impl Session {
             returns: self.returns,
             send_from: self.send_from,
             longest: self.longest as u64,
-            vouched: self.vouched,
-            split: self.split,
+            split_by: self.split_by,
         }
     }
 
@@ -221,11 +216,11 @@ impl Session {
 
     /// The text for a snapshot. Only at a mark, since a newcomer cannot place a batch written before it.
     pub fn snapshot_text(&self) -> Option<String> {
-        (self.position == self.floor && !self.split).then(|| self.numbered.to_string())
+        (self.position == self.floor && self.split_by.is_none()).then(|| self.numbered.to_string())
     }
 
     pub fn delivery(&self) -> Delivery {
-        if self.split {
+        if self.split_by.is_some() {
             Delivery::Split
         } else if self.sent.as_ref().is_some_and(|sent| !sent.mark) {
             Delivery::OnItsWay
@@ -236,6 +231,11 @@ impl Session {
         } else {
             Delivery::Waiting
         }
+    }
+
+    /// Whose message showed that the texts differ. It does not say who of the two is wrong.
+    pub fn split_by(&self) -> Option<Writer> {
+        self.split_by
     }
 
     /// Takes a change the person made in the editor. Returns what the editor has to correct when the change cut a
@@ -295,7 +295,7 @@ impl Session {
     /// The next batch, or nothing when one is on its way or there is nothing to send. Store the state before it goes
     /// out, and send the same bytes again until the server answers.
     pub fn send(&mut self, purpose: Purpose) -> Result<Option<Outgoing>, SendError> {
-        if self.split {
+        if self.split_by.is_some() {
             return Err(SendError::Split);
         }
         if self.sent.is_some() || self.position < self.send_from {
@@ -336,7 +336,6 @@ impl Session {
                 Purpose::Saving(hash) if whole => Some(hash),
                 _ => None,
             },
-            base: self.base_to_name().filter(|_| !mark),
             mark,
         };
         Ok(Some(self.put_on_its_way(change, run, batch)))
@@ -344,9 +343,10 @@ impl Session {
 
     /// Brings in a text that was saved outside this log. `change` goes from the numbered text to the merged one, and
     /// `saved` is the hash of the text that was saved. It reaches our editor as everyone's: when it has its number.
-    /// If the server says that another device was first, `refused` drops it.
+    /// If the server says that another device was first, `refused` drops it. If it comes back and does not count, or is
+    /// refused for another reason, nothing of it is left here: work out the change again and send it again.
     pub fn adopt(&mut self, change: &Change, saved: [u8; 32]) -> Result<Option<Outgoing>, SendError> {
-        if self.split {
+        if self.split_by.is_some() {
             return Err(SendError::Split);
         }
         if self.sent.is_some() || self.position < self.send_from || change.shape.before() != self.numbered.len() {
@@ -355,10 +355,12 @@ impl Session {
         let batch = Batch {
             change: change.clone(),
             saving: Some(saved),
-            base: self.base_to_name(),
             ..Batch::default()
         };
-        if batch.write().len() > MAX_BATCH_BYTES || change.shape.ops().len() > EDITS_TO_SEND {
+        if batch.write().len() > MAX_BATCH_BYTES
+            || change.shape.ops().len() > EDITS_TO_SEND
+            || self.numbered.bytes_after(&change.shape, &change.inserted) > MAX_MERGED_BYTES
+        {
             return Err(SendError::TooLong);
         }
         let nothing_of_ours = Change::identity(self.numbered.len());
@@ -384,12 +386,14 @@ impl Session {
     /// Whether a batch would change our text in `range` or right at its ends. An editor with a word open in an input
     /// method asks before it takes the batch.
     pub fn touches(&self, incoming: &Incoming, range: RangeInclusive<u32>) -> bool {
-        if self.is_ours(incoming) {
-            return false;
-        }
         let Some(batch) = incoming.batch.clone().and_then(|batch| self.place(incoming, batch)) else {
             return false;
         };
+        // Our own typing is in the editor already. A text we adopt is not.
+        let ours = self.sent.as_ref().filter(|_| self.is_ours(incoming));
+        if ours.is_some_and(|sent| sent.change == batch.change) {
+            return false;
+        }
         let first = sorted(incoming.from, self.me);
         let mut shape = batch.change.shape;
         if let Some(sent) = &self.sent {
@@ -410,17 +414,15 @@ impl Session {
     /// text can show that the texts differ, so look at `delivery` after it.
     pub fn receive(&mut self, number: u64, incoming: Incoming) -> Result<Applied, ReceiveError> {
         let expected = self.position + 1;
-        if self.split {
+        if self.split_by.is_some() {
             return Err(ReceiveError::Split);
         }
         if number != expected {
             return Err(ReceiveError::OutOfOrder { expected });
         }
-        let base = incoming.batch.as_ref().and_then(|batch| batch.base);
-        // Whoever wrote on a text after our last mark has seen that mark.
-        if base.is_some_and(|base| base != self.floor_text) && (self.floor..=self.position).contains(&incoming.after) {
-            self.split = true;
-            return Err(ReceiveError::Split);
+        // A state older than our last send does not know how far we had counted, and the server takes a count once.
+        if incoming.from == self.me {
+            self.count = self.count.max(incoming.count.min(MAX_NUMBER));
         }
         let ours = self.is_ours(&incoming);
         let mut incoming = incoming;
@@ -430,14 +432,12 @@ impl Session {
             match &placed {
                 Some(batch) if batch.change == sent.change && batch.mark == sent.mark => {
                     self.returns = 0;
-                    if base.is_some() {
-                        self.vouched = self.floor;
-                    }
                     self.number(from, &sent.change, sent.mark);
                     self.show_waiting_cursors();
                     return Ok(Applied {
                         edits: Vec::new(),
                         counted: true,
+                        saving: batch.saving,
                     });
                 }
                 _ => {
@@ -452,6 +452,7 @@ impl Session {
             return Ok(Applied {
                 edits: Vec::new(),
                 counted: false,
+                saving: None,
             });
         };
         let edits = self.pass_ours(from, batch.change.clone());
@@ -460,26 +461,32 @@ impl Session {
         if !batch.selections.is_empty() {
             self.show_cursor(from, batch.selections);
         }
-        Ok(Applied { edits, counted: true })
+        Ok(Applied {
+            edits,
+            counted: true,
+            saving: batch.saving,
+        })
     }
 
     /// Our cursor message, at a numbered text. Nothing while typing of ours is not numbered: the batch brings the
-    /// selections then. Send one after joining and when the text has been quiet for a moment too, since it is also how
-    /// the devices notice that their texts differ.
+    /// selections then. It is also how the devices notice that their texts differ, so send one right after joining, ahead
+    /// of any typing, when the text has been quiet for a moment, and every 20 seconds. After a split it is there without
+    /// selections: send it once, or the other one never finds out and stands in the way of whoever joins again.
     pub fn presence(&mut self, chain: [u8; 32]) -> Option<Presence> {
         let numbered = self.unsent.is_empty() && self.sent.as_ref().is_none_or(|sent| sent.change.is_empty());
-        (numbered && !self.split).then(|| Presence {
+        let split = self.split_by.is_some();
+        (numbered || split).then(|| Presence {
             at: self.position,
             chain,
             text: self.text_hash(),
-            selections: self.selections.clone(),
+            selections: if split { Vec::new() } else { self.selections.clone() },
             gone: false,
         })
     }
 
     /// Takes someone's cursor message. One for a newer text waits for it.
     pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<(), ReceiveError> {
-        if self.split {
+        if self.split_by.is_some() {
             return Err(ReceiveError::Split);
         }
         if from == self.me {
@@ -501,7 +508,7 @@ impl Session {
             self.hashed.filter(|(at, _)| *at == presence.at).map(|(_, hash)| hash)
         };
         if ours.is_some_and(|ours| ours != presence.text) {
-            self.split = true;
+            self.split_by = Some(from);
             return Err(ReceiveError::Split);
         }
         self.set_cursor(from, presence.at, presence.selections);
@@ -544,7 +551,6 @@ impl Session {
             sha256,
             position,
             floor: position,
-            floor_text: sha256(text.to_string().as_bytes()),
             hashed: None,
             longest: text.bytes(),
             local: text.clone(),
@@ -556,8 +562,7 @@ impl Session {
             run: Vec::new(),
             returns: 0,
             send_from: 0,
-            vouched: 0,
-            split: false,
+            split_by: None,
             steps: Steps::default(),
             selections: Vec::new(),
             cursors: BTreeMap::new(),
@@ -602,11 +607,6 @@ impl Session {
                 hash
             }
         }
-    }
-
-    // The base of a log is in its chain, so only a mark's text needs a name.
-    fn base_to_name(&self) -> Option<[u8; 32]> {
-        (self.vouched != self.floor).then_some(self.floor_text)
     }
 
     fn put_on_its_way(&mut self, change: Change, run: Vec<(u32, u32)>, batch: Batch) -> Outgoing {
@@ -673,7 +673,6 @@ impl Session {
         self.history.push_back((from, change.shape.clone()));
         if mark {
             self.floor = self.position;
-            self.floor_text = self.text_hash();
             self.history.clear();
         }
         if self.history.len() > MAX_BEHIND {

@@ -28,7 +28,6 @@ fn a_batch(rng: &mut Rng) -> Batch {
         change: Change::from_edits(at, &edits).expect("edits in order"),
         selections: vec![Selection { anchor: 1, head: 2 }; rng.below(3)],
         saving: rng.chance(20).then_some([0xAB; 32]),
-        base: None,
         mark: false,
     }
 }
@@ -66,10 +65,9 @@ fn the_format_is_this() {
             .expect("edits in order"),
         selections: vec![Selection { anchor: 4, head: 7 }],
         saving: Some([0; 32]),
-        base: Some([255; 32]),
         mark: false,
     };
-    let written = r#"{"v":1,"c":[[3,2,"a\n\"\\\t\u0001é😀"],[2,1,""]],"sel":[[4,7]],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","base":"__________________________________________8"}"#;
+    let written = r#"{"v":1,"c":[[3,2,"a\n\"\\\t\u0001é😀"],[2,1,""]],"sel":[[4,7]],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
     assert_eq!(batch.write(), written);
     let presence = Presence {
         at: 7,
@@ -112,7 +110,7 @@ fn one_message_has_one_spelling() {
         r#"{"v":1,"c":[[0,0,"x"]],"mark":true}"#,
         r#"{"v":1,"c":[],"sel":[[0,0]],"mark":true}"#,
         r#"{"v":1,"c":[],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","mark":true}"#,
-        r#"{"v":1,"c":[],"base":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","mark":true}"#,
+        r#"{"v":1,"c":[],"base":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#,
         r#"{"v":1,"c":[[0,0,""]]}"#,
         r#"{"v":1,"c":[[1,0,""]]}"#,
         r#"{"v":1,"c":[[0,1,"",1]]}"#,

@@ -2,8 +2,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use live_text::limits::{FORMAT, MAX_BEHIND, MAX_TEXT_BYTES};
 use live_text::{
-    Batch, Delivery, Edit, EditError, Incoming, Presence, Purpose, Selection, SendError, Session, State, TextError,
-    UndoStep, Writer,
+    Batch, Change, Delivery, Edit, EditError, Incoming, Presence, Purpose, Selection, SendError, Session, State,
+    TextError, UndoStep, Writer,
 };
 
 use crate::rng::Rng;
@@ -37,6 +37,7 @@ struct Message {
     count: u64,
     after: u64,
     bytes: Vec<u8>,
+    adopts: bool,
 }
 
 struct Server {
@@ -93,6 +94,16 @@ impl Letters {
     fn delete(&mut self, units: &[u16]) {
         self.deleted
             .extend(char::decode_utf16(units.iter().copied()).filter_map(Result::ok));
+    }
+}
+
+// An insert that another app saved, in the numbered text.
+fn adopted(text: &str, rng: &mut Rng, letters: &mut Option<Letters>) -> Edit {
+    let at = rng.below(text.chars().count() + 1);
+    let at = text.chars().take(at).map(char::len_utf16).sum::<usize>();
+    match letters {
+        Some(letters) => Edit::new(at as u32, 0, &letters.fresh()),
+        None => Edit::new(at as u32, 0, rng.pick(&PIECES)),
     }
 }
 
@@ -280,7 +291,19 @@ impl World {
             } else {
                 Purpose::Typing
             };
-            let outgoing = match device.session.send(purpose) {
+            let adopts = !mark && self.rng.chance(4);
+            let sent = if adopts {
+                let edit = adopted(&device.session.state().text, &mut self.rng, &mut self.letters);
+                let length = units(&device.session.state().text).len() as u32;
+                let change = Change::from_edits(length, &[edit]).expect("an edit in the text");
+                match device.session.adopt(&change, [9; 32]) {
+                    Err(SendError::TooLong) if SMALL => return,
+                    sent => sent,
+                }
+            } else {
+                device.session.send(purpose)
+            };
+            let outgoing = match sent {
                 Ok(Some(outgoing)) => outgoing,
                 Ok(None) => return,
                 Err(SendError::Stopped) => {
@@ -310,6 +333,7 @@ impl World {
                 count: outgoing.count,
                 after: outgoing.after,
                 bytes: outgoing.batch.write().into_bytes(),
+                adopts,
             });
             device.store();
         }
@@ -375,7 +399,7 @@ impl World {
         let rng = &mut self.rng;
         let edits = [Edit::new(rng.below(40) as u32, rng.below(4) as u32, rng.pick(&PIECES))];
         let batch = Batch {
-            change: live_text::Change::from_edits(64, &edits).expect("a change of 64 units"),
+            change: Change::from_edits(64, &edits).expect("a change of 64 units"),
             ..Batch::default()
         };
         let bytes = match rng.below(4) {
@@ -387,6 +411,7 @@ impl World {
             count: 0,
             after: rng.below(length as usize + 3) as u64,
             bytes,
+            adopts: false,
         });
     }
 
@@ -405,16 +430,31 @@ impl World {
                 batch: Batch::read(&message.bytes).ok(),
             };
             let mark = incoming.batch.as_ref().is_some_and(|batch| batch.mark);
+            let saving = incoming.batch.as_ref().and_then(|batch| batch.saving);
+            let brought: String = incoming
+                .batch
+                .iter()
+                .filter(|_| message.adopts && ours)
+                .flat_map(|batch| batch.change.edits())
+                .map(|edit| edit.text())
+                .collect();
             let word = self.rng.below(device.editor.len() + 1) as u32;
             let touches = device.session.touches(&incoming, word..=word + 2);
             let applied = device.session.receive(number, incoming).expect("the next number");
             assert_ne!(device.session.delivery(), Delivery::Split);
+            assert_eq!(applied.saving, saving.filter(|_| applied.counted));
             let near = |edit: &Edit| edit.at <= word + 2 && edit.at + edit.delete >= word;
             assert_eq!(touches, applied.edits.iter().any(near));
             apply(&mut device.editor, &applied.edits);
             if ours {
                 assert!(SMALL || applied.counted, "our own batch {number} did not count");
-                assert_eq!(applied.edits, [], "our own batch {number} changed our text");
+                assert!(
+                    message.adopts || applied.edits.is_empty(),
+                    "our own batch {number} changed our text"
+                );
+                if let Some(letters) = self.letters.as_mut().filter(|_| applied.counted) {
+                    letters.typed.extend(brought.chars());
+                }
                 outcome.came_back += usize::from(!applied.counted);
                 device.message.take_if(|sent| sent.count == message.count);
                 if mark && self.server.snapshot.0 < number {

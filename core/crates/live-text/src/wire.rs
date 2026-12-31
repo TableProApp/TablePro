@@ -22,11 +22,9 @@ pub struct Batch {
     pub change: Change,
     /// The writer's selections in the text after the change. Empty when they were in text that is not in the batch.
     pub selections: Vec<Selection>,
-    /// The SHA-256 of the text the writer is about to save.
+    /// The SHA-256 of the text the writer is about to save, or of one saved outside the log that this batch brings in.
+    /// It says something only when the batch counts.
     pub saving: Option<[u8; 32]>,
-    /// The SHA-256 of the text at the last mark. The first batch a session sends after one carries it, so whoever came in
-    /// by a wrong snapshot finds out, and so do the others.
-    pub base: Option<[u8; 32]>,
     /// No batch written on a text before this one counts after it. A mark carries nothing else.
     pub mark: bool,
 }
@@ -66,10 +64,6 @@ impl Batch {
             out.push_str(r#","saving":"#);
             write_hash(&mut out, hash);
         }
-        if let Some(hash) = &self.base {
-            out.push_str(r#","base":"#);
-            write_hash(&mut out, hash);
-        }
         if self.mark {
             out.push_str(r#","mark":true"#);
         }
@@ -96,9 +90,8 @@ impl Batch {
             Vec::new()
         };
         let saving = reader.skip(r#","saving":"#).then(|| reader.hash()).transpose()?;
-        let base = reader.skip(r#","base":"#).then(|| reader.hash()).transpose()?;
         let mark = reader.skip(r#","mark":true"#);
-        if mark && !(shape.is_empty() && selections.is_empty() && saving.is_none() && base.is_none()) {
+        if mark && !(shape.is_empty() && selections.is_empty() && saving.is_none()) {
             return Err(reader.malformed());
         }
         reader.expect("}")?;
@@ -107,7 +100,6 @@ impl Batch {
             change: Change { shape, inserted },
             selections,
             saving,
-            base,
             mark,
         })
     }

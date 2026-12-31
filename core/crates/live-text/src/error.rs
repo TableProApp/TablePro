@@ -18,6 +18,8 @@ pub enum EditError {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SendError {
+    /// The text is too long to go out. Show it: a part that only deletes may have gone out already, and then the others
+    /// see the text without what comes next.
     TooLong,
     /// Our batches came back twice in a row. The text stays here (`Delivery::Stopped`).
     Stopped,
@@ -51,6 +53,7 @@ pub enum ReadError {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateError {
+    /// A newer app stored it. Keep it for that app: typing that never went out may be in it.
     UnknownFormat,
     Inconsistent,
     Text(TextError),
