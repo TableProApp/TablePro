@@ -598,7 +598,9 @@ impl KeyService {
             }
             scope
         };
+        // Only for the row of a vault this device holds a version of. A join waits for an answer of its own pass.
         if roster.vault() == Some(VaultMaker::Unread)
+            && self.team_version(team).await?.is_some()
             && let Some(maker) = self
                 .rosters()
                 .get(team)

@@ -516,13 +516,8 @@ impl ServiceSync {
             return None;
         }
         match self.transport.vault_makers(team).await {
-            Ok(vaults) => Some(
-                vaults
-                    .into_iter()
-                    .find(|(id, _)| *id == vault)
-                    .and_then(|(_, creator)| creator)
-                    .map_or(VaultMaker::Gone, VaultMaker::Account),
-            ),
+            // One the list leaves out, or doesn't name readably, is no more read than after a failed call.
+            Ok(vaults) => vaults.into_iter().find(|(id, _)| *id == vault).map(|(_, maker)| maker),
             Err(error) => {
                 tracing::debug!(code = error.code(), "who made a vault is read in the next pass");
                 None

@@ -2,8 +2,10 @@
 // words are compared, and taken by someone new once the server said who made the vault.
 
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey, VaultKeyWait};
 use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::state::RowKey;
 use tablepro_sync_testing::FakeServer;
 
 use super::device::{Call, Device};
@@ -77,7 +79,10 @@ async fn a_new_vault_gets_its_key_from_its_creator_and_the_people_in_it_take_tha
     creator.keys.words_compared(owner_id, shown.ik).await.unwrap();
     creator.pass().await;
     creator.keys.confirm_member(vault, editor_id).await.unwrap();
+    // The pass that brings the key asks who made the vault, and an earlier answer doesn't stand in for it.
     editor.wire.fail_next_vault_list();
+    editor.pass().await;
+    assert_eq!(said(&editor, vault).await, VaultKey::Reading);
     editor.pass().await;
     assert_eq!(said(&editor, vault).await, VaultKey::Held { newcomers_wait: None });
     let editor = editor.restarted().await;
@@ -153,4 +158,109 @@ async fn a_request_ends_with_the_vault_and_not_before_the_server_lists_it() {
     server.set_listed(vault, false);
     creator.pass().await;
     assert_eq!(creator.keys.vault_key(vault).await.unwrap(), None);
+}
+
+struct Joining {
+    server: std::sync::Arc<FakeServer>,
+    scope: TeamId,
+    owner_id: AccountId,
+    editor: Device,
+}
+
+// The owner has the key and confirmed the editor, whose device brought the key in while the owner's changed keys had to
+// be accepted first. `vault` makes the scope one the server names no creator of.
+async fn waiting_on_the_owner(vault: Option<TeamId>) -> Joining {
+    let server = FakeServer::new();
+    let (owner_id, editor_id) = (new_account(), new_account());
+    let scope = TeamId(random_uuid().unwrap());
+    server.add_team(scope, &[(owner_id, Role::Owner), (editor_id, Role::Editor)]);
+    if let Some(team) = vault {
+        server.set_vault(scope, team, Some(owner_id));
+    }
+    let owner = signed_in(&server, owner_id, "dev_owner").await;
+    let editor = signed_in(&server, editor_id, "dev_editor").await;
+    let shown = editor.keys.fingerprint(owner_id).await.unwrap();
+    editor.keys.account_words_differ(owner_id, shown.ik).await.unwrap();
+    if vault.is_some() {
+        owner.keys.request_vault_key(scope).await.unwrap();
+    } else {
+        owner.keys.create_team_keys(scope).await.unwrap();
+    }
+    owner.pass().await;
+    owner.keys.confirm_member(scope, editor_id).await.unwrap();
+    editor.pass().await;
+    assert!(!editor.keys.team_keys(scope).await.unwrap().holder);
+    Joining {
+        server,
+        scope,
+        owner_id,
+        editor,
+    }
+}
+
+async fn match_words(device: &Device, account: AccountId) {
+    let shown = device.keys.fingerprint(account).await.unwrap();
+    device.keys.words_compared(account, shown.ik).await.unwrap();
+}
+
+async fn forget_scope(device: &Device, scope: TeamId) {
+    let mut txn = device.state.begin().await.unwrap();
+    txn.delete(&RowKey::TeamScope(ScopeName::Team(scope))).await.unwrap();
+    txn.commit().await.unwrap();
+}
+
+// The first start after an older app wrote the file: nothing says what the scope is, so the join waits. The pass that
+// says it is a first vault brings no key object, and takes the key all the same.
+#[tokio::test]
+async fn a_first_vault_is_joined_by_the_pass_that_reads_what_it_is() {
+    let j = waiting_on_the_owner(None).await;
+    forget_scope(&j.editor, j.scope).await;
+    let editor = j.editor.restarted().await;
+
+    match_words(&editor, j.owner_id).await;
+    assert!(!editor.keys.team_keys(j.scope).await.unwrap().holder);
+    assert_eq!(said(&editor, j.scope).await, VaultKey::Reading);
+
+    editor.pass().await;
+    assert!(editor.keys.team_keys(j.scope).await.unwrap().holder);
+    assert_eq!(editor.keys.vault_key(j.scope).await.unwrap(), None);
+}
+
+// A scope no longer listed keeps its key objects here. Whatever ends the alert then may not judge a vault as a first
+// one, also when the server lists it again with no team.
+#[tokio::test]
+async fn a_vault_stays_one_while_it_is_not_listed_and_when_it_comes_back_without_its_team() {
+    for relisted in [false, true] {
+        let j = waiting_on_the_owner(Some(TeamId(random_uuid().unwrap()))).await;
+        if relisted {
+            j.server.set_scope_owner(j.scope, None, None);
+        } else {
+            j.server.set_listed(j.scope, false);
+        }
+        j.editor.pass().await;
+        let editor = j.editor.restarted().await;
+
+        match_words(&editor, j.owner_id).await;
+
+        let keys = editor.keys.team_keys(j.scope).await.unwrap();
+        assert!(!keys.holder, "relisted {relisted}");
+        if relisted {
+            assert_eq!(said(&editor, j.scope).await, VaultKey::Reading);
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_unlisted_first_team_is_joined_only_once_it_is_listed_again() {
+    let j = waiting_on_the_owner(None).await;
+    j.server.set_listed(j.scope, false);
+    j.editor.pass().await;
+    let editor = j.editor.restarted().await;
+
+    match_words(&editor, j.owner_id).await;
+    assert!(!editor.keys.team_keys(j.scope).await.unwrap().holder);
+
+    j.server.set_listed(j.scope, true);
+    editor.pass().await;
+    assert!(editor.keys.team_keys(j.scope).await.unwrap().holder);
 }

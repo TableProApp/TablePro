@@ -638,6 +638,13 @@ pub struct TeamScopeRow {
     pub name: Option<String>,
 }
 
+impl TeamScopeRow {
+    // A vault besides its team's first one, whose scope has the team's own id.
+    pub fn is_vault(&self) -> bool {
+        self.team.is_some_and(|team| ScopeName::Team(team) != self.scope)
+    }
+}
+
 // The accounts whose standing at `version` rests on a confirmation signed under account keys since replaced, which a
 // device with no record of the team can't tell from one a lost computer signed (0108). Empty once the person confirmed the
 // last of them, and of no use at another version.

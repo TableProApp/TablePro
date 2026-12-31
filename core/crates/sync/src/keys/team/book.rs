@@ -15,7 +15,7 @@ use tablepro_keys::scope_key::{Ring, Start, VersionRecord};
 use tablepro_keys::wrap::{Recipient, Wrap};
 
 use super::chain;
-use super::facts::{Certificate, PinFacts, TeamFacts, known_pin};
+use super::facts::{Certificate, PinFacts, Settled, TeamFacts, known_pin};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::RefusedObject;
@@ -129,6 +129,14 @@ pub(crate) enum Founders {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Newcomers {
+    Open,
+    // The version hangs on this account, whose open alert the person has to settle first.
+    Alert(AccountId),
+    Closed,
+}
+
 // Where a device that holds no version of the team stands.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Joining {
@@ -136,7 +144,7 @@ pub(crate) enum Joining {
     Unwrapped,
     // A certificate, a pin or the vault's maker has not arrived.
     Waits,
-    // The signer's or wrapper's key changed, and the person has not accepted it.
+    // An alert is open on this account, whose signature the version hangs on.
     Alert(AccountId),
     // No version here goes back to one of its founders.
     Unfounded,
@@ -191,6 +199,10 @@ impl TeamBook {
 
     pub(crate) fn unproven(&self) -> Vec<Holder> {
         self.unproven.iter().copied().collect()
+    }
+
+    pub(crate) fn origin(&self) -> &Origin {
+        &self.origin
     }
 
     pub(crate) fn me(&self) -> AccountId {
@@ -977,9 +989,41 @@ impl TeamBook {
 
     // Whether `version` goes back to one a founder signed, and who held `version` on the way (0163): the vault's creator
     // or Owner, and on this device its own account too. The Owner may add whoever they compared, once no creator is left
-    // to change the key. `for_anyone` asks it for someone new, who has only the first two and pins the newest key at
-    // once, whatever alert is open here.
+    // to change the key. `for_anyone` asks it for someone new, who has only the first two. What only an open alert keeps
+    // from it waits for the person to settle that one.
     async fn founded(
+        &self,
+        version: Version,
+        for_anyone: bool,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<Founded, SyncError> {
+        let found = self.founded_as_told(version, for_anyone, facts).await?;
+        if !matches!(found, Founded::No) {
+            return Ok(found);
+        }
+        let mut settled = Settled::all(facts);
+        if !matches!(
+            self.founded_as_told(version, for_anyone, &mut settled).await?,
+            Founded::By(_)
+        ) {
+            return Ok(Founded::No);
+        }
+        let alerts = settled.alerts;
+        for account in &alerts {
+            let mut settled = Settled::but(facts, *account);
+            if !matches!(
+                self.founded_as_told(version, for_anyone, &mut settled).await?,
+                Founded::By(_)
+            ) {
+                return Ok(Founded::Waits(Joining::Alert(*account)));
+            }
+        }
+        Ok(alerts
+            .first()
+            .map_or(Founded::No, |account| Founded::Waits(Joining::Alert(*account))))
+    }
+
+    async fn founded_as_told(
         &self,
         version: Version,
         for_anyone: bool,
@@ -993,7 +1037,10 @@ impl TeamBook {
         let may_compare = !for_anyone
             && self.me == owner
             && match creator {
-                Some(creator) => !self.newest_holders(facts).await?.contains(&creator),
+                Some(creator) => self
+                    .newest_holders(facts)
+                    .await?
+                    .is_some_and(|holders| !holders.contains(&creator)),
                 None => true,
             };
         let mut waits = None;
@@ -1004,7 +1051,7 @@ impl TeamBook {
             let compared = may_compare && people.contains(&signer) && known.is_some_and(|pin| pin.compared);
             let founds = signer == owner || Some(signer) == creator;
             let founds_here = !for_anyone && !alert && (signer == self.me || compared);
-            if !founds && !founds_here || for_anyone && alert {
+            if !founds && !founds_here {
                 continue;
             }
             match self.rooted(*from, version, facts).await? {
@@ -1049,26 +1096,43 @@ impl TeamBook {
             .map_or_else(no, |link| Check::Pass(link.held)))
     }
 
-    pub(crate) async fn newest_holders(&self, facts: &mut dyn TeamFacts) -> Result<BTreeSet<AccountId>, SyncError> {
+    // Who holds the newest version under the key pinned for them now: someone who reset theirs holds it no more. An open
+    // alert changes nothing here. None while a certificate is missing.
+    pub(crate) async fn newest_holders(
+        &self,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<Option<BTreeSet<AccountId>>, SyncError> {
+        let mut facts = Settled::all(facts);
         let Some(newest) = self.versions.keys().last() else {
-            return Ok(BTreeSet::new());
+            return Ok(Some(BTreeSet::new()));
         };
-        Ok(self.holders_at(*newest, facts).await?.unwrap_or_default())
+        let Some(holders) = self.holder_set(*newest, &mut facts).await? else {
+            return Ok(None);
+        };
+        let holders: Vec<Holder> = holders.into_iter().collect();
+        let mut accounts = BTreeSet::new();
+        for holder in &holders {
+            if account_holds(&self.origin, &mut facts, &holders, holder.account).await? {
+                accounts.insert(holder.account);
+            }
+        }
+        Ok(Some(accounts))
     }
 
-    // Whose signature the vault's Owner can check by comparing words: one of its people now, who signed the newest
-    // version, or one it follows from, under the key pinned for them.
+    // Whose signature the vault's Owner can check by comparing words: one of `among`, who signed the newest version, or
+    // one it follows from, under the key pinned for them. An open alert doesn't hide them: comparing settles it.
     pub(crate) async fn comparable(
         &self,
-        people: &BTreeSet<AccountId>,
+        among: impl Fn(&AccountId) -> bool + Send,
         facts: &mut dyn TeamFacts,
     ) -> Result<Option<AccountId>, SyncError> {
+        let mut facts = Settled::all(facts);
         let Some(newest) = self.versions.keys().last().copied() else {
             return Ok(None);
         };
         for (from, item) in self.versions.iter().rev() {
-            if people.contains(&item.value.signer)
-                && let Check::Pass(_) = self.rooted(*from, newest, facts).await?
+            if among(&item.value.signer)
+                && let Check::Pass(_) = self.rooted(*from, newest, &mut facts).await?
             {
                 return Ok(Some(item.value.signer));
             }
@@ -1077,14 +1141,18 @@ impl TeamBook {
     }
 
     // Whether someone new to the vault could take the version in force, as far as this device can tell.
-    pub(crate) async fn opens_to_newcomers(&self, facts: &mut dyn TeamFacts) -> Result<bool, SyncError> {
+    pub(crate) async fn newcomers(&self, facts: &mut dyn TeamFacts) -> Result<Newcomers, SyncError> {
         let Some(version) = self.row.as_ref().map(|row| row.version) else {
-            return Ok(true);
+            return Ok(Newcomers::Open);
         };
         if self.version_record(version).is_none() {
-            return Ok(true);
+            return Ok(Newcomers::Open);
         }
-        Ok(!matches!(self.founded(version, true, facts).await?, Founded::No))
+        Ok(match self.founded(version, true, facts).await? {
+            Founded::No => Newcomers::Closed,
+            Founded::Waits(Joining::Alert(account)) => Newcomers::Alert(account),
+            _ => Newcomers::Open,
+        })
     }
 
     // The wrap a person confirmed, taken on first use: its wrapper's certificate and signature, under no holder rule.

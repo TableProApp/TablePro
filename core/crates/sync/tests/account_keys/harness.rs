@@ -15,7 +15,7 @@ use tablepro_keys::wrap::{Wrap, Wrapper, device_target};
 use tablepro_sync::api::device_store::{DeviceItem, DeviceStoreError, HostDeviceStore};
 use tablepro_sync::api::ids::{DeviceRowId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ArrivalOrder, KeyApplied, KeyArrival, KeyState, RecoveryKeyDraft, TypedBack,
+    AccountFlows, ArrivalOrder, KeyApplied, KeyArrival, KeyState, RecoveryKeyDraft, TypedBack, VaultMaker,
 };
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::state::{
@@ -131,7 +131,7 @@ impl ServiceTransport for Recorded {
         self.client.remove_device_row(device, expected, proof).await
     }
 
-    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
         self.client.vault_makers(team).await
     }
 

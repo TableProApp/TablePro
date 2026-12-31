@@ -349,21 +349,26 @@ async fn who_made_each_vault_reads_and_an_odd_creator_fails_the_answer() {
         vaults(&format!(r#","creator":"{ACCOUNT_TYPEID}""#)),
         vaults(r#","creator":null"#),
         vaults(r#","creator":"somebody""#),
+        format!(
+            r#"{{"vaults":[7,{{"id":"somewhere"}},{{"name":"Lost"}},{{"id":"{}","creator":"{ACCOUNT_TYPEID}"}}]}}"#,
+            id(second)
+        ),
         "{}".to_owned(),
     ];
     let (api, log) = server(move |index, _| ok(answers[index].clone()));
     let (transport, _) = transport(&api).await;
 
-    let creator = wire::account(ACCOUNT_TYPEID);
-    assert!(creator.is_some());
+    let creator = VaultMaker::Account(wire::account(ACCOUNT_TYPEID).unwrap());
     let named = transport.vault_makers(team).await.unwrap();
     let gone = transport.vault_makers(team).await.unwrap();
-    let odd = transport.vault_makers(team).await;
+    let odd = transport.vault_makers(team).await.unwrap();
+    let broken = transport.vault_makers(team).await.unwrap();
     let empty = transport.vault_makers(team).await;
 
-    assert_eq!(named, [(first, None), (second, creator)]);
-    assert_eq!(gone, [(first, None), (second, None)]);
-    assert!(odd.is_err(), "{odd:?}");
+    assert_eq!(named, [(first, VaultMaker::Gone), (second, creator)]);
+    assert_eq!(gone, [(first, VaultMaker::Gone), (second, VaultMaker::Gone)]);
+    assert_eq!(odd, [(first, VaultMaker::Gone), (second, VaultMaker::Unread)]);
+    assert_eq!(broken, [(second, creator)]);
     assert!(empty.is_err(), "{empty:?}");
     let log = log.lock().unwrap();
     assert_eq!(

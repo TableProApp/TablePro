@@ -1199,36 +1199,48 @@ pub enum VaultKey {
     NoKey { by: AccountId },
     // This device was asked to start the key, and starts it once `wait` ends.
     Starting { wait: VaultKeyWait },
-    // An Owner or Admin who holds the key confirms this account.
-    Unconfirmed,
+    // There is a key, and none of it is for the keys this account has now.
+    Unconfirmed { ends: VaultKeyEnd },
     // This person accepts the new key of `account`, who started the vault's key or confirmed this account.
     KeysChanged { account: AccountId },
     // The same person, whose words or keys didn't match on one of this account's devices.
     WordsDiffer { account: AccountId },
     // Nobody whose key this device can check stands behind the vault's key, so it takes none of it.
     Refused { ends: VaultKeyEnd },
-    // With `newcomers_wait`, the same refusal waits for whoever is added, until it ends that way.
+    // With `newcomers_wait`, whoever is added may be refused, until it ends that way. Without it this device knows of
+    // nothing that would keep them out.
     Held { newcomers_wait: Option<VaultKeyEnd> },
+    // This device's key of the vault stopped or ended. `team_keys` says why.
+    Stopped,
 }
 
-// How a refused key ends (0163). Only the vault's Owner ever has something to do, and only when no app does it alone.
+// What comes next for a key this account can't take, or that someone new might not (0163), as far as this device can
+// tell: it reads who holds the key, and not what another device's own person still has to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultKeyEnd {
-    // The app of any of these changes the key on its own the next time it opens.
+    // The app of any of these changes the key in a later pass, or asks its own person first.
     Opens { people: Vec<AccountId> },
-    // The Owner has no keys. They set them up, then an Admin who holds the key confirms them.
-    OwnerSetsUpKeys { owner: AccountId },
-    // The Owner has keys, and an Admin who holds the vault's key confirms them.
-    OwnerConfirmed { owner: AccountId },
-    // On the Owner's own device: the Owner compares words with this person, who signed the key, and takes it. Then
-    // their app changes it for everyone.
+    // The key hangs on `account`, whose keys changed or whose words didn't match here. This person settles that.
+    SettleAlert { account: AccountId },
+    // This device changes the key once this person confirmed these, who may hold it already.
+    ConfirmFirst { people: Vec<AccountId> },
+    // The Owner has no keys. They set them up, then one of `by`, who hold the key and may confirm, confirms them.
+    OwnerSetsUpKeys { owner: AccountId, by: Vec<AccountId> },
+    // One of `by`, who hold the key and may confirm, confirms `account`.
+    Confirm { account: AccountId, by: Vec<AccountId> },
+    // Only people who may not confirm or sign hold the key: the Owner makes one of them an Admin.
+    MakeAdmin { people: Vec<AccountId> },
+    // The Owner compares words with this person, who signed the key, and takes it. Then their app changes it for
+    // everyone.
     Compare { with: AccountId },
-    // On the Owner's own device: nobody in the vault signed the key. The app of one of these who has it signs the next
-    // one when it opens, and then the Owner compares words with them.
+    // Nobody in the vault signed the key. The app of one of these, who hold it, signs the next one in a later pass, and
+    // then the Owner compares words with them.
     HolderSigns { people: Vec<AccountId> },
-    // On the Owner's own device: nobody else has the key. The Owner adds `signer` back and compares words with them, or
-    // deletes the vault.
-    NobodyLeft { signer: AccountId },
+    // Nobody in the vault can go on. The Owner adds this person back as an Admin, or deletes the vault once that account
+    // is gone.
+    AddBack { account: AccountId },
+    // Nobody the Owner could add back has it either, so only deleting the vault is left.
+    KeyLost,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

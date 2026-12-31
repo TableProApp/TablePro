@@ -1,6 +1,7 @@
 // A vault's first key (0163): the device that was asked starts it once its person compared the Owner's words, remembers
 // the request across a restart, and lets go of it when someone else may start the key. And what the row says meanwhile.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use tablepro_keys::encoding::{AccountId, TeamId};
@@ -58,8 +59,7 @@ async fn pass(device: &Device, vault: TeamId) -> Result<(), SyncError> {
             .unwrap()
             .into_iter()
             .find(|(id, _)| *id == vault)
-            .and_then(|(_, creator)| creator)
-            .map_or(VaultMaker::Gone, VaultMaker::Account),
+            .map_or(VaultMaker::Unread, |(_, maker)| maker),
         None => VaultMaker::Unread,
     };
     device
@@ -152,7 +152,13 @@ async fn the_creator_s_device_starts_the_key_once_the_owner_s_words_are_compared
     assert_eq!((keys.version, keys.holder), (Some(v(1)), true));
 
     pass(&editor, t.vault).await.unwrap();
-    assert_eq!(said(&editor, t.vault).await, VaultKey::Unconfirmed);
+    assert_eq!(
+        said(&editor, t.vault).await,
+        unconfirmed(VaultKeyEnd::Confirm {
+            account: editor_id,
+            by: BTreeSet::from([owner, creator]).into_iter().collect()
+        })
+    );
     pass(&restarted, t.vault).await.unwrap();
     restarted.service.confirm_member(t.vault, editor_id).await.unwrap();
     pass(&editor, t.vault).await.unwrap();
@@ -364,6 +370,7 @@ async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
     pass(&editor, t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
     t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    pass(&t.owner, t.vault).await.unwrap();
     t.server.set_vault(t.vault, t.team, None);
     pass(&editor, t.vault).await.unwrap();
     assert_eq!(said(&editor, t.vault).await, refused(ends_with(owner)));
@@ -397,6 +404,76 @@ async fn settled(devices: &[&Device], vault: TeamId, at: u32) {
 
 fn refused(ends: VaultKeyEnd) -> VaultKey {
     VaultKey::Refused { ends }
+}
+
+fn unconfirmed(ends: VaultKeyEnd) -> VaultKey {
+    VaultKey::Unconfirmed { ends }
+}
+
+// Words answered wrong once must not cost the creator the vault: the Owner's app changes no key for it, and the row
+// says what this person has to settle.
+#[tokio::test]
+async fn words_that_do_not_match_change_no_key_and_end_with_words_that_do() {
+    let t = made(&[]).await;
+    let creator = t.creator.account;
+    compare(&t.creator, t.owner.account).await;
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    settled(&[&t.owner, &t.creator], t.vault, 1).await;
+
+    let shown = t.owner.service.fingerprint(creator).await.unwrap();
+    t.owner.service.account_words_differ(creator, shown.ik).await.unwrap();
+    for _ in 0..3 {
+        pass(&t.owner, t.vault).await.unwrap();
+        pass(&t.creator, t.vault).await.unwrap();
+    }
+    assert_eq!(version(&t.owner, t.vault).await, 1);
+    assert_eq!(
+        said(&t.owner, t.vault).await,
+        VaultKey::Held {
+            newcomers_wait: Some(VaultKeyEnd::SettleAlert { account: creator })
+        }
+    );
+    assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
+
+    compare(&t.owner, creator).await;
+    settled(&[&t.owner, &t.creator], t.vault, 1).await;
+}
+
+// The Owner never read the key and only someone who may not confirm has it. Made an Admin, their app signs the next one.
+#[tokio::test]
+async fn a_key_only_an_editor_has_goes_on_once_they_are_an_admin() {
+    let editor_id = new_account();
+    let t = made(&[(editor_id, Role::Editor)]).await;
+    compare(&t.creator, t.owner.account).await;
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    let editor = member(&t.server, editor_id, "editor-row").await;
+    pass(&editor, t.vault).await.unwrap();
+    pass(&t.creator, t.vault).await.unwrap();
+    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    pass(&editor, t.vault).await.unwrap();
+    t.server.set_vault(t.vault, t.team, None);
+    t.server.set_role(t.vault, t.creator.account, None);
+    t.server.set_rotation_due(t.vault, false);
+
+    pass(&t.owner, t.vault).await.unwrap();
+    assert_eq!(
+        said(&t.owner, t.vault).await,
+        refused(VaultKeyEnd::MakeAdmin {
+            people: vec![editor_id]
+        })
+    );
+
+    t.server.set_role(t.vault, editor_id, Some(Role::Admin));
+    for _ in 0..2 {
+        pass(&editor, t.vault).await.unwrap();
+    }
+    pass(&t.owner, t.vault).await.unwrap();
+    assert_eq!(
+        said(&t.owner, t.vault).await,
+        refused(VaultKeyEnd::Compare { with: editor_id })
+    );
+    compare(&t.owner, editor_id).await;
+    settled(&[&t.owner, &editor], t.vault, 3).await;
 }
 
 // The creator left before the Owner's app ever read the key, and the one other person who has it only received it. Their
@@ -479,17 +556,21 @@ async fn an_owner_with_no_keys_sets_them_up_and_is_confirmed_first() {
     pass(&editor, vault).await.unwrap();
     assert_eq!(
         said(&editor, vault).await,
-        refused(VaultKeyEnd::OwnerSetsUpKeys { owner: owner_id })
+        refused(VaultKeyEnd::OwnerSetsUpKeys {
+            owner: owner_id,
+            by: vec![admin_id]
+        })
     );
 
     let owner = member(&server, owner_id, "owner-row").await;
     pass(&owner, vault).await.unwrap();
     pass(&editor, vault).await.unwrap();
-    assert_eq!(said(&owner, vault).await, VaultKey::Unconfirmed);
-    assert_eq!(
-        said(&editor, vault).await,
-        refused(VaultKeyEnd::OwnerConfirmed { owner: owner_id })
-    );
+    let confirms = VaultKeyEnd::Confirm {
+        account: owner_id,
+        by: vec![admin_id],
+    };
+    assert_eq!(said(&owner, vault).await, unconfirmed(confirms.clone()));
+    assert_eq!(said(&editor, vault).await, refused(confirms));
 
     pass(&admin, vault).await.unwrap();
     admin.service.confirm_member(vault, owner_id).await.unwrap();
@@ -514,10 +595,11 @@ async fn a_key_only_the_creator_who_left_had_waits_for_them_or_for_the_vault_s_e
     pass(&t.owner, t.vault).await.unwrap();
     assert_eq!(
         said(&t.owner, t.vault).await,
-        refused(VaultKeyEnd::NobodyLeft { signer: creator })
+        refused(VaultKeyEnd::AddBack { account: creator })
     );
 
-    t.server.set_role(t.vault, creator, Some(Role::Editor));
+    t.server.set_role(t.vault, creator, Some(Role::Admin));
+    t.server.set_vault(t.vault, t.team, None);
     pass(&t.owner, t.vault).await.unwrap();
     assert_eq!(
         said(&t.owner, t.vault).await,

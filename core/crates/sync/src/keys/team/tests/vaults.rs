@@ -12,7 +12,7 @@ use tablepro_keys::scope_key::Start;
 
 use super::rules::key;
 use super::{Account, TestFacts, book, insert_all, origin, v, version, wrap};
-use crate::keys::team::book::{Founders, Joining, TeamBook, TeamEvent};
+use crate::keys::team::book::{Founders, Joining, Newcomers, TeamBook, TeamEvent};
 use crate::keys::team::facts::Certificate;
 
 struct Vault {
@@ -270,7 +270,7 @@ async fn the_owner_alone_takes_a_version_of_someone_they_compared() {
     assert_eq!(t.read(without_admin, &objects).await.1, Joining::Unfounded);
     let (team, _) = t.read(gone, &objects).await;
     assert_eq!(team.row().map(|row| row.version), Some(v(1)));
-    assert!(!team.opens_to_newcomers(&mut t.facts).await.unwrap());
+    assert_eq!(team.newcomers(&mut t.facts).await.unwrap(), Newcomers::Closed);
 
     // The creator is there and has the key, so their app changes it.
     objects.push(wrap(1, &t.one, (&admin, 1), (&creator, 1)));
@@ -287,29 +287,84 @@ async fn only_a_signer_under_the_pinned_key_can_be_compared() {
     let (team, _) = t.read(t.owner_alone(), &objects).await;
 
     let left = BTreeSet::from([admin.id, owner.id]);
-    assert_eq!(team.comparable(&left, &mut t.facts).await.unwrap(), None);
+    let among = |people: &BTreeSet<AccountId>| {
+        let people = people.clone();
+        move |account: &AccountId| people.contains(account)
+    };
+    assert_eq!(team.comparable(among(&left), &mut t.facts).await.unwrap(), None);
     let everyone = t.people();
     assert_eq!(
-        team.comparable(&everyone, &mut t.facts).await.unwrap(),
+        team.comparable(among(&everyone), &mut t.facts).await.unwrap(),
         Some(creator.id)
     );
 
     let mut replaced = creator.clone();
     replaced.change_ik(2, true);
     t.met_after_a_change(&replaced);
-    assert_eq!(team.comparable(&everyone, &mut t.facts).await.unwrap(), None);
+    assert_eq!(team.comparable(among(&everyone), &mut t.facts).await.unwrap(), None);
 }
 
-// Under an open alert this device still counts what the creator signed before, and someone new pins the other key.
+// An alert is this person's to settle, and closes nothing: only a key nobody new could check is changed for it.
 #[tokio::test]
-async fn a_founder_s_open_alert_closes_the_vault_to_newcomers() {
+async fn a_founder_s_open_alert_waits_for_the_person_and_closes_nothing() {
     let mut t = vault();
     let (creator, me) = (t.creator.clone(), t.me.clone());
     let objects = t.first((&creator, 1), &[(&creator, 1), (&me, 1)]);
     let (team, _) = t.read(t.named(), &objects).await;
-    assert!(team.opens_to_newcomers(&mut t.facts).await.unwrap());
+    assert_eq!(team.newcomers(&mut t.facts).await.unwrap(), Newcomers::Open);
 
     t.facts.alert(&creator, 1);
 
-    assert!(!team.opens_to_newcomers(&mut t.facts).await.unwrap());
+    assert_eq!(
+        team.newcomers(&mut t.facts).await.unwrap(),
+        Newcomers::Alert(creator.id)
+    );
+}
+
+// The other founder's version opens the vault whatever this person has yet to settle.
+#[tokio::test]
+async fn an_alert_on_one_founder_leaves_the_other_s_version_open() {
+    let mut t = vault();
+    let (creator, owner, me) = (t.creator.clone(), t.owner.clone(), t.me.clone());
+    let mut objects = t.first((&creator, 1), &[(&creator, 1), (&owner, 1), (&me, 1)]);
+    objects.extend(version(
+        2,
+        Start::Next,
+        &key(),
+        Some(&t.one),
+        (&owner, 1),
+        &[(&creator, 1), (&owner, 1), (&me, 1)],
+    ));
+    let (team, _) = t.read(t.named(), &objects).await;
+
+    t.facts.alert(&creator, 1);
+    assert_eq!(team.newcomers(&mut t.facts).await.unwrap(), Newcomers::Open);
+    t.facts.alert(&owner, 1);
+    assert!(matches!(
+        team.newcomers(&mut t.facts).await.unwrap(),
+        Newcomers::Alert(_)
+    ));
+}
+
+// Someone who reset their keys holds the version no more, so the Owner may compare whoever signed it.
+#[tokio::test]
+async fn whoever_reset_their_keys_no_longer_counts_as_a_holder() {
+    let mut t = vault();
+    let (creator, admin, owner) = (t.creator.clone(), t.admin.clone(), t.owner.clone());
+    let objects = t.first((&admin, 1), &[(&admin, 1), (&creator, 1), (&owner, 1)]);
+    t.me = owner.clone();
+    t.compare(&admin);
+    let (team, joining) = t.read(t.named(), &objects).await;
+    assert_eq!(joining, Joining::Unfounded);
+    let holders = team.newest_holders(&mut t.facts).await.unwrap().unwrap();
+    assert_eq!(holders, BTreeSet::from([creator.id, admin.id, owner.id]));
+
+    let mut reset = creator.clone();
+    reset.change_ik(2, false);
+    t.met_after_a_change(&reset);
+
+    let (team, joining) = t.read(t.named(), &objects).await;
+    assert!(team.row().is_some(), "{joining:?}");
+    let holders = team.newest_holders(&mut t.facts).await.unwrap().unwrap();
+    assert_eq!(holders, BTreeSet::from([admin.id, owner.id]));
 }

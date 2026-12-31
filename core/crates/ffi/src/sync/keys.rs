@@ -435,34 +435,64 @@ pub enum VaultKeyInfo {
     NoKey { by: VaultPersonInfo },
     // This device was asked to start the key, and does once `wait` ends.
     Starting { wait: VaultKeyWaitInfo },
-    // An Owner or Admin who holds the key confirms this account.
-    Unconfirmed,
+    // There is a key, and none of it is for the keys this account has now.
+    Unconfirmed { ends: VaultKeyEndInfo },
     // This person accepts the new key of `person` first.
     KeysChanged { person: VaultPersonInfo },
     // The words or keys of `person` didn't match on one of this account's devices. They are compared again: `words_compared`.
     WordsDiffer { person: VaultPersonInfo },
     // Nobody whose key this device can check stands behind the vault's key.
     Refused { ends: VaultKeyEndInfo },
-    // With `newcomers_wait`, whoever is added is refused until it ends that way.
+    // With `newcomers_wait`, whoever is added may be refused until it ends that way.
     Held { newcomers_wait: Option<VaultKeyEndInfo> },
+    // This device's key of the vault stopped or ended. `team_keys` says why.
+    Stopped,
 }
 
-// How a refused key ends (0163). Only the vault's Owner ever has something to do, and only when no app does it alone.
+// What comes next for a key this account can't take, or that someone new might not (0163).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VaultKeyEndInfo {
-    // It ends on its own once any of these opens TablePro.
-    Opens { people: Vec<VaultPersonInfo> },
-    // The Owner sets up their keys, then an Admin who has the vault's key confirms them.
-    OwnerSetsUpKeys { owner: VaultPersonInfo },
-    // An Admin who has the vault's key confirms the Owner.
-    OwnerConfirmed { owner: VaultPersonInfo },
-    // This account is the Owner and compares words with this person: `words_compared`, or their code.
-    Compare { with: VaultPersonInfo },
-    // This account is the Owner. Once one of these opens TablePro, there is someone to compare words with.
-    HolderSigns { people: Vec<VaultPersonInfo> },
-    // This account is the Owner and nobody else has the key: they add `signer` back and compare words, or delete the
-    // vault.
-    NobodyLeft { signer: VaultPersonInfo },
+    // The app of any of these changes the key in a later pass, or asks its own person first.
+    Opens {
+        people: Vec<VaultPersonInfo>,
+    },
+    // This account settles the open alert on `person`: `account_key_change`, or `words_compared` when the row of the
+    // person says their words didn't match.
+    SettleAlert {
+        person: VaultPersonInfo,
+    },
+    // This account confirms these, who may have the key already. Then this device changes it.
+    ConfirmFirst {
+        people: Vec<VaultPersonInfo>,
+    },
+    // The Owner sets up their keys, then one of `by` confirms them.
+    OwnerSetsUpKeys {
+        owner: VaultPersonInfo,
+        by: Vec<VaultPersonInfo>,
+    },
+    // One of `by` confirms `person`.
+    Confirm {
+        person: VaultPersonInfo,
+        by: Vec<VaultPersonInfo>,
+    },
+    // Only these have the key and none of them may confirm anyone: the Owner makes one of them an Admin.
+    MakeAdmin {
+        people: Vec<VaultPersonInfo>,
+    },
+    // The Owner compares words with this person: `words_compared`, or their code.
+    Compare {
+        with: VaultPersonInfo,
+    },
+    // Once the app of one of these synced twice, the Owner has someone to compare words with.
+    HolderSigns {
+        people: Vec<VaultPersonInfo>,
+    },
+    // The Owner adds `person` back as an Admin, or deletes the vault once that account is gone.
+    AddBack {
+        person: VaultPersonInfo,
+    },
+    // Nobody is known who still has the key. The Owner deletes the vault.
+    KeyLost,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -538,11 +568,25 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
     let all = |people: Vec<AccountId>| people.into_iter().map(person).collect();
     let ends = |end| match end {
         VaultKeyEnd::Opens { people } => VaultKeyEndInfo::Opens { people: all(people) },
-        VaultKeyEnd::OwnerSetsUpKeys { owner } => VaultKeyEndInfo::OwnerSetsUpKeys { owner: person(owner) },
-        VaultKeyEnd::OwnerConfirmed { owner } => VaultKeyEndInfo::OwnerConfirmed { owner: person(owner) },
+        VaultKeyEnd::SettleAlert { account } => VaultKeyEndInfo::SettleAlert {
+            person: person(account),
+        },
+        VaultKeyEnd::ConfirmFirst { people } => VaultKeyEndInfo::ConfirmFirst { people: all(people) },
+        VaultKeyEnd::OwnerSetsUpKeys { owner, by } => VaultKeyEndInfo::OwnerSetsUpKeys {
+            owner: person(owner),
+            by: all(by),
+        },
+        VaultKeyEnd::Confirm { account, by } => VaultKeyEndInfo::Confirm {
+            person: person(account),
+            by: all(by),
+        },
+        VaultKeyEnd::MakeAdmin { people } => VaultKeyEndInfo::MakeAdmin { people: all(people) },
         VaultKeyEnd::Compare { with } => VaultKeyEndInfo::Compare { with: person(with) },
         VaultKeyEnd::HolderSigns { people } => VaultKeyEndInfo::HolderSigns { people: all(people) },
-        VaultKeyEnd::NobodyLeft { signer } => VaultKeyEndInfo::NobodyLeft { signer: person(signer) },
+        VaultKeyEnd::AddBack { account } => VaultKeyEndInfo::AddBack {
+            person: person(account),
+        },
+        VaultKeyEnd::KeyLost => VaultKeyEndInfo::KeyLost,
     };
     match key {
         VaultKey::Reading => VaultKeyInfo::Reading,
@@ -556,7 +600,8 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
                 VaultKeyWait::OwnerKeys { owner } => VaultKeyWaitInfo::OwnerKeys { owner: person(owner) },
             },
         },
-        VaultKey::Unconfirmed => VaultKeyInfo::Unconfirmed,
+        VaultKey::Unconfirmed { ends: how } => VaultKeyInfo::Unconfirmed { ends: ends(how) },
+        VaultKey::Stopped => VaultKeyInfo::Stopped,
         VaultKey::KeysChanged { account } => VaultKeyInfo::KeysChanged {
             person: person(account),
         },

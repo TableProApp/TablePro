@@ -21,6 +21,7 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
 use crate::api::events::{EventStream, NoStream};
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
+use crate::api::key_flows::VaultMaker;
 use crate::api::scopes::{ScopesAnswer, SignInMethod};
 use crate::api::transport::{
     ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
@@ -664,7 +665,7 @@ impl ServiceTransport for HttpTransport {
         Err(errors::malformed(StatusCode::OK))
     }
 
-    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
         let call = Call {
             method: Method::GET,
             path: format!("/sync/teams/{}/vaults", ScopeName::Team(team).wire()),

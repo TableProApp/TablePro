@@ -20,7 +20,7 @@ use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::AdapterError;
 use tablepro_sync::api::ids::{DeviceRowId, KindName, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState};
+use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState, VaultMaker};
 use tablepro_sync::api::scopes::ScopesAnswer;
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, RowRange, ScopeRow, StateFiles, StateIdentity, StateStore, Table};
@@ -385,7 +385,7 @@ impl ServiceTransport for Wire {
         self.client.withdraw_stopped(team, proof).await
     }
 
-    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, Option<AccountId>)>, TransportError> {
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
         self.sent(Call::VaultMakers(team));
         self.link()?;
         if self.vaults_unanswered.swap(false, Ordering::SeqCst) {

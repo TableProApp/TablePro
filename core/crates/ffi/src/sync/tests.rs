@@ -938,6 +938,19 @@ fn a_vault_s_key_names_who_moves_it_on() {
         (by.account, by.name.as_deref(), by.is_self),
         (ana.to_wire(), Some("Ana"), false)
     );
+    let alone = info(VaultKey::Unconfirmed {
+        ends: VaultKeyEnd::Confirm {
+            account: bo,
+            by: vec![ana],
+        },
+    });
+    let VaultKeyInfo::Unconfirmed {
+        ends: VaultKeyEndInfo::Confirm { person, by },
+    } = alone
+    else {
+        panic!("another state")
+    };
+    assert!(person.is_self && !by[0].is_self);
     let VaultKeyInfo::NoKey { by } = info(VaultKey::NoKey { by: bo }) else {
         panic!("another state")
     };

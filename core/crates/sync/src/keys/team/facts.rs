@@ -2,6 +2,8 @@
 // them, judged against the pins, and the pins themselves. The service reads them from the key tables; a test supplies
 // them directly.
 
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use tablepro_keys::KeysError;
 use tablepro_keys::cert::AccountCertificate;
@@ -72,4 +74,51 @@ pub(crate) async fn known_pin(facts: &mut dyn TeamFacts, account: AccountId) -> 
         pin.av = pin.av.max(newest);
     }
     Ok(Some(pin))
+}
+
+// The facts as they are once the person settled each open alert in favor of the pinned key, `but` one, and whose alerts
+// those are.
+pub(crate) struct Settled<'a> {
+    facts: &'a mut dyn TeamFacts,
+    but: Option<AccountId>,
+    pub(crate) alerts: BTreeSet<AccountId>,
+}
+
+impl<'a> Settled<'a> {
+    pub(crate) fn all(facts: &'a mut dyn TeamFacts) -> Self {
+        Self {
+            facts,
+            but: None,
+            alerts: BTreeSet::new(),
+        }
+    }
+
+    pub(crate) fn but(facts: &'a mut dyn TeamFacts, account: AccountId) -> Self {
+        Self {
+            but: Some(account),
+            ..Self::all(facts)
+        }
+    }
+}
+
+#[async_trait]
+impl TeamFacts for Settled<'_> {
+    async fn certificate(&mut self, account: AccountId, av: Version) -> Result<Option<Certificate>, SyncError> {
+        self.facts.certificate(account, av).await
+    }
+
+    async fn pin(&mut self, account: AccountId) -> Result<Option<PinFacts>, SyncError> {
+        let Some(mut pin) = self.facts.pin(account).await? else {
+            return Ok(None);
+        };
+        if pin.alert {
+            self.alerts.insert(account);
+            pin.alert = self.but == Some(account);
+        }
+        Ok(Some(pin))
+    }
+
+    async fn chain(&mut self, account: AccountId) -> Result<Vec<AccountCertificate>, SyncError> {
+        self.facts.chain(account).await
+    }
 }
