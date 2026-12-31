@@ -25,12 +25,12 @@ Dropping the rest and leaving the edits in the library isn't safe. The library a
 ### Back in the team
 
 - An edit goes up when the team's item is still the version it was made on, and a new item when its id is free. Otherwise the person is asked, Keep Mine or Keep Theirs, as for any edit both sides made.
-- A password goes up when the team's is still the one it replaces. Otherwise it stays listed until it is discarded: a sealed value shows no difference to choose by.
+- A password goes up when the team's is still the one it replaces. Otherwise it stays listed until it is discarded. Keep Mine or Keep Theirs needs two versions a person can tell apart, and both are sealed values the app never shows.
 - A role that only reads takes none. They stay listed.
 
 ## Consequences
 
 - A connection's edit can be discarded but not copied: My Queries has no place for one.
-- A copied or listed query has lost its team folder. Its folder was the team's.
+- A copied query lands outside any folder, since its folder was the team's. The answer to the copy names the new queries and says nothing of a folder.
 - An older app that writes the library file drops the digests. Its edits then ask once the person is back.
 - A crash after a copy and before the edit leaves the list shows it once more. Copying again makes a second query.
