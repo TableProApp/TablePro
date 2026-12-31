@@ -106,7 +106,9 @@ nonisolated internal protocol TeamKeysService: AnyObject, Sendable {
     func teamKeys(team: String) async throws -> TeamKeysSnapshot
     func ownFingerprint() async throws -> FingerprintInfo
     func accountFingerprint(account: String) async throws -> FingerprintInfo
-    func compareFingerprintQr(account: String, text: String) async throws -> Bool
+    func compareFingerprintQr(account: String, text: String) async throws -> ScannedCodeInfo
+    func wordsCompared(account: String, ik: String) async throws
+    func accountWordsDiffer(account: String, ik: String) async throws
     func accountKeyChange(account: String) async throws -> KeyChangeInfo?
     func acceptKeyChange(account: String, offeredIk: String, compared: Bool) async throws
     func createTeamKeys(team: String) async throws

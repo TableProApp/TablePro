@@ -187,18 +187,30 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.action(for: F.member(F.bo, status: .holder), in: F.snapshot(), team: F.keysTeam(role: .owner)) == nil)
     }
 
+    @Test("Anyone compares again after words that didn't match, and the row says so")
+    func wordsThatDifferedAreComparedAgain() {
+        let bo = F.member(F.bo, status: .wordsDiffer)
+
+        #expect(TeamKeysPresentation.action(for: bo, in: F.snapshot(), team: F.keysTeam(role: .member)) == .compareAgain)
+        #expect(TeamKeysPresentation.action(for: bo, in: F.snapshot(), team: F.keysTeam(role: .admin)) == .compareAgain)
+        #expect(TeamKeysPresentation.statusText(of: bo) != TeamKeysPresentation.statusText(of: F.member(F.bo, status: .alert)))
+    }
+
     @Test("A restart lists the members who could take a wrap, never this account, one with no keys or one under an alert")
     func restartCandidates() {
         let cy = "3E8F7D4B-9C4A-4F7B-8D3E-6B4A5F6E7D84"
+        let di = "4F9A8E5C-AD5B-4A8C-9E4F-7C5B6A7F8E95"
         let snapshot = F.snapshot(members: [
             F.member(F.you, isYou: true, role: .owner, status: .awaitingConfirmation),
             F.member(F.ana, status: .awaitingConfirmation),
             F.member(F.bo, status: .noKeys),
             F.member(cy, status: .alert),
+            F.member(di, status: .wordsDiffer),
         ])
 
         #expect(TeamKeysPresentation.restartCandidates(snapshot).map { $0.account } == [F.ana])
         #expect(TeamKeysPresentation.restartWaitsForKeyChange(snapshot).map { $0.account } == [cy])
+        #expect(TeamKeysPresentation.restartWaitsForWords(snapshot).map { $0.account } == [di])
     }
 
     @Test("Notices show for this team and its members only, by name, with the action each asks for")
@@ -242,8 +254,24 @@ struct TeamKeysPresentationTests {
         #expect(TeamCodeComparison.settled(after: .differs, reading: .unreadable) == .differs)
         #expect(TeamCodeComparison.settled(after: .differs, reading: .matches) == .matches)
         #expect(TeamCodeComparison.settled(after: .matches, reading: .differs) == .differs)
+        #expect(TeamCodeComparison.settled(after: .differs, reading: .own) == .differs)
+        #expect(TeamCodeComparison.settled(after: .differs, reading: .someoneElse(account: F.bo)) == .differs)
+        #expect(TeamCodeComparison.settled(after: nil, reading: .own) == .own)
         #expect(TeamCodeComparison.settled(after: nil, reading: .unreadable) == .unreadable)
         #expect(TeamCodeComparison.settled(after: .matches, reading: .unreadable) == .unreadable)
+    }
+
+    @Test("After someone else's code only a code that matches lets the person confirm")
+    func anothersCodeKeepsConfirmOff() {
+        let bos = TeamCodeComparison.someoneElse(account: F.bo)
+        for blocks in [TeamCodeComparison.own, bos, .differs] {
+            #expect(!blocks.allowsConfirming)
+            #expect(!TeamCodeComparison.settled(after: blocks, reading: .unreadable).allowsConfirming)
+            #expect(TeamCodeComparison.settled(after: blocks, reading: .matches).allowsConfirming)
+        }
+        #expect(TeamCodeComparison.settled(after: bos, reading: .own) == .own)
+        #expect(TeamCodeComparison.settled(after: bos, reading: .differs) == .differs)
+        #expect(TeamCodeComparison.unreadable.allowsConfirming)
     }
 
     @Test("Each secret kind a team envelope carries reads by its name, a driver's own by that driver's label")

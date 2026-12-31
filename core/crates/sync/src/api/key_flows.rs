@@ -110,14 +110,22 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.fingerprint")
     }
 
-    // A scanned `TPF1:` code against the account's pinned IK; a match counts as a comparison.
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
+    // A scanned `TPF1:` code against the account's pinned IK. `Matches` and `Differs` count as `words_compared` and
+    // `account_words_differ` do; anyone else's code says nothing about the account.
+    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
         let _ = (account, text);
         unimplemented("keys.compare_qr")
     }
 
+    // The account's words didn't match the person's. Nothing is wrapped to `shown`, the IK of the words they saw, until
+    // a later comparison matches or its key changes (0056, Pins).
+    async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let _ = (account, shown);
+        unimplemented("keys.account_words_differ")
+    }
+
     // The person compared the account's words another way, as on a call. `shown` is the IK of the words they saw: one
-    // this device no longer pins, or an open key-change alert, refuses it (0163).
+    // this device no longer pins, one replaced since, or other keys on offer, refuses it (0163).
     async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
         let _ = (account, shown);
         unimplemented("keys.words_compared")
@@ -765,6 +773,8 @@ pub struct HeldRestart {
     pub signer: AccountId,
     pub signer_ik: Ed25519Public,
     pub words: Fingerprint,
+    // The signer may be on no roster, so their row can't say it.
+    pub words_differed: bool,
 }
 
 // R' as a draft, with the devices a rotation can keep, ticked by default when they can be kept.
@@ -789,6 +799,16 @@ pub struct Fingerprint {
     pub words: Vec<String>,
     // `TPF1:` and 52 Base32 symbols.
     pub qr: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScannedCode {
+    Matches,
+    Differs,
+    // This account's own.
+    Own,
+    // Another person's this device pinned.
+    Someone(AccountId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1181,6 +1201,9 @@ pub enum MemberKeyStatus {
     Holder,
     // A key-change alert: nothing is wrapped to it until re-confirmed.
     Alert,
+    // Its words didn't match, here or on the device that approved this one, or the two devices pinned other keys for
+    // it. No other keys are on offer: the person compares the pinned ones again (0163).
+    WordsDiffer,
     // Its newest certificate is of a suite this build does not know (0051, Key suites).
     UpdateNeeded,
 }

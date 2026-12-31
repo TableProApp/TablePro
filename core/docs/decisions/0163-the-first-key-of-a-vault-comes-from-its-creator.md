@@ -104,8 +104,27 @@ The rest of a refused set is `change_set`.
 - **Words read aloud count too,** in a call that names the identity key that was shown.
 - **The file and the trust wrap keep their format.** Apps through 0.94.0-beta.2 already write `compared` beside replaced keys. One of them that follows a later replace writes `replaced`, so the person compares again.
 
+### Words that don't match
+
+- **The app writes it down.** Until 0.94.0-beta.2 the answer was only a message, and the next click on Confirm gave that key the team's key.
+- **The pin gets its alert, and counts as not compared.** Nothing is wrapped to the account, and what it signs waits, as after a key change.
+- **It ends** when a later comparison of the pinned key matches, by words or by code, or when the person takes other keys that the server offers. A pinned key that was replaced since never counts as compared again.
+- **An endorsed replace doesn't end it.** Whoever holds the key the person turned down can sign the next one.
+- **Both answers name the key that was shown.** One the device no longer pins is refused. Confirm sends that key first, so one that changed while the words were on screen is refused. After that, Confirm still follows a replace the compared key endorsed, as anywhere else.
+- **A code of someone else is no answer.** This account's own code, or one of another person the device pinned, records nothing, and the app says whose it is. The app then doesn't confirm the person until a code matches or the person starts over. A fingerprint covers its account, so a server can't pass one account's code off as another's. It can still list one person as two accounts: a made-up one under their name, and their real one under another. Then the code on their own screen reads as someone else's, so the app says to answer that the words don't match.
+- **A held restart can be turned down too.** It stays held, and its signer's words are compared again right there. Its own answer says that they didn't match, since the signer may be on no roster.
+- **The row says that words or keys didn't match on one of the person's devices,** not "keys changed". It shows that when the pin has an alert, isn't retired, and no other key is on offer. An approval's merge can leave the same pin when the two devices pinned different keys, so the row claims no more than both cases share.
+- **It counts in every team the two share,** since the pin is the account's. The person keeps the key of a team they already hold, until that key changes.
+- **It binds only the devices that know.** One that is approved already doesn't, and can still confirm the person. So can every other owner and admin. A synced record would need a new kind and a merge rule, and the server could hold it back.
+- **An approval passes it on,** also when a device is approved again. A later match is then repeated on each device that got it.
+- **Recovery forgets it.** A device set up with the Recovery Key starts with no pins, so the person is met for the first time again.
+- **A server can keep a match from ending it.** It makes up a key with a higher `av`, signed by itself, and the person has to answer that first. It could do the same to any alert before.
+- **A key offered later raises no notice,** since the alert is open already. The row then says that the keys changed.
+- **An approval needs none of this.** Words that differ end the request there, and the next request has new words.
+
 ## Older apps
 
+- **The file keeps its format.** 0.93.0, 0.93.1, 0.94.0-beta.1 and beta.2 open one with such a pin and refuse to confirm the person. Their row says "Keys changed", and their sheet that the change was already settled. Only a newer app, or other keys, ends it.
 - **0.93** doesn't read the library of a second vault and rotates none of its keys.
 - **0.94.0-beta.1 and beta.2** show a second vault as another team, with no name. They can offer to set up its key, and the server refuses unless the rule above allows it. They can show "keys changed" for a teammate who once reset.
 
@@ -116,6 +135,7 @@ The rest of a refused set is `change_set`.
 | 0056, Pins, First use | The newest certificate held, not the first to arrive |
 | 0056, Pins, Replace | A compared pin stays compared |
 | 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin, and leaves out more, but no signer or holder of a held version, when it's too large |
+| 0056, Pins, Any other change | Words that don't match open the alert too |
 | 0056, Teams | Version 1 comes from the vault's creator, and the server writes certificates into a vault |
 | 0160, Making a vault | The rules for version 1, and what happens when it is refused |
 | 0160, People and roles | The first vault's roles are always the team's, and what goes on after the plan ends |

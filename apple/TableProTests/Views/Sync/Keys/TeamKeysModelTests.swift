@@ -126,19 +126,61 @@ struct TeamKeysModelTests {
         #expect(!model.checkedJustNow)
     }
 
-    @Test("Confirming wraps to that member and reloads")
+    private var shown: FingerprintInfo {
+        FingerprintInfo(ik: "their-ik", words: F.otherWords, qr: F.qr)
+    }
+
+    @Test("Confirming settles the words shown, wraps to that member and reloads")
     func confirmsAndReloads() async {
         let model = model()
         await model.load()
         let ana = F.member(F.ana, name: "Ana", role: .editor, status: .awaitingConfirmation)
         let loads = service.read { $0.loads }
 
-        let confirmed = await model.confirm(ana)
+        let confirmed = await model.confirm(ana, shown: shown)
 
         #expect(confirmed)
-        #expect(service.calls == [.confirm(team: F.teamID, account: F.ana)])
+        #expect(service.calls == [
+            .wordsMatch(account: F.ana, ik: "their-ik"),
+            .confirm(team: F.teamID, account: F.ana),
+        ])
         #expect(service.read { $0.loads } == loads + 1)
         #expect(model.work == nil)
+    }
+
+    @Test("Words this Mac no longer has for the member confirm no one")
+    func staleWordsConfirmNoOne() async {
+        service.update { $0.failures["wordsCompared"] = F.failure("sync.unknown") }
+        let model = model()
+        await model.load()
+
+        let confirmed = await model.confirm(F.member(F.ana, status: .awaitingConfirmation), shown: shown)
+
+        #expect(!confirmed)
+        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik")])
+    }
+
+    @Test("Words that don't match are saved for the keys shown, and the member is read again")
+    func savesAMismatch() async {
+        let model = model()
+        await model.load()
+        let loads = service.read { $0.loads }
+
+        let saved = await model.wordsDiffer(F.ana, shown: shown)
+
+        #expect(saved)
+        #expect(service.calls == [.wordsDiffer(account: F.ana, ik: "their-ik")])
+        #expect(service.read { $0.loads } == loads + 1)
+    }
+
+    @Test("A member who can't share the team key only settles their own comparison")
+    func memberOnlySettlesTheWords() async {
+        let model = model(role: .member)
+        await model.load()
+
+        await model.confirm(F.member(F.ana, status: .wordsDiffer), shown: shown)
+
+        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik")])
     }
 
     @Test("A confirmation another admin made first says so and still reloads")
@@ -148,7 +190,7 @@ struct TeamKeysModelTests {
         await model.load()
         let loads = service.read { $0.loads }
 
-        let confirmed = await model.confirm(F.member(F.ana, name: "Ana", status: .awaitingConfirmation))
+        let confirmed = await model.confirm(F.member(F.ana, name: "Ana", status: .awaitingConfirmation), shown: shown)
 
         #expect(!confirmed)
         #expect(model.failure?.message == TeamKeysFailureText.rejected("create_only"))
@@ -191,6 +233,35 @@ struct TeamKeysModelTests {
         service.update { $0.failures["compareFingerprintQr"] = F.failure("keys.encoding") }
         #expect(await model.compareCode("not a code", with: ana) == .unreadable)
         #expect(model.failure == nil)
+    }
+
+    @Test("A code of this account or of someone else says whose it is, and is no mismatch")
+    func namesSomeoneElsesCode() async {
+        service.update { $0.scannedCodes = ["TPF1:MINE": .own, "TPF1:BO": .someone(account: F.bo)] }
+        let model = model()
+        await model.load()
+        let ana = F.member(F.ana, name: "Ana", status: .awaitingConfirmation)
+
+        let own = await model.compareCode("TPF1:MINE", with: ana)
+        let bos = await model.compareCode("TPF1:BO", with: ana)
+
+        #expect(own == .own)
+        #expect(bos == .someoneElse(account: F.bo))
+        #expect(TeamKeysPresentation.codeText(bos, of: ana, in: model.snapshot).contains("Bo"))
+        #expect(TeamKeysPresentation.codeText(bos, of: ana, in: model.snapshot).contains("Ana's own screen"))
+        #expect(TeamKeysPresentation.codeText(bos, of: ana, in: nil) != TeamKeysPresentation.codeText(own, of: ana, in: nil))
+    }
+
+    @Test("A notice about words that didn't match opens the comparison, not a key change there isn't")
+    func noticeOpensTheComparison() async {
+        let bo = F.member(F.bo, name: "Bo", status: .wordsDiffer)
+        service.update { $0.snapshot = F.snapshot(members: [bo]) }
+        let model = model()
+        await model.load()
+
+        model.noticeAction(.compareKeyChange(account: F.bo))
+
+        #expect(model.sheet == .confirm(bo))
     }
 
     @Test("A held restart is accepted for the signer's key the person compared")

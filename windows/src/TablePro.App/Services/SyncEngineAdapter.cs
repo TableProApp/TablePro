@@ -197,6 +197,11 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task<KeyFingerprint> GetAccountFingerprintAsync(string account) => sync.GetAccountFingerprintAsync(account);
 
+    public Task WordsComparedAsync(string account, string identityKey) => sync.WordsComparedAsync(account, identityKey);
+
+    public Task AccountWordsDifferAsync(string account, string identityKey) =>
+        sync.AccountWordsDifferAsync(account, identityKey);
+
     public Task<KeyChange?> GetKeyChangeAsync(string account) => sync.GetKeyChangeAsync(account);
 
     public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared) =>

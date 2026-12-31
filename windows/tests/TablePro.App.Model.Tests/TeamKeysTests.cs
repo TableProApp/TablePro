@@ -294,6 +294,43 @@ public sealed class TeamKeysTests
     }
 
     [Fact]
+    public async Task APersonWhoseWordsDifferedIsComparedAgainAndLeftOutOfARestart()
+    {
+        _calls.Keys = Keys(members: [Member("A", MemberKeyStatus.WordsDiffer), Member("ME", MemberKeyStatus.Holder, self: true)]);
+        var admin = Model(Admin);
+        var member = Model(new KeysTeam(Team, "Data", TeamRole.Member));
+
+        await admin.LoadAsync();
+        await member.LoadAsync();
+
+        Assert.Equal(TeamMemberAction.CompareAgain, admin.ActionFor(admin.Member("A")!));
+        Assert.Equal(TeamMemberAction.CompareAgain, member.ActionFor(member.Member("A")!));
+        Assert.Empty(admin.RestartCandidates);
+        Assert.Empty(admin.RestartWaitsForKeyChange);
+        Assert.Equal(["A"], admin.RestartWaitsForWords.Select(each => each.Account));
+    }
+
+    [Fact]
+    public async Task ConfirmingSettlesTheWordsShownFirstAndOnlyAKeyHolderWhoManagesKeysSharesTheKey()
+    {
+        _calls.Keys = Keys(members: [Member("A", MemberKeyStatus.WordsDiffer)]);
+        var shown = new KeyFingerprint("their-ik", ["f"], "qr");
+        var admin = Model(Admin);
+        var member = Model(new KeysTeam(Team, "Data", TeamRole.Member));
+        await admin.LoadAsync();
+        await member.LoadAsync();
+
+        Assert.True(await admin.ConfirmAsync(admin.Member("A")!, shown));
+        Assert.True(await member.ConfirmAsync(member.Member("A")!, shown));
+        Assert.True(await admin.WordsDifferAsync("A", shown));
+
+        Assert.Equal(
+            ["words match A their-ik", $"confirm {Team} A", "words match A their-ik", "words differ A their-ik"],
+            _calls.Calls.Where(call => call.StartsWith("words", StringComparison.Ordinal)
+                || call.StartsWith("confirm", StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task AFailedActionSaysWhyAndReadsTheKeysAgain()
     {
         _calls.Keys = Keys();

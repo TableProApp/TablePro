@@ -10,7 +10,9 @@ use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use tablepro_keys::trust::PinHow;
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyApplied, KeyArrival, TeamFlows};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, ArrivalOrder, HeldRestart, KeyApplied, KeyArrival, KeyNoticeKind, ScannedCode, TeamFlows,
+};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyObjectRow, KeyVersionState, Row, RowKey, StoppedCause};
 use tablepro_sync::api::transport::{PulledRecord, ServiceMeta};
@@ -500,7 +502,35 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
         Some(StoppedCause::RestartHeld)
     );
 
+    // Words that didn't match keep the restart held, to be compared again right there.
+    s.p.service
+        .account_words_differ(s.m.account, shown.words.ik)
+        .await
+        .unwrap();
+    team_pass(&s.p, s.t.team).await;
+    assert!(!shown.words_differed);
+    assert_eq!(
+        s.p.service.held_restart(s.t.team).await.unwrap().unwrap(),
+        HeldRestart {
+            words_differed: true,
+            ..shown.clone()
+        }
+    );
+    assert_eq!(
+        s.p.service.team_keys(s.t.team).await.unwrap().stopped_cause,
+        Some(StoppedCause::RestartHeld)
+    );
+    let wrong = s.p.service.accept_restart(s.t.team, other).await;
+    assert_eq!(wrong.unwrap_err().code(), "keys.restart_held");
+    assert!(s.p.pin(s.m.account).await.unwrap().alert);
+    // An approval's merge raises it for the alert it opens.
+    let changed = KeyNoticeKind::KeysChanged { account: s.m.account };
+    s.p.service.raise_notice(changed.clone()).unwrap();
+
     s.p.service.accept_restart(s.t.team, shown.signer_ik).await.unwrap();
+
+    let notices = s.p.service.notices().await.unwrap();
+    assert!(notices.iter().all(|notice| notice.kind != changed));
 
     let taken = s.p.service.team_keys(s.t.team).await.unwrap();
     assert_eq!(
@@ -509,7 +539,44 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
     );
     assert!(taken.holder);
     let pin = s.p.pin(s.m.account).await.unwrap();
-    assert_eq!((pin.ik, pin.how), (shown.signer_ik, PinHow::Compared));
+    assert_eq!((pin.ik, pin.how, pin.alert), (shown.signer_ik, PinHow::Compared, false));
+}
+
+// Other keys on offer are answered first: words of the pinned ones take no restart meanwhile.
+#[tokio::test]
+async fn a_held_restart_waits_while_its_signer_has_other_keys_on_offer() {
+    let s = staged().await;
+    let p_signer = signer(&s.p).await;
+    team_pass(&s.t.owner, s.t.team).await;
+    s.t.owner
+        .service
+        .rotate_team(s.t.team, vec![s.p.account])
+        .await
+        .unwrap();
+    team_pass(&s.p, s.t.team).await;
+    let restart = ScopeKey::generate().unwrap();
+    served(
+        &s.p,
+        s.t.team,
+        &[
+            restart_object(s.t.team, 3, &restart, &s.m),
+            wrap_object(s.t.team, 3, &restart, &s.m, &p_signer),
+        ],
+    )
+    .await;
+    let shown = s.p.service.held_restart(s.t.team).await.unwrap().unwrap();
+    s.p.service
+        .account_words_differ(s.m.account, shown.words.ik)
+        .await
+        .unwrap();
+
+    let unrelated = Ed25519Seed::generate().unwrap();
+    let av = s.p.pin(s.m.account).await.unwrap().av.get() + 1;
+    served(&s.p, s.t.team, &[certificate(&s.m, av, &unrelated)]).await;
+    let accepted = s.p.service.accept_restart(s.t.team, shown.signer_ik).await;
+
+    assert_eq!(accepted.unwrap_err().code(), "sync.not_allowed");
+    assert!(s.p.pin(s.m.account).await.unwrap().alert);
 }
 
 // First use looks at every certificate of someone new, so it must leave alone a person this account compared: in another
@@ -519,7 +586,8 @@ async fn a_compared_teammate_keeps_their_pin_whatever_certificate_another_vault_
     let Stage { t, p, m, .. } = staged().await;
     let known = p.pin(m.account).await.unwrap();
     let words = p.service.fingerprint(m.account).await.unwrap();
-    assert!(p.service.compare_qr(m.account, words.qr.clone()).await.unwrap());
+    let scanned = p.service.compare_qr(m.account, words.qr.clone()).await.unwrap();
+    assert_eq!(scanned, ScannedCode::Matches);
     let compared = p.pin(m.account).await.unwrap();
     assert_eq!((compared.ik, compared.how), (known.ik, PinHow::Compared));
     let unrelated = Ed25519Seed::generate().unwrap();

@@ -84,7 +84,7 @@ internal static partial class Mapping
     };
 
     public static KeyFingerprint Fingerprint(Native.FingerprintInfo fingerprint) =>
-        new([.. fingerprint.Words], fingerprint.Qr);
+        new(fingerprint.Ik, [.. fingerprint.Words], fingerprint.Qr);
 
     public static QrModules Modules(Native.QrModulesInfo modules) => new(checked((int)modules.Size), [.. modules.Dark]);
 

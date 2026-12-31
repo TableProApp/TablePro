@@ -190,6 +190,9 @@ public enum MemberKeyStatus
     Holder,
     Alert,
 
+    // The person said on this computer that the member's words don't match.
+    WordsDiffer,
+
     // The member's keys are ones only a newer TablePro reads.
     UpdateNeeded,
 }
@@ -252,7 +255,13 @@ public sealed record CredentialToRotate(
     string Field);
 
 // A team restart this device holds until the person compares the restarting owner's words (core ADR 0064).
-public sealed record HeldRestart(string Team, long Version, string Signer, string SignerIdentityKey, KeyFingerprint Words);
+public sealed record HeldRestart(
+    string Team,
+    long Version,
+    string Signer,
+    string SignerIdentityKey,
+    KeyFingerprint Words,
+    bool WordsDiffered);
 
 // Team Library and the team keys (core ADRs 0054 and 0056). A team is its scope name, team_..., the id the profile's
 // teams carry; every call reaches TablePro Sync's engine, which runs the team scopes whatever the personal provider.
@@ -441,7 +450,13 @@ public sealed partial class TableProSync
         var held = await CoreCall.RunAsync(() => _service.HeldTeamRestart(team)).ConfigureAwait(false);
         return held is null
             ? null
-            : new HeldRestart(held.Team, held.Version, held.Signer, held.SignerIk, Mapping.Fingerprint(held.Words));
+            : new HeldRestart(
+                held.Team,
+                held.Version,
+                held.Signer,
+                held.SignerIk,
+                Mapping.Fingerprint(held.Words),
+                held.WordsDiffered);
     }
 
     // SignerIdentityKey is the one GetHeldTeamRestartAsync showed; there is no accept without comparing.
@@ -477,6 +492,22 @@ public sealed partial class TableProSync
     {
         ArgumentException.ThrowIfNullOrEmpty(account);
         return Mapping.Fingerprint(await CoreCall.RunAsync(() => _service.AccountFingerprint(account)).ConfigureAwait(false));
+    }
+
+    // identityKey is the one of the words the person saw: the core refuses one it no longer has for the account.
+    public Task WordsComparedAsync(string account, string identityKey)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(account);
+        ArgumentException.ThrowIfNullOrEmpty(identityKey);
+        return CoreCall.RunAsync(() => _service.WordsCompared(account, identityKey));
+    }
+
+    // Nothing is shared with that key until a later comparison matches or the account's keys change.
+    public Task AccountWordsDifferAsync(string account, string identityKey)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(account);
+        ArgumentException.ThrowIfNullOrEmpty(identityKey);
+        return CoreCall.RunAsync(() => _service.AccountWordsDiffer(account, identityKey));
     }
 
     private static Native.TeamLibraryOwnerArg Owner(TeamLibraryOwner owner)

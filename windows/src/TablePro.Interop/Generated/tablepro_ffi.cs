@@ -2907,6 +2907,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -9718,6 +9722,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_account_words_differ(ulong @ptr,RustBuffer @account,RustBuffer @ik
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_activate_reset(ulong @ptr,RustBuffer @reset
     );
 
@@ -10126,6 +10141,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_teams_only_this_account_confirms(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_words_compared(ulong @ptr,RustBuffer @account,RustBuffer @ik
     );
 
     #if NET8_0_OR_GREATER
@@ -19849,6 +19875,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_account_words_differ(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_activate_reset(
     );
 
@@ -20257,6 +20294,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_words_compared(
     );
 
     #if NET8_0_OR_GREATER
@@ -25745,6 +25793,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_account_words_differ();
+            if (checksum != 6986) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_account_words_differ` checksum `6986`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_activate_reset();
             if (checksum != 39935) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_activate_reset` checksum `39935`, library returned `{checksum}`");
@@ -25812,8 +25866,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr();
-            if (checksum != 20487) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr` checksum `20487`, library returned `{checksum}`");
+            if (checksum != 55443) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr` checksum `55443`, library returned `{checksum}`");
             }
         }
         {
@@ -25970,6 +26024,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms();
             if (checksum != 2650) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms` checksum `2650`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_words_compared();
+            if (checksum != 2835) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_words_compared` checksum `2835`, library returned `{checksum}`");
             }
         }
         {
@@ -41157,6 +41217,8 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<KeyChangeInfo?> AccountKeyChange(string @account);
     /// <exception cref="CoreException"></exception>
+    Task AccountWordsDiffer(string @account, string @ik);
+    /// <exception cref="CoreException"></exception>
     Task<ResetActivatedInfo> ActivateReset(string @reset);
     /// <exception cref="CoreException"></exception>
     Task<ApprovalRequestInfo[]> ApprovalRequests();
@@ -41179,7 +41241,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<ApprovalSessionInfo> ChooseApprovalRequest(string @request);
     /// <exception cref="CoreException"></exception>
-    Task<bool> CompareFingerprintQr(string @account, string @text);
+    Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text);
     /// <exception cref="CoreException"></exception>
     Task<ApprovalSessionInfo> ConfirmApprovalSession(string @request);
     /// <exception cref="CoreException"></exception>
@@ -41232,6 +41294,8 @@ internal interface ISyncService {
     Task<TeamKeysInfo> TeamKeys(string @team);
     /// <exception cref="CoreException"></exception>
     Task<TeamNameInfo[]> TeamsOnlyThisAccountConfirms();
+    /// <exception cref="CoreException"></exception>
+    Task WordsCompared(string @account, string @ik);
     /// <exception cref="CoreException"></exception>
     Task ChooseProvider(SyncProviderTag @provider);
     /// <exception cref="CoreException"></exception>
@@ -41537,6 +41601,24 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
+    public async Task AccountWordsDiffer(string @account, string @ik) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_account_words_differ(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@ik));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
     public async Task<ResetActivatedInfo> ActivateReset(string @reset) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
@@ -41767,22 +41849,22 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<bool> CompareFingerprintQr(string @account, string @text) {
+    public async Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_compare_fingerprint_qr(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@text));
         }),
         // Poll
-        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_i8(future, continuation, data),
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
         // Complete
         (ulong future, ref UniffiRustCallStatus status) => {
-            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_i8(future, ref status);
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
         },
         // Free
-        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_i8(future),
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
-        (result) => FfiConverterBoolean.INSTANCE.Lift(result),
+        (result) => FfiConverterTypeScannedCodeInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -42307,6 +42389,24 @@ internal class SyncService : ISyncService, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterSequenceTypeTeamNameInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task WordsCompared(string @account, string @ik) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_words_compared(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@ik));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -51689,6 +51789,7 @@ class FfiConverterTypeFilterRuleArg: FfiConverterRustBuffer<FilterRuleArg> {
 
 
 internal record FingerprintInfo (
+    string Ik, 
     string[] Words, 
     string Qr
 ) {
@@ -51699,6 +51800,7 @@ class FfiConverterTypeFingerprintInfo: FfiConverterRustBuffer<FingerprintInfo> {
 
     public override FingerprintInfo Read(BigEndianStream stream) {
         return new FingerprintInfo(
+            Ik: FfiConverterString.INSTANCE.Read(stream),
             Words: FfiConverterSequenceString.INSTANCE.Read(stream),
             Qr: FfiConverterString.INSTANCE.Read(stream)
         );
@@ -51706,11 +51808,13 @@ class FfiConverterTypeFingerprintInfo: FfiConverterRustBuffer<FingerprintInfo> {
 
     public override int AllocationSize(FingerprintInfo value) {
         return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Ik)
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Words)
             + FfiConverterString.INSTANCE.AllocationSize(value.Qr);
     }
 
     public override void Write(FingerprintInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Ik, stream);
             FfiConverterSequenceString.INSTANCE.Write(value.Words, stream);
             FfiConverterString.INSTANCE.Write(value.Qr, stream);
     }
@@ -52387,7 +52491,8 @@ internal record HeldRestartInfo (
     uint Version, 
     string Signer, 
     string SignerIk, 
-    FingerprintInfo Words
+    FingerprintInfo Words, 
+    bool WordsDiffered
 ) {
 }
 
@@ -52400,7 +52505,8 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             Version: FfiConverterUInt32.INSTANCE.Read(stream),
             Signer: FfiConverterString.INSTANCE.Read(stream),
             SignerIk: FfiConverterString.INSTANCE.Read(stream),
-            Words: FfiConverterTypeFingerprintInfo.INSTANCE.Read(stream)
+            Words: FfiConverterTypeFingerprintInfo.INSTANCE.Read(stream),
+            WordsDiffered: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -52410,7 +52516,8 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.Version)
             + FfiConverterString.INSTANCE.AllocationSize(value.Signer)
             + FfiConverterString.INSTANCE.AllocationSize(value.SignerIk)
-            + FfiConverterTypeFingerprintInfo.INSTANCE.AllocationSize(value.Words);
+            + FfiConverterTypeFingerprintInfo.INSTANCE.AllocationSize(value.Words)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.WordsDiffered);
     }
 
     public override void Write(HeldRestartInfo value, BigEndianStream stream) {
@@ -52419,6 +52526,7 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             FfiConverterString.INSTANCE.Write(value.Signer, stream);
             FfiConverterString.INSTANCE.Write(value.SignerIk, stream);
             FfiConverterTypeFingerprintInfo.INSTANCE.Write(value.Words, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.WordsDiffered, stream);
     }
 }
 
@@ -73415,6 +73523,7 @@ internal enum MemberKeyStatusTag: int {
     AwaitingConfirmation,
     Holder,
     Alert,
+    WordsDiffer,
     UpdateNeeded
 }
 
@@ -73428,7 +73537,8 @@ class FfiConverterTypeMemberKeyStatusTag: FfiConverterRustBuffer<MemberKeyStatus
             case 2: return MemberKeyStatusTag.AwaitingConfirmation;
             case 3: return MemberKeyStatusTag.Holder;
             case 4: return MemberKeyStatusTag.Alert;
-            case 5: return MemberKeyStatusTag.UpdateNeeded;
+            case 5: return MemberKeyStatusTag.WordsDiffer;
+            case 6: return MemberKeyStatusTag.UpdateNeeded;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMemberKeyStatusTag.Read()", value));
         }
     }
@@ -73443,7 +73553,8 @@ class FfiConverterTypeMemberKeyStatusTag: FfiConverterRustBuffer<MemberKeyStatus
             case MemberKeyStatusTag.AwaitingConfirmation: stream.WriteInt(2); break;
             case MemberKeyStatusTag.Holder: stream.WriteInt(3); break;
             case MemberKeyStatusTag.Alert: stream.WriteInt(4); break;
-            case MemberKeyStatusTag.UpdateNeeded: stream.WriteInt(5); break;
+            case MemberKeyStatusTag.WordsDiffer: stream.WriteInt(5); break;
+            case MemberKeyStatusTag.UpdateNeeded: stream.WriteInt(6); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeMemberKeyStatusTag.Write()", value));
         }
     }
@@ -77424,6 +77535,92 @@ class FfiConverterTypeScanDepthTag: FfiConverterRustBuffer<ScanDepthTag> {
             case ScanDepthTag.Presence: stream.WriteInt(1); break;
             case ScanDepthTag.Inventory: stream.WriteInt(2); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScanDepthTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record ScannedCodeInfo {
+    
+    public record Matches: ScannedCodeInfo {}
+    
+    
+    public record Differs: ScannedCodeInfo {}
+    
+    
+    public record Own: ScannedCodeInfo {}
+    
+    
+    public record Someone (
+        string Account
+    ) : ScannedCodeInfo {}
+    
+
+    
+}
+
+class FfiConverterTypeScannedCodeInfo : FfiConverterRustBuffer<ScannedCodeInfo>{
+    public static FfiConverterRustBuffer<ScannedCodeInfo> INSTANCE = new FfiConverterTypeScannedCodeInfo();
+
+    public override ScannedCodeInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new ScannedCodeInfo.Matches(
+                );
+            case 2:
+                return new ScannedCodeInfo.Differs(
+                );
+            case 3:
+                return new ScannedCodeInfo.Own(
+                );
+            case 4:
+                return new ScannedCodeInfo.Someone(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScannedCodeInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(ScannedCodeInfo value) {
+        switch (value) {
+            case ScannedCodeInfo.Matches variant_value:
+                return 4;
+            case ScannedCodeInfo.Differs variant_value:
+                return 4;
+            case ScannedCodeInfo.Own variant_value:
+                return 4;
+            case ScannedCodeInfo.Someone variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScannedCodeInfo.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(ScannedCodeInfo value, BigEndianStream stream) {
+        switch (value) {
+            case ScannedCodeInfo.Matches variant_value:
+                stream.WriteInt(1);
+                break;
+            case ScannedCodeInfo.Differs variant_value:
+                stream.WriteInt(2);
+                break;
+            case ScannedCodeInfo.Own variant_value:
+                stream.WriteInt(3);
+                break;
+            case ScannedCodeInfo.Someone variant_value:
+                stream.WriteInt(4);
+                FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeScannedCodeInfo.Write()", value));
         }
     }
 }

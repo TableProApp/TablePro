@@ -21,28 +21,31 @@ internal struct TeamMemberConfirmSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var words: TeamFingerprintLoad = .loading
     @State private var codeCheck: TeamCodeComparison?
-    @State private var lastPhotoHadNoCode = false
+    @State private var lastPhoto: TeamCodeComparison?
     @State private var isReadingCode = false
     @State private var showsMismatch = false
 
     var body: some View {
         AccountKeysSheetLayout(
-            title: String(format: String(localized: "Confirm %@"), member.displayName),
+            title: comparesAgain
+                ? String(format: String(localized: "Compare Words with %@"), member.displayName)
+                : String(format: String(localized: "Confirm %@"), member.displayName),
             message: nil,
             identifier: "team-member-confirm-sheet"
         ) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(String(
-                    format: String(
-                        localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these."
-                    ),
-                    member.displayName,
-                    model.team.name
-                ))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                if comparesAgain {
+                    NoticeLabel(String(
+                        localized: "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do."
+                    ))
+                    .accessibilityIdentifier("team-member-confirm-differed")
+                }
 
-                if opensLibrary {
+                Text(String(format: instructions, member.displayName, model.team.name))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if opensLibrary, model.canWrapCurrentVersion {
                     NoticeLabel(String(localized: "Once confirmed, they can open this team's whole library, passwords included."))
                         .accessibilityIdentifier("team-member-confirm-library")
                 }
@@ -73,14 +76,15 @@ internal struct TeamMemberConfirmSheet: View {
                 }
             }
         } auxiliary: {
-            Button(String(localized: "Words Don't Match")) { showsMismatch = true }
-                .disabled(!hasWords)
+            Button(String(localized: "Words Don't Match")) { reportMismatch() }
+                .disabled(shown == nil || model.work != nil)
         } actions: {
             Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                 .keyboardShortcut(for: Self.confirmKeys.cancel)
-            Button(String(localized: "Confirm")) {
+            Button(model.canWrapCurrentVersion ? String(localized: "Confirm") : String(localized: "Words Match")) {
+                guard let shown else { return }
                 Task {
-                    if await model.confirm(member) { dismiss() }
+                    if await model.confirm(member, shown: shown) { dismiss() }
                 }
             }
             .keyboardShortcut(for: Self.confirmKeys.primary)
@@ -90,8 +94,7 @@ internal struct TeamMemberConfirmSheet: View {
         .messageAlert(isPresented: $showsMismatch) {
             let content = AlertContent(
                 title: String(format: String(localized: "Don't Confirm “%@”"), member.displayName),
-                // swiftlint:disable:next line_length
-                message: String(localized: "The keys this Mac has for them aren't the keys they hold, so someone may be standing in for them. Tell the person who runs your TablePro server."),
+                message: TeamKeysPresentation.mismatchText,
                 kind: .acknowledge(String(localized: "Close"))
             )
             return .answered(content) { _ in dismiss() }
@@ -100,33 +103,60 @@ internal struct TeamMemberConfirmSheet: View {
 
     @ViewBuilder
     private var codeCheckLabel: some View {
-        switch codeCheck {
-        case .matches:
-            NoticeLabel(String(localized: "Their code matches. You can confirm them."), severity: .success)
-        case .differs:
-            NoticeLabel(String(localized: "Their code doesn't match the keys this Mac has for them. Don't confirm them."), severity: .error)
-            if lastPhotoHadNoCode {
-                NoticeLabel(String(localized: "The last photo had no TablePro code in it."), severity: .info)
+        if let codeCheck {
+            NoticeLabel(text(of: codeCheck), severity: Self.severity(of: codeCheck))
+            if let lastPhoto, lastPhoto != codeCheck {
+                NoticeLabel(
+                    lastPhoto == .unreadable
+                        ? String(localized: "The last photo had no TablePro code in it.")
+                        : text(of: lastPhoto),
+                    severity: .info
+                )
             }
-        case .unreadable:
-            NoticeLabel(String(localized: "No TablePro code was found in the photo. Try again closer to the screen."))
-        case nil:
-            EmptyView()
         }
     }
 
-    private var hasWords: Bool {
-        if case .loaded = words { return true }
-        return false
+    private func text(of comparison: TeamCodeComparison) -> String {
+        TeamKeysPresentation.codeText(comparison, of: member, in: model.snapshot)
+    }
+
+    private static func severity(of comparison: TeamCodeComparison) -> NoticeSeverity {
+        switch comparison {
+        case .matches: .success
+        case .differs: .error
+        case .own, .someoneElse, .unreadable: .warning
+        }
+    }
+
+    private var comparesAgain: Bool {
+        member.status == .wordsDiffer
+    }
+
+    private var instructions: String {
+        comparesAgain
+            ? String(localized: "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these.")
+            : String(localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these.")
+    }
+
+    private var shown: FingerprintInfo? {
+        if case .loaded(let fingerprint) = words { return fingerprint }
+        return nil
+    }
+
+    private func reportMismatch() {
+        guard let shown else { return }
+        Task {
+            if await model.wordsDiffer(member.account, shown: shown) { showsMismatch = true }
+        }
     }
 
     // A code still being read may yet differ, so Confirm waits for its answer.
     private var canConfirm: Bool {
-        hasWords && !isReadingCode && codeCheck != .differs && model.work == nil
+        shown != nil && !isReadingCode && codeCheck?.allowsConfirming != false && model.work == nil
     }
 
     private func loadWords() async {
-        guard !hasWords else { return }
+        guard shown == nil else { return }
         do {
             let fingerprint = try await model.service.accountFingerprint(account: member.account)
             words = .loaded(fingerprint)
@@ -144,7 +174,7 @@ internal struct TeamMemberConfirmSheet: View {
         } else {
             next = .unreadable
         }
-        lastPhotoHadNoCode = next == .unreadable
+        lastPhoto = next
         codeCheck = TeamCodeComparison.settled(after: codeCheck, reading: next)
     }
 }

@@ -15,7 +15,8 @@ use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
     KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds,
-    RecordToOpen, RecordToSeal, RecoveryKeyDraft, ReviewedDevice, RotationDraft, SealedOut, SignOutOutcome, TypedBack,
+    RecordToOpen, RecordToSeal, RecoveryKeyDraft, ReviewedDevice, RotationDraft, ScannedCode, SealedOut,
+    SignOutOutcome, TypedBack,
 };
 use tablepro_sync::api::transport::DpopKey;
 use uuid::Uuid;
@@ -124,6 +125,27 @@ impl FakeKeyFlows {
             key_device: model.key_device,
         };
         Ok(())
+    }
+}
+
+// Under a key change the alert stays, whatever the pinned words answered.
+fn compared(model: &mut Model, account: AccountId, matched: bool) {
+    let next = if matched {
+        MemberKeyStatus::AwaitingConfirmation
+    } else {
+        MemberKeyStatus::WordsDiffer
+    };
+    for team in model.teams.values_mut() {
+        if let Some((_, status)) = team.members.get_mut(&account) {
+            let answers = match *status {
+                MemberKeyStatus::WordsDiffer => matched,
+                MemberKeyStatus::AwaitingConfirmation | MemberKeyStatus::Holder => !matched,
+                MemberKeyStatus::NoKeys | MemberKeyStatus::Alert | MemberKeyStatus::UpdateNeeded => false,
+            };
+            if answers {
+                *status = next;
+            }
+        }
     }
 }
 
@@ -250,10 +272,30 @@ impl AccountFlows for FakeKeyFlows {
         self.fingerprint_of(account)
     }
 
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
+    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
         let scanned = parse_qr(&text)?;
-        let ik = self.identity(&mut self.lock(), account)?;
-        Ok(scanned == fingerprint(&self.origin, account, &ik)?)
+        let mut model = self.lock();
+        let ik = self.identity(&mut model, account)?;
+        let matches = scanned == fingerprint(&self.origin, account, &ik)?;
+        if !matches {
+            for (other, ik) in &model.identities {
+                if *other != account && scanned == fingerprint(&self.origin, *other, ik)? {
+                    return Ok(if *other == self.account {
+                        ScannedCode::Own
+                    } else {
+                        ScannedCode::Someone(*other)
+                    });
+                }
+            }
+        }
+        if account != self.account {
+            compared(&mut model, account, matches);
+        }
+        Ok(if matches {
+            ScannedCode::Matches
+        } else {
+            ScannedCode::Differs
+        })
     }
 
     async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
@@ -266,6 +308,21 @@ impl AccountFlows for FakeKeyFlows {
         if model.offered.contains_key(&account) || self.identity(&mut model, account)? != shown {
             return Err(SyncError::Unknown { what: "words shown" });
         }
+        compared(&mut model, account, true);
+        Ok(())
+    }
+
+    async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let mut model = self.lock();
+        if account == self.account {
+            return Err(SyncError::NotAllowed {
+                what: "compare this device's own account with itself",
+            });
+        }
+        if self.identity(&mut model, account)? != shown {
+            return Err(SyncError::Unknown { what: "words shown" });
+        }
+        compared(&mut model, account, false);
         Ok(())
     }
 

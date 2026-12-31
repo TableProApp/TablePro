@@ -437,8 +437,16 @@ public sealed class TeamEncryptionTests
     [InlineData(TeamEncryptionState.Sealed, true)]
     [InlineData(TeamEncryptionState.Undone, true)]
     [InlineData(TeamEncryptionState.ServerTooOld, true)]
-    public void AcceptingKeysUncomparedIsAskedAgainOnceAnyTeamIsEncrypted(TeamEncryptionState? state, bool asks) =>
-        Assert.Equal(asks, TeamEncryptions.KeysOpenALibrary([View(null), View(state, TeamRole.Member)]));
+    public void KeysOpenALibraryOnceAnyTeamIsEncrypted(TeamEncryptionState? state, bool opens) =>
+        Assert.Equal(opens, TeamEncryptions.KeysOpenALibrary([View(null), View(state, TeamRole.Member)]));
+
+    [Theory]
+    [InlineData(TeamEncryptionState.Sealed, false, UncomparedRisk.Library)]
+    [InlineData(TeamEncryptionState.Sealed, true, UncomparedRisk.Library)]
+    [InlineData(null, true, UncomparedRisk.Passwords)]
+    [InlineData(null, false, UncomparedRisk.Trust)]
+    public void AcceptingKeysUncomparedSaysWhatTheyMayOpen(TeamEncryptionState? state, bool sharesKey, UncomparedRisk risk) =>
+        Assert.Equal(risk, TeamEncryptions.RiskOf([View(null), View(state, TeamRole.Member)], sharesKey));
 
     [Fact]
     public void NoAnswerIsChosenForTheOwner()

@@ -75,6 +75,12 @@ impl KeyService {
             } else {
                 judged
             };
+            let status =
+                if status == MemberKeyStatus::Alert && self.words_differed(&mut *facts.txn, member.account).await? {
+                    MemberKeyStatus::WordsDiffer
+                } else {
+                    status
+                };
             members.push(MemberKeys {
                 account: member.account,
                 role: member.role,
