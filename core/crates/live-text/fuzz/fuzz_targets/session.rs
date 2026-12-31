@@ -26,11 +26,14 @@ fuzz_target!(|data: &[u8]| {
         .expect("an edit in the text");
     for (line, number) in data.split(|byte| *byte == b'\n').zip(1u64..) {
         let [writer, behind, bytes @ ..] = line else { return };
+        let batch = Batch::read(bytes).ok();
         let incoming = Incoming {
             from: Writer(u128::from(*writer % 64)),
             count: 0,
             after: (number - 1).wrapping_sub(u64::from(*behind % 16)),
-            batch: Batch::read(bytes).ok(),
+            // From 128 on, the server was told something else than the batch says.
+            mark: batch.as_ref().is_some_and(|batch| batch.mark) != (*writer >= 128),
+            batch,
         };
         if incoming.from == Writer(6) {
             return;

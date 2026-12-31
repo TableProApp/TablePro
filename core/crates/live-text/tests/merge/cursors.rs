@@ -1,8 +1,8 @@
-use live_text::limits::{FORMAT, MAX_CURSORS};
-use live_text::{Edit, Incoming, Selection, Session, UndoStep, Writer};
+use live_text::limits::{FORMAT, MAX_CURSORS, MAX_NUMBER};
+use live_text::{Edit, Heard, Incoming, Met, Presence, Selection, Session, State, UndoStep, Writer};
 
 use crate::rng::Rng;
-use crate::support::{deliver, hash, meet, post, replace, type_at};
+use crate::support::{deliver, hash, meet, meet_due, post, replace, type_at};
 
 fn join(id: u128, text: &str) -> Session {
     Session::join(Writer(id), hash, FORMAT, 0, text).expect("a text that opens")
@@ -42,7 +42,7 @@ fn a_cursor_for_a_newer_text_waits_for_it() {
     theirs.receive(1, batch.clone()).expect("the next number");
     let cursor = theirs.presence([0; 32]).expect("nothing waits");
     assert_eq!((cursor.at, &cursor.selections[..]), (1, &[span(4, 4)][..]));
-    mine.meet(Writer(2), cursor).expect("one text");
+    assert_eq!(mine.meet(Writer(2), cursor), Ok(Met::NotCompared));
     assert_eq!(mine.cursors().count(), 0);
     let batch = Incoming {
         batch: batch.batch.map(|mut batch| {
@@ -52,7 +52,9 @@ fn a_cursor_for_a_newer_text_waits_for_it() {
         ..batch
     };
     type_at(&mut mine, 0, "x");
-    mine.receive(1, batch).expect("the next number");
+    let applied = mine.receive(1, batch).expect("the next number");
+    assert_eq!(mine.cursors().count(), 0);
+    meet_due(&mut mine, applied);
     assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
     mine.drop_cursor(Writer(2));
     assert_eq!(mine.cursors().count(), 0);
@@ -84,6 +86,110 @@ fn a_caret_that_comes_with_typing_moves_past_what_was_numbered_before() {
     deliver(&mut [&mut mine, &mut theirs], 2, &second);
     assert_eq!(mine.text(), "--aXYb");
     assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
+}
+
+// The server can show one again as often as it likes, also after its writer left.
+#[test]
+fn an_old_cursor_message_is_left_out() {
+    let (mut mine, mut theirs) = (join(1, "abcd"), join(2, "abcd"));
+    theirs.select(&[span(1, 1)]);
+    let old = theirs.presence([0; 32]).expect("nothing waits");
+    theirs.select(&[span(3, 3)]);
+    let new = theirs.presence([0; 32]).expect("nothing waits");
+    assert_eq!((old.count, new.count), (1, 2));
+    assert_eq!(mine.meet(Writer(2), new.clone()), Ok(Met::Same));
+    for again in [&old, &new] {
+        assert_eq!(mine.meet(Writer(2), again.clone()), Ok(Met::NotCompared));
+        assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(3, 3)][..])]);
+    }
+    mine.drop_cursor(Writer(2));
+    assert_eq!(mine.meet(Writer(2), new), Ok(Met::NotCompared));
+    assert_eq!(mine.cursors().count(), 0);
+}
+
+// It waits for a text that isn't here, and the person leaves meanwhile. Shown again, it is an old one.
+#[test]
+fn a_message_that_waited_does_not_come_back_after_its_writer_left() {
+    let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
+    type_at(&mut theirs, 2, "c");
+    let batch = post(&mut theirs, Writer(2));
+    let second = {
+        deliver(&mut [&mut theirs], 1, &batch);
+        theirs.presence([0; 32]).expect("nothing waits");
+        theirs.presence([0; 32]).expect("nothing waits")
+    };
+    let first = Presence {
+        count: 1,
+        ..second.clone()
+    };
+    assert_eq!(mine.meet(Writer(2), second.clone()), Ok(Met::NotCompared));
+    assert_eq!(mine.meet(Writer(2), first), Ok(Met::NotCompared));
+    let mut there = mine.clone();
+    let due = there.receive(1, batch.clone()).expect("the next number").due;
+    assert_eq!(due, [(Writer(2), second.clone())]);
+    mine.drop_cursor(Writer(2));
+    assert_eq!(mine.meet(Writer(2), second), Ok(Met::NotCompared));
+    assert_eq!(mine.receive(1, batch).expect("the next number").due, []);
+}
+
+// Someone leaves right after typing, and the message is here before the batch.
+#[test]
+fn a_caret_goes_at_once_when_its_writer_leaves() {
+    let mut mine = join(1, "ab");
+    meet(&mut mine, Writer(2), 0, vec![span(1, 1)]);
+    assert_eq!(mine.cursors().count(), 1);
+    let gone = Presence {
+        count: u64::from(u32::MAX),
+        at: 1,
+        chain: [0; 32],
+        text: [0; 32],
+        selections: Vec::new(),
+        gone: true,
+    };
+    assert_eq!(mine.meet(Writer(2), gone), Ok(Met::NotCompared));
+    assert_eq!(mine.cursors().count(), 0);
+}
+
+#[test]
+fn a_session_that_starts_again_counts_on_above_all_it_said() {
+    let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
+    let mut last = 0;
+    for _ in 0..3 {
+        let first = theirs.presence([0; 32]).expect("nothing waits");
+        let stored = theirs.state().write();
+        let second = theirs.presence([0; 32]).expect("nothing waits");
+        assert!(first.count > last && second.count > first.count);
+        last = second.count;
+        for presence in [first, second] {
+            assert_eq!(mine.meet(Writer(2), presence), Ok(Met::Same));
+        }
+        assert_eq!(theirs.state().write(), stored);
+        theirs = Session::restore(State::read(&stored).expect("a state of ours"), hash).expect("a state of ours");
+        assert_eq!(theirs.state().write(), stored);
+    }
+}
+
+#[test]
+fn a_session_with_no_count_left_says_nothing_more() {
+    let mut state = join(1, "ab").state();
+    state.said = MAX_NUMBER;
+    let mut session = Session::restore(state.clone(), hash).expect("a state of ours");
+    assert_eq!(session.presence([0; 32]), None);
+    state.said += 1;
+    assert!(Session::restore(state, hash).is_err());
+}
+
+#[test]
+fn the_list_of_counts_does_not_grow_for_good() {
+    let mut heard = Heard::default();
+    assert!(!heard.is_new(Writer(0), 0));
+    let most = 16 * MAX_CURSORS as u128;
+    for id in 0..=most {
+        assert!(heard.is_new(Writer(id), 1));
+        assert!(!heard.is_new(Writer(id), 1));
+    }
+    assert!(!heard.is_new(Writer(most), 1));
+    assert!(heard.is_new(Writer(0), 1), "the first one had to make room");
 }
 
 // A message that comes late, for an old text, has to end where one that came in time was moved to.

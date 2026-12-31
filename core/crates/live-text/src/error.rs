@@ -42,6 +42,8 @@ pub enum ReceiveError {
     },
     /// See `Delivery::Split`.
     Split,
+    /// `Applied::due` had cursor messages, and not each of them came back to `meet`.
+    NotCompared,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +106,7 @@ impl ReceiveError {
         match self {
             Self::OutOfOrder { .. } => "live_text.out_of_order",
             Self::Split => "live_text.split",
+            Self::NotCompared => "live_text.not_compared",
         }
     }
 }

@@ -74,3 +74,10 @@ path = "fuzz_targets/record_ids.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "live"
+path = "fuzz_targets/live.rs"
+test = false
+doc = false
+bench = false

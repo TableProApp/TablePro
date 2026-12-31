@@ -1,4 +1,4 @@
-// The codes are ADR 0056's Errors table as 0059 and 0064 amend it; a server's codes are 0051's and
+// The codes are ADR 0056's Errors table as 0059, 0064 and 0164 amend it; a server's codes are 0051's and
 // never appear here.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum KeysError {
@@ -46,6 +46,8 @@ pub enum KeysError {
     Random,
     #[error("a team restart waits until the person compares the restarting owner's words")]
     RestartHeld,
+    #[error("someone was shown another history of this log")]
+    Forked,
 }
 
 impl KeysError {
@@ -73,6 +75,7 @@ impl KeysError {
             Self::Destination => "keys.destination",
             Self::Random => "keys.random",
             Self::RestartHeld => "keys.restart_held",
+            Self::Forked => "keys.forked",
         }
     }
 
@@ -110,6 +113,7 @@ mod tests {
             KeysError::Destination,
             KeysError::Random,
             KeysError::RestartHeld,
+            KeysError::Forked,
         ];
         let mut codes: Vec<_> = all.iter().map(KeysError::code).collect();
         assert!(codes.iter().all(|code| code.starts_with("keys.")));

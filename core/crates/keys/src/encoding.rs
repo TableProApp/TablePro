@@ -33,6 +33,13 @@ pub enum Label {
     Sas,
     Fingerprint,
     State,
+    LiveKey,
+    Live,
+    LiveSnapshot,
+    LiveLog,
+    LiveChain,
+    PresenceKey,
+    Presence,
 }
 
 impl Label {
@@ -63,6 +70,13 @@ impl Label {
             Self::Sas => "tablepro/v1/sas",
             Self::Fingerprint => "tablepro/v1/fingerprint",
             Self::State => "tablepro/v1/state",
+            Self::LiveKey => "tablepro/v1/live-key",
+            Self::Live => "tablepro/v1/live",
+            Self::LiveSnapshot => "tablepro/v1/live-snapshot",
+            Self::LiveLog => "tablepro/v1/live-log",
+            Self::LiveChain => "tablepro/v1/live-chain",
+            Self::PresenceKey => "tablepro/v1/presence-key",
+            Self::Presence => "tablepro/v1/presence",
         }
     }
 }
@@ -110,6 +124,11 @@ impl Frame {
     }
 
     pub(crate) fn u32(&mut self, value: u32) -> &mut Self {
+        self.bytes.extend_from_slice(&value.to_be_bytes());
+        self
+    }
+
+    pub(crate) fn u64(&mut self, value: u64) -> &mut Self {
         self.bytes.extend_from_slice(&value.to_be_bytes());
         self
     }
@@ -216,6 +235,8 @@ id_type!(KeyDeviceId);
 id_type!(RequestId);
 id_type!(ResetId);
 id_type!(HistoryId);
+id_type!(LiveLogId);
+id_type!(LiveSessionId);
 
 // Draws a random UUIDv4 from the system random source, as a key device, request, reset or history id.
 pub fn random_uuid() -> Result<Uuid, KeysError> {
