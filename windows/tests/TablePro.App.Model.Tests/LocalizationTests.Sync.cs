@@ -119,7 +119,7 @@ public sealed partial class LocalizationTests
         var names = Enum.GetValues<TeamEncryptionLine>().Select(line => "TeamEncryption_" + line)
             .Concat(Enum.GetValues<TeamEncryptionAction>().Select(action => "TeamEncryptionAction_" + action))
             .Concat(Enum.GetValues<TeamEncryptionState>().Select(state => "TeamEncryptionShort_" + state))
-            .Concat(Enum.GetValues<TeamLibraryNotice>().SelectMany(notice => new[] { false, true }
+            .Concat(Enum.GetValues<TeamLibraryNotice>().SelectMany(notice => ((IEnumerable<bool>)[false, true])
                 .Select(inVault => TeamLibraryNotices.TextKey(notice, inVault))
                 .SelectMany(key => notice is TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner
                     ? new[] { key + "_one", key + "_other" }
