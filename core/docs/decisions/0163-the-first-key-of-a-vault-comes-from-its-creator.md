@@ -106,7 +106,7 @@ The core answers one of these for each vault but the first (`vault_key`), and th
 | `Starting { OwnerKeysChanged }` | The Owner's key changed | This person compares the new words |
 | `Starting { OwnerWordsDiffer }` | The Owner's words or keys didn't match on one of this person's devices | This person compares them again |
 | `Starting { OwnerKeys }` | The vault lacks the Owner's certificate | The server, or the Owner's app |
-| `Unconfirmed { ends }` | There is a key, and none of it is for the keys this account has now. A wrap to a key from before a reset doesn't count | As `ends` says |
+| `Unconfirmed { ends }` | There is a key, and none of it is for the keys this account has now. A wrap to a key from before a reset doesn't count, nor does one of an older version this device can't check when a newer version left this account out | As `ends` says |
 | `KeysChanged { person }` | The key hangs on a person whose key changed | This person accepts the change |
 | `WordsDiffer { person }` | The key hangs on a person whose words or keys didn't match on one of this person's devices | This person compares them again |
 | `Refused { ends }` | The key goes back to nobody this device can check | As `ends` says |
