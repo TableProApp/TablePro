@@ -121,6 +121,7 @@
                             </Viewbox>
                             <TextBlock
                                 Grid.Column="1"
+                                AutomationProperties.HeadingLevel="{x:Bind HeadingLevel}"
                                 FontWeight="{x:Bind TitleWeight}"
                                 Text="{x:Bind Title}"
                                 TextTrimming="CharacterEllipsis"
