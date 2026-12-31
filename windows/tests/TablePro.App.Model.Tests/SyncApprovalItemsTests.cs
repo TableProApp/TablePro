@@ -588,6 +588,27 @@ public sealed class SyncApprovalItemsTests
 
     private static FieldApproval Field(string field, string? current, string? pulled) => new(field, current, pulled, "f");
 
+    [Fact]
+    public void EachVaultsChangesStandUnderItsName()
+    {
+        TeamVaultRow first = new(Team, "Production", true);
+        TeamVaultRow second = new("team_2", "Production (2)", true);
+        var items = SyncApprovalItems.Items(
+            [
+                Record("a", true, "team_2", "library_connection"),
+                Record("b", true, "team_gone", "library_connection"),
+                Record("c", true, Team, "library_connection"),
+                Record("d", true, "team_2", "library_connection"),
+            ],
+            Lookup);
+
+        var groups = SyncApprovalItems.Groups(items, [first, second, new("team_3", "Staging", true)]);
+
+        Assert.Equal([first, second, null], groups.Select(group => group.Vault));
+        Assert.Equal(["c", "a", "d", "b"], groups.SelectMany(group => group.Items).Select(item => item.Record.Record.RecordId));
+        Assert.Null(Assert.Single(SyncApprovalItems.Groups(items, [])).Vault);
+    }
+
     private static RecordApproval Record(string id, bool newRecord, params FieldApproval[] fields) =>
         Record(id, newRecord, Team, "library_connection", "Orders", fields);
 

@@ -109,7 +109,7 @@ internal static class SyncText
     {
         ArgumentNullException.ThrowIfNull(pane);
         return waiting == SyncWaiting.Approvals
-            ? Strings.Plural("SyncApprovalsWaiting", pane.WaitingApprovals, pane.WaitingApprovals)
+            ? ApprovalText.Waiting(pane.WaitingApprovals, pane.InVaults)
             : Strings.Plural("SyncConflictsWaiting", pane.WaitingConflicts, pane.WaitingConflicts);
     }
 
