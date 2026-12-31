@@ -48,7 +48,10 @@ internal sealed partial class Workbench
     // Which every team view asks first. Once the plan ended the teams stay to read, each of them paused.
     public bool TeamLibraryAvailable => TeamLibraryAccess != TeamLibraryAccess.Hidden;
 
-    private TeamLibraryAccess TeamLibraryAccess => TeamLibraryGate.Of(SignInSession, Gate(PlanFeatures.TeamLibrary));
+    private TeamLibraryAccess TeamLibraryAccess => TeamLibraryGate.Of(
+        AccountStatus,
+        _readAccount?.Access(PlanFeatures.TeamLibrary),
+        DateTimeOffset.UtcNow);
 
     // Reads the teams again while they show, and only the conflicts while they do not, since personal ones need just a
     // sign-in (core ADR 0104); another sign-in clears them first. A view opens the service to read; a sync event

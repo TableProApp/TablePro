@@ -43,6 +43,25 @@ public sealed class KeptTeamEditsTests
         Assert.Equal((Shop, "Shop", 2), (kept.Scope, kept.Name, kept.Edits.Count));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("sync.team_library.unknown_team")]
+    public async Task AVaultLeftOnceThePlanEndedIsHiddenAndItsEditStays(string? code)
+    {
+        _calls.Teams = [Reached(Team), Reached(Shop, Team, "Shop") with { Role = null, CanWrite = false }];
+        _calls.Unsent.Add(Edit("a", code: code));
+        var library = new TeamLibraryModel(
+            () => Task.FromResult<ITeamCalls>(_calls),
+            () => "session-1",
+            planEnded: () => true);
+
+        await library.RefreshAsync();
+
+        Assert.Equal(Team, Assert.Single(library.Teams).TeamId);
+        var kept = Assert.Single(library.Kept);
+        Assert.Equal((Shop, "Shop", 1), (kept.Scope, kept.Name, kept.Edits.Count));
+    }
+
     [Fact]
     public async Task EditsThatWaitForAnyOtherReasonAreNotKeptOnes()
     {

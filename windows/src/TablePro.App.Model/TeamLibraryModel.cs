@@ -416,8 +416,7 @@ public sealed partial class TeamLibraryModel
             }
 
             _owner = owner;
-            Teams = TeamItems.Views(teams, statuses, _planEnded());
-            RememberNames();
+            ShowTeams(TeamItems.Views(teams, statuses, _planEnded()));
             Statuses = statuses;
             Unsent = unsent;
             _moves = moves;
