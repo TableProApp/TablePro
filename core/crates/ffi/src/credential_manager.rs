@@ -17,6 +17,7 @@ use windows_sys::Win32::Security::Credentials::{
 
 use crate::credential_parts::{self, Layout, PartStore, Stored};
 use crate::host::{HostSecretError, ProfileKindTag, SecretDeleter, SecretDeletionTag};
+use crate::install_scope::InstallScope;
 use crate::profile_secrets;
 use tablepro_keys::encoding::{AccountId, Origin};
 
@@ -46,14 +47,19 @@ const REFRESH_TOKEN_LABEL: &str = "TablePro account sign-in";
 
 // Generic credentials under one prefix, so Credential Manager lists TablePro's together and a test keeps to its own.
 pub(crate) struct CredentialManager {
+    // Names what one data folder alone holds already, where the `tablepro` command finds it by that folder.
+    root: String,
+    // This install's own (core ADR 0166).
     prefix: String,
     tasks: Tasks,
 }
 
 impl CredentialManager {
-    pub(crate) fn new(prefix: impl Into<String>, tasks: Tasks) -> Self {
+    pub(crate) fn new(root: impl Into<String>, install: &InstallScope, tasks: Tasks) -> Self {
+        let root = root.into();
         Self {
-            prefix: prefix.into(),
+            prefix: install.prefix(&root),
+            root,
             tasks,
         }
     }
@@ -136,7 +142,7 @@ pub(crate) struct FolderToken {
 impl FolderToken {
     pub(crate) fn new(manager: Arc<CredentialManager>, data_folder: &str) -> Self {
         Self {
-            target: crate::mcp::token_target::mcp_token_target(&manager.prefix, data_folder),
+            target: crate::mcp::token_target::mcp_token_target(&manager.root, data_folder),
             manager,
         }
     }
@@ -664,7 +670,11 @@ mod tests {
     use crate::runtime;
 
     fn manager() -> CredentialManager {
-        CredentialManager::new(format!("TableProTest-{}", Uuid::new_v4()), runtime::tasks().unwrap())
+        installed(&format!("TableProTest-{}", Uuid::new_v4()), InstallScope::default())
+    }
+
+    fn installed(root: &str, install: InstallScope) -> CredentialManager {
+        CredentialManager::new(root, &install, runtime::tasks().unwrap())
     }
 
     #[tokio::test]
@@ -775,6 +785,108 @@ mod tests {
         assert!(secrets.load(totp).unwrap().is_none());
         assert!(secrets.load(password).unwrap().is_none());
         assert!(connection.is_stored());
+    }
+
+    async fn old_sign_in(manager: &CredentialManager, target: &str, token: &'static str) {
+        let target = target.to_owned();
+        manager
+            .blocking(move || write(&target, token, REFRESH_TOKEN_LABEL))
+            .await
+            .unwrap();
+    }
+
+    fn installs() -> (Arc<CredentialManager>, Arc<CredentialManager>) {
+        let root = format!("TableProTest-{}", Uuid::new_v4());
+        (
+            Arc::new(installed(&root, InstallScope::default())),
+            Arc::new(installed(&root, InstallScope::named("TableProApp.TablePro_x"))),
+        )
+    }
+
+    #[tokio::test]
+    async fn deleting_a_connection_or_a_profile_leaves_the_other_install_its_passwords() {
+        let (store, direct) = installs();
+        let id = Uuid::new_v4();
+        let password = synced(SyncedSecretParentTag::SshProfile, id, "ssh_password");
+        for (manager, secret) in [(&store, "store"), (&direct, "direct")] {
+            manager
+                .store(id, SecretKind::DatabasePassword, &SecretString::from(secret), "label")
+                .await
+                .unwrap();
+            ProfileSecrets(manager.clone())
+                .store(password.clone(), SecretString::from(secret))
+                .unwrap();
+        }
+
+        direct.delete_connection(id).await.unwrap();
+        direct
+            .delete_secrets(SecretOwner::new(SecretOwnerKind::SshProfile, id))
+            .unwrap();
+
+        let gone = direct.load(id, SecretKind::DatabasePassword).await.unwrap();
+        let kept = store.load(id, SecretKind::DatabasePassword).await.unwrap();
+        let profile = ProfileSecrets(store.clone()).load(password).unwrap();
+        store.delete_connection(id).await.unwrap();
+        store
+            .delete_secrets(SecretOwner::new(SecretOwnerKind::SshProfile, id))
+            .unwrap();
+        assert!(!gone.is_stored());
+        assert_eq!(
+            kept.found().map(|secret| secret.expose_secret().to_owned()),
+            Some("store".to_owned())
+        );
+        assert_eq!(
+            profile.map(|secret| secret.expose_secret().to_owned()),
+            Some("store".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn removing_an_ai_key_leaves_the_other_install_its_own() {
+        let (store, direct) = installs();
+        let item = SecretItem::AiKey(AiProvider::Anthropic);
+        for (manager, secret) in [(&store, "store"), (&direct, "direct")] {
+            manager.store_item(item, &SecretString::from(secret)).await.unwrap();
+        }
+
+        direct.delete_item(item).await.unwrap();
+
+        let kept = store.load_item(item).await.unwrap();
+        store.delete_item(item).await.unwrap();
+        assert_eq!(
+            kept.map(|secret| secret.expose_secret().to_owned()),
+            Some("store".to_owned())
+        );
+    }
+
+    #[tokio::test]
+    async fn only_the_store_app_takes_the_sign_in_from_before_sign_ins_had_a_key() {
+        let (store, direct) = installs();
+        let legacy = format!("{}/{LEGACY_REFRESH_TOKEN_ITEM}", store.root);
+        old_sign_in(&store, &legacy, "kept from before").await;
+        let theirs = direct.refresh_token("bbbbbbbbbbbbbbbb", true);
+
+        let read_by_direct = theirs.load_refresh_token().await.unwrap();
+        theirs.delete_refresh_token().await.unwrap();
+        let ours = store.refresh_token("aaaaaaaaaaaaaaaa", true);
+        let read_by_store = ours.load_refresh_token().await.unwrap();
+        ours.delete_refresh_token().await.unwrap();
+
+        assert!(read_by_direct.is_none());
+        assert_eq!(
+            read_by_store.map(|token| token.expose_secret().to_owned()),
+            Some("kept from before".to_owned())
+        );
+    }
+
+    // The `tablepro` command knows its app by the data folder alone, and the folder already keeps tokens apart.
+    #[test]
+    fn a_folder_s_mcp_token_has_one_name_in_every_install() {
+        let (store, direct) = installs();
+
+        let targets = [store, direct].map(|manager| FolderToken::new(manager, r"C:\Users\Ada\TablePro").target);
+
+        assert_eq!(targets[0], targets[1]);
     }
 
     #[tokio::test]
@@ -1090,7 +1202,7 @@ mod tests {
     async fn tablepro_app_s_first_read_moves_the_token_every_sign_in_once_shared() {
         let manager = Arc::new(manager());
         let legacy = format!("{}/{LEGACY_REFRESH_TOKEN_ITEM}", manager.prefix);
-        write(&legacy, "kept from before", REFRESH_TOKEN_LABEL).unwrap();
+        old_sign_in(&manager, &legacy, "kept from before").await;
         let local = manager.refresh_token("bbbbbbbbbbbbbbbb", false);
         let production = manager.refresh_token("aaaaaaaaaaaaaaaa", true);
 
@@ -1098,7 +1210,7 @@ mod tests {
         let moved = production.load_refresh_token().await.unwrap();
         let left = read(&legacy).unwrap();
         let again = production.load_refresh_token().await.unwrap();
-        write(&legacy, "stale", REFRESH_TOKEN_LABEL).unwrap();
+        old_sign_in(&manager, &legacy, "stale").await;
         production.delete_refresh_token().await.unwrap();
         let after_sign_out = (production.load_refresh_token().await.unwrap(), read(&legacy).unwrap());
 

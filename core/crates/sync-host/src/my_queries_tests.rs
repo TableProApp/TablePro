@@ -127,7 +127,7 @@ fn account(dir: &std::path::Path) -> Account {
             app_version: "1.0.0".to_owned(),
             os_version: "macOS".to_owned(),
         },
-        install_id: InstallId::derive(&machine_id, b"501"),
+        install_id: InstallId::derive(&machine_id, b"501", None),
         machine_id,
         account_file: dir.join("account.json"),
         callback_page: CallbackPage {

@@ -87,7 +87,7 @@ pub(crate) fn development_account(dir: &Path, status: watch::Sender<AccountStatu
             os_version: "Ubuntu 26.04".to_owned(),
         },
         machine_id: machine.clone(),
-        install_id: InstallId::derive(&machine, b"1000"),
+        install_id: InstallId::derive(&machine, b"1000", None),
         account_file: dir.join("account.json"),
         callback_page: CallbackPage {
             finished: String::new(),

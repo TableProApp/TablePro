@@ -144,7 +144,7 @@ impl AccountService {
         let tasks_for_policy = tasks.clone();
         let running = tasks.spawn_owned(async move {
             let identity = this_machine().and_then(|machine_id| {
-                let install_id = InstallId::of_this_user(&machine_id).map_err(|error| error.to_string())?;
+                let install_id = InstallId::of_this_user(&machine_id, None).map_err(|error| error.to_string())?;
                 Ok((machine_id, install_id))
             });
             let (machine_id, install_id) = match identity {

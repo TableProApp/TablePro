@@ -36,6 +36,7 @@ use crate::editor_drafts::EditorDraftStore;
 use crate::error::CoreError;
 use crate::history::QueryHistoryStore;
 use crate::host::{HostConfig, HostRefreshTokens, HostSecretStore, HostSecrets, SecretDeleter};
+use crate::install_scope::{InstallScope, WindowsInstallTag};
 use crate::library::{
     ConnectionLibrary, ConnectionRecord, ConnectionSecrets, LibraryWrites, Redacted, apply, blank, keep_proved_secrets,
     library_icon, parse_id, refuse_moved_file, tls_config,
@@ -79,6 +80,7 @@ pub struct Core {
     open_sessions: Arc<OpenSessions>,
     mcp_tokens: Arc<dyn TokenVault>,
     synced_secrets: Option<Arc<dyn HostSyncedSecrets>>,
+    pub(crate) install: InstallScope,
 }
 
 #[derive(Clone, uniffi::Record)]
@@ -124,16 +126,18 @@ impl Core {
                 folder_token: None,
                 synced: None,
             },
+            InstallScope::default(),
             tasks,
         ))
     }
 
     // Secrets go to the platform's own store: Credential Manager on Windows.
     #[uniffi::constructor]
-    pub fn with_system_secrets(config: HostConfig) -> Result<Arc<Self>, CoreError> {
+    pub fn with_system_secrets(config: HostConfig, install: WindowsInstallTag) -> Result<Arc<Self>, CoreError> {
         let tasks = runtime::tasks()?;
-        let secrets = system_secrets(&tasks)?;
-        Ok(Self::build(config, secrets, tasks))
+        let install = InstallScope::of(&install)?;
+        let secrets = system_secrets(&install, &tasks)?;
+        Ok(Self::build(config, secrets, install, tasks))
     }
 
     pub fn drivers(&self) -> Vec<DriverInfo> {
@@ -508,7 +512,7 @@ impl Core {
 }
 
 impl Core {
-    fn build(config: HostConfig, secrets: SystemSecrets, tasks: Tasks) -> Arc<Self> {
+    fn build(config: HostConfig, secrets: SystemSecrets, install: InstallScope, tasks: Tasks) -> Arc<Self> {
         let liveness = LivenessPolicy::DESKTOP;
         let deadlines = Arc::new(DefaultDeadlines::new(liveness));
         let storage_dir = config.storage_dir.filter(|dir| !dir.trim().is_empty());
@@ -557,6 +561,7 @@ impl Core {
             open_sessions: Arc::default(),
             mcp_tokens,
             synced_secrets: secrets.synced,
+            install,
         })
     }
 
@@ -657,9 +662,10 @@ struct SystemSecrets {
 type FolderTokens = Arc<dyn Fn(&str) -> Arc<dyn TokenVault> + Send + Sync>;
 
 #[cfg(windows)]
-fn system_secrets(tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
+fn system_secrets(install: &InstallScope, tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
     let manager = Arc::new(crate::credential_manager::CredentialManager::new(
         crate::credential_manager::PREFIX,
+        install,
         tasks.clone(),
     ));
     Ok(SystemSecrets {
@@ -675,7 +681,7 @@ fn system_secrets(tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
 }
 
 #[cfg(not(windows))]
-fn system_secrets(_tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
+fn system_secrets(_install: &InstallScope, _tasks: &Tasks) -> Result<SystemSecrets, CoreError> {
     Err(CoreError::failed(
         "ffi.no_system_secret_store",
         "this platform's secret store is not built into the core",
@@ -1235,6 +1241,7 @@ mod tests {
                 folder_token: None,
                 synced: None,
             },
+            InstallScope::default(),
             runtime::tasks().unwrap(),
         );
         let mut stored = blank(Uuid::new_v4());
@@ -1292,6 +1299,7 @@ mod tests {
                 folder_token: None,
                 synced: None,
             },
+            InstallScope::default(),
             runtime::tasks().unwrap(),
         );
         let mut row = blank(Uuid::new_v4());
@@ -1370,6 +1378,7 @@ mod tests {
                 folder_token: None,
                 synced: None,
             },
+            InstallScope::default(),
             runtime::tasks().unwrap(),
         );
         let mut kubectl = blank(Uuid::new_v4());
