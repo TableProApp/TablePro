@@ -118,20 +118,18 @@ async fn an_unsent_edit_stays_after_the_vault_is_deleted_or_left_and_after_a_res
     }
 }
 
+// Taken out by the owner, or gone by themselves. The maker's app changed the key meanwhile, or didn't.
 #[tokio::test]
 async fn an_unsent_edit_goes_up_once_its_author_is_back_in_the_vault() {
-    for newer in [false, true] {
+    for (left, newer) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("left {left}, newer key {newer}");
         let shared = shared().await;
         let (vault, editor) = (shared.vault, &shared.editor);
         save_offline(editor, vault).await;
-        shared
-            .owner
-            .sync
-            .remove_vault_person(vault, editor.account, false)
-            .await
-            .unwrap();
+        let by = if left { editor } else { &shared.owner };
+        by.sync.remove_vault_person(vault, editor.account, false).await.unwrap();
         editor.pass().await;
-        assert_kept(editor, vault, &format!("newer {newer}, taken out")).await;
+        assert_kept(editor, vault, &case).await;
 
         if newer {
             shared.maker.pass().await;
@@ -149,12 +147,13 @@ async fn an_unsent_edit_goes_up_once_its_author_is_back_in_the_vault() {
         }
 
         let keys = editor.keys.team_keys(vault).await.unwrap();
-        assert_eq!((keys.version, keys.holder), (Some(v(if newer { 2 } else { 1 })), true));
-        assert!(unsent(editor).await.is_empty(), "newer {newer}");
+        let version = v(if newer { 2 } else { 1 });
+        assert_eq!((keys.version, keys.holder), (Some(version), true), "{case}");
+        assert!(unsent(editor).await.is_empty(), "{case}");
         assert_eq!(
             sql(&shared.owner, vault, SECOND).as_deref(),
             Some("select 20"),
-            "newer {newer}"
+            "{case}"
         );
     }
 }
