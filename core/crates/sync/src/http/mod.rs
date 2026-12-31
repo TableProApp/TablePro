@@ -20,12 +20,14 @@ use tablepro_keys::dpop::{DpopRequest, proof as dpop_proof};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
 use crate::api::events::{EventStream, NoStream};
-use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
-use crate::api::scopes::{ScopesAnswer, SignInMethod};
+use crate::api::ids::{Cursor, DeviceRowId, IdempotencyKey, ScopeName};
+use crate::api::key_flows::VaultMaker;
+use crate::api::scopes::{Role, ScopesAnswer, SignInMethod};
 use crate::api::transport::{
     ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
     RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
+use crate::api::vaults::{TeamVaults, Vault};
 use crate::engine::Backoff;
 
 // A page stops at 4 MiB of records but never inside a change set, which can itself take a 4 MiB push and its 10,000
@@ -462,6 +464,31 @@ fn sensitive(value: &str) -> Result<HeaderValue, TransportError> {
     Ok(header)
 }
 
+fn vault_call<'a>(method: Method, path: String, body: Option<Vec<u8>>, proof: Option<&'a DpopKey>) -> Call<'a> {
+    Call {
+        method,
+        path,
+        query: Vec::new(),
+        headers: Vec::new(),
+        body,
+        proof,
+        transfer: None,
+    }
+}
+
+fn vaults_call(team: TeamId) -> Call<'static> {
+    let path = format!("/sync/teams/{}/vaults", ScopeName::Team(team).wire());
+    vault_call(Method::GET, path, None, None)
+}
+
+fn vault_path(vault: TeamId) -> String {
+    format!("/sync/vaults/{}", ScopeName::Team(vault).wire())
+}
+
+fn person_path(vault: TeamId, account: AccountId) -> String {
+    format!("{}/people/{}", vault_path(vault), wire::account_text(account))
+}
+
 fn library_path(team: TeamId) -> String {
     format!("/sync/scopes/{}/library", ScopeName::Team(team).wire())
 }
@@ -662,6 +689,68 @@ impl ServiceTransport for HttpTransport {
         }
         // A list cut short could leave out a row that holds a key device, which the review would take for removed.
         Err(errors::malformed(StatusCode::OK))
+    }
+
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
+        let body = self.answered(&vaults_call(team), ANSWER_BYTES).await?;
+        wire::vault_makers(&body).map_err(|_| errors::malformed(StatusCode::OK))
+    }
+
+    async fn vaults(&self, team: TeamId) -> Result<TeamVaults, TransportError> {
+        let body = self.answered(&vaults_call(team), ANSWER_BYTES).await?;
+        wire::team_vaults(&body).map_err(|_| errors::malformed(StatusCode::OK))
+    }
+
+    async fn create_vault(
+        &self,
+        team: TeamId,
+        name: String,
+        key: IdempotencyKey,
+        proof: DpopKey,
+    ) -> Result<Vault, TransportError> {
+        let call = Call {
+            method: Method::POST,
+            headers: vec![(IDEMPOTENCY_KEY, key.0)],
+            body: Some(wire::vault_name(&name).map_err(|_| TransportError::ValidationFailed)?),
+            proof: Some(&proof),
+            ..vaults_call(team)
+        };
+        let body = self.answered(&call, ANSWER_BYTES).await?;
+        wire::one_vault(&body).map_err(|_| errors::malformed(StatusCode::CREATED))
+    }
+
+    async fn rename_vault(&self, vault: TeamId, name: String, proof: DpopKey) -> Result<Vault, TransportError> {
+        let body = wire::vault_name(&name).map_err(|_| TransportError::ValidationFailed)?;
+        let call = vault_call(Method::PATCH, vault_path(vault), Some(body), Some(&proof));
+        let body = self.answered(&call, ANSWER_BYTES).await?;
+        wire::one_vault(&body).map_err(|_| errors::malformed(StatusCode::OK))
+    }
+
+    async fn put_vault_person(
+        &self,
+        vault: TeamId,
+        account: AccountId,
+        role: Role,
+        proof: DpopKey,
+    ) -> Result<Vault, TransportError> {
+        let body = format!(r#"{{"role":"{}"}}"#, role.as_str()).into_bytes();
+        let call = vault_call(Method::PUT, person_path(vault, account), Some(body), Some(&proof));
+        let body = self.answered(&call, ANSWER_BYTES).await?;
+        wire::one_vault(&body).map_err(|_| errors::malformed(StatusCode::OK))
+    }
+
+    async fn remove_vault_person(&self, vault: TeamId, account: AccountId, proof: Proof) -> Result<(), TransportError> {
+        let proof = match &proof {
+            Proof::Dpop(key) => Some(key),
+            Proof::None => None,
+        };
+        let call = vault_call(Method::DELETE, person_path(vault, account), None, proof);
+        self.answered(&call, ANSWER_BYTES).await.map(|_| ())
+    }
+
+    async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        let call = vault_call(Method::DELETE, vault_path(vault), None, Some(&proof));
+        self.answered(&call, ANSWER_BYTES).await.map(|_| ())
     }
 
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {

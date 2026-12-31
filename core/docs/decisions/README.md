@@ -167,3 +167,4 @@ The Status line of each page says what later decisions changed.
 | [0161](0161-the-server-keeps-the-sealed-copies-a-write-replaces.md) | The server keeps the sealed copies a write replaces, as an item's history |
 | [0162](0162-csv-import-keeps-missing-fields-apart-from-empty-ones.md) | CSV import keeps missing fields apart from empty ones |
 | [0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md) | The first key of a vault comes from its creator, and a device pins the newest certificate it meets |
+| [0164](0164-people-edit-a-vault-s-query-together-and-the-server-orders-the-edits.md) | People edit a vault's query together, and the server puts the edits in order |

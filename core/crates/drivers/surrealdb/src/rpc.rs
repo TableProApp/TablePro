@@ -90,6 +90,11 @@ pub(crate) fn statement_results(result: Value) -> Vec<StatementResult> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "fixtures build variables with json!; key order is irrelevant to the assertions"
+    )]
+
     use super::*;
 
     #[test]

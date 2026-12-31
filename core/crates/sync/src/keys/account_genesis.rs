@@ -309,16 +309,7 @@ impl KeyService {
                 // A new account starts from its own keys alone: nothing a file with no anchor held stands beside them
                 // (0054, A stale file).
                 if self.is_unanchored() {
-                    for table in [
-                        Table::KeyPins,
-                        Table::KeyVersions,
-                        Table::KeyDevicePins,
-                        Table::KeyEnvelopes,
-                    ] {
-                        for row in txn.scan(&RowRange::Table(table)).await? {
-                            txn.delete(&row.key()).await?;
-                        }
-                    }
+                    self.drop_unanchored(txn.as_mut()).await?;
                 }
                 self.adopt_account_change_set(txn.as_mut(), objects).await?;
                 txn.settle_keys(KeysSettled::Reapproved);

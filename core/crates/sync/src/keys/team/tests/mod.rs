@@ -3,6 +3,7 @@
 
 mod joins;
 mod rules;
+mod vaults;
 mod vectors;
 
 use std::collections::{BTreeMap, HashMap};
@@ -132,6 +133,7 @@ impl TestFacts {
                 ik: account.certificates[&av].ik,
                 av: v(av),
                 alert: false,
+                compared: false,
             },
         );
     }
@@ -171,6 +173,18 @@ impl TeamFacts for TestFacts {
             .collect();
         chain.sort_by_key(|certificate| certificate.av);
         Ok(chain)
+    }
+
+    async fn offered(&mut self, account: AccountId) -> Result<Option<AccountCertificate>, SyncError> {
+        Ok(self
+            .certificates
+            .iter()
+            .filter(|((held, _), _)| *held == account)
+            .filter_map(|(_, certificate)| match certificate {
+                Certificate::Alerted(certificate) => Some(certificate.clone()),
+                _ => None,
+            })
+            .max_by_key(|certificate| certificate.av))
     }
 }
 

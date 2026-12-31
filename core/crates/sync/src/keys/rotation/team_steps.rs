@@ -226,8 +226,16 @@ impl KeyService {
             return Ok(Step::Done);
         }
         let keys = self.team_keys(team).await?;
+        // The server takes a rotation from a member who may not confirm only while one is due, so once someone else's met
+        // the mark theirs would be refused on every pass.
+        let me = self.account();
+        let settled = !keys.rotation_due
+            && keys
+                .members
+                .iter()
+                .any(|member| member.account == me && !member.role.manages_keys());
         // A device recovering with R had read no team's holders when the flow began, so it named none.
-        if !named && !self.rotation_still_due(team, av, &keys, &marked).await? {
+        if (!named || settled) && !self.rotation_still_due(team, av, &keys, &marked).await? {
             return Ok(Step::Done);
         }
         if let Some((_, met_at)) = steps.retry.iter().find(|(retried, _)| *retried == team) {
@@ -283,7 +291,8 @@ impl KeyService {
 
     // Due unless a holder of the version in force wrapped it to this account at `av` or later, by a wrap that verifies,
     // and no member the review marked holds it. The server's `rotation_due` alone decides nothing: a version wrapped
-    // to the old account key is one the lost device can open, and a server can serve a wrap with any target.
+    // to the old account key is one the lost device can open, also when it was wrapped to the new one since, and a server
+    // can serve a wrap with any target.
     async fn rotation_still_due(
         &self,
         team: TeamId,

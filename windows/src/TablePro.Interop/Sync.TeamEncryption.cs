@@ -38,6 +38,10 @@ public enum TeamAccess
     // The items show and edits wait: this computer couldn't check the team's current key. TeamKeys.StoppedCause says why.
     KeyStopped,
 
+    // Edits wait: the team's next key is there, and it hangs on someone whose words this person has to compare first. The
+    // items show where this computer opens the current key.
+    CompareWords,
+
     // The items show and edits never leave this computer, which takes no new key of the team.
     KeyEnded,
 

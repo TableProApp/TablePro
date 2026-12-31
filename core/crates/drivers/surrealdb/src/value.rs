@@ -60,6 +60,11 @@ fn float_json(number: f64) -> Json {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "fixtures build documents with json!, each with one key, so key order is irrelevant to the assertions"
+    )]
+
     use serde_json::json;
 
     use super::*;
