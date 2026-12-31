@@ -7,18 +7,12 @@ publish.workspace = true
 
 [dependencies]
 tablepro-core.workspace = true
-tablepro-net.workspace = true
 async-trait.workspace = true
 neo4rs.workspace = true
-secrecy.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["io-util", "net", "rt", "time"] }
 tokio-util.workspace = true
-tracing.workspace = true
 
 [dev-dependencies]
-tablepro-test-fixtures.workspace = true
-tablepro-test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

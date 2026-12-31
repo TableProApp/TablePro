@@ -12,7 +12,6 @@ async-trait.workspace = true
 bytes.workspace = true
 http.workspace = true
 http-body-util.workspace = true
-hyper.workspace = true
 hyper-rustls.workspace = true
 hyper-util.workspace = true
 percent-encoding.workspace = true

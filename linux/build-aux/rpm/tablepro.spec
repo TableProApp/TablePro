@@ -175,12 +175,9 @@ Provides:       bundled(uucode) = 0.2.0
 %endif
 
 %description
-TablePro connects to PostgreSQL, MySQL, SQLite, libSQL, DuckDB, SQL Server,
-Oracle, ClickHouse, Cassandra, ScyllaDB, Redis, MongoDB, KingbaseES, StarRocks,
-Cloudflare D1, Cloudflare R2 SQL, Trino, Snowflake, BigQuery, Bigtable, Spanner,
-Firestore, etcd, Memcached, Apache Kafka, Qdrant, Weaviate, SurrealDB, Neo4j,
-Elasticsearch, Typesense and InfluxDB. Browse tables, edit rows in place, run
-SQL with syntax highlighting, and reach servers behind an SSH bastion.
+TablePro connects to PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle,
+Redis, MongoDB and more. Browse tables, edit rows in place, run SQL with
+syntax highlighting, and reach servers behind an SSH bastion.
 
 %prep
 %autosetup -n %{name}-%{version_no_tilde} -a1
