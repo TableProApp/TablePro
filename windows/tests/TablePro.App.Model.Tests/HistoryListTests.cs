@@ -323,6 +323,40 @@ public sealed class HistoryListTests
         Assert.False(list.IsLoading);
     }
 
+    [Fact]
+    public async Task AFollowKeepsThePagesReadAndRaisesNothingForAListWithNothingNew()
+    {
+        var list = new HistoryList(_store, Chinook, pageSize: 2);
+        await list.SearchAsync("artist");
+        await list.LoadMoreAsync();
+        var changes = 0;
+        list.Changed += (_, _) => changes++;
+
+        await list.FollowAsync();
+        var quiet = changes;
+        _store.Entries.Insert(0, FakeHistoryStore.Entry(6, "select 6 from Artist", Chinook));
+        await list.FollowAsync();
+
+        Assert.Equal(0, quiet);
+        Assert.Equal(1, changes);
+        Assert.Equal<long>([6, 5, 4, 3], Ids(list));
+        await list.LoadMoreAsync();
+        Assert.Equal<long>([6, 5, 4, 3, 2, 1], Ids(list));
+    }
+
+    [Fact]
+    public async Task AFollowThatFailedLeavesWhatTheListShows()
+    {
+        var list = new HistoryList(_store, Chinook, pageSize: 2);
+        await list.SearchAsync("artist");
+        _store.Failure = SyncErrors.Of("storage.busy");
+
+        await list.FollowAsync();
+
+        Assert.Equal<long>([5, 4], Ids(list));
+        Assert.Null(list.Failure);
+    }
+
     private static IEnumerable<long> Ids(HistoryList list) => list.Entries.Select(entry => entry.Id);
 }
 

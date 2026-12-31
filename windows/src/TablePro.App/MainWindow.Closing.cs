@@ -269,6 +269,7 @@ public sealed partial class MainWindow
     {
         _workbench.SettingsChanged -= OnSettingsChanged;
         _workbench.LibraryChanged -= OnLibraryChanged;
+        _workbench.LibraryPulled -= OnLibraryChanged;
         _workbench.TeamLibraryChanged -= OnTeamLibraryChanged;
         _workbench.ProjectChanged -= OnProjectChanged;
         _workbench.ScopeChanged -= OnProjectChanged;
