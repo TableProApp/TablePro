@@ -276,6 +276,8 @@ struct TeamLibraryTests {
         try await waitUntil { !fixture.library.content.connections.isEmpty }
         #expect(fixture.library.editableTeamIDs.isEmpty)
         #expect(fixture.library.moveTeams.isEmpty)
+        #expect(fixture.library.publishableTeams.isEmpty)
+        #expect(fixture.library.isViewOnly(nil))
         #expect(fixture.library.vaultScopes.map(\.isPaused) == [true])
         #expect(fixture.library.status == .failed(.licenseExpired))
 
@@ -317,6 +319,35 @@ struct TeamLibraryTests {
         #expect(fixture.library.content == .empty)
         #expect(fixture.library.vaultScopes.isEmpty)
         #expect(fixture.library.status == .idle)
+    }
+
+    @Test("Too long without the server a covered plan shows nothing, since the team may have removed this person, and an ended one shows on")
+    func tooLongOffline() async throws {
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+
+        await fixture.account.server.set { $0.entitlementLifetime = -1 }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { fixture.library.content == .empty }
+
+        await fixture.account.server.set { $0.features = [] }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { !fixture.library.content.connections.isEmpty }
+        #expect(fixture.library.editableTeamIDs.isEmpty)
+    }
+
+    @Test("After the plan ended a team this account left shows nothing, though its unsent edit is kept and listed")
+    func endedPlanHidesALeftTeam() async throws {
+        let fixture = try await endedPlan()
+        fixture.engine.hold(
+            teams: [TeamLibraryFixture.acme(role: nil, canWrite: false, items: [TeamLibraryFixture.connection("c1", name: "Prod")])]
+        )
+        await fixture.library.refresh()
+        #expect(fixture.library.content == .empty)
+        #expect(fixture.library.vaultScopes.isEmpty)
+        #expect(fixture.library.status == .idle)
+        #expect(fixture.engine.deletes == 0)
     }
 
     @Test("A Mac over the device limit shows nothing of the library, since no plan ended")

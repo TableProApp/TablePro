@@ -48,6 +48,39 @@ struct SyncApprovalPresentationTests {
         #expect(policy?.to == .text(AIConnectionPolicy.alwaysAllow.displayName))
     }
 
+    @Test("With several vaults each change says which one it came from")
+    func namesTheVault() {
+        var lookup = SyncApprovalLookup.none
+        let scope = SyncApprovalFixture.newConnection().record.scope
+        lookup.vaultName = { $0 == scope ? "Production" : nil }
+
+        #expect(SyncApprovalPresentation.item(SyncApprovalFixture.newConnection(), lookup: lookup).subtitle
+            == "New connection in Production")
+        #expect(SyncApprovalPresentation.item(SyncApprovalFixture.changedConnection(), lookup: lookup).subtitle
+            == "Changed connection in Production")
+        #expect(SyncApprovalPresentation.subtitle(kind: "saved_query", isNew: true, vault: "Production") == "New item in Production")
+        #expect(SyncApprovalPresentation.subtitle(kind: "saved_query", isNew: false, vault: "Production") == "Changed item in Production")
+    }
+
+    @Test("Several vaults list their changes apart, one vault under Team Library")
+    func groupsByVault() {
+        let records = [SyncApprovalFixture.newConnection(), SyncApprovalFixture.changedConnection()]
+        let items = SyncApprovalPresentation.items(records, lookup: .none)
+        #expect(SyncApprovalPresentation.sections(items, lookup: .none).map(\.title) == ["Team Library"])
+        #expect(SyncApprovalPresentation.sections([], lookup: .none).isEmpty)
+
+        var second = records[1]
+        second.record.scope = "team_second"
+        var lookup = SyncApprovalLookup.none
+        lookup.vaultName = { $0 == "team_second" ? "Everyone" : "Production" }
+        let sections = SyncApprovalPresentation.sections(
+            SyncApprovalPresentation.items([records[0], second], lookup: lookup),
+            lookup: lookup
+        )
+        #expect(sections.map(\.title) == ["Everyone", "Production"])
+        #expect(sections.map(\.items.count) == [1, 1])
+    }
+
     @Test("Team Library members read in the connection form's words")
     func memberLabels() {
         let record = SyncApprovalFixture.approval(

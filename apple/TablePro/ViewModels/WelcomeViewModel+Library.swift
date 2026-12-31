@@ -460,7 +460,7 @@ extension WelcomeViewModel {
             syncProvider: services.appSettings.sync.provider,
             isCompareSyncEnabled: AppModuleSettings.shared.isEnabled(.compareSync),
             canPublishToTeamCatalog: services.featureAccess.isAvailable(.teamCatalog),
-            teamLibraryTeams: services.featureAccess.isAvailable(.teamLibrary) ? TeamLibrary.shared.writableTeams : [],
+            teamLibraryTeams: TeamLibrary.shared.publishableTeams,
             hasTeamLibraryConflicts: !TeamLibrary.shared.conflicts.conflicts.isEmpty,
             projects: projects,
             editableTeamConnectionIds: editableTeamConnectionIds,

@@ -44,7 +44,7 @@ internal final class TeamVaults: ObservableObject {
     let service: any TeamVaultsService
     // Such a sign-in changes no vault, and the server gives it no names.
     private let signedInWithLicenseKey: @MainActor () -> Bool
-    // False once no plan gives this account the library: nothing of it is read then.
+    // False once no plan gives this account the library: it only reads then.
     private let hasLibrary: @MainActor () -> Bool
     private let now: @MainActor () -> Date
     private var reads: [String: Int] = [:]

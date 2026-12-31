@@ -128,7 +128,7 @@ private struct VaultOutsiderContent: View {
             ForEach(vault.people, id: \.person.account) { member in
                 VaultPersonRow(
                     title: VaultText.title(member.person),
-                    status: VaultText.status(of: member, keys: nil, teamName: team.name)
+                    status: VaultText.status(of: member, keys: nil, teamName: team.name, vaultHasKey: vault.hasKey, readerOpensIt: false)
                 ) {
                     Text(verbatim: VaultText.permission(of: member))
                         .foregroundStyle(.secondary)
@@ -150,7 +150,7 @@ private struct VaultContent: View {
 
         if let note = model.note {
             Section {
-                VaultKeyNoteRow(note: note, isWorking: model.work == .startingKey, isDisabled: isBusy) { perform($0) }
+                VaultKeyNoteRow(note: note, isWorking: model.work == .startingKey || keys.work == .creating, isDisabled: isBusy) { perform($0) }
             }
         }
 
@@ -159,9 +159,9 @@ private struct VaultContent: View {
                 NoticeLabel(VaultText.noSeatNote(team: model.team.name), severity: .info)
                     .accessibilityIdentifier("vault-no-seat")
             }
-        } else if model.manages, model.isPaused {
+        } else if model.isPaused {
             Section {
-                NoticeLabel(VaultText.pausedNote, severity: .info)
+                NoticeLabel(model.manages ? VaultText.pausedNote : TeamLibrarySyncDescription.pausedNote, severity: .info)
                     .accessibilityIdentifier("vault-paused")
             }
         }
@@ -212,7 +212,13 @@ private struct VaultContent: View {
             ForEach(vault.people, id: \.person.account) { member in
                 VaultPersonRow(
                     title: VaultText.title(member.person),
-                    status: VaultText.status(of: member, keys: keys.snapshot?.member(member.person.account), teamName: model.team.name)
+                    status: VaultText.status(
+                        of: member,
+                        keys: keys.snapshot?.member(member.person.account),
+                        teamName: model.team.name,
+                        vaultHasKey: vault.hasKey,
+                        readerOpensIt: keys.snapshot?.holder == true
+                    )
                 ) {
                     if let member = keys.snapshot?.member(member.person.account) {
                         TeamMemberKeyButton(model: keys, member: member)
@@ -290,6 +296,8 @@ private struct VaultContent: View {
         switch action {
         case .start:
             Task { await model.startKey() }
+        case .createTeamKeys:
+            Task { await keys.createKeys() }
         case .compare(let account, let keysChanged):
             guard let member = member(account) else { return }
             let isChange = member.status == .alert || (keysChanged && member.status != .wordsDiffer)

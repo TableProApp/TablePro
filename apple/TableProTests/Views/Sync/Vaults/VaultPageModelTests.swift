@@ -100,6 +100,19 @@ struct VaultPageModelTests {
         try await waitUntil { fixture.model.takesChanges }
     }
 
+    @Test("Once the plan ended the page still says a key is missing, and offers to create none")
+    func endedPlanMakesNoKey() async throws {
+        let fixture = Fixture([TeamVaultFixtures.first(), TeamVaultFixtures.production(role: .admin)])
+        fixture.service.update { $0.key = .noKey(by: TeamVaultFixtures.you) }
+        await fixture.model.load()
+        #expect(fixture.model.note?.action == .start)
+
+        fixture.vaults.follow([TeamVaultFixtures.scope(isPaused: true)])
+        try await waitUntil { fixture.model.isPaused }
+        #expect(fixture.model.note != nil)
+        #expect(fixture.model.note?.action == nil)
+    }
+
     private static let cy = TeamVaultFixtures.person("cy", "Cy")
 
     private func firstVaultFixture(cy role: TeamRoleTag?) -> Fixture {

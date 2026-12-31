@@ -137,7 +137,16 @@ internal final class VaultPageModel: ObservableObject {
         return vaults.people(of: team.id).filter { !inIt.contains($0.person.account) }
     }
 
+    // Once the plan ended no key is made. Confirming someone and changing a key protect what is there, so they stay.
     var note: VaultKeyNote? {
+        guard var note = keyNote else { return nil }
+        if isPaused, note.action == .start || note.action == .createTeamKeys {
+            note.action = nil
+        }
+        return note
+    }
+
+    private var keyNote: VaultKeyNote? {
         guard let vault, vault.role != nil, hasSeat else { return nil }
         let reader = VaultKeyReader(vaultName: title, role: vault.role, owner: owner)
         let status = keys?.status

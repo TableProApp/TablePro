@@ -31,7 +31,7 @@ extension WelcomeViewModel {
     // The form opens on the team's copy with what its envelopes hold, so the person sees the password the team uses.
     func editTeamConnection(rowID: UUID) {
         let library = TeamLibrary.shared
-        guard let original = library.content.connection(rowID: rowID), original.canWrite else { return }
+        guard let original = library.content.connection(rowID: rowID), library.editableTeamIDs.contains(original.teamID) else { return }
         let destination = library.destination(original.teamID)
         Task { @MainActor in
             let secrets = await library.secrets(for: original)
@@ -41,8 +41,8 @@ extension WelcomeViewModel {
     }
 
     var editableTeamConnectionIds: Set<UUID> {
-        guard services.featureAccess.isAvailable(.teamLibrary) else { return [] }
-        return Set(TeamLibrary.shared.content.connections.filter(\.canWrite).map(\.connection.id))
+        let library = TeamLibrary.shared
+        return Set(library.content.connections.filter { library.editableTeamIDs.contains($0.teamID) }.map(\.connection.id))
     }
 
     func deleteTeamConnections(rowIDs: [UUID]) {

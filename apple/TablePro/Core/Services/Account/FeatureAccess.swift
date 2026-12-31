@@ -37,6 +37,13 @@ internal struct AccountState: Equatable, Sendable {
     var signedOutBy: AccountSignOutCause?
     // The core's answer, which losing the network, a lapsed plan or the device limit cannot undo.
     var hasPaid = false
+
+    var isPastDeviceLimit: Bool {
+        if case .deviceLimitReached = refresh {
+            return true
+        }
+        return false
+    }
 }
 
 // Whether the person in front of the app has paid, which losing the network cannot undo.
@@ -82,10 +89,7 @@ internal final class FeatureAccess: ObservableObject {
 
     // A licensed account whose 3 slots other devices hold: the gates point at Settings, not at a purchase.
     var isPastDeviceLimit: Bool {
-        if case .deviceLimitReached = state.refresh {
-            return true
-        }
-        return false
+        state.isPastDeviceLimit
     }
 
     var currentEntitlement: Entitlement? {

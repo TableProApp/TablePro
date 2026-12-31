@@ -8,6 +8,8 @@ import TableProFFI
 
 internal enum VaultKeyAction: Equatable {
     case start
+    // The first vault's key is the team's.
+    case createTeamKeys
     // `keysChanged`: the new key is accepted first, which is another sheet than the words of a key never compared.
     case compare(account: String, keysChanged: Bool = false)
     case showMyWords
@@ -18,6 +20,7 @@ internal enum VaultKeyAction: Equatable {
     var title: String {
         switch self {
         case .start: String(localized: "Create Key")
+        case .createTeamKeys: String(localized: "Create Team Keys")
         case .compare, .compareRestart: String(localized: "Compare Words…")
         case .showMyWords: String(localized: "Show My Words…")
         case .checkAgain: String(localized: "Check Again")
@@ -455,6 +458,14 @@ internal enum VaultText {
             return nil
         case .readingKeys:
             return note(.reading, for: reader)
+        case .noKeys(let canCreate) where teamName != nil:
+            return VaultKeyNote(
+                text: canCreate
+                    ? String(localized: "This vault has no key yet.")
+                    : String(localized: "The owner hasn't made this vault's key yet."),
+                severity: .info,
+                action: canCreate ? .createTeamKeys : nil
+            )
         case .noKeys, .noHolderLeft, .awaitingAnotherAdmin:
             guard let teamName else { return note(.stopped, for: reader) }
             return VaultKeyNote(
@@ -577,8 +588,15 @@ internal enum VaultText {
 
     // MARK: - People
 
-    // Nil for someone who opens the vault: only what is in the way is said.
-    static func status(of member: VaultMemberInfo, keys: TeamMemberKeys?, teamName: String) -> String? {
+    // Nil for someone who opens the vault: only what is in the way is said. Without a key there is nothing to open, and a
+    // reader who can't open the vault can't tell who can: the page's note says what is waited for, once.
+    static func status(
+        of member: VaultMemberInfo,
+        keys: TeamMemberKeys?,
+        teamName: String,
+        vaultHasKey: Bool,
+        readerOpensIt: Bool
+    ) -> String? {
         let isYou = member.person.isSelf
         guard member.hasSeat else {
             return String(
@@ -589,14 +607,13 @@ internal enum VaultText {
                 roleName(member.role)
             )
         }
+        guard vaultHasKey else { return nil }
         let noKeys = isYou ? String(localized: "You haven't set up your keys") : String(localized: "Hasn't set up their keys")
         guard member.hasKeys else { return noKeys }
         switch keys?.status {
         case nil, .holder: return nil
         case .awaitingConfirmation:
-            return isYou
-                ? String(localized: "You can't open it until someone confirms you")
-                : String(localized: "Can't open it until someone confirms them")
+            return readerOpensIt ? String(localized: "Can't open it until someone confirms them") : nil
         case .noKeys: return noKeys
         case .alert: return String(localized: "Keys changed")
         case .wordsDiffer: return String(localized: "Their words or keys didn't match on one of your devices")
