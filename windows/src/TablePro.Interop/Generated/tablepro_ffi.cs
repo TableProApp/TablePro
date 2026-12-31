@@ -83783,12 +83783,26 @@ internal record VaultKeyEndInfo {
         VaultPersonInfo[] People
     ) : VaultKeyEndInfo {}
     
-    public record OwnerSetsUpKeys (
-        VaultPersonInfo Owner
+    public record SettleAlert (
+        VaultPersonInfo Person
     ) : VaultKeyEndInfo {}
     
-    public record OwnerConfirmed (
-        VaultPersonInfo Owner
+    public record ConfirmFirst (
+        VaultPersonInfo[] People
+    ) : VaultKeyEndInfo {}
+    
+    public record OwnerSetsUpKeys (
+        VaultPersonInfo Owner,
+        VaultPersonInfo[] By
+    ) : VaultKeyEndInfo {}
+    
+    public record Confirm (
+        VaultPersonInfo Person,
+        VaultPersonInfo[] By
+    ) : VaultKeyEndInfo {}
+    
+    public record MakeAdmin (
+        VaultPersonInfo[] People
     ) : VaultKeyEndInfo {}
     
     public record Compare (
@@ -83799,9 +83813,12 @@ internal record VaultKeyEndInfo {
         VaultPersonInfo[] People
     ) : VaultKeyEndInfo {}
     
-    public record NobodyLeft (
-        VaultPersonInfo Signer
+    public record AddBack (
+        VaultPersonInfo Person
     ) : VaultKeyEndInfo {}
+    
+    public record KeyLost: VaultKeyEndInfo {}
+    
     
 
     
@@ -83818,24 +83835,41 @@ class FfiConverterTypeVaultKeyEndInfo : FfiConverterRustBuffer<VaultKeyEndInfo>{
                     FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
                 );
             case 2:
-                return new VaultKeyEndInfo.OwnerSetsUpKeys(
+                return new VaultKeyEndInfo.SettleAlert(
                     FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
                 );
             case 3:
-                return new VaultKeyEndInfo.OwnerConfirmed(
-                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                return new VaultKeyEndInfo.ConfirmFirst(
+                    FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
                 );
             case 4:
-                return new VaultKeyEndInfo.Compare(
-                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                return new VaultKeyEndInfo.OwnerSetsUpKeys(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream),
+                    FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
                 );
             case 5:
-                return new VaultKeyEndInfo.HolderSigns(
+                return new VaultKeyEndInfo.Confirm(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream),
                     FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
                 );
             case 6:
-                return new VaultKeyEndInfo.NobodyLeft(
+                return new VaultKeyEndInfo.MakeAdmin(
+                    FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 7:
+                return new VaultKeyEndInfo.Compare(
                     FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 8:
+                return new VaultKeyEndInfo.HolderSigns(
+                    FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 9:
+                return new VaultKeyEndInfo.AddBack(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 10:
+                return new VaultKeyEndInfo.KeyLost(
                 );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyEndInfo.Read()", value));
@@ -83847,21 +83881,34 @@ class FfiConverterTypeVaultKeyEndInfo : FfiConverterRustBuffer<VaultKeyEndInfo>{
             case VaultKeyEndInfo.Opens variant_value:
                 return 4
                     + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.People);
+            case VaultKeyEndInfo.SettleAlert variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Person);
+            case VaultKeyEndInfo.ConfirmFirst variant_value:
+                return 4
+                    + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.People);
             case VaultKeyEndInfo.OwnerSetsUpKeys variant_value:
                 return 4
-                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
-            case VaultKeyEndInfo.OwnerConfirmed variant_value:
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner)
+                    + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.By);
+            case VaultKeyEndInfo.Confirm variant_value:
                 return 4
-                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Person)
+                    + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.By);
+            case VaultKeyEndInfo.MakeAdmin variant_value:
+                return 4
+                    + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.People);
             case VaultKeyEndInfo.Compare variant_value:
                 return 4
                     + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.With);
             case VaultKeyEndInfo.HolderSigns variant_value:
                 return 4
                     + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.People);
-            case VaultKeyEndInfo.NobodyLeft variant_value:
+            case VaultKeyEndInfo.AddBack variant_value:
                 return 4
-                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Signer);
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Person);
+            case VaultKeyEndInfo.KeyLost variant_value:
+                return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyEndInfo.AllocationSize()", value));
         }
@@ -83873,25 +83920,42 @@ class FfiConverterTypeVaultKeyEndInfo : FfiConverterRustBuffer<VaultKeyEndInfo>{
                 stream.WriteInt(1);
                 FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.People, stream);
                 break;
-            case VaultKeyEndInfo.OwnerSetsUpKeys variant_value:
+            case VaultKeyEndInfo.SettleAlert variant_value:
                 stream.WriteInt(2);
-                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Person, stream);
                 break;
-            case VaultKeyEndInfo.OwnerConfirmed variant_value:
+            case VaultKeyEndInfo.ConfirmFirst variant_value:
                 stream.WriteInt(3);
+                FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.People, stream);
+                break;
+            case VaultKeyEndInfo.OwnerSetsUpKeys variant_value:
+                stream.WriteInt(4);
                 FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.By, stream);
+                break;
+            case VaultKeyEndInfo.Confirm variant_value:
+                stream.WriteInt(5);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Person, stream);
+                FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.By, stream);
+                break;
+            case VaultKeyEndInfo.MakeAdmin variant_value:
+                stream.WriteInt(6);
+                FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.People, stream);
                 break;
             case VaultKeyEndInfo.Compare variant_value:
-                stream.WriteInt(4);
+                stream.WriteInt(7);
                 FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.With, stream);
                 break;
             case VaultKeyEndInfo.HolderSigns variant_value:
-                stream.WriteInt(5);
+                stream.WriteInt(8);
                 FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.People, stream);
                 break;
-            case VaultKeyEndInfo.NobodyLeft variant_value:
-                stream.WriteInt(6);
-                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Signer, stream);
+            case VaultKeyEndInfo.AddBack variant_value:
+                stream.WriteInt(9);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Person, stream);
+                break;
+            case VaultKeyEndInfo.KeyLost variant_value:
+                stream.WriteInt(10);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyEndInfo.Write()", value));
@@ -83918,8 +83982,9 @@ internal record VaultKeyInfo {
         VaultKeyWaitInfo Wait
     ) : VaultKeyInfo {}
     
-    public record Unconfirmed: VaultKeyInfo {}
-    
+    public record Unconfirmed (
+        VaultKeyEndInfo Ends
+    ) : VaultKeyInfo {}
     
     public record KeysChanged (
         VaultPersonInfo Person
@@ -83936,6 +84001,9 @@ internal record VaultKeyInfo {
     public record Held (
         VaultKeyEndInfo? NewcomersWait
     ) : VaultKeyInfo {}
+    
+    public record Stopped: VaultKeyInfo {}
+    
     
 
     
@@ -83960,6 +84028,7 @@ class FfiConverterTypeVaultKeyInfo : FfiConverterRustBuffer<VaultKeyInfo>{
                 );
             case 4:
                 return new VaultKeyInfo.Unconfirmed(
+                    FfiConverterTypeVaultKeyEndInfo.INSTANCE.Read(stream)
                 );
             case 5:
                 return new VaultKeyInfo.KeysChanged(
@@ -83977,6 +84046,9 @@ class FfiConverterTypeVaultKeyInfo : FfiConverterRustBuffer<VaultKeyInfo>{
                 return new VaultKeyInfo.Held(
                     FfiConverterOptionalTypeVaultKeyEndInfo.INSTANCE.Read(stream)
                 );
+            case 9:
+                return new VaultKeyInfo.Stopped(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyInfo.Read()", value));
         }
@@ -83993,7 +84065,8 @@ class FfiConverterTypeVaultKeyInfo : FfiConverterRustBuffer<VaultKeyInfo>{
                 return 4
                     + FfiConverterTypeVaultKeyWaitInfo.INSTANCE.AllocationSize(variant_value.Wait);
             case VaultKeyInfo.Unconfirmed variant_value:
-                return 4;
+                return 4
+                    + FfiConverterTypeVaultKeyEndInfo.INSTANCE.AllocationSize(variant_value.Ends);
             case VaultKeyInfo.KeysChanged variant_value:
                 return 4
                     + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Person);
@@ -84006,6 +84079,8 @@ class FfiConverterTypeVaultKeyInfo : FfiConverterRustBuffer<VaultKeyInfo>{
             case VaultKeyInfo.Held variant_value:
                 return 4
                     + FfiConverterOptionalTypeVaultKeyEndInfo.INSTANCE.AllocationSize(variant_value.NewcomersWait);
+            case VaultKeyInfo.Stopped variant_value:
+                return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyInfo.AllocationSize()", value));
         }
@@ -84026,6 +84101,7 @@ class FfiConverterTypeVaultKeyInfo : FfiConverterRustBuffer<VaultKeyInfo>{
                 break;
             case VaultKeyInfo.Unconfirmed variant_value:
                 stream.WriteInt(4);
+                FfiConverterTypeVaultKeyEndInfo.INSTANCE.Write(variant_value.Ends, stream);
                 break;
             case VaultKeyInfo.KeysChanged variant_value:
                 stream.WriteInt(5);
@@ -84042,6 +84118,9 @@ class FfiConverterTypeVaultKeyInfo : FfiConverterRustBuffer<VaultKeyInfo>{
             case VaultKeyInfo.Held variant_value:
                 stream.WriteInt(8);
                 FfiConverterOptionalTypeVaultKeyEndInfo.INSTANCE.Write(variant_value.NewcomersWait, stream);
+                break;
+            case VaultKeyInfo.Stopped variant_value:
+                stream.WriteInt(9);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyInfo.Write()", value));
