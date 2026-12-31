@@ -548,6 +548,132 @@ extension GlobalStateSuites {
             #expect(fixture.selectedNames == ["beta"])
         }
 
+        enum PendingEdit: CaseIterable {
+            case submit, changeText, editInOtherWindow, switchConnection, leaveField
+        }
+
+        @Test("A submission from No Results follows only the same edit in the same window",
+              .appSettings { $0.tabs.tableClickAction = .selectOnly }, arguments: PendingEdit.allCases)
+        func submitWhileListIsUnmounted(_ edit: PendingEdit) async throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            let pane = try #require(fixture.container.shownPane)
+            fixture.container.show(nil)
+            let viewModel = SidebarViewModel.shared(
+                connectionId: fixture.connection.id, databaseType: .sqlite,
+                pendingTruncates: .constant([]), pendingDeletes: .constant([]), tableOperationOptions: .constant([:])
+            )
+            defer { SidebarViewModel.removeConnection(fixture.connection.id) }
+            fixture.tree.viewModel = viewModel
+            viewModel.searchText = "usersx"
+            fixture.container.focusSearchField()
+            func type(_ text: String) {
+                fixture.field.stringValue = text
+                fixture.container.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: fixture.field))
+            }
+            type("users")
+            #expect(fixture.pressReturnInFilter())
+            #expect(viewModel.filterQuery == "users")
+
+            switch edit {
+            case .submit: break
+            case .changeText:
+                type("user")
+                type("users")
+            case .editInOtherWindow:
+                fixture.sidebarState.searchText = "user"
+                fixture.sidebarState.searchText = "users"
+            case .switchConnection:
+                fixture.container.updateSidebarState(SharedSidebarState())
+                fixture.container.updateSidebarState(fixture.sidebarState)
+                fixture.container.focusSearchField()
+            case .leaveField:
+                fixture.window.makeFirstResponder(nil)
+            }
+            fixture.tree.searchText = "users"
+            fixture.show([fixture.tableNode("users")])
+            fixture.container.show(pane)
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+            if edit == .submit {
+                #expect(fixture.selectedNames == ["users"])
+                #expect(fixture.window.firstResponder === fixture.outlineView)
+            } else {
+                #expect(fixture.tree.selectedNodes().isEmpty)
+            }
+        }
+
+        @Test("Submitting a Redis search reveals only the first matching key's namespace path",
+              .appSettings { $0.tabs.tableClickAction = .selectOnly })
+        func submitRevealsNestedRedisKey() async throws {
+            let fixture = try Fixture(type: .redis, database: "0")
+            defer { fixture.tearDown() }
+            let driver = try #require(DatabaseManager.shared.driver(for: fixture.connection.id) as? MockDatabaseDriver)
+            driver.executeResultToReturn = QueryResult(
+                columns: ["Key", "Type"], columnTypes: [],
+                rows: ["user:profile:42", "user:profile:67", "visit:42", "z42"].map { [.text($0), .text("string")] },
+                rowsAffected: 0, executionTime: 0, error: nil
+            )
+            let keys = RedisKeyTreeViewModel()
+            await keys.loadKeys(connectionId: fixture.connection.id, databaseIndex: 0, separator: ":").value
+            fixture.sidebarState.redisKeyTreeViewModel = keys
+            fixture.tree.searchText = "42"
+            fixture.tree.refresh()
+            let section = try #require(fixture.tree.resolvedChildren(of: nil).first)
+            let roots = fixture.tree.resolvedChildren(of: section)
+            try #require(roots.count == 3)
+            #expect(!fixture.outlineView.isItemExpanded(roots[0]))
+            fixture.container.focusSearchField()
+
+            #expect(fixture.pressReturnInFilter())
+            let selected = try #require(fixture.tree.selectedNodes().first)
+            guard case .redisNode(.key(_, let fullKey, _)) = selected.kind else {
+                Issue.record("Expected a Redis key")
+                return
+            }
+            #expect(fullKey == "user:profile:42")
+            #expect(!fixture.outlineView.isItemExpanded(roots[1]))
+        }
+
+        @Test("An unread schema on screen is not a match and cannot take the keyboard")
+        func unknownSchemaKeepsFilterFocus() throws {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            let schema = DatabaseTreeNode(id: "hr", kind: .hierarchicalSchemaSection(schema: "HR"))
+            fixture.show([schema])
+            fixture.tree.searchText = "invoice"
+            #expect(fixture.tree.hierarchicalSchemaVerdict("HR") == .unknown)
+            fixture.container.focusSearchField()
+            let editor = fixture.window.firstResponder
+
+            #expect(fixture.pressReturnInFilter())
+            #expect(fixture.window.firstResponder === editor)
+            #expect(fixture.tree.selectedNodes().isEmpty)
+        }
+
+        @Test("An empty matching schema wins over its visible parent database")
+        func submitPicksMatchingSchema() async throws {
+            let fixture = try Fixture(type: .pglite, database: "production")
+            defer { fixture.tearDown() }
+            let id = fixture.connection.id
+            let driver = try #require(DatabaseManager.shared.driver(for: id) as? MockDatabaseDriver)
+            driver.databasesToReturn = ["production"]
+            driver.schemasToReturn = ["billing"]
+            fixture.sidebarState.sidebarLayout = .tree
+            let service = fixture.tree.service
+            await service.loadDatabases(connectionId: id, databaseType: .pglite)
+            await service.loadSchemas(connectionId: id, database: "production")
+            fixture.tree.searchText = "billing"
+            fixture.tree.refresh()
+            fixture.container.focusSearchField()
+
+            #expect(fixture.pressReturnInFilter())
+            #expect(fixture.tree.selectedNodes().map(\.id) == [DatabaseTreeNode.schemaId(database: "production", schema: "billing")])
+            await service.handleDisconnect(connectionId: id)
+            ExternalSchemaTracker.shared.reset(connectionId: id)
+        }
+
         @Test("When only an empty container matches, first Return selects that container",
               .appSettings { $0.tabs.tableClickAction = .selectOnly })
         func selectsEmptyContainerFallback() throws {

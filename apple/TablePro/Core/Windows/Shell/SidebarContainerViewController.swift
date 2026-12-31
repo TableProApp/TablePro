@@ -45,6 +45,7 @@ internal final class SidebarContainerViewController: NSViewController {
     // The navigator the field's focus was last written for; a rebind to another connection does not move it.
     private var focusScope: SidebarNavigator?
     private var observationTask: Task<Void, Never>?
+    private var pendingFilterSubmit: AnyCancellable?
     private var filterPopover: NSPopover?
     private var listAboveFilterBar: NSLayoutConstraint?
     private var listAtBottom: NSLayoutConstraint?
@@ -245,7 +246,10 @@ internal final class SidebarContainerViewController: NSViewController {
         filterPopover?.close()
         filterPopover = nil
         // The connection the field leaves would never hear its editing end.
-        if state !== sidebarState { writeFilterFocus(false) }
+        if state !== sidebarState {
+            pendingFilterSubmit = nil
+            writeFilterFocus(false)
+        }
         self.sidebarState = state
         guard let state else {
             searchField.isEnabled = false
@@ -320,6 +324,7 @@ internal final class SidebarContainerViewController: NSViewController {
 
         // The field keeps editing through a navigator switch, so the focus follows the list it now filters.
         if state.selectedNavigator != focusScope {
+            pendingFilterSubmit = nil
             focusScope = state.selectedNavigator
             writeFilterFocus(isObjects && searchField.currentEditor() != nil)
         }
@@ -398,6 +403,7 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
     }
 
     func controlTextDidEndEditing(_ obj: Notification) {
+        pendingFilterSubmit = nil
         writeFilterFocus(false)
     }
 
@@ -416,6 +422,7 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
 
     @discardableResult
     private func submitFilter() -> Bool {
+        pendingFilterSubmit = nil
         if let tree = mountedObjectTree {
             return tree.focusFromSearch()
         }
@@ -423,7 +430,20 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
             let hasQuery = !(sidebarState?.queriesSearchText.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
             return queries.focusFromSearch(hasQuery: hasQuery)
         }
-        return false
+        // No Results replaces the outline. The connection's model can still apply the last edit now.
+        guard let state = sidebarState, state.selectedNavigator == .objects,
+              let model = SidebarViewModel.existing(for: state.connectionId) else { return false }
+        pendingFilterSubmit = model.objectListMounted
+            .prefix(untilOutputFrom: state.$searchText.dropFirst())
+            .sink { [weak self, weak state] in
+                guard let self, let tree = self.mountedObjectTree else { return }
+                self.pendingFilterSubmit = nil
+                guard let state, state.selectedNavigator == .objects,
+                      tree.sidebarState === state, self.searchField.currentEditor() != nil else { return }
+                tree.focusFromSearch()
+            }
+        model.flushFilterQuery()
+        return true
     }
 
     private func writeSearchText(_ text: String) {

@@ -5,6 +5,7 @@ import os
 import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUtilities
 
 @MainActor
 final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
@@ -831,20 +832,12 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
                 didRefresh = true
             }
         }
-        let targetRow: Int?
-        if !searchText.isEmpty {
-            if !didRefresh {
-                outlineView.beginUpdates()
-                applyDesiredExpansion()
-                outlineView.endUpdates()
-            }
-            targetRow = firstRow(in: outlineView, where: { DatabaseTreeSelection.isObject($0.kind) })
-                ?? firstRow(in: outlineView, where: { DatabaseTreeSelection.isSelectable($0.kind) })
-        } else if outlineView.selectedRowIndexes.isEmpty {
-            targetRow = firstRow(in: outlineView, where: { DatabaseTreeSelection.isSelectable($0.kind) })
-        } else {
-            targetRow = nil
+        if !searchText.isEmpty, !didRefresh {
+            outlineView.beginUpdates()
+            applyDesiredExpansion()
+            outlineView.endUpdates()
         }
+        let targetRow = firstMatch(in: outlineView)
         if !searchText.isEmpty, targetRow == nil { return false }
         guard window.makeFirstResponder(outlineView) else { return false }
         if let targetRow {
@@ -853,9 +846,44 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
         return true
     }
 
-    private func firstRow(in outlineView: NSOutlineView, where matches: (DatabaseTreeNode) -> Bool) -> Int? {
-        (0..<outlineView.numberOfRows).first { row in
-            (outlineView.item(atRow: row) as? DatabaseTreeNode).map(matches) ?? false
+    private func firstMatch(in outlineView: NSOutlineView) -> Int? {
+        let search = SidebarSearch(searchText)
+        if search.isEmpty, !outlineView.selectedRowIndexes.isEmpty { return nil }
+        var container: Int?
+        var row = 0
+        while row < outlineView.numberOfRows {
+            defer { row += 1 }
+            guard let node = outlineView.item(atRow: row) as? DatabaseTreeNode else { continue }
+            if search.isEmpty {
+                if DatabaseTreeSelection.isSelectable(node.kind) { return row }
+                continue
+            }
+            if DatabaseTreeSelection.isObject(node.kind) { return row }
+            // Redis rebuilds the tree from matching keys. Follow just the first key's path as its rows appear.
+            if case .redisNode(.namespace) = node.kind, !outlineView.isItemExpanded(node) {
+                isApplyingExpansion = true
+                outlineView.expandItem(node)
+                isApplyingExpansion = false
+            } else if container == nil, matchesContainer(node.kind, search: search) {
+                container = row
+            }
+        }
+        return container
+    }
+
+    // Ancestors and unread schemas stay visible even when their own names do not match.
+    private func matchesContainer(_ kind: DatabaseTreeNode.Kind, search: SidebarSearch) -> Bool {
+        switch kind {
+        case .database(let database):
+            return search.qualified == nil && search.matchesName(database.name)
+        case .schema(let database, let schema):
+            return search.matchesContainer(database: database, schema: schema)
+        case .hierarchicalSchemaSection(let schema):
+            return search.matchesContainer(database: browsingDatabase, schema: schema)
+        case .tableFolder(let ref):
+            return search.qualified == nil && search.matchesName(ref.folder.name)
+        default:
+            return false
         }
     }
 
