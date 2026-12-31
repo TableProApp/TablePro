@@ -465,6 +465,15 @@ impl World {
             | VaultKey::Held {
                 newcomers_wait: Some(ends),
             } => ends.clone(),
+            // Their app reported it, so whoever has the key is asked to confirm them again.
+            VaultKey::Stopped => {
+                for by in 0..NAMES.len() {
+                    if by != who && self.people[by].role.is_some_and(Role::manages_keys) {
+                        self.confirm(by, who).await;
+                    }
+                }
+                return;
+            }
             _ => return,
         };
         match ends {
@@ -781,11 +790,12 @@ async fn stuck(met: bool, steps: &[Step]) -> Option<String> {
             world.follow(*computer, key, round >= ROUNDS / 3).await;
         }
     }
-    let held = world
-        .people
-        .iter()
-        .flat_map(|person| &person.computers)
-        .any(|computer| computer.held.is_some());
+    // A recovery opens only the newest keys (0100), so a computer may have a version it can't open.
+    let opens = |at| !matches!(says.get(&at), Some(VaultKey::Unconfirmed { .. }));
+    let held = world.people.iter().enumerate().any(|(who, person)| {
+        let mut computers = person.computers.iter().enumerate();
+        computers.any(|(at, computer)| computer.held.is_some() && opens((who, at)))
+    });
     (held || !says.values().any(or_delete)).then(|| world.told(&says))
 }
 
@@ -1006,6 +1016,23 @@ async fn whoever_a_newer_version_left_out_is_confirmed_again() {
     for steps in orders {
         assert_eq!(stuck(true, steps).await, None, "{steps:?}");
     }
+}
+
+// The editor was given a key only its creator founded, and recovered on a new computer before the creator reset theirs.
+// A rotation is theirs to do then (0056), but their app refuses the key, so the Owner's app doesn't wait for it.
+#[tokio::test]
+async fn the_owner_changes_a_key_nobody_new_can_check_without_waiting_for_whoever_recovered() {
+    let (creator, editor) = (1, 4);
+    let steps = [
+        Step::Sync(OWNER),
+        Step::Confirm {
+            by: creator,
+            who: editor,
+        },
+        Step::Reset(creator),
+        Step::NewComputer(editor),
+    ];
+    assert_eq!(stuck(true, &steps).await, None);
 }
 
 // Nobody has a key both founders left behind.

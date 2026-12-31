@@ -640,8 +640,9 @@ impl KeyService {
             let mut txn = self.begin().await?;
             self.owes_rotation(&mut *txn, team).await?
         };
-        let due = owed || roster.rotation_due || self.founds_anew(team, &roster).await?;
-        if due && self.may_rotate_unprompted(team, &roster).await? {
+        let anew = self.founds_anew(team, &roster).await?;
+        let due = owed || roster.rotation_due || anew;
+        if due && self.may_rotate_unprompted(team, &roster, anew).await? {
             let version = self.team_version(team).await?;
             if self.rotation_backs_off(team, version) {
                 return Ok(());
@@ -791,7 +792,8 @@ impl KeyService {
     // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates. So
     // does one that waited for the person at this version, whom only they could tell that nobody is left (0108). One
     // that cannot open the version in force leaves the team to an owner or admin, who reads its report (0100).
-    async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster) -> Result<bool, SyncError> {
+    // `anew` waits for no member who recovered: their new device refuses the version too, so it never changes the key.
+    async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster, anew: bool) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let pending = txn.scan(&RowRange::Table(Table::KeyPending)).await?;
         if pending.iter().any(|row| {
@@ -819,7 +821,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
+        if !anew && roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
             return Ok(false);
         }
         Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)
