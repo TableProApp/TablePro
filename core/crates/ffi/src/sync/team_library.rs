@@ -1149,6 +1149,8 @@ mod tests {
         let info = team_info(
             TeamLibraryTeam {
                 team: TeamId(Uuid::from_u128(5)),
+                vault_of: None,
+                vault_name: None,
                 name: Some("Acme".to_owned()),
                 role: Some(Role::Editor),
                 writable: true,
