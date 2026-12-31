@@ -313,7 +313,7 @@ async fn a_copied_row_keeps_its_arrays() {
     connection.close().await.expect("a close");
 }
 
-// 26.3 reads most of these as a neighbouring float where a parameter or a cast names the type.
+// 26.3 reads some of these as a neighbouring float where a parameter or a cast names the type.
 #[tokio::test]
 #[ignore = "requires docker"]
 async fn a_float_keeps_every_bit_and_finds_its_row() {
@@ -330,11 +330,17 @@ async fn a_float_keeps_every_bit_and_finds_its_row() {
     .await;
     let floats: Vec<(f64, f32)> = (-37_i32..=37)
         .map(|step| {
-            let wide = format!("1.2345678901234567e{}", step * 8);
-            let narrow = format!("1.2345679e{step}");
+            let leading = 1.0 + (f64::from(step) * 0.618_033_988_749_894_9).rem_euclid(1.0) * 8.0;
+            let wide = format!("{leading:.16}e{}", step * 8);
+            let narrow = format!("{leading:.7}e{step}");
             (wide.parse().expect("a float"), narrow.parse().expect("a float"))
         })
-        .chain([(-0.0, -0.0), (1e23, f32::MAX), (f64::MAX, f32::from_bits(1))])
+        .chain([
+            (9.006184501867081e127, 9.561441e17),
+            (7.626102389080044e-21, 8.106354e-24),
+            (f64::MAX, f32::MAX),
+            (0.5, -0.0),
+        ])
         .collect();
     let mut sorted = floats.clone();
     sorted.sort_by(|left, right| left.0.total_cmp(&right.0));
