@@ -7,7 +7,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use serde_json::json;
 use tablepro_core::sql_syntax::StatementAccess;
 use tablepro_core::{
     DriverError, QueryResult, ReadOnlyRefusal, ResultSink, RunEnd, RunOptions, RunSummary, TransactionState, UserSql,
@@ -20,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::endpoint::SurrealEndpoint;
 use crate::errors::{is_statement_failure, statement_error};
 use crate::rows::flatten;
+use crate::rpc::Variables;
 use crate::scope::Scope;
 
 pub(crate) struct EditorRun {
@@ -52,14 +52,10 @@ impl EditorRun {
             .deadline
             .map(|bound| started + bound)
             .or_else(|| self.statement_timeout.map(|bound| Instant::now() + bound));
-        #[expect(
-            clippy::disallowed_types,
-            reason = "empty bindings object; the query takes no parameters"
-        )]
-        let sending = self
-            .endpoint
-            .client()
-            .query(RequestStage::Statement, &self.scope, sql.as_str(), json!({}));
+        let sending =
+            self.endpoint
+                .client()
+                .query(RequestStage::Statement, &self.scope, sql.as_str(), Variables::new());
         let results = tokio::select! {
             biased;
             outcome = sending => outcome,

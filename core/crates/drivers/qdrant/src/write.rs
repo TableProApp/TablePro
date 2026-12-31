@@ -100,7 +100,8 @@ async fn probe_count(
     if let Some(count) = result.get("count").and_then(Json::as_u64) {
         return Ok(count);
     }
-    Ok(point::points_of(&result).len() as u64)
+    let raw = answer.result_raw(RequestStage::Statement)?;
+    Ok(point::points_of(&raw).len() as u64)
 }
 
 fn request_of(statement: &Statement, index: usize) -> Result<Request, DriverError> {
