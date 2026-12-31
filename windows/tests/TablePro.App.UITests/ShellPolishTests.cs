@@ -69,25 +69,49 @@ public sealed partial class ShellTests
 
         app.Find("EngineSearch", form).Focus();
         app.Chord(form, () => app.Find("FromUrlButton", form).Properties.HasKeyboardFocus.ValueOrDefault, VirtualKeyShort.TAB);
-        app.Chord(form, EngineHasFocus, VirtualKeyShort.TAB);
+        app.Chord(form, () => FocusedId().StartsWith("Engine_", StringComparison.Ordinal), VirtualKeyShort.TAB);
+        // WinUI's grouped lists stop the arrow keys at each heading, where Enter does nothing.
+        Assert.True(Downs(OnHeading), "The Down key met no heading.");
+        var heading = FocusedName();
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        Thread.Sleep(1_000);
+        Assert.True(OnHeading());
+        Assert.Equal(heading, FocusedName());
+        Assert.True(InView("EngineGrid"));
+        Assert.Null(app.TryFind("NameBox", form));
+
         Assert.True(
-            Retry.WhileFalse(
-                () =>
-                {
-                    Keyboard.Type(VirtualKeyShort.DOWN);
-                    return InView("Engine_cassandra");
-                },
-                AppSession.Wait,
-                throwOnTimeout: false).Success,
-            "The Down key did not reach Cassandra.");
-        Assert.True(EngineHasFocus());
+            Downs(() => FocusedId() is "Engine_bigtable" or "Engine_cassandra"),
+            $"The Down key stopped at {app.Window.Automation.FocusedElement()}.");
+        Assert.True(InView("Engine_cassandra"));
         app.Screenshot("13-engine-keys", form);
 
         bool InView(string id) => app.TryFind(id, form) is { IsOffscreen: false };
 
-        bool EngineHasFocus() => AppSession.Holds(() =>
-            app.Window.Automation.FocusedElement()?.Properties.AutomationId.ValueOrDefault
-                ?.StartsWith("Engine_", StringComparison.Ordinal) == true);
+        bool Downs(Func<bool> landed) => Retry.WhileFalse(
+            () =>
+            {
+                Keyboard.Type(VirtualKeyShort.DOWN);
+                FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+                return landed();
+            },
+            AppSession.Wait,
+            throwOnTimeout: false).Success;
+
+        bool OnHeading() => AppSession.Holds(() =>
+            app.Window.Automation.FocusedElement()?.Properties.ControlType.ValueOrDefault == ControlType.Group);
+
+        string FocusedId() => Focused(element => element.Properties.AutomationId.ValueOrDefault);
+
+        string FocusedName() => Focused(element => element.Properties.Name.ValueOrDefault);
+
+        string Focused(Func<AutomationElement, string?> read)
+        {
+            var text = string.Empty;
+            AppSession.Holds(() =>
+                (text = app.Window.Automation.FocusedElement() is { } element ? read(element) ?? string.Empty : string.Empty).Length > 0);
+            return text;
+        }
 
         bool Turned(double lines, string id) => Retry.WhileFalse(
             () =>
