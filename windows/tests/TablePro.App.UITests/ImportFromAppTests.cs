@@ -69,10 +69,10 @@ public sealed partial class ShellTests
     public void AnImportScrollsToItsConnectionsBelowALongList()
     {
         using var app = AppSession.Launch("Light");
-        Import("first.ncx", [.. Enumerable.Range(1, 60).Select(number => $"shard-{number:00}")]);
+        Import("first.ncx", [.. Enumerable.Range(1, 300).Select(number => $"shard-{number:000}")]);
         Import("second.ncx", "zulu");
 
-        // The tree makes only the rows it shows, so a row it didn't scroll to is not there.
+        // The tree makes the rows near what it shows, so one this far down is there only once it scrolled.
         Assert.False(app.FindByNamePrefix("zulu,", app.Find("ConnectionTree")).IsOffscreen);
         app.Screenshot("114-import-scrolled-to");
 
