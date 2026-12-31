@@ -10,6 +10,7 @@ Three layers, three tools. Each crate's test policy follows from its position in
 | `ssh` | OpenSSH transport | Unit tests, `testcontainers-rs` tests against an OpenSSH server | Yes |
 | `test-fixtures` | Containers for the other crates' tests | `testcontainers-rs` tests of the fixtures themselves | Yes |
 | `account` | Sign-in, tokens, device, entitlement, gate | Unit tests, among them tablepro-cloud's entitlement vectors and the loopback listener over real sockets, plus tests against a local tablepro-cloud through a headless browser | Yes, the unit tests |
+| `live-text` | The merge of a shared query | A simulated server and network, and a second, slow version of the merge that has to agree ([The merge](#the-merge)) | Yes |
 | `session` | Sessions, connect, health | Unit tests over the fakes in `tablepro-test-support` and `tablepro_session::fakes`, plus `testcontainers-rs` tests | Yes |
 | `drivers/<engine>` | Real engines | Unit tests, the conformance suites, `testcontainers-rs` integration tests | Yes |
 | `app` | GTK 4 widgets | `#[gtk4::test]` widget tests; pure logic is unit-tested | Yes |
@@ -416,6 +417,30 @@ Every fixture starts its container through `tablepro_test_fixtures::start_contai
 A test that panics hard can still leave a container behind. `podman container prune` clears them.
 
 Tests run inside a container reach the fixtures through the bridge gateway, such as `172.17.0.1`, which the test certificate does not name. A Verify full case on a direct route where the driver takes no server name override there (MySQL, MongoDB, and the system trust tests) then fails with `NameMismatch`. CI runs the suites on the runner itself, where the fixtures answer on `localhost`.
+
+## The merge
+
+`core/crates/live-text/tests/merge/` plays 2 to 8 people on a simulated server. Batches come late, get lost or arrive twice, people go offline, crash and join late, and some runs have a broken app in them. In the end every device has to have the text that `slow.rs` builds from the log. That second version shares no merge code with the crate. Devices crash through `State::write` and `State::read`, and in some runs every letter typed is a different one, so a letter that is lost or there twice shows.
+
+`tests/small/` builds the crate's sources again with limits of 9 batches, 3 edits and 200 bytes, and plays the same runs. There batches come back and sending stops all the time, and the server sometimes numbers a batch it should refuse. A new limit goes into both lists.
+
+One seed drives a run. A run that fails prints its seed:
+
+```bash
+LIVE_TEXT_SEED=1234 cargo test --locked -p live-text --test merge every_device_ends_with_the_text
+LIVE_TEXT_RUNS=1000000 cargo test --locked --release -p live-text --test merge over_many_runs -- --ignored --nocapture
+cargo test --locked --release -p live-text measure -- --ignored --nocapture --test-threads=1
+```
+
+A seed that failed in `tests/small/` needs `--test small`. The second line plays seeds from 1,000,000 on, or from `LIVE_TEXT_FROM`. The third prints how long a merge, a join and the worst batches take. Fix a seed that failed by adding a small test of its own, since the next change to the simulator gives every seed another run.
+
+What reads a message or a stored state also has fuzz targets, `messages` and `session`:
+
+```bash
+cd core/crates/live-text && ASAN_OPTIONS=quarantine_size_mb=16 cargo +nightly fuzz run session -- -rss_limit_mb=512 -max_total_time=600
+```
+
+Without that option AddressSanitizer keeps up to 256 MB of freed memory, and the run stops with a false out-of-memory.
 
 ## The script planner
 

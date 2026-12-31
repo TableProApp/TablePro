@@ -1,0 +1,11 @@
+[package]
+name = "live-text"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No dependencies, on purpose (core ADR 0164).
+
+[lints]
+workspace = true

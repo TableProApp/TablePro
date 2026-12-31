@@ -25,9 +25,9 @@ SKIP=""
 KEEP=""
 # Test-only paths of the core the apps link: the sync fakes, the key vectors with their script and fuzz targets, and
 # the records' fixtures.
-CORE_TEST_ONLY='core/crates/sync/testing/|core/crates/keys/(vectors|fuzz|scripts)/|core/crates/records/fixtures/'
-# The keys' cargo-fuzz project is its own workspace, which no distribution build reads.
-FUZZ='core/crates/keys/fuzz/'
+CORE_TEST_ONLY='core/crates/sync/testing/|core/crates/keys/(vectors|fuzz|scripts)/|core/crates/live-text/fuzz/|core/crates/records/fixtures/'
+# Each cargo-fuzz project is its own workspace, which no distribution build reads.
+FUZZ='core/crates/(keys|live-text)/fuzz/'
 case "$SUITE" in
     macos|macos-ui)
         PATTERNS=('apple/TablePro/' 'apple/TableProDockTile/' 'apple/TableProTests/' 'apple/TableProUITests/' 'apple/TestPlans/'
