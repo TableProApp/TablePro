@@ -1152,10 +1152,11 @@ async fn whoever_the_owner_compared_to_take_the_key_keeps_it() {
 }
 
 // The Owner compared the admin's identity key, which removing a device leaves as it was. Whom the admin let in before may
-// be the lost device's doing.
+// be the lost device's doing. The creator's new computer changes no key: it waits for them to confirm the second admin
+// again (0108), and they are taken out meanwhile.
 #[tokio::test]
 async fn whoever_the_owner_compared_keeps_the_key_after_removing_a_device() {
-    let (admin, editor) = (2, 4);
+    let (admin, second, editor) = (2, 3, 4);
     let confirm = |by, who| Step::Confirm { by, who };
     let steps = [
         confirm(CREATOR, admin),
@@ -1164,18 +1165,14 @@ async fn whoever_the_owner_compared_keeps_the_key_after_removing_a_device() {
         Step::Due,
         Step::Sync(admin),
         Step::Sync(OWNER),
+        Step::Sync(CREATOR),
+        confirm(CREATOR, second),
+        Step::Sync(OWNER),
         Step::Compare { by: OWNER, who: admin },
         Step::NewComputer(CREATOR),
-        // An Editor's app brings the new certificate and changes no key.
-        Step::Role(CREATOR, Some(Role::Editor)),
         Step::Sync(CREATOR),
         Step::Role(CREATOR, None),
     ];
-    let mut world = World::new(true).await;
-    for step in steps {
-        world.take(step).await;
-    }
-    assert!(world.has_second_certificate(CREATOR));
     let state = |world: &World| {
         let (versions, given) = world.on_server();
         let (newest, signed) = versions.last_key_value().unwrap();
@@ -1183,9 +1180,16 @@ async fn whoever_the_owner_compared_keeps_the_key_after_removing_a_device() {
         has.sort_unstable();
         (newest.get(), world.who(signed.by), has)
     };
+    let mut world = World::new(true).await;
+    for step in steps {
+        world.take(step).await;
+    }
+    assert!(world.has_second_certificate(CREATOR));
     let (newest, signer, has) = state(&world);
     assert_eq!((newest, signer), (2, admin));
-    assert!(has.contains(&(editor, 1)), "{has:?}");
+    for who in [second, editor] {
+        assert!(has.contains(&(who, 1)), "{has:?}");
+    }
 
     let person = &world.people[admin];
     removes_a_device(&person.computers[0].device, person.recovery.clone(), world.vault).await;
