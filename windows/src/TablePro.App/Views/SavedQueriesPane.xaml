@@ -91,6 +91,7 @@
             <TreeView.ItemTemplate>
                 <DataTemplate x:DataType="local:SavedQueryItem">
                     <TreeViewItem
+                        AutomationProperties.HeadingLevel="{x:Bind HeadingLevel}"
                         AutomationProperties.Name="{x:Bind AccessibleName}"
                         ContextRequested="OnRowContextRequested"
                         DoubleTapped="OnRowDoubleTapped"

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -690,6 +691,10 @@ public sealed partial class SavedQueryItem
 
     public Windows.UI.Text.FontWeight TitleWeight =>
         Row.Kind == QueryRowKind.Section ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+
+    // Under the pane's own title.
+    public AutomationHeadingLevel HeadingLevel =>
+        Row.Kind == QueryRowKind.Section ? AutomationHeadingLevel.Level3 : AutomationHeadingLevel.None;
 
     // A query's first line of text under its name, or who last changed a team's.
     public string Detail { get; }

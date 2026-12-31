@@ -9356,7 +9356,7 @@ New fingerprint: {2}</value>
     <value>You have no seat on this team's plan. Ask an owner or admin for one.</value>
   </data>
   <data name="Error_sync_license_expired" xml:space="preserve">
-    <value>Your plan no longer includes TablePro Sync uploads. Your data stays on this computer.</value>
+    <value>TablePro Sync takes no changes, because your plan or the server's license no longer covers it. Your data stays on this computer.</value>
   </data>
   <data name="Error_sync_device_removed" xml:space="preserve">
     <value>This computer was removed from your account. Sign out, then sign in again.</value>
@@ -9482,7 +9482,7 @@ New fingerprint: {2}</value>
     <value>Team Library hasn't loaded yet. Try again in a moment.</value>
   </data>
   <data name="Error_sync_team_library_pull_only" xml:space="preserve">
-    <value>Your team's plan no longer allows changes. Team Library still downloads.</value>
+    <value>Team Library takes no changes, because your team's plan or the server's license no longer covers it. It still downloads.</value>
   </data>
   <data name="Error_sync_team_library_malformed" xml:space="preserve">
     <value>Team Library holds an item this version can't read.</value>
@@ -11868,8 +11868,23 @@ New fingerprint: {2}</value>
   <data name="TeamProblem_ServerTooOld" xml:space="preserve">
     <value>This server is too old for this team's encrypted library. Ask your administrator to update it.</value>
   </data>
+  <data name="QueryMoveWaitingOffline" xml:space="preserve">
+    <value>TablePro couldn't reach the server. It finishes the move by itself once it can.</value>
+  </data>
+  <data name="QueryMoveWaitingAfter" xml:space="preserve">
+    <value>TablePro finishes the move by itself after that.</value>
+  </data>
+  <data name="TeamWaits_offline" xml:space="preserve">
+    <value>TablePro couldn't reach the team library.</value>
+  </data>
+  <data name="TeamWaits_busy" xml:space="preserve">
+    <value>The team library is busy right now.</value>
+  </data>
+  <data name="TeamWaits_server" xml:space="preserve">
+    <value>The team library had a problem on its side.</value>
+  </data>
   <data name="TeamPublishKept" xml:space="preserve">
-    <value>Your changes stay on this computer until then.</value>
+    <value>Your changes stay on this computer until they're sent.</value>
   </data>
   <data name="TeamPublishAskOwnerToEncrypt" xml:space="preserve">
     <value>Nothing was shared. Ask the team's owner to turn on encryption first.</value>

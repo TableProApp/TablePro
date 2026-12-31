@@ -165,6 +165,35 @@ public sealed partial class LocalizationTests
         Assert.Equal(TeamProblems.SaysWhereEditsStay(code), text.Contains("your edits", StringComparison.Ordinal));
     }
 
+    // TablePro tries again by itself, so the reason for a wait never asks the person to.
+    [Fact]
+    public void NoReasonForAWaitAsksToTryAgain()
+    {
+        string[] retried =
+        [
+            "sync.network", "sync.server", "sync.rate_limited", "sync.restore_check_unavailable", "sync.use_dpop_nonce",
+            "sync.idempotency_in_progress",
+        ];
+
+        foreach (var code in retried)
+        {
+            var text = s_strings.Value.GetValueOrDefault(TeamProblems.WaitKey(code) ?? "Error_" + code.Replace('.', '_'));
+            Assert.False(string.IsNullOrEmpty(text));
+            Assert.DoesNotContain("try again", text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    // The code doesn't say which of the two ended.
+    [Theory]
+    [InlineData("sync.license_expired")]
+    [InlineData(TeamLibraryModel.PullOnly)]
+    public void ASyncThatTakesNoChangesNamesThePlanAndTheServersLicense(string code)
+    {
+        var text = s_strings.Value["Error_" + code.Replace('.', '_')];
+        Assert.Contains("plan", text, StringComparison.Ordinal);
+        Assert.Contains("the server's license", text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void EveryValueTheApprovalsPageShowsHasItsWords()
     {
