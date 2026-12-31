@@ -10633,21 +10633,14 @@ New fingerprint: {2}</value>
     <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamMismatchMessage" xml:space="preserve">
-    <value>This computer shares nothing with them until their words match. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server.</value>
+    <value>This computer won't give them the key of any team you share until their words match. Another owner or admin still can. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server.</value>
   </data>
-  <data name="TeamCompareAgain" xml:space="preserve">
-    <value>Compare again...</value>
-  </data>
-  <data name="TeamCompareAgainTitle" xml:space="preserve">
-    <value>Compare the words of {0} again</value>
-    <comment>{0} is the member's name.</comment>
-  </data>
-  <data name="TeamCompareAgainMessage" xml:space="preserve">
+  <data name="TeamCompareWordsMessage" xml:space="preserve">
     <value>Ask {0} to check their own words under Settings &gt; Sync &gt; Team keys &gt; Show my words, then compare them with these.</value>
     <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamWordsDiffered" xml:space="preserve">
-    <value>Their words didn't match when you compared them, so this computer shares nothing with them until they do.</value>
+    <value>Their words or keys didn't match on one of your devices. This computer won't give them a team key until they do.</value>
   </data>
   <data name="TeamWordsDontMatchName" xml:space="preserve">
     <value>The words of {0} don't match</value>
@@ -10686,6 +10679,9 @@ New fingerprint: {2}</value>
   <data name="TeamHeldRestartTitle" xml:space="preserve">
     <value>The team key was started over</value>
   </data>
+  <data name="TeamHeldRestartMismatchTitle" xml:space="preserve">
+    <value>Don't use the new team key</value>
+  </data>
   <data name="TeamHeldRestartGone" xml:space="preserve">
     <value>This computer no longer holds a restarted team key.</value>
   </data>
@@ -10714,7 +10710,7 @@ New fingerprint: {2}</value>
     <comment>{0} is the list of members.</comment>
   </data>
   <data name="TeamRestartWordsDiffered" xml:space="preserve">
-    <value>Left out because their words didn't match: {0}. Compare again on this page.</value>
+    <value>Left out until their words match: {0}. Compare them on this page.</value>
     <comment>{0} is the list of members.</comment>
   </data>
   <data name="TeamRestartButton" xml:space="preserve">
@@ -10870,7 +10866,7 @@ New fingerprint: {2}</value>
     <value>Keys changed</value>
   </data>
   <data name="TeamMemberStatus_WordsDiffer" xml:space="preserve">
-    <value>Their words didn't match when you compared them</value>
+    <value>Their words or keys didn't match on one of your devices</value>
   </data>
   <data name="TeamMemberStatus_UpdateNeeded" xml:space="preserve">
     <value>May use a newer TablePro. Update this computer to share keys with this person.</value>
@@ -10889,6 +10885,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamNotice_KeysChanged" xml:space="preserve">
     <value>The keys of {0} changed. Compare their words before sharing team keys with them.</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamNotice_WordsDiffer" xml:space="preserve">
+    <value>The words or keys of {0} didn't match on one of your devices. Compare their words.</value>
     <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamNotice_RecoveryKeyReplaced" xml:space="preserve">
@@ -12458,8 +12458,16 @@ New fingerprint: {2}</value>
     <value>If these keys belong to someone else, that person can open the whole library of every encrypted team you share with {0}: connections, queries and saved passwords.</value>
     <comment>{0} is the member's name.</comment>
   </data>
+  <data name="TeamUncomparedWarningPasswords" xml:space="preserve">
+    <value>If these keys belong to someone else, that person can open every password saved for a team you share with {0}.</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamUncomparedWarningTrust" xml:space="preserve">
+    <value>If these keys belong to someone else, this computer trusts that person's keys as those of {0} from now on.</value>
+    <comment>{0} is the member's name.</comment>
+  </data>
   <data name="TeamUncomparedMessage" xml:space="preserve">
-    <value>Only the six words show whose keys these are. Ask {0} to read them to you in a call or in person.</value>
+    <value>Only the six words show whose keys these are. Ask {0} to read them to you in a call or in person. If their words didn't match before, don't accept without comparing.</value>
     <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamUncomparedAccept" xml:space="preserve">

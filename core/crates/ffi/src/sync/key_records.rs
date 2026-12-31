@@ -9,7 +9,8 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::key_flows::{
     AccountDevice, ApprovalRequest, ApprovalSession, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, HeldRestart,
     KeyChange, KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, PendingReset, RecoveryKeyDraft,
-    ResetKind, ResetState, ReviewedDevice, SessionEnd, SessionPhase, SessionRole, SignOutOutcome, TypedBack,
+    ResetKind, ResetState, ReviewedDevice, ScannedCode, SessionEnd, SessionPhase, SessionRole, SignOutOutcome,
+    TypedBack,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyVersionState, StoppedCause};
@@ -19,7 +20,7 @@ use super::keys::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, FingerprintInfo, FinishOutcomeTag, GenesisOutcomeTag,
     HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, KeyVersionStateTag,
     MemberKeyStatusTag, PendingResetInfo, RecoveryKeyDraftInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo,
-    SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, TeamRoleTag,
+    ScannedCodeInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, TeamRoleTag,
 };
 
 fn malformed(what: &'static str) -> SyncError {
@@ -127,6 +128,19 @@ impl From<SignOutOutcome> for SignOutOutcomeTag {
         match outcome {
             SignOutOutcome::Revoked => Self::Revoked,
             SignOutOutcome::ErasedOffline => Self::ErasedOffline,
+        }
+    }
+}
+
+impl From<ScannedCode> for ScannedCodeInfo {
+    fn from(code: ScannedCode) -> Self {
+        match code {
+            ScannedCode::Matches => Self::Matches,
+            ScannedCode::Differs => Self::Differs,
+            ScannedCode::Own => Self::Own,
+            ScannedCode::Someone(account) => Self::Someone {
+                account: account.to_wire(),
+            },
         }
     }
 }
@@ -388,6 +402,7 @@ impl From<HeldRestart> for HeldRestartInfo {
             signer: restart.signer.to_wire(),
             signer_ik: b64::encode(&restart.signer_ik.0),
             words: restart.words.into(),
+            words_differed: restart.words_differed,
         }
     }
 }

@@ -15,7 +15,7 @@ use crate::api::error::SyncError;
 use crate::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
     KeyNotice, KeyState, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds, RecordToOpen, RecordToSeal,
-    RecoveryKeyDraft, RotationDraft, SealedOut, SignOutOutcome, TypedBack,
+    RecoveryKeyDraft, RotationDraft, ScannedCode, SealedOut, SignOutOutcome, TypedBack,
 };
 use crate::api::scopes::SignInMethod;
 use crate::api::transport::DpopKey;
@@ -83,7 +83,7 @@ impl AccountFlows for KeyService {
         self.fingerprint_of_account(account).await
     }
 
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
+    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
         self.compare_scanned(account, &text).await
     }
 

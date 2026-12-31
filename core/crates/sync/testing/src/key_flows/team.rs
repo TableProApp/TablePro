@@ -205,6 +205,7 @@ impl TeamFlows for FakeKeyFlows {
             signer,
             signer_ik,
             words,
+            words_differed: false,
         }))
     }
 

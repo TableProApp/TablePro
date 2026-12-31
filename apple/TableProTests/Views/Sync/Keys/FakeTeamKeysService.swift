@@ -125,6 +125,7 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         var keyChanges: [String: KeyChangeInfo] = [:]
         var held: HeldRestartInfo?
         var matchingCodes: [String: String] = [:]
+        var scannedCodes: [String: ScannedCodeInfo] = [:]
         // A failure per call name, thrown until it is cleared.
         var failures: [String: CoreError] = [:]
         var calls: [Call] = []
@@ -169,9 +170,10 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         }
     }
 
-    func compareFingerprintQr(account: String, text: String) async throws -> Bool {
+    func compareFingerprintQr(account: String, text: String) async throws -> ScannedCodeInfo {
         try answer("compareFingerprintQr", call: .compareQR(account: account, text: text)) { state in
-            state.matchingCodes[account] == text
+            if state.matchingCodes[account] == text { return .matches }
+            return state.scannedCodes[text] ?? .differs
         }
     }
 

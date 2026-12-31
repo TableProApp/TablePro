@@ -399,10 +399,10 @@ private struct TeamMembersSection: View {
                     .disabled(model.work != nil)
                     .accessibilityLabel(Text(String(format: String(localized: "Confirm %@"), member.displayName)))
             case .compareAgain:
-                Button(String(localized: "Compare Again…")) { model.sheet = .confirm(member) }
+                Button(String(localized: "Compare Words…")) { model.sheet = .confirm(member) }
                     .fixedSize()
                     .disabled(model.work != nil)
-                    .accessibilityLabel(Text(String(format: String(localized: "Compare %@'s Words Again"), member.displayName)))
+                    .accessibilityLabel(Text(String(format: String(localized: "Compare %@'s words"), member.displayName)))
             case .compareKeyChange:
                 Button(String(localized: "Compare…")) { model.sheet = .keyChange(member) }
                     .fixedSize()

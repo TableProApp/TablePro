@@ -384,13 +384,12 @@ public sealed class TeamKeysModel
         });
     }
 
-    public Task<bool> WordsDifferAsync(MemberKeys member, KeyFingerprint shown)
+    public Task<bool> WordsDifferAsync(string account, KeyFingerprint shown)
     {
-        ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(shown);
         return PerformAsync(
             TeamKeysWork.Comparing,
-            calls => calls.AccountWordsDifferAsync(member.Account, shown.IdentityKey));
+            calls => calls.AccountWordsDifferAsync(account, shown.IdentityKey));
     }
 
     // Accepting is this computer's pin; an owner or admin then wraps the current version to the new key.

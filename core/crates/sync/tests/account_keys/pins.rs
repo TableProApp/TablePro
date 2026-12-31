@@ -9,12 +9,12 @@ use tablepro_keys::keys::{AccountKeys, Ed25519Public, Ed25519Seed};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::trust::{PinHow, Replaced};
 use tablepro_sync::api::ids::{KindName, ScopeName};
-use tablepro_sync::api::key_flows::{Acceptance, AccountFlows, KeyNoticeKind};
+use tablepro_sync::api::key_flows::{Acceptance, AccountFlows, KeyNoticeKind, ScannedCode};
 use tablepro_sync::api::state::{KeyObjectRow, KeyPinRow, Row, RowKey};
 use tablepro_sync::keys::{IkStanding, PinChange};
 use tablepro_sync_testing::FakeServer;
 
-use crate::harness::{Device, new_account, origin};
+use crate::harness::{Device, code_of_no_one, new_account, origin};
 use crate::vectors::fixture;
 
 fn av(value: u32) -> Version {
@@ -409,10 +409,12 @@ async fn fingerprints_are_six_words_and_a_qr_code_a_scan_of_which_counts_as_a_co
     assert!(words.qr.starts_with("TPF1:"));
     let own = device.service.own_fingerprint().await.unwrap();
     assert_ne!(own, words);
-    assert!(!device.service.compare_qr(member.account, own.qr).await.unwrap());
+    let scanned = device.service.compare_qr(member.account, code_of_no_one()).await;
+    assert_eq!(scanned.unwrap(), ScannedCode::Differs);
     let differed = device.pin(member.account).await.unwrap();
     assert_eq!((differed.how, differed.alert), (PinHow::FirstUse, true));
-    assert!(device.service.compare_qr(member.account, words.qr).await.unwrap());
+    let scanned = device.service.compare_qr(member.account, words.qr).await;
+    assert_eq!(scanned.unwrap(), ScannedCode::Matches);
     let matched = device.pin(member.account).await.unwrap();
     assert_eq!((matched.how, matched.alert), (PinHow::Compared, false));
     assert_eq!(
@@ -681,6 +683,52 @@ async fn words_compared_count_only_for_the_key_shown_and_with_no_alert_open() {
     assert_eq!(own.unwrap_err().code(), "sync.not_allowed");
 }
 
+// The camera was pointed at the wrong screen: that says nothing about the person on the row.
+#[tokio::test]
+async fn a_scanned_code_of_this_account_or_of_someone_else_records_nothing() {
+    let device = device().await;
+    let scope = team();
+    let (member, other) = (Member::new(), Member::new());
+    offer(&device, scope, &member.certificate(1)).await.unwrap();
+    offer(&device, scope, &other.certificate(1)).await.unwrap();
+    let before = device.pin(member.account).await.unwrap();
+    let own = device.service.own_fingerprint().await.unwrap();
+    let others = device.service.fingerprint(other.account).await.unwrap();
+
+    let own = device.service.compare_qr(member.account, own.qr).await.unwrap();
+    let someone = device.service.compare_qr(member.account, others.qr).await.unwrap();
+
+    assert_eq!(own, ScannedCode::Own);
+    assert_eq!(someone, ScannedCode::Someone(other.account));
+    assert_eq!(device.pin(member.account).await.unwrap(), before);
+    let compared = device.pin(other.account).await.unwrap().how;
+    assert_eq!(compared, PinHow::FirstUse, "nor does it count for the other person");
+}
+
+// A merge can leave an IK pinned that the approver saw replaced: comparing its words doesn't bring it back.
+#[tokio::test]
+async fn a_match_never_makes_a_retired_key_compared() {
+    let device = device().await;
+    let scope = team();
+    let member = Member::new();
+    offer(&device, scope, &member.certificate(1)).await.unwrap();
+    let mut retired = device.pin(member.account).await.unwrap();
+    retired.alert = true;
+    retired.replaced = vec![Replaced {
+        ik: retired.ik,
+        av: av(2),
+    }];
+    device.put(vec![Row::KeyPin(retired.clone())]).await;
+    let shown = device.service.fingerprint(member.account).await.unwrap();
+
+    let read = device.service.words_compared(member.account, shown.ik).await;
+    let scanned = device.service.compare_qr(member.account, shown.qr).await;
+
+    assert_eq!(read.unwrap_err().code(), "sync.unknown");
+    assert_eq!(scanned.unwrap_err().code(), "sync.unknown");
+    assert_eq!(device.pin(member.account).await.unwrap(), retired);
+}
+
 // Whoever holds the IK the person turned down can sign the next one, so an endorsed replace ends nothing.
 #[tokio::test]
 async fn words_that_differ_keep_the_account_under_an_alert_until_a_comparison_matches() {
@@ -702,8 +750,17 @@ async fn words_that_differ_keep_the_account_under_an_alert_until_a_comparison_ma
     offer(&device, scope, &member.replace(2, &next)).await.unwrap();
     let replaced = device.pin(member.account).await.unwrap();
     let late = device.service.words_compared(member.account, shown.ik).await;
+    // An approval's merge raises one for each alert it opens. Only the person compared is settled.
+    let [settled, other] =
+        [member.account, Member::new().account].map(|account| KeyNoticeKind::KeysChanged { account });
+    for changed in [&settled, &other] {
+        device.service.raise_notice(changed.clone()).unwrap();
+    }
     compared(&device, member.account).await;
     let matched = device.pin(member.account).await.unwrap();
+    let notices = device.service.notices().await.unwrap();
+    let left: Vec<KeyNoticeKind> = notices.into_iter().map(|notice| notice.kind).collect();
+    assert!(left.contains(&other) && !left.contains(&settled), "{left:?}");
 
     assert_eq!(
         (differed.ik, differed.how, differed.alert),

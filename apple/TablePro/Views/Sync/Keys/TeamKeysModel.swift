@@ -11,11 +11,24 @@ import TableProFFI
 internal enum TeamCodeComparison: Equatable {
     case matches
     case differs
+    case own
+    case someoneElse(account: String)
     case unreadable
 
-    // A mismatch stands until a code that matches: a photo with no code in it, or a check that failed, proves nothing.
+    // The person looked at one screen and this Mac at another account's code. The server names the accounts, so it could be
+    // the right person under a wrong name: only a code that matches settles it.
+    var allowsConfirming: Bool {
+        switch self {
+        case .matches, .unreadable: true
+        case .differs, .own, .someoneElse: false
+        }
+    }
+
+    // A mismatch stands until a code that matches, and someone else's code until one that can be judged: a photo with no
+    // code in it, or a check that failed, proves nothing.
     static func settled(after previous: TeamCodeComparison?, reading next: TeamCodeComparison) -> TeamCodeComparison {
-        next == .unreadable && previous == .differs ? .differs : next
+        guard let previous, !previous.allowsConfirming, next != .matches else { return next }
+        return previous == .differs || next == .unreadable ? previous : next
     }
 }
 
@@ -201,12 +214,12 @@ internal final class TeamKeysModel: ObservableObject {
     }
 
     @discardableResult
-    func wordsDiffer(_ member: TeamMemberKeys, shown: FingerprintInfo) async -> Bool {
+    func wordsDiffer(_ account: String, shown: FingerprintInfo) async -> Bool {
         await perform(
-            .comparing(member.account),
+            .comparing(account),
             failureTitle: String(localized: "Couldn't Save That the Words Don't Match")
         ) { [service] in
-            try await service.accountWordsDiffer(account: member.account, ik: shown.ik)
+            try await service.accountWordsDiffer(account: account, ik: shown.ik)
         }
     }
 
@@ -254,9 +267,14 @@ internal final class TeamKeysModel: ObservableObject {
 
     func compareCode(_ text: String, with member: TeamMemberKeys) async -> TeamCodeComparison {
         do {
-            let matches = try await service.compareFingerprintQr(account: member.account, text: text)
+            let code = try await service.compareFingerprintQr(account: member.account, text: text)
             await load()
-            return matches ? .matches : .differs
+            switch code {
+            case .matches: return .matches
+            case .differs: return .differs
+            case .own: return .own
+            case .someone(let account): return .someoneElse(account: account)
+            }
         } catch {
             if case .Failed(let info)? = error as? CoreError, info.code == "keys.encoding" {
                 return .unreadable
@@ -273,7 +291,7 @@ internal final class TeamKeysModel: ObservableObject {
         switch action {
         case .compareKeyChange(let account):
             if let member = snapshot?.member(account) {
-                sheet = .keyChange(member)
+                sheet = member.status == .wordsDiffer ? .confirm(member) : .keyChange(member)
             }
         case .compareRestart:
             sheet = .heldRestart

@@ -2,11 +2,11 @@
 // whose words didn't match (0056, Pins).
 
 use tablepro_keys::encoding::AccountId;
-use tablepro_sync::api::key_flows::{AccountFlows, MemberKeyStatus, ResetFlows, TeamFlows};
+use tablepro_sync::api::key_flows::{AccountFlows, MemberKeyStatus, ResetFlows, ScannedCode, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 
 use super::flows::{Team, created, team_pass};
-use super::harness::new_account;
+use super::harness::{code_of_no_one, new_account};
 
 #[tokio::test]
 async fn a_team_whose_only_owner_or_admin_is_this_account_is_listed_while_another_member_holds_the_key() {
@@ -55,8 +55,7 @@ async fn a_person_whose_words_differed_is_not_confirmed_until_a_later_comparison
     let refused = owner.confirm_member(t.team, editor).await;
     owner.words_compared(editor, shown.ik).await.unwrap();
     let matched = status(&t, editor).await;
-    let own = owner.own_fingerprint().await.unwrap();
-    let scanned = owner.compare_qr(editor, own.qr).await.unwrap();
+    let scanned = owner.compare_qr(editor, code_of_no_one()).await.unwrap();
     let after_the_scan = status(&t, editor).await;
     owner.words_compared(editor, shown.ik).await.unwrap();
     owner.confirm_member(t.team, editor).await.unwrap();
@@ -65,7 +64,7 @@ async fn a_person_whose_words_differed_is_not_confirmed_until_a_later_comparison
     assert_eq!(differed, MemberKeyStatus::WordsDiffer);
     assert_eq!(refused.unwrap_err().code(), "sync.not_allowed");
     assert_eq!(matched, MemberKeyStatus::AwaitingConfirmation);
-    assert!(!scanned);
+    assert_eq!(scanned, ScannedCode::Differs);
     assert_eq!(after_the_scan, MemberKeyStatus::WordsDiffer);
     assert_eq!(status(&t, editor).await, MemberKeyStatus::Holder);
 }

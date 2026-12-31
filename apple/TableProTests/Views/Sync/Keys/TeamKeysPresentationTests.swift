@@ -254,8 +254,24 @@ struct TeamKeysPresentationTests {
         #expect(TeamCodeComparison.settled(after: .differs, reading: .unreadable) == .differs)
         #expect(TeamCodeComparison.settled(after: .differs, reading: .matches) == .matches)
         #expect(TeamCodeComparison.settled(after: .matches, reading: .differs) == .differs)
+        #expect(TeamCodeComparison.settled(after: .differs, reading: .own) == .differs)
+        #expect(TeamCodeComparison.settled(after: .differs, reading: .someoneElse(account: F.bo)) == .differs)
+        #expect(TeamCodeComparison.settled(after: nil, reading: .own) == .own)
         #expect(TeamCodeComparison.settled(after: nil, reading: .unreadable) == .unreadable)
         #expect(TeamCodeComparison.settled(after: .matches, reading: .unreadable) == .unreadable)
+    }
+
+    @Test("After someone else's code only a code that matches lets the person confirm")
+    func anothersCodeKeepsConfirmOff() {
+        let bos = TeamCodeComparison.someoneElse(account: F.bo)
+        for blocks in [TeamCodeComparison.own, bos, .differs] {
+            #expect(!blocks.allowsConfirming)
+            #expect(!TeamCodeComparison.settled(after: blocks, reading: .unreadable).allowsConfirming)
+            #expect(TeamCodeComparison.settled(after: blocks, reading: .matches).allowsConfirming)
+        }
+        #expect(TeamCodeComparison.settled(after: bos, reading: .own) == .own)
+        #expect(TeamCodeComparison.settled(after: bos, reading: .differs) == .differs)
+        #expect(TeamCodeComparison.unreadable.allowsConfirming)
     }
 
     @Test("Each secret kind a team envelope carries reads by its name, a driver's own by that driver's label")

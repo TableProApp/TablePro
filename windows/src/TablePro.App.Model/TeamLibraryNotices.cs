@@ -80,6 +80,20 @@ public static class TeamEncryptions
         ArgumentNullException.ThrowIfNull(teams);
         return teams.Any(team => IsEncrypted(team.Encryption));
     }
+
+    // Accepting on a computer that can't share the team key is a pin, and hands nothing over by itself.
+    public static UncomparedRisk RiskOf(IEnumerable<TeamView> teams, bool sharesKey) =>
+        KeysOpenALibrary(teams) ? UncomparedRisk.Library
+        : sharesKey ? UncomparedRisk.Passwords
+        : UncomparedRisk.Trust;
+}
+
+// What keys accepted without comparing may open for someone who stands in for a teammate.
+public enum UncomparedRisk
+{
+    Library,
+    Passwords,
+    Trust,
 }
 
 // Why a team's items are missing or its edits wait, where the items show.

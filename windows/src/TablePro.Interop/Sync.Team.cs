@@ -255,7 +255,13 @@ public sealed record CredentialToRotate(
     string Field);
 
 // A team restart this device holds until the person compares the restarting owner's words (core ADR 0064).
-public sealed record HeldRestart(string Team, long Version, string Signer, string SignerIdentityKey, KeyFingerprint Words);
+public sealed record HeldRestart(
+    string Team,
+    long Version,
+    string Signer,
+    string SignerIdentityKey,
+    KeyFingerprint Words,
+    bool WordsDiffered);
 
 // Team Library and the team keys (core ADRs 0054 and 0056). A team is its scope name, team_..., the id the profile's
 // teams carry; every call reaches TablePro Sync's engine, which runs the team scopes whatever the personal provider.
@@ -444,7 +450,13 @@ public sealed partial class TableProSync
         var held = await CoreCall.RunAsync(() => _service.HeldTeamRestart(team)).ConfigureAwait(false);
         return held is null
             ? null
-            : new HeldRestart(held.Team, held.Version, held.Signer, held.SignerIk, Mapping.Fingerprint(held.Words));
+            : new HeldRestart(
+                held.Team,
+                held.Version,
+                held.Signer,
+                held.SignerIk,
+                Mapping.Fingerprint(held.Words),
+                held.WordsDiffered);
     }
 
     // SignerIdentityKey is the one GetHeldTeamRestartAsync showed; there is no accept without comparing.

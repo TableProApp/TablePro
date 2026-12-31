@@ -601,6 +601,11 @@ pub fn new_account() -> AccountId {
     AccountId(tablepro_keys::encoding::random_uuid().unwrap())
 }
 
+// A well-formed code that belongs to no account a device pinned.
+pub fn code_of_no_one() -> String {
+    tablepro_keys::fingerprint::qr_text(&[9; 32])
+}
+
 pub fn stored(server: &FakeServer, account: AccountId, kind: &str, id: &str) -> KeyObject {
     let stored = server
         .stored(tablepro_sync_testing::service::ScopeOwner::Personal(account), kind, id)
