@@ -76,16 +76,22 @@ pub fn run(args: Vec<OsString>) -> Result<glib::ExitCode, StartupError> {
 
 fn build_registry() -> DriverRegistry {
     let mut r = DriverRegistry::new();
-    r.register(Arc::new(tablepro_driver_bigquery::BigQueryDriver));
-    r.register(Arc::new(tablepro_driver_bigtable::BigtableDriver));
+    // The cloud engines no one here can open without a live account are off in the shipped app (core ADR 0164).
+    #[cfg(feature = "engines-unvalidated")]
+    {
+        r.register(Arc::new(tablepro_driver_bigquery::BigQueryDriver));
+        r.register(Arc::new(tablepro_driver_bigtable::BigtableDriver));
+        r.register(Arc::new(tablepro_driver_cloudflared1::CloudflareD1Driver));
+        r.register(Arc::new(tablepro_driver_cloudflarer2sql::CloudflareR2SqlDriver));
+        r.register(Arc::new(tablepro_driver_firestore::FirestoreDriver));
+        r.register(Arc::new(tablepro_driver_snowflake::SnowflakeDriver));
+        r.register(Arc::new(tablepro_driver_spanner::SpannerDriver));
+    }
     r.register(Arc::new(tablepro_driver_cassandra::CassandraDriver));
     r.register(Arc::new(tablepro_driver_clickhouse::ClickhouseDriver));
-    r.register(Arc::new(tablepro_driver_cloudflared1::CloudflareD1Driver));
-    r.register(Arc::new(tablepro_driver_cloudflarer2sql::CloudflareR2SqlDriver));
     r.register(Arc::new(tablepro_driver_duckdb::DuckDbDriver));
     r.register(Arc::new(tablepro_driver_elasticsearch::ElasticsearchDriver));
     r.register(Arc::new(tablepro_driver_etcd::EtcdDriver));
-    r.register(Arc::new(tablepro_driver_firestore::FirestoreDriver));
     r.register(Arc::new(tablepro_driver_influxdb::InfluxDriver));
     r.register(Arc::new(tablepro_driver_kafka::KafkaDriver));
     r.register(Arc::new(tablepro_driver_libsql::LibsqlDriver));
@@ -100,8 +106,6 @@ fn build_registry() -> DriverRegistry {
     r.register(Arc::new(tablepro_driver_postgres::KingbaseDriver));
     r.register(Arc::new(tablepro_driver_qdrant::QdrantDriver));
     r.register(Arc::new(tablepro_driver_redis::RedisDriver));
-    r.register(Arc::new(tablepro_driver_snowflake::SnowflakeDriver));
-    r.register(Arc::new(tablepro_driver_spanner::SpannerDriver));
     r.register(Arc::new(tablepro_driver_sqlite::SqliteDriver));
     r.register(Arc::new(tablepro_driver_surrealdb::SurrealDriver));
     r.register(Arc::new(tablepro_driver_trino::TrinoDriver));

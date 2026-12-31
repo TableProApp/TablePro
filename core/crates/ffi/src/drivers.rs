@@ -284,49 +284,56 @@ mod linked_engines {
 mod tests {
     use super::*;
 
+    // The cloud engines gated off the default build (core ADR 0164), linked only when `engines-unvalidated` turns them on.
+    const UNVALIDATED: [&str; 7] = [
+        "bigquery",
+        "bigtable",
+        "cloudflared1",
+        "cloudflarer2sql",
+        "firestore",
+        "snowflake",
+        "spanner",
+    ];
+
     #[test]
     fn every_engine_is_linked_in() {
         let registry = registry();
         let mut ids: Vec<&str> = registry.iter().map(|driver| driver.id()).collect();
         ids.sort_unstable();
 
-        assert_eq!(
-            ids,
-            [
-                "bigquery",
-                "bigtable",
-                "cassandra",
-                "clickhouse",
-                "cloudflared1",
-                "cloudflarer2sql",
-                "duckdb",
-                "elasticsearch",
-                "etcd",
-                "firestore",
-                "hana",
-                "influxdb",
-                "kafka",
-                "kingbasees",
-                "libsql",
-                "memcached",
-                "mongodb",
-                "mssql",
-                "mysql",
-                "neo4j",
-                "oracle",
-                "postgres",
-                "qdrant",
-                "redis",
-                "snowflake",
-                "spanner",
-                "sqlite",
-                "starrocks",
-                "surrealdb",
-                "trino",
-                "typesense",
-                "weaviate"
-            ]
-        );
+        let mut expected = vec![
+            "cassandra",
+            "clickhouse",
+            "duckdb",
+            "elasticsearch",
+            "etcd",
+            "hana",
+            "influxdb",
+            "kafka",
+            "kingbasees",
+            "libsql",
+            "memcached",
+            "mongodb",
+            "mssql",
+            "mysql",
+            "neo4j",
+            "oracle",
+            "postgres",
+            "qdrant",
+            "redis",
+            "sqlite",
+            "starrocks",
+            "surrealdb",
+            "trino",
+            "typesense",
+            "weaviate",
+        ];
+        if cfg!(feature = "engines-unvalidated") {
+            expected.extend(UNVALIDATED);
+        }
+        expected.sort_unstable();
+
+        assert_eq!(ids, expected);
     }
 
     #[test]
@@ -340,8 +347,6 @@ mod tests {
         };
 
         for id in [
-            "cloudflared1",
-            "cloudflarer2sql",
             "hana",
             "kingbasees",
             "libsql",
@@ -349,7 +354,6 @@ mod tests {
             "mysql",
             "oracle",
             "postgres",
-            "spanner",
             "sqlite",
         ] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
@@ -358,7 +362,6 @@ mod tests {
         // places it, as a document store (docs/drivers/neo4j.md).
         for id in [
             "elasticsearch",
-            "firestore",
             "mongodb",
             "neo4j",
             "qdrant",
@@ -371,19 +374,19 @@ mod tests {
         for id in ["etcd", "kafka", "memcached", "redis"] {
             assert_eq!(category(id), Some(EngineCategoryTag::KeyValue), "{id}");
         }
-        for id in [
-            "bigquery",
-            "clickhouse",
-            "duckdb",
-            "influxdb",
-            "snowflake",
-            "starrocks",
-            "trino",
-        ] {
+        for id in ["clickhouse", "duckdb", "influxdb", "starrocks", "trino"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
         }
-        for id in ["bigtable", "cassandra"] {
-            assert_eq!(category(id), Some(EngineCategoryTag::WideColumn), "{id}");
+        assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
+        if cfg!(feature = "engines-unvalidated") {
+            for id in ["cloudflared1", "cloudflarer2sql", "spanner"] {
+                assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
+            }
+            assert_eq!(category("firestore"), Some(EngineCategoryTag::Document));
+            for id in ["bigquery", "snowflake"] {
+                assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
+            }
+            assert_eq!(category("bigtable"), Some(EngineCategoryTag::WideColumn));
         }
     }
 
@@ -408,12 +411,14 @@ mod tests {
             .map(|info| info.id)
             .collect();
 
+        let mut expected = vec!["mysql", "oracle"];
         // Cloudflare R2 SQL carries the bucket and Spanner the database in the URL.
+        if cfg!(feature = "engines-unvalidated") {
+            expected.extend(["cloudflared1", "cloudflarer2sql", "spanner"]);
+        }
         needing.sort();
-        assert_eq!(
-            needing,
-            ["cloudflared1", "cloudflarer2sql", "mysql", "oracle", "spanner"]
-        );
+        expected.sort_unstable();
+        assert_eq!(needing, expected);
     }
 
     #[test]

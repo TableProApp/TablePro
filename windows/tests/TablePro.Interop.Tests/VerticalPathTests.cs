@@ -12,8 +12,9 @@ public sealed class VerticalPathTests
         var ids = core.Engines.Select(engine => engine.Id).Order().ToList();
         var sqlite = core.Engines.Single(engine => engine.Id == "sqlite");
 
+        // The cloud engines no one can validate without a live account are gated off the shipped build (core ADR 0164).
         Assert.Equal(
-            ["bigquery", "bigtable", "cassandra", "clickhouse", "cloudflared1", "cloudflarer2sql", "duckdb", "elasticsearch", "etcd", "firestore", "hana", "influxdb", "kafka", "kingbasees", "libsql", "memcached", "mongodb", "mssql", "mysql", "neo4j", "oracle", "postgres", "qdrant", "redis", "snowflake", "spanner", "sqlite", "starrocks", "surrealdb", "trino", "typesense", "weaviate"],
+            ["cassandra", "clickhouse", "duckdb", "elasticsearch", "etcd", "hana", "influxdb", "kafka", "kingbasees", "libsql", "memcached", "mongodb", "mssql", "mysql", "neo4j", "oracle", "postgres", "qdrant", "redis", "sqlite", "starrocks", "surrealdb", "trino", "typesense", "weaviate"],
             ids);
         Assert.Contains("sqlite3", sqlite.FileSuffixes);
         Assert.Null(sqlite.DefaultPort);
