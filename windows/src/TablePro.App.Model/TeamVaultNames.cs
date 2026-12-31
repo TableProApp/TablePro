@@ -30,19 +30,11 @@ public static class TeamVaultNames
         foreach (var group in groups)
         {
             var teamName = teams.FirstOrDefault(team => team.TeamId == group.Key)?.Name ?? group.First().Name;
-            string? NameOf(TeamLibraryTeam vault) => Text(vault.VaultName) ?? Text(teamName);
-            var taken = group.Select(NameOf).OfType<string>().ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-            var given = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
-            foreach (var vault in group.OrderBy(vault => vault.VaultOf is not null).ThenBy(vault => vault.TeamId, StringComparer.Ordinal))
+            var names = Numbered(group.Select(vault =>
+                (vault.TeamId, Text(vault.VaultName) ?? Text(teamName), vault.VaultOf is null)));
+            foreach (var (vault, name) in names)
             {
-                var name = NameOf(vault);
-                if (name is not null && !given.Add(name))
-                {
-                    name = Numbered(name, taken);
-                    taken.Add(name);
-                }
-
-                titles[vault.TeamId] = groups.Count > 1 && name is not null && Text(teamName) is { } team && team != name
+                titles[vault] = groups.Count > 1 && name is not null && Text(teamName) is { } team && team != name
                     ? $"{name}, {team}"
                     : name;
             }
@@ -51,7 +43,35 @@ public static class TeamVaultNames
         return titles;
     }
 
-    private static string Numbered(string name, HashSet<string> taken)
+    // The vaults as the server lists them for one team, by the same rule.
+    public static IReadOnlyDictionary<string, string?> Of(IReadOnlyList<TeamVault> vaults)
+    {
+        ArgumentNullException.ThrowIfNull(vaults);
+        return Numbered(vaults.Select(vault => (vault.Id, Text(vault.Name), vault.IsFirst)));
+    }
+
+    private static Dictionary<string, string?> Numbered(IEnumerable<(string Id, string? Name, bool IsFirst)> vaults)
+    {
+        var all = vaults.OrderByDescending(vault => vault.IsFirst).ThenBy(vault => vault.Id, StringComparer.Ordinal).ToList();
+        var taken = all.Select(vault => vault.Name).OfType<string>().ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var given = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        var titles = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var vault in all)
+        {
+            var name = vault.Name;
+            if (name is not null && !given.Add(name))
+            {
+                name = Next(name, taken);
+                taken.Add(name);
+            }
+
+            titles[vault.Id] = name;
+        }
+
+        return titles;
+    }
+
+    private static string Next(string name, HashSet<string> taken)
     {
         var number = 2;
         while (taken.Contains($"{name} ({number})"))

@@ -44,7 +44,8 @@ public sealed record TeamView(
     int UnreadableItems = 0,
     int WaitingItems = 0,
     string? VaultOf = null,
-    bool Paused = false)
+    bool Paused = false,
+    string? TeamName = null)
 {
     public bool TakesChanges => CanWrite && !Paused;
 }
@@ -189,7 +190,8 @@ public static class TeamItems
             team.UnreadableItems,
             team.WaitingItems,
             team.VaultOf,
-            paused);
+            paused,
+            team.Name);
 
     // The engine names a record's kind by its wire name.
     public static string WireKind(TeamItemKind kind) => kind switch
@@ -408,6 +410,7 @@ public sealed partial class TeamLibraryModel
 
             _owner = owner;
             Teams = TeamItems.Views(teams, statuses);
+            RememberNames();
             Statuses = statuses;
             Unsent = unsent;
             _moves = moves;
@@ -642,6 +645,7 @@ public sealed partial class TeamLibraryModel
         _moves = [];
         LoadFailure = null;
         ConflictFailure = null;
+        ForgetKept();
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
