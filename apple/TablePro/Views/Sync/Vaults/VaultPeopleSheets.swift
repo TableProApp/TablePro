@@ -18,6 +18,26 @@ internal struct VaultPeopleEditor: View {
     var body: some View {
         let choices = draft.choices(from: candidates)
         VStack(alignment: .leading, spacing: 8) {
+            if !draft.entries.isEmpty {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(draft.entries) { entry in
+                            VStack(alignment: .leading, spacing: 4) {
+                                row(entry)
+                                if let refusal = entry.refusal {
+                                    NoticeLabel(refusal, severity: .error)
+                                        .font(.subheadline)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.trailing, 4)
+                }
+                .frame(maxHeight: 180)
+                // Room for a focus ring, outside the column the rows line up with.
+                .padding(.trailing, -4)
+            }
+
             Menu(String(localized: "Add Person")) {
                 Button(String(format: String(localized: "Everyone in “%@”"), teamName)) { draft.add(choices) }
                 Divider()
@@ -45,24 +65,6 @@ internal struct VaultPeopleEditor: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            if !draft.entries.isEmpty {
-                ScrollView {
-                    VStack(spacing: 8) {
-                        ForEach(draft.entries) { entry in
-                            VStack(alignment: .leading, spacing: 4) {
-                                row(entry)
-                                if let refusal = entry.refusal {
-                                    NoticeLabel(refusal, severity: .error)
-                                        .font(.subheadline)
-                                }
-                            }
-                        }
-                    }
-                    .padding(.trailing, 4)
-                }
-                .frame(maxHeight: 180)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -118,7 +120,7 @@ internal struct AddVaultPeopleSheet: View {
 
     var body: some View {
         DialogScaffold(
-            String(format: String(localized: "Add People to “%@”"), vault.name),
+            String(format: String(localized: "Add People to “%@”"), model.title),
             lead: String(localized: "They get what is in the vault now and what comes later. Someone new to the team is invited on the web first.")
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -214,7 +216,7 @@ private struct NewVaultForm: View {
     var body: some View {
         DialogScaffold(
             String(localized: "New Vault"),
-            lead: String(localized: "A vault shares connections, queries and saved passwords with the people you choose.")
+            lead: isMade ? nil : String(localized: "A vault shares connections, queries and saved passwords with the people you choose.")
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 Form {
@@ -249,18 +251,21 @@ private struct NewVaultForm: View {
                                 await model.readPeople()
                             }
                         }
+                        .padding(.top, 4)
                     }
                 }
                 .formStyle(.columns)
 
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: VaultText.nameNote)
-                    Text(verbatim: VaultText.permissionsNote)
-                    Text(verbatim: VaultText.onlyHolderNote(owner: model.owner))
+                if !isMade {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: VaultText.nameNote)
+                        Text(verbatim: VaultText.permissionsNote)
+                        Text(verbatim: VaultText.onlyHolderNote(owner: model.owner))
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
 
                 if model.isNameTooLong {
                     NoticeLabel(String(localized: "A name has 1 to 100 characters."))
@@ -312,7 +317,7 @@ internal struct DeleteVaultSheet: View {
     }
 
     var body: some View {
-        let question = VaultText.deletion(vault: vault.name, isUsed: isUsed, unsent: model.unsentCount)
+        let question = VaultText.deletion(vault: model.title, isUsed: isUsed, unsent: model.unsentCount)
         DialogScaffold(
             question.title,
             lead: question.message,
@@ -324,6 +329,7 @@ internal struct DeleteVaultSheet: View {
                     TextField(String(localized: "Vault name"), text: $typed)
                         .labelsHidden()
                         .focused($isNameFocused)
+                        .accessibilityLabel(Text("Vault name"))
                         .accessibilityIdentifier("vault-delete-name")
                 }
             }

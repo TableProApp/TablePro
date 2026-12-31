@@ -48,6 +48,23 @@ struct TeamLibraryVaultTests {
         #expect(three.map(\.title) == ["Everyone, Acme", "Globex", "Production, Acme"])
     }
 
+    @Test("Vaults that share a name are numbered by id, after the team's first, and never with a name another one has")
+    func sharedNames() {
+        func titles(_ vaults: [(String, String, Bool)]) -> [String: String] {
+            VaultTitles.of(vaults.map { (id: $0.0, name: $0.1, isFirst: $0.2) })
+        }
+        #expect(titles([("b", "Production", false), ("a", "Production", false)]) == ["a": "Production", "b": "Production (2)"])
+        #expect(titles([("a", "production", false), ("t", "Production", true)]) == ["t": "Production", "a": "production (2)"])
+        #expect(titles([("a", "Prod", false), ("b", "Prod", false), ("c", "Prod (2)", false)])
+            == ["a": "Prod", "b": "Prod (3)", "c": "Prod (2)"])
+        #expect(titles([("a", "Prod", false), ("b", "Staging", false)]) == ["a": "Prod", "b": "Staging"])
+
+        var twin = Self.production()
+        twin.teamId = "team_01jbvh7pn9e3sv4bzq4rqk4kzy"
+        #expect(TeamLibraryVault.list(of: [Self.production(), twin, Self.first()]).map(\.title) == ["Everyone", "Production", "Production (2)"])
+        #expect(TeamLibraryScope.list(of: [Self.production(), twin]).map(\.name) == ["Production (2)", "Production"])
+    }
+
     @Test("A vault whose plan ended takes no connection, whatever the role")
     func endedPlanTakesNothing() {
         let vaults = TeamLibraryVault.list(of: [Self.production(), Self.first()], paused: [Self.vault])
@@ -174,6 +191,33 @@ struct TeamVaultsTests {
 
         vaults.follow([TeamVaultFixtures.scope(isPaused: false)])
         #expect(vaults.teamsToMakeIn == [TeamVaultFixtures.team])
+    }
+
+    @Test("A list that was never read says why only for a team known to have vaults, until a read works or the sign-in ends")
+    func unreadList() async throws {
+        let team = TeamVaultFixtures.team
+        let service = FakeTeamVaultsService()
+        service.update { $0.failures["teamVaults"] = TeamKeysFixtures.failure("sync.http_500") }
+        let vaults = TeamVaults(service: service)
+        await #expect(throws: CoreError.self) { try await vaults.load(team.id) }
+        #expect(vaults.listFailure(of: team.id) == nil)
+
+        let first = TeamVaultFixtures.scope(isPaused: false)
+        let production = TeamLibraryScope(id: "vault", teamID: team.id, name: "Production", teamName: team.name, isPaused: false)
+        vaults.follow([first, production])
+        #expect(vaults.listFailure(of: team.id) != nil)
+
+        service.update { $0.failures = [:] }
+        _ = try await vaults.load(team.id)
+        #expect(vaults.listFailure(of: team.id) == nil)
+
+        service.update { $0.failures["teamVaults"] = TeamKeysFixtures.failure("sync.http_500") }
+        await #expect(throws: CoreError.self) { try await vaults.load(team.id) }
+        #expect(vaults.lists[team.id] != nil)
+        #expect(vaults.listFailure(of: team.id) == nil)
+
+        vaults.follow([])
+        #expect(vaults.failures.isEmpty)
     }
 
     @Test("Without the library no vault can be made, and the ones there are still show, to leave or delete")

@@ -41,6 +41,7 @@ internal static class TeamText
             needs.CanTurnOn ? "Error_sync_team_library_encryption_off" : "TeamPublishAskOwnerToEncrypt"),
         TeamPublishOutcome.Failed failed => Problem(failed.Code),
         TeamPublishOutcome.NotWritable => Strings.Get("TeamNotWritable"),
+        TeamPublishOutcome.NoVaultKey => Strings.Get("VaultPublishNoKey"),
         _ => Strings.Get("TeamSignedOut"),
     };
 
@@ -125,7 +126,7 @@ internal static class TeamText
     public static bool CreatesKeys(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
-        return team is { Access: TeamAccess.NoTeamKey, Role: TeamRole.Owner };
+        return TeamLibraryModel.CreatesFirstKey(team);
     }
 
     public static string KeyStatus(TeamKeyStatus status) => Strings.Get("TeamKeyStatus_" + status);
