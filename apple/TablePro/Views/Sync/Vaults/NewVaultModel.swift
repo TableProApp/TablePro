@@ -1,0 +1,87 @@
+//
+//  NewVaultModel.swift
+//  TablePro
+//
+
+import Combine
+import Foundation
+import TableProFFI
+
+// New Vault…: the vault first, then its people. Once it is made only the people left over are sent again.
+@MainActor
+internal final class NewVaultModel: ObservableObject {
+    @Published var name = ""
+    @Published var teamID: String {
+        didSet {
+            if teamID != oldValue { draft.entries = [] }
+        }
+    }
+    @Published private(set) var isWorking = false
+    @Published private(set) var failure: String?
+    @Published private(set) var madeVault: (id: String, name: String)?
+
+    let teams: [VaultTeam]
+    let draft = VaultDraft()
+    private let vaults: TeamVaults
+    private var peopleObserver: AnyCancellable?
+
+    init(teams: [VaultTeam], teamID: String, vaults: TeamVaults = .shared) {
+        self.teams = teams
+        self.teamID = teamID
+        self.vaults = vaults
+        peopleObserver = vaults.$lists.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }
+    }
+
+    func readPeople() async {
+        do {
+            try await vaults.load(teamID)
+        } catch {
+            failure = VaultText.failure(error)
+        }
+    }
+
+    var team: VaultTeam? { teams.first { $0.id == teamID } }
+
+    var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var knowsPeople: Bool { vaults.knowsPeople(of: teamID) }
+
+    var candidates: [TeamPerson] { vaults.people(of: teamID) }
+
+    var owner: VaultPersonInfo? { candidates.first { $0.role == .owner }?.person }
+
+    var isNameTooLong: Bool { trimmedName.unicodeScalars.count > VaultDraft.nameLimit }
+
+    var canCreate: Bool {
+        !isWorking && (madeVault != nil || !trimmedName.isEmpty && !isNameTooLong)
+    }
+
+    // True once the vault is there with everyone in it.
+    func create() async -> Bool {
+        guard canCreate else { return false }
+        isWorking = true
+        failure = nil
+        defer { isWorking = false }
+        let vault: String
+        if let madeVault {
+            vault = madeVault.id
+        } else {
+            do {
+                vault = try await vaults.service.makeVault(team: teamID, name: trimmedName)
+                madeVault = (vault, trimmedName)
+            } catch {
+                failure = VaultText.failure(error)
+                return false
+            }
+        }
+        let refusal = await draft.putPeople(in: vault, through: vaults.service)
+        _ = try? await vaults.load(teamID)
+        guard refusal == nil else {
+            failure = String(localized: "The vault is made, but not everyone is in it yet.")
+            return false
+        }
+        return true
+    }
+}

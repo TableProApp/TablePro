@@ -42,6 +42,7 @@ internal final class CloseCommandMenuDelegate: NSObject, NSMenuDelegate {
     internal func menuNeedsUpdate(_ menu: NSMenu) {
         Self.applyResolvedTitle(to: menu)
         SharingMenuGroup.update(in: menu)
+        VaultMenuGroup.update(in: menu)
     }
 
     @discardableResult

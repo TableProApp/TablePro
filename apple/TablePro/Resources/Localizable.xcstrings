@@ -1367,6 +1367,9 @@
         }
       }
     },
+    "“%@” has no key yet. Nobody can share anything in it until you create the key." : {
+
+    },
     "“%@” has no primary key, so identical rows cannot be told apart. Add a primary key, or edit the rows with a query." : {
       "localizations" : {
         "fr" : {
@@ -5038,6 +5041,12 @@
           }
         }
       }
+    },
+    "“%1$@” has %2$lld vaults, the most a team can have." : {
+
+    },
+    "“%1$@” has no key yet. Nobody can share anything in it until %2$@ creates the key." : {
+
     },
     "“%1$@” is a %2$@ database." : {
       "localizations" : {
@@ -10969,6 +10978,9 @@
         }
       }
     },
+    "%@ has no seat in the team. The team's owner gives seats on the web." : {
+
+    },
     "%@ has TablePro in one project only. Install adds it for every project." : {
       "localizations" : {
         "fr" : {
@@ -11008,6 +11020,9 @@
           }
         }
       }
+    },
+    "%@ has to compare words with you. Show them yours." : {
+
     },
     "%@ holds a character macOS would turn into command line punctuation." : {
       "extractionState" : "manual",
@@ -19173,6 +19188,9 @@
         }
       }
     },
+    "%@, deleted" : {
+
+    },
     "%@, failed" : {
       "localizations" : {
         "fr" : {
@@ -22114,6 +22132,9 @@
         }
       }
     },
+    "%1$@ can still confirm you. Get the key that way first, then remove %2$@." : {
+
+    },
     "%1$@ cannot act on schema %2$@ alone on this connection. Pass 'table'." : {
       "localizations" : {
         "fr" : {
@@ -23189,6 +23210,15 @@
           }
         }
       }
+    },
+    "%1$@ has to add %2$@ to this vault again with “Can manage”." : {
+
+    },
+    "%1$@ has to be confirmed by %2$@." : {
+
+    },
+    "%1$@ has to compare words with %2$@." : {
+
     },
     "%1$@ has type %2$@, which MongoDB does not have. Choose a type from the list." : {
       "extractionState" : "manual",
@@ -25084,6 +25114,21 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%1$@ owns the team and hasn't set up their keys. After that they have to be confirmed by %2$@." : {
+
+    },
+    "%1$@ owns the team and opens every vault. Compare %1$@'s words, and this Mac creates the key of “%2$@”. Nobody can share anything in it before that." : {
+
+    },
+    "%1$@ owns the team, and their keys changed. Compare their words before this Mac creates the key of “%2$@”." : {
+
+    },
+    "%1$@ owns the team, and their words or keys didn't match on one of your devices. Compare them again before this Mac creates the key of “%2$@”." : {
+
+    },
+    "%1$@ owns the team, so %1$@ can open this vault too. Until %1$@ or someone you add has its key, you're the only one: if you leave before that, what is in it is lost." : {
+
+    },
     "%1$@ reclaimable, %2$@ of the table's size on disk." : {
       "localizations" : {
         "fr" : {
@@ -26732,6 +26777,12 @@
           }
         }
       }
+    },
+    "%1$@'s keys changed. Compare their words before this Mac uses the newest key of “%2$@”." : {
+
+    },
+    "%1$@'s words or keys didn't match on one of your devices. Compare them again before this Mac uses the newest key of “%2$@”." : {
+
     },
     "%1$@/%2$@ rows" : {
       "localizations" : {
@@ -33679,6 +33730,9 @@
     "%lld changes on this Mac aren't uploaded yet." : {
 
     },
+    "%lld changes you made here weren't sent." : {
+
+    },
     "%lld check constraints" : {
       "localizations" : {
         "fr" : {
@@ -36559,6 +36613,9 @@
           }
         }
       }
+    },
+    "%lld people" : {
+
     },
     "%lld plugins update when TablePro relaunches." : {
       "localizations" : {
@@ -41239,6 +41296,9 @@
     "1 change on this Mac isn't uploaded yet." : {
 
     },
+    "1 change you made here wasn't sent. It stays on this Mac with its copy of the vault until you discard it in Settings > Account > Teams." : {
+
+    },
     "1 character" : {
       "localizations" : {
         "fr" : {
@@ -43308,6 +43368,9 @@
           }
         }
       }
+    },
+    "1 person" : {
+
     },
     "1 plugin could not be loaded." : {
       "localizations" : {
@@ -47533,6 +47596,12 @@
         }
       }
     },
+    "a computer of %@" : {
+      "comment" : "Follows “sync twice on”. The names of one or more people"
+    },
+    "a computer of %@ or another of yours" : {
+      "comment" : "Follows “sync twice on”"
+    },
     "A computer stopped using the team key. Confirm it again under Stopped Devices on the team's page." : {
 
     },
@@ -51325,6 +51394,9 @@
           }
         }
       }
+    },
+    "A name has 1 to 100 characters." : {
+
     },
     "A new child needs at least one value. The Realtime Database does not store empty nodes." : {
       "extractionState" : "manual",
@@ -57521,6 +57593,9 @@
         }
       }
     },
+    "A vault shares connections, queries and saved passwords with the people you choose." : {
+
+    },
     "A view" : {
       "localizations" : {
         "fr" : {
@@ -57970,6 +58045,9 @@
           }
         }
       }
+    },
+    "Accepting also shares the key of “%@” with their new keys, and that key opens everything in it." : {
+
     },
     "Accepting also shares the team key with their new keys, and that key opens the whole library." : {
 
@@ -60058,6 +60136,9 @@
           }
         }
       }
+    },
+    "Add %@ to this vault again with “Can manage”. If that account is gone, nobody can open what is in the vault, and you can only delete it." : {
+
     },
     "Add ⌘ or ⌃ to this shortcut." : {
       "localizations" : {
@@ -62716,6 +62797,15 @@
           }
         }
       }
+    },
+    "Add People to “%@”" : {
+
+    },
+    "Add People…" : {
+
+    },
+    "Add Person" : {
+
     },
     "Add plugin_debugger to shared_preload_libraries and restart the server." : {
       "extractionState" : "manual",
@@ -73887,6 +73977,12 @@
     },
     "Another item has the same ID with different capitalization. It can only be removed." : {
 
+    },
+    "Another of your computers may have the key, so open TablePro there first." : {
+
+    },
+    "another of your computers or a computer of %@" : {
+      "comment" : "Follows “sync twice on”"
     },
     "Another page replaces these rows." : {
       "localizations" : {
@@ -94076,6 +94172,9 @@
         }
       }
     },
+    "Can edit" : {
+
+    },
     "Can grant these privileges to others." : {
       "localizations" : {
         "fr" : {
@@ -94195,6 +94294,12 @@
           }
         }
       }
+    },
+    "Can manage" : {
+
+    },
+    "Can view" : {
+
     },
     "Can't be loaded" : {
       "localizations" : {
@@ -94395,6 +94500,9 @@
           }
         }
       }
+    },
+    "Can't open it until someone confirms them" : {
+
     },
     "Can't open the library, for a reason this version of TablePro doesn't know" : {
 
@@ -99378,6 +99486,12 @@
         }
       }
     },
+    "Change Key" : {
+
+    },
+    "Change Key Without Them…" : {
+
+    },
     "Change Keys" : {
       "localizations" : {
         "fr" : {
@@ -99898,6 +100012,9 @@
           }
         }
       }
+    },
+    "Change the Key Without %@?" : {
+
     },
     "Change the Structure" : {
       "localizations" : {
@@ -101204,6 +101321,9 @@
         }
       }
     },
+    "Changes Not Sent to “%@”" : {
+
+    },
     "Changes saved" : {
       "localizations" : {
         "fr" : {
@@ -101243,6 +101363,9 @@
           }
         }
       }
+    },
+    "Changes That Weren't Sent" : {
+
     },
     "Changes the procedure makes are committed when it commits or finishes. Stop rolls back what it hasn't committed." : {
       "extractionState" : "manual",
@@ -101331,6 +101454,18 @@
     "Changes to “%@” are waiting" : {
 
     },
+    "Changes to “%@” are waiting. They go out once someone with “Can manage” finishes changing its key." : {
+
+    },
+    "Changes to “%@” are waiting. They go out once TablePro on a computer of someone in the vault finishes changing its key." : {
+
+    },
+    "Changes to “%1$@” are waiting, because its key has to change. First confirm %2$@ again under People, or remove them." : {
+
+    },
+    "Changes to “%1$@” are waiting, because this version of TablePro can't read the newest keys of %2$@. Update TablePro on this Mac. If it's already up to date, change the vault's key without them." : {
+
+    },
     "Changes to %@ cannot roll back and stay either way." : {
       "localizations" : {
         "fr" : {
@@ -101370,6 +101505,9 @@
           }
         }
       }
+    },
+    "Changes to connections and their passwords can't be copied." : {
+
     },
     "Changes Unavailable" : {
       "localizations" : {
@@ -101490,6 +101628,9 @@
           }
         }
       }
+    },
+    "Changes you made here may not have been sent yet." : {
+
     },
     "Changing %@ from %@ to %@ can truncate existing values." : {
       "localizations" : {
@@ -122279,6 +122420,12 @@
         }
       }
     },
+    "Compare %@'s words and confirm them." : {
+
+    },
+    "Compare %@'s words first." : {
+
+    },
     "Compare again, or exclude the tables not compared yet: %@." : {
       "localizations" : {
         "fr" : {
@@ -124920,6 +125067,9 @@
     "Confirm %@ again, so the team key can change. That's needed after you or another owner or admin used a recovery key. Confirm everyone on the same computer, compare the words with each person first, and remove anyone you don't know from the team. Until then your changes to this team wait here, and a lost computer can still open what the team shares." : {
 
     },
+    "Confirm %@ under People, even if they could open it before. Then this Mac changes the key." : {
+
+    },
     "Confirm Again…" : {
       "localizations" : {
         "fr" : {
@@ -125648,6 +125798,9 @@
           }
         }
       }
+    },
+    "Confirming it again changes the vault's key. Everyone who is confirmed gets the new one, that device included." : {
+
     },
     "Confirming it again rotates the team key. Every confirmed member, that device included, gets the new key." : {
       "localizations" : {
@@ -142367,6 +142520,9 @@
         }
       }
     },
+    "Couldn't Change What %@ Can Do" : {
+
+    },
     "Couldn't check %1$@ before changing its documents: %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -143174,6 +143330,9 @@
         }
       }
     },
+    "Couldn't Create the Vault's Key" : {
+
+    },
     "Couldn't Debug “%@”" : {
       "localizations" : {
         "fr" : {
@@ -143496,6 +143655,9 @@
           }
         }
       }
+    },
+    "Couldn't Discard the Changes" : {
+
     },
     "Couldn't Discard Your Changes" : {
 
@@ -144743,6 +144905,9 @@
           }
         }
       }
+    },
+    "Couldn't Leave “%@”" : {
+
     },
     "Couldn't List the Routines" : {
       "localizations" : {
@@ -148841,6 +149006,9 @@
         }
       }
     },
+    "Couldn't Remove %@" : {
+
+    },
     "Couldn't Remove the Items" : {
 
     },
@@ -148883,6 +149051,9 @@
           }
         }
       }
+    },
+    "Couldn't Rename “%@”" : {
+
     },
     "Couldn't Rename the Theme" : {
       "localizations" : {
@@ -152394,6 +152565,9 @@
         }
       }
     },
+    "Create Key" : {
+
+    },
     "Create Link" : {
       "localizations" : {
         "fr" : {
@@ -153204,6 +153378,9 @@
           }
         }
       }
+    },
+    "Create Vault" : {
+
     },
     "Create your own slash commands. Use {{query}}, {{schema}}, {{database}}, or {{body}} in the template to insert chat context at runtime." : {
       "localizations" : {
@@ -168121,6 +168298,12 @@
         }
       }
     },
+    "Delete Vault" : {
+
+    },
+    "Delete Vault…" : {
+
+    },
     "Delete Word Backward" : {
       "localizations" : {
         "fr" : {
@@ -171683,6 +171866,12 @@
           }
         }
       }
+    },
+    "Discard %lld Changes?" : {
+
+    },
+    "Discard 1 Change?" : {
+
     },
     "Discard and Quit" : {
       "localizations" : {
@@ -194550,6 +194739,27 @@
     "Everyone else in %@ loses them." : {
 
     },
+    "Everyone else keeps the vault. To come back, someone with “Can manage” has to add you." : {
+
+    },
+    "Everyone in “%@”" : {
+
+    },
+    "Everyone in “%@” will see the host, port, user, database, SSH and tunnel settings, and can use the passwords, which are encrypted so only the people in the vault can read them. Publishing again updates the vault's copy." : {
+
+    },
+    "Everyone in “%@” will see the host, port, user, database, SSH and tunnel settings. Publishing again updates the vault's copy. Your team doesn't sync passwords, so they are not included." : {
+
+    },
+    "Everyone in “%@” will see the name and SQL of 1 saved query." : {
+
+    },
+    "Everyone in “%1$@” will see the names and SQL of %2$lld saved queries." : {
+
+    },
+    "Everyone in “%1$@” will see the names and SQL of %2$lld saved queries. Queries you published to it from this Mac and deleted since are removed from the vault." : {
+
+    },
     "Everyone in %@ can see it, and editors can change it. It leaves My Queries." : {
 
     },
@@ -209993,6 +210203,9 @@
         }
       }
     },
+    "First compare %@'s words, because their keys changed or didn't match." : {
+
+    },
     "First Connection" : {
       "localizations" : {
         "fr" : {
@@ -220673,6 +220886,9 @@
     "Hasn't set up a recovery key" : {
 
     },
+    "Hasn't set up their keys" : {
+
+    },
     "Header Background" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -226173,6 +226389,18 @@
         }
       }
     },
+    "If none of their computers or yours can open the vault, %@ can only delete it." : {
+
+    },
+    "If none of their computers or yours can open the vault, you can only delete it." : {
+
+    },
+    "If none of your computers can open the vault, %@ can only delete it." : {
+
+    },
+    "If none of your computers can open the vault, you can only delete it." : {
+
+    },
     "If one of your devices was left out when your keys changed, approve it again." : {
       "localizations" : {
         "fr" : {
@@ -226722,6 +226950,21 @@
           }
         }
       }
+    },
+    "If the words never match, remove them from the vault." : {
+
+    },
+    "If the words never match, someone with “Can manage” has to remove them from the vault." : {
+
+    },
+    "If the words never match, they have to replace their recovery key, and you compare again." : {
+
+    },
+    "If their TablePro can't open the vault either, %1$@ has to add %2$@ to it again with “Can manage”." : {
+
+    },
+    "If their TablePro can't open the vault either, add %@ to it again with “Can manage”." : {
+
     },
     "If this is Oracle 11g, open an issue and include the handshake phase shown below." : {
       "extractionState" : "manual",
@@ -242437,6 +242680,9 @@
         }
       }
     },
+    "Its connections, queries and saved passwords are deleted for everyone in it, and go from their devices once those sync. Nobody can restore them. The databases stay, and so do the connections and queries in each person's own lists." : {
+
+    },
     "Its definition is written in %1$@'s own SQL, which %2$@ does not parse." : {
       "localizations" : {
         "fr" : {
@@ -247572,6 +247818,9 @@
         }
       }
     },
+    "Keys “%@” uses may have been changed by a newer version of TablePro. Update TablePro on this Mac. If it's already up to date, check again." : {
+
+    },
     "Keys and chosen attributes" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -251097,6 +251346,12 @@
         }
       }
     },
+    "Leave" : {
+
+    },
+    "Leave “%@”?" : {
+
+    },
     "Leave blank to connect without authentication. The password is stored in the macOS Keychain." : {
       "localizations" : {
         "fr" : {
@@ -251738,6 +251993,9 @@
           }
         }
       }
+    },
+    "Leave Vault…" : {
+
     },
     "Leaves the item deleted" : {
       "localizations" : {
@@ -260264,6 +260522,9 @@
           }
         }
       }
+    },
+    "Loading vault" : {
+
     },
     "Loading words" : {
       "localizations" : {
@@ -281290,6 +281551,12 @@
         }
       }
     },
+    "New Vault" : {
+
+    },
+    "New Vault…" : {
+
+    },
     "New View" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -282337,6 +282604,9 @@
           }
         }
       }
+    },
+    "No access" : {
+
     },
     "No Action" : {
       "localizations" : {
@@ -284592,6 +284862,9 @@
           }
         }
       }
+    },
+    "No connections yet" : {
+
     },
     "No consumer group named %@ on this cluster." : {
       "extractionState" : "manual",
@@ -292654,6 +292927,9 @@
         }
       }
     },
+    "No seat in “%1$@”, so the vault is closed to them. With a seat they have “%2$@” again." : {
+
+    },
     "no seat in the team" : {
       "localizations" : {
         "fr" : {
@@ -295790,6 +296066,9 @@
         }
       }
     },
+    "Nobody else has these changes, and they can't be brought back." : {
+
+    },
     "Nobody has joined this team yet." : {
       "localizations" : {
         "fr" : {
@@ -295829,6 +296108,9 @@
           }
         }
       }
+    },
+    "Nobody has shared a connection here yet." : {
+
     },
     "Node Changes" : {
       "localizations" : {
@@ -302521,6 +302803,9 @@
         }
       }
     },
+    "Nothing was shared in it yet. It goes for everyone in it, and nobody can restore it." : {
+
+    },
     "Notices the routine raises appear here." : {
       "localizations" : {
         "fr" : {
@@ -306539,6 +306824,9 @@
         }
       }
     },
+    "Once confirmed, they can open everything in “%@”, passwords included." : {
+
+    },
     "Once confirmed, they can open this team's whole library, passwords included." : {
 
     },
@@ -306829,6 +307117,9 @@
       }
     },
     "One of them just changed. Check them again." : {
+
+    },
+    "One of these computers could open it before, so check them all first." : {
 
     },
     "One project only" : {
@@ -313085,6 +313376,12 @@
           }
         }
       }
+    },
+    "Open Vault" : {
+
+    },
+    "Open Vault Settings" : {
+
     },
     "Open with Assistant" : {
       "localizations" : {
@@ -321246,6 +321543,9 @@
         }
       }
     },
+    "Passwords to Change" : {
+
+    },
     "Passwords:" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -322676,6 +322976,12 @@
         }
       }
     },
+    "People" : {
+
+    },
+    "People who can view can also connect and see saved passwords. To keep a database read-only, use a read-only database user." : {
+
+    },
     "Per export, how many values hold text the server sent in a form that could not be read" : {
       "localizations" : {
         "fr" : {
@@ -323121,6 +323427,12 @@
           }
         }
       }
+    },
+    "Permission for %@" : {
+
+    },
+    "Permission for %1$@, %2$@" : {
+
     },
     "Permission Level" : {
       "localizations" : {
@@ -333366,6 +333678,12 @@
         }
       }
     },
+    "Publish “%1$@” to “%2$@”?" : {
+
+    },
+    "Publish %1$lld Connections to “%2$@”?" : {
+
+    },
     "Publish %d Connections to Team Catalog…" : {
       "localizations" : {
         "fr" : {
@@ -333617,6 +333935,9 @@
           }
         }
       }
+    },
+    "Publish Saved Queries to “%@”?" : {
+
     },
     "Publish Saved Queries to Team" : {
       "localizations" : {
@@ -335631,6 +335952,9 @@
           }
         }
       }
+    },
+    "Queries you published to it from this Mac and deleted since are removed from the vault." : {
+
     },
     "Queries you run appear here." : {
       "localizations" : {
@@ -349332,6 +349656,12 @@
         }
       }
     },
+    "Remove %1$@ from “%2$@”?" : {
+
+    },
+    "Remove %1$@ from %2$@" : {
+
+    },
     "Remove All" : {
       "localizations" : {
         "fr" : {
@@ -350576,6 +350906,12 @@
           }
         }
       }
+    },
+    "Remove from Vault" : {
+
+    },
+    "Remove from Vault…" : {
+
     },
     "Remove Highlight" : {
       "localizations" : {
@@ -390430,6 +390766,9 @@
         }
       }
     },
+    "Set up your keys in Settings > Account > End-to-End Encryption. Then you have to be confirmed by %@." : {
+
+    },
     "Set Up…" : {
       "localizations" : {
         "fr" : {
@@ -393062,6 +393401,9 @@
           }
         }
       }
+    },
+    "Show All Connections" : {
+
     },
     "Show all databases" : {
       "localizations" : {
@@ -406034,6 +406376,9 @@
         }
       }
     },
+    "Someone who is no longer in this vault could read these. Change them on the database servers, then save the new ones in the vault's connections." : {
+
+    },
     "Someone who is not on this team started the team key over. Don't accept it unless an owner tells you why." : {
       "localizations" : {
         "fr" : {
@@ -406113,6 +406458,9 @@
           }
         }
       }
+    },
+    "Someone's Mac sent the vault's key to your old keys, so TablePro shared your current keys with the vault again. The server may have kept your key change from that person." : {
+
     },
     "Something changed on the team, so this can't start yet. Try again in a moment." : {
 
@@ -430359,6 +430707,9 @@
         }
       }
     },
+    "TablePro couldn't read everyone's name. An older server tells names only to the team's owner and admins. The letters tell people apart." : {
+
+    },
     "TablePro couldn't read this Mac's sync data for the account, so no Team Library change can be uploaded. Signing out discards any there are." : {
       "localizations" : {
         "fr" : {
@@ -430438,6 +430789,9 @@
           }
         }
       }
+    },
+    "TablePro couldn't read who is in the team, so someone may be missing here. An older server tells that only to the team's owner and admins." : {
+
     },
     "TablePro couldn't save a token for this client to the Keychain, so the client wasn't paired. Try pairing again." : {
       "localizations" : {
@@ -431498,6 +431852,15 @@
         }
       }
     },
+    "TablePro has to change the key on a computer of %@. It may ask them something first." : {
+
+    },
+    "TablePro has to sync twice on %@. Then you can compare words with someone who has the key." : {
+
+    },
+    "TablePro has to sync twice on %1$@. Then %2$@ can compare words with someone who has the key." : {
+
+    },
     "TablePro includes these open source libraries. Pick one to read its license." : {
       "localizations" : {
         "fr" : {
@@ -431780,6 +432143,9 @@
         }
       }
     },
+    "TablePro is still reading the key of “%@”." : {
+
+    },
     "TablePro is still trying to reconnect." : {
       "localizations" : {
         "fr" : {
@@ -431859,6 +432225,15 @@
           }
         }
       }
+    },
+    "TablePro knows nobody who can still confirm you." : {
+
+    },
+    "TablePro knows nobody who still has its key, so nobody can open what is in it. %@ can only delete the vault." : {
+
+    },
+    "TablePro knows nobody who still has its key, so nobody can open what is in it. You can only delete the vault." : {
+
     },
     "TablePro lists the RDS and Aurora databases a profile can reach in the regions you choose." : {
       "localizations" : {
@@ -432139,6 +432514,9 @@
           }
         }
       }
+    },
+    "TablePro on another of your computers has to change the key. It may ask you something first." : {
+
     },
     "TablePro on iPhone and iPad can't connect to %1$@ with the SSL mode %2$@." : {
       "extractionState" : "manual",
@@ -449971,6 +450349,12 @@
         }
       }
     },
+    "The copies in My Queries stay." : {
+
+    },
+    "The copies in My Queries stay. Nobody else has the other changes, and they can't be brought back." : {
+
+    },
     "The copy could not be saved. Check disk space and permissions, then try again." : {
       "localizations" : {
         "fr" : {
@@ -460085,6 +460469,9 @@
         }
       }
     },
+    "The key of “%@” was started over. Compare the words of the person who did it before this Mac uses it." : {
+
+    },
     "The key of row %@ in %@ holds text the server sent in a form that could not be read, so the statement could change another row." : {
       "localizations" : {
         "en" : {
@@ -464315,6 +464702,9 @@
         }
       }
     },
+    "The owner" : {
+      "comment" : "The owner of a team whose name isn't known, at the start of a sentence"
+    },
     "The owner is encrypting this library." : {
 
     },
@@ -465180,6 +465570,12 @@
           }
         }
       }
+    },
+    "The people who have its key can't confirm anyone. %1$@ has to give “Can manage” to %2$@." : {
+
+    },
+    "The people who have its key can't confirm anyone. Give “Can manage” to %@ under People." : {
+
     },
     "The PL/pgSQL debugger can't step out of a routine." : {
       "extractionState" : "manual",
@@ -468791,6 +469187,9 @@
           }
         }
       }
+    },
+    "The role of %@ in the team changed just now. Try again." : {
+
     },
     "The rollback did not undo everything. A statement in the file, such as COMMIT, CREATE, ALTER or DROP, committed the import's transaction as it ran, so some of the statements before the failure were kept." : {
       "localizations" : {
@@ -472720,6 +473119,9 @@
         }
       }
     },
+    "The server can read the name, but nothing in the vault." : {
+
+    },
     "The server can read this library's connections and queries." : {
 
     },
@@ -473841,6 +474243,9 @@
           }
         }
       }
+    },
+    "The server lost the key of “%@” when it was restored. This Mac goes on once the computer that made the key opens TablePro online." : {
+
     },
     "The server lost these items or has older copies, as after a restore. Sending one again shares this Mac's copy with the team." : {
 
@@ -482501,6 +482906,9 @@
         }
       }
     },
+    "The team has as many vaults as a team can have. Delete one first." : {
+
+    },
     "The team has two items under this id, so TablePro can't move it." : {
 
     },
@@ -483013,6 +483421,18 @@
           }
         }
       }
+    },
+    "The team's owner is in every vault and keeps their role." : {
+
+    },
+    "The team's plan or the server's license no longer covers changes, so nobody can make a vault until it's renewed." : {
+
+    },
+    "The team's plan or the server's license no longer covers changes. Until it's renewed, nobody can add people here, change what they can do or rename the vault. You can still remove people." : {
+
+    },
+    "The team's plan takes no changes to vaults right now. Nothing in them is lost." : {
+
     },
     "The text at byte %lld is not valid UTF-8." : {
       "localizations" : {
@@ -486579,6 +486999,21 @@
         }
       }
     },
+    "The vault goes from the devices of %1$@ once those sync. Until the vault's key has changed, they may still be able to read what's new in it. They stay in “%2$@”. What they already read or copied can't be taken back, so change the passwords they could see: this page lists them next." : {
+
+    },
+    "The vault is made, but not everyone is in it yet." : {
+
+    },
+    "The vault's connections, queries and saved passwords go from your lists, and from your other devices once those sync. You stay in “%@”, and your own connections and queries stay." : {
+
+    },
+    "The vault's key was started over." : {
+
+    },
+    "The vault's settings say what it needs." : {
+
+    },
     "The version could not be restored: %@" : {
       "localizations" : {
         "fr" : {
@@ -487894,6 +488329,9 @@
         }
       }
     },
+    "There is a newer key, and this Mac uses it once you compare someone's words. Until then you don't see what others change. Nothing is lost." : {
+
+    },
     "There is no file at “%@”." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -488255,6 +488693,9 @@
           }
         }
       }
+    },
+    "There's nobody else with a seat in the team to add." : {
+
     },
     "These %lld SQLite extensions weren’t added on this Mac." : {
       "localizations" : {
@@ -489652,6 +490093,9 @@
     "They can't open it until this is fixed. Turn On Anyway goes on without them." : {
 
     },
+    "They can't open this vault after this until someone with “Can manage” confirms them again, which may take a newer version of TablePro. Everyone else who is confirmed gets the new key." : {
+
+    },
     "They Don't Match" : {
       "localizations" : {
         "fr" : {
@@ -489695,6 +490139,9 @@
     "They get an email when encryption starts, if your server sends mail." : {
 
     },
+    "They get what is in the vault now and what comes later. Someone new to the team is invited on the web first." : {
+
+    },
     "They stay on this Mac and stop syncing to your other devices." : {
       "localizations" : {
         "fr" : {
@@ -489734,6 +490181,9 @@
           }
         }
       }
+    },
+    "They stay on this Mac with its copy of the vault until you discard them in Settings > Account > Teams." : {
+
     },
     "They're compared on the rows they hold. A row past the cap can show as only on one side." : {
       "localizations" : {
@@ -501366,6 +501816,9 @@
         }
       }
     },
+    "This is the team's first vault. Roles in it are the ones in the team, and it can't be deleted." : {
+
+    },
     "This isn't a valid regular expression." : {
       "localizations" : {
         "fr" : {
@@ -502564,6 +503017,12 @@
     "This Mac can't change “%@” anymore" : {
 
     },
+    "This Mac can't change “%@” anymore, because the vault's key ended here. Share its items again in a new vault." : {
+
+    },
+    "This Mac can't create the key of “%1$@” yet. It waits for the newest keys of %2$@, which the server or their TablePro sends." : {
+
+    },
     "This Mac can't do that right now." : {
       "localizations" : {
         "fr" : {
@@ -502893,6 +503352,9 @@
     "This Mac can't use the team key right now." : {
 
     },
+    "This Mac can't use the vault's key. The vault's page in Settings > Account > Teams says what it needs." : {
+
+    },
     "This Mac cannot read your account's keys. Approve it from another device, or use your recovery key." : {
       "localizations" : {
         "fr" : {
@@ -503016,6 +503478,9 @@
         }
       }
     },
+    "This Mac creates the key of “%@” the next time it syncs." : {
+
+    },
     "This Mac does not support Apple Intelligence." : {
       "localizations" : {
         "fr" : {
@@ -503055,6 +503520,12 @@
           }
         }
       }
+    },
+    "This Mac doesn't have the key of “%1$@”. If %2$@ is the last person who has it, everything in the vault is lost for everyone: its connections, queries and saved passwords. Nobody can bring it back." : {
+
+    },
+    "This Mac doesn't use the key of “%@”, because nobody whose keys it can check stands behind it." : {
+
     },
     "This Mac downloads the latest from TablePro Sync, then syncs with iCloud again." : {
       "localizations" : {
@@ -503953,6 +504424,12 @@
           }
         }
       }
+    },
+    "This Mac stopped using the key of “%@”, because it couldn't check a newer one. Someone with “Can manage” who had the key before that has to confirm this Mac again." : {
+
+    },
+    "This Mac stopped using the key of “%@”." : {
+
     },
     "This Mac stopped using the team key at version %lld: it couldn't verify a newer one. It goes on once the key is rotated by someone it trusted at that version, usually the person who made it, or by you on another computer. TablePro has let the owners and admins know." : {
 
@@ -505487,6 +505964,9 @@
           }
         }
       }
+    },
+    "This person has no seat in the team." : {
+
     },
     "This person hasn't shared their keys with the team yet. Try again later." : {
       "localizations" : {
@@ -511288,6 +511768,9 @@
         }
       }
     },
+    "This vault isn't there anymore, or you're no longer in it." : {
+
+    },
     "This version is no longer available." : {
       "localizations" : {
         "fr" : {
@@ -514203,6 +514686,9 @@
         }
       }
     },
+    "To delete it, type “%@”." : {
+
+    },
     "To open another file, use the Welcome window." : {
       "localizations" : {
         "fr" : {
@@ -514364,6 +514850,9 @@
       }
     },
     "To reset your keys from this Mac, update TablePro first." : {
+
+    },
+    "To share one, select it in All Connections and choose Share > Publish to Team Library." : {
 
     },
     "to view data" : {
@@ -524798,6 +525287,9 @@
         }
       }
     },
+    "Unknown person (%@)" : {
+
+    },
     "Unknown Snowflake error" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -525371,6 +525863,9 @@
         }
       }
     },
+    "Unnamed item" : {
+
+    },
     "Unnamed team" : {
       "localizations" : {
         "fr" : {
@@ -525450,6 +525945,9 @@
           }
         }
       }
+    },
+    "Unnamed vault" : {
+
     },
     "Unpin" : {
       "extractionState" : "stale",
@@ -526627,6 +527125,12 @@
           }
         }
       }
+    },
+    "Until someone you add can open the vault, you're the only one with its key. If you lose your devices and your recovery key, what is in it is lost." : {
+
+    },
+    "Until then you don't see what others change in it, and your own changes wait on this Mac. Nothing is lost." : {
+
     },
     "Untitled" : {
       "extractionState" : "manual",
@@ -535767,6 +536271,9 @@
         }
       }
     },
+    "Vault name" : {
+
+    },
     "Vault OIDC sign-in failed: %@" : {
       "localizations" : {
         "fr" : {
@@ -536053,6 +536560,12 @@
         }
       }
     },
+    "Vault Settings" : {
+
+    },
+    "Vault Settings…" : {
+
+    },
     "Vault Sign-In Failed" : {
       "extractionState" : "stale"
     },
@@ -536135,6 +536648,9 @@
           }
         }
       }
+    },
+    "Vaults" : {
+
     },
     "VERBOSE (report progress)" : {
       "extractionState" : "manual",
@@ -543977,6 +544493,9 @@
         }
       }
     },
+    "Whoever joins the team is in this vault, its first. Everyone here has their role in the team, which changes on the web." : {
+
+    },
     "Whoever shared it set a password." : {
       "localizations" : {
         "fr" : {
@@ -547580,6 +548099,9 @@
         }
       }
     },
+    "you" : {
+      "comment" : "The last name in a list of people"
+    },
     "You" : {
       "localizations" : {
         "fr" : {
@@ -547907,6 +548429,9 @@
     "You can close this. It goes on while TablePro is open, and teammates with access can keep working." : {
 
     },
+    "You can open “%@”, but someone you add may not be able to yet." : {
+
+    },
     "You can put it back from the Trash." : {
       "localizations" : {
         "fr" : {
@@ -548028,6 +548553,15 @@
       }
     },
     "You can view this query, not change it." : {
+
+    },
+    "You can't open “%@” yet." : {
+
+    },
+    "You can't open “%@” yet. Someone with “Can manage” has to confirm you. Show them your words." : {
+
+    },
+    "You can't open “%1$@” yet. The page of “%2$@” in Settings > Account > Teams says what it needs." : {
 
     },
     "You changed the same fields of this item on this Mac while sync was off and on your other devices. Choose the version to keep." : {
@@ -548613,6 +549147,12 @@
         }
       }
     },
+    "You have no seat in “%@”, so this vault is closed to you. The team's owner gives seats on the web." : {
+
+    },
+    "You have to be confirmed by %@. Show them your words." : {
+
+    },
     "You have unsaved changes" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -548695,6 +549235,9 @@
         }
       }
     },
+    "You need a seat in the team for this. Ask the team's owner for one." : {
+
+    },
     "You need a seat on this team to change its library." : {
 
     },
@@ -548702,6 +549245,12 @@
 
     },
     "You need a seat on this team to turn on its encryption. Assign yourself one on the web, then try again." : {
+
+    },
+    "you no longer have access" : {
+
+    },
+    "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them with its copy of what was shared until you discard them." : {
 
     },
     "You were signed out because the server no longer accepts this sign-in. Sign in again." : {
@@ -548823,6 +549372,12 @@
           }
         }
       }
+    },
+    "You're not in it" : {
+
+    },
+    "You're not in this vault, so you can't open it or change it. You see its name and people because you're an admin of “%@”. Someone with “Can manage” in it can add you." : {
+
     },
     "You're on Free" : {
       "localizations" : {
@@ -548983,6 +549538,9 @@
           }
         }
       }
+    },
+    "You're the only person who has the vault's key. If you leave, nobody can ever open its connections, queries and saved passwords again." : {
+
     },
     "You're this team's only owner or admin, so no one here can confirm you. In the web portal, make a member who holds the team key an admin, then show them your words." : {
       "localizations" : {
@@ -552380,6 +552938,9 @@
           }
         }
       }
+    },
+    "Your role in this vault doesn't allow this." : {
+
     },
     "Your role on this team doesn't allow this." : {
       "localizations" : {

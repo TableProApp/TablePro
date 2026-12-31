@@ -24,6 +24,7 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     private var importFailure: CoreError?
     private var unsentFailure: CoreError?
     private var teamsFailure: CoreError?
+    private var vaultKeys: [String: VaultKeyInfo] = [:]
     private var ended = false
     private var teamReadGate: AsyncGate?
     private var teamReadCount = 0
@@ -56,6 +57,15 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
             if let statuses { self.statuses = statuses }
             if let unsent { unsentEdits = unsent }
         }
+    }
+
+    func hold(vaultKeys: [String: VaultKeyInfo]) {
+        state.withLock { self.vaultKeys = vaultKeys }
+    }
+
+    func vaultKey(vault: String) async throws -> VaultKeyInfo? {
+        try signedIn()
+        return state.withLock { vaultKeys[vault] }
     }
 
     // What the team's envelopes open to for one connection id, as the core answers it.

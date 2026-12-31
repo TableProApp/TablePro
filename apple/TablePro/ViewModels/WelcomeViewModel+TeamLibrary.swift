@@ -18,7 +18,9 @@ extension WelcomeViewModel {
                 connectionsToPublish,
                 to: destination,
                 through: library,
-                confirm: { await Self.confirmPublishToTeamLibrary($0, team: team) }
+                confirm: { connections in
+                    await Self.confirmPublishToTeamLibrary(connections, team: team, namesVault: !library.vaults.isEmpty)
+                }
             )
             await TeamLibraryPublishing.present(outcome) {
                 self.activeSheet = .teamLibraryConflicts
@@ -101,19 +103,41 @@ extension WelcomeViewModel {
         )
     }
 
-    private static func confirmPublishToTeamLibrary(_ connections: [DatabaseConnection], team: TeamLibraryTeam?) async -> Bool {
-        await AlertHelper.confirm(
-            title: teamLibraryPublishConfirmationTitle(for: connections),
+    private static func confirmPublishToTeamLibrary(
+        _ connections: [DatabaseConnection],
+        team: TeamLibraryTeam?,
+        namesVault: Bool
+    ) async -> Bool {
+        let vault = namesVault ? team?.name : nil
+        return await AlertHelper.confirm(
+            title: teamLibraryPublishConfirmationTitle(for: connections, vault: vault),
             message: TeamLibraryPublishing.confirmation(
-                teamLibraryPublishConfirmationMessage(syncsPasswords: team?.syncsPasswords ?? true),
+                teamLibraryPublishConfirmationMessage(syncsPasswords: team?.syncsPasswords ?? true, vault: vault),
                 createsKeys: team?.createsKeys ?? false
             ),
             confirmButton: String(localized: "Publish")
         )
     }
 
-    static func teamLibraryPublishConfirmationMessage(syncsPasswords: Bool) -> String {
-        syncsPasswords
+    static func teamLibraryPublishConfirmationMessage(syncsPasswords: Bool, vault: String? = nil) -> String {
+        if let vault {
+            let format = syncsPasswords
+                ? String(
+                    localized: """
+                        Everyone in “%@” will see the host, port, user, database, SSH and tunnel settings, and can use the \
+                        passwords, which are encrypted so only the people in the vault can read them. Publishing again \
+                        updates the vault's copy.
+                        """
+                )
+                : String(
+                    localized: """
+                        Everyone in “%@” will see the host, port, user, database, SSH and tunnel settings. Publishing again \
+                        updates the vault's copy. Your team doesn't sync passwords, so they are not included.
+                        """
+                )
+            return String(format: format, vault)
+        }
+        return syncsPasswords
             ? String(
                 localized: """
                     Everyone on your team will see the host, port, user, database, SSH and tunnel settings, and can use the \
@@ -129,7 +153,13 @@ extension WelcomeViewModel {
             )
     }
 
-    static func teamLibraryPublishConfirmationTitle(for connections: [DatabaseConnection]) -> String {
+    static func teamLibraryPublishConfirmationTitle(for connections: [DatabaseConnection], vault: String? = nil) -> String {
+        if let vault {
+            guard connections.count == 1, let connection = connections.first else {
+                return String(format: String(localized: "Publish %1$lld Connections to “%2$@”?"), Int64(connections.count), vault)
+            }
+            return String(format: String(localized: "Publish “%1$@” to “%2$@”?"), connection.name, vault)
+        }
         guard connections.count == 1, let connection = connections.first else {
             return String(format: String(localized: "Publish %d Connections to Your Team?"), connections.count)
         }

@@ -41,12 +41,14 @@ internal struct TeamMemberConfirmSheet: View {
                     .accessibilityIdentifier("team-member-confirm-differed")
                 }
 
-                Text(String(format: instructions, member.displayName, model.team.name))
+                Text(String(format: instructions, member.displayName, model.team.pageName))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if opensLibrary, model.canWrapCurrentVersion {
-                    NoticeLabel(String(localized: "Once confirmed, they can open this team's whole library, passwords included."))
+                    NoticeLabel(model.team.vaultOf == nil
+                        ? String(localized: "Once confirmed, they can open this team's whole library, passwords included.")
+                        : String(format: String(localized: "Once confirmed, they can open everything in “%@”, passwords included."), model.team.name))
                         .accessibilityIdentifier("team-member-confirm-library")
                 }
 

@@ -27,6 +27,8 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     // A team this Mac would be the first to share with, not encrypted yet (core ADR 0152, New teams).
     case encryptionOff
     case noTeamKey
+    // In a vault that isn't the team's first, whose own page says who creates, gives out or restores its key.
+    case noVaultKey
     case keysNotCreated
     case notConfirmed
     case approvalNeeded
@@ -121,6 +123,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .stateUnreadable: "stateUnreadable"
         case .encryptionOff: "encryptionOff"
         case .noTeamKey: "noTeamKey"
+        case .noVaultKey: "noVaultKey"
         case .keysNotCreated: "keysNotCreated"
         case .notConfirmed: "notConfirmed"
         case .approvalNeeded: "approvalNeeded"
@@ -141,7 +144,7 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
         case .offline, .rateLimited, .server:
             true
         case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
-             .stateUnreadable, .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
+             .stateUnreadable, .encryptionOff, .noTeamKey, .noVaultKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
              .keyStopped, .keyEnded, .updateNeeded, .itemUnreadable, .sealingUndone, .serverTooOld, .unavailable:
             false
         }
@@ -150,12 +153,20 @@ internal enum TeamLibraryFailure: Error, Equatable, Sendable {
     // The edits stay on this Mac and go up by themselves once someone settles the team's encryption, its keys or its server.
     var waitsOnTeam: Bool {
         switch self {
-        case .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .keyStopped,
+        case .encryptionOff, .noTeamKey, .noVaultKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue, .keyStopped,
              .updateNeeded, .itemUnreadable, .sealingUndone, .serverTooOld:
             true
         case .offline, .rateLimited, .server, .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired,
              .refused, .deletePending, .stateUnreadable, .keyEnded, .unavailable:
             false
+        }
+    }
+
+    // The core answers for a vault as for a team, and the reasons that name the team's owner or its page are wrong there.
+    var inVault: TeamLibraryFailure {
+        switch self {
+        case .noTeamKey, .notConfirmed, .keyStopped, .keyEnded: .noVaultKey
+        default: self
         }
     }
 }

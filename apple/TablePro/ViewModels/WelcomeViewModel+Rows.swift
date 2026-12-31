@@ -6,6 +6,16 @@ extension WelcomeViewModel {
         switch row {
         case .section(.teamLibrary):
             return .teamLibrarySection(title: WelcomeRowPresentation.title(for: .teamLibrary))
+        case .section(.vault(let id)):
+            let firstVault = outline.sections.first { section in
+                if case .vault = section.kind { return true }
+                return false
+            }
+            return .vaultSection(
+                title: vaults.first { $0.id == id }?.title ?? WelcomeRowPresentation.title(for: .vault(id)),
+                isEmpty: outline.section(.vault(id))?.nodes.isEmpty ?? true,
+                showsStatus: firstVault?.kind == .vault(id)
+            )
         case .section(let kind):
             return .section(title: WelcomeRowPresentation.title(for: kind))
         case .group(let id):

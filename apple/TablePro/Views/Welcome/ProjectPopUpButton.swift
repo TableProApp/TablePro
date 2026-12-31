@@ -7,6 +7,7 @@ import AppKit
 
 internal struct ProjectPopUpActions {
     let select: (UUID?) -> Void
+    var selectVault: (String) -> Void = { _ in }
     let newProject: () -> Void
     let manageProjects: () -> Void
 }
@@ -45,6 +46,7 @@ internal final class ProjectPopUpController: NSObject {
             let menu = NSMenu()
             let selectors = ProjectMenuModel.Actions(
                 select: #selector(selectScope(_:)),
+                selectVault: #selector(selectVault(_:)),
                 newProject: #selector(newProject(_:)),
                 manageProjects: #selector(manageProjects(_:))
             )
@@ -61,8 +63,10 @@ internal final class ProjectPopUpController: NSObject {
     private func showActiveScope() {
         guard let button else { return }
         let active = entries.firstIndex { entry in
-            if case .scope(_, _, true) = entry { return true }
-            return false
+            switch entry {
+            case .scope(_, _, let isActive), .vault(_, _, let isActive): isActive
+            case .separator, .vaultsHeader, .newProject, .manageProjects: false
+            }
         }
         guard let active, button.indexOfSelectedItem != active else { return }
         button.selectItem(at: active)
@@ -71,6 +75,12 @@ internal final class ProjectPopUpController: NSObject {
     @objc
     func selectScope(_ sender: NSMenuItem) {
         actions.select(sender.representedObject as? UUID)
+    }
+
+    @objc
+    func selectVault(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        actions.selectVault(id)
     }
 
     @objc

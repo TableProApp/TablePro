@@ -15,7 +15,8 @@ internal enum TeamLibrarySavedQueriesPublishing {
         showConflicts: @escaping @MainActor () -> Void
     ) {
         let destination = library.destination(teamID)
-        let createsKeys = library.writableTeams.first { $0.id == teamID }?.createsKeys ?? false
+        let team = library.writableTeams.first { $0.id == teamID }
+        let vault = library.vaults.isEmpty ? nil : team?.name
         Task { @MainActor in
             await library.movesFinished()
             let moving = library.moves.leftOutOfPublish
@@ -29,7 +30,7 @@ internal enum TeamLibrarySavedQueriesPublishing {
                 )
                 return
             }
-            guard await confirm(count: count, createsKeys: createsKeys) else { return }
+            guard await confirm(count: count, createsKeys: team?.createsKeys ?? false, vault: vault) else { return }
             let outcome: TeamLibraryPublishOutcome
             do throws(TeamLibraryPublishError) {
                 outcome = .finished(try await library.publishSavedQueries(to: destination) {
@@ -45,11 +46,22 @@ internal enum TeamLibrarySavedQueriesPublishing {
         }
     }
 
-    private static func confirm(count: Int, createsKeys: Bool) async -> Bool {
+    private static func vaultMessage(_ vault: String, count: Int) -> String {
+        let shown = count == 1
+            ? String(format: String(localized: "Everyone in “%@” will see the name and SQL of 1 saved query."), vault)
+            : String(format: String(localized: "Everyone in “%1$@” will see the names and SQL of %2$lld saved queries."), vault, Int64(count))
+        return shown + " "
+            + String(localized: "Queries you published to it from this Mac and deleted since are removed from the vault.")
+    }
+
+    private static func confirm(count: Int, createsKeys: Bool, vault: String?) async -> Bool {
         await AlertHelper.confirm(
-            title: String(localized: "Publish Saved Queries to Your Team?"),
+            title: vault.map { String(format: String(localized: "Publish Saved Queries to “%@”?"), $0) }
+                ?? String(localized: "Publish Saved Queries to Your Team?"),
             message: TeamLibraryPublishing.confirmation(
-                String.localizedStringWithFormat(
+                vault.map {
+                    vaultMessage($0, count: count)
+                } ?? String.localizedStringWithFormat(
                     String(
                         localized: """
                             Your team will see the names and SQL of %d saved queries. Queries you published from this Mac and \

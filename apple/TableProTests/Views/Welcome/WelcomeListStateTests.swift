@@ -84,4 +84,17 @@ struct WelcomeListStateTests {
     func searchMissWinsOverFilterMiss() {
         #expect(WelcomeListState.resolve(input(searchText: "prod", isTagFiltered: true)) == .noSearchMatch("prod"))
     }
+
+    @Test("An empty vault has its own state, whatever the project, and a search miss in it names the vault")
+    func emptyVault() {
+        let vault = TeamLibraryVault(id: "v1", teamID: "t1", name: "Production", title: "Production", canWrite: false)
+        func state(searching text: String = "") -> WelcomeListState {
+            WelcomeListState.resolve(WelcomeListState.Input(
+                hasAnyConnection: true, hasVisibleContent: false, searchText: text, isTagFiltered: false,
+                activeProjectName: "Acme", activeVault: vault
+            ))
+        }
+        #expect(state() == .emptyVault("Production", canWrite: false))
+        #expect(state(searching: "x") == .noProjectSearchMatch("x", project: "Production"))
+    }
 }

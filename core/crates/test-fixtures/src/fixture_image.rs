@@ -160,6 +160,55 @@ impl FixtureImage {
         tag: "version-9.9_p2-r0",
     };
 
+    pub const ETCD: Self = Self {
+        name: "bitnami/etcd",
+        tag: "3.6",
+    };
+    pub const ETCD_3_5: Self = Self {
+        name: "bitnami/etcd",
+        tag: "3.5",
+    };
+    pub const KAFKA: Self = Self {
+        name: "apache/kafka",
+        tag: "4.0.0",
+    };
+    pub const KAFKA_3_9: Self = Self {
+        name: "apache/kafka",
+        tag: "3.9.0",
+    };
+    pub const INFLUXDB: Self = Self {
+        name: "influxdb",
+        tag: "2.7",
+    };
+    pub const INFLUXDB_2_6: Self = Self {
+        name: "influxdb",
+        tag: "2.6",
+    };
+    pub const TRINO: Self = Self {
+        name: "trinodb/trino",
+        tag: "476",
+    };
+    pub const SURREALDB: Self = Self {
+        name: "surrealdb/surrealdb",
+        tag: "v2.7.0",
+    };
+    pub const SURREALDB_2_0: Self = Self {
+        name: "surrealdb/surrealdb",
+        tag: "v2.0.5",
+    };
+    pub const QDRANT: Self = Self {
+        name: "qdrant/qdrant",
+        tag: "v1.12.4",
+    };
+    pub const QDRANT_1_11: Self = Self {
+        name: "qdrant/qdrant",
+        tag: "v1.11.5",
+    };
+    pub const MEMCACHED: Self = Self {
+        name: "memcached",
+        tag: "1.6.38-alpine",
+    };
+
     pub fn generic(self) -> GenericImage {
         GenericImage::new(self.name, self.tag)
     }

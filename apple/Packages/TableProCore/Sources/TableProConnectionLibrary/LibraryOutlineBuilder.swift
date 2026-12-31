@@ -91,7 +91,7 @@ public enum LibraryOutlineBuilder {
                     let order = lhs.name.localizedStandardCompare(rhs.name)
                     return order == .orderedSame ? lhs.id.uuidString < rhs.id.uuidString : order == .orderedAscending
                 }
-            guard !entries.isEmpty else { continue }
+            guard !entries.isEmpty || (external.showsWhenEmpty && !isQueryActive) else { continue }
             sections.append(LibrarySection(kind: external.kind, nodes: entries.map { .connection(id: $0.id) }))
         }
 

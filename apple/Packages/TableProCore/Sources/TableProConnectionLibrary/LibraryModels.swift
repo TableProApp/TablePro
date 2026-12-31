@@ -73,18 +73,29 @@ public struct LibraryQuery: Hashable, Sendable {
     }
 }
 
-public enum LibrarySectionKind: String, Codable, CaseIterable, Sendable {
+public enum LibrarySectionKind: Hashable, Sendable {
     case favorites
     case recent
     case connections
     case linkedFolders
     case teamLibrary
+    // One of a team's vaults, by its id.
+    case vault(String)
 
     public var acceptsSavedConnections: Bool {
         switch self {
         case .favorites, .recent, .connections:
             return true
-        case .linkedFolders, .teamLibrary:
+        case .linkedFolders, .teamLibrary, .vault:
+            return false
+        }
+    }
+
+    public var isTeamLibrary: Bool {
+        switch self {
+        case .teamLibrary, .vault:
+            return true
+        case .favorites, .recent, .connections, .linkedFolders:
             return false
         }
     }
@@ -204,9 +215,12 @@ public struct LibraryExternalEntry: Hashable, Sendable {
 public struct LibraryExternalSection: Hashable, Sendable {
     public let kind: LibrarySectionKind
     public let entries: [LibraryExternalEntry]
+    // Its header stays with nothing under it, but for a search.
+    public let showsWhenEmpty: Bool
 
-    public init(kind: LibrarySectionKind, entries: [LibraryExternalEntry]) {
+    public init(kind: LibrarySectionKind, entries: [LibraryExternalEntry], showsWhenEmpty: Bool = false) {
         self.kind = kind
         self.entries = entries
+        self.showsWhenEmpty = showsWhenEmpty
     }
 }

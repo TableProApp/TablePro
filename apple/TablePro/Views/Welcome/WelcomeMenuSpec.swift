@@ -44,6 +44,8 @@ internal enum WelcomeMenuCommand: Equatable {
     case importFromApp
     case importFromAWS
     case openProjectFolder
+    case vaultSettings(String)
+    case newVault(teamID: String?)
     case moveToProject(connectionIds: [UUID], groupIds: [UUID], projectId: UUID?)
 }
 
@@ -80,20 +82,25 @@ internal struct WelcomeMenuContext {
     internal var projects: [ConnectionProject] = []
     // Team Library rows of teams whose library this account writes, by the role the core reports.
     internal var editableTeamConnectionIds: Set<UUID> = []
+    internal var vaults: [TeamLibraryVault] = []
+    internal var canMakeVault = false
 }
 
 @MainActor
 internal enum WelcomeMenuSpec {
     internal static func sections(for context: WelcomeMenuContext) -> [WelcomeMenuSection] {
         let resolved = context.resolved
-        guard !context.rows.isEmpty else { return backgroundSections() }
+        guard !context.rows.isEmpty else { return backgroundSections(context) }
 
         let onlyHeaders = context.rows.allSatisfy { row in
             if case .section = row { return true }
             return false
         }
         if onlyHeaders {
-            guard context.rows == [.section(.recent)] else { return backgroundSections() }
+            if case .section(.vault(let id))? = context.rows.first, context.rows.count == 1 {
+                return vaultSections(id, context: context)
+            }
+            guard context.rows == [.section(.recent)] else { return backgroundSections(context) }
             return [WelcomeMenuSection([.command(Titles.clearRecent, .clearRecent)])]
         }
 
@@ -106,7 +113,7 @@ internal enum WelcomeMenuSpec {
         }
 
         if resolved.savedConnectionIds.isEmpty {
-            guard !resolved.sharedConnectionIds.isEmpty else { return backgroundSections() }
+            guard !resolved.sharedConnectionIds.isEmpty else { return backgroundSections(context) }
             return sharedSections(context)
         }
 
@@ -139,12 +146,24 @@ internal enum WelcomeMenuSpec {
 
     // MARK: - Background
 
-    private static func backgroundSections() -> [WelcomeMenuSection] {
-        [
-            WelcomeMenuSection([
-                .command(Titles.newConnection, .newConnection),
-                .command(Titles.newGroup, .newGroup),
-            ]),
+    private static func vaultSections(_ id: String, context: WelcomeMenuContext) -> [WelcomeMenuSection] {
+        var items: [WelcomeMenuItem] = [.command(Titles.vaultSettings, .vaultSettings(id))]
+        if context.canMakeVault {
+            items.append(.command(Titles.newVault, .newVault(teamID: context.vaults.first { $0.id == id }?.teamID)))
+        }
+        return [WelcomeMenuSection(items)]
+    }
+
+    private static func backgroundSections(_ context: WelcomeMenuContext) -> [WelcomeMenuSection] {
+        var new: [WelcomeMenuItem] = [
+            .command(Titles.newConnection, .newConnection),
+            .command(Titles.newGroup, .newGroup),
+        ]
+        if context.canMakeVault {
+            new.append(.command(Titles.newVault, .newVault(teamID: nil)))
+        }
+        return [
+            WelcomeMenuSection(new),
             WelcomeMenuSection([
                 .submenu(title: Titles.importTitle, sections: ImportCommand.groups.map { group in
                     WelcomeMenuSection(group.map { WelcomeMenuItem.command($0.title, menuCommand(for: $0)) })
@@ -263,7 +282,7 @@ internal enum WelcomeMenuSpec {
             sections.append(WelcomeMenuSection([.command(Titles.edit, .editTeamConnection(id))]))
         }
         let inTeamLibrary = context.rows.contains { row in
-            if case .connection(_, .teamLibrary) = row { return true }
+            if case .connection(_, let section) = row { return section.isTeamLibrary }
             return false
         }
         if inTeamLibrary, context.hasTeamLibraryConflicts {
@@ -458,6 +477,8 @@ internal extension WelcomeMenuSpec {
     enum Titles {
         static var newConnection: String { String(localized: "New Connection…") }
         static var newGroup: String { String(localized: "New Group…") }
+        static var newVault: String { String(localized: "New Vault…") }
+        static var vaultSettings: String { String(localized: "Vault Settings…") }
         static var importTitle: String { String(localized: "Import") }
         static var disconnect: String { String(localized: "Disconnect") }
         static var reconnect: String { String(localized: "Reconnect") }

@@ -13,10 +13,13 @@ internal struct TeamLibraryTeam: Equatable, Identifiable, Sendable {
     var syncsPasswords = true
     // Encrypted with no team key yet, and this account owns it: the first publish creates the keys.
     var createsKeys = false
+    // Not the team's first vault, whose key an owner creates and whose people the web names.
+    var isVault = false
 }
 
 internal struct TeamLibraryConnection: Equatable, Identifiable, Sendable {
-    // The lowercase id, so a connection keeps its row whatever case the team stores it in.
+    // The lowercase id, so a connection keeps its row whatever case the team stores it in. Two vaults can hold the same
+    // one, so only `rowID` tells the copies apart.
     let id: String
     // Under an id of its own: the team's copy of a connection this Mac published has that connection's.
     let connection: DatabaseConnection
@@ -26,6 +29,8 @@ internal struct TeamLibraryConnection: Equatable, Identifiable, Sendable {
     // Who last changed the team's copy and when, as the last pull named them; nil before a pull names anyone.
     var lastWriter: String?
     var lastChangedAt: Date?
+
+    var rowID: String { TeamLibraryID.row(teamID: teamID, id: id) }
 }
 
 internal struct TeamLibraryQuery: Equatable, Identifiable, Sendable {
@@ -147,7 +152,9 @@ internal struct TeamLibraryContent: Equatable, Sendable {
         var connections: [String: TeamLibraryConnection] = [:]
         var queries: [String: TeamLibraryQuery] = [:]
         var allFolders: [String: TeamLibraryFolder] = [:]
-        for team in teams {
+        var taken: Set<String> = []
+        // First vaults first, so a connection of theirs keeps the row it had before there were others.
+        for team in teams.sorted(by: { ($0.vaultOf == nil ? 0 : 1, $0.teamId) < ($1.vaultOf == nil ? 0 : 1, $1.teamId) }) {
             let folders = Dictionary(
                 team.items.compactMap { item -> (String, TeamLibraryFolderData)? in
                     guard item.kind == .folder, let folder = Self.decode(TeamLibraryFolderData.self, item) else { return nil }
@@ -170,8 +177,10 @@ internal struct TeamLibraryContent: Equatable, Sendable {
                 let id = item.id.lowercased()
                 switch item.kind {
                 case .connection:
-                    if let connection = Self.connection(item, id: id) {
-                        connections[id] = TeamLibraryConnection(
+                    let rowID = TeamLibraryID.row(teamID: team.teamId, id: id)
+                    let isFirstCopy = team.vaultOf == nil && taken.insert(id).inserted
+                    if let connection = Self.connection(item, rowKey: isFirstCopy ? id : rowID) {
+                        connections[rowID] = TeamLibraryConnection(
                             id: id,
                             connection: connection,
                             teamID: team.teamId,
@@ -203,7 +212,7 @@ internal struct TeamLibraryContent: Equatable, Sendable {
             }
         }
         self.connections = connections.values
-            .sorted { ($0.connection.name.localizedLowercase, $0.id) < ($1.connection.name.localizedLowercase, $1.id) }
+            .sorted { ($0.connection.name.localizedLowercase, $0.rowID) < ($1.connection.name.localizedLowercase, $1.rowID) }
         self.queries = queries.values
             .sorted { lhs, rhs in
                 let left = (lhs.folderName ?? "", lhs.sortOrder, lhs.name.localizedLowercase, lhs.rowID)
@@ -244,9 +253,9 @@ internal struct TeamLibraryContent: Equatable, Sendable {
     // never a custom command, startup commands or an executable path, and reads a copy whose SSH host ssh would refuse
     // as none. The row is never saved and asks before it signs in with a credential this Mac holds, its AWS profile and
     // kube context included, so its sign-in choice stays.
-    private static func connection(_ item: TeamLibraryItemInfo, id: String) -> DatabaseConnection? {
+    private static func connection(_ item: TeamLibraryItemInfo, rowKey: String) -> DatabaseConnection? {
         guard var record = item.connection else { return nil }
-        record.connection.id = LinkedFolderWatcher.stableId(namespace: connectionNamespace, key: id).uuidString
+        record.connection.id = LinkedFolderWatcher.stableId(namespace: connectionNamespace, key: rowKey).uuidString
         return LibraryRecordMapping.connection(record, isFavorite: false)
     }
 }

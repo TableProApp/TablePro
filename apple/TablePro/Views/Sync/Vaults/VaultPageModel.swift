@@ -1,0 +1,394 @@
+//
+//  VaultPageModel.swift
+//  TablePro
+//
+
+import Combine
+import Foundation
+import os
+import TableProFFI
+
+// One vault's page: who is in it, its key on this Mac, and what this person may change (core ADR 0160, 0163).
+@MainActor
+internal final class VaultPageModel: ObservableObject {
+    enum Work: Equatable {
+        case renaming
+        case adding
+        case changingRole(String)
+        case removing(String)
+        case leaving
+        case deleting
+        case startingKey
+    }
+
+    struct Removal: Identifiable, Equatable {
+        let member: VaultMemberInfo
+        let risk: VaultRemovalRisk?
+        var id: String { member.person.account }
+    }
+
+    struct Leaving: Identifiable, Equatable {
+        let unsent: Int?
+        let isOnlyHolder: Bool
+        var id: String { "\(unsent.map(String.init) ?? "unread")-\(isOnlyHolder)" }
+    }
+
+    private static let logger = Logger(subsystem: "com.TablePro", category: "VaultPage")
+
+    @Published private(set) var vault: VaultInfo?
+    @Published private(set) var keyState: VaultKeyInfo?
+    @Published private(set) var hasLoaded = false
+    @Published private(set) var loadFailure: String?
+    @Published private(set) var work: Work?
+    @Published private(set) var keys: TeamKeysModel?
+    // Left, deleted or taken out: the page goes.
+    @Published private(set) var isGone = false
+    // The plan ended: people can still be taken out, leave and delete, and nothing else changes.
+    @Published private(set) var isPaused = false
+    @Published var name = ""
+    @Published var failure: AccountActionFailure?
+    @Published var pendingRemoval: Removal?
+    @Published var pendingLeave: Leaving?
+    @Published var asksDeletion = false
+    @Published var addsPeople = false
+
+    let vaultID: String
+    let team: VaultTeam
+    let vaults: TeamVaults
+    private let service: any TeamVaultsService
+    private let makeKeys: (TeamKeysTeam) -> TeamKeysModel
+    private let stepUp: StepUpRetry
+    private let countUnsent: (String) -> Int?
+    private var changeObserver: AnyCancellable?
+    private var pausedObserver: AnyCancellable?
+    private var generation = 0
+
+    init(
+        vaultID: String,
+        team: VaultTeam,
+        vaults: TeamVaults,
+        changes: AnyPublisher<Void, Never>,
+        stepUp: StepUpRetry = .live,
+        countUnsent: @escaping (String) -> Int? = { TeamLibrary.shared.unsentCount(in: $0) },
+        makeKeys: @escaping (TeamKeysTeam) -> TeamKeysModel = { TeamKeysModel(team: $0) }
+    ) {
+        self.vaultID = vaultID
+        self.team = team
+        self.vaults = vaults
+        service = vaults.service
+        self.stepUp = stepUp
+        self.countUnsent = countUnsent
+        self.makeKeys = makeKeys
+        isPaused = vaults.isPaused(team.id)
+        pausedObserver = vaults.$pausedTeams.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.readPaused()
+        }
+        changeObserver = changes.sink { [weak self] _ in
+            Task { @MainActor [weak self] in await self?.load() }
+        }
+    }
+
+    convenience init(vaultID: String, team: VaultTeam) {
+        let host = SyncEngineHost.shared
+        self.init(
+            vaultID: vaultID,
+            team: team,
+            vaults: .shared,
+            changes: host.statusChanges.merge(with: host.keyChanges).eraseToAnyPublisher()
+        )
+    }
+
+    // MARK: - What this person may do
+
+    var role: TeamRoleTag? { vault?.role }
+
+    var manages: Bool { role == .owner || role == .admin }
+
+    // A role stays without a seat, and the vault is closed all the same.
+    var hasSeat: Bool { vault?.people.first(where: \.person.isSelf)?.hasSeat ?? true }
+
+    var takesChanges: Bool { manages && hasSeat && !isPaused }
+
+    // Nil while the edits can't be read.
+    var unsentCount: Int? { countUnsent(vaultID) }
+
+    // The list is the team's and the key the vault's, so either can fail alone; one failure shows at a time.
+    var keysFailure: String? { loadFailure == nil ? keys?.loadFailure : nil }
+
+    var canLeave: Bool { role != nil && role != .owner }
+
+    var owner: VaultPersonInfo? { vault?.people.first { $0.role == .owner }?.person }
+
+    // A first vault's roles are the ones people have in the team, which change on the web.
+    func canChangeRole(of member: VaultMemberInfo) -> Bool {
+        takesChanges && vault?.isFirst == false && member.hasSeat && member.role != .owner && !member.person.isSelf
+    }
+
+    func canRemove(_ member: VaultMemberInfo) -> Bool {
+        manages && member.role != .owner && !member.person.isSelf
+    }
+
+    var knowsPeople: Bool { vaults.knowsPeople(of: team.id) }
+
+    var candidates: [TeamPerson] {
+        let inIt = Set(vault?.people.map(\.person.account) ?? [])
+        return vaults.people(of: team.id).filter { !inIt.contains($0.person.account) }
+    }
+
+    var note: VaultKeyNote? {
+        guard let vault, vault.role != nil, hasSeat else { return nil }
+        let reader = VaultKeyReader(vaultName: vault.name, role: vault.role, owner: owner)
+        let status = keys?.status
+        guard let keyState else {
+            return vault.isFirst ? status.flatMap { VaultText.note($0, for: reader, firstVaultOf: team.name) } : nil
+        }
+        switch keyState {
+        case .stopped:
+            return status.flatMap { VaultText.note($0, for: reader, firstVaultOf: nil) } ?? VaultText.note(keyState, for: reader)
+        case .held:
+            // Changes that wait are news to everyone in it, and come before what only holds up whoever is added.
+            switch status {
+            case .rotationDue?, .rotationWaits?, .updateNeeded?:
+                return status.flatMap { VaultText.note($0, for: reader, firstVaultOf: nil) }
+            default:
+                return VaultText.note(keyState, for: reader)
+            }
+        default:
+            return VaultText.note(keyState, for: reader)
+        }
+    }
+
+    // The vault's key hangs on this person's new keys, so they are compared, never only accepted.
+    func mustCompare(_ account: String) -> Bool {
+        switch keyState {
+        case .keysChanged(let person), .starting(.ownerKeysChanged(let person)): person.account == account
+        default: false
+        }
+    }
+
+    var canRename: Bool {
+        let typed = trimmedName
+        return takesChanges && work == nil && !typed.isEmpty && typed != vault?.name && typed.unicodeScalars.count <= VaultDraft.nameLimit
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    // MARK: - Reading
+
+    func load() async {
+        guard !isGone else { return }
+        generation += 1
+        let current = generation
+        readPaused()
+        do {
+            let list = try await vaults.load(team.id)
+            guard current == generation else { return }
+            let found = list?.vaults.first { $0.id == vaultID }
+            loadFailure = nil
+            show(found)
+        } catch {
+            guard current == generation else { return }
+            loadFailure = VaultText.failure(error)
+        }
+        hasLoaded = true
+        guard let vault, vault.role != nil else { return }
+        do {
+            let state = try await service.vaultKey(vault: vaultID)
+            guard current == generation else { return }
+            keyState = state
+        } catch {
+            guard current == generation else { return }
+            Self.logger.error("Could not read a vault's key: \(error.publicLogShape, privacy: .public)")
+            loadFailure = VaultText.failure(error)
+        }
+        await keys?.load()
+    }
+
+    private func readPaused() {
+        let paused = vaults.isPaused(team.id)
+        if paused != isPaused { isPaused = paused }
+    }
+
+    private func show(_ found: VaultInfo?) {
+        guard let found else {
+            // It was here before, so someone deleted it or took this person out.
+            if vault != nil { isGone = true }
+            return
+        }
+        if name.isEmpty || name == vault?.name {
+            name = found.name
+        }
+        let isNew = vault?.role != found.role || vault?.name != found.name || vault == nil
+        vault = found
+        guard isNew else { return }
+        keys = found.role.map { role in
+            makeKeys(TeamKeysTeam(id: found.id, name: found.name, role: role, vaultOf: team.name))
+        }
+        if found.role == nil { keyState = nil }
+    }
+
+    // MARK: - Changing
+
+    func rename() async {
+        guard canRename, let vault else { return }
+        let typed = trimmedName
+        let renamed = await perform(.renaming, failureTitle: String(format: String(localized: "Couldn't Rename “%@”"), vault.name)) { [service, vaultID] in
+            try await service.renameVault(vault: vaultID, name: typed)
+        }
+        // The server drops what a name can't hold, so the list's own spelling shows.
+        if renamed, let kept = self.vault?.name { name = kept }
+    }
+
+    func setRole(_ role: TeamRoleTag, of member: VaultMemberInfo) async {
+        guard canChangeRole(of: member), member.role != role else { return }
+        let person = VaultText.name(member.person)
+        await perform(
+            .changingRole(member.person.account),
+            failureTitle: String(format: String(localized: "Couldn't Change What %@ Can Do"), person),
+            person: person
+        ) { [service, vaultID] in
+            _ = try await service.putVaultPerson(vault: vaultID, account: member.person.account, role: role)
+        }
+    }
+
+    // True once everyone is in it. Whoever the server refused stays in the sheet, with why.
+    func add(_ draft: VaultDraft) async -> Bool {
+        guard work == nil else { return false }
+        work = .adding
+        defer { work = nil }
+        let refused = await draft.putPeople(in: vaultID, through: service)
+        await load()
+        draft.readTeamRoles(from: candidates)
+        return refused == nil
+    }
+
+    // Asks what may be lost before the question shows, as `askToLeave` does. No answer, no question.
+    func askToRemove(_ member: VaultMemberInfo) async {
+        guard work == nil, canRemove(member) else { return }
+        work = .removing(member.person.account)
+        defer { work = nil }
+        do {
+            let risk = try await service.removalRisk(vault: vaultID, account: member.person.account)
+            pendingRemoval = Removal(member: member, risk: risk)
+        } catch {
+            let person = VaultText.name(member.person)
+            show(error, title: String(format: String(localized: "Couldn't Remove %@"), person), person: person)
+        }
+    }
+
+    func remove(_ removal: Removal) async {
+        let member = removal.member
+        let person = VaultText.name(member.person)
+        var isAtRisk = false
+        await perform(
+            .removing(member.person.account),
+            failureTitle: String(format: String(localized: "Couldn't Remove %@"), person),
+            person: person
+        ) { [service, vaultID] in
+            do {
+                try await service.removeVaultPerson(vault: vaultID, account: member.person.account, knowing: removal.risk != nil)
+            } catch where Self.isKeyAtRisk(error) {
+                isAtRisk = true
+            }
+        }
+        // It came up after the question, so the person reads the warning first.
+        if isAtRisk {
+            await askToRemove(member)
+        }
+    }
+
+    private static func isKeyAtRisk(_ error: any Error) -> Bool {
+        guard case .Failed(let info) = error as? CoreError else { return false }
+        return info.code == "sync.vault_key_at_risk"
+    }
+
+    // Asks what would be lost before the question shows, so the question is true.
+    func askToLeave() async {
+        guard work == nil, canLeave else { return }
+        work = .leaving
+        defer { work = nil }
+        do {
+            let isOnlyHolder = try await service.onlyThisAccountHasVaultKey(vault: vaultID)
+            pendingLeave = Leaving(unsent: unsentCount, isOnlyHolder: isOnlyHolder)
+        } catch {
+            show(error, title: leaveFailureTitle)
+        }
+    }
+
+    func leave(_ leaving: Leaving) async {
+        guard let account = vault?.people.first(where: \.person.isSelf)?.person.account else { return }
+        var isAtRisk = false
+        await end(.leaving, failureTitle: leaveFailureTitle) { [service, vaultID] in
+            do {
+                try await service.removeVaultPerson(vault: vaultID, account: account, knowing: leaving.isOnlyHolder)
+                return true
+            } catch where Self.isKeyAtRisk(error) {
+                isAtRisk = true
+                return false
+            }
+        }
+        if isAtRisk {
+            await askToLeave()
+        }
+    }
+
+    func delete() async {
+        let title = String(format: String(localized: "Couldn't Delete “%@”"), vault?.name ?? "")
+        await end(.deleting, failureTitle: title) { [service, vaultID, stepUp] in
+            try await stepUp.run { try await service.deleteVault(vault: vaultID) }
+            return true
+        }
+    }
+
+    func startKey() async {
+        await perform(.startingKey, failureTitle: String(localized: "Couldn't Create the Vault's Key")) { [service, vaultID] in
+            _ = try await service.requestVaultKey(vault: vaultID)
+        }
+    }
+
+    private var leaveFailureTitle: String {
+        String(format: String(localized: "Couldn't Leave “%@”"), vault?.name ?? "")
+    }
+
+    // What was never sent stays in the core, and the Teams page lists it until the person discards it.
+    private func end(_ work: Work, failureTitle: String, _ call: () async throws -> Bool) async {
+        guard self.work == nil else { return }
+        self.work = work
+        defer { self.work = nil }
+        do {
+            guard try await call() else { return }
+        } catch {
+            show(error, title: failureTitle)
+            await load()
+            return
+        }
+        isGone = true
+        _ = try? await vaults.load(team.id)
+    }
+
+    @discardableResult
+    private func perform(
+        _ work: Work,
+        failureTitle: String,
+        person: String? = nil,
+        _ call: () async throws -> Void
+    ) async -> Bool {
+        guard self.work == nil else { return false }
+        self.work = work
+        defer { self.work = nil }
+        var succeeded = false
+        do {
+            try await call()
+            succeeded = true
+        } catch {
+            show(error, title: failureTitle, person: person)
+        }
+        await load()
+        return succeeded
+    }
+
+    private func show(_ error: any Error, title: String, person: String? = nil) {
+        guard let message = VaultText.failure(error, person: person) else { return }
+        failure = AccountActionFailure(title: title, message: message)
+    }
+}

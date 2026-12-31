@@ -80,6 +80,7 @@ nonisolated protocol TeamLibraryEngine: TeamConflictEngine, TeamEncryptionEngine
         teamId: String,
         items: [TeamLibraryItemRef]
     ) async throws -> [TeamLibraryItemRef]
+    func vaultKey(vault: String) async throws -> VaultKeyInfo?
 }
 
 extension SyncService: TeamLibraryEngine {}

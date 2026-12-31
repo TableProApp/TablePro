@@ -120,7 +120,8 @@ private extension TeamLibraryAccess {
         case .approvalNeeded: .approvalNeeded
         case .rotationDue: .rotationDue
         case .restartHeld: .restartHeld
-        case .keyStopped, .compareWords: .keyStopped(.unknown)
+        case .keyStopped: .keyStopped(.unknown)
+        case .compareWords: .compareWords
         case .keyEnded: .keyEnded
         case .updateNeeded: .updateNeeded
         case .rotationBlocked: .rotationBlocked

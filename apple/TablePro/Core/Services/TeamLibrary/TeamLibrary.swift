@@ -85,6 +85,10 @@ internal final class TeamLibrary: ObservableObject {
     @Published private(set) var encryption: [String: TeamEncryptionStatus] = [:]
     @Published private(set) var waits: [TeamLibraryWait] = []
     @Published private(set) var moves = QueryMoveList()
+    // The vaults the lists show apart. Empty while no team has a second one, so the lists stay as they were.
+    @Published private(set) var vaults: [TeamLibraryVault] = []
+    // Every scope with the team it is of, one-vault teams included.
+    @Published private(set) var vaultScopes: [TeamLibraryScope] = []
     // The writable teams whose plan still takes changes.
     @Published private(set) var editableTeamIDs: Set<String> = []
     // Of those, the ones that take a move now: nothing of theirs waits for a key, an approval or an update.
@@ -94,6 +98,10 @@ internal final class TeamLibrary: ObservableObject {
     private(set) var isContentCurrent = false
     private var roles: [String: TeamRoleTag?] = [:]
     private var readFailure: TeamLibraryFailure?
+    // Of those, what a vault or a team this account lost can't take anymore.
+    @Published private(set) var keptEdits: [TeamLibraryKeptEdits] = []
+    // The core still lists what was copied, and a second copy would make the queries twice.
+    @Published private(set) var copiedKeptEdits: Set<String> = []
     // Why `unsent` is an older reading, when it is one: nobody knows then whether the team took a save.
     private(set) var unsentFailure: TeamLibraryFailure?
     private var blockedSaveRead: Task<Void, Never>?
@@ -202,6 +210,30 @@ internal final class TeamLibrary: ObservableObject {
         await refresh()
     }
 
+    func copyKept(_ kept: TeamLibraryKeptEdits) async throws(SavedQueryFailure) {
+        guard !copiedKeptEdits.contains(kept.id) else { return }
+        guard try await copyToMyQueries(kept.copyable, from: destination(kept.id)) > 0 else {
+            throw .code("sync.team_library.item_gone")
+        }
+        copiedKeptEdits.insert(kept.id)
+    }
+
+    // The next pass takes the rest of what this Mac held of it, which the core kept with the edits.
+    func discardKept(_ teamID: String) async throws {
+        try await discardUnsent(team: teamID)
+        copiedKeptEdits.remove(teamID)
+        do {
+            try await source.engine().syncNow(why: .person)
+        } catch {
+            Self.logger.notice("The pass after a discard failed: \(error.publicLogShape, privacy: .public)")
+        }
+        await refresh()
+    }
+
+    func unsentCount(in teamID: String) -> Int? {
+        unsentFailure == nil ? unsent.count { $0.teamId == teamID } : nil
+    }
+
     // A failed read keeps what shows.
     func refresh() async {
         guard let session = shownSession, let owner else {
@@ -229,12 +261,17 @@ internal final class TeamLibrary: ObservableObject {
                 }
                 encryption[team.teamId] = state == .unknown ? nil : state
             }
+            var vaultKeys: [String: VaultKeyInfo] = [:]
+            for vault in teams where vault.vaultOf != nil {
+                vaultKeys[vault.teamId] = try? await engine.vaultKey(vault: vault.teamId)
+            }
             guard started == generation, session == shownSession else { return }
             commit(
                 teams: teams,
                 statuses: statuses,
                 unsent: unsent,
                 encryption: encryption,
+                vaultKeys: vaultKeys,
                 moves: moves
             )
             // From the same service: one read while another provider's service opens would wait for the state file
@@ -278,7 +315,7 @@ internal final class TeamLibrary: ObservableObject {
             )
             let teams = try await engine.teamLibrary(expectedOwner: owner)
             guard session == shownSession,
-                  let held = TeamLibraryContent(teams: teams).connections.first(where: { $0.id == connection.id }),
+                  let held = TeamLibraryContent(teams: teams).connections.first(where: { $0.rowID == connection.rowID }),
                   Self.signsInAlike(held.connection, connection.connection)
             else { return nil }
             var secrets: [ConnectionSecretItem: String] = [:]
@@ -472,14 +509,17 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
-    nonisolated static func result(of publish: TeamPublishInfo) throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
+    nonisolated static func result(
+        of publish: TeamPublishInfo,
+        inVault: Bool = false
+    ) throws(TeamLibraryPublishError) -> TeamLibraryPublishResult {
         if publish.conflicts > 0 {
             return .conflicts(Int(publish.conflicts))
         }
         if publish.unsent > 0 {
             let failure = publish.problem.map(TeamLibraryFailure.init(code:)) ?? .offline
-            guard failure.isRetryable || failure.waitsOnTeam else { throw .failed(failure) }
-            return .queued(failure)
+            guard failure.isRetryable || failure.waitsOnTeam else { throw .failed(inVault ? failure.inVault : failure) }
+            return .queued(inVault ? failure.inVault : failure)
         }
         // Before the count: a change of a password alone counts no library edit when the password stayed here.
         if let leftOut = TeamPasswordsLeftOut(code: publish.secretsLeftOut) {
@@ -525,7 +565,7 @@ internal final class TeamLibrary: ObservableObject {
         await refresh()
         switch answer {
         case .success(let publish):
-            let result = try Self.result(of: publish)
+            let result = try Self.result(of: publish, inVault: team.isVault)
             // The core answers the owner as anyone else, and only the owner can create the keys.
             let ownsMissingKeys = result == .queued(.noTeamKey) && writableTeams.contains { $0.id == team.id && $0.createsKeys }
             return ownsMissingKeys ? .queued(.keysNotCreated) : result
@@ -747,12 +787,16 @@ internal final class TeamLibrary: ObservableObject {
         }
         writableTeams = []
         unsent = []
+        keptEdits = []
+        copiedKeptEdits = []
         lastStatuses = []
         encryption = [:]
         waits = []
         moves.entries = []
         editableTeamIDs = []
         moveTeams = []
+        vaults = []
+        vaultScopes = []
         ownedTeamIDs = []
         roles = [:]
         readFailure = nil
@@ -769,6 +813,7 @@ internal final class TeamLibrary: ObservableObject {
         statuses: [TeamScopeStatusInfo],
         unsent reading: Result<[UnsentTeamEditInfo], TeamLibraryFailure>,
         encryption: [String: TeamEncryptionStatus],
+        vaultKeys: [String: VaultKeyInfo],
         moves: [QueryMoveEntry]
     ) {
         let next = TeamLibraryContent(teams: teams)
@@ -795,13 +840,31 @@ internal final class TeamLibrary: ObservableObject {
                 forgetRowSecrets(Array(gone))
             }
         }
-        if isNews {
-            AppEvents.shared.teamLibraryDidUpdate.send()
+        let pullOnly = Set(statuses.filter(\.pullOnly).map(\.teamId))
+        let listed = TeamLibraryVault.list(of: teams, paused: pullOnly)
+        let vaultsChanged = listed != vaults
+        if vaultsChanged {
+            vaults = listed
         }
-        teamNames = Dictionary(
-            teams.compactMap { team in team.name.map { (team.teamId, $0) } },
+        let names = Dictionary(
+            vaultScopes.map { ($0.id, $0.name) } + keptEdits.compactMap { kept in kept.name.map { (kept.id, $0) } },
             uniquingKeysWith: { first, _ in first }
         )
+        let kept = TeamLibraryKeptEdits.list(of: unsent, names: names)
+        if kept != keptEdits {
+            keptEdits = kept
+        }
+        let scopes = TeamLibraryScope.list(of: teams, paused: pullOnly)
+        if scopes != vaultScopes {
+            vaultScopes = scopes
+        }
+        teamNames = Dictionary(
+            teams.compactMap { team in team.name.map { (team.teamId, $0) } } + listed.map { ($0.id, $0.title) },
+            uniquingKeysWith: { _, last in last }
+        )
+        if isNews || vaultsChanged {
+            AppEvents.shared.teamLibraryDidUpdate.send()
+        }
         var writers: [String: String] = [:]
         for team in teams {
             for item in team.items {
@@ -817,9 +880,11 @@ internal final class TeamLibrary: ObservableObject {
             .map {
                 TeamLibraryTeam(
                     id: $0.teamId,
-                    name: $0.name ?? String(localized: "Team Library"),
+                    name: teamNames[$0.teamId] ?? String(localized: "Team Library"),
                     syncsPasswords: $0.syncsPasswords,
-                    createsKeys: $0.role == .owner && encryption[$0.teamId]?.access == .noTeamKey
+                    // Whoever made a later vault creates its key on the vault's page, through another call.
+                    createsKeys: $0.role == .owner && $0.vaultOf == nil && encryption[$0.teamId]?.access == .noTeamKey,
+                    isVault: $0.vaultOf != nil
                 )
             }
             .sorted { ($0.name, $0.id) < ($1.name, $1.id) }
@@ -829,7 +894,7 @@ internal final class TeamLibrary: ObservableObject {
         if encryption != self.encryption {
             self.encryption = encryption
         }
-        let waiting = Self.waits(teams: teams, statuses: statuses, encryption: encryption)
+        let waiting = Self.waits(teams: teams, statuses: statuses, encryption: encryption, vaultKeys: vaultKeys, names: teamNames)
         if waiting != waits {
             waits = waiting
         }
@@ -837,7 +902,6 @@ internal final class TeamLibrary: ObservableObject {
             self.moves.entries = moves
         }
         ownedTeamIDs = Set(teams.filter { $0.role == .owner }.map(\.teamId))
-        let pullOnly = Set(statuses.filter(\.pullOnly).map(\.teamId))
         let editable = Set(writable.map(\.id)).subtracting(pullOnly)
         if editable != editableTeamIDs {
             editableTeamIDs = editable
@@ -872,17 +936,25 @@ internal final class TeamLibrary: ObservableObject {
     nonisolated static func waits(
         teams: [TeamLibraryTeamInfo],
         statuses: [TeamScopeStatusInfo],
-        encryption: [String: TeamEncryptionStatus]
+        encryption: [String: TeamEncryptionStatus],
+        vaultKeys: [String: VaultKeyInfo] = [:],
+        names: [String: String] = [:]
     ) -> [TeamLibraryWait] {
         let waiting = teams.compactMap { team -> TeamLibraryWait? in
             let problem = Self.problem(of: team.teamId, in: statuses)
             let status = encryption[team.teamId] ?? .unknown
-            guard let reason = TeamLibraryWait.reason(status: status, role: team.role, problem: problem) else { return nil }
+            guard let reason = TeamLibraryWait.reason(
+                status: status,
+                role: team.role,
+                problem: problem,
+                vaultKey: vaultKeys[team.teamId]
+            ) else { return nil }
             return TeamLibraryWait(
                 teamID: team.teamId,
-                teamName: team.name ?? String(localized: "Team Library"),
+                teamName: names[team.teamId] ?? team.name ?? String(localized: "Team Library"),
                 role: team.role,
-                reason: reason
+                reason: reason,
+                vaultOf: team.vaultOf
             )
         }
         .sorted { ($0.teamName, $0.teamID) < ($1.teamName, $1.teamID) }

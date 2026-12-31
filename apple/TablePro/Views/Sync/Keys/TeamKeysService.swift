@@ -11,12 +11,17 @@ nonisolated internal struct TeamKeysTeam: Hashable, Sendable {
     let id: String
     let name: String
     let role: TeamRoleTag?
+    // For a vault, the team it is of: its page is where each person finds their own words.
+    let vaultOf: String?
 
-    init(id: String, name: String, role: TeamRoleTag?) {
+    init(id: String, name: String, role: TeamRoleTag?, vaultOf: String? = nil) {
         self.id = id
         self.name = name
         self.role = role
+        self.vaultOf = vaultOf
     }
+
+    var pageName: String { vaultOf ?? name }
 
     init(_ membership: AccountMembership) {
         self.init(id: membership.teamID, name: membership.teamName, role: Self.role(membership.role))
@@ -51,7 +56,12 @@ nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
     var id: String { account }
 
     var displayName: String {
-        name ?? email ?? String(localized: "Unknown person")
+        name ?? email ?? (isYou ? String(localized: "Unknown person") : Self.unnamed(account))
+    }
+
+    // An older server tells names only to the team's owner and admins. The end of the account's id keeps two people apart.
+    static func unnamed(_ account: String) -> String {
+        String(format: String(localized: "Unknown person (%@)"), String(account.suffix(6)).uppercased())
     }
 }
 

@@ -17,7 +17,10 @@ tokio-util.workspace = true
 
 [dev-dependencies]
 rustls.workspace = true
+tablepro-test-fixtures.workspace = true
+tablepro-test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
+uuid.workspace = true
 
 [lints]
 workspace = true

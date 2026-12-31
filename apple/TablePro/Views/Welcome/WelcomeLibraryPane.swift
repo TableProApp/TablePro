@@ -59,6 +59,17 @@ internal struct WelcomeLibraryPane: View {
                 systemImage: "cylinder.split.1x2",
                 primary: PaneAction(String(localized: "New Connection")) { WindowOpener.shared.openConnectionForm() }
             )))
+        case .emptyVault(let vault, let canWrite):
+            StatePane(.empty(PaneState.Empty(
+                title: String(format: String(localized: "No Connections in %@"), vault),
+                message: canWrite
+                    ? String(localized: "To share one, select it in All Connections and choose Share > Publish to Team Library.")
+                    : String(localized: "Nobody has shared a connection here yet."),
+                systemImage: "person.2",
+                primary: canWrite
+                    ? PaneAction(String(localized: "Show All Connections")) { viewModel.selectProject(nil) }
+                    : nil
+            )))
         case .noSearchMatch(let term):
             UnavailableStateView.search(text: term)
         case .noProjectSearchMatch(let term, let project):

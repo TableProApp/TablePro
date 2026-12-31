@@ -89,6 +89,10 @@ internal enum TeamLibraryTree {
         var moveTeams: [TeamLibraryTeam] = []
         var editableTeamIDs: Set<String> = []
         var searchText = ""
+        // Each vault then shows under its own name, also when only one has something to show.
+        var hasVaults = false
+        // The one that holds the window's connection, which comes first.
+        var openVaultID: String?
         var teamName: (String) -> String?
     }
 
@@ -106,10 +110,13 @@ internal enum TeamLibraryTree {
             let name = input.teamName(teamID) ?? String(localized: "Unnamed team")
             shown.append(TeamLibrarySection(teamID: teamID, title: name, nodes: found))
         }
-        if shown.count == 1, let only = shown.first {
+        if !input.hasVaults, shown.count == 1, let only = shown.first {
             return [TeamLibrarySection(teamID: only.teamID, title: String(localized: "Team Library"), nodes: only.nodes)]
         }
         return shown.sorted { left, right in
+            if input.hasVaults, (left.teamID == input.openVaultID) != (right.teamID == input.openVaultID) {
+                return left.teamID == input.openVaultID
+            }
             let leftName = left.title.localizedLowercase
             let rightName = right.title.localizedLowercase
             return leftName == rightName ? left.teamID < right.teamID : leftName < rightName

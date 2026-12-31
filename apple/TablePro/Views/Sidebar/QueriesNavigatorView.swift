@@ -156,6 +156,8 @@ internal struct QueriesNavigatorView: View {
             moveTeams: teamLibrary.moveTeams,
             editableTeamIDs: teamLibrary.editableTeamIDs,
             searchText: searchText,
+            hasVaults: !teamLibrary.vaults.isEmpty,
+            openVaultID: teamLibrary.content.connection(rowID: connectionId)?.teamID,
             teamName: { teamLibrary.teamName(of: $0) }
         ))
     }
