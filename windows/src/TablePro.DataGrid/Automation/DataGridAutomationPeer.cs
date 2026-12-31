@@ -89,7 +89,7 @@ internal sealed partial class DataGridAutomationPeer(DataGridView owner) : Frame
     public IRawElementProviderSimple? GetItem(int row, int column) =>
         row < 0 || row >= RowCount || column < 0 || column >= ColumnCount ? null : ProviderFromPeer(Cell(row, column));
 
-    // Clients read none back on Windows App SDK 2.6.4, a WinUI bug fixed after it (microsoft-ui-xaml#11820); each
+    // Clients read none back on Windows App SDK 2.6.5, a WinUI bug fixed after it (microsoft-ui-xaml#11820); each
     // cell's TableItem gives its column header, on screen or not.
     public IRawElementProviderSimple[] GetColumnHeaders()
     {

@@ -4,7 +4,7 @@ using TablePro.DataGrid.Automation;
 
 namespace TablePro.DataGrid.Tests;
 
-// Windows App SDK 2.6.4 hands clients an empty TablePattern.ColumnHeaders (microsoft-ui-xaml#11820), so each cell's
+// Windows App SDK 2.6.5 hands clients an empty TablePattern.ColumnHeaders (microsoft-ui-xaml#11820), so each cell's
 // TableItem is how a client reads its headers, on screen or not.
 public sealed class HeaderAutomationTests
 {
