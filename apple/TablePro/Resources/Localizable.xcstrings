@@ -22865,6 +22865,10 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%1$@ does not fit the type %2$@." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@ failed inside the Redis transaction: %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

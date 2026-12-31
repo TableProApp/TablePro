@@ -217,6 +217,7 @@ struct ClickHouseDMLStatementTests {
         #expect(update.statement.hasPrefix("ALTER TABLE `users` UPDATE `c` = CAST(? AS Enum8('it\\'s' = 1)) WHERE"))
         #expect(try write("abc", to: "Nullable(String)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
         #expect(try write(.null, to: "Nullable(Int32)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
+        #expect(try write("", to: "Nullable(Int32)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
     }
 
     // Measured on 26.3: a String cast to Float64 stores 1e23 as the float next to it.
