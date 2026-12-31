@@ -1448,7 +1448,7 @@ public sealed partial class HomeView : UserControl
 
         _selection.Clear();
         SelectButton.IsChecked = selecting;
-        ConnectionTree.SelectionMode = selecting ? TreeViewSelectionMode.Multiple : TreeViewSelectionMode.Single;
+        RowBoxes.Show(ConnectionTree, selecting);
         foreach (var command in new UIElement[] { SelectionConnectButton, SelectionFavoriteButton, SelectionMoveButton, SelectionDeleteButton })
         {
             command.Visibility = selecting ? Visibility.Visible : Visibility.Collapsed;
