@@ -33,7 +33,9 @@ public sealed class ConnectionLibraryTests : IDisposable
         Assert.Contains(TlsMode.Prefer, postgres.SupportedTlsModes);
         var clickHouse = Assert.Single(_core.Engines, engine => engine.Id == "clickhouse");
         Assert.Equal(TlsMode.VerifyFull, clickHouse.NewConnectionTls(8443));
-        Assert.Equal(["mysql", "oracle"], _core.Engines.Where(engine => engine.DatabaseRequired).Select(engine => engine.Id));
+        Assert.Equal(
+            ["cloudflared1", "cloudflarer2sql", "mysql", "oracle", "spanner"],
+            _core.Engines.Where(engine => engine.DatabaseRequired).Select(engine => engine.Id));
         Assert.Equal(["oracle"], _core.Engines.Where(engine => engine.OffersOracleLogin).Select(engine => engine.Id));
         Assert.Contains(AuthMode.EntraToken, sqlServer.AuthModes);
         Assert.All(_core.Engines.Where(engine => engine.Id != "mssql"),

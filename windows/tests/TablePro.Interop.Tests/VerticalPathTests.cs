@@ -13,7 +13,7 @@ public sealed class VerticalPathTests
         var sqlite = core.Engines.Single(engine => engine.Id == "sqlite");
 
         Assert.Equal(
-            ["cassandra", "clickhouse", "duckdb", "hana", "libsql", "mongodb", "mssql", "mysql", "oracle", "postgres", "redis", "sqlite"],
+            ["bigquery", "bigtable", "cassandra", "clickhouse", "cloudflared1", "cloudflarer2sql", "duckdb", "elasticsearch", "etcd", "firestore", "hana", "influxdb", "kafka", "kingbasees", "libsql", "memcached", "mongodb", "mssql", "mysql", "neo4j", "oracle", "postgres", "qdrant", "redis", "snowflake", "spanner", "sqlite", "starrocks", "surrealdb", "trino", "typesense", "weaviate"],
             ids);
         Assert.Contains("sqlite3", sqlite.FileSuffixes);
         Assert.Null(sqlite.DefaultPort);

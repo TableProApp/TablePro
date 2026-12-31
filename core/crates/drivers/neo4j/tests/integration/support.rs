@@ -8,7 +8,7 @@
 //! Filled in with the live driver once the crate builds. Kept so the
 //! layout matches the PostgreSQL and MongoDB targets.
 
-#![allow(dead_code)]
+#![allow(dead_code, reason = "the live server tests that use these are not written yet")]
 
 pub(crate) const IMAGE: &str = "neo4j:5";
 pub(crate) const BOLT_PORT: u16 = 7687;
