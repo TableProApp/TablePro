@@ -16,6 +16,16 @@ internal static class QueryMoveText
     public static string Code(string code) =>
         QueryMoveWords.CodeKey(code) is { } key ? Strings.Get(key) : TeamText.Problem(code);
 
+    private static string Waiting(string? code) => code switch
+    {
+        null => Strings.Get("QueryMoveWaitingMessage"),
+        "sync.network" => Strings.Get("QueryMoveWaitingOffline"),
+        _ => Strings.Sentences(Waits(code), Strings.Get("QueryMoveWaitingAfter")),
+    };
+
+    private static string Waits(string code) =>
+        QueryMoveWords.CodeKey(code) is { } key ? Strings.Get(key) : TeamText.Waits(code);
+
     public static string Title(TeamLibraryModel library, QueryMoveRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -69,9 +79,7 @@ internal static class QueryMoveText
         return notice.Kind switch
         {
             QueryMoveNoticeKind.KeptBoth => (Strings.Get("QueryMoveKeptBothTitle"), Strings.Get("QueryMoveKeptBothMessage")),
-            QueryMoveNoticeKind.Waits => (
-                Strings.Get("QueryMoveWaitsTitle"),
-                Strings.Sentences(notice.Code is { } code ? Code(code) : null, Strings.Get("QueryMoveWaitingMessage"))),
+            QueryMoveNoticeKind.Waits => (Strings.Get("QueryMoveWaitsTitle"), Waiting(notice.Code)),
             QueryMoveNoticeKind.MovedElsewhere =>
                 (Strings.Get("QueryMoveElsewhereTitle"), Strings.Get("QueryMoveElsewhereMessage")),
             _ => (Strings.Get("QueryCopyElsewhereTitle"), Strings.Get("QueryMoveElsewhereMessage")),
@@ -84,5 +92,5 @@ internal static class QueryMoveText
 
     public static string SaveWaits(string? code) => code is null
         ? Strings.Get("TeamSaveQueued")
-        : Strings.Sentences(Code(code), TeamProblems.SaysWhereEditsStay(code) ? null : Strings.Get("TeamPublishKept"));
+        : Strings.Sentences(Waits(code), TeamProblems.SaysWhereEditsStay(code) ? null : Strings.Get("TeamPublishKept"));
 }

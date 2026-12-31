@@ -16,7 +16,7 @@ public sealed partial class ShellTests
         var file = Path.Combine(app.DataFolder, "dates.duckdb");
         app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
         var form = app.WaitForWindow("New connection");
-        app.Click(app.Find("Engine_duckdb", form), () => app.TryFind("FileBox", form) is not null, form);
+        app.Click(app.FindInView("Engine_duckdb", form), () => app.TryFind("FileBox", form) is not null, form);
         app.Find("NameBox", form).AsTextBox().Text = "Dates";
         app.Click(app.Find("NewFileButton", form), () => SaveDialog(app, form) is not null, form);
         SaveInFileDialog(app, form, file);

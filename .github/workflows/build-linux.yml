@@ -265,6 +265,10 @@ jobs:
       # The Clippy step has already compiled DuckDB's C++ for it.
       - name: FFI tests
         run: meson devenv -C _build cargo test --locked -p tablepro-ffi --features terminal --tests
+      # The engines gated off the shipped builds (core ADR 0164). Built and tested here so the crates and their registry
+      # wiring cannot rot while no app links them.
+      - name: FFI tests with the unvalidated engines
+        run: meson devenv -C _build cargo test --locked -p tablepro-ffi --features terminal,engines-unvalidated --tests
       - name: Secret Service tests
         run: |
           dbus-run-session -- bash -c "gnome-keyring-daemon --components=secrets --daemonize --unlock <<< ci \

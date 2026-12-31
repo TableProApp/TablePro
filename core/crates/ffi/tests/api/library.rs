@@ -260,6 +260,33 @@ async fn a_saved_connection_comes_back_in_its_group_and_among_the_favourites() {
     assert_eq!(snapshot.favorites, [saved.id]);
 }
 
+// A connection saved on another device or an earlier build, whose engine this build gates off (core ADR 0165), stays in
+// the list; opening it reports connect.unknown_driver (engine/connect.rs). It is never dropped.
+#[tokio::test]
+async fn a_connection_for_a_gated_engine_still_lists() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(dir.path(), MemorySecrets::default());
+    let library = core.library().unwrap();
+    let gated = "bigquery";
+
+    library
+        .save(record("warehouse", gated, "analytics"), ConnectionSecrets::default())
+        .await
+        .unwrap();
+
+    let listed = library.snapshot().await.unwrap().connections;
+    let shown = listed
+        .iter()
+        .find(|connection| connection.name == "warehouse")
+        .expect("the gated connection still lists");
+    assert_eq!(shown.driver_id, gated);
+    assert_eq!(
+        core.drivers().iter().any(|driver| driver.id == gated),
+        cfg!(feature = "engines-unvalidated"),
+        "the engine links only when the unvalidated engines are turned on"
+    );
+}
+
 #[tokio::test]
 async fn a_groups_colour_is_set_taken_off_and_an_unknown_one_refused() {
     let dir = tempfile::tempdir().unwrap();

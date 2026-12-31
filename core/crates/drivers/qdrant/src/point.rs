@@ -1,4 +1,7 @@
+use std::collections::BTreeMap;
+
 use serde_json::Value as Json;
+use serde_json::value::RawValue;
 use tablepro_core::column::{
     BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, ReadForm,
     ResultColumn, TextLength,
@@ -11,34 +14,68 @@ pub(crate) const ID_COLUMN: &str = "id";
 /// Where a point's vectors are shown, as JSON, after its payload fields.
 pub(crate) const VECTOR_COLUMN: &str = "vector";
 
-/// A point as the scroll, query and retrieve answers carry it, a JSON
-/// object of its id, its payload fields and its vectors.
-pub(crate) type Point = Json;
-
-/// The points of a `{ "points": [...] }` answer, or of an answer that is
-/// itself an array of points.
-pub(crate) fn points_of(result: &Json) -> Vec<Point> {
-    let array = match result {
-        Json::Object(_) => result.get("points").and_then(Json::as_array),
-        Json::Array(array) => Some(array),
-        _ => None,
-    };
-    array
-        .map(|points| points.iter().filter(|point| point.is_object()).cloned().collect())
-        .unwrap_or_default()
+/// A point as the scroll, query and retrieve answers carry it. Its id,
+/// payload fields and vectors are kept as their raw JSON text, so a cell
+/// shows the server's own digits and key order instead of a reserialized
+/// `serde_json::Value`, which rounds a wide number and sorts an object's
+/// keys.
+pub(crate) struct Point {
+    id: Option<Box<RawValue>>,
+    payload: BTreeMap<String, Box<RawValue>>,
+    vector: Option<Box<RawValue>>,
 }
 
-/// A point's payload as its field entries, in the order the object holds
-/// them, or nothing where the point carries none.
-fn payload(point: &Point) -> impl Iterator<Item = (&String, &Json)> {
-    point
-        .get("payload")
-        .and_then(|value| match value {
-            Json::Object(fields) => Some(fields),
-            _ => None,
-        })
-        .into_iter()
-        .flat_map(|fields| fields.iter())
+impl Point {
+    fn has_vector(&self) -> bool {
+        self.vector.is_some()
+    }
+
+    fn payload_entries(&self) -> impl Iterator<Item = (&String, &RawValue)> {
+        self.payload.iter().map(|(key, value)| (key, &**value))
+    }
+
+    fn payload_field(&self, name: &str) -> Option<&RawValue> {
+        self.payload.get(name).map(|value| &**value)
+    }
+}
+
+/// Parse one point, keeping every value as its raw JSON text. A null or
+/// absent vector reads as none, matching a point that carries no vector.
+fn parse_point(raw: &RawValue) -> Option<Point> {
+    let mut fields: BTreeMap<String, Box<RawValue>> = serde_json::from_str(raw.get()).ok()?;
+    let payload = fields
+        .remove("payload")
+        .and_then(|payload| serde_json::from_str::<BTreeMap<String, Box<RawValue>>>(payload.get()).ok())
+        .unwrap_or_default();
+    let vector = fields
+        .remove("vector")
+        .filter(|vector| lead(vector).is_some_and(|byte| byte != b'n'));
+    Some(Point {
+        id: fields.remove("id"),
+        payload,
+        vector,
+    })
+}
+
+/// The first meaningful byte of a raw JSON value, which tells null, bool,
+/// string, number, array and object apart without decoding it.
+fn lead(raw: &RawValue) -> Option<u8> {
+    raw.get().bytes().find(|byte| !byte.is_ascii_whitespace())
+}
+
+/// The points of a `{ "points": [...] }` answer, or of an answer that is
+/// itself an array of points. Only object elements become points.
+pub(crate) fn points_of(result: &RawValue) -> Vec<Point> {
+    let raws: Vec<Box<RawValue>> = match lead(result) {
+        Some(b'[') => serde_json::from_str(result.get()).unwrap_or_default(),
+        Some(b'{') => serde_json::from_str::<BTreeMap<String, Box<RawValue>>>(result.get())
+            .ok()
+            .and_then(|mut map| map.remove("points"))
+            .and_then(|points| serde_json::from_str(points.get()).ok())
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    raws.iter().filter_map(|raw| parse_point(raw)).collect()
 }
 
 /// The `next_page_offset` a scroll answer carries, which is non-null when
@@ -58,10 +95,10 @@ pub(crate) fn columns(points: &[Point]) -> Vec<ColumnInfo> {
     let mut shapes: Vec<Shape> = Vec::new();
     let mut has_vector = false;
     for point in points {
-        if point.get("vector").is_some_and(|vector| !vector.is_null()) {
+        if point.has_vector() {
             has_vector = true;
         }
-        for (key, value) in payload(point) {
+        for (key, value) in point.payload_entries() {
             match order.iter().position(|known| known == key) {
                 Some(index) => shapes[index] = shapes[index].merge(Shape::of(value)),
                 None => {
@@ -91,14 +128,14 @@ pub(crate) fn row(point: &Point, columns: &[ColumnInfo]) -> Vec<Value> {
         .iter()
         .map(|column| {
             if column.name == ID_COLUMN {
-                return point.get("id").map_or(Value::Null, id_value);
+                return point.id.as_deref().map_or(Value::Null, id_value);
             }
             if column.name == VECTOR_COLUMN {
-                return point.get("vector").map_or(Value::Null, |vector| cell(vector, true));
+                return point.vector.as_deref().map_or(Value::Null, |vector| cell(vector, true));
             }
-            match payload(point).find(|(name, _)| *name == &column.name) {
+            match point.payload_field(&column.name) {
                 None => Value::Null,
-                Some((_, value)) => cell(value, matches!(column.column_type.kind, ColumnKind::Json { .. })),
+                Some(value) => cell(value, matches!(column.column_type.kind, ColumnKind::Json { .. })),
             }
         })
         .collect()
@@ -110,40 +147,71 @@ pub(crate) fn result_columns(columns: &[ColumnInfo]) -> Vec<ResultColumn> {
 
 /// A point id as a cell: an integer id stays an integer, a UUID id a
 /// UUID, and anything else its text.
-fn id_value(id: &Json) -> Value {
-    match id {
-        Json::Number(number) if number.is_u64() => number.as_u64().map_or(Value::Null, Value::UInt),
-        Json::Number(number) if number.is_i64() => number.as_i64().map_or(Value::Null, Value::Int),
-        Json::String(text) => match uuid::Uuid::parse_str(text) {
-            Ok(uuid) => Value::Uuid(uuid),
-            Err(_) => Value::Text(text.clone()),
+fn id_value(id: &RawValue) -> Value {
+    match lead(id) {
+        None | Some(b'n') => Value::Null,
+        Some(b'"') => match serde_json::from_str::<String>(id.get()) {
+            Ok(text) => match uuid::Uuid::parse_str(&text) {
+                Ok(uuid) => Value::Uuid(uuid),
+                Err(_) => Value::Text(text),
+            },
+            Err(_) => json_cell(id),
         },
-        other => cell(other, false),
+        Some(_) => {
+            let digits = id.get().trim();
+            if let Ok(number) = digits.parse::<u64>() {
+                Value::UInt(number)
+            } else if let Ok(number) = digits.parse::<i64>() {
+                Value::Int(number)
+            } else {
+                cell(id, false)
+            }
+        }
     }
 }
 
-/// A JSON value as a cell. `as_json` forces the Extended-JSON form for a
+/// A raw JSON value as a cell. `as_json` forces the JSON form for a
 /// column the layout decided is JSON, so a value that reads plainly in
 /// one row does not break the column's type in another.
-fn cell(value: &Json, as_json: bool) -> Value {
+fn cell(value: &RawValue, as_json: bool) -> Value {
     if as_json {
         return json_cell(value);
     }
-    match value {
-        Json::Null => Value::Null,
-        Json::Bool(flag) => Value::Bool(*flag),
-        Json::Number(number) if number.is_i64() => number.as_i64().map_or(Value::Null, Value::Int),
-        Json::Number(number) if number.is_u64() => number.as_u64().map_or(Value::Null, Value::UInt),
-        Json::Number(number) => number.as_f64().map_or(Value::Null, Value::Float64),
-        Json::String(text) => Value::Text(text.clone()),
-        Json::Array(_) | Json::Object(_) => json_cell(value),
+    match lead(value) {
+        None | Some(b'n') => Value::Null,
+        Some(b't') => Value::Bool(true),
+        Some(b'f') => Value::Bool(false),
+        Some(b'"') => match serde_json::from_str::<String>(value.get()) {
+            Ok(text) => Value::Text(text),
+            Err(_) => json_cell(value),
+        },
+        Some(b'[' | b'{') => json_cell(value),
+        Some(_) => number_cell(value),
     }
 }
 
-fn json_cell(value: &Json) -> Value {
-    match JsonText::parse(value.to_string()) {
-        Ok(text) => Value::Json(text),
-        Err(_) => Value::Text(value.to_string()),
+/// A raw JSON number as a cell, kept an integer where it fits and read as
+/// a float otherwise.
+fn number_cell(value: &RawValue) -> Value {
+    let digits = value.get().trim();
+    if let Ok(number) = digits.parse::<i64>() {
+        Value::Int(number)
+    } else if let Ok(number) = digits.parse::<u64>() {
+        Value::UInt(number)
+    } else if let Ok(number) = digits.parse::<f64>() {
+        Value::Float64(number)
+    } else {
+        json_cell(value)
+    }
+}
+
+/// A JSON cell straight from the server's text, so its digits and key
+/// order are the ones the server sent.
+fn json_cell(value: &RawValue) -> Value {
+    let text = value.get().trim();
+    match JsonText::parse(text.to_owned()) {
+        Ok(json) => Value::Json(json),
+        Err(_) => Value::Text(text.to_owned()),
     }
 }
 
@@ -161,14 +229,14 @@ enum Shape {
 }
 
 impl Shape {
-    fn of(value: &Json) -> Self {
-        match value {
-            Json::Null => Self::Empty,
-            Json::Bool(_) => Self::Bool,
-            Json::Number(number) if number.is_f64() => Self::Float,
-            Json::Number(_) => Self::Int,
-            Json::String(_) => Self::Str,
-            Json::Array(_) | Json::Object(_) => Self::Json,
+    fn of(value: &RawValue) -> Self {
+        match lead(value) {
+            None | Some(b'n') => Self::Empty,
+            Some(b't' | b'f') => Self::Bool,
+            Some(b'"') => Self::Str,
+            Some(b'[' | b'{') => Self::Json,
+            Some(_) if value.get().bytes().any(|byte| matches!(byte, b'.' | b'e' | b'E')) => Self::Float,
+            Some(_) => Self::Int,
         }
     }
 
@@ -271,7 +339,8 @@ mod tests {
     use super::*;
 
     fn point(json: &str) -> Point {
-        serde_json::from_str(json).expect("a point")
+        let raw = RawValue::from_string(json.to_owned()).expect("raw json");
+        parse_point(&raw).expect("a point")
     }
 
     #[test]
@@ -324,10 +393,34 @@ mod tests {
     }
 
     #[test]
-    fn a_scroll_answer_lists_its_points_and_its_next_offset() {
-        let result = serde_json::json!({ "points": [{"id": 1}, {"id": 2}], "next_page_offset": 2 });
+    fn a_json_cell_keeps_the_servers_digits_and_key_order() {
+        // A wide integer past f64, a high-precision float, and keys that
+        // are not alphabetical: all must survive to the cell verbatim.
+        let field =
+            r#"{"zebra": 123456789012345678901234567890, "alpha": 3.141592653589793238462643383279, "beef": 1}"#;
+        let json = r#"{"id": 1, "payload": {"doc": "#.to_owned() + field + "}}";
+        let points = [point(&json)];
 
-        assert_eq!(points_of(&result).len(), 2);
+        let columns = columns(&points);
+        let doc = columns
+            .iter()
+            .position(|column| column.name == "doc")
+            .expect("a doc column");
+        assert!(matches!(columns[doc].column_type.kind, ColumnKind::Json { .. }));
+
+        match &row(&points[0], &columns)[doc] {
+            Value::Json(text) => assert_eq!(text.as_str(), field),
+            other => panic!("expected a JSON cell, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_scroll_answer_lists_its_points_and_its_next_offset() {
+        let raw = RawValue::from_string(r#"{"points": [{"id": 1}, {"id": 2}], "next_page_offset": 2}"#.to_owned())
+            .expect("raw json");
+        assert_eq!(points_of(&raw).len(), 2);
+
+        let result = serde_json::json!({ "points": [{"id": 1}, {"id": 2}], "next_page_offset": 2 });
         assert_eq!(next_page_offset(&result), Some(serde_json::json!(2)));
         assert_eq!(
             next_page_offset(&serde_json::json!({ "points": [], "next_page_offset": null })),

@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -163,21 +165,20 @@ public sealed partial class SavedQueriesPane : UserControl
         _restoring = new QueryTreeState(
             (QueryTree.SelectedItem as SavedQueryItem)?.Row.RowId,
             Selecting ? Picked().Select(row => row.RowId).ToHashSet(StringComparer.Ordinal) : [],
-            HasTreeFocus()).Over(_restoring);
+            Focus: null).Over(_restoring);
         _rows = rows;
         var rebuild = ++_rebuild;
         _rebuilding = true;
-        Items.Clear();
-        foreach (var row in rows)
+        if (RowList.Merge(QueryTree, Items, [.. rows.Select(row => ToItem(row, teams.Count == 1))], NewFolderButton) is { } focus)
         {
-            Items.Add(ToItem(row, teams.Count == 1));
+            _restoring = _restoring with { Focus = focus.Over(_restoring.Focus) };
         }
 
         ApplyExpansion(Items);
         Settle(rebuild, passes: 2, Restore);
     }
 
-    // What was picked stays picked, and the keyboard stays in the list, wherever the row still is.
+    // What was picked stays picked, and the keyboard follows a row that moved to another folder.
     private void Restore()
     {
         if (_restoring is not { } state)
@@ -191,42 +192,41 @@ public sealed partial class SavedQueriesPane : UserControl
             // From the leaves up, since checking a folder checks what is in it.
             foreach (var node in Nodes(QueryTree.RootNodes))
             {
-                if (node.Children.Count == 0 && node.Content is SavedQueryItem item && state.Checked.Contains(item.Row.RowId)
-                    && !QueryTree.SelectedNodes.Contains(node))
+                if (node.Children.Count > 0 || node.Content is not SavedQueryItem item)
+                {
+                    continue;
+                }
+
+                var picked = state.Checked.Contains(item.Row.RowId);
+                if (picked && !QueryTree.SelectedNodes.Contains(node))
                 {
                     QueryTree.SelectedNodes.Add(node);
+                }
+                else if (!picked)
+                {
+                    // A query that came into a checked folder.
+                    QueryTree.SelectedNodes.Remove(node);
                 }
             }
         }
         else if (state.Selected is { } selected && QueryTree.SelectedItem is null
-            && Flatten(Items).FirstOrDefault(item => item.Row.RowId == selected) is { } same)
+            && Item(selected) is { } same)
         {
             QueryTree.SelectedItem = same;
         }
 
-        if (state.HasFocus)
+        if (RowList.FocusedRow(QueryTree) is { } row && RowList.FocusedKey<SavedQueryItem>(QueryTree) is { } on
+            && Item(state.Focus?.Target(on, state.Selected, id => Item(id) is not null)) is { } wanted)
         {
-            FocusTree();
+            RowList.Focus(QueryTree, wanted, row.FocusState);
         }
-    }
-
-    private bool HasTreeFocus()
-    {
-        for (var element = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null;
-            element is not null;
-            element = VisualTreeHelper.GetParent(element))
-        {
-            if (ReferenceEquals(element, QueryTree))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static IEnumerable<TreeViewNode> Nodes(IEnumerable<TreeViewNode> nodes) =>
         nodes.SelectMany(node => Nodes(node.Children).Prepend(node));
+
+    private SavedQueryItem? Item(string? id) =>
+        id is null ? null : Flatten(Items).FirstOrDefault(item => item.Row.RowId == id);
 
     private static IEnumerable<SavedQueryItem> Flatten(IEnumerable<SavedQueryItem> items) =>
         items.SelectMany(item => Flatten(item.Children).Prepend(item));
@@ -656,7 +656,7 @@ public sealed partial class SavedQueriesPane : UserControl
     private void OnClose(object sender, RoutedEventArgs e) => CloseRequested?.Invoke(this, EventArgs.Empty);
 }
 
-public sealed partial class SavedQueryItem
+public sealed partial class SavedQueryItem : INotifyPropertyChanged, IMergedRow<SavedQueryItem>
 {
     private static readonly FontFamily Monospace = new("Cascadia Mono, Consolas, Courier New");
 
@@ -684,22 +684,30 @@ public sealed partial class SavedQueryItem
         AccessibleName = string.Join(", ", new[] { Title, Detail, Mark }.Where(part => part.Length > 0));
     }
 
-    public QueryRow Row { get; }
+    public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string Title { get; }
+    public QueryRow Row { get; private set; }
+
+    public string RowKey => Row.RowId;
+
+    public string Title { get; private set; }
 
     public Windows.UI.Text.FontWeight TitleWeight =>
         Row.Kind == QueryRowKind.Section ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
 
+    // Under the pane's own title.
+    public AutomationHeadingLevel HeadingLevel =>
+        Row.Kind == QueryRowKind.Section ? AutomationHeadingLevel.Level3 : AutomationHeadingLevel.None;
+
     // A query's first line of text under its name, or who last changed a team's.
-    public string Detail { get; }
+    public string Detail { get; private set; }
 
     public FontFamily DetailFont => Row.Query is null ? FontFamily.XamlAutoFontFamily : Monospace;
 
     public Visibility DetailVisibility => Detail.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
     // Where a move of the row stands.
-    public string Mark { get; }
+    public string Mark { get; private set; }
 
     public Visibility MarkVisibility => Mark.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
 
@@ -711,7 +719,19 @@ public sealed partial class SavedQueryItem
         _ => Symbol.People,
     };
 
-    public string AccessibleName { get; }
+    public string AccessibleName { get; private set; }
 
     public ObservableCollection<SavedQueryItem> Children { get; } = [];
+
+    public void Take(SavedQueryItem newer)
+    {
+        ArgumentNullException.ThrowIfNull(newer);
+        var changed = AccessibleName != newer.AccessibleName;
+        Row = newer.Row;
+        if (changed)
+        {
+            (Title, Detail, Mark, AccessibleName) = (newer.Title, newer.Detail, newer.Mark, newer.AccessibleName);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
+    }
 }
