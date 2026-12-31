@@ -1,6 +1,6 @@
 use live_text::limits::FORMAT;
 use live_text::{
-    Applied, Batch, Change, Edit, Incoming, Outgoing, Presence, Purpose, Session, Snapshot, UndoStep, Writer,
+    Applied, Batch, Change, Edit, Incoming, Met, Outgoing, Presence, Purpose, Session, Snapshot, UndoStep, Writer,
 };
 use uuid::Uuid;
 
@@ -718,7 +718,7 @@ fn a_mark_that_is_one_only_inside_or_only_outside_is_empty() {
         let batch = (head, one.chain.seal_batch(&key(v(1)), v(1), &head, body).unwrap());
         for device in [&mut one, &mut two] {
             assert!(!device.read(&ring, &batch));
-            assert_eq!(device.text.snapshot_text().is_some(), outside);
+            assert_eq!(device.text.snapshot_text(true).is_some(), outside);
         }
     }
     for device in [&mut one, &mut two] {
@@ -758,11 +758,13 @@ fn an_adoption_counts_as_its_content_says() {
             let applied = device.take(&ring, &(claimed, sealed.clone()));
             assert!(applied.counted, "{body}");
             assert_ne!(applied.saving, Some(hash), "{body}");
-            assert_eq!(device.text.snapshot_text().is_some(), mark);
+            assert_eq!(device.text.snapshot_text(true).is_some(), mark);
         }
         let now = one.text.state().text;
         let change = Change::between(&now, saved).unwrap();
-        let outgoing = one.text.adopt(&change, hash).unwrap().unwrap();
+        let presence = two.text.presence(two.chain.chain()).unwrap();
+        assert_eq!(one.text.meet(Writer(6), presence), Ok(Met::Same));
+        let outgoing = one.text.adopt(&change, hash, 1).unwrap().unwrap();
         let (retry, _) = one.seal(1, &outgoing);
         let retry = BatchHead {
             adopts: Some(Adoption::new("tag", 1)),
@@ -934,7 +936,7 @@ impl Device {
         let snapshot = Snapshot {
             at: self.chain.position(),
             chain: self.chain.chain(),
-            text: self.text.snapshot_text().unwrap(),
+            text: self.text.snapshot_text(true).unwrap(),
             saving: Vec::new(),
         };
         self.chain
@@ -1078,7 +1080,7 @@ fn everyone_with_one_chain_has_one_text() {
             );
             empties += usize::from(!counted[0]);
             log.push(batch.clone());
-            if batch.0.mark && devices.len() < 12 && devices[0].text.snapshot_text().is_some() {
+            if batch.0.mark && devices.len() < 12 && devices[0].text.snapshot_text(true).is_some() {
                 let (head, sealed) = devices[0].snapshot(kv);
                 devices.push(Device::join(1000 + step, &head, &sealed, &ring));
             }
@@ -1106,7 +1108,7 @@ fn a_cursor_of_the_merge_goes_through() {
     let opened = open_presence(&vault_key, &PLACE.log(), v(1), sender(5), &sealed).unwrap();
     let read = Presence::read(&opened).unwrap();
     assert_eq!(two.chain.compare(read.at, &read.chain), Ok(Compared::Same));
-    two.text.meet(Writer(5), read).unwrap();
+    assert_eq!(two.text.meet(Writer(5), read), Ok(Met::Same));
 }
 
 #[test]

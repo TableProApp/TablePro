@@ -1,7 +1,7 @@
 use live_text::limits::{FORMAT, MAX_BEHIND, MAX_EDITS, MAX_PLACING};
 use live_text::{
-    Batch, Change, Delivery, Edit, Incoming, JoinError, Purpose, ReadError, ReceiveError, Refusal, SendError, Session,
-    State, StateError, UndoStep, Writer,
+    Batch, Change, Delivery, Edit, Incoming, JoinError, Met, Purpose, ReadError, ReceiveError, Refusal, SendError,
+    Session, State, StateError, UndoStep, Writer,
 };
 
 use crate::support::{apply, deliver, hash, post, type_at, units};
@@ -225,11 +225,11 @@ fn a_snapshot_is_taken_at_a_mark_only() {
     type_at(&mut mine, 1, "b");
     let batch = post(&mut mine, ME);
     deliver(&mut [&mut mine, &mut theirs], 1, &batch);
-    assert_eq!(theirs.snapshot_text(), None);
+    assert_eq!(theirs.snapshot_text(true), None);
     type_at(&mut theirs, 2, "typing");
     assert!(theirs.send(Purpose::Mark).expect("a mark").expect("a mark").batch.mark);
     theirs.receive(2, mark(1)).expect("the next number");
-    assert_eq!(theirs.snapshot_text().as_deref(), Some("ab"));
+    assert_eq!(theirs.snapshot_text(true).as_deref(), Some("ab"));
     assert_eq!(theirs.delivery(), Delivery::Waiting);
 }
 
@@ -307,7 +307,7 @@ fn a_refused_mark_that_got_a_number_after_all_does_no_harm() {
     };
     deliver(&mut [&mut mine, &mut theirs], 1, &late);
     assert_eq!((mine.text().as_str(), mine.delivery()), ("ab!", Delivery::OnItsWay));
-    assert_eq!(mine.snapshot_text().as_deref(), Some("ab"));
+    assert_eq!(mine.snapshot_text(true).as_deref(), Some("ab"));
     deliver(&mut [&mut mine, &mut theirs], 2, &batch);
     assert_eq!((mine.text().as_str(), theirs.text().as_str()), ("ab!", "ab"));
     let again = post(&mut mine, ME);
@@ -333,7 +333,7 @@ fn a_mark_that_is_noise_moves_the_window_too() {
         };
         for session in [&mut mine, &mut theirs] {
             assert!(!session.receive(number, noise.clone()).expect("the next number").counted);
-            assert_eq!(session.snapshot_text().as_deref(), Some("ab"));
+            assert_eq!(session.snapshot_text(true).as_deref(), Some("ab"));
         }
     }
     let mut late = Session::join(Writer(3), hash, FORMAT, 2, "ab").expect("a text that opens");
@@ -352,7 +352,7 @@ fn a_mark_the_server_was_not_told_of_is_empty_and_moves_nothing() {
     let hidden = Incoming { mark: false, ..mark(0) };
     for session in [&mut mine, &mut theirs] {
         assert!(!session.receive(1, hidden.clone()).expect("the next number").counted);
-        assert_eq!(session.snapshot_text(), None);
+        assert_eq!(session.snapshot_text(true), None);
         assert!(session.receive(2, batch.clone()).expect("the next number").counted);
         assert_eq!(session.text(), "ab!");
     }
@@ -502,7 +502,9 @@ fn a_text_saved_outside_comes_in_once_and_for_everyone_alike() {
     type_at(&mut mine, 8, "0");
     let change = Change::between(base, saved).expect("texts of ours");
     let adopt = |session: &mut Session, from| {
-        let outgoing = session.adopt(&change, hash(saved.as_bytes())).expect("it may send")?;
+        let outgoing = session
+            .adopt(&change, hash(saved.as_bytes()), 0)
+            .expect("it may send")?;
         assert_eq!(outgoing.batch.saving, Some(hash(saved.as_bytes())));
         Some(Incoming {
             from,
@@ -536,16 +538,22 @@ fn a_text_saved_outside_comes_in_once_and_for_everyone_alike() {
 }
 
 // It is not in our own text, so nothing of it is left when it does not count. The log does not have the saved text
-// then, and it can be sent again.
+// then, and it can be sent again, by someone who has read that and whose text matched someone's.
 #[test]
 fn an_adopted_text_that_does_not_count_can_be_sent_again() {
     let saved = "SELECT b, a";
     let change = Change::between("SELECT a", saved).expect("texts of ours");
     let (mut mine, mut theirs) = (session(ME, "SELECT a"), session(OTHER, "SELECT a"));
     let mut results = Vec::new();
-    for number in [2, 3] {
+    for (number, before) in [(2, 0), (3, 2)] {
+        if before > 0 {
+            assert_eq!(mine.adopt(&change, hash(saved.as_bytes()), before), Ok(None));
+            let presence = theirs.presence([0; 32]).expect("nothing waits");
+            assert_eq!(mine.meet(OTHER, presence), Ok(Met::Same));
+            assert_eq!(mine.adopt(&change, hash(saved.as_bytes()), before + 1), Ok(None));
+        }
         let outgoing = mine
-            .adopt(&change, hash(saved.as_bytes()))
+            .adopt(&change, hash(saved.as_bytes()), before)
             .expect("it may send")
             .expect("nothing is on its way");
         let batch = Incoming {
@@ -616,6 +624,6 @@ fn a_saved_text_that_is_too_long_is_not_adopted() {
     let base = "a".repeat(400_000);
     let mut mine = session(ME, &base);
     let change = Change::from_edits(400_000, &[Edit::new(0, 0, &"b".repeat(200_000))]).expect("an edit in the text");
-    assert_eq!(mine.adopt(&change, [1; 32]), Err(SendError::TooLong));
+    assert_eq!(mine.adopt(&change, [1; 32], 0), Err(SendError::TooLong));
     assert_eq!(mine.delivery(), Delivery::UpToDate);
 }

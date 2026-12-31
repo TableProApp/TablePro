@@ -1,5 +1,5 @@
 use live_text::limits::{FORMAT, MAX_CURSORS, MAX_NUMBER};
-use live_text::{Edit, Heard, Incoming, Selection, Session, State, UndoStep, Writer};
+use live_text::{Edit, Heard, Incoming, Met, Selection, Session, State, UndoStep, Writer};
 
 use crate::rng::Rng;
 use crate::support::{deliver, hash, meet, post, replace, type_at};
@@ -42,7 +42,7 @@ fn a_cursor_for_a_newer_text_waits_for_it() {
     theirs.receive(1, batch.clone()).expect("the next number");
     let cursor = theirs.presence([0; 32]).expect("nothing waits");
     assert_eq!((cursor.at, &cursor.selections[..]), (1, &[span(4, 4)][..]));
-    mine.meet(Writer(2), cursor).expect("one text");
+    assert_eq!(mine.meet(Writer(2), cursor), Ok(Met::NotCompared));
     assert_eq!(mine.cursors().count(), 0);
     let batch = Incoming {
         batch: batch.batch.map(|mut batch| {
@@ -95,13 +95,13 @@ fn an_old_cursor_message_is_left_out() {
     theirs.select(&[span(3, 3)]);
     let new = theirs.presence([0; 32]).expect("nothing waits");
     assert_eq!((old.count, new.count), (1, 2));
-    assert_eq!(mine.meet(Writer(2), new.clone()), Ok(true));
+    assert_eq!(mine.meet(Writer(2), new.clone()), Ok(Met::Same));
     for again in [&old, &new] {
-        assert_eq!(mine.meet(Writer(2), again.clone()), Ok(false));
+        assert_eq!(mine.meet(Writer(2), again.clone()), Ok(Met::NotCompared));
         assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(3, 3)][..])]);
     }
     mine.drop_cursor(Writer(2));
-    assert_eq!(mine.meet(Writer(2), new), Ok(false));
+    assert_eq!(mine.meet(Writer(2), new), Ok(Met::NotCompared));
     assert_eq!(mine.cursors().count(), 0);
 }
 
@@ -116,7 +116,7 @@ fn a_session_that_starts_again_counts_on_above_all_it_said() {
         assert!(first.count > last && second.count > first.count);
         last = second.count;
         for presence in [first, second] {
-            assert_eq!(mine.meet(Writer(2), presence), Ok(true));
+            assert_eq!(mine.meet(Writer(2), presence), Ok(Met::Same));
         }
         assert_eq!(theirs.state().write(), stored);
         theirs = Session::restore(State::read(&stored).expect("a state of ours"), hash).expect("a state of ours");

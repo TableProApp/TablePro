@@ -23,7 +23,7 @@ pub use diff::merge_texts;
 pub use error::{EditError, JoinError, ReadError, ReceiveError, SendError, StateError, TextError};
 pub use heard::Heard;
 pub use selection::Selection;
-pub use session::{Applied, Delivery, Incoming, Outgoing, Purpose, Refusal, Session, Sha256, UndoStep, Writer};
+pub use session::{Applied, Delivery, Incoming, Met, Outgoing, Purpose, Refusal, Session, Sha256, UndoStep, Writer};
 pub use shape::{Op, Shape};
 pub use state::{Sent, State};
 pub use text::with_plain_line_ends;

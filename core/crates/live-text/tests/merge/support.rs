@@ -1,7 +1,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use live_text::{Batch, Edit, Incoming, Presence, Purpose, Selection, Session, UndoStep, Writer};
+use live_text::{Batch, Edit, Incoming, Met, Presence, Purpose, Selection, Session, UndoStep, Writer};
 
 // Stands in for the app's SHA-256.
 pub fn hash(bytes: &[u8]) -> [u8; 32] {
@@ -25,8 +25,9 @@ pub fn meet(session: &mut Session, from: Writer, at: u64, selections: Vec<Select
         selections,
         gone: false,
     };
-    let new = session.meet(from, presence).expect("one text");
-    assert_eq!(new, from != session.state().me);
+    let same = from != session.state().me && at == session.position();
+    let met = session.meet(from, presence).expect("one text");
+    assert!(met == Met::Same || (met == Met::NotCompared && !same), "{met:?}");
 }
 
 // What an editor does with edits it gets.

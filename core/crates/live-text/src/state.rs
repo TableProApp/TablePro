@@ -25,6 +25,7 @@ pub struct State {
     pub send_from: u64,
     pub longest: u64,
     pub split_by: Option<Writer>,
+    pub matched: bool,
     /// No cursor message of this session has a higher count.
     pub said: u64,
 }
@@ -58,6 +59,7 @@ impl State {
         if let Some(writer) = self.split_by {
             out.extend_from_slice(&writer.0.to_be_bytes());
         }
+        out.push(self.matched.into());
         string(&mut out, &self.text);
         number(&mut out, self.history.len() as u64);
         for (writer, shape) in &self.history {
@@ -90,6 +92,7 @@ impl State {
         let [position, floor, count, send_from, longest, said] = [(); 6].map(|()| reader.number());
         let returns = reader.small()?;
         let split_by = if reader.flag()? { Some(reader.writer()?) } else { None };
+        let matched = reader.flag()?;
         let text = reader.string()?;
         let history = reader.list(|reader| Ok((reader.writer()?, reader.shape()?)))?;
         let unsent = reader.change()?;
@@ -123,6 +126,7 @@ impl State {
             send_from: send_from?,
             longest: longest?.min(MAX_MERGED_BYTES as u64),
             split_by,
+            matched,
             said: said?,
         })
     }

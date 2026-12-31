@@ -100,7 +100,7 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 - The server takes one snapshot for each mark, the first one, and never replaces it.
 - The next one comes with the next mark. Any session whose role writes may send it, except one that has split.
 - **Every app is ready to send one at anyone's mark, not only at its own.** The server takes a mark every 10 seconds at most, so a member who sends one each time leaves no room for anyone else's, and may never send a snapshot. Whoever sent the mark sends it at once. The others wait 2 to 5 seconds, each a random time, and send theirs if the stream has not named one by then. The text and the chain have to be taken right at the mark, before the next batch goes in.
-- A session that joined compares its text with someone's before it writes a snapshot, unless it is alone.
+- A session that joined compares its text with someone's before it writes a snapshot, unless it is alone. Only a cursor message that opened and names a number this session has the text of counts (`Met::Same`), and `snapshot_text` gives nothing before that. It says that someone else has this text, not that the text is right.
 
 **A wrong snapshot can go unseen.** If everyone with the right text has left, the next person gets the wrong one, and no hash is there to differ. The app tells a person who joins alone from a snapshot that nobody has confirmed this text.
 
@@ -241,7 +241,7 @@ The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts
 - **The hash says so only when its batch counted.** `Applied::saving` leaves it out otherwise, and so does the list in a snapshot.
 - **The server numbers one adoption for each saved version,** by the saved record's change tag, which stands beside the sealed batch as `mark` does. If it numbered two, the text would be in twice. The device that was too late drops its batch. It never put the change in its own text, so there is nothing to undo.
 - **An adoption counts as its content says.** The tag beside it changes nothing about that. Its writer may have left out the hash, named another one, or sent a mark, and then the batch is an ordinary edit or a mark that has used up the tag.
-- **An adoption that did not bring in the saved text can be sent again,** whatever the reason: the last one for that tag has its number, and the saved text's hash did not count with it. The server can't see that, so the next one for the same tag names the number of the one before, and the server takes it only if that is still the last one. Of two devices that try again, one gets in. Every device sees the tag and that number, and both are authenticated and in the chain. A device tries again only after it has seen that of the last one, and once its text has matched someone's.
+- **An adoption that did not bring in the saved text can be sent again,** whatever the reason: the last one for that tag has its number, and the saved text's hash did not count with it. The server can't see that, so the next one for the same tag names the number of the one before, and the server takes it only if that is still the last one. Of two devices that try again, one gets in. Every device sees the tag and that number, and both are authenticated and in the chain. A device tries again only after it has seen that of the last one, and once its text has matched someone's. `adopt` gives nothing before that.
 
 ### The text
 

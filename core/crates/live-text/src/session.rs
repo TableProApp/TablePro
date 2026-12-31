@@ -110,6 +110,17 @@ pub struct Applied {
     pub saving: Option<[u8; 32]>,
 }
 
+/// What someone's cursor message says of our text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Met {
+    Same,
+    /// The session has split.
+    Different,
+    /// It is ours or an old one, or we have no text to compare for its place. If we aren't there yet it waits, and
+    /// `matched` or `Delivery::Split` tells later.
+    NotCompared,
+}
+
 #[derive(Clone, Debug, Default)]
 struct Cursor {
     shown: Vec<Selection>,
@@ -142,6 +153,8 @@ pub struct Session {
     // The longest the numbered text was since we began to type. A change that goes in parts may reach that again.
     longest: usize,
     split_by: Option<Writer>,
+    // Someone had the same text as we at the same number since we joined.
+    matched: bool,
     steps: Steps,
     selections: Vec<Selection>,
     cursors: BTreeMap<Writer, Cursor>,
@@ -212,6 +225,7 @@ impl Session {
         session.send_from = state.send_from;
         session.longest = session.numbered.bytes().max(state.longest as usize);
         session.split_by = state.split_by;
+        session.matched = state.matched;
         session.said = state.said;
         Ok(session)
     }
@@ -232,6 +246,7 @@ impl Session {
             send_from: self.send_from,
             longest: self.longest as u64,
             split_by: self.split_by,
+            matched: self.matched,
             said: (self.said.div_ceil(COUNTS_IN_A_BLOCK) * COUNTS_IN_A_BLOCK).min(MAX_NUMBER),
         }
     }
@@ -247,8 +262,12 @@ impl Session {
 
     /// The text for a snapshot. Only at a mark, since a newcomer cannot place a batch written before it. Take it at
     /// everyone's marks, right after `receive`: after the next batch it is gone.
-    pub fn snapshot_text(&self) -> Option<String> {
-        (self.position == self.floor && self.split_by.is_none()).then(|| self.numbered.to_string())
+    ///
+    /// Nothing until our text has matched someone's, so a wrong one isn't handed on, unless we are `alone`. A cursor
+    /// message can still bring the match before the next batch, so ask again after `meet`.
+    pub fn snapshot_text(&self, alone: bool) -> Option<String> {
+        let at_a_mark = self.position == self.floor && self.split_by.is_none();
+        (at_a_mark && (alone || self.matched)).then(|| self.numbered.to_string())
     }
 
     pub fn delivery(&self) -> Delivery {
@@ -268,6 +287,12 @@ impl Session {
     /// Whose message showed that the texts differ. It does not say who of the two is wrong.
     pub fn split_by(&self) -> Option<Writer> {
         self.split_by
+    }
+
+    /// Whether someone had the same text as we at the same number since we joined. It doesn't say that the text is
+    /// right.
+    pub fn matched(&self) -> bool {
+        self.matched
     }
 
     /// Takes a change the person made in the editor. Returns what the editor has to correct when the change cut a
@@ -377,11 +402,18 @@ impl Session {
     /// `saved` is the hash of the text that was saved. It reaches our editor as everyone's: when it has its number.
     /// If the server says that another device was first, `refused` drops it. If it comes back and does not count, or is
     /// refused for another reason, nothing of it is left here: work out the change again and send it again.
-    pub fn adopt(&mut self, change: &Change, saved: [u8; 32]) -> Result<Option<Outgoing>, SendError> {
+    ///
+    /// `before` is the number of the last batch that adopted this version, 0 for none, as the server gets it. Another
+    /// try has to wait until we have read that one and our text has matched someone's. Otherwise it may have brought
+    /// the text in for everyone but us.
+    pub fn adopt(&mut self, change: &Change, saved: [u8; 32], before: u64) -> Result<Option<Outgoing>, SendError> {
         if self.split_by.is_some() {
             return Err(SendError::Split);
         }
         if self.sent.is_some() || self.position < self.send_from || change.shape.before() != self.numbered.len() {
+            return Ok(None);
+        }
+        if before > self.position || (before > 0 && !self.matched) {
             return Ok(None);
         }
         let batch = Batch {
@@ -529,28 +561,27 @@ impl Session {
         })
     }
 
-    /// Takes someone's cursor message, unless it is an old one or our own: then it says `false`. One for a newer text
-    /// waits for it.
-    pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<bool, ReceiveError> {
+    /// Takes someone's cursor message that opened, once its chain was compared.
+    pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<Met, ReceiveError> {
         if self.split_by.is_some() {
             return Err(ReceiveError::Split);
         }
         if from == self.me || !self.heard.is_new(from, presence.count) {
-            return Ok(false);
+            return Ok(Met::NotCompared);
         }
-        self.take_presence(from, presence).map(|()| true)
+        Ok(self.take_presence(from, presence))
     }
 
-    fn take_presence(&mut self, from: Writer, presence: Presence) -> Result<(), ReceiveError> {
+    fn take_presence(&mut self, from: Writer, presence: Presence) -> Met {
         if presence.gone {
             self.drop_cursor(from);
-            return Ok(());
+            return Met::NotCompared;
         }
         if presence.at > self.position {
             if let Some(cursor) = self.cursor(from) {
                 cursor.waiting = Some(presence);
             }
-            return Ok(());
+            return Met::NotCompared;
         }
         let ours = if presence.at == self.position {
             Some(self.text_hash())
@@ -559,10 +590,11 @@ impl Session {
         };
         if ours.is_some_and(|ours| ours != presence.text) {
             self.split_by = Some(from);
-            return Err(ReceiveError::Split);
+            return Met::Different;
         }
+        self.matched |= ours.is_some();
         self.set_cursor(from, presence.at, presence.selections);
-        Ok(())
+        if ours.is_some() { Met::Same } else { Met::NotCompared }
     }
 
     fn set_cursor(&mut self, from: Writer, at: u64, mut selections: Vec<Selection>) {
@@ -613,6 +645,7 @@ impl Session {
             returns: 0,
             send_from: 0,
             split_by: None,
+            matched: false,
             steps: Steps::default(),
             selections: Vec::new(),
             cursors: BTreeMap::new(),
@@ -803,7 +836,7 @@ impl Session {
             })
             .collect();
         for (writer, presence) in due {
-            if self.take_presence(writer, presence).is_err() {
+            if self.take_presence(writer, presence) == Met::Different {
                 return;
             }
         }

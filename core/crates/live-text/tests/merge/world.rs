@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use live_text::limits::{FORMAT, MAX_BEHIND, MAX_TEXT_BYTES};
 use live_text::{
-    Batch, Change, Delivery, Edit, EditError, Incoming, Presence, Purpose, Refusal, Selection, SendError, Session,
+    Batch, Change, Delivery, Edit, EditError, Incoming, Met, Presence, Purpose, Refusal, Selection, SendError, Session,
     State, TextError, UndoStep, Writer,
 };
 
@@ -304,7 +304,7 @@ impl World {
                 let edit = adopted(&device.session.state().text, &mut self.rng, &mut self.letters);
                 let length = units(&device.session.state().text).len() as u32;
                 let change = Change::from_edits(length, &[edit]).expect("an edit in the text");
-                match device.session.adopt(&change, [9; 32]) {
+                match device.session.adopt(&change, [9; 32], 0) {
                     Err(SendError::TooLong) if SMALL => return,
                     sent => sent,
                 }
@@ -397,7 +397,8 @@ impl World {
             for device in self.devices.iter_mut().filter(|device| device.me != writer) {
                 let presence = Presence::read(&bytes).expect("its own message");
                 outcome.compared += usize::from(presence.at == device.session.position());
-                device.session.meet(writer, presence).expect("one text");
+                assert_ne!(device.session.meet(writer, presence), Ok(Met::Different));
+                assert_ne!(device.session.delivery(), Delivery::Split);
             }
         }
     }
@@ -475,7 +476,7 @@ impl World {
                 device.message.take_if(|sent| sent.count == message.count);
             }
             if message.mark && self.server.snapshot.0 < number {
-                let text = device.session.snapshot_text().expect("the text at a mark");
+                let text = device.session.snapshot_text(true).expect("the text at a mark");
                 self.server.snapshot = (number, text);
             }
             outcome.empty += usize::from(!applied.counted);
@@ -518,8 +519,12 @@ impl World {
             let presence = device.session.presence([0; 32]).expect("nothing waits");
             let me = device.me;
             for other in &mut self.devices {
-                let new = other.session.meet(me, presence.clone()).expect("one text");
-                assert_eq!(new, other.me != me, "a new message was taken for an old one");
+                let met = other.session.meet(me, presence.clone()).expect("one text");
+                assert_eq!(
+                    met == Met::Same,
+                    other.me != me,
+                    "a new message was taken for an old one"
+                );
             }
         }
     }
