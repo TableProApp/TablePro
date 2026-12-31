@@ -24,16 +24,16 @@ internal final class TeamKeysLiveService: TeamKeysService {
         try await service().ownFingerprint()
     }
 
-    func accountFingerprint(account: String) async throws -> FingerprintInfo {
-        try await service().accountFingerprint(account: account)
+    func accountFingerprint(account: String, shownAs: ShownAsInfo?) async throws -> FingerprintInfo {
+        try await service().accountFingerprint(account: account, shownAs: shownAs)
     }
 
-    func compareFingerprintQr(account: String, text: String) async throws -> ScannedCodeInfo {
-        try await service().compareFingerprintQr(account: account, text: text)
+    func compareFingerprintQr(account: String, text: String, shownAs: ShownAsInfo) async throws -> ScannedCodeInfo {
+        try await service().compareFingerprintQr(account: account, text: text, shownAs: shownAs)
     }
 
-    func wordsCompared(account: String, ik: String) async throws {
-        try await service().wordsCompared(account: account, ik: ik)
+    func wordsCompared(account: String, ik: String, shownAs: ShownAsInfo) async throws {
+        try await service().wordsCompared(account: account, ik: ik, shownAs: shownAs)
     }
 
     func accountWordsDiffer(account: String, ik: String) async throws {
@@ -44,16 +44,16 @@ internal final class TeamKeysLiveService: TeamKeysService {
         try await service().accountKeyChange(account: account)
     }
 
-    func acceptKeyChange(account: String, offeredIk: String, compared: Bool) async throws {
-        try await service().acceptKeyChange(account: account, offeredIk: offeredIk, compared: compared)
+    func acceptKeyChange(account: String, offeredIk: String, compared: Bool, shownAs: ShownAsInfo) async throws {
+        try await service().acceptKeyChange(account: account, offeredIk: offeredIk, compared: compared, shownAs: shownAs)
     }
 
     func createTeamKeys(team: String) async throws {
         try await service().createTeamKeys(team: team)
     }
 
-    func confirmMember(team: String, account: String) async throws {
-        try await service().confirmMember(team: team, account: account)
+    func confirmMember(team: String, account: String, shownAs: ShownAsInfo) async throws {
+        try await service().confirmMember(team: team, account: account, shownAs: shownAs)
     }
 
     func rotateTeamKey(team: String, remove: [String]) async throws {

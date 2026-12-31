@@ -8,7 +8,7 @@ use tablepro_sync_host::names::Names;
 
 use super::SyncService;
 use super::key_records::{account_arg, team_arg, team_text};
-use super::keys::{TeamRoleTag, VaultPersonInfo};
+use super::keys::{ShownAsInfo, TeamRoleTag, VaultPersonInfo};
 use crate::error::CoreError;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -178,13 +178,20 @@ impl SyncService {
         vault: String,
         account: String,
         role: TeamRoleTag,
+        shown_as: ShownAsInfo,
     ) -> Result<VaultAddedTag, CoreError> {
         let (vault, account) = (team_arg(&vault)?, account_arg(&account)?);
         self.on_engine(move |engine| async move {
-            Ok(match engine.sync.put_vault_person(vault, account, role.into()).await? {
-                VaultAdded::KeyFollows => VaultAddedTag::KeyFollows,
-                VaultAdded::Confirm => VaultAddedTag::Confirm,
-            })
+            Ok(
+                match engine
+                    .sync
+                    .put_vault_person(vault, account, role.into(), shown_as.into())
+                    .await?
+                {
+                    VaultAdded::KeyFollows => VaultAddedTag::KeyFollows,
+                    VaultAdded::Confirm => VaultAddedTag::Confirm,
+                },
+            )
         })
         .await
     }

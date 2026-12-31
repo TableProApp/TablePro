@@ -11,7 +11,7 @@ use tablepro_keys::trust::PinHow;
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ArrivalOrder, HeldRestart, KeyApplied, KeyArrival, KeyNoticeKind, ScannedCode, TeamFlows,
+    AccountFlows, ArrivalOrder, HeldRestart, KeyApplied, KeyArrival, KeyNoticeKind, ScannedCode, ShownAs, TeamFlows,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyObjectRow, KeyVersionState, Row, RowKey, StoppedCause};
@@ -161,7 +161,11 @@ async fn staged() -> Stage {
     let p = t.confirmed(p_id, "p-row").await;
     let m = t.joined(m_id, "m-row").await;
     team_pass(&t.owner, t.team).await;
-    t.owner.service.confirm_member(t.team, a_id).await.unwrap();
+    t.owner
+        .service
+        .confirm_member(t.team, a_id, ShownAs::default())
+        .await
+        .unwrap();
     let a_before = signer(&a).await;
     a.pull().await;
     let draft = a.service.begin_replace(recovery).await.unwrap();
@@ -236,7 +240,11 @@ async fn an_admin_whose_device_counted_the_holders_takes_nothing_from_a_member_i
     let (a, recovery) = t.joined_with_recovery(a_id, "a-row").await;
     let m = signer(&t.joined(m_id, "m-row").await).await;
     team_pass(&t.owner, t.team).await;
-    t.owner.service.confirm_member(t.team, a_id).await.unwrap();
+    t.owner
+        .service
+        .confirm_member(t.team, a_id, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&a, t.team).await;
     let lost = signer(&a).await;
     a.pull().await;
@@ -594,7 +602,11 @@ async fn a_compared_teammate_keeps_their_pin_whatever_certificate_another_vault_
     let Stage { t, p, m, .. } = staged().await;
     let known = p.pin(m.account).await.unwrap();
     let words = p.service.fingerprint(m.account).await.unwrap();
-    let scanned = p.service.compare_qr(m.account, words.qr.clone()).await.unwrap();
+    let scanned = p
+        .service
+        .compare_qr(m.account, words.qr.clone(), ShownAs::default())
+        .await
+        .unwrap();
     assert_eq!(scanned, ScannedCode::Matches);
     let compared = p.pin(m.account).await.unwrap();
     assert_eq!((compared.ik, compared.how), (known.ik, PinHow::Compared));

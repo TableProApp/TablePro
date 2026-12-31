@@ -179,7 +179,8 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task CreateTeamKeysAsync(string team) => sync.CreateTeamKeysAsync(team);
 
-    public Task ConfirmMemberAsync(string team, string account) => sync.ConfirmMemberAsync(team, account);
+    public Task ConfirmMemberAsync(string team, string account, ShownAs shownAs) =>
+        sync.ConfirmMemberAsync(team, account, shownAs);
 
     public Task RotateTeamKeyAsync(string team, IReadOnlyList<string> remove) => sync.RotateTeamKeyAsync(team, remove);
 
@@ -195,17 +196,19 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task<KeyFingerprint> GetOwnFingerprintAsync() => sync.GetOwnFingerprintAsync();
 
-    public Task<KeyFingerprint> GetAccountFingerprintAsync(string account) => sync.GetAccountFingerprintAsync(account);
+    public Task<KeyFingerprint> GetAccountFingerprintAsync(string account, ShownAs? shownAs) =>
+        sync.GetAccountFingerprintAsync(account, shownAs);
 
-    public Task WordsComparedAsync(string account, string identityKey) => sync.WordsComparedAsync(account, identityKey);
+    public Task WordsComparedAsync(string account, string identityKey, ShownAs shownAs) =>
+        sync.WordsComparedAsync(account, identityKey, shownAs);
 
     public Task AccountWordsDifferAsync(string account, string identityKey) =>
         sync.AccountWordsDifferAsync(account, identityKey);
 
     public Task<KeyChange?> GetKeyChangeAsync(string account) => sync.GetKeyChangeAsync(account);
 
-    public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared) =>
-        sync.AcceptKeyChangeAsync(account, offeredIdentityKey, compared);
+    public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared, ShownAs shownAs) =>
+        sync.AcceptKeyChangeAsync(account, offeredIdentityKey, compared, shownAs);
 
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => sync.GetKeyNoticesAsync();
 

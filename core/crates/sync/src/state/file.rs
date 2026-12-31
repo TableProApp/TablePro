@@ -28,8 +28,9 @@ use crate::api::state::{
 // 2 since 0066: `stores_kinds`, `refused`, `moves` and `left_behind` (0073), a scope's `push_wait`, a key object's
 // `served` and a replace point per replaced IK. 3 since 0086: `zone_deletions`. 4 since 0114: `sealed_floors`,
 // `sealed_ids` and `sealed_marks`. 5 since 0152: a team's floors, in the same tables. 6 since 0152 too: `team_scopes`. 7
-// since 0108: `team_joins`. 8 since 0163: `vault_requests`. An open reads an older file and upgrades it (`integrity::upgrade`).
-pub const SCHEMA_VERSION: u32 = 8;
+// since 0108: `team_joins`. 8 since 0163: `vault_requests`. 9 since
+// 0160: `compared_names`. An open reads an older file and upgrades it (`integrity::upgrade`).
+pub const SCHEMA_VERSION: u32 = 9;
 
 // The oldest format whose build may open a file this build writes. Kept in the file's `user_version`, which a build
 // reads before any row (0105). 4: a build before sealing would drop the floors and send personal records in the clear
@@ -793,7 +794,7 @@ impl StateTxn for SqliteTxn {
     async fn clear_key_tables(&mut self) -> Result<(), StateError> {
         self.written.key_tables = true;
         self.written.settles.clear();
-        for table in Table::KEY.into_iter().chain([Table::TeamJoins, Table::VaultRequests]) {
+        for table in Table::KEY.into_iter().chain(Table::WITH_KEYS) {
             let statement = format!("DELETE FROM {}", table.name());
             sqlx::query(AssertSqlSafe(statement))
                 .execute(&mut *self.tx)

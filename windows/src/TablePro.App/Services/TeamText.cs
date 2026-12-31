@@ -141,6 +141,20 @@ internal static class TeamText
         return member.IsSelf ? Strings.Format("TeamMemberYou", name) : name;
     }
 
+    // Names both, since the dialog's title shows no email.
+    public static string Renamed(ShownAs before, ShownAs now)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(now);
+        return Strings.Format("TeamComparedAs", FullName(before), FullName(now));
+    }
+
+    private static string FullName(ShownAs shown) => shown switch
+    {
+        { Name: { } name, Email: { } email } => $"{name} ({email})",
+        _ => shown.Name ?? shown.Email ?? Strings.Get("KeysUnnamedTeammate"),
+    };
+
     public static string Notice(TeamKeyNotice notice, MemberKeys? member)
     {
         ArgumentNullException.ThrowIfNull(notice);

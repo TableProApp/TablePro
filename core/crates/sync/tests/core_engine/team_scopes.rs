@@ -3,7 +3,7 @@
 
 use tablepro_keys::encoding::{TeamId, Version, random_uuid};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::TeamFlows;
+use tablepro_sync::api::key_flows::{ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::TeamScopeRow;
 use tablepro_sync_testing::FakeServer;
@@ -82,8 +82,16 @@ async fn two_scopes_of_one_team_keep_their_keys_people_and_items_apart() {
     for device in [&ana_mac, &bo_mac] {
         device.pass().await;
     }
-    ana_mac.keys.confirm_member(first, bo).await.unwrap();
-    bo_mac.keys.confirm_member(second, ana).await.unwrap();
+    ana_mac
+        .keys
+        .confirm_member(first, bo, ShownAs::default())
+        .await
+        .unwrap();
+    bo_mac
+        .keys
+        .confirm_member(second, ana, ShownAs::default())
+        .await
+        .unwrap();
     for device in [&ana_mac, &bo_mac] {
         device.pass().await;
     }

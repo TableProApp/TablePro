@@ -9358,6 +9358,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_key_change_first" xml:space="preserve">
     <value>Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed.</value>
   </data>
+  <data name="Error_sync_name_changed" xml:space="preserve">
+    <value>Their name or email isn't the one you compared words under. Compare the words again.</value>
+  </data>
   <data name="Error_sync_changed" xml:space="preserve">
     <value>This changed while you were deciding. Look again, then choose.</value>
   </data>
@@ -10668,6 +10671,9 @@ New fingerprint: {2}</value>
   <data name="TeamCompareWordsMessage" xml:space="preserve">
     <value>Ask {0} to check their own words under Settings &gt; Sync &gt; Team keys &gt; Show my words, then compare them with these.</value>
     <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamComparedAs" xml:space="preserve">
+    <value>You compared this with {0}. The server now shows this person as {1}. Compare the words with them again.</value>
   </data>
   <data name="TeamWordsDiffered" xml:space="preserve">
     <value>Their words or keys didn't match on one of your devices. This computer won't give them a team key until they do.</value>

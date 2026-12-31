@@ -8,9 +8,10 @@ use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
 use tablepro_sync::api::error::StateError;
 use tablepro_sync::api::ids::{EpochId, RecordKey, ScopeName};
+use tablepro_sync::api::key_flows::ShownAs;
 use tablepro_sync::api::state::{
-    BindingRow, Opened, Row, RowKey, SealedFloorRow, StateFiles, StateIdentity, StateStore, StoreRow, Table,
-    TeamJoinRow, TeamScopeRow, VaultRequestRow,
+    BindingRow, ComparedNameRow, Opened, Row, RowKey, SealedFloorRow, StateFiles, StateIdentity, StateStore, StoreRow,
+    Table, TeamJoinRow, TeamScopeRow, VaultRequestRow,
 };
 use tablepro_sync::state::{OLDEST_READER, SCHEMA_VERSION, SEALED_TEAM_READER};
 use uuid::Uuid;
@@ -197,7 +198,7 @@ async fn reader_of(disk: &Disk, identity: &StateIdentity) -> i64 {
 // refuses any other by name. So the file names 4 until there is a pin for that build to lose.
 #[tokio::test]
 async fn a_build_before_sealed_team_libraries_opens_the_file_until_it_holds_a_team_s_floor() {
-    assert_eq!((SCHEMA_VERSION, OLDEST_READER, SEALED_TEAM_READER), (8, 4, 5));
+    assert_eq!((SCHEMA_VERSION, OLDEST_READER, SEALED_TEAM_READER), (9, 4, 5));
     for held in [
         floor(team(), Kind::LibraryState),
         floor(team(), Kind::LibraryConnection),
@@ -256,7 +257,7 @@ async fn a_file_that_names_a_later_reader_keeps_it() {
     assert_eq!(reader_of(&disk, &identity()).await, 5);
 }
 
-// Formats 6, 7 and 8 only add `team_scopes`, `team_joins` and `vault_requests`, so the stable before them opens a file that holds one.
+// Formats 6 to 9 only add `team_scopes`, `team_joins`, `vault_requests` and `compared_names`, so the stable before them opens a file that holds one.
 #[tokio::test]
 async fn a_table_a_later_format_adds_keeps_the_file_open_to_the_build_before_it() {
     for row in [
@@ -273,6 +274,13 @@ async fn a_table_a_later_format_adds_keeps_the_file_open_to_the_build_before_it(
         Row::VaultRequest(VaultRequestRow {
             vault: TeamId(Uuid::from_u128(6)),
             epoch: EpochId(Uuid::from_u128(3)),
+        }),
+        Row::ComparedName(ComparedNameRow {
+            account: account(),
+            shown: ShownAs {
+                name: Some("Ana".to_owned()),
+                email: None,
+            },
         }),
     ] {
         let disk = Disk::new();

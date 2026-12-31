@@ -15,7 +15,7 @@ use crate::api::error::SyncError;
 use crate::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
     KeyNotice, KeyState, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds, RecordToOpen, RecordToSeal,
-    RecoveryKeyDraft, RotationDraft, ScannedCode, SealedOut, SignOutOutcome, TypedBack,
+    RecoveryKeyDraft, RotationDraft, ScannedCode, SealedOut, ShownAs, SignOutOutcome, TypedBack,
 };
 use crate::api::scopes::SignInMethod;
 use crate::api::transport::DpopKey;
@@ -83,16 +83,21 @@ impl AccountFlows for KeyService {
         self.fingerprint_of_account(account).await
     }
 
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
-        self.compare_scanned(account, &text).await
+    async fn compare_qr(&self, account: AccountId, text: String, shown_as: ShownAs) -> Result<ScannedCode, SyncError> {
+        self.compare_scanned(account, &text, shown_as).await
     }
 
     async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
-        self.compare_shown(account, shown, false).await
+        self.compare_shown(account, shown, None).await
     }
 
-    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
-        self.compare_shown(account, shown, true).await
+    async fn words_compared(
+        &self,
+        account: AccountId,
+        shown: Ed25519Public,
+        shown_as: ShownAs,
+    ) -> Result<(), SyncError> {
+        self.compare_shown(account, shown, Some(shown_as)).await
     }
 
     async fn key_change(&self, account: AccountId) -> Result<Option<KeyChange>, SyncError> {
@@ -107,8 +112,9 @@ impl AccountFlows for KeyService {
         account: AccountId,
         offered: Ed25519Public,
         how: Acceptance,
+        shown_as: ShownAs,
     ) -> Result<(), SyncError> {
-        self.reconfirm(account, offered, how).await
+        self.reconfirm(account, offered, how, shown_as).await
     }
 
     async fn notices(&self) -> Result<Vec<KeyNotice>, SyncError> {

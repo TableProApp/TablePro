@@ -169,7 +169,14 @@ public sealed record TeamWaiting(string Team, string? TeamName, string Code);
 // could confirm it again (core ADR 0106).
 public sealed record ResetTeam(string Team, string? TeamName);
 
-public sealed record KeyFingerprint(string IdentityKey, IReadOnlyList<string> Words, string Qr);
+// ComparedAs is set when the person compared this account here under another name or email than the one shown now.
+public sealed record KeyFingerprint(string IdentityKey, IReadOnlyList<string> Words, string Qr, ShownAs? ComparedAs = null);
+
+// Someone's name and email as the screen shows them.
+public sealed record ShownAs(string? Name, string? Email)
+{
+    internal Native.ShownAsInfo ToNative() => new(Name, Email);
+}
 
 // Row by row from the top left with no quiet zone, so the app draws the light margin at its own scale (core ADR 0110).
 public sealed record QrModules(int Size, IReadOnlyList<bool> Dark);
@@ -304,11 +311,12 @@ public sealed partial class TableProSync
     }
 
     // OfferedIdentityKey is the one GetKeyChangeAsync showed. Accepting without comparing is recorded as such.
-    public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared)
+    public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared, ShownAs shownAs)
     {
+        ArgumentNullException.ThrowIfNull(shownAs);
         ArgumentException.ThrowIfNullOrEmpty(account);
         ArgumentException.ThrowIfNullOrEmpty(offeredIdentityKey);
-        return CoreCall.RunAsync(() => _service.AcceptKeyChange(account, offeredIdentityKey, compared));
+        return CoreCall.RunAsync(() => _service.AcceptKeyChange(account, offeredIdentityKey, compared, shownAs.ToNative()));
     }
 
     // This device's request, as the new device; the approver picks it from GetApprovalRequestsAsync.

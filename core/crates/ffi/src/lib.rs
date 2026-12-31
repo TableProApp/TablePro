@@ -298,9 +298,9 @@ pub use sync::{
     NewIdentityPlanInfo, PassReasonTag, PendingResetInfo, QrModulesInfo, RecordApprovalInfo, RecoveryKeyDraftInfo,
     RemovalReviewInfo, ResetActivatedInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo,
     RotationDraftInfo, ScopeStatusInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SettingsCategoryArg,
-    SignOutOutcomeTag, StopCauseTag, StoppedDeviceInfo, SyncCategoriesArg, SyncConfig, SyncFailureInfo, SyncListener,
-    SyncPhaseTag, SyncPlatformTag, SyncRecordRef, SyncService, SyncStatusInfo, SyncedSecretParentTag, SyncedSecretRef,
-    TeamConflictInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo, device_item_class,
+    ShownAsInfo, SignOutOutcomeTag, StopCauseTag, StoppedDeviceInfo, SyncCategoriesArg, SyncConfig, SyncFailureInfo,
+    SyncListener, SyncPhaseTag, SyncPlatformTag, SyncRecordRef, SyncService, SyncStatusInfo, SyncedSecretParentTag,
+    SyncedSecretRef, TeamConflictInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo, device_item_class,
     fingerprint_qr_modules,
 };
 pub use sync::{

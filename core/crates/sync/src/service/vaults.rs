@@ -10,7 +10,7 @@ use super::ServiceSync;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{IdempotencyKey, ScopeName};
-use crate::api::key_flows::{MemberKeyStatus, MemberKeys, VaultKey, VaultKeyEnd};
+use crate::api::key_flows::{MemberKeyStatus, MemberKeys, ShownAs, VaultKey, VaultKeyEnd};
 use crate::api::scopes::Role;
 use crate::api::state::StateIdentity;
 use crate::api::transport::{DpopKey, Proof, TransportError};
@@ -87,11 +87,12 @@ impl ServiceSync {
         vault: TeamId,
         account: AccountId,
         role: Role,
+        shown_as: ShownAs,
     ) -> Result<VaultAdded, SyncError> {
         let proof = self.vault_proof().await?;
         let has_key = self.has_vault_key(vault, account).await?;
         self.transport.put_vault_person(vault, account, role, proof).await?;
-        let follows = self.keys.confirm_once_read(vault, account).await? || has_key;
+        let follows = self.keys.confirm_once_read(vault, account, shown_as).await? || has_key;
         self.journal.pass_soon(PassReason::Person);
         Ok(if follows {
             VaultAdded::KeyFollows

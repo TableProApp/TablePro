@@ -16,7 +16,7 @@ use super::write::{holders_of, rejected, team_row};
 use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{Roster, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker};
+use crate::api::key_flows::{Roster, ShownAs, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker};
 use crate::api::scopes::{Role, TeamMember};
 use crate::api::state::{KeyVersionState, Row, RowKey, StateTxn, VaultRequestRow};
 use crate::api::transport::RejectedCode;
@@ -327,8 +327,19 @@ impl KeyService {
 
     // Whether this device wraps the key to someone put in this vault once it reads them there. What it stored about who
     // has the key doesn't count: another Admin may have taken them out and changed it since.
-    pub(super) async fn note_added(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
-        let follows = self.hands_on(vault).await? && self.wraps_unasked(vault, account).await?;
+    // The name counts here, where the person picked them: the pass that hands the key on has none.
+    pub(super) async fn note_added(
+        &self,
+        vault: TeamId,
+        account: AccountId,
+        shown_as: &ShownAs,
+    ) -> Result<bool, SyncError> {
+        let mut txn = self.begin().await?;
+        let renamed = self
+            .compared_under_another_name(txn.as_mut(), account, shown_as)
+            .await?;
+        drop(txn);
+        let follows = !renamed && self.hands_on(vault).await? && self.wraps_unasked(vault, account).await?;
         if follows {
             self.added().insert((vault, account));
         }

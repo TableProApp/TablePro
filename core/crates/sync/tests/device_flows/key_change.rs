@@ -8,7 +8,7 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{Acceptance, AccountFlows, ArrivalOrder, KeyArrival, TeamFlows};
+use tablepro_sync::api::key_flows::{Acceptance, AccountFlows, ArrivalOrder, KeyArrival, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync_testing::FakeServer;
 
@@ -88,7 +88,7 @@ async fn accepting_a_member_s_new_key_takes_the_restart_it_wrapped_to_this_accou
     let waiting = a.service.team_keys(team).await.unwrap();
 
     a.service
-        .accept_key_change(owner, new_ik, Acceptance::Compared)
+        .accept_key_change(owner, new_ik, Acceptance::Compared, ShownAs::default())
         .await
         .unwrap();
     let taken = a.service.team_keys(team).await.unwrap();

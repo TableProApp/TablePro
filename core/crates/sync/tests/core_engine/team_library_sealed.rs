@@ -12,7 +12,7 @@ use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{RecordKey, ScopeName};
-use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, TeamFlows};
+use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, RecordToSeal, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{
     FloorCopy, HeldReason, HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table,
@@ -102,8 +102,16 @@ pub(super) async fn unsealed_world() -> World {
     let editor = joined(&server, editor_id, "dev_editor", dir.path()).await;
     let viewer = joined(&server, viewer_id, "dev_viewer", dir.path()).await;
     owner.pass().await;
-    owner.keys.confirm_member(team, editor_id).await.unwrap();
-    owner.keys.confirm_member(team, viewer_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, editor_id, ShownAs::default())
+        .await
+        .unwrap();
+    owner
+        .keys
+        .confirm_member(team, viewer_id, ShownAs::default())
+        .await
+        .unwrap();
     editor.pass().await;
     viewer.pass().await;
     World {
@@ -1024,7 +1032,11 @@ async fn the_first_edits_of_a_team_created_encrypted_wait_for_the_owner_to_make_
     assert_eq!(sql(&editor, team, SECOND), None);
 
     owner.pass().await;
-    owner.keys.confirm_member(team, editor_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     editor.pass().await;
     editor.pass().await;
     owner.pass().await;
@@ -1081,7 +1093,12 @@ async fn an_app_with_no_team_library_keeps_the_pin_and_no_item() {
     phone.genesis().await;
     phone.pass().await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     let before = world.row(QUERY, &id(FIRST));
 
     phone.pass().await;
@@ -1601,7 +1618,12 @@ async fn a_member_not_confirmed_is_shown_no_item_until_a_holder_confirms() {
     assert_eq!(unsent(&late).await, 1);
 
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     late.pass().await;
     late.pass().await;
     assert_eq!(shown(&late, world.team).await, 1);
@@ -1728,7 +1750,12 @@ async fn an_edit_of_an_editor_made_a_viewer_waits_for_the_role() {
     let dir = tempfile::tempdir().unwrap();
     let editor = joined(&world.server, account, "dev_late", dir.path()).await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     world.start().await;
     editor.pass().await;
     editor.wire.cut_next_push();
@@ -1758,7 +1785,12 @@ pub(super) async fn mover(world: &World) -> (Device, Arc<MemoryAdapter>) {
     editor.genesis().await;
     editor.pass().await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     queries.put(
         &id(SECOND).to_uppercase(),
         json!({"name": "Revenue", "query": "select 2", "sort_order": 0}),

@@ -9,7 +9,7 @@ use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::KindName;
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows,
+    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, ShownAs, TeamFlows,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -1366,7 +1366,12 @@ async fn turning_it_on_again_asks_about_what_was_edited_since_the_restore() {
         let dir = tempfile::tempdir().unwrap();
         let late = joined(&world.server, account, "dev_late", dir.path()).await;
         world.owner.pass().await;
-        world.owner.keys.confirm_member(world.team, account).await.unwrap();
+        world
+            .owner
+            .keys
+            .confirm_member(world.team, account, ShownAs::default())
+            .await
+            .unwrap();
         late.pass().await;
         late.pass().await;
         assert_eq!(sql(&late, world.team, FIRST).as_deref(), Some("select 1"));
@@ -1437,7 +1442,12 @@ async fn the_item_whose_twin_the_owner_removed_goes_on_everywhere() {
     let dir = tempfile::tempdir().unwrap();
     let late = joined(&world.server, account, "dev_late", dir.path()).await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     late.pass().await;
     late.pass().await;
     for device in [&world.owner, &world.editor, &world.viewer, &late] {
@@ -2022,7 +2032,7 @@ async fn accept_the_owner_s_new_key(world: &World, device: &Device) {
     let change = device.keys.key_change(owner).await.unwrap().unwrap();
     device
         .keys
-        .accept_key_change(owner, change.offered_ik, Acceptance::Compared)
+        .accept_key_change(owner, change.offered_ik, Acceptance::Compared, ShownAs::default())
         .await
         .unwrap();
 }
@@ -2047,7 +2057,7 @@ async fn restarted_by_a_reset_owner(world: World) -> World {
     world
         .owner
         .keys
-        .confirm_member(world.team, world.editor.account)
+        .confirm_member(world.team, world.editor.account, ShownAs::default())
         .await
         .unwrap();
     world.owner.pass().await;
@@ -2129,7 +2139,7 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     accept_the_owner_s_new_key(&world, admin).await;
     admin
         .keys
-        .confirm_member(world.team, world.owner.account)
+        .confirm_member(world.team, world.owner.account, ShownAs::default())
         .await
         .unwrap();
     admin.pass().await;
