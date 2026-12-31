@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Status readout, selection summary, timing, paging and a direct Export button for populated results.
+// Status and paging, with Export at the end. Every other command lives in a menu.
 struct ResultStatusBar: View {
     let model: ResultStatusModel
     let snapshot: StatusBarSnapshot
@@ -61,25 +61,22 @@ struct ResultStatusBar: View {
                     .fixedSize()
             }
             if let onExport, snapshot.hasRows, model.controls.showsReadout {
-                exportButton(isSpelledOut: presentation.resultSetMenuIsSpelledOut, action: onExport)
+                exportButton(isSpelledOut: tier == .regular, action: onExport)
             }
         }
     }
 
     private func exportButton(isSpelledOut: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
+            let label = Label(String(localized: "Export Results…"), systemImage: "square.and.arrow.up")
             if isSpelledOut {
-                Label(String(localized: "Export…"), systemImage: "square.and.arrow.up")
-                    .labelStyle(.titleAndIcon)
+                label.labelStyle(.titleAndIcon)
             } else {
-                Image(systemName: "square.and.arrow.up")
-                    .accessibilityLabel(String(localized: "Export Results…"))
+                label.labelStyle(.iconControl)
             }
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.borderless)
         .controlSize(.small)
-        .fontWeight(.medium)
-        .foregroundStyle(.primary)
         .fixedSize()
         .help(String(localized: "Export Results…"))
         .accessibilityIdentifier("result-status-export")

@@ -4,7 +4,6 @@
 //
 
 import Foundation
-import SwiftUI
 import TableProPluginKit
 import TableProTestSupport
 import Testing
@@ -129,25 +128,19 @@ struct QueryResultExportTests {
         )
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: fixture.connection,
-            explicitSelectedRowIDs: [rows.rows[0].id],
-            preferSelected: false
-        )
+        let request = fixture.coordinator.resultExportRequest(for: tab, rowIDs: [rows.rows[0].id])
 
-        #expect(request.title.contains("orders"))
-        #expect(request.defaultSQLTableName == "orders")
-        #expect(request.scopes.map(\.id) == [
+        #expect(request.title == "orders")
+        #expect(request.scopes.map(\.choice.id) == [
             QueryResultExportScopeID.selected,
             QueryResultExportScopeID.loaded,
             QueryResultExportScopeID.all,
         ])
         #expect(request.initialScopeId == QueryResultExportScopeID.all)
-        #expect(request.scope(withId: QueryResultExportScopeID.all)?.rowCount == 10)
+        #expect(request.scope(withId: QueryResultExportScopeID.all)?.choice.rowCount == 10)
         #expect(request.scope(withId: QueryResultExportScopeID.all)?.source.isStreaming == true)
-        #expect(request.scope(withId: QueryResultExportScopeID.all)?.noticeSeverity == .info)
-        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.notice == nil)
+        #expect(request.scope(withId: QueryResultExportScopeID.all)?.choice.notice == nil)
+        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.choice.notice == nil)
     }
 
     @Test("Context-menu export with multiple selected rows defaults to selected scope")
@@ -157,28 +150,25 @@ struct QueryResultExportTests {
         let tab = QueryTab(title: "Query 1", query: "SELECT 1", tabType: .query)
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: fixture.connection,
-            explicitSelectedRowIDs: [rows.rows[0].id, rows.rows[2].id],
-            preferSelected: true
-        )
+        let request = fixture.coordinator.resultExportRequest(for: tab, rowIDs: [rows.rows[0].id, rows.rows[2].id])
 
-        #expect(request.scopes.map(\.id) == [
+        #expect(request.scopes.map(\.choice.id) == [
             QueryResultExportScopeID.selected,
             QueryResultExportScopeID.loaded,
         ])
         #expect(request.initialScopeId == QueryResultExportScopeID.selected)
-        #expect(request.scope(withId: QueryResultExportScopeID.selected)?.rowCount == 2)
+        #expect(request.scope(withId: QueryResultExportScopeID.selected)?.choice.rowCount == 2)
     }
 
-    @Test("Re-running a truncated query preserves its known or unknown source", arguments: ["employees", nil] as [String?])
-    func streamedQueryOrigin(_ table: String?) {
+    @Test("Reading a cut result again masks by the table the grid masked by", arguments: ["employees", nil] as [String?])
+    func streamedQueryKeepsTheMaskTable(_ table: String?) {
         let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
-        let rows = Self.makeRows([("1", "a")])
         let sql = "SELECT * FROM employees"
+        let rows = TableRows.from(
+            queryRows: [["1"]], columns: ["id"], columnTypes: [.integer(rawType: "INTEGER")], exportTable: table
+        )
         let result = ResultSet(label: sql, tableRows: rows)
-        result.origin = table.map { ResultOrigin(tableName: $0) }
+        result.origin = ResultOrigin(tableName: "another_name")
         var tab = QueryTab(title: "Results", query: sql, tabType: .query)
         tab.display.resultSets = [result]
         tab.display.activeResultSetId = result.id
@@ -186,12 +176,33 @@ struct QueryResultExportTests {
         tab.pagination.setBaseQueryForMore(sql, parameterValues: nil)
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(for: tab, connection: fixture.connection)
-        guard case .streamingQuery(_, let source, _)? = request.initialScope?.source else {
+        let request = fixture.coordinator.resultExportRequest(for: tab)
+        #expect(request.initialScopeId == QueryResultExportScopeID.all)
+        let scope = request.scope(withId: QueryResultExportScopeID.all)
+        #expect(scope?.choice.noticeSeverity == .info)
+        guard case .streamingQuery(let statement, let maskedAs, _)? = scope?.source else {
             Issue.record("Missing streaming scope")
             return
         }
-        #expect(source == table)
+        #expect(statement == sql)
+        #expect(maskedAs == table)
+    }
+
+    @Test("Reading every row from the server says that unsaved changes stay behind")
+    func unsavedChangesAreAnnounced() throws {
+        let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
+        var tab = QueryTab(title: "orders", query: "", tabType: .table, tableName: "orders")
+        tab.pagination.pageSize = 2
+        tab.pagination.totalRowCount = 10
+        tab.pagination.isApproximateRowCount = false
+        fixture.addTab(tab, rows: Self.makeRows([("1", "a"), ("2", "b")]))
+        fixture.coordinator.changeManager(forTab: tab.id).hasChanges = true
+
+        let request = fixture.coordinator.resultExportRequest(for: tab)
+        let every = try #require(request.scope(withId: QueryResultExportScopeID.all)?.choice)
+        #expect(every.notice != nil)
+        #expect(every.noticeSeverity == .warning)
+        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.choice.notice == nil)
     }
 
     @Test("Truncated parameterized query cannot stream again and warns about partial export")
@@ -206,15 +217,12 @@ struct QueryResultExportTests {
         )
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: fixture.connection
-        )
+        let request = fixture.coordinator.resultExportRequest(for: tab)
 
-        #expect(request.scopes.map(\.id) == [QueryResultExportScopeID.loaded])
+        #expect(request.scopes.map(\.choice.id) == [QueryResultExportScopeID.loaded])
         #expect(request.initialScopeId == QueryResultExportScopeID.loaded)
-        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.noticeSeverity == .warning)
-        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.notice != nil)
+        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.choice.noticeSeverity == .warning)
+        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.choice.notice != nil)
     }
 
     @Test("Query tab with multiple non-empty result sets offers an All result sets scope")
@@ -227,14 +235,11 @@ struct QueryResultExportTests {
         tab.display.activeResultSetId = secondSet.id
         fixture.addTab(tab, rows: secondSet.tableRows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: fixture.connection
-        )
+        let request = fixture.coordinator.resultExportRequest(for: tab)
 
         let combined = request.scope(withId: QueryResultExportScopeID.allResultSets)
         #expect(combined != nil)
-        #expect(combined?.rowCount == 3)
+        #expect(combined?.choice.rowCount == 3)
         if case .resultSets(let sets)? = combined?.source {
             #expect(sets.count == 2)
             #expect(Set(sets.map(\.name)).count == 2)
@@ -262,7 +267,7 @@ struct QueryResultExportTests {
         tab.display.activeResultSetId = sets[0].id
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(for: tab, connection: fixture.connection)
+        let request = fixture.coordinator.resultExportRequest(for: tab)
         let scope = try #require(request.scope(withId: QueryResultExportScopeID.allResultSets))
         guard case .resultSets(let named) = scope.source else {
             Issue.record("Missing result sets")
@@ -295,33 +300,7 @@ struct QueryResultExportTests {
         }
     }
 
-    @Test("The dialog keeps a stable title and shows the count in the row choice")
-    func resultTitleDoesNotRepeatTheScope() throws {
-        let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
-        let rows = Self.makeRows([("1", "a"), ("2", "b")])
-        let tab = QueryTab(title: "orders", query: "", tabType: .table, tableName: "orders")
-        fixture.addTab(tab, rows: rows)
-        let request = fixture.coordinator.makeQueryResultExportRequest(for: tab, connection: fixture.connection)
-        let scope = try #require(request.initialScope)
-        #expect(scope.rowCount == 2)
-        #expect(scope.title.contains("2"))
-        let dialog = ExportDialog(isPresented: .constant(true), mode: .queryResult(request))
-        #expect(dialog.dialogTitle == String(localized: "Export Results"))
-    }
-
-    @Test("Copy needs loaded rows and a single uncompressed text format")
-    func clipboardAvailability() {
-        for format in ["csv", "md", "sql", "json", "mql"] {
-            #expect(ExportDialog.copyUnavailableReason(formatId: format, fileExtension: format, isStreaming: false, rowCount: 5) == nil)
-        }
-        #expect(ExportDialog.copyUnavailableReason(formatId: "xlsx", fileExtension: "xlsx", isStreaming: false, rowCount: 5) != nil)
-        #expect(ExportDialog.copyUnavailableReason(formatId: "sql", fileExtension: "sql.gz", isStreaming: false, rowCount: 5) != nil)
-        #expect(ExportDialog.copyUnavailableReason(formatId: "csv", fileExtension: "csv", isStreaming: true, rowCount: 5) != nil)
-        #expect(ExportDialog.copyUnavailableReason(formatId: "csv", fileExtension: "csv", isStreaming: false, rowCount: nil) != nil)
-        #expect(ExportDialog.copyUnavailableReason(formatId: "csv", fileExtension: "csv", isStreaming: false, rowCount: 0) != nil)
-    }
-
-    @Test("Table tab with approximate row count marks streaming all-rows scope as approximate")
+    @Test("Table tab with approximate row count marks the all-rows count as approximate")
     func approximateTableTotalIsPreservedOnAllScope() {
         let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
         let rows = Self.makeRows([("1", "a"), ("2", "b")])
@@ -331,15 +310,11 @@ struct QueryResultExportTests {
         tab.pagination.isApproximateRowCount = true
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: fixture.connection
-        )
+        let request = fixture.coordinator.resultExportRequest(for: tab)
 
         let allScope = request.scope(withId: QueryResultExportScopeID.all)
-        #expect(allScope?.rowCount == 5_000)
-        #expect(allScope?.isApproximateRowCount == true)
-        #expect(allScope?.title.contains("~") == true)
+        #expect(allScope?.choice.rowCount == nil)
+        #expect(allScope?.choice.title.contains("~\(5_000.formatted())") == true)
     }
 
     @Test("Export request keeps the tab's database, schema, and temporary-table session binding")
@@ -352,17 +327,14 @@ struct QueryResultExportTests {
         tab.tableContext.isTemporary = true
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: TestFixtures.makeConnection(database: "db_b", type: .postgresql)
-        )
+        let request = fixture.coordinator.resultExportRequest(for: tab)
 
         #expect(request.executionScope?.database == "db_a")
         #expect(request.executionScope?.schema == "analytics")
         #expect(request.executionScope?.isSessionBound == true)
     }
 
-    @Test("Active result set reads live buffer rows after releaseRows and flags menu exportable")
+    @Test("Active result set reads live buffer rows after releaseRows")
     func activeResultSetUsesLiveBufferRows() async throws {
         let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
         let firstSet = ResultSet(label: "first", tableRows: Self.makeRows([("1", "old")]))
@@ -374,10 +346,9 @@ struct QueryResultExportTests {
         fixture.addTab(tab, rows: liveRows)
         firstSet.tableRows.releaseRows()
 
-        #expect(fixture.coordinator.hasExportableRows(of: firstSet, in: tab, activeResultSetId: firstSet.id))
-        let request = fixture.coordinator.makeQueryResultExportRequest(for: tab, connection: fixture.connection)
+        let request = fixture.coordinator.resultExportRequest(for: tab)
         let combined = request.scope(withId: QueryResultExportScopeID.allResultSets)
-        #expect(combined?.rowCount == 2)
+        #expect(combined?.choice.rowCount == 2)
         if case .resultSets(let sets)? = combined?.source {
             #expect(sets.count == 2)
             #expect(sets[0].tableRows.materializedRow(at: 0)?.values.first == .text("10"))
@@ -399,14 +370,14 @@ struct QueryResultExportTests {
         tab.display.activeResultSetId = secondSet.id
         fixture.addTab(tab, rows: secondSet.tableRows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(for: tab, connection: fixture.connection)
+        let request = fixture.coordinator.resultExportRequest(for: tab)
         let combined = request.scope(withId: QueryResultExportScopeID.allResultSets)
-        #expect(combined?.noticeSeverity == .warning)
-        #expect(combined?.notice != nil)
+        #expect(combined?.choice.noticeSeverity == .warning)
+        #expect(combined?.choice.notice != nil)
     }
 
-    @Test("Full-page selection with preferSelected defaults to loaded, and explicit empty selection never falls back")
-    func selectionScopeRespectsPreferenceAndExplicitEmpty() {
+    @Test("A menu opened on every loaded row starts at the loaded rows, and an empty target offers no selection")
+    func menuTargetDecidesTheSelection() {
         let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
         let rows = Self.makeRows([("1", "a"), ("2", "b")])
         var tab = QueryTab(title: "orders", query: "", tabType: .table, tableName: "orders")
@@ -415,20 +386,10 @@ struct QueryResultExportTests {
         tab.pagination.isApproximateRowCount = false
         fixture.addTab(tab, rows: rows)
 
-        let fullPage = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: fixture.connection,
-            explicitSelectedRowIDs: [rows.rows[0].id, rows.rows[1].id],
-            preferSelected: true
-        )
+        let fullPage = fixture.coordinator.resultExportRequest(for: tab, rowIDs: [rows.rows[0].id, rows.rows[1].id])
         #expect(fullPage.initialScopeId == QueryResultExportScopeID.loaded)
 
-        let explicitEmpty = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab,
-            connection: fixture.connection,
-            explicitSelectedRowIDs: [],
-            preferSelected: false
-        )
+        let explicitEmpty = fixture.coordinator.resultExportRequest(for: tab, rowIDs: [])
         #expect(explicitEmpty.scope(withId: QueryResultExportScopeID.selected) == nil)
     }
 
@@ -462,24 +423,11 @@ struct QueryResultExportTests {
         tab.pagination.isApproximateRowCount = false
         fixture.addTab(tab, rows: rows)
 
-        let request = fixture.coordinator.makeQueryResultExportRequest(for: tab, connection: fixture.connection)
-        if case .streamingQuery(_, let table, let generatedColumns)? = request.scope(withId: QueryResultExportScopeID.all)?.source {
-            #expect(table == "people")
+        let request = fixture.coordinator.resultExportRequest(for: tab)
+        if case .streamingQuery(_, _, let generatedColumns)? = request.scope(withId: QueryResultExportScopeID.all)?.source {
             #expect(generatedColumns == ["full_name"])
         } else {
             Issue.record("Expected streamingQuery source carrying generated columns")
         }
-    }
-
-    @Test("Clipboard decoder strips UTF-8 BOM and handles Latin 1 and Windows-1252 fallback bytes")
-    func clipboardDecoderHandlesBOMAndFallbackEncodings() throws {
-        let bomUTF8 = Data(PluginTextEncoding.utf8.byteOrderMark) + Data("café".utf8)
-        #expect(try ExportDialog.decodeClipboardText(from: bomUTF8) == "café")
-
-        let latin1 = try #require("café".data(using: .isoLatin1))
-        #expect(try ExportDialog.decodeClipboardText(from: latin1, fallbackEncoding: .isoLatin1) == "café")
-
-        let cp1252 = try #require("café — €".data(using: .windowsCP1252))
-        #expect(try ExportDialog.decodeClipboardText(from: cp1252, fallbackEncoding: .windowsCP1252) == "café — €")
     }
 }

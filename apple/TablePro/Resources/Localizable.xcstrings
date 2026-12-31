@@ -5490,10 +5490,6 @@
         }
       }
     },
-    "(%lld modified)" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "(%lld)" : {
       "localizations" : {
         "fr" : {
@@ -6463,9 +6459,6 @@
           }
         }
       }
-    },
-    "%@ · Filtered" : {
-
     },
     "%@ · SSL" : {
       "localizations" : {
@@ -25251,6 +25244,9 @@
         }
       }
     },
+    "%1$@ row written to %2$@." : {
+
+    },
     "%1$@ rows modified since it was last analyzed %2$@, more than the %3$@ that start an autoanalyze." : {
       "localizations" : {
         "fr" : {
@@ -25330,6 +25326,9 @@
           }
         }
       }
+    },
+    "%1$@ rows written to %2$@." : {
+
     },
     "%1$@ stops reaching your databases through TablePro. The current %2$@ is kept next to it as %3$@." : {
       "localizations" : {
@@ -28323,9 +28322,6 @@
         }
       }
     },
-    "%1$lld row written to %2$@." : {
-
-    },
     "%1$lld rows changed in %2$@." : {
       "localizations" : {
         "fr" : {
@@ -28527,9 +28523,6 @@
           }
         }
       }
-    },
-    "%1$lld rows written to %2$@." : {
-
     },
     "%1$lld statements executed, %2$lld failed" : {
       "comment" : "The number of statements that were skipped and the number of statements that failed.",
@@ -40642,9 +40635,6 @@
           }
         }
       }
-    },
-    "~^[%lld row](inflect: true) to export" : {
-
     },
     "⌘K" : {
       "localizations" : {
@@ -64645,8 +64635,6 @@
       }
     },
     "Advanced Options" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false,
       "localizations" : {
         "fr" : {
           "stringUnit" : {
@@ -67197,15 +67185,6 @@
         }
       }
     },
-    "All matching rows" : {
-
-    },
-    "All matching rows (%@)" : {
-
-    },
-    "All matching rows (~%@)" : {
-
-    },
     "All Objects" : {
       "localizations" : {
         "fr" : {
@@ -67246,7 +67225,7 @@
         }
       }
     },
-    "All result sets (%@)" : {
+    "All Result Sets (%@)" : {
 
     },
     "All rights reserved." : {
@@ -67370,9 +67349,6 @@
         }
       }
     },
-    "All rows (%@)" : {
-
-    },
     "All Rows (%@)" : {
       "localizations" : {
         "fr" : {
@@ -67412,9 +67388,6 @@
           }
         }
       }
-    },
-    "All rows (~%@)" : {
-
     },
     "all rows pending delete" : {
       "localizations" : {
@@ -107885,9 +107858,6 @@
         }
       }
     },
-    "Choose an uncompressed text format to copy results." : {
-
-    },
     "Choose another expiry to create the link." : {
       "localizations" : {
         "fr" : {
@@ -132380,12 +132350,6 @@
         }
       }
     },
-    "Copied %lld row to the clipboard." : {
-
-    },
-    "Copied %lld rows to the clipboard." : {
-
-    },
     "Copied to clipboard" : {
       "localizations" : {
         "fr" : {
@@ -132427,9 +132391,6 @@
       }
     },
     "Copied to My Queries" : {
-
-    },
-    "Copied to the clipboard." : {
 
     },
     "Copied!" : {
@@ -136659,9 +136620,6 @@
           }
         }
       }
-    },
-    "Copy to Clipboard" : {
-
     },
     "Copy to My Queries" : {
 
@@ -154599,7 +154557,7 @@
         }
       }
     },
-    "Current page (%@)" : {
+    "Current Page (%@)" : {
 
     },
     "Current Query" : {
@@ -198867,12 +198825,6 @@
         }
       }
     },
-    "Export ^[%lld row](inflect: true)" : {
-
-    },
-    "Export ~^[%lld row](inflect: true)" : {
-
-    },
     "Export Activity Log" : {
       "localizations" : {
         "fr" : {
@@ -198912,9 +198864,6 @@
           }
         }
       }
-    },
-    "Export All Rows" : {
-
     },
     "Export as PNG" : {
       "extractionState" : "stale",
@@ -200005,9 +199954,6 @@
           }
         }
       }
-    },
-    "Export Result…" : {
-
     },
     "Export Results" : {
       "localizations" : {
@@ -207635,6 +207581,9 @@
           }
         }
       }
+    },
+    "Filtered Rows" : {
+
     },
     "Filtered Rows (%@)" : {
       "localizations" : {
@@ -258651,7 +258600,7 @@
         }
       }
     },
-    "Loaded rows (%@)" : {
+    "Loaded Rows (%@)" : {
 
     },
     "Loading" : {
@@ -307625,6 +307574,9 @@
         }
       }
     },
+    "Only an uncompressed text format can be copied." : {
+
+    },
     "Only BEGIN, COMMIT and ROLLBACK are supported for Spanner transactions." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -340103,9 +340055,6 @@
         }
       }
     },
-    "Re-runs the query on the server to stream every row." : {
-
-    },
     "Reaches only servers on the internet" : {
       "localizations" : {
         "fr" : {
@@ -359865,9 +359814,6 @@
         }
       }
     },
-    "Result %lld" : {
-
-    },
     "Result Charts" : {
       "localizations" : {
         "fr" : {
@@ -360267,6 +360213,9 @@
           }
         }
       }
+    },
+    "Results split into several files can't be copied. Export to a file instead." : {
+
     },
     "Resume" : {
       "localizations" : {
@@ -371556,6 +371505,9 @@
           }
         }
       }
+    },
+    "Runs the query again to read every row." : {
+
     },
     "rustledger command failed" : {
       "extractionState" : "manual",
@@ -384450,12 +384402,6 @@
           }
         }
       }
-    },
-    "Selected row (%@)" : {
-
-    },
-    "Selected rows (%@)" : {
-
     },
     "Selected Rows (%@)" : {
       "localizations" : {
@@ -405479,7 +405425,7 @@
         }
       }
     },
-    "Some result sets have more rows than are loaded. Only the loaded rows are exported." : {
+    "Some results have more rows than are loaded. Only the loaded ones are exported." : {
 
     },
     "Some rows are no longer in the table, so their values could not be read." : {
@@ -408040,9 +407986,6 @@
           }
         }
       }
-    },
-    "Split SQL exports can't be copied to the clipboard. Set Split every to One file, or save to a file instead." : {
-
     },
     "Splitting Column…" : {
       "localizations" : {
@@ -469797,6 +469740,9 @@
           }
         }
       }
+    },
+    "The rows are read from the server, so unsaved changes aren't exported." : {
+
     },
     "The rows could not be inserted." : {
       "localizations" : {
@@ -547350,9 +547296,6 @@
           }
         }
       }
-    },
-    "Written to %@." : {
-
     },
     "X Axis" : {
       "localizations" : {

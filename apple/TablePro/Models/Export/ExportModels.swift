@@ -149,7 +149,6 @@ enum ExportPreselection: Equatable {
     }
 }
 
-/// Defines the export mode: exporting database tables, a query/table result, or a generic data source.
 enum ExportMode {
     case tables(connection: DatabaseConnection, preselection: ExportPreselection)
     case queryResult(QueryResultExportRequest)

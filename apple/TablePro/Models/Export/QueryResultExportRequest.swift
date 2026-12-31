@@ -18,49 +18,20 @@ internal struct QueryResultExportNamedSet {
 }
 
 internal enum QueryResultExportSource {
-    case rows(tableRows: TableRows, selectedRowIDs: Set<RowID>?, fillUnloaded: UnloadedValueFill?)
-    case streamingQuery(query: String, sourceTableName: String? = nil, generatedColumns: Set<String> = [])
+    case rows(TableRows, selected: Set<RowID>? = nil, fillUnloaded: UnloadedValueFill? = nil)
+    // `maskedAs` is the table the grid matched its masking rules with.
+    case streamingQuery(String, maskedAs: String?, generatedColumns: Set<String>)
     case resultSets([QueryResultExportNamedSet])
 
     internal var isStreaming: Bool {
         if case .streamingQuery = self { return true }
         return false
     }
-
-    internal var supportsCustomSQLTableName: Bool {
-        switch self {
-        case .rows, .streamingQuery: return true
-        case .resultSets: return false
-        }
-    }
 }
 
-internal struct QueryResultExportScope: Identifiable {
-    internal let id: String
-    internal let title: String
-    internal let rowCount: Int?
-    internal let isApproximateRowCount: Bool
-    internal let notice: String?
-    internal let noticeSeverity: NoticeSeverity
+internal struct QueryResultExportScope {
+    internal let choice: ExportRowChoice
     internal let source: QueryResultExportSource
-
-    internal init(
-        id: String,
-        title: String,
-        rowCount: Int?,
-        isApproximateRowCount: Bool = false,
-        notice: String? = nil,
-        noticeSeverity: NoticeSeverity = .warning,
-        source: QueryResultExportSource
-    ) {
-        self.id = id
-        self.title = title
-        self.rowCount = rowCount
-        self.isApproximateRowCount = isApproximateRowCount
-        self.notice = notice
-        self.noticeSeverity = noticeSeverity
-        self.source = source
-    }
 }
 
 internal struct QueryResultExportRequest {
@@ -68,33 +39,19 @@ internal struct QueryResultExportRequest {
     internal let executionScope: DatabaseScope?
     internal let title: String
     internal let suggestedFileName: String
-    internal let defaultSQLTableName: String
     internal let scopes: [QueryResultExportScope]
-    internal let initialScopeId: String?
+    internal let initialScopeId: String
 
-    internal init(
-        connection: DatabaseConnection,
-        executionScope: DatabaseScope? = nil,
-        title: String,
-        suggestedFileName: String,
-        defaultSQLTableName: String? = nil,
-        scopes: [QueryResultExportScope],
-        initialScopeId: String? = nil
-    ) {
-        self.connection = connection
-        self.executionScope = executionScope
-        self.title = title
-        self.suggestedFileName = suggestedFileName
-        self.defaultSQLTableName = defaultSQLTableName ?? suggestedFileName
-        self.scopes = scopes
-        self.initialScopeId = initialScopeId
+    internal func scope(withId id: String?) -> QueryResultExportScope? {
+        scopes.first { $0.choice.id == id }
     }
 
+    // A set is named after the table it read. A label can quote the SQL, so a set with no table gets a number.
     internal static func uniqueSetNames(
         for origins: [String?],
         comparing key: (String) -> String = { $0 }
     ) -> [String] {
-        // Even quoted identifiers can be case-insensitive. Reserve real INSERT targets before naming results.
+        // Even quoted identifiers can be case-insensitive, so no number may land on a real table's name.
         let reserved = Set(origins.compactMap { $0 }.map { key($0).lowercased() })
         var seen: Set<String> = []
         var nextOrdinal = 1
@@ -107,14 +64,5 @@ internal struct QueryResultExportRequest {
             defer { nextOrdinal += 1 }
             return "result_\(nextOrdinal)"
         }
-    }
-
-    internal var initialScope: QueryResultExportScope? {
-        scope(withId: initialScopeId) ?? scopes.first
-    }
-
-    internal func scope(withId id: String?) -> QueryResultExportScope? {
-        guard let id else { return nil }
-        return scopes.first { $0.id == id }
     }
 }

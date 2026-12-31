@@ -11,29 +11,6 @@ import TableProPluginKit
 import Testing
 
 struct ExportStateTests {
-    @Test("Only a single-file export publishes the requested name")
-    func singleFileURL() {
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("dump.sql")
-        var state = ExportState()
-        #expect(state.singleFileURL(for: nil) == nil)
-        #expect(state.singleFileURL(for: destination) == destination)
-        state.wroteMultipleFiles = true
-        #expect(state.singleFileURL(for: destination) == nil)
-    }
-
-    @Test("An older Parquet plugin writes one file per table without reporting the split")
-    func legacyParquetOutput() {
-        var state = ExportState(totalTables: 2)
-        let result = ExportFormatResult(warnings: [])
-        state.recordOutput(result, formatId: "parquet")
-        #expect(state.wroteMultipleFiles)
-        state.recordOutput(result, formatId: "csv")
-        #expect(!state.wroteMultipleFiles)
-        state.totalTables = 1
-        state.recordOutput(result, formatId: "parquet")
-        #expect(!state.wroteMultipleFiles)
-    }
-
     @Test("Default init has correct defaults")
     func defaultInitHasCorrectDefaults() {
         let state = ExportState()

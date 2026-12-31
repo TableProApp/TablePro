@@ -68,10 +68,10 @@ struct TableRowsStoreReadTests {
         let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
         let tab = QueryTab(title: "Results", query: "", tabType: .query)
         fixture.addTab(tab, rows: rows)
-        let request = fixture.coordinator.makeQueryResultExportRequest(
-            for: tab, connection: fixture.connection, explicitSelectedRowIDs: [.existing(11), .existing(11), .existing(0)]
+        let request = fixture.coordinator.resultExportRequest(
+            for: tab, rowIDs: [.existing(11), .existing(11), .existing(0)]
         )
-        #expect(request.scope(withId: QueryResultExportScopeID.selected)?.rowCount == 1)
+        #expect(request.scope(withId: QueryResultExportScopeID.selected)?.choice.rowCount == 1)
     }
 
     @Test func storeReadMatchesBufferUnmasked() {

@@ -182,46 +182,6 @@ struct ExportModelsTests {
         #expect(reset[0].objects.allSatisfy { $0.optionValues == [true, true, true] })
     }
 
-    @Test("A query result scope keeps its partial notice and streaming notice separate")
-    func partialResultIsAnnounced() {
-        let connection = TestFixtures.makeConnection()
-        let partialScope = QueryResultExportScope(
-            id: QueryResultExportScopeID.loaded,
-            title: "Loaded rows (100)",
-            rowCount: 100,
-            notice: "The result has more rows than are loaded. Only the loaded ones are exported.",
-            noticeSeverity: .warning,
-            source: .rows(tableRows: TableRows(), selectedRowIDs: nil, fillUnloaded: nil)
-        )
-        let fullScope = QueryResultExportScope(
-            id: QueryResultExportScopeID.loaded,
-            title: "All rows (100)",
-            rowCount: 100,
-            source: .rows(tableRows: TableRows(), selectedRowIDs: nil, fillUnloaded: nil)
-        )
-        let streamingScope = QueryResultExportScope(
-            id: QueryResultExportScopeID.all,
-            title: "All rows",
-            rowCount: nil,
-            notice: "Re-runs the query on the server to stream every row.",
-            noticeSeverity: .info,
-            source: .streamingQuery(query: "SELECT 1")
-        )
-        let request = QueryResultExportRequest(
-            connection: connection,
-            title: "orders",
-            suggestedFileName: "orders",
-            scopes: [partialScope, streamingScope]
-        )
-        let mode = ExportMode.queryResult(request)
-        #expect(mode.connection?.id == connection.id)
-        #expect(mode.suggestedFileName == "orders")
-        #expect(!mode.listsDatabaseObjects)
-        #expect(request.scope(withId: QueryResultExportScopeID.loaded)?.notice != nil)
-        #expect(request.scope(withId: QueryResultExportScopeID.all)?.source.isStreaming == true)
-        #expect(fullScope.notice == nil)
-    }
-
     @MainActor @Test("Export configuration derives effective SQL table name from custom name or file name")
     func effectiveTableNameFallsBackToFileName() {
         var config = ExportConfiguration()
@@ -240,9 +200,9 @@ struct ExportModelsTests {
     }
 
     @Test("TransferDialogStorage keeps table export and results export format preferences separate")
-    func separateExportFormatPreferences() {
+    func separateExportFormatPreferences() throws {
         let suiteName = "com.TablePro.tests.TransferDialogStorage.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
         let storage = TransferDialogStorage(userDefaults: defaults)
 

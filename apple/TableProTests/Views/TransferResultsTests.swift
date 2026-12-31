@@ -123,35 +123,16 @@ struct TransferResultsTests {
         #expect(warned.message == "Wrote 3 files.\n\nColumn x was cut.")
     }
 
-    @Test("An export reports row counts, destination file names, and clipboard copies")
-    func exportSucceededSummary() {
-        let file = TransferResults.exportSucceeded(
-            rowCount: 6,
-            destinationName: "album-results.csv",
-            warnings: []
-        )
-        #expect(file.message == "6 rows written to album-results.csv.")
-
-        let single = TransferResults.exportSucceeded(
-            rowCount: 1,
-            destinationName: "album.csv",
-            warnings: []
-        )
-        #expect(single.message == "1 row written to album.csv.")
-
-        let clipboard = TransferResults.exportSucceeded(
-            rowCount: 4,
-            copiedToClipboard: true,
-            warnings: []
-        )
-        #expect(clipboard.message == "Copied 4 rows to the clipboard.")
-
-        let singleClipboard = TransferResults.exportSucceeded(
-            rowCount: 1,
-            copiedToClipboard: true,
-            warnings: []
-        )
-        #expect(singleClipboard.message == "Copied 1 row to the clipboard.")
+    @Test("An export names its row count and its file, and says neither when it wrote no rows or several files")
+    func exportSummary() {
+        #expect(TransferResults.exportSucceeded(rowCount: 6, fileName: "album.csv", warnings: []).message
+            == "6 rows written to album.csv.")
+        #expect(TransferResults.exportSucceeded(rowCount: 1, fileName: "album.csv", warnings: []).message
+            == "1 row written to album.csv.")
+        #expect(TransferResults.exportSucceeded(rowCount: 0, fileName: "schema.sql", warnings: []).message.isEmpty)
+        #expect(TransferResults.exportSucceeded(rowCount: 6, warnings: []).message.isEmpty)
+        #expect(TransferResults.rowsCopied(1) == "1 row copied")
+        #expect(TransferResults.rowsCopied(4) == "4 rows copied")
     }
 
     @Test("A transfer reports its rows, tables and destination")

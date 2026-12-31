@@ -16,49 +16,35 @@ internal enum TransferResults {
     internal static let exportSuppressionKey = "hideExportSuccessDialog"
 
     internal static func exportSucceeded(
-        rowCount: Int? = nil,
-        destinationName: String? = nil,
-        copiedToClipboard: Bool = false,
+        rowCount: Int = 0,
+        fileName: String? = nil,
         warnings: [String],
         notes: [String] = []
     ) -> TransferResult {
-        var parts: [String] = []
-        if let summary = exportSummary(rowCount: rowCount, destinationName: destinationName, copiedToClipboard: copiedToClipboard) {
-            parts.append(summary)
-        }
-        parts.append(contentsOf: notes)
-        parts.append(contentsOf: warnings)
+        let summary = fileName.flatMap { exportSummary(rowCount: rowCount, fileName: $0) }
         return TransferResult(
             outcome: warnings.isEmpty ? .succeeded : .succeededWithIssues,
             title: warnings.isEmpty
                 ? String(localized: "Export completed")
                 : String(localized: "Export completed with warnings"),
-            message: parts.joined(separator: "\n\n")
+            message: ([summary].compactMap { $0 } + notes + warnings).joined(separator: "\n\n")
         )
     }
 
-    private static func exportSummary(
-        rowCount: Int?,
-        destinationName: String?,
-        copiedToClipboard: Bool
-    ) -> String? {
-        if copiedToClipboard {
-            guard let rowCount, rowCount > 0 else {
-                return String(localized: "Copied to the clipboard.")
-            }
-            let template = rowCount == 1
-                ? String(localized: "Copied %lld row to the clipboard.")
-                : String(localized: "Copied %lld rows to the clipboard.")
-            return String(format: template, Int64(rowCount))
-        }
-        guard let destinationName else { return nil }
-        guard let rowCount, rowCount > 0 else {
-            return String(format: String(localized: "Written to %@."), destinationName)
-        }
+    // Nil for an export that wrote no rows, such as one of structure only.
+    private static func exportSummary(rowCount: Int, fileName: String) -> String? {
+        guard rowCount > 0 else { return nil }
         let template = rowCount == 1
-            ? String(localized: "%1$lld row written to %2$@.")
-            : String(localized: "%1$lld rows written to %2$@.")
-        return String(format: template, Int64(rowCount), destinationName)
+            ? String(localized: "%1$@ row written to %2$@.")
+            : String(localized: "%1$@ rows written to %2$@.")
+        return String(format: template, rowCount.formatted(), fileName)
+    }
+
+    internal static func rowsCopied(_ count: Int) -> String {
+        String(
+            format: count == 1 ? String(localized: "%@ row copied") : String(localized: "%@ rows copied"),
+            count.formatted()
+        )
     }
 
     internal static func transferSucceeded(

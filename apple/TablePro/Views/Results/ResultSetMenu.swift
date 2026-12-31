@@ -12,25 +12,6 @@ struct ResultSetActions {
     let close: (UUID) -> Void
     let closeOthers: (UUID) -> Void
     let closeAll: () -> Void
-    let export: (() -> Void)?
-
-    init(
-        activate: @escaping (UUID) -> Void,
-        togglePin: @escaping (UUID) -> Void,
-        compare: @escaping (UUID) -> Void,
-        close: @escaping (UUID) -> Void,
-        closeOthers: @escaping (UUID) -> Void,
-        closeAll: @escaping () -> Void,
-        export: (() -> Void)? = nil
-    ) {
-        self.activate = activate
-        self.togglePin = togglePin
-        self.compare = compare
-        self.close = close
-        self.closeOthers = closeOthers
-        self.closeAll = closeAll
-        self.export = export
-    }
 
     static var none: ResultSetActions {
         ResultSetActions(
@@ -39,8 +20,7 @@ struct ResultSetActions {
             compare: { _ in },
             close: { _ in },
             closeOthers: { _ in },
-            closeAll: {},
-            export: nil
+            closeAll: {}
         )
     }
 }
@@ -69,11 +49,6 @@ struct ResultSetMenu: View {
                     get: { active.isPinned },
                     set: { _ in actions.togglePin(active.id) }
                 ))
-
-                if let export = actions.export {
-                    Button(String(localized: "Export Result…")) { export() }
-                        .disabled(!model.canExport(active))
-                }
 
                 Button(String(localized: "Compare Result With…")) { actions.compare(active.id) }
                     .disabled(!model.canCompare(active))

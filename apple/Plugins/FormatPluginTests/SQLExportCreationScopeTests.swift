@@ -104,7 +104,6 @@ struct SQLExportCreationScopeTests {
         #expect(!output.text.contains("'STRICT_TRANS_TABLES';\nCREATE VIEW"))
         #expect(Set(source.scopeRequests) == ["p", "t", "e"])
         #expect(output.result.warnings.isEmpty)
-        #expect(!output.result.wroteMultipleFiles)
     }
 
     /// The second routine passes the cap. Written as separate statements, its opening settings fit in the first part
@@ -125,7 +124,6 @@ struct SQLExportCreationScopeTests {
             options: options)
 
         #expect(output.parts.count == 2)
-        #expect(output.result.wroteMultipleFiles)
         for (index, part) in output.parts.enumerated() {
             let openings = part.components(separatedBy: "SET @saved_sql_mode = @@sql_mode;").count - 1
             let closings = part.components(separatedBy: "SET sql_mode = @saved_sql_mode;").count - 1

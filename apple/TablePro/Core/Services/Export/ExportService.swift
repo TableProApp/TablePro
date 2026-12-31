@@ -60,17 +60,9 @@ struct ExportState {
 
     // Kept apart from `warnings`: the success alert reads a non-empty `warnings` as a problem and drops its checkbox.
     var notes: [String] = []
-    var wroteMultipleFiles = false
 
-    mutating func recordOutput(_ result: ExportFormatResult, formatId: String) {
-        // Registry versions of Parquet predating the flag already write one file per table.
-        wroteMultipleFiles = result.wroteMultipleFiles || (formatId == "parquet" && totalTables > 1)
-        notes = result.notes
-    }
-
-    func singleFileURL(for destination: URL?) -> URL? {
-        wroteMultipleFiles ? nil : destination
-    }
+    // Nil when the format wrote other files beside the chosen name, as split SQL and Parquet do.
+    var writtenFile: URL?
 }
 
 // MARK: - Export Service
@@ -281,6 +273,7 @@ final class ExportService: ObservableObject {
         }
 
         await suppressStatementTimeout(on: driver)
+        let destination = ExportDestination(url)
         let result: ExportFormatResult
         do {
             result = try await plugin.export(
@@ -299,7 +292,8 @@ final class ExportService: ObservableObject {
         state.processedRows = progress.processedRows
 
         state.warnings = result.warnings + dataSource.cappedTableWarnings + dataSource.unreadableTextWarnings
-        state.recordOutput(result, formatId: config.formatId)
+        state.notes = result.notes
+        state.writtenFile = destination.writtenFile
     }
 
     // MARK: - Masking
@@ -363,7 +357,7 @@ final class ExportService: ObservableObject {
         }
         var names = sets.map(\.name)
         if config.formatId == "parquet" {
-            // Parquet writes one file per set, replacing "/" on potentially case-insensitive volumes.
+            // Parquet names a file after each set, with "/" replaced, and the volume may ignore case.
             names = QueryResultExportRequest.uniqueSetNames(for: names) {
                 $0.replacingOccurrences(of: "/", with: "_").lowercased()
             }
@@ -442,16 +436,15 @@ final class ExportService: ObservableObject {
         let statusObservation = observeStatus(on: nsProgress)
         defer { statusObservation.invalidate() }
 
+        let destination = ExportDestination(url)
         let result: ExportFormatResult
         do {
-            result = try await PluginExportContext.$allowsConsistentSnapshot.withValue(false) {
-                try await plugin.export(
-                    tables: exportTables,
-                    dataSource: dataSource,
-                    destination: url,
-                    progress: progress
-                )
-            }
+            result = try await plugin.export(
+                tables: exportTables,
+                dataSource: dataSource,
+                destination: url,
+                progress: progress
+            )
         } catch {
             state.errorMessage = error.localizedDescription
             throw error
@@ -459,7 +452,8 @@ final class ExportService: ObservableObject {
 
         state.processedRows = progress.processedRows
         state.warnings = result.warnings
-        state.recordOutput(result, formatId: type(of: plugin).formatId)
+        state.notes = result.notes
+        state.writtenFile = destination.writtenFile
     }
 
     private static func approximateRowCount(
@@ -534,18 +528,17 @@ final class ExportService: ObservableObject {
         let exportTable = Self.queryResultExportTable(named: config.effectiveTableName, plugin: plugin)
 
         await suppressStatementTimeout(on: driver)
+        let destination = ExportDestination(url)
         let result: ExportFormatResult
         do {
-            result = try await PluginExportContext.$allowsConsistentSnapshot.withValue(false) {
-                try await plugin.export(
-                    tables: [exportTable],
-                    dataSource: MaskingExportDataSource.wrapping(
-                        dataSource, policy: masking, source: .result(table: sourceTableName)
-                    ),
-                    destination: url,
-                    progress: progress
-                )
-            }
+            result = try await plugin.export(
+                tables: [exportTable],
+                dataSource: MaskingExportDataSource.wrapping(
+                    dataSource, policy: masking, source: .result(table: sourceTableName)
+                ),
+                destination: url,
+                progress: progress
+            )
         } catch {
             await restoreStatementTimeout(on: driver)
             state.errorMessage = error.localizedDescription
@@ -561,7 +554,8 @@ final class ExportService: ObservableObject {
             driverCut: dataSource.driverRowCut
         )
         state.warnings = result.warnings + [capWarning].compactMap { $0 } + dataSource.unreadableTextWarnings
-        state.recordOutput(result, formatId: config.formatId)
+        state.notes = result.notes
+        state.writtenFile = destination.writtenFile
     }
 
     // A file that reached the engine's ceiling, or the limit the driver cut its stream at, is named as partial.

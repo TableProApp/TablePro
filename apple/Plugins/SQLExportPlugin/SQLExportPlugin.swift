@@ -120,15 +120,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             if !committed { writer.rollback() }
         }
 
-        let snapshot = (options.consistentSnapshot && PluginExportContext.allowsConsistentSnapshot)
-            ? SQLExportSnapshot(dialect: SqlDialect.from(databaseTypeId: dataSource.databaseTypeId))
-            : nil
-        var snapshotStarted = false
+        // Set only once the snapshot began: a COMMIT after a refused BEGIN would commit a transaction the session held.
+        var openSnapshot: SQLExportSnapshot?
 
         do {
-            if let snapshot {
+            if options.consistentSnapshot {
+                let snapshot = SQLExportSnapshot(dialect: SqlDialect.from(databaseTypeId: dataSource.databaseTypeId))
                 try await snapshot.begin(on: dataSource)
-                snapshotStarted = true
+                openSnapshot = snapshot
             }
             let rowObjects = tables.filter { $0.kind.carriesRows }
             let definitionObjects = tables.filter { !$0.kind.carriesRows }
@@ -191,10 +190,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try await writeGrantPhase(
                 objects: definitionObjects, dataSource: dataSource, to: writer, run: run, finishing: finishing)
 
-            if snapshotStarted, let snapshot {
-                snapshotStarted = false
-                await snapshot.end(on: dataSource)
-            }
+            await openSnapshot?.end(on: dataSource)
+            openSnapshot = nil
             await readScope.close(on: dataSource)
             // The publication point: a Stop during any phase above, the grant phase included, must not replace the file.
             try progress.checkCancellation()
@@ -211,10 +208,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     last.lastPathComponent))
             }
         } catch {
-            if snapshotStarted, let snapshot {
-                snapshotStarted = false
-                await snapshot.end(on: dataSource)
-            }
+            await openSnapshot?.end(on: dataSource)
             await readScope.close(on: dataSource)
             throw error
         }
@@ -257,9 +251,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             warnings.append(unrepresentable)
         }
         warnings.append(contentsOf: run.metadataWarnings)
-        var result = ExportFormatResult(warnings: warnings, notes: Self.statementSizeNotes(tally: statementTally))
-        result.wroteMultipleFiles = writer.didSplit
-        return result
+        return ExportFormatResult(warnings: warnings, notes: Self.statementSizeNotes(tally: statementTally))
     }
 
     // Dameng's driver doubles a backslash while it does not know its session's rule, so its own literals are asked.

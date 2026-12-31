@@ -78,7 +78,8 @@ enum ActiveSheet: Identifiable {
     case rowImport(formatId: String)
     // The files are in `importBatch`, each imported into its own table.
     case rowImportBatch
-    case exportQueryResults
+    // Carries its rows: the tab can change behind the sheet.
+    case exportQueryResults(QueryResultExportRequest)
     // Carries its rows: Table Health exports the findings it lists, not a result set.
     case exportDataSource(DataSourceExportRequest)
     // Carries the right-clicked databases, not the object browser's current one. Empty means the browse database.
@@ -328,7 +329,6 @@ final class MainContentCoordinator: ObservableObject {
     @Published var importBatch: ImportBatchFiles.Resolution?
     @Published var exportPreselection: ExportPreselection?
     @Published var exportFormatId: String?
-    var pendingResultExportSelection: (rowIDs: [RowID]?, preferSelected: Bool)?
     // Kept after the sheet closes, so reopening Search Database after opening a result shows the results again.
     // The Search navigator observes this holder, so a scoped launch replaces the session it shows.
     let searchNavigator = SearchNavigatorModel()

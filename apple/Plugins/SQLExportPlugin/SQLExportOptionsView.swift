@@ -4,11 +4,9 @@
 //
 
 import SwiftUI
-import TableProPluginKit
 
 struct SQLExportOptionsView: View {
     @ObservedObject var plugin: SQLExportPlugin
-    @Environment(\.exportListsDatabaseObjects) private var listsDatabaseObjects
 
     private static let statementSizeHelp = String(
         localized: """
@@ -52,16 +50,6 @@ struct SQLExportOptionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if listsDatabaseObjects {
-                Text("Structure, Drop, and Data options are configured per table in the table list.")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Divider()
-                    .padding(.vertical, 2)
-            }
-
             HStack {
                 Text("Rows per INSERT")
                     .font(.system(size: 13))
@@ -135,22 +123,20 @@ struct SQLExportOptionsView: View {
             }
             .help("Writes .part1, .part2 and so on once the file passes this size")
 
-            if listsDatabaseObjects {
-                Toggle("Read every table at one snapshot", isOn: $plugin.settings.consistentSnapshot)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 13))
-                    .help(Self.snapshotHelp)
+            Toggle("Read every table at one snapshot", isOn: $plugin.settings.consistentSnapshot)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 13))
+                .help(Self.snapshotHelp)
 
-                Toggle("Exclude the AUTO_INCREMENT counter", isOn: $plugin.settings.excludeAutoIncrementValue)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 13))
-                    .help(Self.autoIncrementHelp)
+            Toggle("Exclude the AUTO_INCREMENT counter", isOn: $plugin.settings.excludeAutoIncrementValue)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 13))
+                .help(Self.autoIncrementHelp)
 
-                Toggle("Exclude DEFINER clauses", isOn: $plugin.settings.excludeDefiner)
-                    .toggleStyle(.checkbox)
-                    .font(.system(size: 13))
-                    .help(Self.definerHelp)
-            }
+            Toggle("Exclude DEFINER clauses", isOn: $plugin.settings.excludeDefiner)
+                .toggleStyle(.checkbox)
+                .font(.system(size: 13))
+                .help(Self.definerHelp)
 
             Toggle("Compress the file using Gzip", isOn: $plugin.settings.compressWithGzip)
                 .toggleStyle(.checkbox)

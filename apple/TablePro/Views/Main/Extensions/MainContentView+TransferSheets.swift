@@ -23,28 +23,17 @@ extension MainContentView {
                 initialFormatId: coordinator.exportFormatId,
                 sheetWork: coordinator.sheetWork
             )
-        case .exportQueryResults:
-            if let tab = coordinator.tabManager.selectedTab {
-                let selection = coordinator.pendingResultExportSelection
-                let request = coordinator.makeQueryResultExportRequest(
-                    for: tab,
-                    connection: connectionWithCurrentDatabase,
-                    explicitSelectedRowIDs: selection?.rowIDs,
-                    preferSelected: selection?.preferSelected ?? false
-                )
-                ExportDialog(
-                    isPresented: dismissBinding,
-                    mode: .queryResult(request),
-                    sheetWork: coordinator.sheetWork,
-                    onCopy: { exportCopyNotice = $0 }
-                )
-            }
+        case .exportQueryResults(let request):
+            ExportDialog(
+                isPresented: dismissBinding,
+                mode: .queryResult(request),
+                sheetWork: coordinator.sheetWork
+            )
         case .exportDataSource(let request):
             ExportDialog(
                 isPresented: dismissBinding,
                 mode: .dataSource(request),
-                sheetWork: coordinator.sheetWork,
-                onCopy: { exportCopyNotice = $0 }
+                sheetWork: coordinator.sheetWork
             )
         case .importDialog(let formatId):
             ImportDialog(

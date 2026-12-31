@@ -86,9 +86,12 @@ extension GlobalStateSuites {
             let (actions, coordinator) = makeSUT()
             let adapter = try gridHoldingRows(actions, coordinator)
 
-            adapter.gridExportResults()
+            adapter.gridExportResults([])
 
-            #expect(coordinator.activeSheet?.id == ActiveSheet.exportQueryResults.id)
+            guard case .exportQueryResults? = coordinator.activeSheet else {
+                Issue.record("The export sheet did not open")
+                return
+            }
         }
 
         @Test("A grid whose tab is not in front does not export the front tab's rows")
@@ -97,7 +100,7 @@ extension GlobalStateSuites {
             let adapter = try gridHoldingRows(actions, coordinator)
             coordinator.tabManager.addTab(initialQuery: "SELECT 2", databaseName: "testdb")
 
-            adapter.gridExportResults()
+            adapter.gridExportResults([])
 
             #expect(coordinator.activeSheet == nil)
         }

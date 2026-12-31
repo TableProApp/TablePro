@@ -231,9 +231,6 @@ public struct PluginEnumTypeInfo: Sendable {
 }
 
 public struct ExportFormatResult: Sendable {
-    /// Multiple files replaced the requested destination. The original path can still name an older file.
-    public var wroteMultipleFiles = false
-
     public let warnings: [String]
 
     /// Facts about what the export wrote, as opposed to problems with it.

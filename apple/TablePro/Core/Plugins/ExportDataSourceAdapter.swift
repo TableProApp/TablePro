@@ -33,6 +33,8 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     private let namesColumnsForStar: Bool
     // What each table's rows are selected by, from the column reads of this run. Empty where `*` returns every column.
     private let columnNamesForStar = OSAllocatedUnfairLock<[String: [String]]>(initialState: [:])
+    // Set from a snapshot's opening statement to its COMMIT while the session holds a transaction or locks of the user's.
+    private let leavesSessionTransactionAlone = OSAllocatedUnfairLock(initialState: false)
 
     init(
         driver: DatabaseDriver,
@@ -313,11 +315,23 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     // At Read-Only each read runs in a read-only transaction of its own, which an open one refuses, so a format's
     // snapshot (`BEGIN`, `START TRANSACTION`, `COMMIT`) is not opened and the export reads table by table.
     func execute(query: String) async throws -> PluginQueryResult {
+        let isTransactionStatement = ExportSnapshotStatements.isTransactionStatement(query)
         guard let context = driver.readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly) else {
+            if isTransactionStatement, await belongsToUserTransaction(query) { return ExportSnapshotStatements.noResult }
             return mapToPluginResult(try await driver.execute(query: query))
         }
-        guard !ExportSnapshotStatements.isTransactionStatement(query) else { return ExportSnapshotStatements.noResult }
+        guard !isTransactionStatement else { return ExportSnapshotStatements.noResult }
         return mapToPluginResult(try await driver.execute(query: query, context: context))
+    }
+
+    // MySQL's START TRANSACTION commits the transaction already open, and the snapshot's COMMIT ends one on any engine.
+    private func belongsToUserTransaction(_ statement: String) async -> Bool {
+        guard ExportSnapshotStatements.opensTransaction(statement) else {
+            return leavesSessionTransactionAlone.withLock { $0 }
+        }
+        let leavesAlone = await !driver.shieldedSessionTransactionState().permitsAppTransaction
+        leavesSessionTransactionAlone.withLock { $0 = leavesAlone }
+        return leavesAlone
     }
 
     func quoteIdentifier(_ identifier: String) -> String {

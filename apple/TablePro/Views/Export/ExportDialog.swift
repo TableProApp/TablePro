@@ -14,7 +14,6 @@ struct ExportDialog: View {
     var sidebarTables: [TableInfo] = []
     var initialFormatId: String?
     var sheetWork: SheetWorkScope?
-    var onCopy: ((String) -> Void)?
 
     // MARK: - State
 
@@ -25,6 +24,7 @@ struct ExportDialog: View {
     @State private var phase: Phase = .form
     @State private var suppressesSuccess = false
     @State private var exportStartedAt: ContinuousClock.Instant?
+    // Nil while the rows go to the clipboard, through a file that is deleted again.
     @State private var exportedFileURL: URL?
     @State private var settingsSnapshot: PluginSettingsSnapshot?
     @State private var exportSucceeded = false
@@ -51,9 +51,7 @@ struct ExportDialog: View {
         let task: Task<Void, Never>
     }
 
-    @State private var dataSourceScopeId: String?
-    @State private var queryResultScopeId: String?
-    @State private var resultFormHeight: CGFloat = 320
+    @State private var rowChoiceId: String?
 
     @State private var profiles: [ExportProfile] = []
     @State private var profileName = ""
@@ -88,60 +86,18 @@ struct ExportDialog: View {
         !mode.listsDatabaseObjects
     }
 
-    private var dataSourceRequest: DataSourceExportRequest? {
-        guard case .dataSource(let request) = mode else { return nil }
-        return request
+    private var rowChoice: ExportRowChoice? {
+        mode.rowChoices.first { $0.id == rowChoiceId }
     }
 
-    private var selectedDataSourceScope: DataSourceExportScope? {
-        dataSourceRequest?.scope(withId: dataSourceScopeId) ?? dataSourceRequest?.initialScope
-    }
-
-    private var queryResultRequest: QueryResultExportRequest? {
+    // Nil for a data source, which isn't read from a connection.
+    private var resultSource: QueryResultExportSource? {
         guard case .queryResult(let request) = mode else { return nil }
-        return request
+        return request.scope(withId: rowChoiceId)?.source
     }
 
-    private var selectedQueryResultScope: QueryResultExportScope? {
-        queryResultRequest?.scope(withId: queryResultScopeId) ?? queryResultRequest?.initialScope
-    }
-
-    private var singleResultTitle: String? {
-        dataSourceRequest?.title ?? queryResultRequest?.title
-    }
-
-    var dialogTitle: String {
+    private var dialogTitle: String {
         exportsSingleResult ? String(localized: "Export Results") : String(localized: "Export")
-    }
-
-    private var singleResultRowCount: Int? {
-        switch mode {
-        case .queryResult:
-            return selectedQueryResultScope?.rowCount
-        case .dataSource:
-            return selectedDataSourceScope?.rowCount
-        case .tables:
-            return nil
-        }
-    }
-
-    private static let clipboardFormatIds: Set<String> = ["csv", "json", "sql", "md", "mql"]
-
-    static func copyUnavailableReason(formatId: String, fileExtension: String, isStreaming: Bool, rowCount: Int?) -> String? {
-        guard clipboardFormatIds.contains(formatId), !fileExtension.contains(".") else {
-            return String(localized: "Choose an uncompressed text format to copy results.")
-        }
-        guard !isStreaming, (rowCount ?? 0) > 0 else {
-            return String(localized: "Only loaded rows can be copied.")
-        }
-        return nil
-    }
-
-    private var copyUnavailableReason: String? {
-        Self.copyUnavailableReason(
-            formatId: config.formatId, fileExtension: fileExtension,
-            isStreaming: selectedQueryResultScope?.source.isStreaming ?? false, rowCount: singleResultRowCount
-        )
     }
 
     private var preselection: ExportPreselection {
@@ -159,11 +115,11 @@ struct ExportDialog: View {
     // MARK: - Body
 
     var body: some View {
-        TransferScaffold(dialogTitle, lead: exportsSingleResult ? singleResultTitle : nil, stage: stage) {
+        TransferScaffold(dialogTitle, lead: mode.resultTitle, stage: stage) {
             formContent
         } status: {
             if exportsSingleResult {
-                resultCopyButton
+                copyButton
             } else {
                 profileMenu
             }
@@ -172,7 +128,7 @@ struct ExportDialog: View {
                 .keyboardShortcut(.cancelAction)
                 .secondaryActionStyle()
                 .disabled(isExporting)
-            Button("Export…") {
+            Button(String(localized: "Export…")) {
                 run.task = Task {
                     await performExport()
                 }
@@ -213,9 +169,8 @@ struct ExportDialog: View {
                 config.formatId = type(of: first).formatId
             }
             captureSettingsSnapshot()
-            dataSourceScopeId = dataSourceRequest?.initialScope?.id
-            queryResultScopeId = queryResultRequest?.initialScope?.id
-            config.tableName = queryResultRequest?.defaultSQLTableName ?? dataSourceRequest?.suggestedFileName ?? ""
+            rowChoiceId = mode.initialRowChoiceId
+            config.tableName = mode.suggestedFileName ?? ""
             if case .tables(let connection, _) = mode {
                 profiles = ExportProfileStorage.shared.profiles(for: connection.id)
             }
@@ -393,7 +348,6 @@ struct ExportDialog: View {
     // The options column is an inspector: it holds one control per option and gains nothing from
     // being wider. The tree beside it takes every point the user drags the sheet out to.
     private static let optionsPanelWidth: CGFloat = 280
-    private static let singleResultWidth: CGFloat = 420
 
     private var leftPanelWidth: CGFloat {
         guard let plugin = currentPlugin else { return 240 }
@@ -604,23 +558,9 @@ struct ExportDialog: View {
 
     private var formatOptions: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if exportsSingleResult,
-               config.formatId == "sql",
-               selectedQueryResultScope?.source.supportsCustomSQLTableName ?? true {
-                HStack(spacing: 8) {
-                    Text("Table:")
-                        .foregroundStyle(.secondary)
-                    TextField(String(localized: "table_name"), text: $config.tableName)
-                        .textFieldStyle(.roundedBorder)
-                        .accessibilityIdentifier("export-sql-table-name")
-                }
-                .padding(.bottom, 12)
-            }
-
             if let settable = currentPlugin as? any SettablePluginDiscoverable,
                let optionsView = settable.settingsView() {
                 optionsView
-                    .environment(\.exportListsDatabaseObjects, mode.listsDatabaseObjects)
 
                 HStack {
                     Spacer()
@@ -673,11 +613,8 @@ struct ExportDialog: View {
             return true
         }
         switch mode {
-        case .queryResult:
-            guard let scope = selectedQueryResultScope else { return true }
-            return !scope.source.isStreaming && scope.rowCount == 0
-        case .dataSource:
-            return selectedDataSourceScope == nil || singleResultRowCount == 0
+        case .queryResult, .dataSource:
+            return rowChoice == nil || rowChoice?.rowCount == 0
         case .tables:
             return exportableCount == 0
         }
@@ -728,15 +665,11 @@ struct ExportDialog: View {
         settable.resetSettingsToDefaults()
     }
 
-    private var singleFileURL: URL? {
-        exportService?.state.singleFileURL(for: exportedFileURL)
-    }
-
     private func recordSuccessfulExport() {
         exportSucceeded = true
         TransferDialogStorage.shared.saveLastExportFormatId(config.formatId, forResults: exportsSingleResult)
         settingsSnapshot = nil
-        reportExportFinished(.succeeded(OperationSummary(fileURL: singleFileURL)))
+        reportExportFinished(.succeeded(OperationSummary(fileURL: exportedFileURL == nil ? nil : exportService?.state.writtenFile)))
     }
 
     private func reportExportFinished(_ outcome: OperationOutcome) {
@@ -903,11 +836,36 @@ struct ExportDialog: View {
     }
 
     private func copyResults() async {
-        guard !isExportDisabled, copyUnavailableReason == nil else { return }
-        let tempDirectory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tablepro-export-\(UUID().uuidString)", isDirectory: true)
-        let tempURL = tempDirectory.appendingPathComponent("export.\(fileExtension)")
-        await startQueryResultsExport(to: tempURL, copiesToClipboard: true, cleanupDirectory: tempDirectory)
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tablepro-copy-\(UUID().uuidString)", isDirectory: true)
+        let file = directory.appendingPathComponent("copy").appendingPathExtension(fileExtension)
+        beginExport(to: nil)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            endRunningWork()
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try await resultWriter.write(to: file)
+            ClipboardService.shared.writeText(try ExportClipboard.text(
+                of: exportService?.state.writtenFile,
+                encoding: ExportClipboard.encoding(of: currentPlugin as? any SettablePluginDiscoverable)
+            ))
+            finishCopy()
+        } catch {
+            finishExport(throwing: error)
+        }
+    }
+
+    private func finishCopy() {
+        recordSuccessfulExport()
+        AccessibilityAnnouncement.post(TransferResults.rowsCopied(exportService?.state.processedRows ?? 0))
+        let warnings = exportService?.state.warnings ?? []
+        if warnings.isEmpty {
+            isPresented = false
+        } else {
+            phase = .finished(TransferResults.exportSucceeded(warnings: warnings))
+        }
     }
 
     @MainActor
@@ -939,7 +897,7 @@ struct ExportDialog: View {
         guard response == .OK, let url = savePanel.url else { return }
 
         if exportsSingleResult {
-            await startQueryResultsExport(to: url, copiesToClipboard: false)
+            await startResultExport(to: url)
         } else {
             await startExport(to: url)
         }
@@ -948,12 +906,12 @@ struct ExportDialog: View {
     // Counts pick between an explicit singular and plural key. Automatic grammar agreement is a
     // SwiftUI `Text` facility: `String(localized:)` returns `^[table](inflect: true)` verbatim.
     private func savePanelMessage(formatName: String) -> String {
-        if let scope = selectedQueryResultScope, scope.source.isStreaming, scope.rowCount == nil || scope.isApproximateRowCount {
-            return String(format: String(localized: "Export query results to %@"), formatName)
-        }
-        let knownCount = exportsSingleResult ? singleResultRowCount : exportableCount
+        let knownCount = exportsSingleResult ? rowChoice?.rowCount : exportableCount
         guard let count = knownCount else {
-            let subject = singleResultTitle ?? config.fileName
+            if resultSource != nil {
+                return String(format: String(localized: "Export query results to %@"), formatName)
+            }
+            let subject = mode.resultTitle ?? config.fileName
             return String(format: String(localized: "Export %1$@ to %2$@"), subject, formatName)
         }
         let template: String
@@ -1022,7 +980,7 @@ struct ExportDialog: View {
         exportedFileURL = url
         exportService = nil
         run.reset()
-        let source = connection?.name ?? singleResultTitle ?? ""
+        let source = connection?.name ?? mode.resultTitle ?? ""
         let stopper = run
         run.job = SheetJob(
             .dataExport,
@@ -1047,24 +1005,18 @@ struct ExportDialog: View {
         }
     }
 
-    private func finishSuccessfulExport(copiedToClipboard: Bool = false) {
+    private func finishSuccessfulExport() {
         recordSuccessfulExport()
-        let warnings = exportService?.state.warnings ?? []
-        let result = TransferResults.exportSucceeded(
-            rowCount: exportService?.state.processedRows,
-            destinationName: singleFileURL?.lastPathComponent,
-            copiedToClipboard: copiedToClipboard,
-            warnings: warnings,
-            notes: copiedToClipboard && warnings.isEmpty ? [] : (exportService?.state.notes ?? [])
-        )
-        if warnings.isEmpty && (copiedToClipboard || hideSuccessDialog) {
+        let state = exportService?.state ?? ExportState()
+        if state.warnings.isEmpty && hideSuccessDialog {
             isPresented = false
-            if copiedToClipboard {
-                onCopy?(result.message)
-                AccessibilityAnnouncement.post(result.message)
-            }
         } else {
-            phase = .finished(result)
+            phase = .finished(TransferResults.exportSucceeded(
+                rowCount: state.processedRows,
+                fileName: state.writtenFile?.lastPathComponent,
+                warnings: state.warnings,
+                notes: state.notes
+            ))
         }
     }
 
@@ -1089,134 +1041,25 @@ struct ExportDialog: View {
         try await service.export(objects: exportableObjects, config: config, to: url)
     }
 
-    @MainActor
-    private func runStreamingExport(
-        on driver: DatabaseDriver,
-        databaseType: DatabaseType,
-        query: String,
-        sourceTableName: String?,
-        generatedColumns: Set<String>,
-        to url: URL
-    ) async throws {
-        let service = ExportService(driver: driver, databaseType: databaseType)
-        adopt(service)
-        try await service.exportStreamingQuery(
-            query: query,
-            sourceTableName: sourceTableName,
-            generatedColumns: generatedColumns,
-            config: config,
-            to: url
-        )
+    private var resultWriter: ResultExportWriter {
+        ResultExportWriter(mode: mode, choiceId: rowChoiceId, config: config, onStart: adopt)
     }
 
     @MainActor
-    private func startQueryResultsExport(
-        to url: URL,
-        copiesToClipboard: Bool,
-        cleanupDirectory: URL? = nil
-    ) async {
-        if case .tables = mode { return }
-        beginExport(to: copiesToClipboard ? nil : url)
-        defer {
-            if let cleanupDirectory {
-                try? FileManager.default.removeItem(at: cleanupDirectory)
-            }
-            endRunningWork()
-        }
-
+    private func startResultExport(to url: URL) async {
+        beginExport(to: url)
+        defer { endRunningWork() }
         do {
-            if let cleanupDirectory {
-                try FileManager.default.createDirectory(at: cleanupDirectory, withIntermediateDirectories: true)
-            }
-            try await PluginExportContext.$prefersUnicodeText.withValue(copiesToClipboard) {
-                try await runQueryResultExport(to: url)
-            }
-            if copiesToClipboard {
-                guard FileManager.default.fileExists(atPath: url.path) else {
-                    throw ExportError.exportFailed(String(localized: "Split SQL exports can't be copied to the clipboard. Set Split every to One file, or save to a file instead."))
-                }
-                let data = try Data(contentsOf: url)
-                let text = try Self.decodeClipboardText(from: data, fallbackEncoding: configuredTextEncoding())
-                ClipboardService.shared.writeText(text)
-            }
-            finishSuccessfulExport(copiedToClipboard: copiesToClipboard)
+            try await resultWriter.write(to: url)
+            finishSuccessfulExport()
         } catch {
             finishExport(throwing: error)
         }
     }
 
-    @MainActor
-    private func runQueryResultExport(to url: URL) async throws {
-        switch mode {
-        case .queryResult(let request):
-            guard let selectedScope = selectedQueryResultScope else { throw ExportError.noTablesSelected }
-            switch selectedScope.source {
-            case .streamingQuery(let query, let sourceTableName, let generatedColumns):
-                guard let scope = request.executionScope ?? exportScope else { throw ExportError.notConnected }
-                let route = DatabaseManager.shared.executionRoute(for: scope)
-                try await DatabaseManager.shared.withScopedDriver(
-                    scope: scope, route: route, workload: .bulk, cancellation: .untracked
-                ) { driver in
-                    try await self.runStreamingExport(
-                        on: driver, databaseType: request.connection.type,
-                        query: query, sourceTableName: sourceTableName, generatedColumns: generatedColumns, to: url)
-                }
-            case .rows(let tableRows, let selectedRowIDs, let fillUnloaded):
-                let service = ExportService(
-                    queryResultsDriver: DatabaseManager.shared.driver(for: request.connection.id),
-                    databaseType: request.connection.type)
-                adopt(service)
-                try await service.exportQueryResults(
-                    tableRows: tableRows, fillUnloaded: fillUnloaded,
-                    selectedRowIDs: selectedRowIDs, config: config, to: url)
-            case .resultSets(let sets):
-                let service = ExportService(
-                    queryResultsDriver: DatabaseManager.shared.driver(for: request.connection.id),
-                    databaseType: request.connection.type)
-                adopt(service)
-                try await service.exportQueryResultSets(sets, config: config, to: url)
-            }
-        case .dataSource:
-            guard let scope = selectedDataSourceScope else { throw ExportError.noTablesSelected }
-            let service = ExportService()
-            adopt(service)
-            try await service.export(dataSource: scope.makeDataSource(), config: config, to: url)
-        case .tables:
-            throw ExportError.noTablesSelected
-        }
-    }
-
-    private func configuredTextEncoding() -> PluginTextEncoding {
-        guard let settable = currentPlugin as? any SettablePluginDiscoverable,
-              let data = settable.snapshotSettingsData(),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let raw = json["encoding"] as? String,
-              let encoding = PluginTextEncoding(rawValue: raw) else {
-            return .utf8
-        }
-        return encoding
-    }
-
-    internal static func decodeClipboardText(
-        from data: Data,
-        encoding: PluginTextEncoding = .utf8,
-        fallbackEncoding: PluginTextEncoding? = nil
-    ) throws -> String {
-        let bom = PluginTextEncoding.utf8.byteOrderMark
-        let payload = (encoding == .utf8 && data.starts(with: bom)) ? data.dropFirst(bom.count) : data[...]
-        if let text = String(bytes: payload, encoding: encoding.stringEncoding) {
-            return text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
-        }
-        if let fallbackEncoding, fallbackEncoding != encoding,
-           let text = String(bytes: data, encoding: fallbackEncoding.stringEncoding) {
-            return text
-        }
-        throw ExportError.encodingFailed
-    }
-
     private func openContainingFolder() {
-        if let singleFileURL {
-            NSWorkspace.shared.activateFileViewerSelecting([singleFileURL])
+        if let writtenFile = exportService?.state.writtenFile {
+            NSWorkspace.shared.activateFileViewerSelecting([writtenFile])
         } else if let exportedFileURL {
             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: exportedFileURL.deletingLastPathComponent().path)
         }
@@ -1224,107 +1067,36 @@ struct ExportDialog: View {
 }
 
 extension ExportDialog {
-    @ViewBuilder
-    private var resultCopyButton: some View {
-        // A plugin can change the file extension in its own options, for example when gzip is toggled.
-        if let plugin = currentPlugin as? any ObservableObject {
-            observingCopyButton(plugin)
-        } else {
-            copyButton
-        }
-    }
-
-    private func observingCopyButton(_ plugin: some ObservableObject) -> AnyView {
-        AnyView(ObservedCopyButton(plugin: plugin) { copyButton })
-    }
-
-    private struct ObservedCopyButton<Plugin: ObservableObject, Content: View>: View {
-        @ObservedObject var plugin: Plugin
-        let content: () -> Content
-
-        var body: some View { content() }
-    }
-
     private var copyButton: some View {
-        let reason = copyUnavailableReason
-        return Button {
+        ExportCopyButton(plugin: currentPlugin, isDisabled: isExportDisabled) {
+            ExportClipboard.refusal(
+                formatId: config.formatId,
+                fileExtension: fileExtension,
+                isStreaming: resultSource?.isStreaming ?? false
+            )
+        } copy: {
             run.task = Task { await copyResults() }
-        } label: {
-            Label("Copy", systemImage: "doc.on.doc")
         }
-        .secondaryActionStyle()
-        .disabled(isExportDisabled || reason != nil)
-        .help(reason ?? String(localized: "Copy to Clipboard"))
-        .accessibilityIdentifier("export-copy")
     }
 
     private var resultForm: some View {
-        // Leave space for the sheet's title, buttons and the parent window's toolbar on short screens.
-        let screenHeight = hostWindow?.screen?.visibleFrame.height ?? NSScreen.main?.visibleFrame.height ?? 768
-        let heightLimit = min(540, max(240, screenHeight - 250))
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
-                    GridRow(alignment: .firstTextBaseline) {
-                        Text("Rows:")
-                            .gridColumnAlignment(.trailing)
-                        if let request = queryResultRequest {
-                            scopePicker(request.scopes, title: \.title, selection: $queryResultScopeId)
-                        } else if let request = dataSourceRequest {
-                            scopePicker(request.scopes, title: \.title, selection: $dataSourceScopeId)
-                        }
-                    }
-                    GridRow(alignment: .firstTextBaseline) {
-                        Text("Format:")
-                        formatPicker
-                            .labelsHidden()
-                            .help(formatDescription)
-                    }
-                }
-
-                if let notice = selectedQueryResultScope?.notice {
-                    NoticeLabel(notice, severity: selectedQueryResultScope?.noticeSeverity ?? .warning)
-                        .font(.subheadline)
-                }
-                Divider()
-                formatOptions
-                    .id(config.formatId)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: {
-                resultFormHeight = $0
-            }
+        ResultExportForm(
+            choices: mode.rowChoices,
+            choiceId: $rowChoiceId,
+            sqlTableName: namesSQLTable ? $config.tableName : nil,
+            screenHeight: hostWindow?.screen?.visibleFrame.height
+        ) {
+            formatPicker
+                .help(formatDescription)
+        } options: {
+            formatOptions
+                .id(config.formatId)
         }
-        .frame(width: Self.singleResultWidth, height: min(resultFormHeight, heightLimit))
     }
 
-    @ViewBuilder
-    private func scopePicker<Scope: Identifiable>(
-        _ scopes: [Scope], title: KeyPath<Scope, String>, selection: Binding<String?>
-    ) -> some View where Scope.ID == String {
-        if scopes.count == 1, let only = scopes.first {
-            Text(only[keyPath: title])
-        } else {
-            let picker = Picker("Rows", selection: selection) {
-                ForEach(scopes) { scope in
-                    Text(scope[keyPath: title]).tag(Optional(scope.id))
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.radioGroup)
-            .accessibilityIdentifier("export-result-scope")
-
-            if scopes.count == 2 {
-                ViewThatFits(in: .horizontal) {
-                    picker.horizontalRadioGroupLayout().fixedSize()
-                    picker
-                }
-            } else {
-                picker
-            }
-        }
+    private var namesSQLTable: Bool {
+        if case .resultSets = resultSource { return false }
+        return config.formatId == "sql"
     }
 
     private var formatDescription: String {

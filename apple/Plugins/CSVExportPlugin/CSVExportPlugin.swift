@@ -54,14 +54,13 @@ nonisolated final class CSVExportPlugin: ObservableObject, ExportFormatPlugin, S
         let options = settings
         let format = CSVRowFormat(options: options)
         let lineBreak = format.lineBreak
-        let encoding: PluginTextEncoding = PluginExportContext.prefersUnicodeText ? .utf8 : options.encoding
-        let writesBOM = PluginExportContext.prefersUnicodeText ? false : options.writesByteOrderMark
+        let encoding = options.encoding
         var output = PluginExportOutputBuffer(fileHandle: fileHandle)
         var line = ""
         var report = CSVEncodingReport()
         var neutralisedCount = 0
 
-        if writesBOM, !encoding.byteOrderMark.isEmpty {
+        if options.writesByteOrderMark, !encoding.byteOrderMark.isEmpty {
             try output.append(encoding.byteOrderMark)
         }
 

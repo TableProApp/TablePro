@@ -187,7 +187,6 @@ struct SQLExportFileWriterTests {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let destination = directory.appendingPathComponent("dump.sql")
-        try "older dump".write(to: destination, atomically: true, encoding: .utf8)
         let writer = try SQLExportFileWriter(destination: destination, splitSizeMegabytes: 1)
         let chunk = String(repeating: "x", count: 700 * 1_024)
         try writer.write("A\(chunk);\n")
@@ -195,7 +194,6 @@ struct SQLExportFileWriterTests {
         let written = try writer.commit()
 
         #expect(writer.didSplit)
-        #expect(try String(contentsOf: destination, encoding: .utf8) == "older dump")
         #expect(written.count == 2)
         #expect(written[0].lastPathComponent == "dump.part1.sql")
         #expect(written[1].lastPathComponent == "dump.part2.sql")

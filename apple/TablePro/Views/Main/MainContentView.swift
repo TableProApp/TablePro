@@ -48,7 +48,6 @@ struct MainContentView: View {
     @State var inspectorUpdateTask: Task<Void, Never>?
     @State var inspectorContextRefreshTask: Task<Void, Never>?
     @State var windowId = UUID()
-    @State var exportCopyNotice: String?
 
     // MARK: - Environment
 
@@ -89,21 +88,6 @@ struct MainContentView: View {
 
     var body: some View {
         bodyContent
-            .overlay(alignment: .bottom) {
-                if let exportCopyNotice {
-                    NoticeLabel(exportCopyNotice, severity: .success)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding(.bottom, StatusBarChrome.height + 12)
-                        .allowsHitTesting(false)
-                        .task(id: exportCopyNotice) {
-                            try? await Task.sleep(for: .seconds(2))
-                            guard !Task.isCancelled else { return }
-                            self.exportCopyNotice = nil
-                        }
-                }
-            }
             .sheet(item: $coordinator.activeSheet, onDismiss: {
                 let action = coordinator.afterSheetDismissal
                 coordinator.afterSheetDismissal = nil
@@ -120,13 +104,8 @@ struct MainContentView: View {
 
     // MARK: - Sheet Content
 
-    // Export and import dialogs need the database the user switched to, not the saved one.
     var connectionWithCurrentDatabase: DatabaseConnection {
-        var conn = connection
-        if let currentDB = DatabaseManager.shared.session(for: connection.id)?.browseDatabase {
-            conn.database = currentDB
-        }
-        return conn
+        coordinator.connectionAtBrowsedDatabase
     }
 
     // Exporting another database's container has to name that database; the dialog scopes everything to this one.

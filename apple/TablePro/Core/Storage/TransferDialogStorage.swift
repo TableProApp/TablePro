@@ -20,11 +20,11 @@ final class TransferDialogStorage: Sendable {
         self.defaults = userDefaults
     }
 
-    func loadLastExportFormatId(forResults: Bool = false) -> String? {
+    func loadLastExportFormatId(forResults: Bool) -> String? {
         defaults.string(forKey: forResults ? Keys.lastResultsExportFormatId : Keys.lastExportFormatId)
     }
 
-    func saveLastExportFormatId(_ formatId: String, forResults: Bool = false) {
+    func saveLastExportFormatId(_ formatId: String, forResults: Bool) {
         defaults.set(formatId, forKey: forResults ? Keys.lastResultsExportFormatId : Keys.lastExportFormatId)
     }
 

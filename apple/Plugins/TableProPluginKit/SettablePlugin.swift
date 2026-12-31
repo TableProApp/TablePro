@@ -59,23 +59,3 @@ public extension SettablePlugin {
         storage.save(settings)
     }
 }
-
-private struct ExportListsDatabaseObjectsKey: EnvironmentKey {
-    static let defaultValue = true
-}
-
-public extension EnvironmentValues {
-    /// False when an export dialog writes a single result set rather than picking database objects.
-    var exportListsDatabaseObjects: Bool {
-        get { self[ExportListsDatabaseObjectsKey.self] }
-        set { self[ExportListsDatabaseObjectsKey.self] = newValue }
-    }
-}
-
-/// Task-scoped overrides for a single export run (safe across concurrent windows without mutating plugin settings).
-public enum PluginExportContext {
-    /// True when exporting to the clipboard: text formats emit UTF-8 without a byte order mark.
-    @TaskLocal public static var prefersUnicodeText = false
-    /// False when exporting a single result or query rather than a multi-table dump.
-    @TaskLocal public static var allowsConsistentSnapshot = true
-}
