@@ -103,6 +103,20 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
         return ("0x" + Convert.ToHexStringLower(shown), shown.Length < ByteLength);
     }
 
+    // Offset, hex bytes, and printable ASCII from the shared core formatter, capped at MaximumShownCharacters.
+    public (string Text, bool Cut) HexDump()
+    {
+        if (Bytes is not { } bytes)
+        {
+            return (string.Empty, false);
+        }
+
+        // Slice before crossing FFI; a 1M-char dump never reads past MaximumHexBytes.
+        var shown = bytes.Span[..Math.Min(bytes.Length, MaximumHexBytes)];
+        var (text, leftOut) = TablePro.Interop.HexDump.Format(shown, MaximumShownCharacters);
+        return (text, leftOut > 0 || shown.Length < ByteLength);
+    }
+
     // A text cut short is not one JSON value, so only a whole text has a JSON layout.
     public (string Text, bool Cut)? Json() => Text is { } text && !TextCut ? JsonText.Indent(text, MaximumShownCharacters) : null;
 }
