@@ -43,6 +43,8 @@ public sealed partial class TeamKeysView : UserControl
             _workbench.TeamVaults.Changed += OnVaultsChanged;
             _workbench.SyncKeysChanged -= OnKeysChanged;
             _workbench.SyncKeysChanged += OnKeysChanged;
+            // The page left took the keyboard's place with it, and the rows below are drawn again as they are read.
+            ShowMyWordsButton.Focus(FocusState.Programmatic);
         };
         Unloaded += (_, _) =>
         {

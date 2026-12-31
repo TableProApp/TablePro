@@ -12452,6 +12452,12 @@ New fingerprint: {2}</value>
   <data name="VaultKey_Stopped" xml:space="preserve">
     <value>This computer stopped using this vault's key.</value>
   </data>
+  <data name="VaultKey_FirstNoKeyYou" xml:space="preserve">
+    <value>This vault has no key yet.</value>
+  </data>
+  <data name="VaultKey_FirstNoKey" xml:space="preserve">
+    <value>The owner hasn't made this vault's key yet.</value>
+  </data>
   <data name="VaultKey_FirstClosed" xml:space="preserve">
     <value>You can't open this vault yet. {0} under Settings &gt; Sync &gt; Team keys says what it needs.</value>
     <comment>{0} is the team, which has a card there.</comment>
@@ -12712,7 +12718,7 @@ New fingerprint: {2}</value>
     <comment>{0} is a person, {1} the vault.</comment>
   </data>
   <data name="VaultRemoveMessage" xml:space="preserve">
-    <value>The devices of {0} drop the vault at their next sync. Until its key has changed, they may still read what's new in it. Change the passwords they could see: this page lists them next.</value>
+    <value>{0}'s devices drop the vault at their next sync. Until its key has changed, they may still read what's new in it. Change the passwords they could see: this page lists them next.</value>
     <comment>{0} is a person's name.</comment>
   </data>
   <data name="VaultRemoveRisk" xml:space="preserve">

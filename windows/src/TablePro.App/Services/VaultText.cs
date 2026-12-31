@@ -33,6 +33,7 @@ internal static class VaultText
     public static string ActKey(VaultKeyAct act) => act switch
     {
         VaultKeyAct.CreateKey => "VaultKeyAct_CreateKey",
+        VaultKeyAct.CreateTeamKeys => "TeamCreateKeys",
         VaultKeyAct.CompareWords => "VaultKeyAct_CompareWords",
         VaultKeyAct.ShowMyWords => "VaultKeyAct_ShowMyWords",
         VaultKeyAct.CheckAgain => "VaultKeyAct_CheckAgain",
