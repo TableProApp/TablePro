@@ -1,24 +1,19 @@
-//! Browsing a cluster: topics in the sidebar, messages in a topic.
+//! Browsing a cluster: topics in the sidebar, a missing topic.
 
 use std::num::{NonZeroU32, NonZeroUsize};
 
-use tablepro_core::keyspace::{KeyScan, KeyWindow};
-use tablepro_core::{DatabaseDriver, meta::KeyKind, meta::ObjectKind};
-use tablepro_driver_kafka::KafkaDriver;
-use tokio_util::sync::CancellationToken;
+use tablepro_core::keyspace::{KeyCursor, KeyScan, KeyWindow};
+use tablepro_core::meta::{KeyKind, ObjectKind};
 
-use crate::support::{CALL, bootstrap, options, within};
+use crate::support::{CALL, connect, start, unique, within};
 
 #[tokio::test]
-#[ignore = "requires a Kafka broker named by TABLEPRO_KAFKA_BOOTSTRAP"]
+#[ignore = "requires docker"]
 async fn the_sidebar_lists_topics_as_streams() {
-    let Some((host, port)) = bootstrap() else {
-        return;
-    };
-    let connection = KafkaDriver
-        .connect(options(&host, port), CancellationToken::new())
-        .await
-        .expect("a connection");
+    let fixture = start().await;
+    let topic = unique("orders");
+    fixture.create_topic(&topic, 1).await.expect("a topic");
+    let connection = connect(&fixture).await;
 
     let scan = KeyScan {
         pattern: None,
@@ -26,6 +21,11 @@ async fn the_sidebar_lists_topics_as_streams() {
     };
     let listing = connection.scan_keys(&scan, within(CALL)).await.expect("a listing");
 
+    assert!(
+        listing.keys.iter().any(|key| key.name == topic),
+        "the seeded topic was not listed: {:?}",
+        listing.keys
+    );
     assert!(
         listing
             .keys
@@ -37,18 +37,13 @@ async fn the_sidebar_lists_topics_as_streams() {
 }
 
 #[tokio::test]
-#[ignore = "requires a Kafka broker named by TABLEPRO_KAFKA_BOOTSTRAP"]
+#[ignore = "requires docker"]
 async fn a_missing_topic_reads_as_none() {
-    let Some((host, port)) = bootstrap() else {
-        return;
-    };
-    let connection = KafkaDriver
-        .connect(options(&host, port), CancellationToken::new())
-        .await
-        .expect("a connection");
+    let fixture = start().await;
+    let connection = connect(&fixture).await;
 
     let window = KeyWindow {
-        cursor: tablepro_core::keyspace::KeyCursor::start(),
+        cursor: KeyCursor::start(),
         limit: NonZeroU32::new(100).unwrap(),
     };
     let page = connection

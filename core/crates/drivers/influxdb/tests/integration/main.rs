@@ -1,11 +1,14 @@
-//! InfluxDB integration target.
-//!
-//! The offline checks here run without a server. The conformance suites
-//! (`connection_conformance_suite!`, the TLS suite) need an `InfluxFixture`
-//! in `tablepro-test-fixtures`, a shared crate this lane does not touch;
-//! the lead adds the fixture and wires the suites when the crate joins the
-//! workspace. Those tests start their own container and are
+//! InfluxDB against real servers. The offline check needs no server; the
+//! live tests in `influxdb_live` start their own container and are
 //! `#[ignore = "requires docker"]`.
+
+#![expect(
+    clippy::expect_used,
+    reason = "the setup helpers fail a test the way the test functions themselves do"
+)]
+
+mod influxdb_live;
+mod support;
 
 use tablepro_core::{AuthMode, DataModel, DatabaseDriver, EngineCategory, ReadOnlyEnforcement};
 use tablepro_driver_influxdb::InfluxDriver;

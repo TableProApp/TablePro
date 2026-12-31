@@ -554,6 +554,13 @@ jobs:
           - tablepro-driver-mongodb
           - tablepro-ssh
           - tablepro-driver-redis
+          - tablepro-driver-trino
+          - tablepro-driver-kafka
+          - tablepro-driver-etcd
+          - tablepro-driver-influxdb
+          - tablepro-driver-surrealdb
+          - tablepro-driver-qdrant
+          - tablepro-driver-memcached
         include:
           - package: tablepro-ssh
             apt: openssh-client
