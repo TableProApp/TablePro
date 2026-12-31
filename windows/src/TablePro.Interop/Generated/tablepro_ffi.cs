@@ -79416,7 +79416,13 @@ internal enum SqlGrammarTag: int {
     Cql,
     Oracle,
     Redis,
-    Mongo
+    Mongo,
+    Surreal,
+    Cypher,
+    Etcd,
+    Elasticsearch,
+    Influx,
+    Typesense
 }
 
 class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
@@ -79435,6 +79441,12 @@ class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
             case 8: return SqlGrammarTag.Oracle;
             case 9: return SqlGrammarTag.Redis;
             case 10: return SqlGrammarTag.Mongo;
+            case 11: return SqlGrammarTag.Surreal;
+            case 12: return SqlGrammarTag.Cypher;
+            case 13: return SqlGrammarTag.Etcd;
+            case 14: return SqlGrammarTag.Elasticsearch;
+            case 15: return SqlGrammarTag.Influx;
+            case 16: return SqlGrammarTag.Typesense;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSqlGrammarTag.Read()", value));
         }
     }
@@ -79455,6 +79467,12 @@ class FfiConverterTypeSqlGrammarTag: FfiConverterRustBuffer<SqlGrammarTag> {
             case SqlGrammarTag.Oracle: stream.WriteInt(8); break;
             case SqlGrammarTag.Redis: stream.WriteInt(9); break;
             case SqlGrammarTag.Mongo: stream.WriteInt(10); break;
+            case SqlGrammarTag.Surreal: stream.WriteInt(11); break;
+            case SqlGrammarTag.Cypher: stream.WriteInt(12); break;
+            case SqlGrammarTag.Etcd: stream.WriteInt(13); break;
+            case SqlGrammarTag.Elasticsearch: stream.WriteInt(14); break;
+            case SqlGrammarTag.Influx: stream.WriteInt(15); break;
+            case SqlGrammarTag.Typesense: stream.WriteInt(16); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeSqlGrammarTag.Write()", value));
         }
     }

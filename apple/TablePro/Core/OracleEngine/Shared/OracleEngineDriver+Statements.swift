@@ -63,7 +63,7 @@ nonisolated extension OracleEngineDriver {
         start: (RunListener) -> QueryRun
     ) async throws -> FinishedRun {
         try Task.checkCancellation()
-        let heldTransaction = state.withLockUnchecked { $0.holdsTransaction }
+        let heldTransaction = holdsTransaction
         let clock = ContinuousClock()
         let started = clock.now
         var firstRow: TimeInterval?
@@ -89,17 +89,11 @@ nonisolated extension OracleEngineDriver {
     }
 
     private func settle(_ report: OracleRunReport, heldTransaction: Bool) {
-        state.withLockUnchecked { state in
-            switch report.transaction {
-            case .idle: state.holdsTransaction = false
-            case .inTransaction, .failed: state.holdsTransaction = true
-            case .unknown: state.holdsTransaction = heldTransaction
-            }
-            #if !os(iOS)
-            // iOS never reads the output back.
-            state.output.append(report)
-            #endif
-        }
+        noteTransactionState(report.transaction, previous: heldTransaction)
+        #if !os(iOS)
+        // iOS never reads the output back.
+        state.withLockUnchecked { $0.output.append(report) }
+        #endif
     }
 
     // MARK: - Execute
@@ -265,7 +259,7 @@ nonisolated extension OracleEngineDriver {
 
     private func read(_ query: String, rowBudget: Int?, into delivery: inout OracleRowDelivery) async throws {
         try Task.checkCancellation()
-        let heldTransaction = state.withLockUnchecked { $0.holdsTransaction }
+        let heldTransaction = holdsTransaction
         let query = Self.readable(query, on: serverRelease)
         let rows = try openEngine().stream(sql: query, parameters: [], settings: OracleRunLimits.streaming(rowBudget))
         var report = OracleRunReport()

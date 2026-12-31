@@ -133,6 +133,8 @@ targets:
           - Info.plist
           - MongoDBPlugin.swift
           - CLibMongoc/**
+      # The shared base every engine on the core sits on, Oracle included.
+      - ../TablePro/Core/CoreEngine/Shared
       # Oracle on the shared core. The routine debugger and the connection diagnostics are Mac UI, so they stay there.
       - ../TablePro/Core/OracleEngine/Shared
       # The column default reading both apps show and the version floor that says which catalog

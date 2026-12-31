@@ -311,7 +311,14 @@ fn column_action(name: &Lexeme<'_>, head: &[Lexeme<'_>], grammar: SqlGrammar, li
         SqlGrammar::MsSql => (add && !column) || (alter && column != listed),
         SqlGrammar::Cql => add && !column,
         SqlGrammar::Oracle => (add || modify) && !column,
-        SqlGrammar::Redis | SqlGrammar::Mongo => false,
+        SqlGrammar::Redis
+        | SqlGrammar::Mongo
+        | SqlGrammar::Surreal
+        | SqlGrammar::Cypher
+        | SqlGrammar::Etcd
+        | SqlGrammar::Elasticsearch
+        | SqlGrammar::Influx
+        | SqlGrammar::Typesense => false,
     };
     // ADD takes a constraint or an index where it takes a column; ADD COLUMN takes only a column.
     if !written || (add && (listed || !column) && starts_table_element(name, grammar)) {
