@@ -3,7 +3,7 @@
 Name=TablePro
 GenericName=Database Client
 Comment=Browse and edit PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, Oracle, Redis, MongoDB and more
-Keywords=SQL;Database;PostgreSQL;Postgres;MySQL;MariaDB;SQLite;libSQL;Turso;DuckDB;SQL Server;MSSQL;Oracle;ClickHouse;Cassandra;ScyllaDB;CQL;Redis;MongoDB;KingbaseES;StarRocks;Trino;etcd;Memcached;Apache Kafka;Qdrant;Weaviate;SurrealDB;Neo4j;Elasticsearch;Typesense;InfluxDB;
+Keywords=SQL;Database;PostgreSQL;Postgres;MySQL;MariaDB;SQLite;libSQL;Turso;DuckDB;SQL Server;MSSQL;Oracle;ClickHouse;Cassandra;ScyllaDB;CQL;Redis;MongoDB;KingbaseES;StarRocks;Trino;etcd;Memcached;Apache Kafka;Qdrant;Weaviate;SurrealDB;Elasticsearch;Typesense;InfluxDB;
 Exec=tablepro %U
 Icon=@app-id@
 Terminal=false
