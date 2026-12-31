@@ -2,14 +2,14 @@
 // kills, lost answers and other devices, what the owner decides, and what a server that lies about it gets.
 
 use serde_json::{Value, json};
-use tablepro_keys::encoding::{AccountId, KeyPurpose};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, uuid_to_wire};
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
-use tablepro_sync::api::ids::KindName;
+use tablepro_sync::api::ids::{KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows,
+    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -1949,6 +1949,24 @@ async fn a_team_called_encrypted_too_early_counts_what_is_in_the_clear() {
     }
 }
 
+// The row holds what this device opened, so the person can see what they approve. The server's copy is sealed.
+#[tokio::test]
+async fn a_sealed_connection_that_waits_for_the_person_is_not_in_the_clear() {
+    let mut world = plain_world().await;
+    turn_on(&world).await;
+    assert_converted(&world).await;
+    for port in [5432, 6432] {
+        publish_connection(&world.owner, world.team, connection("Shop", port, password())).await;
+        world.viewer.pass().await;
+        assert!(!world.viewer.sync.approvals().await.unwrap().is_empty());
+        assert_eq!(waiting(&world.viewer).await, 0, "port {port}");
+        world.viewer = world.viewer.restarted().await;
+        assert_eq!(waiting(&world.viewer).await, 0, "port {port}, restarted");
+        approve_all(&world.viewer).await;
+        assert_eq!(waiting(&world.viewer).await, 0, "port {port}, approved");
+    }
+}
+
 // A restore while the list waits: the items this run sealed are back in the clear through no fault of the server.
 #[tokio::test]
 async fn a_restore_during_a_conversion_sends_its_items_again() {
@@ -2065,8 +2083,28 @@ async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acce
         (Some(v(1)), KeyVersionState::Ok, None)
     );
     assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+    // What was typed together before still opens, and nothing new is sealed under that key (0164).
+    let opens = world.editor.keys.vault_key_at(world.team, v(1)).await.unwrap();
+    assert!(matches!(opens, VaultKeyAt::Held(_)), "{opens:?}");
+    let sealing = world.editor.keys.vault_sealing_key(world.team).await.unwrap_err();
+    assert_eq!(sealing.code(), "keys.restart_held");
     an_edit_waits(&world, &world.editor).await;
     assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+}
+
+// An update brings no key from before the one this device went past, so it isn't what the person is told (0164).
+#[tokio::test]
+async fn a_version_from_before_a_restart_never_asks_for_an_update() {
+    let world = restarted_by_a_reset_owner(shared_world().await).await;
+    let (owner, team) = (&world.owner, world.team);
+    let id = format!("{}/team/3", uuid_to_wire(team.0));
+    super::newer_suite::plant(&world.server, owner.account, ScopeName::Team(team), "key.version", &id);
+    owner.pass().await;
+
+    let at = |version: u32| owner.keys.vault_key_at(team, v(version));
+    assert!(matches!(at(3).await.unwrap(), VaultKeyAt::NeedsUpdate));
+    assert!(matches!(at(2).await.unwrap(), VaultKeyAt::Held(_)));
+    assert!(matches!(at(1).await.unwrap(), VaultKeyAt::NotYet));
 }
 
 // No owner can confirm this member again before the member compares words, so waiting for an owner is not what it says.
@@ -2085,6 +2123,8 @@ async fn a_member_a_rotation_left_out_is_asked_to_compare_the_restarting_owner_s
 
     accept_the_owner_s_new_key(&world, &world.editor).await;
     assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+    let sealing = world.editor.keys.vault_sealing_key(world.team).await.unwrap_err();
+    assert_eq!(sealing.code(), "keys.restart_held");
     let held = world.editor.keys.held_restart(world.team).await.unwrap().unwrap();
     world
         .editor
@@ -2139,6 +2179,8 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     editor.pass().await;
 
     assert_eq!(access(editor).await, Some(TeamAccess::CompareWords));
+    let sealing = editor.keys.vault_sealing_key(world.team).await.unwrap_err();
+    assert_eq!(sealing.code(), "sync.not_allowed");
     an_edit_waits(&world, editor).await;
     publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
     editor.pass().await;
@@ -2153,6 +2195,8 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     assert_eq!(access(editor).await, Some(TeamAccess::Ready));
     assert_eq!(unsent(editor).await, 0);
     let newest = editor.keys.team_keys(world.team).await.unwrap().version;
+    let sealing = editor.keys.vault_sealing_key(world.team).await.unwrap();
+    assert_eq!(Some(sealing.version()), newest);
     let newest = newest.map(|version| version.get());
     assert!(newest > Some(1));
     assert_eq!(world.body(FIRST)["kv"], json!(newest));

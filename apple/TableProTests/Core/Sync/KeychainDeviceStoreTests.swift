@@ -96,7 +96,8 @@ struct KeychainDeviceStoreTests {
     private static let keys: [DeviceItemTag] = [
         .deviceKeys(origin: origin, account: "ACCOUNT", deviceRow: "ROW"),
         .accountKeys(origin: origin, account: "ACCOUNT", av: 3),
-        .resetKeys(origin: origin, account: "ACCOUNT", reset: "RESET")
+        .resetKeys(origin: origin, account: "ACCOUNT", reset: "RESET"),
+        .liveDraftKey(origin: origin, account: "ACCOUNT")
     ]
     private static let anchor: [DeviceItemTag] = [
         .stateMacKey(state: "STATE"),
@@ -118,11 +119,12 @@ struct KeychainDeviceStoreTests {
     @Test("Every item stays on this device: the data protection keychain, never synchronizable, in the app's group")
     func itemsNeverSync() throws {
         let store = store()
-        for item in Self.keys + Self.anchor {
+        let stored = Self.keys + Self.anchor
+        for item in stored {
             try store.store(item: item, value: Data([1, 2, 3]))
         }
 
-        #expect(keychain.items.count == 6)
+        #expect(keychain.items.count == stored.count)
         for (identity, attributes) in keychain.items {
             #expect(!identity.synchronizable)
             #expect(identity.service == KeychainDeviceStore.service)

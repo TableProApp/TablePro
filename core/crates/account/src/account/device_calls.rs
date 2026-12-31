@@ -75,6 +75,14 @@ impl Account {
                 break;
             }
         }
+        // Until the sign-in is bound to a row, any of this machine's may be its own.
+        let machine = self.inner.settings.machine_id.as_str();
+        for device in &mut devices {
+            device.this_device = match session.device_id.as_deref() {
+                Some(own) => device.id == own,
+                None => device.machine_id == machine,
+            };
+        }
         Ok(devices)
     }
 

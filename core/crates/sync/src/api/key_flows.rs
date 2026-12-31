@@ -10,9 +10,10 @@ use serde_json::Value;
 use tablepro_keys::KeysError;
 use tablepro_keys::encoding::{AccountId, HistoryId, KeyDeviceId, RequestId, ResetId, TeamId, Version};
 use tablepro_keys::envelope::EnvelopeId;
-use tablepro_keys::keys::Ed25519Public;
+use tablepro_keys::keys::{Ed25519Public, ScopeKey};
+use tablepro_keys::live::VersionKey;
 use tablepro_keys::record::RecordIdKey;
-use tablepro_keys::scope_key::Start;
+use tablepro_keys::scope_key::{Start, VersionRecord};
 use uuid::Uuid;
 
 use super::error::SyncError;
@@ -639,6 +640,19 @@ pub trait TeamFlows: Send + Sync {
         Ok(None)
     }
 
+    // The key a live message under `version` opens with (0164). What this device can't read now is an answer, not an error:
+    // the session waits for it. Only for opening: it says nothing about whether this version may still be written under.
+    async fn vault_key_at(&self, vault: TeamId, version: Version) -> Result<VaultKeyAt, SyncError> {
+        let _ = (vault, version);
+        unimplemented("keys.vault_key_at")
+    }
+
+    // The key each live message is sealed under, asked for again for every one. Refused as a push is.
+    async fn vault_sealing_key(&self, vault: TeamId) -> Result<HeldVaultKey, SyncError> {
+        let _ = vault;
+        unimplemented("keys.vault_sealing_key")
+    }
+
     // Whether this account holds the team's newest key, so a copy sealed under it opens here. False for a member no holder
     // confirmed, and while the key tables cannot be trusted.
     async fn team_opens(&self, team: TeamId) -> Result<bool, SyncError> {
@@ -1224,6 +1238,33 @@ impl TeamKeys {
     pub fn only_holder(&self, me: AccountId) -> bool {
         self.holder && !self.members.iter().any(|member| member.account != me && member.holder)
     }
+}
+
+// A version of a vault's key with the record it was checked against.
+#[derive(Debug)]
+pub struct HeldVaultKey {
+    pub(crate) record: VersionRecord,
+    pub(crate) key: ScopeKey,
+}
+
+impl HeldVaultKey {
+    pub fn version(&self) -> Version {
+        self.record.key.version
+    }
+
+    pub fn version_key(&self) -> Result<VersionKey<'_>, KeysError> {
+        VersionKey::new(&self.record, &self.key)
+    }
+}
+
+#[derive(Debug)]
+pub enum VaultKeyAt {
+    Held(HeldVaultKey),
+    NotYet,
+    // Its record, or the way to it, is of a suite this build doesn't know. The build can't verify that record, so the
+    // session waits as for `NotYet`: a server can make one up, and a batch that counted as empty here alone would split
+    // the text.
+    NeedsUpdate,
 }
 
 // What a vault's row says about its key on this device (0163). `TeamKeys` says the rest once the device holds it.

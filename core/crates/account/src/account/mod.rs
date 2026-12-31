@@ -632,7 +632,7 @@ mod tests {
 
     // The first user macOS makes, uid 501.
     pub(super) fn install() -> InstallId {
-        InstallId::derive(&machine(), b"501")
+        InstallId::derive(&machine(), b"501", None)
     }
 
     // A stand-in for tablepro.app that signs with the test key and names its issuer.

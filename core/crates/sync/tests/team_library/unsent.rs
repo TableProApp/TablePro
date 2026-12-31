@@ -601,28 +601,31 @@ async fn a_lost_team_whose_drop_fails_again_keeps_only_the_teams_out_of_the_pass
     assert_only_the_teams_waited(&cut, &report).await;
 }
 
-// A lost team's row that couldn't go yet still says this device may write there.
+// A lost team's row that couldn't go yet still says this device may write there, and so does the server once the account
+// is back.
 #[tokio::test]
 async fn a_team_still_going_takes_no_edit() {
-    let server = team_server(Role::Editor);
-    let dir = tempfile::tempdir().unwrap();
-    let (mac, crash) = Mac::crashing(&server, "dev_mac", dir.path()).await;
-    mac.device.sync().await;
-    let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
-    mac.device.wire.offline.store(true, Ordering::SeqCst);
-    mac.store
-        .update_local_blocking(&scope().wire(), |local| local.leaving = true)
-        .unwrap();
-    crash.forgets_no_scope.store(true, Ordering::SeqCst);
+    for offline in [true, false] {
+        let server = team_server(Role::Editor);
+        let dir = tempfile::tempdir().unwrap();
+        let (mac, crash) = Mac::crashing(&server, "dev_mac", dir.path()).await;
+        mac.device.sync().await;
+        let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
+        mac.device.wire.offline.store(offline, Ordering::SeqCst);
+        mac.store
+            .update_local_blocking(&scope().wire(), |local| local.leaving = true)
+            .unwrap();
+        crash.forgets_no_scope.store(true, Ordering::SeqCst);
 
-    let refused = mac
-        .device
-        .sync
-        .publish_team_saved_queries(team(), Vec::new(), vec![query(6, "Late", None)])
-        .await
-        .unwrap_err();
+        let refused = mac
+            .device
+            .sync
+            .publish_team_saved_queries(team(), Vec::new(), vec![query(6, "Late", None)])
+            .await
+            .unwrap_err();
 
-    assert!(!crash.forgets_no_scope.load(Ordering::SeqCst));
-    assert_eq!(refused.code(), "sync.team_library.unknown_team");
-    assert!(mac.items(TeamLibraryKind::Query).is_empty());
+        assert!(!crash.forgets_no_scope.load(Ordering::SeqCst), "offline {offline}");
+        assert_eq!(refused.code(), "sync.team_library.unknown_team", "offline {offline}");
+        assert!(mac.items(TeamLibraryKind::Query).is_empty(), "offline {offline}");
+    }
 }

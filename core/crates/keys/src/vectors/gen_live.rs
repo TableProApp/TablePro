@@ -10,6 +10,7 @@ use crate::encoding::{Label, LiveLogId, LiveSessionId, SUITE, TeamId, Version, u
 use crate::envelope::Sealed;
 use crate::json::JsonValue;
 use crate::keys::ScopeKey;
+use crate::live::draft::{DraftKey, DraftPlace, SealedDraft, draft_aad, open_draft, seal_draft_with};
 use crate::live::{
     Adoption, BatchHead, LiveChain, LiveLog, Opened, Sender, SnapshotHead, VaultKey, VersionKey, batch_aad,
     chain_input, chain_start, chain_start_input, chain_step, live_key, open, open_presence, open_snapshot,
@@ -152,6 +153,9 @@ fn text(plaintext: &[u8]) -> JsonValue {
 }
 
 pub(super) fn run(op: &str, input: &mut In<'_>) -> Result<Outputs, KeysError> {
+    if op.ends_with("live_draft") {
+        return run_draft(op, input);
+    }
     let log = log_of(input);
     Ok(match op {
         "live_keys" => {
@@ -224,6 +228,29 @@ pub(super) fn run(op: &str, input: &mut In<'_>) -> Result<Outputs, KeysError> {
         "live_repeated" => run_repeated(log, input)?,
         other => panic!("no verifier for op {other}"),
     })
+}
+
+fn run_draft(op: &str, input: &mut In<'_>) -> Result<Outputs, KeysError> {
+    let origin = input.origin();
+    let place = DraftPlace {
+        origin: &origin,
+        account: input.account("account"),
+        vault: TeamId(uuid_from_wire(input.str("vault")).expect("vault")),
+        kind: input.str("kind"),
+        record_id: input.str("record_id"),
+    };
+    let (key, format) = (DraftKey::from_bytes(&input.hex("key_hex"))?, input.u32("format"));
+    let nonce = input.hex("nonce_hex").try_into().expect("nonce");
+    if op == "open_live_draft" {
+        let ct = input.hex("ct_hex");
+        let opened = open_draft(&key, &place, format, &SealedDraft { nonce, ct })?;
+        return Ok(vec![("plaintext", text(&opened))]);
+    }
+    let sealed = seal_draft_with(&key, &place, format, input.str("plaintext").as_bytes(), nonce)?;
+    Ok(vec![
+        ("aad_hex", h(&draft_aad(&place, format)?)),
+        ("ct_hex", h(&sealed.ct)),
+    ])
 }
 
 fn items<'a>(input: &mut In<'a>, name: &str) -> &'a [JsonValue] {
@@ -976,12 +1003,67 @@ fn log_cases() -> Vec<JsonValue> {
     ]
 }
 
+fn draft_place() -> Members {
+    vec![
+        ("origin", s(ORIGIN)),
+        ("account", s(ACCOUNT_A)),
+        ("vault", s(TEAM_T)),
+        ("kind", s("library_query")),
+        ("record_id", s(QUERY)),
+        ("format", n(1)),
+        ("key_hex", h(&draw::<32>("live/draft key"))),
+        ("nonce_hex", h(&draw::<12>("live/draft nonce"))),
+    ]
+}
+
+fn draft_cases() -> Vec<JsonValue> {
+    let plaintext = "what a device keeps of its session";
+    let sealed = computed("a draft", "live_draft", with(draft_place(), "plaintext", s(plaintext)));
+    let JsonValue::String(ct) = output(&sealed, "ct_hex") else {
+        panic!("a ciphertext")
+    };
+    let mut flipped = hex::decode(&ct).expect("hex");
+    flipped[0] ^= 1;
+    let opening = |place: Members| with(place, "ct_hex", s(&ct));
+    let mut cases = vec![
+        sealed,
+        computed("the draft as it was sealed", "open_live_draft", opening(draft_place())),
+    ];
+    for (what, name, value) in [
+        ("of another server", "origin", s("https://sync.example.net")),
+        ("of another account", "account", s(ACCOUNT_M)),
+        (
+            "of another vault",
+            "vault",
+            s(&uuid_to_wire(draw_uuid("live/another vault"))),
+        ),
+        ("of another kind", "kind", s("library_folder")),
+        ("of another query", "record_id", s(OTHER_QUERY)),
+        ("said to be of another format", "format", n(2)),
+        ("under another key", "key_hex", h(&draw::<32>("live/another draft key"))),
+        (
+            "with another nonce",
+            "nonce_hex",
+            h(&draw::<12>("live/another draft nonce")),
+        ),
+        ("with a bit changed", "ct_hex", h(&flipped)),
+    ] {
+        cases.push(refused(
+            &format!("a draft {what}"),
+            "open_live_draft",
+            with(opening(draft_place()), name, value),
+            "keys.open",
+        ));
+    }
+    cases
+}
+
 pub(super) fn live() -> JsonValue {
     let with_key = |place: Members| with(place, "key_hex", h(key(3).expose()));
     let with_base = |base: &str| with(place(), "base", s(base));
     file(
         "live",
-        "The messages of live editing (ADR 0164, Encryption): the two keys of a log, chain(0) and each step, batches, snapshots and cursor messages with what is authenticated, each field changed alone, and whole logs with the verdict on every batch.",
+        "The messages of live editing (ADR 0164, Encryption): the two keys of a log, chain(0) and each step, batches, snapshots and cursor messages with what is authenticated, each field changed alone, whole logs with the verdict on every batch, and what a device keeps of its session.",
         vec![
             (
                 "keys",
@@ -1003,6 +1085,7 @@ pub(super) fn live() -> JsonValue {
             ("open", arr(open_cases())),
             ("logs", arr(log_cases())),
             ("window", arr(repeated_cases())),
+            ("drafts", arr(draft_cases())),
         ],
     )
 }

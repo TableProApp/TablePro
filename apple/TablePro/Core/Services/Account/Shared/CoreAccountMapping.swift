@@ -76,7 +76,7 @@ nonisolated internal enum CoreAccountMapping {
     static func device(_ info: DeviceInfo) -> AccountDevice {
         AccountDevice(
             id: info.id,
-            isThisDevice: info.isThisMachine,
+            isThisDevice: info.isThisDevice,
             name: info.name,
             platform: info.platform,
             osVersion: info.osVersion,

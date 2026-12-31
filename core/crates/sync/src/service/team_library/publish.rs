@@ -192,7 +192,7 @@ impl ServiceSync {
             }
             (None, Some(error)) if retryable(error) => {
                 let row = self.scope_row(scope).await?.ok_or_else(|| error.clone())?;
-                if !listed(&row) || self.team_local(scope).await?.leaving {
+                if !listed(&row) {
                     return Err(TeamLibraryError::UnknownTeam.into());
                 }
                 Writer {
@@ -202,6 +202,10 @@ impl ServiceSync {
             }
             (None, _) => return Err(unread(TeamLibraryError::UnknownTeam)),
         };
+        // Also in a team the account is back in: the pass that finishes the loss would take the edit along.
+        if self.team_local(scope).await?.leaving {
+            return Err(TeamLibraryError::UnknownTeam.into());
+        }
         if !writes(writer.role) {
             return Err(TeamLibraryError::NotWritable.into());
         }

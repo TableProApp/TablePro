@@ -1,5 +1,7 @@
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FlaUI.Core.AutomationElements;
@@ -265,7 +267,7 @@ public sealed partial class ShellTests
         app.WaitForClose("New connection");
 
         // The form saved the empty password it was given; taking it away leaves the connection with none saved.
-        var target = $"TablePro/connection/{ConnectionId(app.DataFolder)}/database-password";
+        var target = Credentials.DatabasePassword(app.DataFolder, ConnectionId(app.DataFolder));
         Credentials.Delete(target);
         app.DoubleClick(app.FindByNamePrefix("Asks,", app.Find("ConnectionTree")));
 
@@ -519,6 +521,14 @@ public sealed partial class ShellTests
 internal static partial class Credentials
 {
     private const int Generic = 1;
+
+    // The app was given its data folder, so its names carry that folder's digest (core ADR 0166).
+    public static string DatabasePassword(string dataFolder, string connection)
+    {
+        var folder = Path.GetFullPath(dataFolder).TrimEnd('\\', '/').ToUpperInvariant();
+        var digest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(folder)).AsSpan(0, 16));
+        return $"TablePro/install/{digest}/connection/{connection}/database-password";
+    }
 
     public static bool Exists(string target)
     {

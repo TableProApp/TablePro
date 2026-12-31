@@ -40,6 +40,7 @@ pub enum Label {
     LiveChain,
     PresenceKey,
     Presence,
+    LiveDraft,
 }
 
 impl Label {
@@ -77,6 +78,7 @@ impl Label {
             Self::LiveChain => "tablepro/v1/live-chain",
             Self::PresenceKey => "tablepro/v1/presence-key",
             Self::Presence => "tablepro/v1/presence",
+            Self::LiveDraft => "tablepro/v1/live-draft",
         }
     }
 }

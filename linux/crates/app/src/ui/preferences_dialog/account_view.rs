@@ -42,7 +42,6 @@ pub(crate) struct Facts<'a> {
     pub status: &'a AccountStatus,
     pub profile: &'a Fetch<Profile>,
     pub devices: &'a Fetch<Vec<Device>>,
-    pub machine_id: Option<&'a str>,
     pub now: DateTime<Utc>,
 }
 
@@ -236,16 +235,11 @@ pub(crate) fn devices(facts: &Facts<'_>) -> Listing<DeviceRow> {
         Fetch::Loaded(devices) => devices,
     };
     let mut sorted: Vec<&Device> = devices.iter().collect();
-    sorted.sort_by_key(|device| {
-        (
-            Some(device.machine_id.as_str()) != facts.machine_id,
-            Reverse(device.last_seen_at),
-        )
-    });
+    sorted.sort_by_key(|device| (!device.this_device, Reverse(device.last_seen_at)));
     let rows = sorted
         .into_iter()
         .map(|device| {
-            let this_device = Some(device.machine_id.as_str()) == facts.machine_id;
+            let this_device = device.this_device;
             let mut parts = Vec::new();
             if this_device {
                 parts.push(gettext("This computer"));
@@ -734,6 +728,7 @@ mod tests {
             licensed_at: Some(seen),
             offline_until: None,
             key_device: None,
+            this_device: id == "dev_here",
         }
     }
 
@@ -747,7 +742,6 @@ mod tests {
             status,
             profile,
             devices,
-            machine_id: Some(MACHINE),
             now,
         }
     }
@@ -1057,6 +1051,25 @@ mod tests {
             "{}",
             rows[2].subtitle
         );
+    }
+
+    #[test]
+    fn another_user_of_this_computer_can_be_removed() {
+        let now = Utc::now();
+        let listed = vec![
+            device("dev_other_user", MACHINE, now),
+            device("dev_here", MACHINE, now - TimeDelta::days(1)),
+        ];
+        let status = signed_in(None, None);
+        let (profile, devices) = (Fetch::Idle, Fetch::Loaded(listed));
+
+        let Listing::Rows(rows) = self::devices(&facts(&status, &profile, &devices, now)) else {
+            panic!("rows");
+        };
+
+        assert_eq!(rows[0].id, "dev_here");
+        assert_eq!(rows[1].removal, Removal::Allowed);
+        assert!(!rows[1].subtitle.contains("This computer"), "{}", rows[1].subtitle);
     }
 
     #[test]

@@ -351,7 +351,7 @@ fn settings(stub: &CloudStub, machine: MachineId, dir: &tempfile::TempDir) -> Ac
             app_version: "0.1.0".to_owned(),
             os_version: "Ubuntu 26.04".to_owned(),
         },
-        install_id: InstallId::derive(&machine, b"1000"),
+        install_id: InstallId::derive(&machine, b"1000", None),
         machine_id: machine,
         account_file: dir.path().join("account.json"),
         callback_page: CallbackPage {

@@ -3703,7 +3703,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_constructor_core_with_system_secrets(RustBuffer @config,ref UniffiRustCallStatus _uniffi_out_err
+     ulong uniffi_tablepro_ffi_fn_constructor_core_with_system_secrets(RustBuffer @config,RustBuffer @install,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -27018,8 +27018,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_constructor_core_with_system_secrets();
-            if (checksum != 48369) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_core_with_system_secrets` checksum `48369`, library returned `{checksum}`");
+            if (checksum != 30712) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_constructor_core_with_system_secrets` checksum `30712`, library returned `{checksum}`");
             }
         }
         {
@@ -31508,10 +31508,10 @@ internal class Core : ICore, IDisposable {
 
     
     /// <exception cref="CoreException"></exception>
-    public static Core WithSystemSecrets(HostConfig @config) {
+    public static Core WithSystemSecrets(HostConfig @config, WindowsInstallTag @install) {
         return new Core(
     _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_tablepro_ffi_fn_constructor_core_with_system_secrets(FfiConverterTypeHostConfig.INSTANCE.Lower(@config), ref _status)
+    _UniFFILib.uniffi_tablepro_ffi_fn_constructor_core_with_system_secrets(FfiConverterTypeHostConfig.INSTANCE.Lower(@config), FfiConverterTypeWindowsInstallTag.INSTANCE.Lower(@install), ref _status)
 ));
     }
     
@@ -48827,7 +48827,7 @@ internal record DeviceInfo (
     long LastSeenAtSecs, 
     long? LicensedAtSecs, 
     long? OfflineUntilSecs, 
-    bool IsThisMachine
+    bool IsThisDevice
 ) {
 }
 
@@ -48844,7 +48844,7 @@ class FfiConverterTypeDeviceInfo: FfiConverterRustBuffer<DeviceInfo> {
             LastSeenAtSecs: FfiConverterInt64.INSTANCE.Read(stream),
             LicensedAtSecs: FfiConverterOptionalInt64.INSTANCE.Read(stream),
             OfflineUntilSecs: FfiConverterOptionalInt64.INSTANCE.Read(stream),
-            IsThisMachine: FfiConverterBoolean.INSTANCE.Read(stream)
+            IsThisDevice: FfiConverterBoolean.INSTANCE.Read(stream)
         );
     }
 
@@ -48858,7 +48858,7 @@ class FfiConverterTypeDeviceInfo: FfiConverterRustBuffer<DeviceInfo> {
             + FfiConverterInt64.INSTANCE.AllocationSize(value.LastSeenAtSecs)
             + FfiConverterOptionalInt64.INSTANCE.AllocationSize(value.LicensedAtSecs)
             + FfiConverterOptionalInt64.INSTANCE.AllocationSize(value.OfflineUntilSecs)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsThisMachine);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsThisDevice);
     }
 
     public override void Write(DeviceInfo value, BigEndianStream stream) {
@@ -48870,7 +48870,7 @@ class FfiConverterTypeDeviceInfo: FfiConverterRustBuffer<DeviceInfo> {
             FfiConverterInt64.INSTANCE.Write(value.LastSeenAtSecs, stream);
             FfiConverterOptionalInt64.INSTANCE.Write(value.LicensedAtSecs, stream);
             FfiConverterOptionalInt64.INSTANCE.Write(value.OfflineUntilSecs, stream);
-            FfiConverterBoolean.INSTANCE.Write(value.IsThisMachine, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsThisDevice, stream);
     }
 }
 
@@ -66483,6 +66483,11 @@ internal record DeviceItemTag {
         string Reset
     ) : DeviceItemTag {}
     
+    public record LiveDraftKey (
+        string Origin,
+        string Account
+    ) : DeviceItemTag {}
+    
     public record StateMacKey (
         string State
     ) : DeviceItemTag {}
@@ -66526,14 +66531,19 @@ class FfiConverterTypeDeviceItemTag : FfiConverterRustBuffer<DeviceItemTag>{
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 4:
-                return new DeviceItemTag.StateMacKey(
+                return new DeviceItemTag.LiveDraftKey(
+                    FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 5:
-                return new DeviceItemTag.AnchorRoot(
+                return new DeviceItemTag.StateMacKey(
                     FfiConverterString.INSTANCE.Read(stream)
                 );
             case 6:
+                return new DeviceItemTag.AnchorRoot(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            case 7:
                 return new DeviceItemTag.AnchorCheckpoint(
                     FfiConverterString.INSTANCE.Read(stream),
                     FfiConverterString.INSTANCE.Read(stream),
@@ -66561,6 +66571,10 @@ class FfiConverterTypeDeviceItemTag : FfiConverterRustBuffer<DeviceItemTag>{
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Origin)
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account)
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.Reset);
+            case DeviceItemTag.LiveDraftKey variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Origin)
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Account);
             case DeviceItemTag.StateMacKey variant_value:
                 return 4
                     + FfiConverterString.INSTANCE.AllocationSize(variant_value.State);
@@ -66597,16 +66611,21 @@ class FfiConverterTypeDeviceItemTag : FfiConverterRustBuffer<DeviceItemTag>{
                 FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Reset, stream);
                 break;
-            case DeviceItemTag.StateMacKey variant_value:
+            case DeviceItemTag.LiveDraftKey variant_value:
                 stream.WriteInt(4);
-                FfiConverterString.INSTANCE.Write(variant_value.State, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Origin, stream);
+                FfiConverterString.INSTANCE.Write(variant_value.Account, stream);
                 break;
-            case DeviceItemTag.AnchorRoot variant_value:
+            case DeviceItemTag.StateMacKey variant_value:
                 stream.WriteInt(5);
                 FfiConverterString.INSTANCE.Write(variant_value.State, stream);
                 break;
-            case DeviceItemTag.AnchorCheckpoint variant_value:
+            case DeviceItemTag.AnchorRoot variant_value:
                 stream.WriteInt(6);
+                FfiConverterString.INSTANCE.Write(variant_value.State, stream);
+                break;
+            case DeviceItemTag.AnchorCheckpoint variant_value:
+                stream.WriteInt(7);
                 FfiConverterString.INSTANCE.Write(variant_value.State, stream);
                 FfiConverterString.INSTANCE.Write(variant_value.Checkpoint, stream);
                 FfiConverterUInt32.INSTANCE.Write(variant_value.Part, stream);
@@ -85033,6 +85052,70 @@ class FfiConverterTypeVerdictTag: FfiConverterRustBuffer<VerdictTag> {
             case VerdictTag.Failed: stream.WriteInt(2); break;
             case VerdictTag.Stopped: stream.WriteInt(3); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVerdictTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record WindowsInstallTag {
+    
+    public record Store: WindowsInstallTag {}
+    
+    
+    public record Other (
+        string Scope
+    ) : WindowsInstallTag {}
+    
+
+    
+}
+
+class FfiConverterTypeWindowsInstallTag : FfiConverterRustBuffer<WindowsInstallTag>{
+    public static FfiConverterRustBuffer<WindowsInstallTag> INSTANCE = new FfiConverterTypeWindowsInstallTag();
+
+    public override WindowsInstallTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new WindowsInstallTag.Store(
+                );
+            case 2:
+                return new WindowsInstallTag.Other(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeWindowsInstallTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(WindowsInstallTag value) {
+        switch (value) {
+            case WindowsInstallTag.Store variant_value:
+                return 4;
+            case WindowsInstallTag.Other variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Scope);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeWindowsInstallTag.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(WindowsInstallTag value, BigEndianStream stream) {
+        switch (value) {
+            case WindowsInstallTag.Store variant_value:
+                stream.WriteInt(1);
+                break;
+            case WindowsInstallTag.Other variant_value:
+                stream.WriteInt(2);
+                FfiConverterString.INSTANCE.Write(variant_value.Scope, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeWindowsInstallTag.Write()", value));
         }
     }
 }

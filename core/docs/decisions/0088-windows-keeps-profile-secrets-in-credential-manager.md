@@ -1,6 +1,6 @@
 # 0088: Windows keeps its SSH and credential profiles' secrets in Credential Manager
 
-- **Status**: Accepted; amends 0076 and 0077; a pulled profile deletion's secrets amended by 0111
+- **Status**: Accepted; amends 0076 and 0077; a pulled profile deletion's secrets amended by 0111, the names of a second install by [0166](0166-two-windows-installs-of-one-user-are-two-devices.md)
 - **Date**: 2026-11-29
 
 ## Context
