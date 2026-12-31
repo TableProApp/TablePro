@@ -1,6 +1,6 @@
 # 0164: People edit a vault's query together, and the server puts the edits in order
 
-- **Status**: Accepted; amends 0044 (Out of scope) and 0051 (DPoP), and builds on 0056, 0152, 0159 and 0160
+- **Status**: Accepted; amends 0044 (Out of scope), 0051 (DPoP) and 0056 (labels, Errors), and builds on 0152, 0159 and 0160
 - **Date**: 2026-12-31
 
 ## Context
@@ -295,6 +295,7 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 | 0044, Out of scope, "CRDTs, ... or a merge of SQL text" | SQL text is merged, in a live session and when three texts differ on different lines. CRDTs and clocks stay out |
 | 0044, Out of scope, "SSE, WebSocket, ..." | SSE is in, as 0159 has it. WebSocket, gRPC and push services stay out |
 | 0051, DPoP, each `jti` is kept | Not for a cursor message. One goes out up to 10 times a second, and the count inside its seal shows a repeat |
+| 0056, labels and Errors | Seven labels, for the keys, messages and chain of a log. `keys.forked`: someone was shown another history of this log, or lies |
 | 0044, Conflict rules, library query | Unchanged. A Save is one writer's ordinary write, and two versions of the saved record that conflict are the person's to pick from. Three texts are merged only on the way into a live session, never into the record |
 
 ## Consequences
