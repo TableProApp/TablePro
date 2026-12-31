@@ -188,7 +188,7 @@ fn each_write_tells_the_journal_the_library_kinds_it_changed() {
     store
         .put_items_blocking("team_b", vec![item(TeamLibraryKind::Connection, "c1", "c")])
         .expect("put");
-    store.remove_team_blocking("team_b").expect("left the team");
+    leave(&store, "team_b");
 
     assert_eq!(
         journal.take(),
@@ -236,7 +236,7 @@ fn what_only_this_device_knows_of_a_team_outlives_its_items_and_tells_the_journa
     store
         .put_items_blocking("team_a", vec![item(TeamLibraryKind::Query, "q1", "a")])
         .expect("put");
-    store.remove_team_blocking("team_a").expect("left the team");
+    leave(&store, "team_a");
 
     assert_eq!(held.name.as_deref(), Some("Acme"));
     assert!(held.published[0].names(TeamLibraryKind::Query, "q1"));
@@ -463,6 +463,59 @@ fn a_team_s_sealed_envelopes_round_trip_keep_the_team_and_tell_the_journal_nothi
     assert!(journal.take().is_empty());
 }
 
+// Its rows in the state file went between the two writes.
+fn leave(store: &TeamLibraryStore, team: &str) {
+    let seen = store.team_blocking(team).expect("read");
+    assert!(
+        store
+            .leave_team_blocking(team, seen.as_ref(), TeamLibraryLeavings::default())
+            .expect("left the team")
+    );
+    assert!(store.local_blocking(team).expect("read").leaving);
+    store
+        .update_local_blocking(team, |local| local.leaving = false)
+        .expect("rows gone");
+}
+
+#[test]
+fn a_lost_team_leaves_only_what_it_never_took_and_waits_for_an_edit_made_meanwhile() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    store
+        .put_items_blocking("team_a", vec![item(TeamLibraryKind::Query, "q1", "a")])
+        .expect("put");
+    let seen = store.team_blocking("team_a").expect("read");
+    let left = TeamLibraryLeavings {
+        edits: vec![TeamLibraryImported {
+            kind: TeamLibraryKind::Query,
+            id: "q1".to_owned(),
+            base_version: Some(3),
+            base_fields: None,
+            base_digest: Some("aa".to_owned()),
+            fields: Some(json!({"name": "a"})),
+            moved: false,
+            refused: None,
+        }],
+        passwords: Vec::new(),
+    };
+    store
+        .put_items_blocking("team_a", vec![item(TeamLibraryKind::Query, "q2", "b")])
+        .expect("an edit meanwhile");
+
+    let early = store
+        .leave_team_blocking("team_a", seen.as_ref(), left.clone())
+        .expect("write");
+    let kept = store.team_blocking("team_a").expect("read");
+    let gone = store
+        .leave_team_blocking("team_a", kept.as_ref(), left.clone())
+        .expect("write");
+
+    assert_eq!((early, gone), (false, true));
+    assert_eq!(kept.expect("untouched").items.len(), 2);
+    assert_eq!(store.team_blocking("team_a").expect("read"), None);
+    assert_eq!(store.local_blocking("team_a").expect("read").imports, left.edits);
+}
+
 #[test]
 fn a_file_without_envelopes_reads_as_none_and_a_team_that_leaves_takes_them() {
     let root = tempfile::tempdir().expect("tempdir");
@@ -475,7 +528,7 @@ fn a_file_without_envelopes_reads_as_none_and_a_team_that_leaves_takes_them() {
         .put_envelopes_blocking("team_a", vec![envelope("library_connection/c1/password", 1)])
         .expect("put");
 
-    store.remove_team_blocking("team_a").expect("left the team");
+    leave(&store, "team_a");
 
     assert!(!written.contains("envelopes"));
     assert!(store.teams_blocking().expect("teams").is_empty());
@@ -571,7 +624,7 @@ fn a_move_that_waits_is_read_back_and_a_file_without_moves_opens() {
     let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
 
     assert_eq!(reopened.moves_blocking().expect("read"), std::slice::from_ref(&row));
-    reopened.remove_team_blocking("team_a").expect("a lost team");
+    leave(&reopened, "team_a");
     assert_eq!(
         reopened.moves_blocking().expect("read"),
         [row],
@@ -617,7 +670,7 @@ fn a_deletion_a_move_made_is_kept_for_its_own_account_and_outlives_the_team() {
     let reopened = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
     let other = TeamLibraryStore::new(&paths(&root), owner("o", "b"));
 
-    reopened.remove_team_blocking("team_a").expect("a lost team");
+    leave(&reopened, "team_a");
 
     assert_eq!(reopened.departed_blocking().expect("read"), [gone]);
     assert!(other.departed_blocking().expect("another account").is_empty());

@@ -1,8 +1,9 @@
-// Edits of a vault that never went up, once this account isn't in it any more (0160).
+// Edits of a vault that never went up, once this account isn't in it any more (0167).
 
 use std::sync::Arc;
 
 use tablepro_keys::encoding::{TeamId, random_uuid};
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::{TeamLibraryControl, UnsentState};
@@ -87,7 +88,12 @@ async fn assert_kept(device: &Device, vault: TeamId, when: &str) {
         code: "sync.team_library.unknown_team".to_owned(),
     };
     assert_eq!(unsent(device).await, [(id(SECOND), refused)], "{when}");
-    assert_eq!(sql(device, vault, SECOND).as_deref(), Some("select 20"), "{when}");
+    let store = device.store.as_ref().unwrap();
+    let team = ScopeName::Team(vault).wire();
+    let left = store.local_blocking(&team).unwrap().imports;
+    assert_eq!(left.len(), 1, "{when}");
+    assert_eq!(left[0].fields.as_ref().unwrap()["query"], "select 20", "{when}");
+    assert_eq!(store.team_blocking(&team).unwrap(), None, "{when}");
 }
 
 #[tokio::test]
@@ -118,7 +124,8 @@ async fn an_unsent_edit_stays_after_the_vault_is_deleted_or_left_and_after_a_res
         device.sync.discard_team_edits(Some(vault)).await.unwrap();
         device.pass().await;
         assert!(unsent(&device).await.is_empty(), "deleted {deleted}");
-        assert_eq!(sql(&device, vault, FIRST), None, "deleted {deleted}");
+        let store = device.store.as_ref().unwrap();
+        assert!(store.locals_blocking().unwrap().is_empty(), "deleted {deleted}");
     }
 }
 

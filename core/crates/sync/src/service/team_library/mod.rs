@@ -12,6 +12,7 @@ mod encryption;
 mod envelope_life;
 mod import;
 mod ledger;
+mod left;
 mod moves;
 mod pass;
 mod placed;

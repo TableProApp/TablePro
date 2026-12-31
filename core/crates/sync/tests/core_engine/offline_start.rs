@@ -5,6 +5,7 @@ use serde_json::Value;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::error::SyncError;
+use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, UnsentState};
 use tablepro_sync::api::transport::{RejectedCode, TransportError};
@@ -71,6 +72,21 @@ async fn assert_kept(world: &World) {
     assert_eq!(sql(&world.editor, world.team, SECOND).as_deref(), Some("select 20"));
     assert_eq!(sql(&world.editor, world.team, FIRST), None);
     assert_eq!(passwords(&world.editor, world).await, ["typed"]);
+}
+
+// Of a team the editor is no longer in: what they made and it never took, and nothing of the team's own.
+async fn assert_only_theirs_left(world: &World, case: &str) {
+    assert_eq!(unsent(&world.editor).await, 2, "{case}");
+    assert_eq!(library_file(world), (0, 2, 1), "{case}");
+}
+
+// The team's items the editor's library file holds, and the edits and passwords left of it.
+fn library_file(world: &World) -> (usize, usize, usize) {
+    let store = world.editor.store.as_ref().unwrap();
+    let team = ScopeName::Team(world.team).wire();
+    let items = store.team_blocking(&team).unwrap().map_or(0, |team| team.items.len());
+    let local = store.local_blocking(&team).unwrap();
+    (items, local.imports.len(), local.left_passwords.len())
 }
 
 fn rows(world: &World) -> Vec<(String, u64, Option<Value>)> {
@@ -148,7 +164,11 @@ async fn what_the_server_refuses_once_it_answers_stays_here_and_reaches_no_teamm
             assert_told(&world, refusal, &case).await;
             assert_eq!(rows(&world), before, "{case}");
             assert_eq!(pushes(&world.editor, &world), pushed, "{case}");
-            assert_kept(&world).await;
+            if refusal == Refusal::Removed {
+                assert_only_theirs_left(&world, &case).await;
+            } else {
+                assert_kept(&world).await;
+            }
             let edits = world.editor.sync.unsent_team_edits().await.unwrap();
             let refused = edits
                 .iter()
@@ -237,17 +257,25 @@ async fn a_password_alone_that_the_server_no_longer_takes_is_listed_until_it_goe
                 assert_told(&world, refusal, &case).await;
                 assert_eq!(rows(&world), before, "{case}");
                 let edits = world.editor.sync.unsent_team_edits().await.unwrap();
-                assert_eq!(edits.len(), 1, "{case}, {edits:?}");
-                assert_eq!(edits[0].item.id, id(CONNECTION), "{case}");
-                let refused = matches!(edits[0].state, UnsentState::Refused { .. });
-                assert_eq!(refused, refusal == Refusal::Removed, "{case}, {edits:?}");
+                // Clearing the team's password is a deletion, which goes with the team.
+                let gone = cleared && refusal == Refusal::Removed;
+                assert_eq!(edits.len(), usize::from(!gone), "{case}, {edits:?}");
+                for edit in &edits {
+                    assert_eq!(
+                        (&edit.item.id, edit.name.as_deref()),
+                        (&id(CONNECTION), Some("Shop")),
+                        "{case}"
+                    );
+                    let refused = matches!(edit.state, UnsentState::Refused { .. });
+                    assert_eq!(refused, refusal == Refusal::Removed, "{case}, {edits:?}");
+                }
 
                 world.server.set_lapsed(false);
                 world
                     .server
                     .set_role(world.team, world.editor.account, Some(Role::Editor));
                 world.server.set_rotation_due(world.team, false);
-                if refusal != Refusal::Removed {
+                if !gone {
                     everyone_catches_up(&world).await;
                     assert_eq!(passwords(&world.owner, &world).await, mine, "{case}");
                     assert_eq!(unsent(&world.editor).await, 0, "{case}");
@@ -367,7 +395,7 @@ async fn a_password_typed_over_one_a_policy_took_is_listed_and_outlives_a_remova
             world.editor.pass().await;
 
             assert_eq!(unsent(&world.editor).await, 1, "{case}");
-            assert!(held_here(&world.editor, &world).is_some(), "{case}");
+            assert_eq!(library_file(&world), (0, 0, 1), "{case}");
         }
     }
 }
@@ -396,7 +424,7 @@ async fn a_waiting_password_saved_again_stays_listed_and_outlives_a_removal() {
             world.editor.pass().await;
 
             assert_eq!(unsent(&world.editor).await, 1, "{case}");
-            assert!(held_here(&world.editor, &world).is_some(), "{case}");
+            assert_eq!(library_file(&world), (0, 0, 1), "{case}");
         }
     }
 }
@@ -414,7 +442,7 @@ async fn a_password_discarded_after_a_removal_takes_the_team_with_it() {
     world.editor.pass().await;
 
     assert_eq!(unsent(&world.editor).await, 0);
-    assert!(held_here(&world.editor, &world).is_none());
+    assert_eq!(library_file(&world), (0, 0, 0));
 }
 
 #[tokio::test]
@@ -428,12 +456,9 @@ async fn a_team_that_removed_the_person_takes_no_new_edit_after_an_offline_start
 
         let refused = save_orders(&world.editor, &world, "select 21").await.unwrap_err();
 
-        assert_eq!(
-            refused.code(),
-            "sync.team_library.unknown_team",
-            "encrypted {encrypted}"
-        );
-        assert_kept(&world).await;
+        // Nothing here names the team any more, so it reads as one never pulled.
+        assert_eq!(refused.code(), "sync.network", "encrypted {encrypted}");
+        assert_only_theirs_left(&world, &format!("encrypted {encrypted}")).await;
         assert!(world.editor.sync.team_library().await.unwrap().is_empty());
         let edits = world.editor.sync.unsent_team_edits().await.unwrap();
         let refused = |state: &UnsentState| matches!(state, UnsentState::Refused { .. });

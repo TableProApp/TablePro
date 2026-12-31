@@ -103,7 +103,8 @@ pub struct TeamLibraryCopy {
     pub fields: Value,
 }
 
-// An edit the library 0.88 kept, against the facade's version it was made on, until the team's first pull.
+// An edit the library 0.88 kept, or one a team the account lost never took, against the version it was made on, until
+// the team's next first pull.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryImported {
     pub kind: TeamLibraryKind,
@@ -112,6 +113,9 @@ pub struct TeamLibraryImported {
     pub base_version: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base_fields: Option<Value>,
+    // Of a team the account lost, whose version isn't this device's to keep: what the edit was made on, as a digest.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_digest: Option<String>,
     // None deletes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fields: Option<Value>,
@@ -120,6 +124,28 @@ pub struct TeamLibraryImported {
     // Why the team cannot take it, listed until it is discarded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+}
+
+// A password never sent to a team the account lost, still sealed under its key. The connection goes, so its name stays
+// here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryLeftPassword {
+    pub connection: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub envelopes: Vec<TeamLibraryLeftEnvelope>,
+    // Why the team cannot take it, listed until it is discarded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryLeftEnvelope {
+    pub id: String,
+    pub fields: Value,
+    // The digest of the team's envelope it replaces, None when the team had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_digest: Option<String>,
 }
 
 // A conflict row a save leaves, both sides as the state file takes them, until it is there. With neither side, the save
@@ -218,6 +244,13 @@ pub struct TeamLibrarySave {
     pub removed_envelopes: Vec<String>,
 }
 
+// What this device keeps of a team the account lost: the edits and passwords the team never took.
+#[derive(Debug, Clone, Default)]
+pub struct TeamLibraryLeavings {
+    pub edits: Vec<TeamLibraryImported>,
+    pub passwords: Vec<TeamLibraryLeftPassword>,
+}
+
 // Who last wrote an item the team holds and when, as the server named them to this account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TeamLibraryWriter {
@@ -268,7 +301,9 @@ pub struct TeamLibraryLocal {
     pub tunnels_asked: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved_in: Vec<TeamLibraryRef>,
-    // Set before sync forgets a team the account lost, and gone with the team.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_passwords: Vec<TeamLibraryLeftPassword>,
+    // The items of a team the account lost are gone, and its rows in the state file still have to go.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub leaving: bool,
 }
@@ -676,10 +711,27 @@ impl TeamLibraryStore {
         })
     }
 
-    // A team the account left or lost goes with every item and everything this device knew of it.
-    pub fn remove_team_blocking(&self, team_id: &str) -> Result<(), StorageError> {
+    // A team the account lost goes with every item and everything this device knew of it, but for what never went up.
+    // False, and nothing written, once the team isn't as `seen` any more: `left` would miss an edit made since.
+    pub fn leave_team_blocking(
+        &self,
+        team_id: &str,
+        seen: Option<&TeamLibraryTeam>,
+        left: TeamLibraryLeavings,
+    ) -> Result<bool, StorageError> {
+        let mut as_seen = false;
         self.write(|document| {
-            document.local.retain(|local| local.team_id != team_id);
+            as_seen = document.teams.iter().find(|team| team.team_id == team_id) == seen;
+            if !as_seen {
+                return Vec::new();
+            }
+            *local_mut(document, team_id) = TeamLibraryLocal {
+                team_id: team_id.to_owned(),
+                imports: left.edits,
+                left_passwords: left.passwords,
+                leaving: true,
+                ..TeamLibraryLocal::default()
+            };
             let mut deleted = Vec::new();
             document.teams.retain(|team| {
                 if team.team_id != team_id {
@@ -693,7 +745,8 @@ impl TeamLibraryStore {
                 false
             });
             entries(Vec::new(), deleted)
-        })
+        })?;
+        Ok(as_seen)
     }
 
     // For a host that restored the file from a backup of its own: a new generation tells sync the file is not the one

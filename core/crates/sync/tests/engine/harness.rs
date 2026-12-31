@@ -1042,6 +1042,8 @@ pub struct Crashing {
     pub asks_nothing: Arc<AtomicBool>,
     // The next purge fails, as a crash right after the rows it follows went.
     pub purges_nothing: Arc<AtomicBool>,
+    // The next commit that forgets a scope fails.
+    pub forgets_no_scope: Arc<AtomicBool>,
 }
 
 impl Crashing {
@@ -1051,6 +1053,7 @@ impl Crashing {
             armed: Arc::new(AtomicBool::new(false)),
             asks_nothing: Arc::new(AtomicBool::new(false)),
             purges_nothing: Arc::new(AtomicBool::new(false)),
+            forgets_no_scope: Arc::new(AtomicBool::new(false)),
         })
     }
 }
@@ -1071,6 +1074,8 @@ impl StateStore for Crashing {
             armed: Arc::clone(&self.armed),
             asks_nothing: Arc::clone(&self.asks_nothing),
             asks: false,
+            forgets_no_scope: Arc::clone(&self.forgets_no_scope),
+            forgets: false,
         }))
     }
 
@@ -1089,6 +1094,8 @@ struct CrashingTxn {
     armed: Arc<AtomicBool>,
     asks_nothing: Arc<AtomicBool>,
     asks: bool,
+    forgets_no_scope: Arc<AtomicBool>,
+    forgets: bool,
 }
 
 #[async_trait]
@@ -1107,6 +1114,7 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn delete(&mut self, key: &RowKey) -> Result<(), StateError> {
+        self.forgets |= matches!(key, RowKey::Scope(_));
         self.inner.delete(key).await
     }
 
@@ -1119,7 +1127,8 @@ impl StateTxn for CrashingTxn {
     }
 
     async fn commit(self: Box<Self>) -> Result<Committed, StateError> {
-        let cut = self.asks && self.asks_nothing.load(Ordering::SeqCst);
+        let cut = self.asks && self.asks_nothing.load(Ordering::SeqCst)
+            || self.forgets && self.forgets_no_scope.swap(false, Ordering::SeqCst);
         if cut || self.armed.swap(false, Ordering::SeqCst) {
             return Err(StateError::Io {
                 detail: "the process ended before the commit".to_owned(),

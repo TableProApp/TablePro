@@ -290,6 +290,16 @@ impl Mac {
         (Self::open(server, row, dir, Some(state), None).await, dies)
     }
 
+    pub async fn crashing(server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> (Self, Arc<Crashing>) {
+        let state = MemoryStateFiles::new()
+            .open(crate::harness::identity(row))
+            .await
+            .unwrap();
+        let state = Crashing::new(state);
+        let shared = Arc::clone(&state) as Arc<dyn StateStore>;
+        (Self::open(server, row, dir, Some(shared), None).await, state)
+    }
+
     // A Mac whose app dies once its state file dropped a team's rows, while the flag is set.
     pub async fn dying_before_purge(
         server: &Arc<FakeServer>,

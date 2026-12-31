@@ -1,4 +1,5 @@
-// The edits the library 0.88 kept, as the Mac's first core launch hands them over. They are kept on disk at once and
+// The edits the library 0.88 kept, as the Mac's first core launch hands them over, and those of a team the account lost
+// and is in again (0167). They are kept on disk at once and
 // applied once their team is pulled: an edit made against the version the team still holds goes up as it is, and one
 // the team changed since is merged against the facade's base the way a pull merges, so a member both sides changed asks
 // Keep Mine or Keep Theirs. Nothing is lost offline, and nothing goes up without its base (0054, The offline queue is
@@ -11,6 +12,7 @@ use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{TeamLibraryCopy, TeamLibraryImported, TeamLibraryKind, TeamLibraryLocal, TeamLibraryRef};
 
 use super::super::{ServiceSync, Session, begin};
+use super::placed::digest_of;
 use super::plan::{collisions, kind_of, live_ids, same_item, tangled, with_unknown_members};
 use super::writes;
 use crate::adapters::approval;
@@ -41,6 +43,7 @@ fn keep(local: &mut TeamLibraryLocal, import: TeamLibraryImport) {
             id: edit.item.id,
             base_version: edit.base.as_ref().map(|base| base.version),
             base_fields: edit.base.and_then(|base| base.fields),
+            base_digest: None,
             fields: edit.fields,
             moved: edit.moved,
             refused: None,
@@ -89,16 +92,10 @@ impl ServiceSync {
         else {
             return Ok(());
         };
-        let code = TeamLibraryError::NotWritable.code();
         let writable = writes(info.role);
-        // A role that writes again takes what it was refused for the role.
         self.update_local(scope, move |local| {
             for imported in &mut local.imports {
-                match (writable, imported.refused.as_deref()) {
-                    (false, None) => imported.refused = Some(code.to_owned()),
-                    (true, Some(refused)) if refused == code => imported.refused = None,
-                    _ => {}
-                }
+                refuse_by_role(&mut imported.refused, writable);
             }
         })
         .await?;
@@ -264,9 +261,9 @@ impl ServiceSync {
             (Some(version), Some(base)) => {
                 base.version == Some(version)
                     && matches!(
-                        (&base.fields, &imported.base_fields, theirs),
-                        (Some(held), Some(facade), Some(stored))
-                            if same_item(imported.kind, held, facade) && same_item(imported.kind, held, stored)
+                        (&base.fields, theirs),
+                        (Some(held), Some(stored))
+                            if made_on(imported, held) && same_item(imported.kind, held, stored)
                     )
             }
             (None, None) => current.is_none() && stored.is_none(),
@@ -289,12 +286,29 @@ impl ServiceSync {
                 claim: mine,
             }));
         }
-        // A facade version whose fields 0.88 did not keep is a base nobody can rebuild, which is not the same as no
-        // record: the person decides.
+        // A version whose fields 0.88 did not keep, or a lost team took along, is a base nobody can rebuild, which is
+        // not the same as no record: the person decides.
         if imported.base_version.is_some() && imported.base_fields.is_none() {
             return Ok(Some(asked(key, theirs.cloned(), mine)));
         }
         Ok(Some(merged(&key, imported, theirs, mine)))
+    }
+}
+
+// A role that writes takes what waited for the team or for such a role.
+pub(super) fn refuse_by_role(refused: &mut Option<String>, writable: bool) {
+    let role = TeamLibraryError::NotWritable.code();
+    let waits = [TeamLibraryError::UnknownTeam.code(), role];
+    if refused.as_deref().is_none_or(|refused| waits.contains(&refused)) {
+        *refused = (!writable).then(|| role.to_owned());
+    }
+}
+
+fn made_on(imported: &TeamLibraryImported, held: &Value) -> bool {
+    match (&imported.base_fields, &imported.base_digest) {
+        (Some(base), _) => same_item(imported.kind, held, base),
+        (None, Some(digest)) => digest_of(held) == *digest,
+        (None, None) => false,
     }
 }
 
