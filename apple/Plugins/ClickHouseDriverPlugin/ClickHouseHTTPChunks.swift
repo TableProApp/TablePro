@@ -1,31 +1,49 @@
 import Foundation
 import TableProPluginKit
 
-/// The response body of a streaming read, as the bytes the socket produced.
-///
-/// `URLSession.AsyncBytes.lines` hands back a UTF-8 decoded `String`, which replaces every byte a
-/// `String` column holds that is not valid UTF-8 before anything can look at it, and iterating the
-/// same sequence a byte at a time costs an async suspension per byte: measured on a million-row
-/// read, 7.6s for `lines` and 44s for the bytes under it. A per-task delegate hands over the `Data`
-/// untouched and about 85 KB at a time, and the same read then costs 0.18s. It is a *task* delegate
-/// rather than a session one so the driver keeps its own session, and with it the
-/// `ClickHouseTLSDelegate` that answers the server trust challenge.
-///
-/// One chunk is in flight at a time: the transfer is suspended as each chunk is handed over and
-/// resumed once the reader has finished with it, so a slow writer downstream stops the download
-/// rather than letting the rest of the result pile up in memory. That resume is why the body is
-/// read through `forEachChunk` and not by iterating a sequence: a caller cannot forget it.
+// The response body of a streaming read, as the bytes the socket produced. `AsyncBytes.lines` replaces bytes that are
+// not UTF-8, and its bytes one at a time take 44s for a million rows where this takes 0.18s. It is the task's delegate,
+// not the session's, so the driver's own still answers the server trust challenge.
+//
+// The transfer pauses only once the reader is far behind, so a slow writer downstream stops the download. URLSession
+// can lose the end of a transfer that is paused as its last bytes arrive: the task stays running, no resume wakes it,
+// and the read fails at its timeout. Pausing at every chunk hit that once in about 7,000 reads of three rows, never
+// pausing not once in 160,000 (macOS 27.0, ClickHouse 26.8).
 nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataDelegate, @unchecked Sendable {
-    /// An error body is text the user reads, not a result. Its last bytes are kept, because a
-    /// failure on 25.10 and later can arrive as HTTP 500 with the rows written so far ahead of
-    /// the text. ClickHouse exception text runs to a few kilobytes at most.
+    // An error body is text the user reads, not a result. Its last bytes are kept, because a failure on 25.10 and later
+    // can arrive as HTTP 500 with the rows written so far ahead of the text.
     private static let errorBodyByteCap = 65_536
+
+    // What arrived and is not read yet.
+    struct Backlog {
+        static let pauseByteCount = 4_194_304
+        static let resumeByteCount = 1_048_576
+
+        private var byteCount = 0
+        private var isPaused = false
+
+        // True when the transfer has to pause.
+        mutating func received(_ count: Int) -> Bool {
+            byteCount += count
+            guard !isPaused, byteCount >= Self.pauseByteCount else { return false }
+            isPaused = true
+            return true
+        }
+
+        // True when the transfer has to go on.
+        mutating func finishedReading(_ count: Int) -> Bool {
+            byteCount -= count
+            guard isPaused, byteCount <= Self.resumeByteCount else { return false }
+            isPaused = false
+            return true
+        }
+    }
 
     private let stream: AsyncThrowingStream<Data, Error>
     private let continuation: AsyncThrowingStream<Data, Error>.Continuation
     private let lock = NSLock()
     private var task: URLSessionDataTask?
-    private var isTransferSuspended = false
+    private var backlog = Backlog()
     private var failureStatusCode: Int?
     private var failureBody = Data()
     private var responseHeaders: [String: String] = [:]
@@ -43,7 +61,7 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
         requestBox?.set(dataTask)
     }
 
-    /// Set before the first chunk is handed over, so a reader can look at it from there on.
+    // Set before the first chunk is handed over, so a reader can look at it from there on.
     internal var headers: [String: String] {
         lock.withLock { responseHeaders }
     }
@@ -52,15 +70,16 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
         headers.first { $0.key.caseInsensitiveCompare(name) == .orderedSame }?.value
     }
 
-    /// The transfer is torn down on every way out, a thrown error and a cancellation included. A
-    /// reader that walks away leaves the task suspended mid-body with nothing left to resume it, so
-    /// without this the connection stays open until the driver disconnects.
+    // The transfer is torn down on every way out, a thrown error and a cancellation included. A reader that walks away
+    // can leave the task suspended mid-body, and the connection would stay open until the driver disconnects.
     internal func forEachChunk(_ body: (Data) async throws -> Void) async throws {
         defer { endTransfer() }
         try await startTransfer()
         for try await chunk in stream {
             try await body(chunk)
-            resumeTransfer()
+            lock.withLock {
+                if backlog.finishedReading(chunk.count) { task?.resume() }
+            }
         }
     }
 
@@ -92,12 +111,9 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
         }
         guard !isFailure else { return }
 
-        // Suspended before the reader sees the chunk: a reader done with a short chunk first would find nothing to
-        // resume, and the suspend after it would stop the transfer for good.
+        // Counted before the reader sees the chunk, so the reader never takes off bytes that are not on the count yet.
         lock.withLock {
-            guard !isTransferSuspended else { return }
-            isTransferSuspended = true
-            dataTask.suspend()
+            if backlog.received(data.count) { dataTask.suspend() }
         }
         continuation.yield(data)
     }
@@ -129,20 +145,10 @@ nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataD
         }
     }
 
-    private func resumeTransfer() {
-        let suspended = lock.withLock { () -> URLSessionDataTask? in
-            guard isTransferSuspended else { return nil }
-            isTransferSuspended = false
-            return task
-        }
-        suspended?.resume()
-    }
-
     private func endTransfer() {
         let outstanding = lock.withLock { () -> URLSessionDataTask? in
             let current = task
             task = nil
-            isTransferSuspended = false
             return current
         }
         outstanding?.cancel()
