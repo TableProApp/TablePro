@@ -12,19 +12,38 @@ ASSETS = ROOT / "apple" / "TablePro" / "Assets.xcassets"
 OUT = ROOT / "windows" / "src" / "TablePro.App" / "Resources" / "EngineGlyphs.xaml"
 BOX = 16.0
 
-# The core's engine id, then the macOS asset that draws it.
+# The core's engine id, then the macOS asset that draws it. Engines with no asset of their own (hana, kingbasees,
+# memcached) fall back to the generic database mark; Firestore borrows the Firebase mark it ships under.
 ENGINES = {
+    "bigquery": "bigquery",
+    "bigtable": "bigtable",
     "cassandra": "cassandra",
     "clickhouse": "clickhouse",
+    "cloudflared1": "cloudflare-d1",
+    "cloudflarer2sql": "cloudflare-r2-sql",
     "duckdb": "duckdb",
+    "elasticsearch": "elasticsearch",
+    "etcd": "etcd",
+    "firestore": "firebase",
+    "influxdb": "influxdb",
+    "kafka": "kafka",
     "libsql": "libsql",
     "mongodb": "mongodb",
     "mssql": "mssql",
     "mysql": "mysql",
+    "neo4j": "neo4j",
     "oracle": "oracle",
     "postgres": "postgresql",
+    "qdrant": "qdrant",
     "redis": "redis",
+    "snowflake": "snowflake",
+    "spanner": "spanner",
     "sqlite": "sqlite",
+    "starrocks": "starrocks",
+    "surrealdb": "surrealdb",
+    "trino": "trino",
+    "typesense": "typesense",
+    "weaviate": "weaviate",
 }
 
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
@@ -251,6 +270,24 @@ def circle(element):
     return f"M{cx - r} {cy}A{r} {r} 0 1 0 {cx + r} {cy}A{r} {r} 0 1 0 {cx - r} {cy}Z"
 
 
+# An unset radius takes the other's value, then clamps to half the side, as SVG draws it. Opacity is dropped: the glyph
+# is one foreground shape.
+def rect(element):
+    x, y, w, h = (float(element.get(name, 0)) for name in ("x", "y", "width", "height"))
+    rx, ry = element.get("rx"), element.get("ry")
+    rx = float(rx) if rx is not None else (float(ry) if ry is not None else 0.0)
+    ry = float(ry) if ry is not None else rx
+    rx, ry = min(rx, w / 2), min(ry, h / 2)
+    if rx <= 0 or ry <= 0:
+        return f"M{x} {y}H{x + w}V{y + h}H{x}Z"
+    return (
+        f"M{x + rx} {y}H{x + w - rx}A{rx} {ry} 0 0 1 {x + w} {y + ry}"
+        f"V{y + h - ry}A{rx} {ry} 0 0 1 {x + w - rx} {y + h}"
+        f"H{x + rx}A{rx} {ry} 0 0 1 {x} {y + h - ry}"
+        f"V{y + ry}A{rx} {ry} 0 0 1 {x + rx} {y}Z"
+    )
+
+
 def shapes(element, matrix):
     tag = element.tag.split("}")[-1]
     matrix = multiply(matrix, transform_of(element))
@@ -258,7 +295,9 @@ def shapes(element, matrix):
         yield absolute(element.get("d")), matrix
     elif tag == "circle":
         yield absolute(circle(element)), matrix
-    elif tag in ("rect", "ellipse", "polygon", "polyline", "line"):
+    elif tag == "rect":
+        yield absolute(rect(element)), matrix
+    elif tag in ("ellipse", "polygon", "polyline", "line"):
         raise ValueError(f"no support for <{tag}>")
     for child in element:
         yield from shapes(child, matrix)

@@ -1,0 +1,12 @@
+<!-- Written by android/scripts/engine-icons.py. Do not edit. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M12,6.31L17.71,9.48L17.71,8.21L12,5.05C11.15,5.52 7.04,7.79 6.29,8.21C6.99,8.6 14.37,12.68 18.86,15.16L18.86,16.42L12,20.21C10.29,19.27 6.85,17.36 5.14,16.42L5.14,12.63L12,16.42L13.14,15.79L4,10.74L4,17.05L12,21.47L20,17.05L20,14.53L8.57,8.21ZM4,6.95L4,9.47L15.43,15.79L12,17.69L6.28,14.52L6.28,15.79L12,18.95C12.85,18.48 16.95,16.21 17.71,15.79C17.01,15.4 9.63,11.32 5.14,8.84L5.14,7.58L12,3.79C13.71,4.73 17.15,6.63 18.86,7.58L18.86,11.37L12,7.58L10.86,8.21L20,13.26L20,6.95L12,2.53C11.21,2.96 4.58,6.63 4,6.95ZM12,0L1.71,5.68L1.71,18.32L12,24L22.29,18.32L22.29,5.68ZM21.14,17.68L12,22.74L2.86,17.68L2.86,6.32L12,1.26L21.14,6.32Z"
+      tools:ignore="VectorPath"/>
+</vector>

@@ -62,6 +62,16 @@ start = "The MIT License (MIT)"
 end = "THE SOFTWARE."
 checksum = "332b974a713ff4e5536be4732fbffd1026694d4a1cbe8d832c969625d991f22c"
 
+# LICENSE holds both licenses; the MIT text opens with the copyright.
+[chrono-tz.clarify]
+license = "MIT OR Apache-2.0"
+[[chrono-tz.clarify.files]]
+path = "LICENSE"
+license = "MIT"
+start = "Copyright (c) 2016 Djzin"
+end = "SOFTWARE."
+checksum = "bb1f48170693394650da2fe3f0087f7655d48e814dbb3680a388449dea289fff"
+
 # The copyright of the musl and FreeBSD code follows the license texts.
 [libm.clarify]
 license = "MIT"
