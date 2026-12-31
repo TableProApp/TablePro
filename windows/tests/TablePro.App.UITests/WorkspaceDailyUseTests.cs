@@ -194,7 +194,7 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
         app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
         var form = app.WaitForWindow("New connection");
-        app.Click(app.Find("Engine_redis", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Click(app.FindInView("Engine_redis", form), () => app.TryFind("HostBox", form) is not null, form);
         app.Find("NameBox", form).AsTextBox().Text = "Redis";
         app.Find("HostBox", form).AsTextBox().Text = "127.0.0.1";
         app.Find("PortBox", form).AsTextBox().Text = port;

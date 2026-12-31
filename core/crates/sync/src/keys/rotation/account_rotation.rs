@@ -14,7 +14,7 @@ use super::review::TeamSteps;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::state::{
-    KeyPendingRow, KeyVersionRow, KeyVersionState, KeysSettled, PendingFlow, Row, RowKey, RowRange, StateTxn, Table,
+    KeyPendingRow, KeyVersionRow, KeyVersionState, KeysSettled, PendingFlow, Row, RowKey, StateTxn,
 };
 use crate::api::transport::RejectedCode;
 
@@ -117,16 +117,7 @@ impl KeyService {
             // key (0054, A stale file; 0056, Pins). They go only now, so a recovery that never applies leaves the
             // rows that name the teams it held for the next try (0100).
             if self.is_unanchored() {
-                for table in [
-                    Table::KeyPins,
-                    Table::KeyVersions,
-                    Table::KeyDevicePins,
-                    Table::KeyEnvelopes,
-                ] {
-                    for row in txn.scan(&RowRange::Table(table)).await? {
-                        txn.delete(&row.key()).await?;
-                    }
-                }
+                self.drop_unanchored(txn.as_mut()).await?;
             }
         }
         let stopped = self.stopped_personal(txn.as_mut()).await?;
@@ -148,6 +139,7 @@ impl KeyService {
         let kept = self.certified_devices(txn.as_mut(), av).await?;
         prune_device_pins(txn.as_mut(), &kept).await?;
         self.end_superseded_flows(txn.as_mut(), av).await?;
+        let still_stopped = self.stopped_personal(txn.as_mut()).await?;
         txn.commit().await?;
         // After the commit that settles the anchor, so a cut-off between the two leaves the drawn keys pending and the
         // resume adopts the recovery again; switched first, the anchor stayed owed and the device locked.
@@ -162,9 +154,19 @@ impl KeyService {
             self.clear_unanchored();
         }
         for scope in stopped {
-            self.hooks().resume_scope(scope);
+            if !still_stopped.contains(&scope) {
+                self.hooks().resume_scope(scope);
+            }
         }
         self.reset_superseded_at(av).await?;
+        // A device that followed this rotation before and still opens no account keys, as one whose device store lost
+        // its keys, gained nothing here. The next pass adopts again, so asking for one would never end.
+        if followed && !recovered {
+            let mut txn = self.begin().await?;
+            if self.own_account(txn.as_mut()).await?.is_none() {
+                return Ok(());
+            }
+        }
         self.tell_replaced(objects)?;
         self.hooks().pass_soon();
         Ok(())

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, PoisonError};
 
 use sha2::{Digest, Sha256};
-use tablepro_keys::encoding::{HistoryId, KeyPurpose, Version};
+use tablepro_keys::encoding::{HistoryId, KeyPurpose, TeamId, Version};
 use tablepro_keys::envelope::EnvelopeId;
 use tablepro_records::Kind;
 use tablepro_records::record_id::parse_uuid;
@@ -17,6 +17,7 @@ use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, IdempotencyKey, KindName, ScopeName};
 use crate::api::key_flows::{
     ArrivalOrder, CaughtUp, KeyApplied, KeyArrival, KeyHooks, KeyState, LockCause, PushBackVerdict, Roster, StopAction,
+    VaultMaker,
 };
 use crate::api::scopes::ScopeInfo;
 use crate::api::state::{KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateStore, StoppedCause, Table};
@@ -507,6 +508,23 @@ impl ServiceSync {
         Ok(())
     }
 
+    // Who made the vault `info` is of, while the device needs it. A failed call leaves it unread, and the next pass asks
+    // again.
+    async fn vault_maker(&self, info: &ScopeInfo, vault: TeamId) -> Option<VaultMaker> {
+        let team = info.team.filter(|_| info.is_vault())?;
+        if !self.keys.wants_vault_maker(vault).await.ok()? {
+            return None;
+        }
+        match self.transport.vault_makers(team).await {
+            // One the list leaves out, or doesn't name readably, is no more read than after a failed call.
+            Ok(vaults) => vaults.into_iter().find(|(id, _)| *id == vault).map(|(_, maker)| maker),
+            Err(error) => {
+                tracing::debug!(code = error.code(), "who made a vault is read in the next pass");
+                None
+            }
+        }
+    }
+
     // The roster and role are decided on only after the team's pull is caught up (0051, `members`).
     pub(super) async fn read_roster(&self, info: &ScopeInfo, caught_up: Option<CaughtUp>) {
         let ScopeName::Team(team) = info.scope else {
@@ -515,7 +533,11 @@ impl ServiceSync {
         if self.stopping() || caught_up.is_none() {
             return;
         }
-        if let Err(error) = self.keys.roster_read(team, Roster::of(info, caught_up)).await {
+        let mut roster = Roster::of(info, caught_up);
+        if let Some(maker) = self.vault_maker(info, team).await {
+            roster = roster.made_by(maker);
+        }
+        if let Err(error) = self.keys.roster_read(team, roster).await {
             tracing::debug!(code = error.code(), "the roster waits for the next pass");
         }
     }

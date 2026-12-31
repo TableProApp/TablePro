@@ -1,7 +1,8 @@
 // A file schema 1 wrote, from `fixtures/schema_1.txt`, which that build made (0066, The state file), one schema 2 wrote,
-// from `fixtures/schema_2.txt` (0086), and one schema 4 wrote, from `fixtures/schema_4.txt` (0152). Each generator builds
+// from `fixtures/schema_2.txt` (0086), one schema 4 wrote, from `fixtures/schema_4.txt` (0152), and one of schema 8 that
+// 0.93.1 wrote to since, from `fixtures/schema_8_by_0_93_1.txt` (0163). Each generator builds
 // only against its own build, so none is built here: `fixtures/schema_1.rs` is in 98bb0b75ce, `fixtures/schema_2.rs` in
-// fb0e1f9e13 and `fixtures/schema_4.rs` beside its text. Each file opens as the file it was,
+// fb0e1f9e13 and `fixtures/schema_4.rs` and `fixtures/schema_8.rs` beside their texts. Each file opens as the file it was,
 // in this schema's rows and sealed again under its anchor; the anchor's format 1 checkpoint reads, and schema 3's
 // `zone_deletions` starts empty.
 
@@ -28,6 +29,7 @@ use super::support::{Disk, Items, account, get, icloud, identity, put, table};
 const FIXTURE: &str = include_str!("fixtures/schema_1.txt");
 const SCHEMA_2: &str = include_str!("fixtures/schema_2.txt");
 const SCHEMA_4: &str = include_str!("fixtures/schema_4.txt");
+const SCHEMA_8_BY_0_93_1: &str = include_str!("fixtures/schema_8_by_0_93_1.txt");
 
 const SCHEMA_1_MIGRATIONS: [&str; 2] = ["20261126000000_state_tables.sql", "20261126000001_pending_bases.sql"];
 const SCHEMA_2_MIGRATIONS: [&str; 6] = [
@@ -48,6 +50,13 @@ const SCHEMA_4_MIGRATIONS: [&str; 8] = [
     "20261128000000_last_synced.sql",
     "20261129000000_zone_deletions.sql",
     "20261202000000_sealed_records.sql",
+];
+
+const SCHEMA_8_MIGRATIONS: [&str; 4] = [
+    "20261227000000_sealed_team_libraries.sql",
+    "20261228000000_team_scopes.sql",
+    "20261230000000_team_joins.sql",
+    "20261231000000_vault_requests.sql",
 ];
 
 type Stored = Vec<(String, Vec<u8>, Vec<u8>)>;
@@ -473,4 +482,32 @@ async fn a_changed_schema_4_file_is_refused() {
     .await;
 
     assert_eq!(disk.files.open(identity()).await.err(), Some(StateError::Integrity));
+}
+
+// The person went back to 0.93.1 and on again. That build keeps `vault_requests` as it is and changes the rows it speaks
+// of, so this one takes nothing from it: it must not start the key of a vault that has got one meanwhile (0163).
+#[tokio::test]
+async fn a_schema_8_file_the_old_stable_wrote_to_opens_fresh_and_asks_for_no_vault() {
+    let disk = Disk::new();
+    let (stored, items) = fixture_of(SCHEMA_8_BY_0_93_1, "service", &identity());
+    for left in ["vault_requests", "team_joins", "team_scopes"] {
+        assert_eq!(stored.iter().filter(|(name, ..)| name == left).count(), 1, "{left}");
+    }
+    let schema = [&SCHEMA_4_MIGRATIONS[..], &SCHEMA_8_MIGRATIONS].concat();
+    write_file_at(&disk, &identity(), &stored, &schema).await;
+    disk.store.set_items(items);
+
+    let state = disk.open().await;
+
+    assert_eq!(state.opened(), &Opened::FRESH);
+    assert_eq!(binding_of(&state).await.0, SCHEMA_VERSION);
+    for cleared in [Table::VaultRequests, Table::TeamJoins, Table::TeamScopes] {
+        assert!(table(&state, cleared).await.is_empty(), "{}", cleared.name());
+    }
+    assert!(get(&state, RowKey::KeyPin(account())).await.is_some());
+    assert!(get(&state, RowKey::Scope(ScopeName::Personal)).await.is_some());
+    match get(&state, RowKey::Store("connections.json".to_owned())).await {
+        Some(Row::Store(StoreRow { sequence, .. })) => assert_eq!(sequence, 5),
+        other => panic!("no store: {other:?}"),
+    }
 }

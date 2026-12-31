@@ -2,7 +2,7 @@ package app.tablepro.model.query
 
 import app.tablepro.ffi.SafeModeTag
 import app.tablepro.model.MainDispatcherRule
-import kotlinx.coroutines.runBlocking
+import app.tablepro.model.onMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -18,7 +18,7 @@ class QueryViewModelTest {
 
     @Test
     fun `run sends the statement at the caret, the selection or all`() =
-        runBlocking<Unit> {
+        onMain {
             val page = page()
             val sql = "SELECT 1;\nSELECT 2;\nSELECT 3"
 
@@ -29,7 +29,7 @@ class QueryViewModelTest {
 
     @Test
     fun `space and comments are nothing to run`() =
-        runBlocking<Unit> {
+        onMain {
             val page = page()
 
             page.run("-- later", QueryRange.Everything)
@@ -39,7 +39,7 @@ class QueryViewModelTest {
 
     @Test
     fun `safe mode asks with the connection's name, and only a yes runs it`() =
-        runBlocking<Unit> {
+        onMain {
             shop.safeMode(SafeModeTag.ALERT)
             val page = page()
 
@@ -68,7 +68,7 @@ class QueryViewModelTest {
 
     @Test
     fun `a write on a read-only connection is not sent`() =
-        runBlocking<Unit> {
+        onMain {
             shop.safeMode(SafeModeTag.READ_ONLY)
             val page = page()
 
@@ -79,7 +79,7 @@ class QueryViewModelTest {
 
     @Test
     fun `the text is there again after the process ended, and nothing ran`() =
-        runBlocking<Unit> {
+        onMain {
             val page = page()
             page.uiState.reach { it.draft == DraftState.Ready("") }
             page.textChanged("DELETE FROM orders")
@@ -100,7 +100,7 @@ class QueryViewModelTest {
 
     @Test
     fun `an emptied query leaves no draft`() =
-        runBlocking<Unit> {
+        onMain {
             val page = page()
             page.textChanged("SELECT 1")
             shop.core.drafts
@@ -116,7 +116,7 @@ class QueryViewModelTest {
 
     @Test
     fun `the engine's words have their kinds, also while disconnected`() =
-        runBlocking<Unit> {
+        onMain {
             val tokens = page().tokens("SELECT 'a'")!!
 
             assertEquals(2, tokens.size)
@@ -125,7 +125,7 @@ class QueryViewModelTest {
 
     @Test
     fun `the band is on the statement at the caret`() =
-        runBlocking<Unit> {
+        onMain {
             shop.sessions.connect(shop.id)
 
             val span = page().statementAt("SELECT 1;\n\nSELECT 2", caret = 12)!!

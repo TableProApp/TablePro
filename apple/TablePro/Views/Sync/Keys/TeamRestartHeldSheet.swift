@@ -23,6 +23,7 @@ internal struct TeamRestartHeldSheet: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var held: Load = .loading
+    @State private var showsMismatch = false
 
     var body: some View {
         AccountKeysSheetLayout(
@@ -32,6 +33,16 @@ internal struct TeamRestartHeldSheet: View {
         ) {
             VStack(alignment: .leading, spacing: 14) {
                 content
+            }
+        } auxiliary: {
+            if case .loaded(let info) = held {
+                Button(String(localized: "Words Don't Match")) {
+                    Task {
+                        if await model.wordsDiffer(info.signer, shown: info.words) { showsMismatch = true }
+                    }
+                }
+                .disabled(model.work != nil)
+                .accessibilityIdentifier("team-restart-held-differ")
             }
         } actions: {
             if case .loaded(let info) = held {
@@ -50,6 +61,14 @@ internal struct TeamRestartHeldSheet: View {
             }
         }
         .task { await load() }
+        .messageAlert(isPresented: $showsMismatch) {
+            let content = AlertContent(
+                title: String(localized: "Don't Use the New Team Key"),
+                message: TeamKeysPresentation.mismatchText,
+                kind: .acknowledge(String(localized: "Close"))
+            )
+            return .answered(content) { _ in dismiss() }
+        }
     }
 
     @ViewBuilder
@@ -69,6 +88,10 @@ internal struct TeamRestartHeldSheet: View {
             } else {
                 Text(TeamKeysPresentation.restartHeldText(signer: signer))
                     .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if info.wordsDiffered {
+                NoticeLabel(String(localized: "Their words or keys didn't match on one of your devices"))
             }
 
             Text(String(

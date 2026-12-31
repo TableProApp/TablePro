@@ -264,7 +264,8 @@ fn step_failed(tainter: &Tainter, ledger: &WriteLedger, index: usize, error: Dri
 /// would stop a long ALTER as it stops a SELECT, so it is lifted for the
 /// batch and put back after; MySQL's bounds only SELECT.
 async fn schema_changes(context: &mut WriteContext<'_>, plan: &WritePlan) -> Result<WriteReport, DriverError> {
-    if context.flavour == MySqlFlavour::MySql {
+    // StarRocks has no MariaDB statement-timeout to lift around a long DDL, so it runs the MySQL path.
+    if matches!(context.flavour, MySqlFlavour::MySql | MySqlFlavour::StarRocks) {
         return statement_by_statement(context, plan, &plan.batch.steps).await;
     }
     let lifted = statement_timeout(MySqlFlavour::MariaDb, None);

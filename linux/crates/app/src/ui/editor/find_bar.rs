@@ -361,7 +361,7 @@ impl FindBar {
             return;
         };
         let message = match context.replace_all(&imp.replace_entry.text()) {
-            Ok(()) => crate::i18n::ngettext_f(
+            Ok(_) => crate::i18n::ngettext_f(
                 "Replaced {count} occurrence",
                 "Replaced {count} occurrences",
                 count,

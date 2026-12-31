@@ -166,14 +166,16 @@ public sealed partial class TeamLibraryModel
         }
     }
 
-    public async Task<int> CopyToMyQueriesAsync(TeamDestination destination, IReadOnlyList<TeamItemRef> items)
+    public async Task<IReadOnlyList<TeamItemRef>> CopyToMyQueriesAsync(
+        TeamDestination destination,
+        IReadOnlyList<TeamItemRef> items)
     {
         ArgumentNullException.ThrowIfNull(destination);
         var copies = await OnQueriesAsync(
             destination,
             (calls, owner) => calls.CopyTeamItemsToMyQueriesAsync(owner, destination.TeamId, items)).ConfigureAwait(true);
         Changed?.Invoke(this, EventArgs.Empty);
-        return copies.Count;
+        return copies;
     }
 
     // What the next save was opened from. The library shows a refused text like a saved one, so after a refusal that text

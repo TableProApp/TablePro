@@ -271,7 +271,10 @@ private struct TeamKeyStatusSection: View {
                     """)),
                 title: String(localized: "Show My Words…")
             ) { model.sheet = .ownWords }
-            Text("If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team.")
+            Text("""
+                If you got back in with your recovery key, you don't need an admin. Remove anyone you don't know from the \
+                team, then replace your recovery key. You get the team key the next time a teammate who holds it syncs.
+                """)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         case .rotationDue:
@@ -383,7 +386,8 @@ private struct TeamMembersSection: View {
 
     @ViewBuilder
     private func trailing(_ member: TeamMemberKeys) -> some View {
-        if model.work == .confirming(member.account) || model.work == .accepting(member.account) {
+        if model.work == .confirming(member.account) || model.work == .accepting(member.account)
+            || model.work == .comparing(member.account) {
             ProgressView()
                 .controlSize(.small)
                 .accessibilityLabel(Text("Working"))
@@ -394,6 +398,11 @@ private struct TeamMembersSection: View {
                     .fixedSize()
                     .disabled(model.work != nil)
                     .accessibilityLabel(Text(String(format: String(localized: "Confirm %@"), member.displayName)))
+            case .compareAgain:
+                Button(String(localized: "Compare Words…")) { model.sheet = .confirm(member) }
+                    .fixedSize()
+                    .disabled(model.work != nil)
+                    .accessibilityLabel(Text(String(format: String(localized: "Compare %@'s words"), member.displayName)))
             case .compareKeyChange:
                 Button(String(localized: "Compare…")) { model.sheet = .keyChange(member) }
                     .fixedSize()

@@ -8,8 +8,8 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::key_flows::Acceptance;
 use tablepro_sync::api::key_flows::{
     AccountDevice, AccountFlows, ApprovalFlows, ApprovalRequest, CancelWith, DeviceFlows, GenesisOutcome, KeyState,
-    MemberKeyStatus, RecoveryKeyDraft, ResetFlows, ResetKind, ResetState, SessionEnd, SessionPhase, StopAction,
-    StopFlows, TeamFlows, TypedBack,
+    MemberKeyStatus, RecoveryKeyDraft, ResetFlows, ResetKind, ResetState, ScannedCode, SessionEnd, SessionPhase,
+    StopAction, StopFlows, TeamFlows, TypedBack,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::transport::{RejectedCode, TransportError};
@@ -522,8 +522,11 @@ async fn fingerprints_are_six_words_and_their_qr_compares() {
 
     assert_eq!(own.words.len(), 6);
     assert!(theirs.qr.starts_with("TPF1:"));
-    assert!(flows.compare_qr(ana, theirs.qr.clone()).await.unwrap());
-    assert!(!flows.compare_qr(ana, own.qr).await.unwrap());
+    assert_eq!(
+        flows.compare_qr(ana, theirs.qr.clone()).await.unwrap(),
+        ScannedCode::Matches
+    );
+    assert_eq!(flows.compare_qr(ana, own.qr).await.unwrap(), ScannedCode::Own);
 }
 
 #[tokio::test]

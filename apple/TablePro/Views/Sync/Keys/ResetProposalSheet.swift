@@ -51,7 +51,7 @@ internal struct ResetProposalSheet: View {
             footer
                 .padding(16)
         }
-        .fittedSheet(minWidth: 460, idealWidth: 520)
+        .resizingSheet(width: 520)
         .interactiveDismissDisabled(proposal.phase == .preparing || proposal.phase == .submitting)
         .task { await proposal.readTeams() }
         .onDisappear {

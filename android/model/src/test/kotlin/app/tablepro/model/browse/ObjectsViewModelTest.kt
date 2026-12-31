@@ -3,7 +3,7 @@ package app.tablepro.model.browse
 import androidx.lifecycle.SavedStateHandle
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.model.MainDispatcherRule
-import kotlinx.coroutines.runBlocking
+import app.tablepro.model.onMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,11 +21,11 @@ class ObjectsViewModelTest {
     private val objects by lazy { ObjectsViewModel(shop.connectionId, SavedStateHandle(), shop.sessions) }
 
     @After
-    fun end() = objects.end()
+    fun end() = onMain { objects.end() }
 
     @Test
     fun `a database's objects come in sections by kind`() =
-        runBlocking<Unit> {
+        onMain {
             val state = objects.uiState.reach { it.list is ObjectList.Loaded }
 
             val list = state.list as ObjectList.Loaded
@@ -43,7 +43,7 @@ class ObjectsViewModelTest {
 
     @Test
     fun `a search leaves out what does not match, and says how many there are without it`() =
-        runBlocking<Unit> {
+        onMain {
             objects.uiState.reach { it.list is ObjectList.Loaded }
 
             objects.search("ORD")
@@ -58,7 +58,7 @@ class ObjectsViewModelTest {
 
     @Test
     fun `a refresh finds a table made elsewhere`() =
-        runBlocking<Unit> {
+        onMain {
             objects.uiState.reach { it.list is ObjectList.Loaded }
             shop.run("CREATE TABLE refunds (id INTEGER PRIMARY KEY)")
 

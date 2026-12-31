@@ -99,4 +99,4 @@ public const val ENDLESS: String =
     "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) SELECT count(*) FROM n"
 
 /** The first value that is [wanted]. */
-public suspend fun <T> Flow<T>.reach(wanted: (T) -> Boolean): T = withTimeout(10.seconds) { first(wanted) }
+public suspend fun <T> Flow<T>.reach(wanted: suspend (T) -> Boolean): T = withTimeout(10.seconds) { first(wanted) }

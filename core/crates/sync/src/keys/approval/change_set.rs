@@ -9,7 +9,7 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, Version, WrapPurpo
 use tablepro_keys::keys::{AccountKeys, DeviceKeys, Ed25519Public};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::sas::SasDevice;
-use tablepro_keys::trust::{RECORD_LIMIT, TrustPlaintext};
+use tablepro_keys::trust::{RECORD_LIMIT, Standing, TrustPlaintext};
 use tablepro_keys::wrap::{Wrap, Wrapper, device_target};
 
 use crate::api::error::SyncError;
@@ -34,18 +34,21 @@ pub(crate) fn wrap_object(wrap: &Wrap) -> KeyObject {
     }
 }
 
-// A, at its own current `av`. A trust plaintext that still passes the record limit once every droppable first-use
-// pin is left out fails the approval with `too_large`; no alert, comparison or replaced IK is dropped.
+// A, at its own current `av`. A trust plaintext that doesn't fit whatever `standing` lets it leave out fails the approval
+// with `too_large` (0163).
 pub(crate) fn build(
     origin: &Origin,
     account: AccountId,
     own: &OwnAccount,
     n: &SasDevice,
     trust: &TrustPlaintext,
+    standing: &Standing,
 ) -> Result<Vec<KeyObject>, SyncError> {
-    let fitted = trust.fit_record(RECORD_LIMIT, own.av)?.ok_or(SyncError::Rejected {
-        code: RejectedCode::TooLarge,
-    })?;
+    let fitted = trust
+        .fit_record(RECORD_LIMIT, own.av, standing)?
+        .ok_or(SyncError::Rejected {
+            code: RejectedCode::TooLarge,
+        })?;
     let certificate = DeviceCertificate::sign(origin, account, own.av, n.key_device, n.dek, n.dsk, &own.keys.ask)?;
     let wrapper = Wrapper {
         account,
@@ -288,7 +291,15 @@ mod tests {
     #[test]
     fn n_opens_what_a_built_under_the_compared_dsk_and_ik() {
         let world = world();
-        let objects = build(&world.origin, world.account, &world.own, &sas(&world.n), &trust(&world)).unwrap();
+        let objects = build(
+            &world.origin,
+            world.account,
+            &world.own,
+            &sas(&world.n),
+            &trust(&world),
+            &Standing::default(),
+        )
+        .unwrap();
 
         let opened = opened(&world, &objects, &sas(&world.own.device)).unwrap();
 
@@ -300,7 +311,15 @@ mod tests {
     #[test]
     fn wraps_under_a_dsk_n_did_not_compare_are_keys_not_compared() {
         let world = world();
-        let objects = build(&world.origin, world.account, &world.own, &sas(&world.n), &trust(&world)).unwrap();
+        let objects = build(
+            &world.origin,
+            world.account,
+            &world.own,
+            &sas(&world.n),
+            &trust(&world),
+            &Standing::default(),
+        )
+        .unwrap();
         let mut other = sas(&world.own.device);
         other.dsk = Ed25519Seed::generate().unwrap().public().unwrap();
 
@@ -314,7 +333,15 @@ mod tests {
         let world = world();
         let mut own = world.own.clone();
         own.device.dsk = Ed25519Seed::from_bytes(*world.own.keys.ask.expose());
-        let objects = build(&world.origin, world.account, &own, &sas(&world.n), &trust(&world)).unwrap();
+        let objects = build(
+            &world.origin,
+            world.account,
+            &own,
+            &sas(&world.n),
+            &trust(&world),
+            &Standing::default(),
+        )
+        .unwrap();
 
         let error = opened(&world, &objects, &sas(&world.own.device)).unwrap_err();
 
@@ -324,7 +351,15 @@ mod tests {
     #[test]
     fn a_certificate_under_another_ik_is_keys_session_or_keys_signature() {
         let mut world = world();
-        let objects = build(&world.origin, world.account, &world.own, &sas(&world.n), &trust(&world)).unwrap();
+        let objects = build(
+            &world.origin,
+            world.account,
+            &world.own,
+            &sas(&world.n),
+            &trust(&world),
+            &Standing::default(),
+        )
+        .unwrap();
         let other_ik = Ed25519Seed::generate().unwrap();
         let replaced = AccountCertificate::sign(
             &world.origin,
@@ -351,7 +386,15 @@ mod tests {
     #[test]
     fn account_keys_that_do_not_match_the_certificate_are_keys_mismatch() {
         let world = world();
-        let mut objects = build(&world.origin, world.account, &world.own, &sas(&world.n), &trust(&world)).unwrap();
+        let mut objects = build(
+            &world.origin,
+            world.account,
+            &world.own,
+            &sas(&world.n),
+            &trust(&world),
+            &Standing::default(),
+        )
+        .unwrap();
         let wrap = Wrap::seal_account(
             &world.origin,
             device_target(world.account, WrapPurpose::Account, world.own.av, world.n.key_device),
@@ -378,7 +421,15 @@ mod tests {
         let other = DeviceKeys::generate().unwrap();
         let mut n = sas(&world.n);
         n.dek = other.dek.public().unwrap();
-        let objects = build(&world.origin, world.account, &world.own, &n, &trust(&world)).unwrap();
+        let objects = build(
+            &world.origin,
+            world.account,
+            &world.own,
+            &n,
+            &trust(&world),
+            &Standing::default(),
+        )
+        .unwrap();
 
         let error = opened(&world, &objects, &sas(&world.own.device)).unwrap_err();
 
@@ -401,7 +452,15 @@ mod tests {
             });
         }
 
-        let error = build(&world.origin, world.account, &world.own, &sas(&world.n), &trust).unwrap_err();
+        let error = build(
+            &world.origin,
+            world.account,
+            &world.own,
+            &sas(&world.n),
+            &trust,
+            &Standing::default(),
+        )
+        .unwrap_err();
 
         assert_eq!(
             error,

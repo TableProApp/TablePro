@@ -107,11 +107,9 @@ fn did_not_count(row: &HeldRow) -> bool {
 
 // A held copy keeps the record out of the push, but for a sealed one that did not count and whose tag the base already
 // took: the device kept its own copy of that record, and the person's next change goes up over the held one. Every other
-// reason can mean that the store never got the record, whose absence would read as a deletion. One under a team key past
-// the version in force at the cursor is a teammate's newer copy whose place this device has yet to find, which the next
-// snapshot does, so an edit waits rather than replace what the person never saw.
+// reason can mean that the store never got the record, whose absence would read as a deletion.
 pub(super) async fn holds_back(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
-    if !did_not_count(row) || past_in_force(txn, row).await? {
+    if !did_not_count(row) {
         return Ok(true);
     }
     let own = sealed::floor(txn, &row.key).await?.and_then(|floor| floor.copy);
@@ -124,18 +122,14 @@ pub(super) async fn holds_back(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<
     })
 }
 
-async fn past_in_force(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
-    let kv = row
-        .record
-        .fields
-        .as_ref()
-        .and_then(|fields| fields.get("kv"))
-        .and_then(Value::as_u64);
-    let in_force = match txn.get(&RowKey::Scope(row.key.scope)).await? {
-        Some(Row::Scope(row)) => row.key_version,
-        _ => None,
-    };
-    Ok(kv > in_force.map(|version| u64::from(version.get())))
+// Whether the store had the item before the team's copy of it was held for its key: one missing there now is a deletion
+// the person made. A hold that kept the item out of the store leaves no fields in the floor.
+pub(super) async fn deletes_held(txn: &mut dyn StateTxn, row: &HeldRow) -> Result<bool, SyncError> {
+    if row.reason != HeldReason::AwaitingDeviceApproval || !row.record.fields.as_ref().is_some_and(is_sealed_body) {
+        return Ok(false);
+    }
+    let own = sealed::floor(txn, &row.key).await?.and_then(|floor| floor.copy);
+    Ok(own.is_some_and(|copy| !copy.deleted && copy.fields.is_some()))
 }
 
 // How a team's items go up this pass.
@@ -158,6 +152,9 @@ pub(super) enum Verdict {
     Same,
     // Two writes at one revision, one of them this device's: each differing member waits for the person.
     Contest { floor: FloorCopy },
+    // Under a version past the one in force at its place: a teammate's newer copy this device can't place yet. Held as one
+    // that waits for its key, so the next snapshot judges it and no edit goes up over what the person never saw.
+    Wait,
     // Held by id. The device keeps its own copy, and writes it back when it vouches for it and its role writes.
     Keep { write_back: bool },
 }
@@ -192,6 +189,9 @@ pub(super) fn judge(
             Place::Snapshot => opened.kv <= newest,
             Place::Delta(in_force) => in_force == Some(opened.kv),
         };
+    if !counts && matches!(place, Place::Delta(in_force) if Some(opened.kv) > in_force) {
+        return Verdict::Wait;
+    }
     if !counts {
         return Verdict::Keep { write_back: false };
     }
@@ -540,8 +540,22 @@ mod tests {
             judge(&edit, Some(&held), v(2), Place::Delta(Some(v(2))), WRITER),
             Verdict::Keep { write_back: false }
         );
+    }
+
+    #[test]
+    fn a_copy_past_the_version_in_force_at_its_place_waits_for_a_snapshot() {
+        let held = floor(1, 3, false, Some("a"));
+        let newer = opened(2, 1, "b");
+
+        for in_force in [None, Some(v(1))] {
+            assert_eq!(
+                judge(&newer, Some(&held), v(2), Place::Delta(in_force), WRITER),
+                Verdict::Wait
+            );
+        }
+        assert!(taken(&judge(&newer, Some(&held), v(2), Place::Snapshot, WRITER)));
         assert_eq!(
-            judge(&edit, None, v(2), Place::Delta(None), WRITER),
+            judge(&newer, Some(&held), v(1), Place::Snapshot, WRITER),
             Verdict::Keep { write_back: false }
         );
     }

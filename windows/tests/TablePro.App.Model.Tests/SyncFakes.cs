@@ -660,10 +660,16 @@ internal sealed class FakeTeamCalls : ITeamCalls
         Answer($"accept restart {team} {signerIdentityKey}", true);
 
     public Task<KeyFingerprint> GetOwnFingerprintAsync() =>
-        Answer("own words", new KeyFingerprint(["a", "b", "c", "d", "e"], "qr"));
+        Answer("own words", new KeyFingerprint("own-ik", ["a", "b", "c", "d", "e"], "qr"));
 
     public Task<KeyFingerprint> GetAccountFingerprintAsync(string account) =>
-        Answer($"words {account}", new KeyFingerprint(["f", "g", "h", "i", "j"], "qr"));
+        Answer($"words {account}", new KeyFingerprint("their-ik", ["f", "g", "h", "i", "j"], "qr"));
+
+    public Task WordsComparedAsync(string account, string identityKey) =>
+        Answer($"words match {account} {identityKey}", true);
+
+    public Task AccountWordsDifferAsync(string account, string identityKey) =>
+        Answer($"words differ {account} {identityKey}", true);
 
     public Task<KeyChange?> GetKeyChangeAsync(string account) => Answer<KeyChange?>($"key change {account}", null);
 
@@ -745,11 +751,14 @@ internal sealed class FakeTeamCalls : ITeamCalls
         return answer;
     }
 
+    // The copies' own references, the asked ones when null.
+    public IReadOnlyList<TeamItemRef>? Copies { get; set; }
+
     public Task<IReadOnlyList<TeamItemRef>> CopyTeamItemsToMyQueriesAsync(
         TeamLibraryOwner owner,
         string teamId,
         IReadOnlyList<TeamItemRef> items) =>
-        Answer($"copy {teamId} {string.Join(',', items.Select(item => item.Id))}", items, owner);
+        Answer($"copy {teamId} {string.Join(',', items.Select(item => item.Id))}", Copies ?? items, owner);
 
     private static string Name(QueryPlace place) => place.TeamId ?? "mine";
 

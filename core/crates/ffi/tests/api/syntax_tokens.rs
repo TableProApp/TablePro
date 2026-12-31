@@ -208,7 +208,7 @@ fn statements_refuse_null_text_and_unknown_grammars() {
             0
         );
         assert_eq!(
-            tablepro_script_statements(10, 0, units.as_ptr(), len, spans.as_mut_ptr(), len),
+            tablepro_script_statements(u32::MAX, 0, units.as_ptr(), len, spans.as_mut_ptr(), len),
             0
         );
     }

@@ -443,6 +443,10 @@ nonisolated enum PostgreSQLSessionTransaction {
 // MARK: - PostgreSQL Actor (thread-safe C API access)
 
 private actor PostgreSQLActor {
+    // libpq blocks its thread for a whole statement, and Swift's own pool has about one thread per core.
+    nonisolated private let queue = DispatchSerialQueue(label: "com.TablePro.mobile.postgresql")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
     nonisolated let cancelHandle = PostgreSQLCancelHandle()
     private var conn: OpaquePointer?
 

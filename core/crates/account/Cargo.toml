@@ -44,7 +44,6 @@ rustix = { workspace = true, features = ["process"] }
 windows-sys.workspace = true
 
 [dev-dependencies]
-getrandom = "0.3"
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt", "test-util"] }
 

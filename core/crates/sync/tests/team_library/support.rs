@@ -77,6 +77,10 @@ impl ConnectionStanding for Standings {
             .copied()
             .unwrap_or(Standing::Unknown)
     }
+
+    fn gone(&self, connection: Uuid) -> bool {
+        !self.0.lock().unwrap().contains_key(&connection)
+    }
 }
 
 // Runs once, as a pull is about to take something out of My Queries. The write fails when it answers false.
@@ -97,6 +101,10 @@ impl RecordAdapter for Refusing {
 
     fn store(&self) -> &str {
         self.inner.store()
+    }
+
+    fn connection_gone(&self, connection: Uuid) -> bool {
+        self.inner.connection_gone(connection)
     }
 
     async fn identity(&self) -> Result<StoreStamp, AdapterError> {

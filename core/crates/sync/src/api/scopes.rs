@@ -51,6 +51,13 @@ pub struct ScopeInfo {
     pub name: Option<String>,
 }
 
+impl ScopeInfo {
+    // A vault besides its team's first one, whose scope has the team's own id.
+    pub fn is_vault(&self) -> bool {
+        self.team.is_some_and(|team| ScopeName::Team(team) != self.scope)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibraryInfo {
     pub state: LibraryState,

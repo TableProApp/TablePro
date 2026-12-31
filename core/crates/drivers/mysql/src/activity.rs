@@ -25,7 +25,8 @@ impl ActivityDialect for MySqlDialect {
     fn processes_sql(&self) -> String {
         let statement_key = match self.flavour() {
             MySqlFlavour::MariaDb => "QUERY_ID",
-            MySqlFlavour::MySql => "UNIX_TIMESTAMP() - TIME",
+            // StarRocks numbers no statement, so it takes the MySQL key.
+            MySqlFlavour::MySql | MySqlFlavour::StarRocks => "UNIX_TIMESTAMP() - TIME",
         };
         let status = self.status_table();
         format!(
@@ -49,7 +50,7 @@ impl ActivityDialect for MySqlDialect {
     fn process_action_sql(&self, action: ProcessAction, process: &ServerProcess) -> Result<String, ProcessUnsupported> {
         let statement: Option<u64> = match self.flavour() {
             MySqlFlavour::MariaDb => process.statement_key.as_deref().and_then(|key| key.parse().ok()),
-            MySqlFlavour::MySql => None,
+            MySqlFlavour::MySql | MySqlFlavour::StarRocks => None,
         };
         let id: u64 = process.id.parse().map_err(|_| ProcessUnsupported(action))?;
         Ok(match (action, statement) {

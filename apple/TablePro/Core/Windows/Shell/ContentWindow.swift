@@ -29,6 +29,11 @@ internal class ContentWindow: NSWindow {
         )
     }
 
+    // AppKit asks the delegate for one until it once gets none, as before the delegate is set, and then keeps its own for good.
+    override internal var undoManager: UndoManager? {
+        delegate?.windowWillReturnUndoManager?(self) ?? super.undoManager
+    }
+
     // The full-screen hooks run either side of the style mask flipping, so they name the state they move to.
     internal func applyTitlebarPolicy(isFullScreen: Bool? = nil) {
         guard ThemeWindowBackdrop.canReachChrome else { return }

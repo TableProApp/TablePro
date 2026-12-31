@@ -595,6 +595,7 @@ impl KeyService {
     // committed before the device keys switch; a resume after a crash between the two makes the switch.
     async fn activation_applied(&self, record: &mut ResetRecord, objects: &[KeyObject]) -> Result<(), SyncError> {
         let mut txn = self.begin().await?;
+        let replace_recovery_key = self.teammates_may_refuse(txn.as_mut(), record).await?;
         self.adopt_account_change_set(txn.as_mut(), objects).await?;
         for row in txn.scan(&RowRange::Table(Table::KeyDevicePins)).await? {
             if let Row::KeyDevicePin(pin) = row {
@@ -611,11 +612,26 @@ impl KeyService {
             self.raise_notice(KeyNoticeKind::ResetEnded {
                 reset: record.reset,
                 state: ResetState::Active,
+                replace_recovery_key,
             })?;
         }
         self.finish_activation(record).await?;
         self.hooks().pass_soon();
         Ok(())
+    }
+
+    // Whether the server may have gone back between the certificate before the reset and the reset's own, so a teammate
+    // may follow another certificate at its `av` (0051, Restore). An epoch the file doesn't hold leaves the hint out.
+    async fn teammates_may_refuse(&self, txn: &mut dyn StateTxn, record: &ResetRecord) -> Result<bool, SyncError> {
+        let Some(before) = record.av.previous() else {
+            return Ok(false);
+        };
+        if self.team_scopes(txn).await?.is_empty() {
+            return Ok(false);
+        }
+        let before = self.written_epoch(txn, before).await?;
+        let reset = self.written_epoch(txn, record.av).await?;
+        Ok(before.is_some() && reset.is_some() && before != reset)
     }
 
     // The reset's keys in force once its activation committed, and their waiting copy gone.

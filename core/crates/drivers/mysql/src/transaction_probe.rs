@@ -47,6 +47,8 @@ impl TransactionProbe {
         let sql = match self.flavour {
             MySqlFlavour::MySql => MYSQL_SQL,
             MySqlFlavour::MariaDb => MARIADB_SQL,
+            // StarRocks has no performance_schema and no in-transaction flag, so the state is never known.
+            MySqlFlavour::StarRocks => return TransactionState::Unknown,
         };
         let row = match connection.fetch_one(sqlx::raw_sql(sql)).await {
             Ok(row) => row,

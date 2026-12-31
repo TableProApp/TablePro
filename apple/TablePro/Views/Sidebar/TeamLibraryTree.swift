@@ -119,21 +119,23 @@ internal enum TeamLibraryTree {
     private static func nodes(of teamID: String, _ input: Input) -> [TeamLibraryNode] {
         let place = QueryPlace.team(teamID)
         let canEdit = input.editableTeamIDs.contains(teamID)
-        let folders = input.content.folders.filter {
-            $0.teamID == teamID && !input.moves.hides(QueryItemKey(kind: .folder, id: $0.id), in: place)
-        }
+        let folders = input.content.folders.filter { $0.teamID == teamID }
         let queries = input.content.queries.filter {
             $0.teamID == teamID && !input.moves.hides(QueryItemKey(kind: .query, id: $0.id), in: place)
         }
         let parents = Dictionary(folders.map { ($0.id, $0.parentID) }, uniquingKeysWith: { first, _ in first })
 
         func children(of parent: String?) -> [TeamLibraryNode] {
-            folders.filter { home(of: $0, parents: parents) == parent }.map { folder in
-                TeamLibraryNode(
+            folders.filter { home(of: $0, parents: parents) == parent }.compactMap { folder in
+                let key = QueryItemKey(kind: .folder, id: folder.id)
+                let held = children(of: folder.id)
+                // It leaves last, so it stays while anything in it does.
+                guard !held.isEmpty || !input.moves.hides(key, in: place) else { return nil }
+                return TeamLibraryNode(
                     content: .folder(folder),
                     canEdit: canEdit,
-                    mark: input.moves.mark(for: QueryItemKey(kind: .folder, id: folder.id), in: place),
-                    children: children(of: folder.id)
+                    mark: input.moves.mark(for: key, in: place),
+                    children: held
                 )
             } + queries.filter { query in query.folderID.flatMap { parents[$0] == nil ? nil : $0 } == parent }.map { query in
                 TeamLibraryNode(
@@ -169,7 +171,7 @@ internal enum TeamLibraryTree {
 }
 
 internal extension QueryMoveList {
-    // My Queries without the copies a move is taking out of it. What sits in a folder on its way shows at its level.
+    // My Queries without the copies a move is taking out of it. A folder leaves last, so it stays while anything in it does.
     func visible(_ nodes: [FavoriteNode]) -> [FavoriteNode] {
         guard !entries.isEmpty else { return nodes }
         return nodes.flatMap { node -> [FavoriteNode] in
@@ -178,7 +180,9 @@ internal extension QueryMoveList {
                 return hides(QueryItemKey(kind: .query, id: favorite.id.uuidString), in: .myQueries) ? [] : [node]
             case .folder(let folder):
                 let children = visible(node.children ?? [])
-                guard !hides(QueryItemKey(kind: .folder, id: folder.id.uuidString), in: .myQueries) else { return children }
+                guard !children.isEmpty || !hides(QueryItemKey(kind: .folder, id: folder.id.uuidString), in: .myQueries) else {
+                    return []
+                }
                 return [.folder(folder, children: children)]
             case .linkedFavorite, .linkedFolder, .linkedSubfolder:
                 return [node]

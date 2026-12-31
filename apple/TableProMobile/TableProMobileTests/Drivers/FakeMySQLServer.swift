@@ -159,6 +159,7 @@ final class FakeMySQLServer: @unchecked Sendable {
     private let failures: [String: Failure]
     private let results: [String: TextResult]
     private let loginRefusal: LoginRefusal?
+    private let onStatement: @Sendable (String) -> Void
     private let fixtures: URL?
     private let kills = KillBoard()
     private let refusedPasswords = OSAllocatedUnfairLock<Set<String>>(initialState: [])
@@ -197,7 +198,8 @@ final class FakeMySQLServer: @unchecked Sendable {
         serverVersion: String = "8.0.36",
         failures: [String: Failure] = [:],
         results: [String: TextResult] = [:],
-        refusesLogin loginRefusal: LoginRefusal? = nil
+        refusesLogin loginRefusal: LoginRefusal? = nil,
+        onStatement: @escaping @Sendable (String) -> Void = { _ in }
     ) throws {
         self.asksForCleartext = asksForCleartext
         self.asksForFullSHA2Auth = asksForFullSHA2Auth
@@ -212,6 +214,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         self.failures = failures
         self.results = results
         self.loginRefusal = loginRefusal
+        self.onStatement = onStatement
         if let identity {
             let directory = FileManager.default.temporaryDirectory
                 .appendingPathComponent("FakeMySQLServer-\(UUID().uuidString)", isDirectory: true)
@@ -372,6 +375,7 @@ final class FakeMySQLServer: @unchecked Sendable {
             if command.payload.first == Self.comQuery {
                 let query = String(decoding: command.payload.dropFirst(), as: UTF8.self)
                 session.queries.append(query)
+                onStatement(query)
                 inTransaction = Self.inTransaction(after: query, was: inTransaction)
                 reply = Self.okPacket(inTransaction: inTransaction)
                 if let failure = failures[query] {

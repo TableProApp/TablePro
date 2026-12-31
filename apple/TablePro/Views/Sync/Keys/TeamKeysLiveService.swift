@@ -28,8 +28,16 @@ internal final class TeamKeysLiveService: TeamKeysService {
         try await service().accountFingerprint(account: account)
     }
 
-    func compareFingerprintQr(account: String, text: String) async throws -> Bool {
+    func compareFingerprintQr(account: String, text: String) async throws -> ScannedCodeInfo {
         try await service().compareFingerprintQr(account: account, text: text)
+    }
+
+    func wordsCompared(account: String, ik: String) async throws {
+        try await service().wordsCompared(account: account, ik: ik)
+    }
+
+    func accountWordsDiffer(account: String, ik: String) async throws {
+        try await service().accountWordsDiffer(account: account, ik: ik)
     }
 
     func accountKeyChange(account: String) async throws -> KeyChangeInfo? {

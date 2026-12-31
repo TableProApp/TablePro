@@ -466,23 +466,10 @@ impl State {
     }
 }
 
-// macOS's DatabaseType names, so a breakdown by database type reads the same from either app. MariaDB goes
-// through the MySQL driver and ScyllaDB through Cassandra's, so neither is told apart here.
+// The name macOS sends for the engine, so a breakdown by database type reads the same from either app. Storage owns
+// the mapping (driver_names.rs), where MariaDB and ScyllaDB report as their base driver.
 fn database_type(driver_id: &str) -> &str {
-    match driver_id {
-        "cassandra" => "Cassandra",
-        "clickhouse" => "ClickHouse",
-        "duckdb" => "DuckDB",
-        "libsql" => "libSQL",
-        "mongodb" => "MongoDB",
-        "mssql" => "SQL Server",
-        "mysql" => "MySQL",
-        "oracle" => "Oracle",
-        "postgres" => "PostgreSQL",
-        "redis" => "Redis",
-        "sqlite" => "SQLite",
-        other => other,
-    }
+    tablepro_storage::wire_type(driver_id)
 }
 
 // clients.md lists macOS's arm64 or x86_64, and Rust names arm64 aarch64.
@@ -833,17 +820,37 @@ mod tests {
         assert_eq!(
             reported,
             [
+                ("bigquery", "BigQuery"),
+                ("bigtable", "Bigtable"),
                 ("cassandra", "Cassandra"),
                 ("clickhouse", "ClickHouse"),
+                ("cloudflared1", "Cloudflare D1"),
+                ("cloudflarer2sql", "Cloudflare R2 SQL"),
                 ("duckdb", "DuckDB"),
+                ("elasticsearch", "Elasticsearch"),
+                ("etcd", "etcd"),
+                ("firestore", "Firestore"),
+                ("influxdb", "InfluxDB"),
+                ("kafka", "Apache Kafka"),
+                ("kingbasees", "KingbaseES"),
                 ("libsql", "libSQL"),
+                ("memcached", "Memcached"),
                 ("mongodb", "MongoDB"),
                 ("mssql", "SQL Server"),
                 ("mysql", "MySQL"),
+                ("neo4j", "Neo4j"),
                 ("oracle", "Oracle"),
                 ("postgres", "PostgreSQL"),
+                ("qdrant", "Qdrant"),
                 ("redis", "Redis"),
+                ("snowflake", "Snowflake"),
+                ("spanner", "Spanner"),
                 ("sqlite", "SQLite"),
+                ("starrocks", "StarRocks"),
+                ("surrealdb", "SurrealDB"),
+                ("trino", "Trino"),
+                ("typesense", "Typesense"),
+                ("weaviate", "Weaviate"),
             ]
         );
         assert_eq!(database_type("a-driver-from-later"), "a-driver-from-later");

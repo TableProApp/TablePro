@@ -6,7 +6,7 @@
 import SwiftUI
 
 // Every key sheet is a `DialogScaffold`: what this step does as its title and lead, its content, and the buttons, the
-// default one last. Sized by its content (design.md), not a fixed width.
+// default one last.
 internal struct AccountKeysSheetLayout<Content: View, Auxiliary: View, Actions: View>: View {
     let title: String
     let message: String?
@@ -23,7 +23,7 @@ internal struct AccountKeysSheetLayout<Content: View, Auxiliary: View, Actions: 
         } actions: {
             actions
         }
-        .fittedSheet(minWidth: 440, idealWidth: 520)
+        .resizingSheet(width: 520)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
     }

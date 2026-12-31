@@ -23,7 +23,7 @@ pub(crate) struct ListedOptions<'a> {
 pub(crate) fn table_options(listed: ListedOptions<'_>, flavour: MySqlFlavour) -> Option<TableOptions> {
     let collation = listed.collation?;
     let counter = match flavour {
-        MySqlFlavour::MySql => printed_auto_increment(listed.create_statement),
+        MySqlFlavour::MySql | MySqlFlavour::StarRocks => printed_auto_increment(listed.create_statement),
         MySqlFlavour::MariaDb => listed
             .auto_increment
             .or_else(|| printed_auto_increment(listed.create_statement)),

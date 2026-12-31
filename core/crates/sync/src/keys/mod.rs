@@ -24,7 +24,7 @@ mod stop;
 mod team;
 
 use std::any::Any;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -40,7 +40,7 @@ use crate::api::device_store::HostDeviceStore;
 use crate::api::error::SyncError;
 use crate::api::ids::{DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
 use crate::api::key_flows::{
-    DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster, SessionPhase,
+    DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster, SessionPhase, VaultMaker,
 };
 use crate::api::state::{
     KeyObjectRow, KeyTrust, KeysSettled, Row, RowKey, RowRange, ScopeRow, Served, StateStore, StateTxn, Table,
@@ -113,6 +113,8 @@ pub struct KeyService {
     rebuilding: AtomicBool,
     // A file opened with no anchor handles no secret until an approval or a recovery applies (0054, A stale file).
     unanchored: AtomicBool,
+    // The held account key objects were judged once since the start.
+    settled_held: AtomicBool,
     // Other devices' resets as pulls served them this session: the times the server serves beside each `key.reset`,
     // which `key_objects` does not keep, and how each ended (0064).
     served_resets: Mutex<HashMap<ResetId, PendingReset>>,
@@ -126,6 +128,8 @@ pub struct KeyService {
     taken_back: Mutex<HashMap<RequestId, SessionPhase>>,
     // Where each team's last rotation from this device applied, which met the team's `rotation_due` mark.
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
+    // Whom this person put in a team and compared before, until the next roster read there.
+    added: Mutex<BTreeSet<(TeamId, AccountId)>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
     personal_unlisted: AtomicBool,
     // A restore lost this device's approval, which nothing puts back (0051, After a restore). Each push-back says so
@@ -162,11 +166,13 @@ impl KeyService {
             unanchored: AtomicBool::new(unanchored),
             rosters: Rosters::default(),
             rebuilding: AtomicBool::new(rebuilding),
+            settled_held: AtomicBool::new(false),
             served_resets: Mutex::new(HashMap::new()),
             refused_rotations: Mutex::new(HashMap::new()),
             comparisons: Mutex::new(HashMap::new()),
             taken_back: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
+            added: Mutex::new(BTreeSet::new()),
             personal_unlisted: AtomicBool::new(false),
             approval_lost: AtomicBool::new(false),
             epochs_left: Mutex::default(),
@@ -194,6 +200,10 @@ impl KeyService {
 
     pub(crate) fn taken_back(&self) -> MutexGuard<'_, HashMap<RequestId, SessionPhase>> {
         lock(&self.taken_back)
+    }
+
+    pub(crate) fn added(&self) -> MutexGuard<'_, BTreeSet<(TeamId, AccountId)>> {
+        lock(&self.added)
     }
 
     pub(crate) fn met_rotations(&self) -> MutexGuard<'_, HashMap<TeamId, MetRotation>> {
@@ -707,6 +717,12 @@ impl Rosters {
         lock(&self.0).insert(team, roster);
     }
 
+    pub(crate) fn forget_maker(&self, team: TeamId) {
+        if let Some(roster) = lock(&self.0).get_mut(&team) {
+            *roster = roster.clone().made_by(VaultMaker::Unread);
+        }
+    }
+
     pub fn all(&self) -> Vec<(TeamId, Roster)> {
         lock(&self.0)
             .iter()
@@ -743,6 +759,27 @@ pub(crate) fn roster_in_epoch(roster: &Roster, scope: &ScopeRow) -> bool {
 }
 
 impl KeyService {
+    // What a file with no anchor held of the keys (0054, A stale file). A vault whose version goes is joined again on an
+    // answer from after this only (0163).
+    pub(crate) async fn drop_unanchored(&self, txn: &mut dyn StateTxn) -> Result<(), SyncError> {
+        for table in [
+            Table::KeyPins,
+            Table::KeyVersions,
+            Table::KeyDevicePins,
+            Table::KeyEnvelopes,
+        ] {
+            for row in txn.scan(&RowRange::Table(table)).await? {
+                if let Row::KeyVersion(row) = &row
+                    && let ScopeName::Team(team) = row.scope
+                {
+                    self.rosters().forget_maker(team);
+                }
+                txn.delete(&row.key()).await?;
+            }
+        }
+        Ok(())
+    }
+
     // The team's roster when it speaks for the epoch the device is in.
     pub(crate) async fn current_roster(
         &self,

@@ -7,12 +7,16 @@ import app.tablepro.ffi.PromptRequest
 import app.tablepro.interop.DatabaseSession
 import app.tablepro.interop.PromptReply
 import app.tablepro.model.MainDispatcherRule
+import app.tablepro.model.onMain
 import app.tablepro.model.session.SessionStore
 import app.tablepro.model.session.WindowViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -63,32 +67,28 @@ class PromptQueueTest {
 
     @Test
     fun `a window asks what it started, one question at a time`() =
-        runTest {
-            val window =
-                WindowViewModel(SessionStore<DatabaseSession>(backgroundScope) { _, _ -> awaitCancellation() }, prompts)
-            backgroundScope.launch { prompts.on("other window").ask(password("x")) }
-            backgroundScope.launch { prompts.on("a").ask(password("first")) }
-            backgroundScope.launch { prompts.on("b").ask(password("second")) }
-            runCurrent()
+        onMain {
+            val window = WindowViewModel(SessionStore<DatabaseSession>(this) { _, _ -> awaitCancellation() }, prompts)
+            launch { prompts.on("other window").ask(password("x")) }
+            launch { prompts.on("a").ask(password("first")) }
+            launch { prompts.on("b").ask(password("second")) }
+            prompts.questions.first { it.size == 3 }
             assertNull(window.question.value)
 
             window.hold("a")
             window.showQuestionsOf("b")
-            assertEquals(
-                "first",
-                window.question.value
-                    ?.request
-                    ?.target,
-            )
+            val first = window.question.filterNotNull().first()
+            assertEquals("first", first.request.target)
 
-            window.question.value?.dismiss()
-            runCurrent()
+            first.dismiss()
             assertEquals(
                 "second",
-                window.question.value
-                    ?.request
-                    ?.target,
+                window.question
+                    .filterNotNull()
+                    .first { it !== first }
+                    .request.target,
             )
+            coroutineContext.cancelChildren()
         }
 
     private fun password(target: String) =

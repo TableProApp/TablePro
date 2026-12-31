@@ -25,6 +25,19 @@ fn wait_until_returns_once_an_idle_source_sets_the_flag() {
     drain_main_context();
 }
 
+/// A condition that walks a large window takes longer than the wait's own timer.
+#[gtk4::test]
+fn wait_until_runs_what_waits_behind_a_slow_condition() {
+    let flag = Rc::new(Cell::new(false));
+    let setter = Rc::clone(&flag);
+    glib::idle_add_local_once(move || setter.set(true));
+    let slow = || {
+        std::thread::sleep(Duration::from_millis(30));
+        flag.get()
+    };
+    assert_eq!(wait_until(Duration::from_secs(2), slow), Ok(()));
+}
+
 #[gtk4::test]
 fn wait_until_times_out_instead_of_blocking() {
     let timeout = Duration::from_millis(50);

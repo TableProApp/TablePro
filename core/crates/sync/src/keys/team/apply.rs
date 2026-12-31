@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
+use tablepro_keys::cert::AccountCertificate;
 use tablepro_keys::encoding::{KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::{Recipient, device_target};
@@ -13,7 +14,7 @@ use super::service_facts::{FactsCache, ServiceFacts};
 use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::{EpochId, ScopeName};
-use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster};
+use crate::api::key_flows::{ArrivalOrder, KeyApplied, KeyArrival, KeyNoticeKind, RefusedObject, Roster, VaultMaker};
 use crate::api::state::{
     KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, StateTxn, StoppedCause, Table,
 };
@@ -46,6 +47,14 @@ pub(crate) struct TeamJudged {
     epoch: Option<EpochId>,
 }
 
+impl TeamJudged {
+    pub(super) fn joined(&self) -> bool {
+        self.events
+            .iter()
+            .any(|event| matches!(event, TeamEvent::Joined { .. }))
+    }
+}
+
 fn parse(record: &PulledRecord) -> Result<KeyObject, KeysError> {
     let fields = record.fields_json.as_deref().ok_or(KeysError::Encoding {
         what: "a key object with no fields",
@@ -73,6 +82,25 @@ fn arrival_order(arrival: &KeyArrival) -> Vec<(&PulledRecord, Result<KeyObject, 
         });
     }
     parsed
+}
+
+fn brings_a_key(records: &[(&PulledRecord, Result<KeyObject, KeysError>)]) -> bool {
+    records
+        .iter()
+        .filter_map(|(_, object)| object.as_ref().ok())
+        .any(|object| matches!(object.id, KeyRecordId::Version(_) | KeyRecordId::Wrap(_)))
+}
+
+// The certificates at the head of `records`, up to the first object of another kind.
+fn certificates_from(records: &[(&PulledRecord, Result<KeyObject, KeysError>)]) -> Vec<AccountCertificate> {
+    records
+        .iter()
+        .filter_map(|(_, object)| object.as_ref().ok())
+        .map_while(|object| match (&object.id, &object.body) {
+            (KeyRecordId::Member { account, av }, KeyBody::Member(body)) => Some(body.certificate(*account, *av)),
+            _ => None,
+        })
+        .collect()
 }
 
 fn merge(into: &mut Progress, from: Progress) {
@@ -104,6 +132,10 @@ impl KeyService {
         let mut txn = self.begin().await?;
         let mut book = self.load_team(&mut *txn, team).await?;
         let before = book.row().cloned();
+        // A vault is joined once the roster read after these objects says who made it, not on an earlier one (0163).
+        if before.is_none() {
+            book.await_founders();
+        }
         // The replay position: the newest version record the server served at or before each place, which the
         // honest server writes by, apart from the version this device verified. Only a pull moves it, from where the
         // engine says the page stands, never back from the one stored (0056, Rollback, In order; 0054, `scopes`).
@@ -117,11 +149,17 @@ impl KeyService {
         // Versions, rings or wraps taken since the last advance. In order, a certificate or the next version record
         // is judged only after what came before it.
         let mut pending = false;
-        for (record, object) in arrival_order(&arrival) {
+        let ordered = arrival_order(&arrival);
+        // A pull that ends before its roster read leaves no older answer for an alert or an approval to join on.
+        if before.is_none() && brings_a_key(&ordered) {
+            self.rosters().forget_maker(team);
+        }
+        let mut in_run = false;
+        for (at, (record, object)) in ordered.iter().enumerate() {
             let object = match object {
                 Ok(object) => object,
                 Err(error) => {
-                    refuse(&mut progress, &record.record_id, error);
+                    refuse(&mut progress, &record.record_id, error.clone());
                     continue;
                 }
             };
@@ -131,14 +169,22 @@ impl KeyService {
                 merge(&mut progress, step);
                 pending = false;
             }
-            self.take_object(&mut *txn, &mut book, &mut cache, &object, &mut progress, &mut outcome)
+            // The certificates that come one after the other are met together: the server copies all a person has when
+            // they join, and only the newest is theirs now (0163).
+            let certificate = matches!(object.id, KeyRecordId::Member { .. });
+            if certificate && !in_run {
+                self.pin_first_met(&mut *txn, arrival.scope, certificates_from(&ordered[at..]))
+                    .await?;
+            }
+            in_run = certificate;
+            self.take_object(&mut *txn, &mut book, &mut cache, object, &mut progress, &mut outcome)
                 .await?;
             let kept = !progress
                 .refused
                 .iter()
                 .any(|refused| refused.record_id == record.record_id);
             if kept {
-                self.note_served(&mut *txn, arrival.scope, &object, record).await?;
+                self.note_served(&mut *txn, arrival.scope, object, record).await?;
             }
             match object.id {
                 KeyRecordId::Member { account, av } => {
@@ -571,10 +617,22 @@ impl KeyService {
             }
             scope
         };
+        // Only for the row of a vault this device holds a version of. A join waits for an answer of its own pass.
+        if roster.vault() == Some(VaultMaker::Unread)
+            && self.team_version(team).await?.is_some()
+            && let Some(maker) = self
+                .rosters()
+                .get(team)
+                .filter(|before| before.epoch() == roster.epoch())
+                .and_then(|before| before.vault())
+        {
+            roster = roster.made_by(maker);
+        }
         self.rosters().put(team, roster.clone());
         if !crate::keys::roster_in_epoch(&roster, &scope) {
             return Ok(());
         }
+        self.judge_unjoined(team).await?;
         self.end_unconfirmable_stop(team, &roster).await?;
         {
             let mut txn = self.begin().await?;
@@ -585,11 +643,15 @@ impl KeyService {
         if self.own_account_in_team_missing(team).await? {
             self.publish_certificates(team, false).await?;
         }
+        self.start_requested(team).await?;
+        self.confirm_added(team, &roster).await?;
         let owed = {
             let mut txn = self.begin().await?;
             self.owes_rotation(&mut *txn, team).await?
         };
-        if (owed || roster.rotation_due) && self.may_rotate_unprompted(team, &roster).await? {
+        let anew = self.founds_anew(team, &roster).await?;
+        let due = owed || roster.rotation_due || anew;
+        if due && self.may_rotate_unprompted(team, &roster, anew).await? {
             let version = self.team_version(team).await?;
             if self.rotation_backs_off(team, version) {
                 return Ok(());
@@ -637,7 +699,7 @@ impl KeyService {
         self.tell_judged(&judged).await
     }
 
-    async fn team_version(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
+    pub(super) async fn team_version(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
         let mut txn = self.begin().await?;
         let book = self.load_team(&mut *txn, team).await?;
         Ok(book.row().map(|row| row.version))
@@ -739,7 +801,7 @@ impl KeyService {
     // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates. So
     // does one that waited for the person at this version, whom only they could tell that nobody is left (0108). One
     // that cannot open the version in force leaves the team to an owner or admin, who reads its report (0100).
-    async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster) -> Result<bool, SyncError> {
+    async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster, anew: bool) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let pending = txn.scan(&RowRange::Table(Table::KeyPending)).await?;
         if pending.iter().any(|row| {
@@ -767,7 +829,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
+        if roster::rotation_left_to_a_member(&book, &mut facts, &others, anew).await? {
             return Ok(false);
         }
         Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)

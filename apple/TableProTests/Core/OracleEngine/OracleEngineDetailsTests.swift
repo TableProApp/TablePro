@@ -190,12 +190,12 @@ struct OracleEngineDetailsTests {
     @Test("Another way through the tunnel is asked for by address, and none is a refusal")
     func forwards() async {
         struct Closed: Error {}
-        let opened = await OracleEngineForwarder.localPort(to: "node2", port: 1_522) { host, port in
+        let opened = await CoreEngineForwarder.localPort(to: "node2", port: 1_522) { host, port in
             #expect(host == "node2")
             #expect(port == 1_522)
             return PluginForwardedEndpoint(host: "127.0.0.1", port: 50_001)
         }
-        let refused = await OracleEngineForwarder.localPort(to: "node2", port: 1_522) { _, _ in throw Closed() }
+        let refused = await CoreEngineForwarder.localPort(to: "node2", port: 1_522) { _, _ in throw Closed() }
         #expect(opened == 50_001)
         #expect(refused == nil)
     }
