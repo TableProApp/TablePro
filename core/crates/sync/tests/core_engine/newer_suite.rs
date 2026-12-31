@@ -332,7 +332,7 @@ fn needs_update<T: std::fmt::Debug>(outcome: Result<T, SyncError>) -> bool {
     )
 }
 
-fn plant(server: &FakeServer, account: AccountId, scope: ScopeName, kind: &str, id: &str) {
+pub(super) fn plant(server: &FakeServer, account: AccountId, scope: ScopeName, kind: &str, id: &str) {
     server.plant(owner_of(scope, account), kind_of(kind), id, newer_body(id));
 }
 

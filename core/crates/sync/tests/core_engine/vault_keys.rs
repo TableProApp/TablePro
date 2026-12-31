@@ -197,16 +197,16 @@ async fn a_request_ends_with_the_vault_and_not_before_the_server_lists_it() {
     assert_eq!(creator.keys.vault_key(vault).await.unwrap(), None);
 }
 
-struct Joining {
+pub(super) struct Joining {
     server: std::sync::Arc<FakeServer>,
-    scope: TeamId,
-    owner_id: AccountId,
-    editor: Device,
+    pub(super) scope: TeamId,
+    pub(super) owner_id: AccountId,
+    pub(super) editor: Device,
 }
 
 // The owner has the key and confirmed the editor, whose device brought the key in while the owner's changed keys had to
 // be accepted first. `vault` makes the scope one the server names no creator of.
-async fn waiting_on_the_owner(vault: Option<TeamId>) -> Joining {
+pub(super) async fn waiting_on_the_owner(vault: Option<TeamId>) -> Joining {
     let server = FakeServer::new();
     let (owner_id, editor_id) = (new_account(), new_account());
     let scope = TeamId(random_uuid().unwrap());
@@ -235,7 +235,7 @@ async fn waiting_on_the_owner(vault: Option<TeamId>) -> Joining {
     }
 }
 
-async fn match_words(device: &Device, account: AccountId) {
+pub(super) async fn match_words(device: &Device, account: AccountId) {
     let shown = device.keys.fingerprint(account).await.unwrap();
     device.keys.words_compared(account, shown.ik).await.unwrap();
 }
