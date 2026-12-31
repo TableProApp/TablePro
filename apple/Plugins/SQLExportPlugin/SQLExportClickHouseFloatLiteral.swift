@@ -1,4 +1,5 @@
 import Foundation
+import TableProPluginKit
 
 // Before 26.7 ClickHouse reads some floats in SQL as the one next to them: `1.66` is stored as 1.6600000000000001
 // (measured on 26.3). JSONExtract reads every one exactly, but a file of it is twice as large and slower to load.
