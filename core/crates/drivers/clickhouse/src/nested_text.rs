@@ -28,6 +28,48 @@ pub(crate) fn server_text(type_text: &str, json: &str) -> Option<String> {
     Some(text)
 }
 
+// `text` of a type that holds nothing but floats, as JSON. Only then does JSONExtract read all that it holds.
+pub(crate) fn float_json(type_text: &str, text: &str) -> Option<String> {
+    let is_float = |name: &str| {
+        matches!(
+            name,
+            "Float32" | "Float64" | "Point" | "Ring" | "LineString" | "MultiLineString" | "Polygon" | "MultiPolygon"
+        )
+    };
+    // An element of a tuple is its type, or its name and its type.
+    let mut names = type_text
+        .split(['(', ')', ','])
+        .filter_map(|part| part.split_whitespace().last());
+    let holds_only_floats = !type_text.contains('`')
+        && names.clone().any(is_float)
+        && names.all(|name| is_float(name) || matches!(name, "Nullable" | "LowCardinality" | "Array" | "Tuple"));
+    if !holds_only_floats {
+        return None;
+    }
+    let mut json = String::new();
+    for part in text.split_inclusive(['(', ')', '[', ']', ',']) {
+        let (word, bracket) = match part.char_indices().last() {
+            Some((at, last)) if "()[],".contains(last) => (&part[..at], Some(last)),
+            _ => (part, None),
+        };
+        match word {
+            "NULL" => json.push_str("null"),
+            "nan" | "inf" | "-inf" => json.extend(["\"", word, "\""]),
+            _ => json.push_str(word),
+        }
+        // A whole number past a UInt64 makes JSONExtract answer nothing.
+        if !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-') {
+            json.push_str(".0");
+        }
+        json.extend(bracket.map(|bracket| match bracket {
+            '(' => '[',
+            ')' => ']',
+            other => other,
+        }));
+    }
+    Some(json)
+}
+
 fn write_value(type_text: &str, json: &RawValue, nullable: bool, depth: usize, out: &mut String) -> Option<()> {
     if depth > MAX_DEPTH {
         return None;
@@ -247,6 +289,29 @@ mod tests {
             ),
         ] {
             assert_eq!(text(type_text, json).as_deref(), Some(expected), "{type_text}");
+        }
+    }
+
+    #[test]
+    fn a_value_of_nothing_but_floats_has_a_json_form() {
+        for (type_text, text, expected) in [
+            ("Point", "(1.66,2)", Some("[1.66,2.0]")),
+            (
+                "Polygon",
+                "[[(1.5,-2),(3e40,4)],[]]",
+                Some("[[[1.5,-2.0],[3e40,4.0]],[]]"),
+            ),
+            (
+                "Tuple(lat Float64, low LowCardinality(Nullable(Float32)))",
+                "(nan,NULL)",
+                Some("[\"nan\",null]"),
+            ),
+            ("Tuple(Float64, Decimal(10, 2))", "(1.5,2)", None),
+            ("Tuple(`Float64` String)", "('1.5')", None),
+            ("Map(String, Float64)", "{'a':1.5}", None),
+            ("Tuple()", "()", None),
+        ] {
+            assert_eq!(float_json(type_text, text).as_deref(), expected, "{type_text}");
         }
     }
 

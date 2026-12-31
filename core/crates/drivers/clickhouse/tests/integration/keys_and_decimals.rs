@@ -339,6 +339,7 @@ async fn a_float_keeps_every_bit_and_finds_its_row() {
             (9.006184501867081e127, 9.561441e17),
             (7.626102389080044e-21, 8.106354e-24),
             (f64::MAX, f32::MAX),
+            (1.66, 6.97),
             (0.5, -0.0),
         ])
         .collect();
@@ -382,5 +383,25 @@ async fn a_float_keeps_every_bit_and_finds_its_row() {
         .collect();
     save(connection.as_ref(), &name, updates).await;
     assert_eq!(rows(connection.as_ref(), &stored).await, expected(1));
+
+    let dialect = connection.dialect();
+    let float = ColumnType::untyped_text("Float64");
+    let literal = |value: Value| dialect.literal(&value, &float).expect("a literal");
+    let literals: Vec<String> = floats
+        .iter()
+        .map(|(wide, narrow)| {
+            let (wide, narrow) = (literal(Value::Float64(*wide)), literal(Value::Float32(*narrow)));
+            format!("({wide}, {narrow}, 2)")
+        })
+        .collect();
+    setup(
+        connection.as_ref(),
+        &[
+            &format!("TRUNCATE TABLE {qualified}"),
+            &format!("INSERT INTO {qualified} VALUES {}", literals.join(", ")),
+        ],
+    )
+    .await;
+    assert_eq!(rows(connection.as_ref(), &stored).await, expected(2));
     connection.close().await.expect("a close");
 }

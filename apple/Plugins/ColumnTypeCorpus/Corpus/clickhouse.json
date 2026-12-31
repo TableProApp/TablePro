@@ -241,6 +241,11 @@
       }
     },
     {
+      "type": "Tuple(lat Float64, lon Float32)",
+      "values": [{"sql": "(1.5, nan)", "cell": "(1.5,nan)"}],
+      "edit": {"text": "(1.66,6.97)", "cell": "(1.66,6.97)"}
+    },
+    {
       "type": "Tuple(Int32, String)",
       "values": [{"sql": "(1, 'x')", "cell": "(1,'x')"}],
       "edit": {"text": "(2,'y')", "cell": "(2,'y')"},
@@ -259,7 +264,7 @@
     {
       "type": "Point",
       "values": [{"sql": "(1.5, 2)", "cell": "(1.5,2)"}],
-      "edit": {"text": "(0,-1)", "cell": "(0,-1)"}
+      "edit": {"text": "(1.66,-1)", "cell": "(1.66,-1)"}
     },
     {
       "type": "Ring",

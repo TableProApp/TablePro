@@ -22,7 +22,7 @@ use crate::array_text::{array_text, float_array_json, float_json, read_array};
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
 use crate::instant_key::{InstantKey, reads_as};
-use crate::nested_text::server_text;
+use crate::nested_text::{float_json as nested_float_json, server_text};
 use crate::param_value::param_name;
 
 /// The characters ClickHouse's lexer reads a backslash before, inside a
@@ -125,7 +125,12 @@ impl SqlDialect for ClickHouseDialect {
     }
 
     fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
-        literal(value)
+        // Before 26.7 the server reads some floats in SQL as the one next to them, as `1.66`.
+        let floats = match self.version() < (26, 7) {
+            true => FloatSql::Json,
+            false => FloatSql::Plain,
+        };
+        literal_with(value, floats)
     }
 
     fn escape_like_text(&self, text: &str) -> String {
@@ -337,6 +342,9 @@ fn text_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Opti
     };
     let type_sql = bind_type(column)?;
     if let Some(text) = server_text(&other.type_name, &other.text) {
+        if let Some(json) = nested_float_json(&other.type_name, &text) {
+            return Ok(Some((format!("JSONExtract({marker}, {})", quoted(&type_sql)), json)));
+        }
         return Ok(Some((cast_one(&marker, &type_sql), format!("[{text}]"))));
     }
     if type_sql == "JSON" || type_sql.starts_with("JSON(") {
@@ -436,7 +444,17 @@ fn column_param_type(column: &ColumnInfo, value: &Value) -> Result<ParamType, Bi
     })
 }
 
+#[derive(Clone, Copy)]
+enum FloatSql {
+    Plain,
+    Json,
+}
+
 pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
+    literal_with(value, FloatSql::Plain)
+}
+
+fn literal_with(value: &Value, floats: FloatSql) -> Result<String, LiteralError> {
     Ok(match value {
         Value::Null => "NULL".to_owned(),
         Value::Bool(flag) => flag.to_string(),
@@ -444,8 +462,8 @@ pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
         Value::Int(int) => int.to_string(),
         Value::UInt(int) => int.to_string(),
         Value::WideInt(int) => int.to_string(),
-        Value::Float32(float) => float_literal(f64::from(*float)).unwrap_or_else(|| float.to_string()),
-        Value::Float64(float) => float_literal(*float).unwrap_or_else(|| float.to_string()),
+        Value::Float32(float) => float_sql(f64::from(*float), float.to_string(), value, "Float32", floats),
+        Value::Float64(float) => float_sql(*float, float.to_string(), value, "Float64", floats),
         Value::Decimal(decimal) if decimal.is_finite() => decimal.to_string(),
         Value::Bytes(bytes) => unhex(bytes),
         Value::Text(text)
@@ -456,7 +474,10 @@ pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
             unhex(text.as_bytes())
         }
         Value::Array(values) => {
-            let items = values.iter().map(literal).collect::<Result<Vec<_>, _>>()?;
+            let items = values
+                .iter()
+                .map(|value| literal_with(value, floats))
+                .collect::<Result<Vec<_>, _>>()?;
             format!("[{}]", items.join(", "))
         }
         Value::Date(Temporal::Infinity | Temporal::NegInfinity)
@@ -473,10 +494,22 @@ pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
         }
         // A Variant, Dynamic or JSON value is the JSON the server wrote,
         // which a string of it does not cast back from.
-        Value::Other(other) if is_raw(&other.type_name) => match server_text(&other.type_name, &other.text) {
-            Some(text) => cast_one(&literal(&Value::Text(format!("[{text}]")))?, &other.type_name),
-            None => format!("JSONExtract({}, {})", quoted(&other.text), quoted(&other.type_name)),
-        },
+        Value::Other(other) if is_raw(&other.type_name) => {
+            let text = server_text(&other.type_name, &other.text);
+            let json = match (&text, floats) {
+                (Some(text), FloatSql::Json) => nested_float_json(&other.type_name, text),
+                (Some(_), FloatSql::Plain) => None,
+                (None, _) => Some(other.text.clone()),
+            };
+            match (json, text) {
+                (None, Some(text)) => cast_one(&literal(&Value::Text(format!("[{text}]")))?, &other.type_name),
+                (json, _) => format!(
+                    "JSONExtract({}, {})",
+                    quoted(&json.unwrap_or_default()),
+                    quoted(&other.type_name)
+                ),
+            }
+        }
         Value::Other(other) => quoted(&other.text),
         other => match value_to_text(other) {
             Some(text) => quoted(&text),
@@ -503,6 +536,16 @@ pub(crate) fn quoted(text: &str) -> String {
 /// cover, written as hex so no byte depends on how a string is lexed.
 fn unhex(bytes: &[u8]) -> String {
     format!("unhex('{}')", tablepro_core::hex::encode_lower(bytes))
+}
+
+// A whole number is read exactly either way.
+fn float_sql(wide: f64, plain: String, value: &Value, type_name: &str, floats: FloatSql) -> String {
+    let is_whole = wide.fract() == 0.0 && wide.abs() < 1e15;
+    match (float_literal(wide), floats, float_json(value)) {
+        (Some(word), _, _) => word,
+        (None, FloatSql::Json, Some(json)) if !is_whole => format!("JSONExtract('{json}', '{type_name}')"),
+        _ => plain,
+    }
 }
 
 /// The words ClickHouse uses for the non-finite floats.
@@ -874,6 +917,47 @@ mod tests {
             literal(&Value::Array(vec![Value::Int(1), Value::Text("a".to_owned())])),
             Ok("[1, 'a']".to_owned())
         );
+    }
+
+    // Measured on 26.3: `1.66` in SQL is stored as 1.6600000000000001.
+    #[test]
+    fn a_float_literal_is_exact_on_a_server_that_rounds_one() {
+        let written = |version: (u32, u32), value: Value| {
+            let info = ServerInfo::new("ClickHouse", "", version.0, version.1, 0);
+            SqlDialect::literal(
+                &ClickHouseDialect::new(&info),
+                &value,
+                &ColumnType::untyped_text("Float64"),
+            )
+            .expect("a literal")
+        };
+        let point = Value::Other(Box::new(tablepro_core::value::OtherValue {
+            type_name: "Point".to_owned(),
+            text: "[1.66,2]".to_owned(),
+        }));
+        for (value, exact, plain) in [
+            (Value::Float64(1.66), "JSONExtract('1.66', 'Float64')", "1.66"),
+            (
+                Value::Float32(1e-20),
+                "JSONExtract('1e-20', 'Float32')",
+                "0.00000000000000000001",
+            ),
+            (Value::Float64(2.0), "2", "2"),
+            (Value::Float64(f64::NAN), "nan", "nan"),
+            (
+                Value::Array(vec![Value::Float64(1.66), Value::Null]),
+                "[JSONExtract('1.66', 'Float64'), NULL]",
+                "[1.66, NULL]",
+            ),
+            (
+                point,
+                "JSONExtract('[1.66,2.0]', 'Point')",
+                r"CAST('[(1.66,2)]', 'Array(Point)')[1]",
+            ),
+        ] {
+            assert_eq!(written((26, 6), value.clone()), exact);
+            assert_eq!(written((26, 7), value), plain);
+        }
     }
 
     #[test]

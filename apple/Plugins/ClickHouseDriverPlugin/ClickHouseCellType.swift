@@ -42,6 +42,7 @@ nonisolated struct ClickHouseCellType {
         switch kind {
         case .float: true
         case .array(let element): element.holdsFloats
+        case .tuple(let fields): !fields.isEmpty && fields.allSatisfy(\.holdsFloats)
         default: false
         }
     }

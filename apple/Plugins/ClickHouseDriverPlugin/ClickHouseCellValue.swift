@@ -62,6 +62,9 @@ nonisolated enum ClickHouseCellValue {
         case (.list(let items), .array(let element)):
             let texts = items.compactMap { floatJSON(of: $0, element) }
             return texts.count == items.count ? "[\(texts.joined(separator: ","))]" : nil
+        case (.list(let items), .tuple(let fields)) where items.count == fields.count:
+            let texts = zip(items, fields).compactMap { floatJSON(of: $0, $1) }
+            return texts.count == items.count ? "[\(texts.joined(separator: ","))]" : nil
         default:
             return nil
         }
