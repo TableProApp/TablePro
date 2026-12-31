@@ -11,6 +11,7 @@ public enum LibraryNodeKind
     Group,
     Connection,
     TeamLibrary,
+    Vault,
     TeamConnection,
     TeamNotice,
 }
@@ -41,6 +42,8 @@ public sealed class LibraryNode
     // A team's copy, which the library does not hold: it opens from the team and takes none of the library's edits.
     public TeamConnectionRow? TeamConnection { get; init; }
 
+    public TeamVaultRow? Vault { get; init; }
+
     // Why a team's connections are missing here, or wait.
     public TeamNoticeRow? TeamNotice { get; init; }
 
@@ -52,6 +55,7 @@ public sealed class LibraryNode
     {
         { TeamConnection: { } row } => $"{Section}/{Kind}/{row.Team}/{row.Id}",
         { TeamNotice: { } notice } => $"{Section}/{Kind}/{notice.Team}",
+        { Vault: { } vault } => $"{Section}/{Kind}/{vault.Id}",
         _ => $"{Section}/{Kind}/{Id}",
     };
 }
@@ -68,21 +72,23 @@ public static class LibraryTree
 
     // Sections in the macOS order, Team Library's copies last; a search drops Favorites and Recent and keeps only the
     // groups holding a match. Words nothing contains are read as abbreviations: Enter opens the first match, so a looser
-    // one never stands beside a connection that contains them. Notices say why a team lists nothing, search aside.
+    // one never stands beside a connection that contains them. Notices say why a team lists nothing, search aside. Vaults
+    // are given once a team has several: each then has its own section, also while it is empty.
     public static IReadOnlyList<LibraryNode> Build(
         LibrarySnapshot snapshot,
         string? query,
         Func<string, string> engineName,
         IReadOnlyList<TeamConnectionRow>? team = null,
-        IReadOnlyList<TeamNoticeRow>? notices = null)
+        IReadOnlyList<TeamNoticeRow>? notices = null,
+        IReadOnlyList<TeamVaultRow>? vaults = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(engineName);
         var words = ConnectionSearch.Words(query);
-        var roots = Build(snapshot, words, engineName, team, words.Count == 0 ? notices : null, abbreviated: false);
+        var roots = Build(snapshot, words, engineName, team, words.Count == 0 ? notices : null, vaults, abbreviated: false);
         return roots.Count > 0 || words.Count == 0
             ? roots
-            : Build(snapshot, words, engineName, team, null, abbreviated: true);
+            : Build(snapshot, words, engineName, team, null, vaults, abbreviated: true);
     }
 
     private static List<LibraryNode> Build(
@@ -91,6 +97,7 @@ public static class LibraryTree
         Func<string, string> engineName,
         IReadOnlyList<TeamConnectionRow>? team,
         IReadOnlyList<TeamNoticeRow>? notices,
+        IReadOnlyList<TeamVaultRow>? vaults,
         bool abbreviated)
     {
         var groups = snapshot.Groups.ToDictionary(group => group.Id);
@@ -149,26 +156,36 @@ public static class LibraryTree
             roots.Add(all);
         }
 
-        var shared = new LibraryNode(LibraryNodeKind.TeamLibrary, TeamSection, null, string.Empty);
-        shared.Children.AddRange((notices ?? []).Select(notice =>
-            new LibraryNode(LibraryNodeKind.TeamNotice, TeamSection, null, notice.TeamName ?? string.Empty)
-            {
-                TeamNotice = notice,
-            }));
-        foreach (var row in team ?? [])
-        {
-            if (ConnectionSearch.Matches(row.Connection, null, engineName(row.Connection.EngineId), words, abbreviated: abbreviated))
-            {
-                shared.Children.Add(new LibraryNode(LibraryNodeKind.TeamConnection, TeamSection, null, row.Name)
+        IEnumerable<LibraryNode> Shared(string? vault) =>
+        [
+            .. (notices ?? []).Where(notice => vault is null || notice.Team == vault).Select(notice =>
+                new LibraryNode(LibraryNodeKind.TeamNotice, TeamSection, null, notice.TeamName ?? string.Empty)
+                {
+                    TeamNotice = notice,
+                }),
+            .. (team ?? [])
+                .Where(row => (vault is null || row.Team == vault) && ConnectionSearch.Matches(
+                    row.Connection,
+                    null,
+                    engineName(row.Connection.EngineId),
+                    words,
+                    abbreviated: abbreviated))
+                .Select(row => new LibraryNode(LibraryNodeKind.TeamConnection, TeamSection, null, row.Name)
                 {
                     TeamConnection = row,
-                });
-            }
-        }
+                }),
+        ];
 
-        if (shared.Children.Count > 0)
+        LibraryNode[] sections = vaults is { Count: > 0 }
+            ? [.. vaults.Select(vault => new LibraryNode(LibraryNodeKind.Vault, TeamSection, null, vault.Title) { Vault = vault })]
+            : [new LibraryNode(LibraryNodeKind.TeamLibrary, TeamSection, null, string.Empty)];
+        foreach (var section in sections)
         {
-            roots.Add(shared);
+            section.Children.AddRange(Shared(section.Vault?.Id));
+            if (section.Children.Count > 0 || (section.Vault is not null && words.Count == 0))
+            {
+                roots.Add(section);
+            }
         }
 
         return roots;

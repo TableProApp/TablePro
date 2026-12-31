@@ -58,6 +58,7 @@ public sealed partial class HomeView : UserControl
     private IReadOnlyList<TeamConnectionRow> _shownTeamRows = [];
     private string _shownTeamDetail = string.Empty;
     private IReadOnlyList<TeamNoticeRow> _shownTeamNotices = [];
+    private IReadOnlyList<(TeamVaultRow Vault, string Detail)> _shownVaults = [];
 
     internal HomeView(Workbench workbench, IShell shell)
     {
@@ -327,7 +328,10 @@ public sealed partial class HomeView : UserControl
 
         var teamRows = TeamConnectionRows();
         _shownTeamNotices = TeamNotices();
-        var emptiness = LibraryScope.Emptiness(_snapshot, teamRows.Count > 0 || _shownTeamNotices.Count > 0);
+        _shownVaults = Vaults();
+        var emptiness = LibraryScope.Emptiness(
+            _snapshot,
+            teamRows.Count > 0 || _shownTeamNotices.Count > 0 || _shownVaults.Count > 0);
         var empty = emptiness != LibraryEmptiness.NotEmpty;
         var firstRun = emptiness == LibraryEmptiness.Library;
         var fromTree = empty ? RowList.FocusedRow(ConnectionTree) : null;
@@ -372,7 +376,13 @@ public sealed partial class HomeView : UserControl
         _rebuilding = true;
         _checking = true;
         var rebuild = ++_rebuild;
-        var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName, teamRows, _shownTeamNotices);
+        var roots = LibraryTree.Build(
+            _snapshot,
+            query,
+            _workbench.EngineName,
+            teamRows,
+            _shownTeamNotices,
+            [.. _shownVaults.Select(shown => shown.Vault)]);
         List<LibraryItem> rows = [.. roots.Select(node => ToItem(node, searching))];
         if (stays)
         {
@@ -503,10 +513,13 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.AllConnections => (Strings.Get("SectionConnections"), string.Empty, Symbol.Library),
             LibraryNodeKind.Group => (node.Title, string.Empty, Symbol.Folder),
             LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), TeamSectionDetail(), Symbol.People),
+            LibraryNodeKind.Vault => (TeamText.Team(node.Title), VaultDetail(node.Vault!), Symbol.People),
             LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
             LibraryNodeKind.TeamNotice => (
-                TeamText.Team(node.Title),
-                TeamEncryptionText.Notice(node.TeamNotice!.Notice, node.TeamNotice.WaitingItems),
+                _shownVaults.Count > 0
+                    ? Strings.Get(TeamLibraryNotices.VaultTitleKey(node.TeamNotice!.Notice))
+                    : TeamText.Team(node.Title),
+                TeamEncryptionText.Notice(node.TeamNotice!.Notice, node.TeamNotice.WaitingItems, node.TeamNotice.InVault),
                 Symbol.Important),
             _ => (node.Title, Describe(node.Connection!), Symbol.Library),
         };
@@ -766,7 +779,8 @@ public sealed partial class HomeView : UserControl
                 AddItem(menu, "MenuDelete", Symbol.Delete, async () => await DeleteConnectionsAsync(targets).ConfigureAwait(true));
             }
         }
-        else if (item.Node.Kind == LibraryNodeKind.TeamLibrary && _workbench.TeamLibrary.Conflicts.Count > 0)
+        else if (item.Node.Kind is LibraryNodeKind.TeamLibrary or LibraryNodeKind.Vault
+            && ConflictsIn(item.Node.Vault?.Id) > 0)
         {
             AddItem(menu, "MenuResolveTeamConflicts", null, async () =>
                 await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true));
@@ -846,7 +860,18 @@ public sealed partial class HomeView : UserControl
     {
         IReadOnlyList<TeamConnectionRow> now = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
         return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && TeamSectionDetail() == _shownTeamDetail
-            && TeamNotices().SequenceEqual(_shownTeamNotices);
+            && TeamNotices().SequenceEqual(_shownTeamNotices) && Vaults().SequenceEqual(_shownVaults);
+    }
+
+    // Each with what its row says beside it, so a change of either builds the rows again.
+    private IReadOnlyList<(TeamVaultRow Vault, string Detail)> Vaults() => _workbench.TeamLibraryAvailable
+        ? [.. _workbench.TeamLibrary.Vaults.Select(vault => (vault, VaultDetail(vault)))]
+        : [];
+
+    private string VaultDetail(TeamVaultRow vault)
+    {
+        var waits = TeamSectionDetail(vault.Id);
+        return waits.Length > 0 || vault.TakesChanges ? waits : Strings.Get("VaultReadOnly");
     }
 
     // Why a team lists no connections here, or why its changes wait.
@@ -860,7 +885,8 @@ public sealed partial class HomeView : UserControl
                     each.Team.TeamId,
                     each.Team.Name,
                     each.Notice!.Value,
-                    each.Team.WaitingItems)),
+                    each.Team.WaitingItems,
+                    each.Team.VaultOf is not null)),
         ]
         : [];
 
@@ -894,15 +920,20 @@ public sealed partial class HomeView : UserControl
     }
 
     // What waits in Team Library, as the macOS section header counts it: conflicts first, then edits not uploaded.
-    private string TeamSectionDetail()
+    // Of one vault, or of everything while there is one Team Library row.
+    private string TeamSectionDetail(string? vault = null)
     {
-        var library = _workbench.TeamLibrary;
-        return library.Conflicts.Count > 0
-            ? Strings.Plural("TeamSectionConflicts", library.Conflicts.Count, library.Conflicts.Count)
-            : library.Unsent.Count > 0
-                ? Strings.Plural("TeamSectionNotUploaded", library.Unsent.Count, library.Unsent.Count)
+        var conflicts = ConflictsIn(vault);
+        var unsent = _workbench.TeamLibrary.Unsent.Count(edit => vault is null || edit.TeamId == vault);
+        return conflicts > 0
+            ? Strings.Plural("TeamSectionConflicts", conflicts, conflicts)
+            : unsent > 0
+                ? Strings.Plural("TeamSectionNotUploaded", unsent, unsent)
                 : string.Empty;
     }
+
+    private int ConflictsIn(string? vault) =>
+        _workbench.TeamLibrary.Conflicts.Count(conflict => vault is null || conflict.Record.Scope == vault);
 
     // What a row shows and opens with: its name, its glyph and the server its detail names.
     private static string Shown(TeamConnectionRow row) => string.Join(
@@ -925,7 +956,10 @@ public sealed partial class HomeView : UserControl
 
         var menu = new MenuFlyoutSubItem
         {
-            Text = Strings.Plural("MenuPublishToTeamLibrary", targets.Count, targets.Count),
+            Text = Strings.Plural(
+                _workbench.TeamLibrary.HasVaults ? "MenuPublishToVault" : "MenuPublishToTeamLibrary",
+                targets.Count,
+                targets.Count),
             Icon = new SymbolIcon(Symbol.Upload),
         };
         AutomationProperties.SetAutomationId(menu, "MenuPublishToTeamLibrary");
@@ -996,7 +1030,7 @@ public sealed partial class HomeView : UserControl
         {
             TeamPublishOutcome.Published or TeamPublishOutcome.Unchanged => InfoBarSeverity.Success,
             TeamPublishOutcome.Queued or TeamPublishOutcome.PublishedWithoutPasswords or TeamPublishOutcome.Waiting
-                or TeamPublishOutcome.NeedsEncryption => InfoBarSeverity.Warning,
+                or TeamPublishOutcome.NeedsEncryption or TeamPublishOutcome.NoVaultKey => InfoBarSeverity.Warning,
             TeamPublishOutcome.Conflicts => InfoBarSeverity.Informational,
             _ => InfoBarSeverity.Error,
         });

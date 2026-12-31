@@ -1013,13 +1013,13 @@ final class MainContentCommandActions: ObservableObject {
         coordinator?.openExportDialogForSelection()
     }
 
-    func exportQueryResults() {
+    func exportQueryResults(rowIDs: [RowID]? = nil) {
         guard let coordinator, coordinator.admitsSheetCommand() else { return }
         if let tab = coordinator.tabManager.selectedTab, tab.tabType == .tableHealth {
             coordinator.openTableHealthExport(forTab: tab.id)
             return
         }
-        coordinator.openExportQueryResultsDialog()
+        coordinator.openExportQueryResultsDialog(rowIDs: rowIDs)
     }
 
     func shareQuery() {

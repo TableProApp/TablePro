@@ -472,7 +472,7 @@ internal sealed class FakeKeyFlows : IKeyFlows
 }
 
 // The team calls as a script, as FakeKeyFlows is: each call noted, its answer set beforehand, Fails throwing once.
-internal sealed class FakeTeamCalls : ITeamCalls
+internal sealed partial class FakeTeamCalls : ITeamCalls
 {
     private readonly Lock _gate = new();
     private readonly List<string> _calls = [];
@@ -570,7 +570,7 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
     public Task<ConnectionSecrets> GetTeamConnectionSecretsAsync(TeamLibraryOwner owner, string teamId, string connectionId)
     {
-        var answer = Answer($"secrets {connectionId}", Secrets.GetValueOrDefault(connectionId) ?? ConnectionSecrets.None, owner);
+        var answer = Answer($"secrets {teamId} {connectionId}", Secrets.GetValueOrDefault(connectionId) ?? ConnectionSecrets.None, owner);
         if (TeamsAfterSecrets is { } after)
         {
             Teams = after;

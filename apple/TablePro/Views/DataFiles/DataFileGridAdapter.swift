@@ -146,8 +146,12 @@ extension DataFileGridAdapter: DataGridActions {
         controller?.isInspectorVisible = true
     }
 
-    func gridExportResults() {
-        owner?.presentExport()
+    func gridExportResults(_ rowIDs: [RowID]) {
+        let keys = rowIDs.compactMap { id -> Int? in
+            guard case .existing(let key) = id else { return nil }
+            return key
+        }
+        owner?.presentExport(selectedKeys: keys)
     }
 
     func gridHideColumn(_ column: DataGridColumn) {

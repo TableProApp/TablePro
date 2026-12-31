@@ -63,12 +63,13 @@ internal static class TeamEncryptionText
         _ => null,
     };
 
-    public static string Notice(TeamLibraryNotice notice, int waitingItems) => notice switch
+    public static string Notice(TeamLibraryNotice notice, int waitingItems, bool inVault = false)
     {
-        TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner =>
-            Strings.Plural("TeamLibraryNotice_" + notice, waitingItems, waitingItems),
-        _ => Strings.Get("TeamLibraryNotice_" + notice),
-    };
+        var key = TeamLibraryNotices.TextKey(notice, inVault);
+        return notice is TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner
+            ? Strings.Plural(key, waitingItems, waitingItems)
+            : Strings.Get(key);
+    }
 
     public static string? NoticeAction(TeamLibraryNoticeAction action) =>
         action == TeamLibraryNoticeAction.None ? null : Strings.Get("TeamLibraryNoticeAction_" + action);

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use tablepro_core::admin::{ProcessAction, ProcessActivity, ProcessList, ServerProcess};
+use tablepro_core::admin::{LockWait, ProcessAction, ProcessActivity, ProcessList, ServerProcess, uptime_seconds};
 use tablepro_core::{Connection, DriverError, EditorSession, RowLimit, RunEnd, RunOptions, UserSql, WorkspaceSettings};
 use tablepro_test_fixtures::OracleFixture;
 use tokio_util::sync::CancellationToken;
@@ -133,6 +133,8 @@ async fn a_login_without_the_grant_gets_the_servers_own_refusal() {
     let refused = listed(limited.as_ref()).await.expect_err("no grant on the views");
 
     assert!(matches!(&refused, DriverError::Server(_)), "{refused:?}");
+    let refused = waits(limited.as_ref()).await.expect_err("no grant on the views");
+    assert!(matches!(&refused, DriverError::Server(_)), "{refused:?}");
     assert_eq!(text(&scalar(limited.as_ref(), "SELECT 1 FROM dual").await), "1");
 }
 
@@ -163,4 +165,102 @@ async fn the_settings_and_the_counters_are_read() {
             "{name}: {value:?}"
         );
     }
+}
+
+async fn waits(connection: &dyn Connection) -> Result<Vec<LockWait>, DriverError> {
+    let dialect = connection.dialect();
+    let activity = dialect.activity().expect("the engine lists its sessions");
+    let sql = activity.lock_waits_sql().expect("a statement");
+    let result = connection
+        .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await?;
+    Ok(LockWait::read(&result))
+}
+
+async fn id_of(session: &dyn EditorSession) -> i64 {
+    let answer = run_ok(session, "SELECT SYS_CONTEXT('USERENV', 'SID') FROM dual").await;
+    text(&answer.rows()[0][0]).parse().expect("a session id")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_wait_names_its_blocker_its_table_and_its_mode() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let admin = administrator(&fixture).await;
+    let (holding, updating, locking) = (
+        session(connection.as_ref()).await,
+        session(connection.as_ref()).await,
+        session(connection.as_ref()).await,
+    );
+    let (holder, updater, locker) = (
+        id_of(holding.as_ref()).await,
+        id_of(updating.as_ref()).await,
+        id_of(locking.as_ref()).await,
+    );
+    run_ok(
+        holding.as_ref(),
+        "CREATE TABLE held (id NUMBER(5), note NUMBER(5)); INSERT INTO held VALUES (1, 0)",
+    )
+    .await;
+    assert!(waits(admin.as_ref()).await.expect("no waits").is_empty());
+    run_ok(
+        holding.as_ref(),
+        "SET TRANSACTION READ WRITE; UPDATE held SET note = 1 WHERE id = 1",
+    )
+    .await;
+
+    let watching = async {
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            seen = waits(admin.as_ref()).await.expect("the lock waits");
+            if seen.len() == 2 && seen.iter().all(|wait| wait.seconds.is_some_and(|waited| waited >= 1)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        run_ok(holding.as_ref(), "ROLLBACK").await;
+        seen
+    };
+    let (_, _, seen) = tokio::join!(
+        run_ok(updating.as_ref(), "UPDATE held SET note = 2 WHERE id = 1"),
+        run_ok(locking.as_ref(), "LOCK TABLE held IN EXCLUSIVE MODE"),
+        watching
+    );
+
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    let of = |id| seen.iter().find(|wait| wait.id == id).expect("the waiting session");
+    let (update, lock) = (of(updater), of(locker));
+    assert_eq!(update.blocked_by, [holder]);
+    assert_eq!(update.lock_type.as_deref(), Some("TX - row lock contention"));
+    assert_eq!(lock.lock_type.as_deref(), Some("TM - contention"));
+    assert!(lock.blocked_by == [holder] || lock.blocked_by == [updater], "{lock:?}");
+    for wait in &seen {
+        assert_eq!(wait.relation.as_deref(), Some("TABLEPRO.HELD"), "{wait:?}");
+        assert_eq!(wait.mode.as_deref(), Some("Exclusive"), "{wait:?}");
+        assert!(wait.seconds.is_some_and(|waited| waited < 60), "{wait:?}");
+        assert_eq!(wait.user.as_deref(), Some("TABLEPRO"), "{wait:?}");
+        assert!(
+            wait.query.as_deref().is_some_and(|query| query.contains("held")),
+            "{wait:?}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn the_uptime_is_the_time_since_the_server_started() {
+    let fixture = start().await;
+    let admin = administrator(&fixture).await;
+    let dialect = admin.dialect();
+    let activity = dialect.activity().expect("the engine lists its sessions");
+    let sql = activity.uptime_sql().expect("a statement");
+
+    let result = admin
+        .query_bound(&statement(sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("the uptime");
+
+    let uptime = uptime_seconds(&result).expect("whole seconds");
+    assert!((0..600).contains(&uptime), "{uptime}");
 }

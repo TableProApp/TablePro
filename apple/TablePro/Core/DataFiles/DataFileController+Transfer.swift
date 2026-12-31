@@ -39,7 +39,7 @@ struct DataFileImportSnapshot: Equatable, Sendable {
 }
 
 extension DataFileController {
-    func exportRequest(title: String, suggestedFileName: String) -> DataSourceExportRequest? {
+    func exportRequest(title: String, suggestedFileName: String, selectedKeys: [Int]? = nil) -> DataSourceExportRequest? {
         guard let table, loadState == .loaded else { return nil }
         let ids = columnNames.ids
         let names = columnNames.displayNames
@@ -64,7 +64,7 @@ extension DataFileController {
         if let displayKeys {
             scopes.append(scope(DataFileExportScopeID.filtered, String(localized: "Filtered Rows (%@)"), .keys(displayKeys)))
         }
-        let selected = selectedRowKeys()
+        let selected = selectedKeys ?? selectedRowKeys()
         if !selected.isEmpty {
             scopes.append(scope(DataFileExportScopeID.selected, String(localized: "Selected Rows (%@)"), .keys(selected)))
         }

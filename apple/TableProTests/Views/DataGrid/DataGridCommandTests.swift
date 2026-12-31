@@ -46,6 +46,7 @@ final class CommandGridOwner: DataGridDataSource, DataGridActions {
     private(set) var hiddenColumns: [String] = []
     private(set) var showAllColumnsRequests = 0
     private(set) var revealMaskedValuesRequests = 0
+    private(set) var exportedRows: [[RowID]] = []
     private(set) var rowsShownAsJSON: [[RowID]] = []
     private(set) var displayOrderRequests = 0
 
@@ -136,6 +137,10 @@ final class CommandGridOwner: DataGridDataSource, DataGridActions {
     func gridNavigateForeignKey(value: String, reference: JSONForeignKeyRef, intent: ReferenceOpenIntent) {
         navigations.append((value, reference.referencedTable, intent))
         navigatedSiblings.append(reference.siblings.map(\.value))
+    }
+
+    func gridExportResults(_ rowIDs: [RowID]) {
+        exportedRows.append(rowIDs)
     }
 
     func gridShowRowsAsJSON(_ rowIDs: [RowID]) {
@@ -383,6 +388,19 @@ struct DataGridRowMenuTests {
         #expect(grid.commands.rowIDs(inside) == [.existing(0), .existing(1)])
         _ = grid.rowMenu(row: 2, displayColumn: 1)
         #expect(grid.model.selection == before)
+    }
+
+    @Test("Export targets the clicked row outside a selection and the selection inside it")
+    func exportUsesMenuScope() throws {
+        let grid = CommandGrid(CommandRows.people, configuration: CommandGrid.editable(commands: [.exportResults]))
+        grid.select(rows: 0...1, columns: 0...0)
+        let selection = grid.model.selection
+        for row in [2, 1] {
+            let menu = grid.rowMenu(row: row, displayColumn: 0)
+            grid.perform(try #require(CommandRows.item(String(localized: "Export Results…"), in: menu)))
+        }
+        #expect(grid.owner.exportedRows == [[.existing(2)], [.existing(0), .existing(1)]])
+        #expect(grid.model.selection == selection)
     }
 
     @Test("A deleted row's menu offers only Undo Delete, which hands the row back to its owner")

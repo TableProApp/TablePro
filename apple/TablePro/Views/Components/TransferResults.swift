@@ -15,13 +15,35 @@ internal enum TransferResults {
 
     internal static let exportSuppressionKey = "hideExportSuccessDialog"
 
-    internal static func exportSucceeded(warnings: [String], notes: [String] = []) -> TransferResult {
-        TransferResult(
+    internal static func exportSucceeded(
+        rowCount: Int = 0,
+        fileName: String? = nil,
+        warnings: [String],
+        notes: [String] = []
+    ) -> TransferResult {
+        let summary = fileName.flatMap { exportSummary(rowCount: rowCount, fileName: $0) }
+        return TransferResult(
             outcome: warnings.isEmpty ? .succeeded : .succeededWithIssues,
             title: warnings.isEmpty
                 ? String(localized: "Export completed")
                 : String(localized: "Export completed with warnings"),
-            message: (notes + warnings).joined(separator: "\n\n")
+            message: ([summary].compactMap { $0 } + notes + warnings).joined(separator: "\n\n")
+        )
+    }
+
+    // Nil for an export that wrote no rows, such as one of structure only.
+    private static func exportSummary(rowCount: Int, fileName: String) -> String? {
+        guard rowCount > 0 else { return nil }
+        let template = rowCount == 1
+            ? String(localized: "%1$@ row written to %2$@.")
+            : String(localized: "%1$@ rows written to %2$@.")
+        return String(format: template, rowCount.formatted(), fileName)
+    }
+
+    internal static func rowsCopied(_ count: Int) -> String {
+        String(
+            format: count == 1 ? String(localized: "%@ row copied") : String(localized: "%@ rows copied"),
+            count.formatted()
         )
     }
 

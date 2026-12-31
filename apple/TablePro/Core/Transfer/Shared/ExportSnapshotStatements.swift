@@ -13,6 +13,10 @@ nonisolated enum ExportSnapshotStatements {
         transactionKeywords.contains(leadingKeyword(of: statement))
     }
 
+    static func opensTransaction(_ statement: String) -> Bool {
+        ["BEGIN", "START"].contains(leadingKeyword(of: statement))
+    }
+
     static func leadingKeyword(of statement: String) -> String {
         var text = Substring(statement)
         while true {

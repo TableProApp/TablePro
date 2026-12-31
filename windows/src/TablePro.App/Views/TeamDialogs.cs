@@ -32,12 +32,13 @@ internal static class TeamDialogs
         // Taken before the dialog waits: a publish under another sign-in never goes.
         var destinations = teams.Select(team => library.Destination(team.TeamId)).ToList();
         var dialog = KeyDialogs.Dialog(owner, "TeamPublishDialog");
-        dialog.Title = Strings.Get("TeamPublishTitle");
+        var inVaults = library.HasVaults;
+        dialog.Title = Strings.Get(inVaults ? "VaultPublishTitle" : "TeamPublishTitle");
         dialog.PrimaryButtonText = Strings.Get("TeamPublishButton");
         dialog.CloseButtonText = Strings.Get("Cancel");
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
         var message = KeyDialogs.Paragraph(string.Empty);
-        var picker = new ComboBox { Header = Strings.Get("TeamPublishTeam"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var picker = new ComboBox { Header = Strings.Get(inVaults ? "VaultPublishVault" : "TeamPublishTeam"), HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(picker, "TeamPublishTeam");
         foreach (var team in teams)
         {
@@ -48,7 +49,11 @@ internal static class TeamDialogs
         void Describe()
         {
             var team = teams[Math.Max(0, picker.SelectedIndex)];
-            message.Text = Strings.Plural("TeamPublishMessage", queries, queries, TeamText.Team(team.Name));
+            message.Text = Strings.Plural(
+                inVaults ? "VaultPublishMessage" : "TeamPublishMessage",
+                queries,
+                queries,
+                TeamText.Team(team.Name));
             keys.Visibility = TeamText.CreatesKeys(team) ? Visibility.Visible : Visibility.Collapsed;
         }
 
@@ -61,7 +66,7 @@ internal static class TeamDialogs
         }
 
         body.Children.Add(message);
-        body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamPublishExplain")));
+        body.Children.Add(KeyDialogs.Paragraph(Strings.Get(inVaults ? "VaultPublishExplain" : "TeamPublishExplain")));
         body.Children.Add(keys);
         dialog.Content = body;
         using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
