@@ -16,7 +16,7 @@ use tablepro_sync::api::state::{
 use tablepro_sync::state::{OLDEST_READER, SCHEMA_VERSION, SEALED_TEAM_READER};
 use uuid::Uuid;
 
-use super::support::{Disk, get, icloud, identity, put, table};
+use super::support::{Disk, account, get, icloud, identity, put, table};
 
 fn store_row() -> Row {
     Row::Store(StoreRow {
