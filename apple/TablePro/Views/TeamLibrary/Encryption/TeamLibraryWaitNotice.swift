@@ -10,12 +10,14 @@ internal enum TeamLibraryWaitAction: Equatable {
     case signIn
     case openEncryption
     case openTeam(id: String, name: String)
+    case openVault(id: String, name: String, teamID: String)
 
     var title: String {
         switch self {
         case .signIn: LicenseNoticeAction.renewSignIn.title
         case .openEncryption: String(localized: "Open Encryption Settings")
         case .openTeam: String(localized: "Open Team Settings")
+        case .openVault: String(localized: "Open Vault Settings")
         }
     }
 
@@ -31,6 +33,8 @@ internal enum TeamLibraryWaitAction: Equatable {
                 pane: .account,
                 routes: [.page(.accountTeams), .team(id: id, name: name)]
             ))
+        case .openVault(let id, let name, let teamID):
+            VaultSettings.open(vault: id, name: name, teamID: teamID)
         }
     }
 }
@@ -43,8 +47,15 @@ internal struct TeamLibraryWaitPresentation: Equatable {
     let action: TeamLibraryWaitAction
 
     init(_ wait: TeamLibraryWait) {
-        let team = TeamLibraryWaitAction.openTeam(id: wait.teamID, name: wait.teamName)
+        let team = wait.vaultOf.map { TeamLibraryWaitAction.openVault(id: wait.teamID, name: wait.teamName, teamID: $0) }
+            ?? .openTeam(id: wait.teamID, name: wait.teamName)
         switch wait.reason {
+        case .vaultKey(let key):
+            let note = VaultText.note(key, for: VaultKeyReader(vaultName: wait.teamName, role: wait.role))
+            severity = note?.severity ?? .info
+            title = note?.text ?? Self.format(String(localized: "You can't open “%@” yet."), wait)
+            detail = note?.detail ?? String(localized: "The vault's settings say what it needs.")
+            action = team
         case .notConfirmed:
             severity = .info
             title = String(localized: "Waiting for an owner or admin to confirm you")
@@ -106,6 +117,17 @@ internal struct TeamLibraryWaitPresentation: Equatable {
             severity = .warning
             title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
             detail = Self.detail(of: stop)
+            action = team
+        // A team's first vault: the core names nobody for it, and the team's page has Compare beside the person.
+        case .compareWords:
+            severity = .warning
+            title = Self.format(String(localized: "Changes to “%@” are waiting"), wait)
+            detail = String(
+                localized: """
+                    There is a newer key, and this Mac uses it once you compare someone's words. Until then you don't see what others \
+                    change. Nothing is lost.
+                    """
+            )
             action = team
         case .keyEnded:
             severity = .warning

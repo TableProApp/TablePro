@@ -190,4 +190,20 @@ struct SettingsTitleResolverTests {
         model.open(SettingsLocation(page: .slashCommands), recordsHistory: true)
         #expect(model.rowReveal.pending?.row == SettingsRow.aiEnabled.id)
     }
+
+    @Test("A vault's page follows a rename, keeps its name while nothing says otherwise, and needs a sign-in")
+    func vaultPage() {
+        var sources = SettingsTitleResolver.Sources(
+            plugins: { [] }, rejectedPlugins: { [] }, providers: { [] }, isSignedIn: { true },
+            isAIEnabled: { true }, isMCPEnabled: { true }, changes: { [] }
+        )
+        let route = SettingsRoute.vault(id: "v1", name: "Production", team: VaultTeam(id: "t1", name: "Acme"))
+        #expect(SettingsTitleResolver(sources: sources).title(for: route) == "Production")
+        #expect(SettingsTitleResolver(sources: sources).isAvailable(route))
+
+        sources.vaultName = { vault, team in vault == "v1" && team == "t1" ? "Prod EU" : nil }
+        sources.isSignedIn = { false }
+        #expect(SettingsTitleResolver(sources: sources).title(for: route) == "Prod EU")
+        #expect(!SettingsTitleResolver(sources: sources).isAvailable(route))
+    }
 }

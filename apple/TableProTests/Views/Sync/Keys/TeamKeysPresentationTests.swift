@@ -237,6 +237,23 @@ struct TeamKeysPresentationTests {
         #expect(notices[3].severity == .error)
     }
 
+    @Test("A vault's page names the vault's key, and leaves out what the key's own note says")
+    func noticesForAVault() {
+        let notices = TeamKeysPresentation.notices(
+            [
+                F.notice("1", .supersededWrap(team: F.teamID)),
+                F.notice("2", .restartHeld(team: F.teamID, signer: F.ana)),
+                F.notice("3", .teamKeyRestarted(team: F.teamID)),
+                F.notice("4", .conflict(scope: F.teamID)),
+            ],
+            team: TeamKeysTeam(id: F.teamID, name: "Production", role: .admin, vaultOf: "Acme"),
+            snapshot: F.snapshot()
+        )
+
+        #expect(notices.map { $0.id } == ["1", "3"])
+        #expect(notices.allSatisfy { $0.text.contains("the vault's key") || $0.text.contains("The vault's key") })
+    }
+
     @Test("A restart by an account the roster does not name says so instead of a name")
     func restartBySomeoneOffTheRoster() {
         let notices = TeamKeysPresentation.notices(
@@ -282,11 +299,12 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysPresentation.secretName("plugin.other") { _ in nil } == String(localized: "Secret"))
     }
 
-    @Test("A person with no name or email reads as unknown, never as an account id")
+    @Test("A person with no name or email reads as unknown, told apart by the end of their account id and never by the whole of it")
     func noRawIds() {
         let member = F.member(F.ana, status: .holder)
 
-        #expect(member.displayName == String(localized: "Unknown person"))
+        #expect(member.displayName == "Unknown person (3B4A51)")
+        #expect(member.displayName != F.member(F.bo, status: .holder).displayName)
         #expect(!TeamKeysPresentation.memberTitle(member).contains(F.ana))
     }
 

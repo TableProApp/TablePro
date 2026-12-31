@@ -11,6 +11,7 @@ internal struct TeamKeysPage: View {
     @StateObject private var model: TeamKeysModel
     @StateObject private var encryption: TeamEncryptionModel
     @ObservedObject private var featureAccess = FeatureAccess.shared
+    @ObservedObject private var vaults = TeamVaults.shared
     private let manage: URL?
     private let openPortal: (URL) -> Void
 
@@ -43,7 +44,7 @@ internal struct TeamKeysPage: View {
     var body: some View {
         Form {
             if signedInWithLicenseKey {
-                licenseKeySignIn
+                TeamLicenseKeySignInSection()
             } else {
                 teamKeys
             }
@@ -59,7 +60,10 @@ internal struct TeamKeysPage: View {
         .accessibilityIdentifier("settings-page-team-keys")
         .task(id: signedInWithLicenseKey) {
             guard !signedInWithLicenseKey else { return }
+            // Offline the last list stays, or none shows: this page is the team's, and says its own failures.
+            async let list = try? vaults.load(model.team.id)
             await model.refresh()
+            _ = await list
             await encryption.refresh()
         }
         .sheet(item: $model.sheet) { sheet in
@@ -117,27 +121,9 @@ internal struct TeamKeysPage: View {
     }
 
     @ViewBuilder
-    private var licenseKeySignIn: some View {
-        Section {
-            AccountKeysStatusRow(
-                symbol: "person.crop.circle",
-                title: LicensePresentation.licenseKeySignInTitle,
-                message: String(
-                    localized: "Sign in to your TablePro account to see this team's members and share passwords with it. This Mac keeps its data."
-                )
-            )
-
-            HStack {
-                Spacer()
-                AccountSignInRenewalButton()
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("team-keys-license-key-sign-in")
-    }
-
-    @ViewBuilder
     private var teamKeys: some View {
+        TeamVaultsSection(team: VaultTeam(id: model.team.id, name: model.team.name), vaults: vaults)
+
         TeamEncryptionSection(model: encryption)
 
         TeamKeyStatusSection(model: model, encrypted: encryption.status.isOn)
@@ -340,7 +326,29 @@ private struct TeamKeyStatusSection: View {
     }
 }
 
-private struct TeamKeyNoticesSection: View {
+// In place of a team's keys, on its page and on a vault's.
+internal struct TeamLicenseKeySignInSection: View {
+    var body: some View {
+        Section {
+            AccountKeysStatusRow(
+                symbol: "person.crop.circle",
+                title: LicensePresentation.licenseKeySignInTitle,
+                message: String(
+                    localized: "Sign in to your TablePro account to see this team's members and share passwords with it. This Mac keeps its data."
+                )
+            )
+
+            HStack {
+                Spacer()
+                AccountSignInRenewalButton()
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("team-keys-license-key-sign-in")
+    }
+}
+
+internal struct TeamKeyNoticesSection: View {
     @ObservedObject var model: TeamKeysModel
 
     var body: some View {
@@ -378,14 +386,19 @@ private struct TeamMembersSection: View {
                     subtitle: TeamKeysPresentation.statusText(of: member),
                     value: TeamKeysPresentation.roleName(member.role)
                 ) {
-                    trailing(member)
+                    TeamMemberKeyButton(model: model, member: member)
                 }
             }
         }
     }
+}
 
-    @ViewBuilder
-    private func trailing(_ member: TeamMemberKeys) -> some View {
+// What this person can do about a member's keys, on the team's page and on a vault's.
+internal struct TeamMemberKeyButton: View {
+    @ObservedObject var model: TeamKeysModel
+    let member: TeamMemberKeys
+
+    var body: some View {
         if model.work == .confirming(member.account) || model.work == .accepting(member.account)
             || model.work == .comparing(member.account) {
             ProgressView()
@@ -415,7 +428,7 @@ private struct TeamMembersSection: View {
     }
 }
 
-private struct TeamStoppedDevicesSection: View {
+internal struct TeamStoppedDevicesSection: View {
     @ObservedObject var model: TeamKeysModel
     let snapshot: TeamKeysSnapshot
 
@@ -473,8 +486,9 @@ private struct TeamStoppedDevicesSection: View {
     }
 }
 
-private struct TeamCredentialsSection: View {
+internal struct TeamCredentialsSection: View {
     let credentials: [TeamCredentialToRotate]
+    var inVault = false
 
     var body: some View {
         Section {
@@ -487,10 +501,15 @@ private struct TeamCredentialsSection: View {
                 )
             }
         } header: {
-            Text("Credentials to Rotate")
+            Text(verbatim: inVault ? String(localized: "Passwords to Change") : String(localized: "Credentials to Rotate"))
         } footer: {
             FormFooter {
-                Text("Someone who left this team could read these before they left. Change them on the database servers, then save the new ones in TablePro.")
+                Text(verbatim: inVault
+                    ? String(localized: """
+                        Someone who is no longer in this vault could read these. Change them on the database servers, then save the new \
+                        ones in the vault's connections.
+                        """)
+                    : String(localized: "Someone who left this team could read these before they left. Change them on the database servers, then save the new ones in TablePro."))
             }
         }
     }

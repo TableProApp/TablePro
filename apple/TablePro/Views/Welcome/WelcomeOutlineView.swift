@@ -12,12 +12,25 @@ internal extension NSPasteboard.PasteboardType {
 }
 
 internal enum WelcomeDragToken {
+    private static let savedSections: [LibrarySectionKind] = [.favorites, .recent, .connections]
+
+    private static func name(of section: LibrarySectionKind) -> String {
+        switch section {
+        case .favorites: "favorites"
+        case .recent: "recent"
+        case .connections: "connections"
+        case .linkedFolders: "linkedFolders"
+        case .teamLibrary: "teamLibrary"
+        case .vault(let id): "vault:\(id)"
+        }
+    }
+
     internal static func encode(_ row: LibraryRowID) -> String? {
         switch row {
         case .group(let id):
             return "group|\(id.uuidString)"
         case .connection(let id, let section) where section.acceptsSavedConnections:
-            return "connection|\(section.rawValue)|\(id.uuidString)"
+            return "connection|\(name(of: section))|\(id.uuidString)"
         default:
             return nil
         }
@@ -31,8 +44,7 @@ internal enum WelcomeDragToken {
             return .group(id)
         case "connection":
             guard parts.count == 3,
-                  let section = LibrarySectionKind(rawValue: parts[1]),
-                  section.acceptsSavedConnections,
+                  let section = savedSections.first(where: { name(of: $0) == parts[1] }),
                   let id = UUID(uuidString: parts[2]) else { return nil }
             return .connection(id, section: section)
         default:

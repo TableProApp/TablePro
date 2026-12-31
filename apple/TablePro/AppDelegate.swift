@@ -175,6 +175,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             LinkedFolderWatcher.shared.start()
         }
         TeamLibrary.shared.start()
+        TeamVaults.shared.start()
         SupportAskCoordinator.shared.start()
     }
 

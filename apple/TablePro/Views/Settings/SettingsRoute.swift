@@ -106,13 +106,15 @@ enum SettingsRoute: Hashable, Sendable {
     case aiProvider(UUID)
     // A team's keys, by its scope name, with the name the Teams page listed it under.
     case team(id: String, name: String)
+    // One of a team's vaults, under the name it had when the page opened.
+    case vault(id: String, name: String, team: VaultTeam)
 
     var pane: SettingsPane {
         switch self {
         case .page(let page): page.parent
         case .plugin, .rejectedPlugin: .plugins
         case .aiProvider: .ai
-        case .team: .account
+        case .team, .vault: .account
         }
     }
 
@@ -127,7 +129,7 @@ enum SettingsRoute: Hashable, Sendable {
         case .plugin: String(localized: "Plugin")
         case .rejectedPlugin(let url): url.deletingPathExtension().lastPathComponent
         case .aiProvider: String(localized: "AI Provider")
-        case .team(_, let name): name
+        case .team(_, let name), .vault(_, let name, _): name
         }
     }
 }
@@ -137,6 +139,7 @@ extension SettingsRoute: SettingsDrillIdentifying {
         switch self {
         case .page(let page): page.drillIdentifier
         case .team(let id, _): "settings-drill-team-\(id)"
+        case .vault(let id, _, _): "settings-drill-vault-\(id)"
         case .plugin, .rejectedPlugin, .aiProvider: nil
         }
     }

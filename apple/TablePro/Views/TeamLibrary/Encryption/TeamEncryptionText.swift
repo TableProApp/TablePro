@@ -459,7 +459,7 @@ internal enum TeamEncryptionText {
     private static func libraryText(_ code: String) -> String? {
         let failure = TeamLibraryFailure(code: code)
         switch failure {
-        case .encryptionOff, .noTeamKey, .notConfirmed, .rotationDue, .keyStopped, .keyEnded, .updateNeeded,
+        case .encryptionOff, .noTeamKey, .noVaultKey, .notConfirmed, .rotationDue, .keyStopped, .keyEnded, .updateNeeded,
              .sealingUndone, .serverTooOld, .writeForbidden, .licenseExpired, .unreadable:
             return TeamLibraryPublishing.failureText(failure)
         case .signedOut where code.hasPrefix("sync.team_library."):

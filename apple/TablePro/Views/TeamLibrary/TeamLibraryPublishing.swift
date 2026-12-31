@@ -150,6 +150,8 @@ internal enum TeamLibraryPublishing {
             return String(localized: "Turn on encryption for this team before sharing. Its owner does that in Settings > Account > Teams.")
         case .noTeamKey:
             return String(localized: "Ask the owner of this team to create its keys.")
+        case .noVaultKey:
+            return String(localized: "This Mac can't use the vault's key. The vault's page in Settings > Account > Teams says what it needs.")
         case .keysNotCreated:
             return String(localized: "TablePro couldn't create this team's keys. Create them in Settings > Account > Teams, then publish again.")
         case .notConfirmed:

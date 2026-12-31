@@ -98,7 +98,7 @@ internal enum TeamLibrarySyncDescription {
         case .offline, .rateLimited, .server:
             return String(format: String(localized: "%@ TablePro tries again shortly."), TeamLibraryPublishing.failureText(failure))
         case .signedOut, .licenseKeySignIn, .unreadable, .writeForbidden, .licenseExpired, .refused, .deletePending,
-             .stateUnreadable, .encryptionOff, .noTeamKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
+             .stateUnreadable, .encryptionOff, .noTeamKey, .noVaultKey, .keysNotCreated, .notConfirmed, .approvalNeeded, .rotationDue,
              .keyStopped, .keyEnded, .updateNeeded, .itemUnreadable, .sealingUndone, .serverTooOld, .unavailable:
             return TeamLibraryPublishing.failureText(failure)
         }
@@ -129,26 +129,55 @@ internal enum TeamLibrarySyncDescription {
 internal struct TeamLibraryHeader: View {
     let title: String
     let font: Font
+    let systemImage: String?
+    let note: String?
+    let showsStatus: Bool
     let resolveConflicts: () -> Void
     @ObservedObject private var library = TeamLibrary.shared
 
-    init(title: String, font: Font, resolveConflicts: @escaping () -> Void) {
+    init(
+        title: String,
+        font: Font,
+        systemImage: String? = nil,
+        note: String? = nil,
+        showsStatus: Bool = true,
+        resolveConflicts: @escaping () -> Void
+    ) {
         self.title = title
         self.font = font
+        self.systemImage = systemImage
+        self.note = note
+        self.showsStatus = showsStatus
         self.resolveConflicts = resolveConflicts
     }
 
     var body: some View {
         HStack(spacing: 6) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(font)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
             Text(title)
                 .font(font)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
+            if let note {
+                Text(note)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(-1)
+            }
             Spacer(minLength: 4)
-            TeamLibrarySyncStatusView(library: library, conflicts: library.conflicts, resolveConflicts: resolveConflicts)
+            if showsStatus {
+                TeamLibrarySyncStatusView(library: library, conflicts: library.conflicts, resolveConflicts: resolveConflicts)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(TeamLibrarySyncDescription.help(for: library.status) ?? "")
+        .help(showsStatus ? TeamLibrarySyncDescription.help(for: library.status) ?? "" : title)
     }
 }
 
