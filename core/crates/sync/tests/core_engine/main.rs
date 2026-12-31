@@ -34,6 +34,7 @@ mod push_back;
 mod recovers_after_restore;
 mod replay;
 mod restored_approval;
+mod settles;
 mod team_encryption;
 mod team_keys;
 mod team_library_sealed;
