@@ -611,7 +611,7 @@ impl KeyService {
         if !crate::keys::roster_in_epoch(&roster, &scope) {
             return Ok(());
         }
-        self.judge_unjoined_vault(team).await?;
+        self.judge_unjoined(team).await?;
         self.end_unconfirmable_stop(team, &roster).await?;
         {
             let mut txn = self.begin().await?;

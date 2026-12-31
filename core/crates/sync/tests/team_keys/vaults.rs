@@ -10,7 +10,7 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, Roster, TeamFlows, VaultKey, VaultKeyEnd, VaultKeyWait, VaultMaker};
 use tablepro_sync::api::scopes::{Role, ScopesAnswer};
-use tablepro_sync::api::state::{Row, RowKey, ScopeRow, TeamScopeRow, VaultRequestRow};
+use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow, TeamScopeRow, VaultRequestRow};
 use tablepro_sync::api::transport::{Proof, RejectedCode, ServiceTransport};
 use tablepro_sync_testing::service::FakeServer;
 
@@ -349,6 +349,38 @@ async fn the_owner_s_app_changes_a_key_whose_creator_counts_no_more() {
             assert_eq!(version(device, t.vault).await, 2, "still there {still_there}");
         }
     }
+}
+
+// The first start after an older app wrote the state file: which team a scope belongs to isn't known until a pass reads
+// it, and ending an alert before that judges every key again.
+#[tokio::test]
+async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
+    let editor_id = new_account();
+    let t = made(&[(editor_id, Role::Editor)]).await;
+    let owner = t.owner.account;
+    compare(&t.creator, owner).await;
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    let editor = member(&t.server, editor_id, "editor-row").await;
+    pass(&editor, t.vault).await.unwrap();
+    pass(&t.creator, t.vault).await.unwrap();
+    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    t.server.set_vault(t.vault, t.team, None);
+    pass(&editor, t.vault).await.unwrap();
+    assert_eq!(said(&editor, t.vault).await, refused(ends_with(owner)));
+
+    let mut txn = editor.txn().await;
+    txn.delete(&RowKey::TeamScope(ScopeName::Team(t.vault))).await.unwrap();
+    txn.commit().await.unwrap();
+    let pin = editor.pin(owner).await.unwrap();
+    editor.put(vec![Row::KeyPin(KeyPinRow { alert: true, ..pin })]).await;
+    let editor = editor.restarted();
+    compare(&editor, owner).await;
+
+    assert!(!editor.pin(owner).await.unwrap().alert);
+    assert!(!editor.service.team_keys(t.vault).await.unwrap().holder);
+    pass(&editor, t.vault).await.unwrap();
+    assert_eq!(said(&editor, t.vault).await, refused(ends_with(owner)));
+    settled(&[&t.owner, &editor, &t.creator], t.vault, 2).await;
 }
 
 async fn settled(devices: &[&Device], vault: TeamId, at: u32) {

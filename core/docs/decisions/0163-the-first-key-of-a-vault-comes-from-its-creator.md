@@ -128,6 +128,7 @@ A creator can leave before the Owner's app ever read the key. The Owner then has
 - **State format 8 adds `vault_requests`:** the vault this device was asked to start a key for, and the epoch it was in. It is a new table in the standard shape, so the oldest reader stays what it was (0105).
 - **A request of another epoch starts nothing.** After a restore, another device may hold a key the server lost.
 - **Back in an older app the request is gone.** 0.93.1 and later open the file, sum the table with the rest and leave it alone. Their first write makes the file their own format, and the next newer build clears the table. The vault still has no key then, and the row says `NoKey`. The creator asks again, or the Owner starts it when they may. Nothing is taken for started, so nothing forks.
+- **Which team a scope belongs to is gone then too.** Until a pass reads the scopes again, the device joins no team it holds no version of, since it may be a vault. This holds for the first start after an update from 0.94.0-beta.1 and earlier as well.
 
 ### After a restore
 

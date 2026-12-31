@@ -84,9 +84,13 @@ impl KeyService {
         ))
     }
 
+    // With neither the scopes row nor a roster, as after an older app wrote the file, it may be a vault: nothing is
+    // joined before the server said.
     pub(super) async fn founders_of(&self, txn: &mut dyn StateTxn, vault: TeamId) -> Result<Founders, SyncError> {
         if !self.is_vault(&mut *txn, vault).await? {
-            return Ok(Founders::Anyone);
+            let told = txn.get(&RowKey::TeamScope(ScopeName::Team(vault))).await?.is_some()
+                || self.rosters().get(vault).is_some();
+            return Ok(if told { Founders::Anyone } else { Founders::Unread });
         }
         let Some(roster) = self.current_roster(txn, vault).await? else {
             return Ok(Founders::Unread);
@@ -272,8 +276,9 @@ impl KeyService {
         }
     }
 
-    // The key objects of a vault came before the device knew who made it, so its join is judged once the roster says.
-    pub(super) async fn judge_unjoined_vault(&self, vault: TeamId) -> Result<(), SyncError> {
+    // The key objects came before the device knew whether this is a vault and who made it, so its join is judged once the
+    // roster says.
+    pub(super) async fn judge_unjoined(&self, vault: TeamId) -> Result<(), SyncError> {
         if self.is_rebuilding() {
             return Ok(());
         }
@@ -281,7 +286,7 @@ impl KeyService {
         let book = self.load_team(&mut *txn, vault).await?;
         if book.row().is_some()
             || book.versions().next().is_none()
-            || !matches!(self.founders_of(&mut *txn, vault).await?, Founders::Named { .. })
+            || self.founders_of(&mut *txn, vault).await? == Founders::Unread
         {
             return Ok(());
         }
