@@ -86,6 +86,12 @@ pub struct TeamLibraryTeamInfo {
     // computer has encrypted them.
     #[uniffi(default = 0)]
     pub waiting_items: u32,
+    // The team this is a vault of, None for a team's first vault. Known after an offline launch too, as `vault_name`.
+    #[uniffi(default = None)]
+    pub vault_of: Option<String>,
+    // What the vault itself is called, first one included. None from a server without vaults.
+    #[uniffi(default = None)]
+    pub vault_name: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -312,6 +318,8 @@ fn team_info(team: TeamLibraryTeam, names: DriverNames) -> TeamLibraryTeamInfo {
         access: team.access.map(TeamAccessTag::from),
         unreadable_items: team.unreadable_items,
         waiting_items: team.waiting_items,
+        vault_of: team.vault_of.map(team_id),
+        vault_name: team.vault_name,
         items: team.items.into_iter().map(|item| item_info(item, names)).collect(),
     }
 }
@@ -1141,6 +1149,8 @@ mod tests {
         let info = team_info(
             TeamLibraryTeam {
                 team: TeamId(Uuid::from_u128(5)),
+                vault_of: None,
+                vault_name: None,
                 name: Some("Acme".to_owned()),
                 role: Some(Role::Editor),
                 writable: true,

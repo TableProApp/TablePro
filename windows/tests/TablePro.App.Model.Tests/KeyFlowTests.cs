@@ -600,7 +600,7 @@ public sealed class KeyFlowTests
         _keys.Reset = FakeKeyFlows.Pending("RESET-1", mine: true);
         _keys.Notices =
         [
-            new KeyNotice("N-1", new KeyNoticeKind.ResetEnded("RESET-0", ResetState.Cancelled)),
+            new KeyNotice("N-1", new KeyNoticeKind.ResetEnded("RESET-0", ResetState.Cancelled, false)),
             new KeyNotice("N-2", new KeyNoticeKind.DeviceRemoved("D-X")),
         ];
 
@@ -686,6 +686,21 @@ public sealed class KeyFlowTests
         Assert.Null(resets.Failure);
         Assert.Equal("Acme", Assert.Single(waiting).TeamName);
         Assert.Empty(resets.TeamsWaiting);
+    }
+
+    [Fact]
+    public async Task TheNoticeOfAResetAfterARestoreAsksForANewRecoveryKey()
+    {
+        var resets = new ResetKeys(Flows, new StepUpRetry(_ => Task.CompletedTask), () => DateTimeOffset.UnixEpoch);
+        _keys.Notices =
+        [
+            new KeyNotice("N-1", new KeyNoticeKind.ResetEnded("RESET-0", ResetState.Active, true)),
+            new KeyNotice("N-2", new KeyNoticeKind.ResetEnded("RESET-1", ResetState.Active, false)),
+        ];
+
+        await resets.LoadAsync();
+
+        Assert.Equal([true, false], resets.Notices.Select(notice => notice.ReplaceRecoveryKey));
     }
 
     [Fact]

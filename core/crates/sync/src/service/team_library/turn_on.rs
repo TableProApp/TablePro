@@ -79,7 +79,7 @@ fn add_unconfirmed(people: &mut Vec<TeamPersonAtRisk>, members: &[MemberKeys]) {
     for member in members {
         let waits = match member.status {
             MemberKeyStatus::AwaitingConfirmation => true,
-            MemberKeyStatus::UpdateNeeded => !member.holder,
+            MemberKeyStatus::UpdateNeeded | MemberKeyStatus::WordsDiffer => !member.holder,
             MemberKeyStatus::NoKeys | MemberKeyStatus::Holder | MemberKeyStatus::Alert => false,
         };
         if !waits {

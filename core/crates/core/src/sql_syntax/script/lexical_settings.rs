@@ -16,7 +16,13 @@ impl LexicalSettings {
             | SqlGrammar::Cql
             | SqlGrammar::Oracle
             | SqlGrammar::Redis
-            | SqlGrammar::Mongo => false,
+            | SqlGrammar::Mongo
+            | SqlGrammar::Surreal
+            | SqlGrammar::Cypher
+            | SqlGrammar::Etcd
+            | SqlGrammar::Elasticsearch
+            | SqlGrammar::Influx
+            | SqlGrammar::Typesense => false,
         };
         Self { backslash_escapes }
     }

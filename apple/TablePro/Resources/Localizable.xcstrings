@@ -18988,6 +18988,9 @@
     "%@ Your changes stay on this Mac until then." : {
 
     },
+    "%@ Your changes stay on this Mac until they're sent." : {
+
+    },
     "%@_name" : {
       "localizations" : {
         "fr" : {
@@ -20614,6 +20617,9 @@
         }
       }
     },
+    "%@'s words don't match" : {
+
+    },
     "%@'s words match" : {
       "localizations" : {
         "fr" : {
@@ -20653,6 +20659,9 @@
           }
         }
       }
+    },
+    "%@'s words or keys didn't match on one of your devices. Compare their words." : {
+
     },
     "%@/s" : {
       "localizations" : {
@@ -79857,6 +79866,16 @@
         }
       }
     },
+    "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ask %1$@ to check their own words under Settings > Account > Teams > %2$@ > Show My Words, then compare them with these."
+          }
+        }
+      }
+    },
     "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these." : {
       "localizations" : {
         "en" : {
@@ -122823,6 +122842,9 @@
         }
       }
     },
+    "Compare Words with %@" : {
+
+    },
     "Compare Words…" : {
       "localizations" : {
         "fr" : {
@@ -149668,6 +149690,9 @@
         }
       }
     },
+    "Couldn't Save That the Words Don't Match" : {
+
+    },
     "Couldn't Save the Change" : {
       "localizations" : {
         "fr" : {
@@ -174736,6 +174761,9 @@
           }
         }
       }
+    },
+    "Don't Use the New Team Key" : {
+
     },
     "Done" : {
       "localizations" : {
@@ -226188,10 +226216,19 @@
     "If someone is standing in for %@, this Mac trusts that person's keys from now on." : {
 
     },
+    "If someone is standing in for %@, this Mac trusts that person's keys from now on. If their words didn't match before, don't accept without comparing." : {
+
+    },
     "If someone is standing in for %1$@, that person can open every password saved for “%2$@”. Only comparing the six words shows it." : {
 
     },
+    "If someone is standing in for %1$@, that person can open every password saved for “%2$@”. Only comparing the six words shows it. If their words didn't match before, don't accept without comparing." : {
+
+    },
     "If someone is standing in for %1$@, that person can open the whole library of “%2$@”: every connection, query and saved password. Only comparing the six words shows it." : {
+
+    },
+    "If someone is standing in for %1$@, that person can open the whole library of “%2$@”: every connection, query and saved password. Only comparing the six words shows it. If their words didn't match before, don't accept without comparing." : {
 
     },
     "If TablePro is part of your work now, please buy a license. Licenses are what pay for the next release." : {
@@ -226932,7 +226969,7 @@
         }
       }
     },
-    "If you got back in with your recovery key, the new admin also has to update TablePro, or click Rotate Team Key… for this team." : {
+    "If you got back in with your recovery key, you don't need an admin. Remove anyone you don't know from the team, then replace your recovery key. You get the team key the next time a teammate who holds it syncs." : {
 
     },
     "If you keep the one in %1$@, %2$@ keeps its copy too." : {
@@ -241780,6 +241817,9 @@
         }
       }
     },
+    "It was changed in both places while it moved." : {
+
+    },
     "It was changed in one place while it moved." : {
 
     },
@@ -252061,6 +252101,9 @@
           }
         }
       }
+    },
+    "Left out until their words match: %@. Compare them on the team page." : {
+
     },
     "Left out until you compare their new keys on the team page: %@." : {
       "localizations" : {
@@ -287412,6 +287455,9 @@
           }
         }
       }
+    },
+    "No keyword" : {
+
     },
     "No License Information" : {
       "localizations" : {
@@ -430270,6 +430316,9 @@
         }
       }
     },
+    "TablePro couldn't reach the server. It finishes the move by itself once it can." : {
+
+    },
     "TablePro couldn't reach the team library." : {
       "localizations" : {
         "fr" : {
@@ -433360,6 +433409,9 @@
           }
         }
       }
+    },
+    "TablePro Sync takes no changes, because your plan or the server's license no longer covers it. They stay on this Mac until it's renewed." : {
+
     },
     "TablePro Sync, end-to-end encryption and team management need it. This Mac keeps its data and stays one of your devices." : {
       "localizations" : {
@@ -438581,6 +438633,12 @@
         }
       }
     },
+    "That code is %1$@'s. Ask %2$@ to show theirs. If this is on %2$@'s own screen, click Words Don't Match." : {
+
+    },
+    "That code is someone else's. Ask %1$@ to show theirs. If this is on %1$@'s own screen, click Words Don't Match." : {
+
+    },
     "That connection is no longer open." : {
       "localizations" : {
         "fr" : {
@@ -439675,6 +439733,9 @@
           }
         }
       }
+    },
+    "That's your own code. Ask %@ to show theirs." : {
+
     },
     "The _id cannot change. Put the original _id back, or insert a new document instead." : {
       "extractionState" : "manual",
@@ -473827,6 +473888,9 @@
     "The server lost your newest keys in a restore. Open TablePro on an approved device to send them back, then try again. If you have none, sign out, sign in again and use the recovery key you had when the backup was made." : {
 
     },
+    "The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key." : {
+
+    },
     "The server may keep part of what it had already done." : {
       "localizations" : {
         "fr" : {
@@ -485082,6 +485146,9 @@
         }
       }
     },
+    "The two copies aren't the same." : {
+
+    },
     "The two results share no column name, so there is nothing to compare." : {
       "localizations" : {
         "fr" : {
@@ -487288,6 +487355,12 @@
           }
         }
       }
+    },
+    "Their words or keys didn't match on one of your devices" : {
+
+    },
+    "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do." : {
+
     },
     "Theme" : {
       "extractionState" : "stale",
@@ -504283,6 +504356,9 @@
           }
         }
       }
+    },
+    "This Mac won't give them the key of any team you share until their words match. Another owner or admin still can. Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server." : {
+
     },
     "This Mac, added %@" : {
       "localizations" : {

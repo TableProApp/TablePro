@@ -120,12 +120,12 @@ public sealed class QueryMoveFlow
 
         try
         {
-            var counted = await CountedAsync(new QueryMoveRequest(selection.Items, selection.Place, QueryPlace.MyQueries))
-                .ConfigureAwait(true);
-            await _library.CopyToMyQueriesAsync(
+            var copies = await _library.CopyToMyQueriesAsync(
                 _library.Destination(team),
                 [.. selection.Items.Select(item => item.Item)]).ConfigureAwait(true);
-            _view.ShowNotice(ShowsElsewhere(counted) ? new QueryMoveNotice(QueryMoveNoticeKind.CopiedElsewhere) : null);
+            _view.ShowNotice(await AnyElsewhereAsync(copies).ConfigureAwait(true)
+                ? new QueryMoveNotice(QueryMoveNoticeKind.CopiedElsewhere)
+                : null);
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
         {
@@ -393,6 +393,23 @@ public sealed class QueryMoveFlow
     private bool ShowsElsewhere(QueryMoveRequest request) => request.Items
         .SelectMany(item => item.ConnectionIds)
         .Any(id => !QueryMoveRequest.IsOf(id, _connectionId));
+
+    // The copies say where they show: the core drops a link to a connection that isn't in this person's list.
+    private async Task<bool> AnyElsewhereAsync(IReadOnlyList<TeamItemRef> copies)
+    {
+        try
+        {
+            var ids = copies.Select(copy => Guid.TryParse(copy.Id, out var id) ? id : Guid.Empty).ToHashSet();
+            var mine = await _mine().ConfigureAwait(true);
+            return mine.Queries.Any(query => ids.Contains(query.Id)
+                && query.ConnectionId is { } connection && connection != _connectionId);
+        }
+        catch (TableProException)
+        {
+            // The copy is made. Only the notice needs this read.
+            return false;
+        }
+    }
 
     private async Task<QueryMoveRequest> CountedAsync(QueryMoveRequest request)
     {

@@ -3,7 +3,7 @@ package app.tablepro.model.browse
 import app.tablepro.ffi.ObjectEntry
 import app.tablepro.ffi.ObjectKindTag
 import app.tablepro.model.MainDispatcherRule
-import kotlinx.coroutines.runBlocking
+import app.tablepro.model.onMain
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -17,7 +17,7 @@ class DefinitionViewModelTest {
 
     @Test
     fun `a trigger shows the statement that makes it`() =
-        runBlocking<Unit> {
+        onMain {
             val trigger = ObjectEntry(schema = null, name = "keep_notes", ObjectKindTag.TRIGGER, parentTable = "notes")
             val definition = DefinitionViewModel(shop.connectionId, database = null, trigger, shop.sessions)
 

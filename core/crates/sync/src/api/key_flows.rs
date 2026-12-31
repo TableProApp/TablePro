@@ -69,6 +69,12 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.resume_genesis")
     }
 
+    // Judges the account key objects this device already holds, once per start: an earlier build may have stopped short
+    // of a change it can follow, and nothing more arrives for that change (0056, A device left out).
+    async fn settle_held(&self) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     // The revoke when online, then the device keys and key device id erased; nothing rotates (D7).
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         unimplemented("keys.sign_out")
@@ -104,10 +110,25 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.fingerprint")
     }
 
-    // A scanned `TPF1:` code against the account's pinned IK; a match counts as a comparison.
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
+    // A scanned `TPF1:` code against the account's pinned IK. `Matches` and `Differs` count as `words_compared` and
+    // `account_words_differ` do; anyone else's code says nothing about the account.
+    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
         let _ = (account, text);
         unimplemented("keys.compare_qr")
+    }
+
+    // The account's words didn't match the person's. Nothing is wrapped to `shown`, the IK of the words they saw, until
+    // a later comparison matches or its key changes (0056, Pins).
+    async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let _ = (account, shown);
+        unimplemented("keys.account_words_differ")
+    }
+
+    // The person compared the account's words another way, as on a call. `shown` is the IK of the words they saw: one
+    // this device no longer pins, one replaced since, or other keys on offer, refuses it (0163).
+    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let _ = (account, shown);
+        unimplemented("keys.words_compared")
     }
 
     // An open key-change alert: the IK pinned and the one offered, each with its words, to compare before accepting.
@@ -420,6 +441,49 @@ pub trait TeamFlows: Send + Sync {
     async fn create_team_keys(&self, team: TeamId) -> Result<(), SyncError> {
         let _ = team;
         unimplemented("keys.create_team_keys")
+    }
+
+    // The person made this vault here, or pressed Set Up in one without a key: this device starts the key, now or in a
+    // later pass, and remembers that across a restart (0163).
+    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
+        let _ = vault;
+        unimplemented("keys.request_vault_key")
+    }
+
+    // Whether this device was asked to start the vault's key and hasn't yet.
+    async fn starts_vault_key(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let _ = vault;
+        Ok(false)
+    }
+
+    // This person just put `account` in the vault. True when this device has its key, or starts it, and wraps it to them
+    // once it read them there, since the person compared them before and no alert is open (0160). Not remembered across a
+    // restart.
+    async fn confirm_once_read(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        let _ = (vault, account);
+        Ok(false)
+    }
+
+    // Whom `confirm_once_read` still waits to read.
+    async fn people_to_confirm(&self) -> Vec<(TeamId, AccountId)> {
+        Vec::new()
+    }
+
+    // `account` is taken out again, by this person or someone else.
+    async fn confirm_no_more(&self, vault: TeamId, account: AccountId) {
+        let _ = (vault, account);
+    }
+
+    // None for a team's first vault, whose key 0056 covers.
+    async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
+        let _ = vault;
+        unimplemented("keys.vault_key")
+    }
+
+    // Whether the next roster has to say who made the vault: until the device holds a version of its key (0163).
+    async fn wants_vault_maker(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let _ = vault;
+        Ok(false)
     }
 
     // This account's current certificate as `key.member`: on joining, with every replace, and after every `av` change.
@@ -752,6 +816,8 @@ pub struct HeldRestart {
     pub signer: AccountId,
     pub signer_ik: Ed25519Public,
     pub words: Fingerprint,
+    // The signer may be on no roster, so their row can't say it.
+    pub words_differed: bool,
 }
 
 // R' as a draft, with the devices a rotation can keep, ticked by default when they can be kept.
@@ -771,10 +837,21 @@ pub struct KeyChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Fingerprint {
+    pub ik: Ed25519Public,
     // Words 0 to 5 of the account's fingerprint.
     pub words: Vec<String>,
     // `TPF1:` and 52 Base32 symbols.
     pub qr: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScannedCode {
+    Matches,
+    Differs,
+    // This account's own.
+    Own,
+    // Another person's this device pinned.
+    Someone(AccountId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -792,24 +869,56 @@ pub struct KeyNotice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyNoticeKind {
     // "Ana replaced her recovery key."
-    RecoveryKeyReplaced { account: AccountId },
+    RecoveryKeyReplaced {
+        account: AccountId,
+    },
     // An alert in every team the account is in.
-    KeysChanged { account: AccountId },
-    TeamKeyRestarted { team: TeamId },
+    KeysChanged {
+        account: AccountId,
+    },
+    TeamKeyRestarted {
+        team: TeamId,
+    },
     // "The team key was started over by Ana. Compare her words before using it." (0064)
-    RestartHeld { team: TeamId, signer: AccountId },
-    ResetPending { reset: ResetId },
+    RestartHeld {
+        team: TeamId,
+        signer: AccountId,
+    },
+    ResetPending {
+        reset: ResetId,
+    },
     // A kind 3 reset a restore lost, which this device proposes again only after a fresh step-up (0065).
-    ResetWaitsForStepUp { reset: ResetId },
-    ResetEnded { reset: ResetId, state: ResetState },
-    DeviceRemoved { device: DeviceRowId },
+    ResetWaitsForStepUp {
+        reset: ResetId,
+    },
+    // With `replace_recovery_key` the server may have gone back to a backup since the keys before the reset, so a
+    // teammate may refuse the new ones until the person replaces the recovery key (0051, Restore).
+    ResetEnded {
+        reset: ResetId,
+        state: ResetState,
+        replace_recovery_key: bool,
+    },
+    DeviceRemoved {
+        device: DeviceRowId,
+    },
     // A wrap or version addressed to one of this account's superseded `av`s: the member copied its certificate again.
-    SupersededWrap { team: TeamId },
+    SupersededWrap {
+        team: TeamId,
+    },
     // A key object at a held id with other fields, or another record at an anchored version.
-    Conflict { scope: ScopeName },
-    ScopeStopped { scope: ScopeName, cause: StoppedCause },
-    ScopeEnded { scope: ScopeName },
-    Locked { cause: LockCause },
+    Conflict {
+        scope: ScopeName,
+    },
+    ScopeStopped {
+        scope: ScopeName,
+        cause: StoppedCause,
+    },
+    ScopeEnded {
+        scope: ScopeName,
+    },
+    Locked {
+        cause: LockCause,
+    },
 }
 
 // What a pull served for the key layer, in revision order on a delta page; a snapshot's go in as one set once the
@@ -1103,6 +1212,117 @@ impl TeamKeys {
             && !others().any(|member| member.role.manages_keys())
             && others().any(|member| member.holder)
     }
+
+    // Nobody else in it can open what it holds, so it is lost to all of them once this account leaves (0160).
+    pub fn only_holder(&self, me: AccountId) -> bool {
+        self.holder && !self.members.iter().any(|member| member.account != me && member.holder)
+    }
+}
+
+// What a vault's row says about its key on this device (0163). `TeamKeys` says the rest once the device holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultKey {
+    // The next pass reads the vault's people, its maker and its key objects. Nobody can do anything meanwhile.
+    Reading,
+    // `by` starts the key: this account with `request_vault_key`, or the person named in their app.
+    NoKey { by: AccountId },
+    // This device was asked to start the key, and starts it once `wait` ends.
+    Starting { wait: VaultKeyWait },
+    // There is a key, and none of it is for the keys this account has now.
+    Unconfirmed { ends: VaultKeyEnd },
+    // This person compares the new words of `account`, who started the vault's key or confirmed this account, or on whom
+    // the version after the one this device has hangs. In that last case what this device writes waits here until then.
+    // The app never offers to accept the new key without comparing: a server can make one up, and it signs validly.
+    KeysChanged { account: AccountId },
+    // The same person, whose words or keys didn't match on one of this account's devices.
+    WordsDiffer { account: AccountId },
+    // Nobody whose key this device can check stands behind the vault's key, so it takes none of it.
+    Refused { ends: VaultKeyEnd },
+    // With `newcomers_wait`, whoever is added may be refused, until it ends that way. Without it this device knows of
+    // nothing that would keep them out.
+    Held { newcomers_wait: Option<VaultKeyEnd> },
+    // This device's key of the vault stopped or ended. `team_keys` says why.
+    Stopped,
+}
+
+// What the Owner does when nothing comes of the people an ending names. Those who used the key come first in it. A wrap
+// alone doesn't show that someone's app took the key, and the app on a new computer may refuse one it had before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultKeyElse {
+    // Adds this person, who may have the key, back as an Admin.
+    AddBack { account: AccountId },
+    // Nobody else may have it. One of the people named used it, or this account did, maybe on another computer. The
+    // Owner deletes the vault only once those apps refused the key too.
+    DeleteOnceRefused,
+    // Nobody else may have it, and nobody saw the people named use it. The Owner deletes the vault if their apps refuse it,
+    // and so do this account's other computers.
+    Delete,
+}
+
+// What comes next for a key this account can't take, or that someone new might not (0163), as far as this device can
+// tell: it reads who holds the key, and not what another device's own person still has to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultKeyEnd {
+    // The app of any of these changes the key in a later pass, or asks its own person first.
+    Opens {
+        people: Vec<AccountId>,
+    },
+    // The key hangs on `account`, whose keys changed or whose words didn't match here. This person settles that, or
+    // takes them out when their words never match. The Owner can't be taken out: see 0163.
+    SettleAlert {
+        account: AccountId,
+    },
+    // This device changes the key once this person confirmed these, who may hold it already.
+    ConfirmFirst {
+        people: Vec<AccountId>,
+    },
+    // The Owner has no keys. They set them up, then one of `by`, who hold the key and may confirm, confirms them.
+    OwnerSetsUpKeys {
+        owner: AccountId,
+        by: Vec<AccountId>,
+    },
+    // One of `by`, who hold the key and may confirm, confirms `account`.
+    Confirm {
+        account: AccountId,
+        by: Vec<AccountId>,
+    },
+    // Only people who may not confirm or sign hold the key: the Owner makes one of them an Admin.
+    MakeAdmin {
+        people: Vec<AccountId>,
+        otherwise: VaultKeyElse,
+    },
+    // The Owner compares words with this person, who signed the key, and takes it. Then their app changes it for
+    // everyone.
+    Compare {
+        with: AccountId,
+    },
+    // Nobody in the vault signed the key. The app of one of these, who hold it, signs the next one in a later pass, and
+    // then the Owner compares words with them. This account alone means another computer of theirs.
+    HolderSigns {
+        people: Vec<AccountId>,
+        otherwise: VaultKeyElse,
+    },
+    // Nobody in the vault can go on. The Owner adds this person back as an Admin, or deletes the vault once that account
+    // is gone.
+    AddBack {
+        account: AccountId,
+    },
+    // Nobody the Owner could add back has it either, so only deleting the vault is left.
+    KeyLost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultKeyWait {
+    // The next pass sends it.
+    Pass,
+    // This person compares the Owner's six words.
+    CompareOwner { owner: AccountId },
+    // The Owner's key changed: this person compares the new words.
+    OwnerKeysChanged { owner: AccountId },
+    // The Owner's words or keys didn't match on one of this account's devices.
+    OwnerWordsDiffer { owner: AccountId },
+    // The vault hasn't got the Owner's newest certificate. The server or the Owner's app brings it.
+    OwnerKeys { owner: AccountId },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1135,6 +1355,9 @@ pub enum MemberKeyStatus {
     Holder,
     // A key-change alert: nothing is wrapped to it until re-confirmed.
     Alert,
+    // Its words didn't match, here or on the device that approved this one, or the two devices pinned other keys for
+    // it. No other keys are on offer: the person compares the pinned ones again (0163).
+    WordsDiffer,
     // Its newest certificate is of a suite this build does not know (0051, Key suites).
     UpdateNeeded,
 }
@@ -1152,6 +1375,19 @@ pub struct Roster {
     // The epoch of the body it came from, the last of the scope's lineage (0051, Epochs). A roster decides nothing
     // in another epoch than the one the device synced the team in.
     epoch: Option<EpochId>,
+    // The vault the roster is of, None for a team's first one.
+    vault: Option<VaultMaker>,
+}
+
+// Who made a vault, as the server lists its vaults (0163). The server can name anyone; what counts is that person's
+// pinned key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VaultMaker {
+    #[default]
+    Unread,
+    // The account is deleted, or the answer names nobody.
+    Gone,
+    Account(AccountId),
 }
 
 impl Roster {
@@ -1165,7 +1401,34 @@ impl Roster {
             stopped: scope.stopped.clone(),
             caught_up: pull.is_some_and(|pull| pull.scope == scope.scope),
             epoch: scope.epochs.last().map(|epoch| epoch.id),
+            vault: scope.is_vault().then(VaultMaker::default),
         }
+    }
+
+    pub fn made_by(mut self, maker: VaultMaker) -> Self {
+        self.vault = self.vault.map(|_| maker);
+        self
+    }
+
+    pub fn vault(&self) -> Option<VaultMaker> {
+        self.vault
+    }
+
+    pub fn owner(&self) -> Option<AccountId> {
+        self.members
+            .iter()
+            .find(|member| member.role == Role::Owner)
+            .map(|member| member.account)
+    }
+
+    // The maker while they manage the vault: one who left, was taken out or got another role founds nothing (0163).
+    pub fn creator(&self) -> Option<&TeamMember> {
+        let Some(VaultMaker::Account(maker)) = self.vault else {
+            return None;
+        };
+        self.members
+            .iter()
+            .find(|member| member.account == maker && member.role.manages_keys())
     }
 
     pub fn caught_up(&self) -> bool {

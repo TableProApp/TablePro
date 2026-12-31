@@ -159,6 +159,7 @@ impl KeyService {
         self.raise_notice(KeyNoticeKind::ResetEnded {
             reset: record.reset,
             state,
+            replace_recovery_key: false,
         })?;
         Ok(())
     }

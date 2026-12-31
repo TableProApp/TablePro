@@ -21,6 +21,7 @@ use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPubl
 use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
 
 use super::device::{Call, Device};
+use super::envelope_life::{envelope, passwords};
 use super::harness::{new_account, typed_back};
 use super::team_library_sealed::{
     CONNECTION, FIRST, LIBRARY_CONNECTION, QUERY, SECOND, World, approve_all, connection, fields, floor, holds, id,
@@ -2137,8 +2138,13 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     world.owner.pass().await;
     editor.pass().await;
 
-    assert_eq!(access(editor).await, Some(TeamAccess::KeyStopped));
+    assert_eq!(access(editor).await, Some(TeamAccess::CompareWords));
     an_edit_waits(&world, editor).await;
+    publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    editor.pass().await;
+    assert_eq!(unsent(editor).await, 2);
+    let sent = world.server.stored(world.scope(), "secret_envelope", &envelope());
+    assert!(sent.is_none());
 
     accept_the_owner_s_new_key(&world, editor).await;
     for _ in 0..2 {
@@ -2146,6 +2152,16 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     }
     assert_eq!(access(editor).await, Some(TeamAccess::Ready));
     assert_eq!(unsent(editor).await, 0);
+    let newest = editor.keys.team_keys(world.team).await.unwrap().version;
+    let newest = newest.map(|version| version.get());
+    assert!(newest > Some(1));
+    assert_eq!(world.body(FIRST)["kv"], json!(newest));
+    for (kind, record) in [(LIBRARY_CONNECTION, id(CONNECTION)), ("secret_envelope", envelope())] {
+        assert_eq!(world.row(kind, &record).fields.unwrap()["kv"], json!(newest), "{kind}");
+    }
+    world.owner.pass().await;
+    approve_all(&world.owner).await;
+    assert_eq!(passwords(&world.owner, &world).await, ["s3cret"]);
 }
 
 // The process dies once the stores took a page and before its commit lands, and the server moves on before the next one.
@@ -2390,7 +2406,10 @@ async fn a_clean_up_after_a_restart_does_not_delete_what_only_the_other_computer
     assert_eq!(removed, 1);
     assert_eq!(world.open(SECOND).await.2, RecordBody::Deleted);
 
-    second.try_pass().await.ok();
+    let second = second
+        .signed_in_again("dev_owner_3", &world.dir.path().join("state"))
+        .await;
+    second.pass().await;
     approve_second(&world, &second).await;
     second.pass().await;
     assert_eq!(sql(&second, world.team, SECOND).as_deref(), Some("select 2"));

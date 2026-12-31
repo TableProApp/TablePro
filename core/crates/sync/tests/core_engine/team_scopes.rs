@@ -22,29 +22,43 @@ fn row(scope: TeamId, team: Option<TeamId>, name: Option<&str>) -> TeamScopeRow 
     }
 }
 
+fn in_order(mut rows: Vec<TeamScopeRow>) -> Vec<TeamScopeRow> {
+    rows.sort_by_key(|row| row.scope);
+    rows
+}
+
 async fn scopes(device: &Device) -> Vec<TeamScopeRow> {
-    device.sync.team_scopes().await.unwrap()
+    in_order(device.sync.team_scopes().await.unwrap())
 }
 
 #[tokio::test]
-async fn a_scope_keeps_its_team_and_name_over_a_restart_until_the_server_says_otherwise() {
+async fn a_scope_keeps_its_name_until_the_server_says_otherwise_and_its_team_for_good() {
     let server = FakeServer::new();
     let (account, team, mac) = owner_with_team(&server).await;
-    assert_eq!(scopes(&mac).await, Vec::new());
+    let first = row(team, None, None);
+    assert_eq!(scopes(&mac).await, vec![first.clone()]);
     let second = TeamId(random_uuid().unwrap());
     server.add_team(second, &[(account, Role::Owner)]);
     server.set_scope_owner(second, Some(team), Some("Finance"));
     mac.pass().await;
 
     let mac = mac.restarted().await;
-    assert_eq!(scopes(&mac).await, [row(second, Some(team), Some("Finance"))]);
+    let listed = |name| in_order(vec![first.clone(), row(second, Some(team), name)]);
+    assert_eq!(scopes(&mac).await, listed(Some("Finance")));
 
     server.set_scope_owner(second, Some(team), Some("Payroll"));
     mac.pass().await;
-    assert_eq!(scopes(&mac).await, [row(second, Some(team), Some("Payroll"))]);
+    assert_eq!(scopes(&mac).await, listed(Some("Payroll")));
     server.set_scope_owner(second, None, None);
     mac.pass().await;
-    assert_eq!(scopes(&mac).await, Vec::new());
+    assert_eq!(scopes(&mac).await, listed(None));
+    server.set_scope_owner(second, Some(second), None);
+    mac.pass().await;
+    assert_eq!(scopes(&mac).await, listed(None));
+    server.set_listed(second, false);
+    server.set_listed(team, false);
+    mac.pass().await;
+    assert_eq!(scopes(&mac).await, [row(second, Some(team), None)]);
 }
 
 // The second scope's owner is a member of the first, so nothing of one may stand in for the other.

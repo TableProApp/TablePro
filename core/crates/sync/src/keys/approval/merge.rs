@@ -217,7 +217,7 @@ fn merge_other_pin(pin: &KeyPinRow, offered: &TrustPin, facts: &dyn MergeFacts, 
             Some((ik, av, passed)) => {
                 row.replaced = merge_replaced(&row.replaced, &passed);
                 row.ik = ik;
-                row.how = tablepro_keys::trust::PinHow::Replaced;
+                row.how = pin.how.after_replace();
                 row.av = if Some(ik) == target { av.max(offered.av) } else { av };
                 merged.replaced.push(pin.account);
             }

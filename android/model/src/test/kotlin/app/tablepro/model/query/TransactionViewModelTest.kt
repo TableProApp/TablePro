@@ -2,10 +2,10 @@ package app.tablepro.model.query
 
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.browse.end
+import app.tablepro.model.onMain
 import app.tablepro.model.session.SessionState
 import app.tablepro.model.workspace.DisconnectQuestion
 import app.tablepro.model.workspace.DisconnectViewModel
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -22,7 +22,7 @@ class TransactionViewModelTest {
 
     @Test
     fun `the bar follows the transaction and says how it ended`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 val bar = TransactionViewModel(key("a"), sessions, queries)
                 query().run("BEGIN")
@@ -36,7 +36,7 @@ class TransactionViewModelTest {
 
     @Test
     fun `what the server says to a commit stays until it is closed`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 val bar = TransactionViewModel(key("a"), sessions, queries)
 
@@ -51,7 +51,7 @@ class TransactionViewModelTest {
 
     @Test
     fun `a commit that failed after the page was left says so when it is opened again`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 val left = TransactionViewModel(key("a"), sessions, queries)
                 left.end(commit = true)
@@ -65,7 +65,7 @@ class TransactionViewModelTest {
 
     @Test
     fun `what a disconnect says of a transaction is not said again by its query`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run(
                     "PRAGMA foreign_keys = ON; " +
@@ -84,7 +84,7 @@ class TransactionViewModelTest {
 
     @Test
     fun `a disconnect with nothing open asks nothing`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run("SELECT 1")
 
@@ -96,7 +96,7 @@ class TransactionViewModelTest {
 
     @Test
     fun `a disconnect asks what to do with each open transaction, and does that`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run("BEGIN; DELETE FROM orders WHERE id = 1")
                 val menu = DisconnectViewModel(id, sessions, queries)
@@ -121,7 +121,7 @@ class TransactionViewModelTest {
 
     @Test
     fun `a disconnect asks before it stops a query`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 val run = query().start(ENDLESS)
                 val menu = DisconnectViewModel(id, sessions, queries)

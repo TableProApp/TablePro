@@ -309,7 +309,14 @@ impl SqlGrammar {
             Self::DuckDb => (COMMON, DUCKDB),
             Self::Cql => (COMMON, CQL),
             Self::Oracle => (COMMON, ORACLE),
-            Self::Redis | Self::Mongo => (&[], &[]),
+            Self::Redis
+            | Self::Mongo
+            | Self::Surreal
+            | Self::Cypher
+            | Self::Etcd
+            | Self::Elasticsearch
+            | Self::Influx
+            | Self::Typesense => (&[], &[]),
         };
         common.iter().chain(own).copied()
     }

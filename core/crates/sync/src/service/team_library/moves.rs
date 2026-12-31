@@ -342,6 +342,34 @@ impl ServiceSync {
         Ok(goes || row.target.is_none())
     }
 
+    // What the folder took and is still on its way, so nothing of it waits on after the folder is back. An item that
+    // asks which copy to keep goes on asking.
+    async fn undo_brought(&self, rows: &[Judged], folder: &Judged, begun: &mut Begun) -> Result<(), SyncError> {
+        let mut inside: Vec<(&Judged, &Placed)> = rows
+            .iter()
+            .filter(|row| (row.from, row.to) == (folder.from, folder.to) && row.row.ended.is_none())
+            .filter(|row| row.verdict != Verdict::Differs)
+            .filter(|row| {
+                let took = &folder.row.brought;
+                took.iter().any(|item| row.row.names(item.kind, &item.id))
+            })
+            .filter_map(|row| Some((row, row.target.as_ref().or(row.source.as_ref())?)))
+            .collect();
+        // Queries first, then the inner folders from the deepest up, each empty by then.
+        inside.sort_by_key(|(row, _)| match row.row.kind {
+            TeamLibraryKind::Folder => (true, row.row.brought.len()),
+            _ => (false, 0),
+        });
+        for (row, item) in inside {
+            if row.row.kind == TeamLibraryKind::Folder {
+                self.undo_folder(row, item, begun).await?;
+            } else {
+                self.undo(row, item, begun).await?;
+            }
+        }
+        Ok(())
+    }
+
     // A folder that still holds something goes back as a move of its own, which takes it once it is empty.
     async fn undo_folder(&self, row: &Judged, item: &Placed, begun: &mut Begun) -> Result<(), SyncError> {
         if !row.can_take_back() || self.holds_nothing(row.to, Some(item)).await? {
@@ -646,9 +674,9 @@ impl ServiceSync {
         self.signed_in()?;
         let session = self.session.lock().await;
         self.finish_saves().await?;
-        let judged = self.judge(session.body.as_ref(), None).await?;
-        let judged = judged
-            .into_iter()
+        let rows = self.judge(session.body.as_ref(), None).await?;
+        let judged = rows
+            .iter()
             .find(|judged| judged.is(answer.from, answer.to, &answer.item))
             .ok_or(SyncError::Unknown { what: "move" })?;
         let source = judged.source.as_ref().ok_or(TeamLibraryError::ItemGone)?.content();
@@ -669,10 +697,11 @@ impl ServiceSync {
                     .filter(|item| item.kind == TeamLibraryKind::Folder);
                 if let Some(folder) = folder {
                     let mut begun = Begun::default();
-                    self.undo_folder(&judged, &folder, &mut begun).await?;
+                    self.undo_brought(&rows, judged, &mut begun).await?;
+                    self.undo_folder(judged, &folder, &mut begun).await?;
                     both = !begun.kept_both.is_empty();
                 } else {
-                    both = !self.undone(&judged).await?;
+                    both = !self.undone(judged).await?;
                 }
             }
             QueryMoveKeep::Target if answer.seen.is_none() => {
@@ -764,8 +793,10 @@ impl ServiceSync {
             held.push(TeamLibraryItem { kind, id, fields });
         }
         let held: Vec<Placed> = held.iter().filter_map(Placed::of_team).collect();
+        let queries = self.personal_adapter(TeamLibraryKind::Query)?;
         let copied: Vec<(Placed, Uuid)> = placed::with_contents(&held, &items)
             .into_iter()
+            .map(|item| item.without_connection(|connection| queries.connection_gone(connection)))
             .map(|item| (item, Uuid::new_v4()))
             .collect();
         let writes: Vec<(TeamLibraryKind, Uuid, Value)> = copied

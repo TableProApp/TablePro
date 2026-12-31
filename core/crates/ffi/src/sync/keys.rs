@@ -13,7 +13,7 @@ use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
-    ReviewedMember, TeamFlows, TeamKeys,
+    ReviewedMember, TeamFlows, TeamKeys, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
 };
 use tablepro_sync::keys::KeyService;
 use tablepro_sync_host::engines::ServiceEngine;
@@ -99,8 +99,20 @@ pub enum SignOutOutcomeTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FingerprintInfo {
+    // The identity these words stand for, as base64url: `account_words_differ` and `words_compared` take it.
+    pub ik: String,
     pub words: Vec<String>,
     pub qr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ScannedCodeInfo {
+    Matches,
+    Differs,
+    // This account's own code, which says nothing about the member.
+    Own,
+    // The code of another person this device knows, which says nothing about the member either.
+    Someone { account: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -129,23 +141,55 @@ pub enum StopCauseTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyNoticeKindTag {
-    RecoveryKeyReplaced { account: String },
+    RecoveryKeyReplaced {
+        account: String,
+    },
     // This account's recovery key was replaced, from this device or another of the account's (core ADR 0056, Replace
     // Recovery Key). The person sees it as their own, never as a teammate's.
     OwnRecoveryKeyReplaced,
-    KeysChanged { account: String },
-    TeamKeyRestarted { team: String },
-    RestartHeld { team: String, signer: String },
-    ResetPending { reset: String },
+    KeysChanged {
+        account: String,
+    },
+    TeamKeyRestarted {
+        team: String,
+    },
+    RestartHeld {
+        team: String,
+        signer: String,
+    },
+    ResetPending {
+        reset: String,
+    },
     // A kind 3 reset a restore lost, proposed again only after a fresh step-up (core ADR 0065).
-    ResetWaitsForStepUp { reset: String },
-    ResetEnded { reset: String, state: ResetStateTag },
-    DeviceRemoved { device: String },
-    SupersededWrap { team: String },
-    Conflict { scope: String },
-    ScopeStopped { scope: String, cause: StopCauseTag },
-    ScopeEnded { scope: String },
-    Locked { cause: LockCauseTag },
+    ResetWaitsForStepUp {
+        reset: String,
+    },
+    // With replace_recovery_key teammates may refuse the new keys until the recovery key is replaced (core ADR 0051,
+    // Restore).
+    ResetEnded {
+        reset: String,
+        state: ResetStateTag,
+        replace_recovery_key: bool,
+    },
+    DeviceRemoved {
+        device: String,
+    },
+    SupersededWrap {
+        team: String,
+    },
+    Conflict {
+        scope: String,
+    },
+    ScopeStopped {
+        scope: String,
+        cause: StopCauseTag,
+    },
+    ScopeEnded {
+        scope: String,
+    },
+    Locked {
+        cause: LockCauseTag,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -285,6 +329,9 @@ pub enum MemberKeyStatusTag {
     AwaitingConfirmation,
     Holder,
     Alert,
+    // The member's words didn't match, here or on another of this account's devices, or two of them pinned other keys for
+    // it. The person compares again: `account_fingerprint`, then `words_compared`.
+    WordsDiffer,
     // The member's keys are of a kind only a newer app reads.
     UpdateNeeded,
 }
@@ -340,6 +387,7 @@ pub struct HeldRestartInfo {
     pub signer: String,
     pub signer_ik: String,
     pub words: FingerprintInfo,
+    pub words_differed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -368,6 +416,116 @@ pub struct CredentialToRotateInfo {
     pub connection_name: Option<String>,
     pub connection_driver: Option<String>,
     pub field: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VaultPersonInfo {
+    pub account: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub is_self: bool,
+}
+
+// What a vault's row says about its key on this device, and who can move it on (0163).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyInfo {
+    // The next pass answers. Nobody can do anything meanwhile.
+    Reading,
+    // `by` starts the key, with `request_vault_key` when that is this account.
+    NoKey { by: VaultPersonInfo },
+    // This device was asked to start the key, and does once `wait` ends.
+    Starting { wait: VaultKeyWaitInfo },
+    // There is a key, and none of it is for the keys this account has now.
+    Unconfirmed { ends: VaultKeyEndInfo },
+    // This person compares the new words of `person` first, and only then accepts the key, as compared. Don't offer to
+    // accept it without: a server can make one up. The vault may have opened here before: its key changed since, and
+    // what's written here waits until then.
+    KeysChanged { person: VaultPersonInfo },
+    // The words or keys of `person` didn't match on one of this account's devices. They are compared again: `words_compared`.
+    WordsDiffer { person: VaultPersonInfo },
+    // Nobody whose key this device can check stands behind the vault's key.
+    Refused { ends: VaultKeyEndInfo },
+    // With `newcomers_wait`, whoever is added may be refused until it ends that way.
+    Held { newcomers_wait: Option<VaultKeyEndInfo> },
+    // This device's key of the vault stopped or ended. `team_keys` says why.
+    Stopped,
+}
+
+// What the Owner does when nothing comes of the people an ending names. Name those people first, and this second.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyElseInfo {
+    // Adds this person back as an Admin.
+    AddBack { person: VaultPersonInfo },
+    // One of the people used the key, or this account did, maybe on another computer. Deleting the vault is left only
+    // once those apps don't open it either, as after a change of computer.
+    DeleteOnceRefused,
+    // The people were only given the key. If none of their apps opens it, nor another computer of this account, deleting
+    // the vault is left.
+    Delete,
+}
+
+// What comes next for a key this account can't take, or that someone new might not (0163).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyEndInfo {
+    // The app of any of these changes the key in a later pass, or asks its own person first.
+    Opens {
+        people: Vec<VaultPersonInfo>,
+    },
+    // This account settles the open alert on `person`: `account_key_change`, or `words_compared` when the row of the
+    // person says their words didn't match. When they never match, an Owner or Admin takes `person` out. The Owner can't
+    // be taken out: they replace their recovery key, and this account compares the new words.
+    SettleAlert {
+        person: VaultPersonInfo,
+    },
+    // This account confirms these, who may have the key already. Then this device changes it.
+    ConfirmFirst {
+        people: Vec<VaultPersonInfo>,
+    },
+    // The Owner sets up their keys, then one of `by` confirms them.
+    OwnerSetsUpKeys {
+        owner: VaultPersonInfo,
+        by: Vec<VaultPersonInfo>,
+    },
+    // One of `by` confirms `person`.
+    Confirm {
+        person: VaultPersonInfo,
+        by: Vec<VaultPersonInfo>,
+    },
+    // Only these have the key and none of them may confirm anyone: the Owner makes one of them an Admin.
+    MakeAdmin {
+        people: Vec<VaultPersonInfo>,
+        otherwise: VaultKeyElseInfo,
+    },
+    // The Owner compares words with this person: `words_compared`, or their code.
+    Compare {
+        with: VaultPersonInfo,
+    },
+    // Once the app of one of these synced twice, the Owner has someone to compare words with. When it names this account
+    // alone, another of their computers may have the key: they open TablePro there first.
+    HolderSigns {
+        people: Vec<VaultPersonInfo>,
+        otherwise: VaultKeyElseInfo,
+    },
+    // The Owner adds `person` back as an Admin, or deletes the vault once that account is gone.
+    AddBack {
+        person: VaultPersonInfo,
+    },
+    // Nobody is known who still has the key. The Owner deletes the vault.
+    KeyLost,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyWaitInfo {
+    // The next pass sends it.
+    Pass,
+    // This person compares the Owner's six words: `words_compared`, or their code with `compare_fingerprint_qr`.
+    CompareOwner { owner: VaultPersonInfo },
+    // The Owner's key changed, and this person answers that first: `account_key_change`.
+    OwnerKeysChanged { owner: VaultPersonInfo },
+    // The Owner's words or keys didn't match on one of this account's devices. They are compared again: `words_compared`.
+    OwnerWordsDiffer { owner: VaultPersonInfo },
+    // The vault lacks the Owner's newest certificate, which the server or the Owner's app brings.
+    OwnerKeys { owner: VaultPersonInfo },
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -413,6 +571,79 @@ impl SyncService {
 
     pub(super) fn names_account(&self) -> Option<tablepro_account::Account> {
         self.host.account().cloned()
+    }
+}
+
+pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: AccountId) -> VaultKeyInfo {
+    let person = |account: AccountId| {
+        let person = names.person(vault, account);
+        VaultPersonInfo {
+            account: account.to_wire(),
+            name: person.name,
+            email: person.email,
+            is_self: account == me,
+        }
+    };
+    let all = |people: Vec<AccountId>| people.into_iter().map(person).collect();
+    let other = |otherwise| match otherwise {
+        VaultKeyElse::AddBack { account } => VaultKeyElseInfo::AddBack {
+            person: person(account),
+        },
+        VaultKeyElse::DeleteOnceRefused => VaultKeyElseInfo::DeleteOnceRefused,
+        VaultKeyElse::Delete => VaultKeyElseInfo::Delete,
+    };
+    let ends = |end| match end {
+        VaultKeyEnd::Opens { people } => VaultKeyEndInfo::Opens { people: all(people) },
+        VaultKeyEnd::SettleAlert { account } => VaultKeyEndInfo::SettleAlert {
+            person: person(account),
+        },
+        VaultKeyEnd::ConfirmFirst { people } => VaultKeyEndInfo::ConfirmFirst { people: all(people) },
+        VaultKeyEnd::OwnerSetsUpKeys { owner, by } => VaultKeyEndInfo::OwnerSetsUpKeys {
+            owner: person(owner),
+            by: all(by),
+        },
+        VaultKeyEnd::Confirm { account, by } => VaultKeyEndInfo::Confirm {
+            person: person(account),
+            by: all(by),
+        },
+        VaultKeyEnd::MakeAdmin { people, otherwise } => VaultKeyEndInfo::MakeAdmin {
+            people: all(people),
+            otherwise: other(otherwise),
+        },
+        VaultKeyEnd::Compare { with } => VaultKeyEndInfo::Compare { with: person(with) },
+        VaultKeyEnd::HolderSigns { people, otherwise } => VaultKeyEndInfo::HolderSigns {
+            people: all(people),
+            otherwise: other(otherwise),
+        },
+        VaultKeyEnd::AddBack { account } => VaultKeyEndInfo::AddBack {
+            person: person(account),
+        },
+        VaultKeyEnd::KeyLost => VaultKeyEndInfo::KeyLost,
+    };
+    match key {
+        VaultKey::Reading => VaultKeyInfo::Reading,
+        VaultKey::NoKey { by } => VaultKeyInfo::NoKey { by: person(by) },
+        VaultKey::Starting { wait } => VaultKeyInfo::Starting {
+            wait: match wait {
+                VaultKeyWait::Pass => VaultKeyWaitInfo::Pass,
+                VaultKeyWait::CompareOwner { owner } => VaultKeyWaitInfo::CompareOwner { owner: person(owner) },
+                VaultKeyWait::OwnerKeysChanged { owner } => VaultKeyWaitInfo::OwnerKeysChanged { owner: person(owner) },
+                VaultKeyWait::OwnerWordsDiffer { owner } => VaultKeyWaitInfo::OwnerWordsDiffer { owner: person(owner) },
+                VaultKeyWait::OwnerKeys { owner } => VaultKeyWaitInfo::OwnerKeys { owner: person(owner) },
+            },
+        },
+        VaultKey::Unconfirmed { ends: how } => VaultKeyInfo::Unconfirmed { ends: ends(how) },
+        VaultKey::Stopped => VaultKeyInfo::Stopped,
+        VaultKey::KeysChanged { account } => VaultKeyInfo::KeysChanged {
+            person: person(account),
+        },
+        VaultKey::WordsDiffer { account } => VaultKeyInfo::WordsDiffer {
+            person: person(account),
+        },
+        VaultKey::Refused { ends: how } => VaultKeyInfo::Refused { ends: ends(how) },
+        VaultKey::Held { newcomers_wait } => VaultKeyInfo::Held {
+            newcomers_wait: newcomers_wait.map(ends),
+        },
     }
 }
 
@@ -602,9 +833,23 @@ impl SyncService {
             .await
     }
 
-    pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<bool, CoreError> {
+    pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<ScannedCodeInfo, CoreError> {
         let account = account_arg(&account)?;
-        self.on_keys(move |keys| async move { keys.compare_qr(account, text).await })
+        self.on_keys(move |keys| async move { keys.compare_qr(account, text).await.map(ScannedCodeInfo::from) })
+            .await
+    }
+
+    // `ik` is the one of the words the person saw. Nothing is shared with it until a later comparison matches or the
+    // account's keys change.
+    pub async fn account_words_differ(&self, account: String, ik: String) -> Result<(), CoreError> {
+        let (account, shown) = (account_arg(&account)?, ik_arg(&ik)?);
+        self.on_keys(move |keys| async move { keys.account_words_differ(account, shown).await })
+            .await
+    }
+
+    pub async fn words_compared(&self, account: String, ik: String) -> Result<(), CoreError> {
+        let (account, shown) = (account_arg(&account)?, ik_arg(&ik)?);
+        self.on_keys(move |keys| async move { keys.words_compared(account, shown).await })
             .await
     }
 
@@ -866,6 +1111,32 @@ impl SyncService {
             let team_keys = engine.keys.team_keys(team).await?;
             let names = engine.names(account.as_ref(), &[team]).await;
             Ok(team_keys_info(team_keys, &names, engine.keys.account()))
+        })
+        .await
+    }
+
+    // None for a team's first vault, whose key `team_keys` tells about.
+    pub async fn vault_key(&self, vault: String) -> Result<Option<VaultKeyInfo>, CoreError> {
+        let vault = team_arg(&vault)?;
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let Some(key) = engine.keys.vault_key(vault).await? else {
+                return Ok(None);
+            };
+            let names = engine.names(account.as_ref(), &[vault]).await;
+            Ok(Some(vault_key_info(key, vault, &names, engine.keys.account())))
+        })
+        .await
+    }
+
+    // Asks this device to start the vault's key. It remembers that until the key is there or someone else may start it.
+    pub async fn request_vault_key(&self, vault: String) -> Result<VaultKeyInfo, CoreError> {
+        let vault = team_arg(&vault)?;
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let key = engine.keys.request_vault_key(vault).await?;
+            let names = engine.names(account.as_ref(), &[vault]).await;
+            Ok(vault_key_info(key, vault, &names, engine.keys.account()))
         })
         .await
     }

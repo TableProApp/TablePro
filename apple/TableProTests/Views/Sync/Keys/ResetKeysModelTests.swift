@@ -154,6 +154,28 @@ struct ResetKeysModelTests {
         #expect(model.teamsWaiting?.message.contains("Ops") == true)
     }
 
+    @Test("A finished reset that follows a restore asks for a new recovery key in its notice")
+    func finishedResetAfterRestore() async throws {
+        service.update {
+            $0.notices = [
+                F.notice("n1", .resetEnded(reset: "reset-0", state: .active, replaceRecoveryKey: true)),
+                F.notice("n2", .resetEnded(reset: "reset-1", state: .active, replaceRecoveryKey: false)),
+            ]
+        }
+        let model = model()
+
+        await model.load()
+
+        #expect(model.notices == [
+            ResetNotice(id: "n1", kind: .endedAfterRestore),
+            ResetNotice(id: "n2", kind: .ended(.active)),
+        ])
+        let notice = try #require(model.notices.first)
+        #expect(notice.text.contains(String(localized: "Your keys were reset.")))
+        #expect(notice.text.contains("replace your recovery key"))
+        #expect(notice.severity == .warning)
+    }
+
     @Test("A finished reset that reached every team says nothing more")
     func finishedResetEverywhere() async {
         let model = model(now: R.held)
@@ -170,7 +192,7 @@ struct ResetKeysModelTests {
         service.update { state in
             state.pending = R.pending(state: .cancelled)
             state.notices = [
-                F.notice("n1", .resetEnded(reset: "reset-0", state: .superseded)),
+                F.notice("n1", .resetEnded(reset: "reset-0", state: .superseded, replaceRecoveryKey: false)),
                 F.notice("n2", .keysChanged(account: F.ana)),
                 F.notice("n3", .resetWaitsForStepUp(reset: "reset-1")),
             ]
@@ -191,7 +213,7 @@ struct ResetKeysModelTests {
         let accountChanges = PassthroughSubject<Void, Never>()
         service.update { state in
             state.pending = R.pending(mine: false)
-            state.notices = [F.notice("n1", .resetEnded(reset: "reset-0", state: .cancelled))]
+            state.notices = [F.notice("n1", .resetEnded(reset: "reset-0", state: .cancelled, replaceRecoveryKey: false))]
         }
         let model = ResetKeysModel(
             service: service,

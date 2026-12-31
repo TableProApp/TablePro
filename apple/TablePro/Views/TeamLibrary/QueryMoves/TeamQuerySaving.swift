@@ -62,7 +62,7 @@ internal enum TeamQuerySaving {
                 note(TeamLibraryPublishing.Message(
                     title: String(localized: "Not Sent Yet"),
                     text: String(
-                        format: String(localized: "%@ Your changes stay on this Mac until then."),
+                        format: String(localized: "%@ Your changes stay on this Mac until they're sent."),
                         TeamLibraryPublishing.failureText(failure)
                     ),
                     isError: false,

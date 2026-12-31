@@ -84,7 +84,7 @@ internal static partial class Mapping
     };
 
     public static KeyFingerprint Fingerprint(Native.FingerprintInfo fingerprint) =>
-        new([.. fingerprint.Words], fingerprint.Qr);
+        new(fingerprint.Ik, [.. fingerprint.Words], fingerprint.Qr);
 
     public static QrModules Modules(Native.QrModulesInfo modules) => new(checked((int)modules.Size), [.. modules.Dark]);
 
@@ -97,7 +97,10 @@ internal static partial class Mapping
         Native.KeyNoticeKindTag.RestartHeld held => new KeyNoticeKind.RestartHeld(held.Team, held.Signer),
         Native.KeyNoticeKindTag.ResetPending pending => new KeyNoticeKind.ResetPending(pending.Reset),
         Native.KeyNoticeKindTag.ResetWaitsForStepUp waits => new KeyNoticeKind.ResetWaitsForStepUp(waits.Reset),
-        Native.KeyNoticeKindTag.ResetEnded ended => new KeyNoticeKind.ResetEnded(ended.Reset, State(ended.State)),
+        Native.KeyNoticeKindTag.ResetEnded ended => new KeyNoticeKind.ResetEnded(
+            ended.Reset,
+            State(ended.State),
+            ended.ReplaceRecoveryKey),
         Native.KeyNoticeKindTag.DeviceRemoved removed => new KeyNoticeKind.DeviceRemoved(removed.Device),
         Native.KeyNoticeKindTag.SupersededWrap superseded => new KeyNoticeKind.SupersededWrap(superseded.Team),
         Native.KeyNoticeKindTag.Conflict conflict => new KeyNoticeKind.Conflict(conflict.Scope),

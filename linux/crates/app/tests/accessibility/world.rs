@@ -21,6 +21,7 @@ use tablepro_test_support::FakeSecretVault;
 
 /// Long enough for a page to settle on a loaded CI runner.
 const WAIT: Duration = Duration::from_secs(20);
+const WAKE_EVERY: Duration = Duration::from_millis(10);
 
 /// One application with a saved connection in its list. Its id is its
 /// own, so a TablePro the developer has open never answers for it on the
@@ -114,14 +115,25 @@ impl Drop for World {
 /// Run the main context until `ready` holds.
 pub fn wait_until(what: &str, mut ready: impl FnMut() -> bool) -> Result<(), String> {
     let context = glib::MainContext::default();
-    let wake = glib::timeout_add_local(Duration::from_millis(10), || glib::ControlFlow::Continue);
+    // Below every other source. At the default priority, which is above GTK's drawing, a condition slower than the
+    // interval left the timer always due, and no frame ran until the time was up.
+    let wake = glib::timeout_add_local_full(WAKE_EVERY, glib::Priority::LOW, || glib::ControlFlow::Continue);
     let deadline = Instant::now() + WAIT;
+    // A slow condition waits as long as it took before it runs again, so what it waits for gets half the time.
+    let mut next_check = Instant::now();
     let outcome = loop {
-        if ready() {
-            break Ok(());
-        }
-        if Instant::now() >= deadline {
-            break Err(format!("timed out waiting for {what}"));
+        let now = Instant::now();
+        if now >= next_check || now >= deadline {
+            if ready() {
+                break Ok(());
+            }
+            if now >= deadline {
+                break Err(format!("timed out waiting for {what}"));
+            }
+            let took = now.elapsed();
+            if took >= WAKE_EVERY {
+                next_check = Instant::now() + took;
+            }
         }
         context.iteration(true);
     };

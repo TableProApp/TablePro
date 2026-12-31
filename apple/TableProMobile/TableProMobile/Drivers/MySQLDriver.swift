@@ -824,6 +824,10 @@ nonisolated enum MySQLSessionTransaction {
 // MARK: - MySQL Actor (thread-safe C API access)
 
 private actor MySQLActor {
+    // Connector/C blocks its thread for a whole statement, and Swift's own pool has about one thread per core.
+    nonisolated private let queue = DispatchSerialQueue(label: "com.TablePro.mobile.mysql")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
     nonisolated let killer = MySQLStatementKiller()
     private var mysql: UnsafeMutablePointer<MYSQL>?
 

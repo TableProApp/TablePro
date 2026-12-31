@@ -1,0 +1,19 @@
+[package]
+name = "tablepro-driver-spanner"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+async-trait.workspace = true
+secrecy.workspace = true
+tablepro-core.workspace = true
+tablepro-gcp-auth.workspace = true
+tablepro-net.workspace = true
+tokio = { workspace = true, features = ["rt"] }
+tokio-util.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

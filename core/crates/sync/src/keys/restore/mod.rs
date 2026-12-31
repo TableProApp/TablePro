@@ -434,21 +434,29 @@ impl KeyService {
         if scope_info(&body, ScopeName::Personal).is_none_or(|personal| personal.epochs.len() < 2) {
             return Ok(false);
         }
+        let mut txn = self.begin().await?;
+        Ok(self.written_epoch(txn.as_mut(), av).await? != Some(body.epoch))
+    }
+
+    // The epoch the own certificate at `av` was written in, None when it can't be read.
+    pub(crate) async fn written_epoch(
+        &self,
+        txn: &mut dyn StateTxn,
+        av: Version,
+    ) -> Result<Option<EpochId>, SyncError> {
         let id = KeyRecordId::Account {
             account: self.account(),
             av,
         };
         let key = RecordKey::new(ScopeName::Personal, KindName::parse(id.kind().name())?, id.to_wire());
-        let mut txn = self.begin().await?;
-        let written = match txn.get(&RowKey::Base(key)).await? {
+        Ok(match txn.get(&RowKey::Base(key)).await? {
             Some(Row::Base(base)) => base.epoch,
             // This device wrote it and has not pulled it back yet.
             _ => match txn.get(&RowKey::Scope(ScopeName::Personal)).await? {
                 Some(Row::Scope(row)) => row.epoch,
                 _ => None,
             },
-        };
-        Ok(written != Some(body.epoch))
+        })
     }
 
     // The key objects of the personal scope and of each team this sign-in still reaches, with the team rows, each

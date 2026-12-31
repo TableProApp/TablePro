@@ -291,6 +291,7 @@ public class TableViewModel
 
         private suspend fun read(wanted: Wanted) {
             val before = uiState.value.page
+            val lastCount = counting
             mutableUiState.update { it.copy(view = wanted.view, isReading = true, error = null) }
             try {
                 val session = session()
@@ -314,7 +315,7 @@ public class TableViewModel
                         )
                     show(page, view, editor)
                 }
-                if (before == null || wanted.refresh) estimate(session)
+                if (before == null || wanted.refresh) estimate(session, lastCount)
             } catch (error: TableProException) {
                 mutableUiState.update { it.copy(isReading = false, error = error) }
             }
@@ -386,8 +387,13 @@ public class TableViewModel
             before?.close()
         }
 
-        private suspend fun estimate(session: DatabaseSession) {
+        private suspend fun estimate(
+            session: DatabaseSession,
+            lastCount: Job?,
+        ) {
             val estimate = session.rowEstimate(address.table)
+            // A count that was asked for during this read knows better.
+            if (counting !== lastCount) return
             mutableUiState.update {
                 val isAtEnd = it.page?.countAtEnd(it.cutAt) != null
                 it.copy(rowCount = if (isAtEnd) it.rowCount else estimate.toCount(it.rowCount))

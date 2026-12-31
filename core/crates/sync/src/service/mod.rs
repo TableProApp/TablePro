@@ -17,6 +17,7 @@ mod status;
 mod stores;
 mod team_library;
 mod transfers;
+mod vaults;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
@@ -35,7 +36,7 @@ use crate::adapters::conflict::Conflicts;
 use crate::api::adapter::StoreStamp;
 use crate::api::control::{PassReason, SyncCategories, SyncPhase, SyncStatus, Unsynced};
 use crate::api::error::SyncError;
-use crate::api::ids::{EpochId, RecordKey, ScopeName};
+use crate::api::ids::{EpochId, IdempotencyKey, RecordKey, ScopeName};
 use crate::api::key_flows::{KeyFlows, KeyState, LockCause};
 use crate::api::scopes::{LineageEpoch, ScopeInfo, ScopesBody, SignInMethod};
 use crate::api::state::{
@@ -99,6 +100,8 @@ pub struct ServiceSync {
     signal: ChangeSignal,
     // The key version of each team this engine last reported stopped.
     reported: Mutex<BTreeMap<TeamId, Version>>,
+    // The vaults asked for whose answer hasn't come, by team and name.
+    making_vaults: Mutex<HashMap<(TeamId, String), IdempotencyKey>>,
     events: Option<Arc<dyn EngineEvents>>,
     // Changed only under the session lock, so one pass and one decision each see one mode.
     mode: Mutex<ServiceMode>,
@@ -347,6 +350,7 @@ impl ServiceSync {
             leaving: AtomicUsize::new(0),
             signal: ChangeSignal::new(parts.journal.wake().clone()),
             reported: Mutex::default(),
+            making_vaults: Mutex::default(),
             journal: parts.journal,
             events: parts.events,
             mode: Mutex::new(parts.mode),
@@ -682,6 +686,9 @@ impl ServiceSync {
             read_to_end: HashSet::new(),
             report: PassReport::default(),
         };
+        if let Err(error) = self.keys.settle_held().await {
+            tracing::debug!(code = error.code(), "the held account keys wait for the next pass");
+        }
         self.read_key_state(&mut ctx).await?;
         self.read_sealing(&mut ctx).await?;
         ctx.report.unsealed_server = ctx.unsealed_server;

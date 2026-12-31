@@ -3,6 +3,7 @@ package app.tablepro.model.history
 import app.tablepro.ffi.HistoryStatusTag
 import app.tablepro.model.MainDispatcherRule
 import app.tablepro.model.browse.end
+import app.tablepro.model.onMain
 import app.tablepro.model.query.QueryKey
 import app.tablepro.model.query.Shop
 import app.tablepro.model.query.reach
@@ -10,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -33,7 +33,7 @@ class HistoryViewModelTest {
 
     @Test
     fun `runs come by day, and a new one shows up by itself`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 val history = history()
                 assertTrue((history.reach { it is HistoryContent.Loaded } as HistoryContent.Loaded).days.isEmpty())
@@ -48,7 +48,7 @@ class HistoryViewModelTest {
 
     @Test
     fun `the search and the failed filter work together`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run("SELECT * FROM orders")
                 query().run("SELECT * FROM missing")
@@ -73,7 +73,7 @@ class HistoryViewModelTest {
 
     @Test
     fun `the list grows as it is scrolled`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 repeat(60) { query().run("SELECT $it") }
                 val history = history()
@@ -87,7 +87,7 @@ class HistoryViewModelTest {
 
     @Test
     fun `a statement opens in a query of its own and does not run`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 val history = history()
 
@@ -105,7 +105,7 @@ class HistoryViewModelTest {
 
     @Test
     fun `an entry goes alone, and clear takes the rest`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run("SELECT 1")
                 query().run("SELECT 2")
@@ -138,7 +138,7 @@ class HistoryViewModelTest {
 
     @Test
     fun `an entry that was deleted comes back while it can`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run("SELECT 1")
                 val history = history()
@@ -153,14 +153,14 @@ class HistoryViewModelTest {
                 history.delete(entry.id)
                 history.deletedShown()
 
-                core.history.changes.reach { runBlocking { stored().isEmpty() } }
+                core.history.changes.reach { stored().isEmpty() }
                 history.entries(0)
             }
         }
 
     @Test
     fun `leaving the page deletes what was about to go`() =
-        runBlocking<Unit> {
+        onMain {
             with(shop) {
                 query().run("SELECT 1")
                 val history = history()
@@ -168,7 +168,7 @@ class HistoryViewModelTest {
 
                 history.end()
 
-                core.history.changes.reach { runBlocking { stored().isEmpty() } }
+                core.history.changes.reach { stored().isEmpty() }
             }
         }
 

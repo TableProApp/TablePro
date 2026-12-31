@@ -8,10 +8,14 @@ use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::scope_key::{KeyRef, Start};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::key_flows::{AccountFlows, DeviceFlows, KeyState, LockCause, ResetKind, TeamFlows};
+use tablepro_sync::api::state::{KeyTrust, Table};
 use tablepro_sync::api::transport::TransportError;
 use tablepro_sync_testing::FakeServer;
 
-use crate::harness::{Device, approve, new_account, owned_team, personal_key, propose_reset, stored, stored_in_team};
+use crate::harness::{
+    Device, approve, new_account, opened_with, owned_team, personal_key, propose_reset, put_rows, stored,
+    stored_in_team, v,
+};
 
 // A rotation from `device` that keeps no other device, as a removal of every other device would.
 pub async fn rotate_keeping_only_self(device: &Device, recovery: &SecretString) {
@@ -1862,4 +1866,35 @@ async fn a_device_that_signs_out_while_a_replace_draft_is_open_is_not_kept() {
         }
     );
     assert_eq!(a.av().await, 1);
+}
+
+// The keys an earlier build held but never followed are followed only from a file the device trusts.
+#[tokio::test]
+async fn held_keys_wait_for_a_file_the_device_trusts() {
+    let rebuild = KeyTrust::Rebuild {
+        checkpoint: Box::default(),
+    };
+    for doubted in [KeyTrust::Unanchored, rebuild] {
+        let case = format!("{doubted:?}");
+        let server = FakeServer::new();
+        let account = new_account();
+        let a = Device::new(&server, account, "dev_a").await;
+        let r = a.genesis().await;
+        let b = Device::new(&server, account, "dev_b").await;
+        approve(&b, &a).await;
+        let keep = vec![key_device(&b).await];
+        let review = a.service.begin_removal(r, Vec::new()).await.unwrap();
+        a.service.finish_removal(review.review, keep, Vec::new()).await.unwrap();
+        a.pull().await;
+        put_rows(&b, a.rows(Table::KeyObjects).await).await;
+
+        let b = b.reopen(opened_with(doubted)).await;
+        b.service.settle_held().await.unwrap();
+        let before = b.pin(account).await.unwrap().av;
+        let b = b.reopen(opened_with(KeyTrust::Trusted)).await;
+        b.service.settle_held().await.unwrap();
+
+        assert_eq!(before, v(1), "{case}");
+        assert_eq!(b.pin(account).await.unwrap().av, v(2), "{case}");
+    }
 }

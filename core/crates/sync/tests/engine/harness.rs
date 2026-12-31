@@ -356,6 +356,8 @@ impl Clock for TestClock {
 pub struct Wire {
     pub client: FakeClient,
     drop_next_push: AtomicBool,
+    // What the server answers every push with while set.
+    pub refuse_pushes: Mutex<Option<TransportError>>,
     // How many more pushes the network carries.
     pub pushes_left: AtomicUsize,
     pub lose_next_answer: AtomicBool,
@@ -391,6 +393,7 @@ impl Wire {
         Arc::new(Self {
             client,
             drop_next_push: AtomicBool::new(false),
+            refuse_pushes: Mutex::default(),
             pushes_left: AtomicUsize::new(usize::MAX),
             lose_next_answer: AtomicBool::new(false),
             offline: AtomicBool::new(false),
@@ -465,6 +468,21 @@ fn network() -> TransportError {
     }
 }
 
+// What a push can fail with while the pull before it went through.
+pub fn refusals() -> Vec<TransportError> {
+    vec![
+        TransportError::RateLimited {
+            retry_after_ms: Some(1_000),
+        },
+        TransportError::Server {
+            status: 503,
+            code: "http_503".to_owned(),
+            retry_after_ms: None,
+        },
+        network(),
+    ]
+}
+
 #[async_trait]
 impl Transport for Wire {
     async fn pull(&self, request: PullRequest) -> Result<PulledPage, TransportError> {
@@ -511,6 +529,9 @@ impl Transport for Wire {
         }
         if let Some(key) = &batch.idempotency_key {
             lock(&self.keys).push(key.clone());
+        }
+        if let Some(error) = lock(&self.refuse_pushes).clone() {
+            return Err(error);
         }
         if self.drop_next_push.swap(false, Ordering::SeqCst) {
             return Err(network());

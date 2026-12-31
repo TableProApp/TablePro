@@ -17,10 +17,11 @@ use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::adapters::team_library::{TeamEnvelopeAdapter, TeamLibraryAdapter};
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, PulledWriter, RecordAdapter, StoreStamp};
 use tablepro_sync::api::control::PassReason;
+use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::AdapterError;
-use tablepro_sync::api::ids::{DeviceRowId, KindName, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState};
-use tablepro_sync::api::scopes::ScopesAnswer;
+use tablepro_sync::api::ids::{DeviceRowId, IdempotencyKey, KindName, ScopeName};
+use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState, VaultMaker};
+use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::secrets::{DeviceSecrets, SecretRef};
 use tablepro_sync::api::state::{Row, RowKey, RowRange, ScopeRow, StateFiles, StateIdentity, StateStore, Table};
 use tablepro_sync::api::team_library::{SignInGuard, TeamLibraryPolicy};
@@ -28,8 +29,9 @@ use tablepro_sync::api::transport::{
     ChangeOp, ChangeOutcome, ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage,
     PushAnswer, PushBatch, RejectedCode, RowKeyDevice, ServiceTransport, Transport, TransportError,
 };
+use tablepro_sync::api::vaults::{self, TeamVaults};
 use tablepro_sync::engine::{Adapters, EngineHooks, Journal, StopSignal, SystemClock, Wake};
-use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts};
+use tablepro_sync::keys::{Clock, KeyService, KeyServiceParts, open_service_state};
 use tablepro_sync::service::{PassReport, ServiceMode, ServiceParts, ServiceSync};
 use tablepro_sync::state::SqliteStateFiles;
 use tablepro_sync_testing::{FakeClient, FakeDeviceStore, FakeServer, MemoryStateFiles};
@@ -61,6 +63,11 @@ pub struct Wire {
     marker_refused: AtomicBool,
     items_refused: Mutex<Option<RejectedCode>>,
     envelopes_refused: Mutex<Option<RejectedCode>>,
+    vaults_unanswered: AtomicBool,
+    next_vaults_unanswered: AtomicBool,
+    vault_made_unheard: AtomicBool,
+    vault_refused: Mutex<Option<TransportError>>,
+    removal_unheard: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -78,6 +85,7 @@ pub enum Call {
     Push(ScopeName),
     ReportStopped(TeamId),
     WithdrawStopped(TeamId),
+    VaultMakers(TeamId),
     RevokeKeyDevice,
     RemoveDeviceRow,
     RowsWithKeyDevices,
@@ -99,6 +107,11 @@ impl Wire {
             marker_refused: AtomicBool::new(false),
             items_refused: Mutex::new(None),
             envelopes_refused: Mutex::new(None),
+            vaults_unanswered: AtomicBool::new(false),
+            next_vaults_unanswered: AtomicBool::new(false),
+            vault_made_unheard: AtomicBool::new(false),
+            vault_refused: Mutex::new(None),
+            removal_unheard: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -162,6 +175,30 @@ impl Wire {
     // Every item is refused with `code` and never lands, until it is None again. Envelopes land.
     pub fn refuse_items(&self, code: Option<RejectedCode>) {
         *self.items_refused.lock().unwrap() = code;
+    }
+
+    // Every list of a team's vaults fails to load, until it is false again.
+    pub fn fail_vault_lists(&self, fail: bool) {
+        self.vaults_unanswered.store(fail, Ordering::SeqCst);
+    }
+
+    pub fn fail_next_vault_list(&self) {
+        self.next_vaults_unanswered.store(true, Ordering::SeqCst);
+    }
+
+    // The next vault is made, and its answer lost.
+    pub fn lose_next_vault_made(&self) {
+        self.vault_made_unheard.store(true, Ordering::SeqCst);
+    }
+
+    // The next vault asked for is refused, and none is made.
+    pub fn refuse_next_vault(&self, error: TransportError) {
+        *self.vault_refused.lock().unwrap() = Some(error);
+    }
+
+    // The next person taken out of a vault is out, and the answer lost.
+    pub fn lose_next_removal(&self) {
+        self.removal_unheard.store(true, Ordering::SeqCst);
     }
 
     // The same of every envelope. Items land.
@@ -375,6 +412,74 @@ impl ServiceTransport for Wire {
     async fn withdraw_stopped(&self, team: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         self.sent(Call::WithdrawStopped(team));
         self.client.withdraw_stopped(team, proof).await
+    }
+
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
+        self.sent(Call::VaultMakers(team));
+        self.link()?;
+        if self.next_vaults_unanswered.swap(false, Ordering::SeqCst) || self.vaults_unanswered.load(Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the list did not load".to_owned(),
+            });
+        }
+        self.client.vault_makers(team).await
+    }
+
+    async fn vaults(&self, team: TeamId) -> Result<TeamVaults, TransportError> {
+        self.link()?;
+        self.client.vaults(team).await
+    }
+
+    async fn create_vault(
+        &self,
+        team: TeamId,
+        name: String,
+        key: IdempotencyKey,
+        proof: DpopKey,
+    ) -> Result<vaults::Vault, TransportError> {
+        self.link()?;
+        if let Some(error) = self.vault_refused.lock().unwrap().take() {
+            return Err(error);
+        }
+        let made = self.client.create_vault(team, name, key, proof).await?;
+        if self.vault_made_unheard.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
+        Ok(made)
+    }
+
+    async fn rename_vault(&self, vault: TeamId, name: String, proof: DpopKey) -> Result<vaults::Vault, TransportError> {
+        self.link()?;
+        self.client.rename_vault(vault, name, proof).await
+    }
+
+    async fn put_vault_person(
+        &self,
+        vault: TeamId,
+        account: AccountId,
+        role: Role,
+        proof: DpopKey,
+    ) -> Result<vaults::Vault, TransportError> {
+        self.link()?;
+        self.client.put_vault_person(vault, account, role, proof).await
+    }
+
+    async fn remove_vault_person(&self, vault: TeamId, account: AccountId, proof: Proof) -> Result<(), TransportError> {
+        self.link()?;
+        self.client.remove_vault_person(vault, account, proof).await?;
+        if self.removal_unheard.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.link()?;
+        self.client.delete_vault(vault, proof).await
     }
 
     async fn remove_device_row(
@@ -771,11 +876,9 @@ impl Device {
         device
     }
 
-    // Started again over a state file on disk that holds every row this one had. Also returns the file's path.
-    pub async fn on_disk(mut self, dir: &std::path::Path) -> (Self, std::path::PathBuf) {
-        let files = SqliteStateFiles::at(dir.to_path_buf(), Arc::clone(&self.device_store) as _);
-        let identity = self.state.identity().clone();
-        let state = files.open(identity.clone()).await.unwrap();
+    // Every row this one's state file holds, copied to a file on disk.
+    async fn copied_to(&self, files: &SqliteStateFiles) {
+        let state = files.open(self.state.identity().clone()).await.unwrap();
         let mut from = self.state.begin().await.unwrap();
         let mut into = state.begin().await.unwrap();
         for table in Table::SYNC.into_iter().chain(Table::KEY) {
@@ -785,7 +888,32 @@ impl Device {
         }
         drop(from);
         into.commit().await.unwrap();
-        self.state = state;
+    }
+
+    // Signed in again after the server removed the row: the new one takes the state file over (0081).
+    pub async fn signed_in_again(mut self, row: &str, dir: &std::path::Path) -> Self {
+        let device_store = Arc::clone(&self.device_store) as Arc<dyn HostDeviceStore>;
+        let files = SqliteStateFiles::at(dir.to_path_buf(), Arc::clone(&device_store));
+        self.copied_to(&files).await;
+        self.row = DeviceRowId(row.to_owned());
+        self.wire = Arc::new(Wire::new(self.server.client(self.account, self.row.clone())));
+        let mut identity = self.state.identity().clone();
+        if let StateIdentity::Service { device_row, .. } = &mut identity {
+            device_row.clone_from(&self.row);
+        }
+        let transport = Arc::clone(&self.wire) as Arc<dyn ServiceTransport>;
+        self.state = open_service_state(&files, identity, &device_store, &transport)
+            .await
+            .unwrap();
+        self.restarted().await
+    }
+
+    // Started again over a state file on disk that holds every row this one had. Also returns the file's path.
+    pub async fn on_disk(mut self, dir: &std::path::Path) -> (Self, std::path::PathBuf) {
+        let files = SqliteStateFiles::at(dir.to_path_buf(), Arc::clone(&self.device_store) as _);
+        let identity = self.state.identity().clone();
+        self.copied_to(&files).await;
+        self.state = files.open(identity.clone()).await.unwrap();
         (self.restarted().await, files.path(&identity))
     }
 

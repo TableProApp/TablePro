@@ -34,8 +34,10 @@ impl MySqlDialect {
     /// in place of `SQL_NOTES`, in a comment only MariaDB runs.
     fn notes(&self, saving: bool) -> &'static str {
         match (self.flavour(), saving) {
-            (MySqlFlavour::MySql, true) => "/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;\n",
-            (MySqlFlavour::MySql, false) => "/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;\n",
+            (MySqlFlavour::MySql | MySqlFlavour::StarRocks, true) => {
+                "/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;\n"
+            }
+            (MySqlFlavour::MySql | MySqlFlavour::StarRocks, false) => "/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;\n",
             (MySqlFlavour::MariaDb, true) => {
                 "/*M!100616 SET @OLD_NOTE_VERBOSITY=@@NOTE_VERBOSITY, NOTE_VERBOSITY=0 */;\n"
             }
