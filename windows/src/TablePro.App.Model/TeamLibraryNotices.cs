@@ -32,7 +32,8 @@ public static class TeamProblems
             or KeyEnded or UpdateNeeded or ItemUnreadable;
 
     // These say themselves where the edits stay, and after an ended key nothing ends the wait.
-    public static bool SaysWhereEditsStay(string? code) => code is KeyStopped or KeyEnded or UpdateNeeded;
+    public static bool SaysWhereEditsStay(string? code) =>
+        code is KeyStopped or KeyEnded or UpdateNeeded or "sync.license_expired";
 
     // The rest of a conversion's failures the core tries again by itself.
     public static bool WaitsForTheOwner(string? code) => code is ConversionStalled or LeftInTheClear;
@@ -45,6 +46,17 @@ public static class TeamProblems
         NotConfirmed => "TeamProblem_NotConfirmed",
         RotationDue => "TeamProblem_RotationDue",
         ServerTooOld => "TeamProblem_ServerTooOld",
+        _ => null,
+    };
+
+    // Why something waits that TablePro tries again by itself, where the code's own words tell the person to. Null for a
+    // code whose words fit a wait.
+    public static string? WaitKey(string code) => code switch
+    {
+        "sync.network" => "TeamWaits_offline",
+        "sync.rate_limited" or "sync.restore_check_unavailable" or "sync.use_dpop_nonce" or "sync.idempotency_in_progress" =>
+            "TeamWaits_busy",
+        "sync.server" => "TeamWaits_server",
         _ => null,
     };
 

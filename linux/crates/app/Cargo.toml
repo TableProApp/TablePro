@@ -58,22 +58,34 @@ default = ["kerberos", "terminal"]
 kerberos = ["tablepro-driver-mssql/kerberos"]
 # The terminal tab links libghostty-vt, which needs Zig 0.17 to build (core ADR 0132).
 terminal = ["dep:tablepro-terminal"]
+# Engines the shipped app can't validate: the cloud ones no one here can open without a live account, and Neo4j, a
+# scaffold that can't connect until the core gains a graph model (core ADR 0165). Off in the shipped app; CI builds with it.
+engines-unvalidated = [
+    "dep:tablepro-driver-bigquery",
+    "dep:tablepro-driver-bigtable",
+    "dep:tablepro-driver-cloudflared1",
+    "dep:tablepro-driver-cloudflarer2sql",
+    "dep:tablepro-driver-firestore",
+    "dep:tablepro-driver-neo4j",
+    "dep:tablepro-driver-snowflake",
+    "dep:tablepro-driver-spanner",
+]
 
 [dependencies]
 tablepro-account.workspace = true
 tablepro-ai.workspace = true
 tablepro-cli.workspace = true
 tablepro-core.workspace = true
-tablepro-driver-bigquery.workspace = true
-tablepro-driver-bigtable.workspace = true
+tablepro-driver-bigquery = { workspace = true, optional = true }
+tablepro-driver-bigtable = { workspace = true, optional = true }
 tablepro-driver-cassandra.workspace = true
 tablepro-driver-clickhouse.workspace = true
-tablepro-driver-cloudflared1.workspace = true
-tablepro-driver-cloudflarer2sql.workspace = true
+tablepro-driver-cloudflared1 = { workspace = true, optional = true }
+tablepro-driver-cloudflarer2sql = { workspace = true, optional = true }
 tablepro-driver-duckdb.workspace = true
 tablepro-driver-elasticsearch.workspace = true
 tablepro-driver-etcd.workspace = true
-tablepro-driver-firestore.workspace = true
+tablepro-driver-firestore = { workspace = true, optional = true }
 tablepro-driver-influxdb.workspace = true
 tablepro-driver-kafka.workspace = true
 tablepro-driver-libsql.workspace = true
@@ -81,13 +93,13 @@ tablepro-driver-memcached.workspace = true
 tablepro-driver-mongodb.workspace = true
 tablepro-driver-mssql.workspace = true
 tablepro-driver-mysql.workspace = true
-tablepro-driver-neo4j.workspace = true
+tablepro-driver-neo4j = { workspace = true, optional = true }
 tablepro-driver-oracle.workspace = true
 tablepro-driver-postgres.workspace = true
 tablepro-driver-qdrant.workspace = true
 tablepro-driver-redis.workspace = true
-tablepro-driver-snowflake.workspace = true
-tablepro-driver-spanner.workspace = true
+tablepro-driver-snowflake = { workspace = true, optional = true }
+tablepro-driver-spanner = { workspace = true, optional = true }
 tablepro-driver-sqlite.workspace = true
 tablepro-driver-surrealdb.workspace = true
 tablepro-driver-trino.workspace = true

@@ -21,12 +21,8 @@ tablepro-net.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 tokio-util.workspace = true
 tracing.workspace = true
-uuid.workspace = true
 
 [dev-dependencies]
-tablepro-test-fixtures.workspace = true
-tablepro-test-support.workspace = true
-rustls.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
 [lints]

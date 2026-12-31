@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -60,6 +61,8 @@ public sealed partial class HistoryPane : UserControl
 
     public Task RefreshAsync() => _list?.RefreshAsync() ?? Task.CompletedTask;
 
+    public Task FollowAsync() => _list?.FollowAsync() ?? Task.CompletedTask;
+
     public bool ListsEveryConnection => _list is { ConnectionId: null };
 
     // The list of every connection's runs reads again in the scope as it is now, which drops a page of the old one
@@ -105,7 +108,10 @@ public sealed partial class HistoryPane : UserControl
             return;
         }
 
-        items.Show(list.Entries, DateTimeOffset.Now);
+        var now = DateTimeOffset.Now;
+        RowList.Merge(
+            EntriesList, items, [.. list.Entries.Select(entry => new HistoryItem(entry, now, list.ConnectionId is null))], SearchBox);
+        NameRows();
         ClearHistoryButton.IsEnabled = list.Entries.Count > 0;
         if (list.Failure is { } failure)
         {
@@ -251,6 +257,18 @@ public sealed partial class HistoryPane : UserControl
         return element as ListViewItem;
     }
 
+    // A row that stayed keeps its container, which is named only as it takes an item.
+    private void NameRows()
+    {
+        foreach (var row in EntriesList.ItemsPanelRoot?.Children.OfType<ListViewItem>() ?? [])
+        {
+            if (EntriesList.ItemFromContainer(row) is HistoryItem item)
+            {
+                AutomationProperties.SetName(row, item.AccessibleName);
+            }
+        }
+    }
+
     // A list item's name comes from its container, not from the template inside it.
     private static void OnEntryContainerChanging(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
@@ -276,29 +294,6 @@ public sealed partial class HistoryItemCollection : ObservableCollection<History
 
     public IAsyncOperation<LoadMoreItemsResult> LoadMoreItemsAsync(uint count) => LoadPageAsync().AsAsyncOperation();
 
-    // Runs already shown keep their rows, so a page added at the end leaves the list where it was scrolled.
-    internal void Show(IReadOnlyList<HistoryEntry> entries, DateTimeOffset now)
-    {
-        var kept = 0;
-        while (kept < Count
-            && kept < entries.Count
-            && this[kept].Entry.Id == entries[kept].Id
-            && this[kept].Entry.Pinned == entries[kept].Pinned)
-        {
-            kept++;
-        }
-
-        while (Count > kept)
-        {
-            RemoveAt(Count - 1);
-        }
-
-        for (var index = kept; index < entries.Count; index++)
-        {
-            Add(new HistoryItem(entries[index], now, _list.ConnectionId is null));
-        }
-    }
-
     // The pane shows the page as the list raises Changed, before this returns.
     private async Task<LoadMoreItemsResult> LoadPageAsync()
     {
@@ -309,7 +304,7 @@ public sealed partial class HistoryItemCollection : ObservableCollection<History
     }
 }
 
-public sealed partial class HistoryItem
+public sealed partial class HistoryItem : INotifyPropertyChanged, IMergedRow<HistoryItem>
 {
     internal HistoryItem(HistoryEntry entry, DateTimeOffset now, bool namesConnection)
     {
@@ -333,23 +328,43 @@ public sealed partial class HistoryItem
         AccessibleName = Strings.List(new[] { FirstLine, Detail, MarkName, PinName }.Where(part => part.Length > 0));
     }
 
-    public HistoryEntry Entry { get; }
+    public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string FirstLine { get; }
+    public string RowKey => Entry.Id.ToString(CultureInfo.InvariantCulture);
 
-    public string Detail { get; }
+    public ObservableCollection<HistoryItem>? Children => null;
 
-    public string Glyph { get; }
+    public HistoryEntry Entry { get; private set; }
 
-    public string MarkName { get; }
+    public string FirstLine { get; private set; }
 
-    public Visibility MarkVisibility { get; }
+    public string Detail { get; private set; }
 
-    public string PinName { get; }
+    public string Glyph { get; private set; }
 
-    public Visibility PinVisibility { get; }
+    public string MarkName { get; private set; }
 
-    public string AccessibleName { get; }
+    public Visibility MarkVisibility { get; private set; }
+
+    public string PinName { get; private set; }
+
+    public Visibility PinVisibility { get; private set; }
+
+    public string AccessibleName { get; private set; }
+
+    public void Take(HistoryItem newer)
+    {
+        ArgumentNullException.ThrowIfNull(newer);
+        var changed = AccessibleName != newer.AccessibleName;
+        Entry = newer.Entry;
+        if (changed)
+        {
+            (FirstLine, Detail, AccessibleName) = (newer.FirstLine, newer.Detail, newer.AccessibleName);
+            (Glyph, MarkName, MarkVisibility) = (newer.Glyph, newer.MarkName, newer.MarkVisibility);
+            (PinName, PinVisibility) = (newer.PinName, newer.PinVisibility);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
+    }
 
     private static string FirstLineOf(string sql)
     {

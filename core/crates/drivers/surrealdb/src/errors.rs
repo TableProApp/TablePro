@@ -14,9 +14,9 @@ use crate::rpc::{RpcError, StatementResult};
 
 /// A statement inside a `query` reply that ended with `ERR`.
 pub(crate) fn statement_error(result: &StatementResult) -> DriverError {
-    let message = match &result.result {
-        Value::String(text) => text.clone(),
-        other => other.to_string(),
+    let message = match serde_json::from_str::<Value>(result.result.get()) {
+        Ok(Value::String(text)) => text,
+        _ => result.result.get().to_owned(),
     };
     reported(&message)
 }
@@ -94,7 +94,7 @@ mod tests {
     fn a_statement_error_keeps_the_servers_words() {
         let result = StatementResult {
             status: "ERR".to_owned(),
-            result: json!("There was a problem: the table does not exist"),
+            result: crate::rpc::to_raw(&json!("There was a problem: the table does not exist")),
         };
 
         let DriverError::Server(diagnostics) = statement_error(&result) else {

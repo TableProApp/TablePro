@@ -74,4 +74,36 @@ public sealed class LibraryReadsTests
 
         Assert.True(reads.ScopeNeedsRead(Acme, Acme));
     }
+
+    [Fact]
+    public void TwoReadsOfOneLibraryAreTheSameAndAnyChangeIsNot()
+    {
+        var tag = Guid.NewGuid();
+        LibrarySnapshot Read() => new(
+            [One with { Tags = [tag], Ssh = new SshSettings("bastion", 22, "me", ["hop"], SshAuthMethod.Agent) }],
+            [new ConnectionGroup(tag, "Staging", null, 0, null)],
+            [tag],
+            [])
+        {
+            Tags = [new ConnectionTag(tag, "prod", "red")],
+        };
+        var shown = Read();
+        var row = shown.Connections[0];
+
+        Assert.True(LibraryReads.Same(shown, Read()));
+        Assert.All(
+            [
+                shown with { Connections = [] },
+                shown with { Connections = [row with { Name = "renamed" }] },
+                shown with { Connections = [row with { Tags = [] }] },
+                shown with { Connections = [row with { Ssh = null }] },
+                shown with { Connections = [row with { Ssh = row.Ssh! with { JumpHosts = [] } }] },
+                shown with { Groups = [shown.Groups[0] with { Name = "Live" }] },
+                shown with { Favorites = [] },
+                shown with { Tags = [shown.Tags[0] with { Color = "blue" }] },
+                shown with { Projects = [new ConnectionProject(tag, "Acme", 0, null)] },
+                shown with { Scope = tag },
+            ],
+            changed => Assert.False(LibraryReads.Same(shown, changed)));
+    }
 }

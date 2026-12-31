@@ -91,7 +91,7 @@
             <TreeView.ItemTemplate>
                 <DataTemplate x:DataType="local:SavedQueryItem">
                     <TreeViewItem
-                        AutomationProperties.Name="{x:Bind AccessibleName}"
+                        AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}"
                         ContextRequested="OnRowContextRequested"
                         DoubleTapped="OnRowDoubleTapped"
                         HorizontalContentAlignment="Stretch"
@@ -121,8 +121,9 @@
                             </Viewbox>
                             <TextBlock
                                 Grid.Column="1"
+                                AutomationProperties.HeadingLevel="{x:Bind HeadingLevel}"
                                 FontWeight="{x:Bind TitleWeight}"
-                                Text="{x:Bind Title}"
+                                Text="{x:Bind Title, Mode=OneWay}"
                                 TextTrimming="CharacterEllipsis"
                                 TextWrapping="NoWrap"
                                 VerticalAlignment="Center" />
@@ -130,10 +131,10 @@
                                 Grid.Column="2"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="{x:Bind Mark}"
+                                Text="{x:Bind Mark, Mode=OneWay}"
                                 TextWrapping="NoWrap"
                                 VerticalAlignment="Center"
-                                Visibility="{x:Bind MarkVisibility}" />
+                                Visibility="{x:Bind MarkVisibility, Mode=OneWay}" />
                             <TextBlock
                                 Grid.Row="1"
                                 Grid.Column="1"
@@ -141,10 +142,10 @@
                                 FontFamily="{x:Bind DetailFont}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="{x:Bind Detail}"
+                                Text="{x:Bind Detail, Mode=OneWay}"
                                 TextTrimming="CharacterEllipsis"
                                 TextWrapping="NoWrap"
-                                Visibility="{x:Bind DetailVisibility}" />
+                                Visibility="{x:Bind DetailVisibility, Mode=OneWay}" />
                         </Grid>
                     </TreeViewItem>
                 </DataTemplate>

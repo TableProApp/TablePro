@@ -37,6 +37,12 @@ public sealed partial class HomeView : UserControl
     private bool _windowClosed;
     private List<LibraryNode>? _dragging;
     private LibraryItem? _renaming;
+
+    // A pull or a team's change that came during a rename or a drag, shown once it ends.
+    private bool _changeWaits;
+
+    // What the tree gets back once its rows settled, null when nothing waits.
+    private TreePlace? _restoring;
     private string? _reveal;
 
     // Connections an import wrote, checked once the snapshot that holds them is shown.
@@ -60,14 +66,9 @@ public sealed partial class HomeView : UserControl
         InitializeComponent();
         ConnectionTree.ItemInvoked += OnLibraryItemInvoked;
         workbench.LibraryChanged += async (_, _) => await ReloadAsync().ConfigureAwait(true);
-        // A read that changed none of the team's rows leaves the tree, and a rename in it, alone.
-        workbench.TeamLibraryChanged += (_, _) =>
-        {
-            if (!TeamRowsShown())
-            {
-                Rebuild();
-            }
-        };
+        workbench.LibraryPulled += async (_, _) => await FollowAsync().ConfigureAwait(true);
+        // A read that changed none of the team's rows leaves the tree alone.
+        workbench.TeamLibraryChanged += (_, _) => ShowChange(_snapshot);
         // A rename changes the switcher's text and leaves the scope alone.
         workbench.ProjectChanged += (_, _) => ShowSwitcher();
         workbench.ScopeChanged += async (_, _) =>
@@ -76,7 +77,7 @@ public sealed partial class HomeView : UserControl
             // A snapshot of this scope already, as the one a library change brought, is not read twice.
             if (_reads.ScopeNeedsRead(ScopedSet.Of(_snapshot), workbench.Scope))
             {
-                await ReloadAsync().ConfigureAwait(true);
+                await FollowAsync().ConfigureAwait(true);
             }
         };
         workbench.ScopeReadFailed += async (_, failed) =>
@@ -140,6 +141,28 @@ public sealed partial class HomeView : UserControl
 
     public async Task ReloadAsync()
     {
+        if (await ReadAsync().ConfigureAwait(true) is not { } snapshot)
+        {
+            return;
+        }
+
+        _changeWaits = false;
+        Show(snapshot);
+        LibraryRead?.Invoke(this, snapshot);
+    }
+
+    // After a sync pass or a change of the scope, which can come while the person works in the tree.
+    private async Task FollowAsync()
+    {
+        if (await ReadAsync().ConfigureAwait(true) is { } snapshot)
+        {
+            ShowChange(snapshot);
+            LibraryRead?.Invoke(this, snapshot);
+        }
+    }
+
+    private async Task<LibrarySnapshot?> ReadAsync()
+    {
         var read = _reads.Start();
         LibrarySnapshot snapshot;
         try
@@ -149,20 +172,70 @@ public sealed partial class HomeView : UserControl
         catch (TableProException exception)
         {
             ShowMessage(Strings.Error(exception.Error), InfoBarSeverity.Error);
-            return;
+            return null;
         }
 
         // A later reload started while this one read the file; its snapshot is the newer one, or the project's.
-        if (!_reads.Show(read))
+        return _reads.Show(read) ? snapshot : null;
+    }
+
+    // What came from elsewhere: nothing new leaves the tree alone, and a name being typed or a drag ends first.
+    private void ShowChange(LibrarySnapshot snapshot)
+    {
+        if (LibraryReads.Same(snapshot, _snapshot) && TeamRowsShown())
         {
             return;
         }
 
+        if (_renaming is not null || _dragging is not null)
+        {
+            _changeWaits = true;
+            return;
+        }
+
+        Show(snapshot);
+    }
+
+    // The rows that stay keep the selection, the focus and the scroll position; another project starts at its top.
+    private void Show(LibrarySnapshot snapshot)
+    {
+        var stays = snapshot.Scope == _snapshot.Scope;
         _snapshot = snapshot;
         ShowSwitcher();
-        Rebuild();
-        LibraryRead?.Invoke(this, snapshot);
+        Rebuild(stays);
     }
+
+    private void CatchUp()
+    {
+        if (_changeWaits)
+        {
+            _changeWaits = false;
+            _ = FollowAsync();
+        }
+    }
+
+    private void RestorePlace()
+    {
+        if (_restoring is not { } place)
+        {
+            return;
+        }
+
+        _restoring = null;
+        if (!Selecting && ConnectionTree.SelectedItem is null && Row(place.Selected) is { } selected)
+        {
+            ConnectionTree.SelectedItem = selected;
+        }
+
+        if (RowList.FocusedRow(ConnectionTree) is { } row && RowList.FocusedKey<LibraryItem>(ConnectionTree) is { } on
+            && Row(place.Focus?.Target(on, place.Selected, key => Row(key) is not null)) is { } wanted)
+        {
+            RowList.Focus(ConnectionTree, wanted, row.FocusState);
+        }
+    }
+
+    private LibraryItem? Row(string? key) =>
+        key is null ? null : Flatten(Items).FirstOrDefault(item => item.Node.Key == key);
 
     // The connections an import wrote: selection mode with each of them checked.
     public void SelectConnections(IReadOnlyList<Guid> ids)
@@ -244,7 +317,8 @@ public sealed partial class HomeView : UserControl
 
     private void OnSearchAllConnections(object sender, RoutedEventArgs e) => _workbench.SetActiveProject(null);
 
-    private void Rebuild()
+    // Stays: the rows are merged into those shown rather than made again.
+    private void Rebuild(bool stays = false)
     {
         if (_windowClosed)
         {
@@ -256,8 +330,17 @@ public sealed partial class HomeView : UserControl
         var emptiness = LibraryScope.Emptiness(_snapshot, teamRows.Count > 0 || _shownTeamNotices.Count > 0);
         var empty = emptiness != LibraryEmptiness.NotEmpty;
         var firstRun = emptiness == LibraryEmptiness.Library;
+        var fromTree = empty ? RowList.FocusedRow(ConnectionTree) : null;
         GetStarted.Visibility = firstRun ? Visibility.Visible : Visibility.Collapsed;
         EmptyProject.Visibility = emptiness == LibraryEmptiness.Project ? Visibility.Visible : Visibility.Collapsed;
+        if (fromTree is not null)
+        {
+            // Before the tree goes, and its focus with it.
+            UpdateLayout();
+            Control first = firstRun ? NewConnectionCard : EmptyProjectNewConnection;
+            first.Focus(fromTree.FocusState);
+        }
+
         if (LibraryScope.Active(_snapshot) is { } active)
         {
             EmptyProjectTitle.Text = Strings.Format("EmptyProjectTitle", active.Name);
@@ -289,12 +372,21 @@ public sealed partial class HomeView : UserControl
         _rebuilding = true;
         _checking = true;
         var rebuild = ++_rebuild;
-        _renaming = null;
-        Items.Clear();
         var roots = LibraryTree.Build(_snapshot, query, _workbench.EngineName, teamRows, _shownTeamNotices);
-        foreach (var node in roots)
+        List<LibraryItem> rows = [.. roots.Select(node => ToItem(node, searching))];
+        if (stays)
         {
-            Items.Add(ToItem(node, searching));
+            MergeRows(rows);
+        }
+        else
+        {
+            _restoring = null;
+            _renaming = null;
+            Items.Clear();
+            foreach (var row in rows)
+            {
+                Items.Add(row);
+            }
         }
 
         _checking = false;
@@ -349,12 +441,33 @@ public sealed partial class HomeView : UserControl
                 else
                 {
                     _rebuilding = false;
+                    RestorePlace();
                     _showRow = null;
                 }
             });
         }
 
         Settle(2);
+    }
+
+    private void MergeRows(List<LibraryItem> rows)
+    {
+        if (_renaming is { } renamed)
+        {
+            // The row takes the focus before its box goes.
+            _renaming = null;
+            if (RowList.FocusedRow(ConnectionTree) is { } row)
+            {
+                row.Focus(FocusState.Keyboard);
+            }
+
+            renamed.IsRenaming = false;
+        }
+
+        // A change that has not settled yet still holds what was picked before it.
+        var selected = _restoring?.Selected ?? (Selecting ? null : (ConnectionTree.SelectedItem as LibraryItem)?.RowKey);
+        var focus = RowList.Merge(ConnectionTree, Items, rows, LibrarySearch);
+        _restoring = new TreePlace(selected, focus?.Over(_restoring?.Focus) ?? _restoring?.Focus);
     }
 
     // Through the container: setting the node of a row the tree had not prepared yet left its section folded.
@@ -1400,11 +1513,17 @@ public sealed partial class HomeView : UserControl
         }
 
         _renaming = null;
+        if (box.FocusState != FocusState.Unfocused)
+        {
+            // Before the box goes, and the focus with it.
+            FocusRow(item);
+        }
+
         item.IsRenaming = false;
         var name = box.Text.Trim();
         if (!save || name.Length == 0 || name == item.Title)
         {
-            FocusRow(item);
+            CatchUp();
             return;
         }
 
@@ -1422,6 +1541,7 @@ public sealed partial class HomeView : UserControl
         catch (TableProException exception)
         {
             ShowMessage(Strings.Error(exception.Error), InfoBarSeverity.Error);
+            CatchUp();
             return;
         }
 
@@ -1444,11 +1564,12 @@ public sealed partial class HomeView : UserControl
         {
             item.IsRenaming = false;
             _renaming = null;
+            CatchUp();
         }
 
         _selection.Clear();
         SelectButton.IsChecked = selecting;
-        ConnectionTree.SelectionMode = selecting ? TreeViewSelectionMode.Multiple : TreeViewSelectionMode.Single;
+        RowBoxes.Show(ConnectionTree, selecting);
         foreach (var command in new UIElement[] { SelectionConnectButton, SelectionFavoriteButton, SelectionMoveButton, SelectionDeleteButton })
         {
             command.Visibility = selecting ? Visibility.Visible : Visibility.Collapsed;
@@ -1583,7 +1704,11 @@ public sealed partial class HomeView : UserControl
         args.Data.SetText(string.Join(Environment.NewLine, nodes.Select(node => node.Title)));
     }
 
-    private void OnDragItemsCompleted(TreeView sender, TreeViewDragItemsCompletedEventArgs args) => _dragging = null;
+    private void OnDragItemsCompleted(TreeView sender, TreeViewDragItemsCompletedEventArgs args)
+    {
+        _dragging = null;
+        CatchUp();
+    }
 
     private void OnRowDragOver(object sender, DragEventArgs e)
     {
@@ -1819,4 +1944,6 @@ public sealed partial class HomeView : UserControl
 
     private static IEnumerable<LibraryItem> Flatten(IEnumerable<LibraryItem> items) =>
         items.SelectMany(item => Flatten(item.Children).Prepend(item));
+
+    private sealed record TreePlace(string? Selected, RowFocus? Focus);
 }

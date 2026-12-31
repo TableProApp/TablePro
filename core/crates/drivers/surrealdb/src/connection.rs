@@ -385,7 +385,7 @@ impl Connection for SurrealConnection {
         let statement = statement.clone();
         self.read(self.statement_bounded(options), move || async move {
             let result = execute::run_statement(&endpoint, &scope, &statement, RequestStage::Statement).await?;
-            Ok(rows::count(&result))
+            Ok(rows::count(&execute::as_value(&result)))
         })
         .await
     }

@@ -7,26 +7,6 @@ publish.workspace = true
 
 [dependencies]
 tablepro-core.workspace = true
-tablepro-net.workspace = true
-async-trait.workspace = true
-secrecy.workspace = true
-tokio = { workspace = true, features = ["rt"] }
-tokio-util.workspace = true
-tracing.workspace = true
-
-# The parts that talk to DynamoDB (driver, connection, dialect, editor)
-# are not in lib.rs yet: they wait on the core prerequisites recorded in
-# the module header. Add these when they are wired:
-#   aws-config.workspace = true
-#   aws-sdk-dynamodb.workspace = true
-#   aws-credential-types.workspace = true
-#   aws-smithy-runtime-api.workspace = true
-#   aws-smithy-types.workspace = true
-
-[dev-dependencies]
-tablepro-test-fixtures.workspace = true
-tablepro-test-support.workspace = true
-tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

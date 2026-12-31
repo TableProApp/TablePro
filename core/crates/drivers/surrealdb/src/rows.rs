@@ -3,12 +3,16 @@
 //! record id first. A non-record answer (a count, a scalar, an array of
 //! scalars) shows under one `result` column.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use serde_json::Value as Json;
+use serde_json::value::RawValue;
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::value::Value;
 use tablepro_core::{DriverError, QueryResult, ResultSink, RowLimit, send_query_result};
+
+use crate::rpc::lead;
 
 /// The field a record is named by.
 pub(crate) const ID: &str = "id";
@@ -17,24 +21,37 @@ pub(crate) const ID: &str = "id";
 const SCALAR: &str = "result";
 
 /// The columns and rows a statement result lays out.
-pub(crate) fn flatten(result: Json) -> (Arc<[ResultColumn]>, Vec<Vec<Value>>) {
-    let records = match result {
-        Json::Array(entries) => entries,
-        Json::Null => Vec::new(),
-        other => vec![other],
-    };
-    if records.iter().all(Json::is_object) && !records.is_empty() {
+pub(crate) fn flatten(result: Box<RawValue>) -> (Arc<[ResultColumn]>, Vec<Vec<Value>>) {
+    let records = records_of(result);
+    if !records.is_empty() && records.iter().all(|record| lead(record) == Some(b'{')) {
         return object_rows(records);
     }
     let columns: Arc<[ResultColumn]> = Arc::from([ResultColumn::new(SCALAR, ColumnType::unknown())]);
     let rows = records
         .into_iter()
-        .map(|entry| vec![crate::value::decode(entry)])
+        .map(|entry| vec![crate::value::decode(&entry)])
         .collect();
     (columns, rows)
 }
 
-fn object_rows(records: Vec<Json>) -> (Arc<[ResultColumn]>, Vec<Vec<Value>>) {
+/// The records a result lays out: an array's entries, nothing for a null, or
+/// the value itself as one row.
+fn records_of(result: Box<RawValue>) -> Vec<Box<RawValue>> {
+    match lead(&result) {
+        Some(b'[') => match serde_json::from_str::<Vec<Box<RawValue>>>(result.get()) {
+            Ok(entries) => entries,
+            Err(_) => vec![result],
+        },
+        Some(b'n') => Vec::new(),
+        _ => vec![result],
+    }
+}
+
+fn object_rows(records: Vec<Box<RawValue>>) -> (Arc<[ResultColumn]>, Vec<Vec<Value>>) {
+    let records: Vec<BTreeMap<String, Box<RawValue>>> = records
+        .iter()
+        .map(|record| serde_json::from_str(record.get()).unwrap_or_default())
+        .collect();
     let keys = column_keys(&records);
     let columns: Arc<[ResultColumn]> = keys
         .iter()
@@ -42,12 +59,10 @@ fn object_rows(records: Vec<Json>) -> (Arc<[ResultColumn]>, Vec<Vec<Value>>) {
         .collect();
     let rows = records
         .into_iter()
-        .map(|record| match record {
-            Json::Object(object) => keys
-                .iter()
-                .map(|key| object.get(key).cloned().map_or(Value::Null, crate::value::decode))
-                .collect(),
-            _ => keys.iter().map(|_| Value::Null).collect(),
+        .map(|record| {
+            keys.iter()
+                .map(|key| record.get(key).map_or(Value::Null, |value| crate::value::decode(value)))
+                .collect()
         })
         .collect();
     (columns, rows)
@@ -55,17 +70,14 @@ fn object_rows(records: Vec<Json>) -> (Arc<[ResultColumn]>, Vec<Vec<Value>>) {
 
 /// The union of the records' fields, the id first, then in first-seen
 /// order.
-fn column_keys(records: &[Json]) -> Vec<String> {
+fn column_keys(records: &[BTreeMap<String, Box<RawValue>>]) -> Vec<String> {
     let mut keys = Vec::new();
-    let has_id = records
-        .iter()
-        .any(|record| matches!(record, Json::Object(object) if object.contains_key(ID)));
+    let has_id = records.iter().any(|record| record.contains_key(ID));
     if has_id {
         keys.push(ID.to_owned());
     }
     for record in records {
-        let Json::Object(object) = record else { continue };
-        for key in object.keys() {
+        for key in record.keys() {
             if key != ID && !keys.iter().any(|known| known == key) {
                 keys.push(key.clone());
             }
@@ -75,7 +87,7 @@ fn column_keys(records: &[Json]) -> Vec<String> {
 }
 
 /// Keep at most `limit` rows and say whether there were more.
-pub(crate) async fn emit(result: Json, limit: RowLimit, sink: &mut dyn ResultSink) -> Result<(), DriverError> {
+pub(crate) async fn emit(result: Box<RawValue>, limit: RowLimit, sink: &mut dyn ResultSink) -> Result<(), DriverError> {
     let (columns, mut rows) = flatten(result);
     let keep = usize::try_from(limit.get()).unwrap_or(usize::MAX);
     let truncated = rows.len() > keep;
@@ -110,12 +122,16 @@ mod tests {
 
     use super::*;
 
+    fn raw(value: Json) -> Box<RawValue> {
+        serde_json::value::to_raw_value(&value).expect("raw JSON")
+    }
+
     #[test]
     fn records_lay_out_with_the_id_first_and_missing_fields_null() {
-        let (columns, rows) = flatten(json!([
+        let (columns, rows) = flatten(raw(json!([
             {"id": "person:ann", "name": "Ann"},
             {"id": "person:bo", "age": 30}
-        ]));
+        ])));
 
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         assert_eq!(names, ["id", "name", "age"]);
@@ -125,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_scalar_answer_shows_under_one_column() {
-        let (columns, rows) = flatten(json!([1, 2, 3]));
+        let (columns, rows) = flatten(raw(json!([1, 2, 3])));
         assert_eq!(columns.len(), 1);
         assert_eq!(rows.len(), 3);
     }
