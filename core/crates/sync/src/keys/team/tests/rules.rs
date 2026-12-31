@@ -1300,7 +1300,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     let on_roster = members(&[(&t.a, Role::Admin), (&t.m, Role::Member), (&t.me, Role::Editor)]);
 
     assert!(
-        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
+        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster, false)
             .await
             .unwrap()
     );
@@ -1311,7 +1311,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     t.m.sign_rotation(2);
     t.facts.know(&t.m, 2);
     assert!(
-        roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
+        roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster, false)
             .await
             .unwrap()
     );
@@ -1331,7 +1331,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
         let mut roster = on_roster.clone();
         roster.stopped = reports;
         assert_eq!(
-            roster::rotation_left_to_a_member(&team, &mut t.facts, &roster)
+            roster::rotation_left_to_a_member(&team, &mut t.facts, &roster, false)
                 .await
                 .unwrap(),
             left,
@@ -1342,7 +1342,7 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     // M's other devices wait for the one that ran the review too; the pins refusing the certificate holds nothing back.
     t.facts.alert(&t.m, 2);
     assert!(
-        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
+        !roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster, false)
             .await
             .unwrap()
     );
@@ -1365,10 +1365,46 @@ async fn a_team_due_after_a_members_own_account_rotation_is_left_to_its_review_a
     );
     let on_roster = members(&[(&replaced.a, Role::Admin), (&replaced.me, Role::Editor)]);
     assert!(
-        !roster::rotation_left_to_a_member(&team, &mut replaced.facts, &on_roster)
+        !roster::rotation_left_to_a_member(&team, &mut replaced.facts, &on_roster, false)
             .await
             .unwrap()
     );
+}
+
+// M removed a device after the last rotation. Of a version nobody new can check, that keeps it waiting only when M gave
+// it to someone still on the roster.
+#[tokio::test]
+async fn a_version_nobody_new_can_check_waits_only_for_a_member_who_gave_it_to_someone() {
+    let mut t = five();
+    let newcomer = Account::generated(4, 1);
+    t.facts.know(&newcomer, 1);
+    let six = key();
+    let mut team = book(
+        &t.me,
+        Some(row(6, &[t.a.holder(1), t.m.holder(1)], KeyVersionState::Ok)),
+    );
+    let recipients = [(&t.a, 1), (&t.m, 1), (&t.me, 1)];
+    insert_all(
+        &mut team,
+        &version(6, Start::Next, &six, Some(&key()), (&t.a, 1), &recipients),
+    );
+    insert_all(&mut team, &[wrap(6, &six, (&t.m, 1), (&newcomer, 1))]);
+    t.m.keys
+        .insert(2, tablepro_keys::keys::AccountKeys::generate().unwrap());
+    t.m.sign_rotation(2);
+    t.facts.know(&t.m, 2);
+    let without = members(&[(&t.a, Role::Admin), (&t.m, Role::Member), (&t.me, Role::Owner)]);
+    let with = members(&[
+        (&t.a, Role::Admin),
+        (&t.m, Role::Member),
+        (&t.me, Role::Owner),
+        (&newcomer, Role::Editor),
+    ]);
+
+    for (roster, left) in [(&without, false), (&with, true)] {
+        let waits = roster::rotation_left_to_a_member(&team, &mut t.facts, roster, true).await;
+        assert_eq!(waits.unwrap(), left);
+    }
 }
 
 // The security pass's attacks on the first cut, each now failing closed.

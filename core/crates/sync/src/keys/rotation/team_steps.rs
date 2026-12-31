@@ -226,8 +226,16 @@ impl KeyService {
             return Ok(Step::Done);
         }
         let keys = self.team_keys(team).await?;
+        // The server takes a rotation from a member who may not confirm only while one is due, so once someone else's met
+        // the mark theirs would be refused on every pass.
+        let me = self.account();
+        let settled = !keys.rotation_due
+            && keys
+                .members
+                .iter()
+                .any(|member| member.account == me && !member.role.manages_keys());
         // A device recovering with R had read no team's holders when the flow began, so it named none.
-        if !named && !self.rotation_still_due(team, av, &keys, &marked).await? {
+        if (!named || settled) && !self.rotation_still_due(team, av, &keys, &marked).await? {
             return Ok(Step::Done);
         }
         if let Some((_, met_at)) = steps.retry.iter().find(|(retried, _)| *retried == team) {

@@ -532,7 +532,8 @@ impl TeamBook {
 
     // Whose open alert has `step` hold the next version, and how that one starts: its signer's, or that of someone who
     // confirmed them on the way. The row stays as it is, so this is only what the person is told. Nobody is named when
-    // accepting their key would only have `step` refuse the version and stop the team here.
+    // `step` would refuse the version whichever alerts are settled. One its signer wrote before they changed their key
+    // still names them: it stops the team here once that key is accepted, and then an owner or admin confirms again.
     pub(crate) async fn held_behind_key_change(
         &self,
         facts: &mut dyn TeamFacts,

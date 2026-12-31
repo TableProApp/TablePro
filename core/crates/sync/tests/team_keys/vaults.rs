@@ -10,10 +10,10 @@ use tablepro_keys::trust::PinHow;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, Roster, TeamFlows, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker,
+    AccountFlows, DeviceFlows, Roster, TeamFlows, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker,
 };
 use tablepro_sync::api::scopes::{Role, ScopesAnswer};
-use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow, TeamScopeRow, VaultRequestRow};
+use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, RowRange, ScopeRow, Table, TeamScopeRow, VaultRequestRow};
 use tablepro_sync::api::transport::{Proof, RejectedCode, ServiceTransport};
 use tablepro_sync_testing::key_flows::HookCall;
 use tablepro_sync_testing::service::FakeServer;
@@ -405,6 +405,68 @@ async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
     pass(&editor, t.vault).await.unwrap();
     assert_eq!(said(&editor, t.vault).await, refused(ends_with(owner)));
     settled(&[&t.owner, &editor, &t.creator], t.vault, 2).await;
+}
+
+// The account part of a removal goes through, and the vault's rotation waits for the next sync.
+async fn removes_a_device(device: &Device, recovery: SecretString, vault: TeamId) {
+    let scope = RowKey::Scope(ScopeName::Team(vault));
+    let Some(Row::Scope(row)) = device.get(scope).await else {
+        panic!("no scope row");
+    };
+    let refills = Row::Scope(ScopeRow {
+        refill: true,
+        ..row.clone()
+    });
+    device.put(vec![refills]).await;
+    let review = device.service.begin_removal(recovery, Vec::new()).await.unwrap();
+    device
+        .service
+        .finish_removal(review.review, Vec::new(), Vec::new())
+        .await
+        .unwrap();
+    device.put(vec![Row::Scope(row)]).await;
+    device.pull().await;
+    pass(device, vault).await.unwrap();
+}
+
+async fn owes_a_rotation(device: &Device) -> bool {
+    let rows = device.txn().await.scan(&RowRange::Table(Table::KeyPending)).await;
+    !rows.unwrap().is_empty()
+}
+
+// The creator left, so the Owner's app changes the key. An editor who just removed a device confirmed nobody, and is
+// done once that change is in. An Admin who confirmed the editor changes it first, less whoever they leave out.
+#[tokio::test]
+async fn the_owner_s_change_waits_for_a_member_who_removed_a_device_only_if_they_confirmed_someone() {
+    for confirms in [false, true] {
+        let (member_id, other_id) = (new_account(), new_account());
+        let role = if confirms { Role::Admin } else { Role::Editor };
+        let t = made(&[(member_id, role), (other_id, Role::Editor)]).await;
+        compare(&t.creator, t.owner.account).await;
+        t.creator.service.request_vault_key(t.vault).await.unwrap();
+        let (device, recovery) = member_with_recovery(&t.server, member_id, "member-row").await;
+        let other = member(&t.server, other_id, "other-row").await;
+        for one in [&t.owner, &device, &other, &t.creator] {
+            pass(one, t.vault).await.unwrap();
+        }
+        t.creator.service.confirm_member(t.vault, member_id).await.unwrap();
+        pass(&device, t.vault).await.unwrap();
+        if confirms {
+            device.service.confirm_member(t.vault, other_id).await.unwrap();
+        }
+        removes_a_device(&device, recovery, t.vault).await;
+        t.server.set_role(t.vault, t.creator.account, Some(Role::Editor));
+
+        pass(&t.owner, t.vault).await.unwrap();
+
+        assert_eq!(version(&t.owner, t.vault).await, if confirms { 1 } else { 2 });
+        assert!(owes_a_rotation(&device).await);
+        pass(&device, t.vault).await.unwrap();
+        device.service.resume_rotation(v(2)).await.unwrap();
+        assert!(!owes_a_rotation(&device).await, "confirms {confirms}");
+        let at = if confirms { 3 } else { 2 };
+        settled(&[&t.owner, &device], t.vault, at).await;
+    }
 }
 
 async fn settled(devices: &[&Device], vault: TeamId, at: u32) {

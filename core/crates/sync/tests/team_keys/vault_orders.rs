@@ -1035,6 +1035,47 @@ async fn the_owner_changes_a_key_nobody_new_can_check_without_waiting_for_whoeve
     assert_eq!(stuck(true, &steps).await, None);
 }
 
+// As above, but the Admin who recovered confirmed the editor, and their app would ask whom to leave out (0108). It never
+// gets to: it refuses the key.
+#[tokio::test]
+#[ignore = "the Owner's app waits for a rotation that the Admin's new device never makes, as it refuses the key"]
+async fn the_owner_leaves_out_whoever_the_admin_who_recovered_confirmed() {
+    assert_eq!(stuck(true, &recovered_after_confirming()).await, None);
+}
+
+#[tokio::test]
+async fn the_owner_hands_nothing_on_to_whoever_the_admin_who_recovered_confirmed() {
+    let mut world = World::new(true).await;
+    for step in recovered_after_confirming() {
+        world.take(step).await;
+    }
+    for _ in 0..2 {
+        for who in 0..NAMES.len() {
+            world.sync(who).await;
+        }
+        world.compare(OWNER, CREATOR).await;
+    }
+
+    assert_eq!(world.broken, Vec::<String>::new());
+    let (versions, _) = world.on_server();
+    assert_eq!(versions.len(), 1, "{}", world.told(&world.says().await));
+}
+
+fn recovered_after_confirming() -> [Step; 6] {
+    let (admin, editor) = (2, 4);
+    [
+        Step::Confirm {
+            by: CREATOR,
+            who: admin,
+        },
+        Step::Sync(admin),
+        Step::Confirm { by: admin, who: editor },
+        Step::Sync(OWNER),
+        Step::NewComputer(admin),
+        Step::Reset(CREATOR),
+    ]
+}
+
 // Nobody has a key both founders left behind.
 #[tokio::test]
 async fn a_key_only_founders_who_reset_had_is_lost() {
