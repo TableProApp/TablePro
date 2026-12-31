@@ -79,6 +79,7 @@ struct RewindPlannerRowLocatorTests {
             schemaName: nil,
             columns: columns,
             primaryKeyColumns: ["_id"],
+            columnTypeNames: ["name": "String"],
             databaseType: .mongodb,
             pluginDriver: driver
         )
@@ -150,6 +151,7 @@ struct RewindPlannerRowLocatorTests {
         let context = try #require(driver.restoreContexts.first)
         #expect(context.rowLocators == [0: stringLocator])
         #expect(context.database == "shop")
+        #expect(context.columnTypeNames == ["name": "String"])
     }
 
     @Test("A read that carries no locators is matched by key, as before")

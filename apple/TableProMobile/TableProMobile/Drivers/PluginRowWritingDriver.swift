@@ -82,6 +82,7 @@ nonisolated class PluginRowWritingDriver: PluginBackedDriver, DriverRowWriting, 
         table: String,
         schema: String?,
         columns: [String],
+        columnTypes: [String: String],
         values: [(column: String, value: String?)]
     ) throws -> [PluginRowWrite] {
         // A plugin that does not read the default mark reads this text as "leave the column out", so it cannot store it.
@@ -100,7 +101,7 @@ nonisolated class PluginRowWritingDriver: PluginBackedDriver, DriverRowWriting, 
         rowChange.defaultColumns = defaulted.isEmpty ? nil : defaulted
         return try generate(
             table: table, schema: schema, columns: columns, changes: [rowChange], inserted: [0: row],
-            context: PluginRowWriteContext()
+            context: Self.context(columnTypes: columnTypes, locators: [])
         )
     }
 

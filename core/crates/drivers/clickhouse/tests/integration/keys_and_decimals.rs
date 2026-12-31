@@ -10,18 +10,20 @@ use tablepro_core::{Connection, RowLimit, Value};
 use crate::support::{CALL, connect, count, planned, quoted, rows, setup, start, statement, table, unique, within};
 
 async fn edit(connection: &dyn Connection, name: &str, key: Vec<Value>, column: usize, value: Value) {
-    let changes = ChangeSet {
-        changes: vec![RowChange::Update(RowUpdate {
-            key,
-            assignments: vec![(column, CellInput::Value(value))],
-            read: Vec::new(),
-        })],
-    };
-    let batch = planned(connection, &table(name), &changes).await;
+    let update = RowChange::Update(RowUpdate {
+        key,
+        assignments: vec![(column, CellInput::Value(value))],
+        read: Vec::new(),
+    });
+    save(connection, name, vec![update]).await;
+}
+
+async fn save(connection: &dyn Connection, name: &str, changes: Vec<RowChange>) {
+    let batch = planned(connection, &table(name), &ChangeSet { changes }).await;
     connection
         .write_batch(&batch, within(CALL))
         .await
-        .expect("the planned edit");
+        .expect("the planned save");
 }
 
 #[tokio::test]
@@ -308,5 +310,77 @@ async fn a_copied_row_keeps_its_arrays() {
     )
     .await;
     assert_eq!(exported, read);
+    connection.close().await.expect("a close");
+}
+
+// 26.3 reads some of these as a neighbouring float where a parameter or a cast names the type.
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_float_keeps_every_bit_and_finds_its_row() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let name = unique("floats");
+    let qualified = quoted(&name);
+    setup(
+        connection.as_ref(),
+        &[&format!(
+            "CREATE TABLE {qualified} (f Float64, n Nullable(Float32), v Int32) ENGINE = MergeTree ORDER BY f"
+        )],
+    )
+    .await;
+    let floats: Vec<(f64, f32)> = (-37_i32..=37)
+        .map(|step| {
+            let leading = 1.0 + (f64::from(step) * 0.618_033_988_749_894_9).rem_euclid(1.0) * 8.0;
+            let wide = format!("{leading:.16}e{}", step * 8);
+            let narrow = format!("{leading:.7}e{step}");
+            (wide.parse().expect("a float"), narrow.parse().expect("a float"))
+        })
+        .chain([
+            (9.006184501867081e127, 9.561441e17),
+            (7.626102389080044e-21, 8.106354e-24),
+            (f64::MAX, f32::MAX),
+            (0.5, -0.0),
+        ])
+        .collect();
+    let mut sorted = floats.clone();
+    sorted.sort_by(|left, right| left.0.total_cmp(&right.0));
+    let expected = |v: i64| -> Vec<Vec<Value>> {
+        let bytes = |(wide, narrow): &(f64, f32)| {
+            let bytes = [wide.to_le_bytes().as_slice(), narrow.to_le_bytes().as_slice()].concat();
+            tablepro_core::hex::encode_lower(&bytes)
+        };
+        sorted
+            .iter()
+            .map(|pair| vec![Value::Text(bytes(pair)), Value::Int(v)])
+            .collect()
+    };
+    let stored = format!("SELECT lower(concat(hex(f), hex(n))), v FROM {qualified} ORDER BY f");
+
+    let inserts = floats
+        .iter()
+        .map(|(wide, narrow)| RowChange::Insert {
+            cells: [Value::Float64(*wide), Value::Float32(*narrow), Value::Int(0)]
+                .map(CellInput::Value)
+                .to_vec(),
+        })
+        .collect();
+    save(connection.as_ref(), &name, inserts).await;
+    assert_eq!(rows(connection.as_ref(), &stored).await, expected(0));
+
+    let updates = floats
+        .iter()
+        .map(|(wide, narrow)| {
+            RowChange::Update(RowUpdate {
+                key: vec![Value::Float64(*wide)],
+                assignments: vec![
+                    (1, CellInput::Value(Value::Float32(*narrow))),
+                    (2, CellInput::Value(Value::Int(1))),
+                ],
+                read: Vec::new(),
+            })
+        })
+        .collect();
+    save(connection.as_ref(), &name, updates).await;
+    assert_eq!(rows(connection.as_ref(), &stored).await, expected(1));
     connection.close().await.expect("a close");
 }

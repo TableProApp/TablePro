@@ -249,7 +249,7 @@ struct PluginBackedDriverTests {
         let driver = makeWriter(plugin)
 
         _ = try driver.insertWrites(
-            table: "events", schema: nil, columns: ["id", "name", "note"], values: [(column: "name", value: "x")]
+            table: "events", schema: nil, columns: ["id", "name", "note"], columnTypes: [:], values: [(column: "name", value: "x")]
         )
 
         #expect(plugin.generatedInserts[0] == [
@@ -264,7 +264,7 @@ struct PluginBackedDriverTests {
         let driver = makeWriter(plugin)
 
         _ = try driver.insertWrites(
-            table: "events", schema: nil, columns: ["id", "name", "note"], values: [(column: "name", value: "x")]
+            table: "events", schema: nil, columns: ["id", "name", "note"], columnTypes: [:], values: [(column: "name", value: "x")]
         )
 
         #expect(plugin.generatedChanges.first?.defaultColumns == [0, 2])
@@ -277,7 +277,7 @@ struct PluginBackedDriverTests {
         let driver = makeWriter(plugin)
 
         _ = try driver.insertWrites(
-            table: "events", schema: nil, columns: ["id", "note"],
+            table: "events", schema: nil, columns: ["id", "note"], columnTypes: [:],
             values: [(column: "id", value: "1"), (column: "note", value: PluginRowWritingDriver.defaultSentinel)]
         )
 
@@ -292,7 +292,7 @@ struct PluginBackedDriverTests {
 
         #expect(throws: DatabaseError.self) {
             try driver.insertWrites(
-                table: "events", schema: nil, columns: ["id", "note"],
+                table: "events", schema: nil, columns: ["id", "note"], columnTypes: [:],
                 values: [(column: "id", value: "1"), (column: "note", value: PluginRowWritingDriver.defaultSentinel)]
             )
         }
