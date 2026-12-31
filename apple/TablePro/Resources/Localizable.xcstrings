@@ -41296,6 +41296,9 @@
     "1 change on this Mac isn't uploaded yet." : {
 
     },
+    "1 change you made here wasn't sent. It stays on this Mac until you discard it in Settings > Account > Teams." : {
+
+    },
     "1 change you made here wasn't sent. It stays on this Mac with its copy of the vault until you discard it in Settings > Account > Teams." : {
 
     },
@@ -490182,6 +490185,9 @@
         }
       }
     },
+    "They stay on this Mac until you discard them in Settings > Account > Teams." : {
+
+    },
     "They stay on this Mac with its copy of the vault until you discard them in Settings > Account > Teams." : {
 
     },
@@ -549248,6 +549254,9 @@
 
     },
     "you no longer have access" : {
+
+    },
+    "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them until you discard them." : {
 
     },
     "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them with its copy of what was shared until you discard them." : {
