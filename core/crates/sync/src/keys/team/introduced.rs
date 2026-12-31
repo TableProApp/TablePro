@@ -85,7 +85,10 @@ impl Stays {
             }
             for account in wraps.iter().map(|(_, _, to)| *to).chain([record.signer]) {
                 if !now.contains_key(&account) {
-                    let stay = match before.get(&account) {
+                    // Whoever the signer left out and someone else added again starts over.
+                    let kept = account == record.signer
+                        || wraps.iter().any(|(by, _, to)| *by == record.signer && *to == account);
+                    let stay = match before.get(&account).filter(|_| kept) {
                         Some(stay) => *stay,
                         None => self.start(account),
                     };

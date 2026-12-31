@@ -434,10 +434,10 @@ async fn owes_a_rotation(device: &Device) -> bool {
     !rows.unwrap().is_empty()
 }
 
-// The creator left, so the Owner's app changes the key. An editor who just removed a device confirmed nobody, and is
-// done once that change is in. An Admin who confirmed the editor changes it first, less whoever they leave out.
+// The creator is no Admin any more, so the Owner's app changes the key, also while a member who just removed a device
+// still owes a rotation. It leaves out whom that member confirmed before (0163), and the member is done with it.
 #[tokio::test]
-async fn the_owner_s_change_waits_for_a_member_who_removed_a_device_only_if_they_confirmed_someone() {
+async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
     for confirms in [false, true] {
         let (member_id, other_id) = (new_account(), new_account());
         let role = if confirms { Role::Admin } else { Role::Editor };
@@ -459,13 +459,15 @@ async fn the_owner_s_change_waits_for_a_member_who_removed_a_device_only_if_they
 
         pass(&t.owner, t.vault).await.unwrap();
 
-        assert_eq!(version(&t.owner, t.vault).await, if confirms { 1 } else { 2 });
+        assert_eq!(version(&t.owner, t.vault).await, 2);
+        let to = format!("{}/team/2/account/{}/1", uuid_to_wire(t.vault.0), other_id.to_wire());
+        let given = t.server.stored(ScopeOwner::Team(t.vault), "key.wrap", &to);
+        assert!(given.is_none(), "confirms {confirms}");
         assert!(owes_a_rotation(&device).await);
         pass(&device, t.vault).await.unwrap();
         device.service.resume_rotation(v(2)).await.unwrap();
         assert!(!owes_a_rotation(&device).await, "confirms {confirms}");
-        let at = if confirms { 3 } else { 2 };
-        settled(&[&t.owner, &device], t.vault, at).await;
+        settled(&[&t.owner, &device], t.vault, 2).await;
     }
 }
 

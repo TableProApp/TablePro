@@ -1053,6 +1053,7 @@ async fn the_owner_hands_nothing_on_to_whoever_the_admin_who_recovered_confirmed
         }
         world.compare(OWNER, CREATOR).await;
     }
+    world.sync(OWNER).await;
 
     assert_eq!(world.broken, Vec::<String>::new());
     let (versions, given) = world.on_server();
@@ -1077,7 +1078,10 @@ async fn whoever_the_admin_confirmed_at_an_older_version_is_left_out_too() {
     let has = |world: &World| world.on_server().1.iter().any(|(who, _)| *who == account);
     let versions = world.on_server().0.len();
     assert!(versions == 2 && has(&world));
-    world.compare(OWNER, CREATOR).await;
+    for _ in 0..2 {
+        world.sync(OWNER).await;
+        world.compare(OWNER, CREATOR).await;
+    }
     world.sync(OWNER).await;
     assert_eq!(world.on_server().0.len(), 3, "{}", world.told(&world.says().await));
     assert!(!has(&world));
