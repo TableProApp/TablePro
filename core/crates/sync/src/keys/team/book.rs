@@ -900,11 +900,11 @@ impl TeamBook {
     // a later one that does (0163).
     async fn first_use(&self, facts: &mut dyn TeamFacts, progress: &mut Progress) -> Result<Joining, SyncError> {
         let mut joining = Joining::Unwrapped;
-        let versions: Vec<Version> = self.versions.keys().copied().collect();
-        for version in versions {
+        let mut given = None;
+        for (version, item) in &self.versions {
             let wraps: Vec<Item<Wrap>> = self
                 .wraps
-                .get(&version)
+                .get(version)
                 .into_iter()
                 .flatten()
                 .filter(|item| item.value.target.recipient == Recipient::Account(self.me))
@@ -913,70 +913,104 @@ impl TeamBook {
             if wraps.is_empty() {
                 continue;
             }
-            let Some(item) = self.versions.get(&version).cloned() else {
+            let said = self.join_at(item, &wraps, facts, progress).await?;
+            if matches!(said, Joining::Takes(..)) {
+                return Ok(said);
+            }
+            if self.for_keys_now(&wraps, facts).await? {
+                joining = said;
+                given = Some(*version);
+            }
+        }
+        // A version that came later left this account out, so nobody who changes the key again brings it in.
+        if joining == Joining::Unfounded && given < self.versions.keys().last().copied() {
+            return Ok(Joining::Unwrapped);
+        }
+        Ok(joining)
+    }
+
+    // Whether one of these wraps to this account is for the identity key it has now. One from before a reset opens
+    // nothing, whoever signed it, so it says nothing of what the account waits for.
+    async fn for_keys_now(&self, wraps: &[Item<Wrap>], facts: &mut dyn TeamFacts) -> Result<bool, SyncError> {
+        let Some(pin) = facts.pin(self.me).await? else {
+            return Ok(true);
+        };
+        for wrap in wraps {
+            let certificate = facts.certificate(self.me, wrap.value.target.recipient_version).await?;
+            if certificate
+                .as_ref()
+                .is_none_or(|known| known.verifying().is_some_and(|known| known.ik == pin.ik))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    async fn join_at(
+        &self,
+        item: &Item<VersionRecord>,
+        wraps: &[Item<Wrap>],
+        facts: &mut dyn TeamFacts,
+        progress: &mut Progress,
+    ) -> Result<Joining, SyncError> {
+        let version = item.value.key.version;
+        let signer = match signer_check(facts, item.value.signer, item.value.signer_av, true).await? {
+            Check::Pass((certificate, _)) => certificate,
+            Check::Wait => {
+                progress.hold(item);
+                return waits_for(facts, item.value.signer).await;
+            }
+            Check::Fail(error) => {
+                progress.refuse(item, error);
+                return Ok(Joining::Unfounded);
+            }
+        };
+        if let Err(error) = item.value.verify(&self.origin, &signer.ask) {
+            progress.refuse(item, error);
+            return Ok(Joining::Unfounded);
+        }
+        let held = match self.founded(version, false, facts).await? {
+            Founded::Unchecked => None,
+            Founded::By(held) => Some(held),
+            Founded::Waits(wait) => {
+                progress.hold(item);
+                return Ok(wait);
+            }
+            Founded::No => {
+                progress.refuse(item, KeysError::NotHolder);
+                return Ok(Joining::Unfounded);
+            }
+        };
+        let mut joining = Joining::Unwrapped;
+        for wrap in wraps {
+            if let Some(held) = &held
+                && let Check::Pass((wrapper, _)) =
+                    signer_check(facts, wrap.value.wrapper.account, wrap.value.wrapper.av, true).await?
+                && !holds_set(&self.origin, facts, held, &wrapper).await?
+            {
+                joining = Joining::Unfounded;
+                progress.refuse(wrap, KeysError::NotHolder);
                 continue;
-            };
-            let signer = match signer_check(facts, item.value.signer, item.value.signer_av, true).await? {
-                Check::Pass((certificate, _)) => certificate,
+            }
+            match self.first_use_wrap(facts, &wrap.value).await? {
+                Check::Pass(own) => {
+                    let holders = BTreeSet::from([
+                        Holder {
+                            account: signer.account,
+                            ik: signer.ik,
+                        },
+                        own,
+                    ]);
+                    return Ok(Joining::Takes(version, holders));
+                }
                 Check::Wait => {
-                    joining = waits_for(facts, item.value.signer).await?;
-                    progress.hold(&item);
-                    continue;
+                    joining = waits_for(facts, wrap.value.wrapper.account).await?;
+                    progress.hold(wrap);
                 }
                 Check::Fail(error) => {
                     joining = Joining::Unfounded;
-                    progress.refuse(&item, error);
-                    continue;
-                }
-            };
-            if let Err(error) = item.value.verify(&self.origin, &signer.ask) {
-                joining = Joining::Unfounded;
-                progress.refuse(&item, error);
-                continue;
-            }
-            let held = match self.founded(version, false, facts).await? {
-                Founded::Unchecked => None,
-                Founded::By(held) => Some(held),
-                Founded::Waits(wait) => {
-                    joining = wait;
-                    progress.hold(&item);
-                    continue;
-                }
-                Founded::No => {
-                    joining = Joining::Unfounded;
-                    progress.refuse(&item, KeysError::NotHolder);
-                    continue;
-                }
-            };
-            for wrap in &wraps {
-                if let Some(held) = &held
-                    && let Check::Pass((wrapper, _)) =
-                        signer_check(facts, wrap.value.wrapper.account, wrap.value.wrapper.av, true).await?
-                    && !holds_set(&self.origin, facts, held, &wrapper).await?
-                {
-                    joining = Joining::Unfounded;
-                    progress.refuse(wrap, KeysError::NotHolder);
-                    continue;
-                }
-                match self.first_use_wrap(facts, &wrap.value).await? {
-                    Check::Pass(own) => {
-                        let holders = BTreeSet::from([
-                            Holder {
-                                account: signer.account,
-                                ik: signer.ik,
-                            },
-                            own,
-                        ]);
-                        return Ok(Joining::Takes(version, holders));
-                    }
-                    Check::Wait => {
-                        joining = waits_for(facts, wrap.value.wrapper.account).await?;
-                        progress.hold(wrap);
-                    }
-                    Check::Fail(error) => {
-                        joining = Joining::Unfounded;
-                        progress.refuse(wrap, error);
-                    }
+                    progress.refuse(wrap, error);
                 }
             }
         }
@@ -988,8 +1022,7 @@ impl TeamBook {
     }
 
     // Whether `version` goes back to one a founder signed, and who held `version` on the way (0163): the vault's creator
-    // or Owner, and on this device its own account too. The Owner may add whoever they compared, once no creator is left
-    // to change the key. `for_anyone` asks it for someone new, who has only the first two. What only an open alert keeps
+    // or Owner, and on this device its own account too. The Owner may add whoever they compared. `for_anyone` asks it for someone new, who has only the first two. What only an open alert keeps
     // from it waits for the person to settle that one.
     async fn founded(
         &self,
@@ -1034,15 +1067,7 @@ impl TeamBook {
             Founders::Unread => return Ok(Founded::Waits(Joining::Waits)),
             Founders::Named { creator, owner, people } => (*creator, *owner, people),
         };
-        let may_compare = !for_anyone
-            && self.me == owner
-            && match creator {
-                Some(creator) => self
-                    .newest_holders(facts)
-                    .await?
-                    .is_some_and(|holders| !holders.contains(&creator)),
-                None => true,
-            };
+        let may_compare = !for_anyone && self.me == owner;
         let mut waits = None;
         for (from, item) in self.versions.range(..=version).rev() {
             let signer = item.value.signer;
@@ -1103,11 +1128,15 @@ impl TeamBook {
         facts: &mut dyn TeamFacts,
     ) -> Result<Option<BTreeSet<AccountId>>, SyncError> {
         let mut facts = Settled::all(facts);
-        let Some(newest) = self.versions.keys().last() else {
+        let Some((newest, item)) = self.versions.last_key_value() else {
             return Ok(Some(BTreeSet::new()));
         };
         let Some(holders) = self.holder_set(*newest, &mut facts).await? else {
-            return Ok(None);
+            let signer = recipient_certificate(&mut facts, item.value.signer, item.value.signer_av).await?;
+            return Ok(match signer {
+                Check::Fail(_) => Some(self.named_holders(*newest, &mut facts).await?),
+                _ => None,
+            });
         };
         let holders: Vec<Holder> = holders.into_iter().collect();
         let mut accounts = BTreeSet::new();
@@ -1117,6 +1146,29 @@ impl TeamBook {
             }
         }
         Ok(Some(accounts))
+    }
+
+    // Whom the wraps of `version` name, under the key pinned for them now, when this device can't check who signed it: an
+    // account that reset its keys has no way to its older ones. Only good for saying whom to ask.
+    async fn named_holders(
+        &self,
+        version: Version,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<BTreeSet<AccountId>, SyncError> {
+        let mut accounts = BTreeSet::new();
+        for wrap in self.wraps.get(&version).into_iter().flatten() {
+            let Recipient::Account(account) = wrap.value.target.recipient else {
+                continue;
+            };
+            let certificate = facts.certificate(account, wrap.value.target.recipient_version).await?;
+            let (Some(certificate), Some(pin)) = (certificate, facts.pin(account).await?) else {
+                continue;
+            };
+            if certificate.verifying().is_some_and(|known| known.ik == pin.ik) {
+                accounts.insert(account);
+            }
+        }
+        Ok(accounts)
     }
 
     // Whose signature the vault's Owner can check by comparing words: one of `among`, who signed the newest version, or
@@ -1138,6 +1190,39 @@ impl TeamBook {
             }
         }
         Ok(None)
+    }
+
+    // Whether `account` signed a version or a wrap with the key pinned for it now. Its app had the key then. A wrap to it
+    // says less: its app may refuse that one.
+    pub(crate) async fn has_used(&self, account: AccountId, facts: &mut dyn TeamFacts) -> Result<bool, SyncError> {
+        let Some(pin) = facts.pin(account).await? else {
+            return Ok(false);
+        };
+        let signed = self
+            .versions
+            .values()
+            .map(|item| (item.value.signer, item.value.signer_av));
+        let wrapped = self
+            .wraps
+            .values()
+            .flatten()
+            .map(|item| (item.value.wrapper.account, item.value.wrapper.av));
+        let used: BTreeSet<Version> = signed
+            .chain(wrapped)
+            .filter(|(by, _)| *by == account)
+            .map(|(_, av)| av)
+            .collect();
+        for av in used {
+            let certificate = facts.certificate(account, av).await?;
+            if certificate
+                .as_ref()
+                .and_then(Certificate::verifying)
+                .is_some_and(|certificate| certificate.ik == pin.ik)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     // Whether someone new to the vault could take the version in force, as far as this device can tell.

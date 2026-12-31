@@ -29,7 +29,7 @@ struct Vault {
 
 // The engine's part of a pass for one vault: the scopes body says it is one, its pages are pulled, then the roster is
 // read with who made it.
-async fn pass(device: &Device, vault: TeamId) -> Result<(), SyncError> {
+pub(super) async fn pass(device: &Device, vault: TeamId) -> Result<(), SyncError> {
     let scope = ScopeName::Team(vault);
     let proof = Proof::Dpop(device.proof().await);
     let ScopesAnswer::Body { body, .. } = device.transport.scopes(None, proof).await.unwrap() else {
@@ -68,7 +68,7 @@ async fn pass(device: &Device, vault: TeamId) -> Result<(), SyncError> {
         .await
 }
 
-async fn member(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Device {
+pub(super) async fn member(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Device {
     let device = Device::new(server, account, row).await;
     device.genesis().await;
     let personal = match device.get(RowKey::Scope(ScopeName::Personal)).await {
@@ -106,7 +106,7 @@ async fn made(others: &[(AccountId, Role)]) -> Vault {
     }
 }
 
-async fn compare(device: &Device, account: AccountId) {
+pub(super) async fn compare(device: &Device, account: AccountId) {
     let shown = device.service.fingerprint(account).await.unwrap();
     device.service.words_compared(account, shown.ik).await.unwrap();
 }
@@ -414,29 +414,42 @@ fn unconfirmed(ends: VaultKeyEnd) -> VaultKey {
 // says what this person has to settle.
 #[tokio::test]
 async fn words_that_do_not_match_change_no_key_and_end_with_words_that_do() {
-    let t = made(&[]).await;
+    let admin_id = new_account();
+    let t = made(&[(admin_id, Role::Admin)]).await;
     let creator = t.creator.account;
     compare(&t.creator, t.owner.account).await;
     t.creator.service.request_vault_key(t.vault).await.unwrap();
-    settled(&[&t.owner, &t.creator], t.vault, 1).await;
+    let admin = member(&t.server, admin_id, "admin-row").await;
+    pass(&admin, t.vault).await.unwrap();
+    pass(&t.creator, t.vault).await.unwrap();
+    t.creator.service.confirm_member(t.vault, admin_id).await.unwrap();
+    settled(&[&t.owner, &admin, &t.creator], t.vault, 1).await;
 
-    let shown = t.owner.service.fingerprint(creator).await.unwrap();
-    t.owner.service.account_words_differ(creator, shown.ik).await.unwrap();
-    for _ in 0..3 {
-        pass(&t.owner, t.vault).await.unwrap();
-        pass(&t.creator, t.vault).await.unwrap();
+    let doubters = [&t.owner, &admin];
+    for device in doubters {
+        let shown = device.service.fingerprint(creator).await.unwrap();
+        device.service.account_words_differ(creator, shown.ik).await.unwrap();
     }
-    assert_eq!(version(&t.owner, t.vault).await, 1);
-    assert_eq!(
-        said(&t.owner, t.vault).await,
-        VaultKey::Held {
-            newcomers_wait: Some(VaultKeyEnd::SettleAlert { account: creator })
+    for _ in 0..3 {
+        for device in [&t.owner, &admin, &t.creator] {
+            pass(device, t.vault).await.unwrap();
         }
-    );
+    }
+    for device in doubters {
+        assert_eq!(version(device, t.vault).await, 1);
+        assert_eq!(
+            said(device, t.vault).await,
+            VaultKey::Held {
+                newcomers_wait: Some(VaultKeyEnd::SettleAlert { account: creator })
+            }
+        );
+    }
     assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
 
-    compare(&t.owner, creator).await;
-    settled(&[&t.owner, &t.creator], t.vault, 1).await;
+    for device in doubters {
+        compare(device, creator).await;
+    }
+    settled(&[&t.owner, &admin, &t.creator], t.vault, 1).await;
 }
 
 // The Owner never read the key and only someone who may not confirm has it. Made an Admin, their app signs the next one.
@@ -459,7 +472,8 @@ async fn a_key_only_an_editor_has_goes_on_once_they_are_an_admin() {
     assert_eq!(
         said(&t.owner, t.vault).await,
         refused(VaultKeyEnd::MakeAdmin {
-            people: vec![editor_id]
+            people: vec![editor_id],
+            or_add_back: Some(t.creator.account)
         })
     );
 
@@ -501,7 +515,10 @@ async fn an_owner_who_never_took_the_key_takes_it_from_an_admin_they_compared() 
         pass(&t.owner, t.vault).await.unwrap();
         assert_eq!(
             said(&t.owner, t.vault).await,
-            refused(VaultKeyEnd::HolderSigns { people: vec![admin_id] })
+            refused(VaultKeyEnd::HolderSigns {
+                people: vec![admin_id],
+                or_add_back: Some(t.creator.account)
+            })
         );
 
         pass(&admin, t.vault).await.unwrap();
@@ -583,34 +600,49 @@ async fn an_owner_with_no_keys_sets_them_up_and_is_confirmed_first() {
     settled(&[&owner, &admin, &editor], vault, 3).await;
 }
 
-// Nobody but the creator had the key. Once they are back in the vault, there is someone to compare.
+// Nobody but the creator had the key. Once they are back in the vault, there is someone to compare. An Admin whom the
+// server still names as the creator needs no comparison.
 #[tokio::test]
 async fn a_key_only_the_creator_who_left_had_waits_for_them_or_for_the_vault_s_end() {
-    let t = made(&[]).await;
-    let (creator, owner) = (t.creator.account, t.owner.account);
-    compare(&t.creator, owner).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
-    t.server.set_role(t.vault, creator, None);
+    for (role, named) in [
+        (Role::Admin, false),
+        (Role::Editor, false),
+        (Role::Editor, true),
+        (Role::Admin, true),
+    ] {
+        let t = made(&[]).await;
+        let (creator, owner) = (t.creator.account, t.owner.account);
+        compare(&t.creator, owner).await;
+        t.creator.service.request_vault_key(t.vault).await.unwrap();
+        t.server.set_role(t.vault, creator, None);
 
-    pass(&t.owner, t.vault).await.unwrap();
-    assert_eq!(
-        said(&t.owner, t.vault).await,
-        refused(VaultKeyEnd::AddBack { account: creator })
-    );
-
-    t.server.set_role(t.vault, creator, Some(Role::Admin));
-    t.server.set_vault(t.vault, t.team, None);
-    pass(&t.owner, t.vault).await.unwrap();
-    assert_eq!(
-        said(&t.owner, t.vault).await,
-        refused(VaultKeyEnd::Compare { with: creator })
-    );
-    compare(&t.owner, creator).await;
-    for _ in 0..2 {
         pass(&t.owner, t.vault).await.unwrap();
+        assert_eq!(
+            said(&t.owner, t.vault).await,
+            refused(VaultKeyEnd::AddBack { account: creator })
+        );
+
+        t.server.set_role(t.vault, creator, Some(role));
+        if !named {
+            t.server.set_vault(t.vault, t.team, None);
+        }
+        pass(&t.owner, t.vault).await.unwrap();
+        if named && role == Role::Admin {
+            assert!(t.owner.service.team_keys(t.vault).await.unwrap().holder);
+        } else {
+            assert_eq!(
+                said(&t.owner, t.vault).await,
+                refused(VaultKeyEnd::Compare { with: creator }),
+                "{role:?}, named {named}"
+            );
+            compare(&t.owner, creator).await;
+        }
+        for _ in 0..2 {
+            pass(&t.owner, t.vault).await.unwrap();
+        }
+        assert_eq!(said(&t.owner, t.vault).await, VaultKey::Held { newcomers_wait: None });
+        assert_eq!(version(&t.owner, t.vault).await, 2);
     }
-    assert_eq!(said(&t.owner, t.vault).await, VaultKey::Held { newcomers_wait: None });
-    assert_eq!(version(&t.owner, t.vault).await, 2);
 }
 
 #[tokio::test]

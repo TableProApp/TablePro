@@ -250,8 +250,8 @@ async fn a_vault_waits_for_its_maker_and_for_the_person_who_has_a_key_change_to_
     assert_eq!(joining, Joining::Unwrapped);
 }
 
-// Only the Owner may take a key on words they compared, only from one of the vault's people now, and only while no
-// creator is there to change it.
+// Only the Owner may take a key on words they compared, and only from one of the vault's people now. A creator who was
+// given the key changes nothing: their app may refuse it as the Owner's does.
 #[tokio::test]
 async fn the_owner_alone_takes_a_version_of_someone_they_compared() {
     let mut t = vault();
@@ -272,9 +272,9 @@ async fn the_owner_alone_takes_a_version_of_someone_they_compared() {
     assert_eq!(team.row().map(|row| row.version), Some(v(1)));
     assert_eq!(team.newcomers(&mut t.facts).await.unwrap(), Newcomers::Closed);
 
-    // The creator is there and has the key, so their app changes it.
     objects.push(wrap(1, &t.one, (&admin, 1), (&creator, 1)));
-    assert_eq!(t.read(named, &objects).await.1, Joining::Unfounded);
+    let (team, _) = t.read(named, &objects).await;
+    assert_eq!(team.row().map(|row| row.version), Some(v(1)));
 }
 
 // Whoever only received the key signed nothing to compare, nor did someone under a key they left.

@@ -457,7 +457,8 @@ pub enum VaultKeyEndInfo {
         people: Vec<VaultPersonInfo>,
     },
     // This account settles the open alert on `person`: `account_key_change`, or `words_compared` when the row of the
-    // person says their words didn't match.
+    // person says their words didn't match. When they never match, an Owner or Admin takes `person` out. The Owner can't
+    // be taken out: they replace their recovery key, and this account compares the new words.
     SettleAlert {
         person: VaultPersonInfo,
     },
@@ -475,17 +476,21 @@ pub enum VaultKeyEndInfo {
         person: VaultPersonInfo,
         by: Vec<VaultPersonInfo>,
     },
-    // Only these have the key and none of them may confirm anyone: the Owner makes one of them an Admin.
+    // Only these have the key and none of them may confirm anyone: the Owner makes one of them an Admin. With
+    // `or_add_back`, their app may refuse the key too. If nothing comes of it, the Owner adds that person back.
     MakeAdmin {
         people: Vec<VaultPersonInfo>,
+        or_add_back: Option<VaultPersonInfo>,
     },
     // The Owner compares words with this person: `words_compared`, or their code.
     Compare {
         with: VaultPersonInfo,
     },
-    // Once the app of one of these synced twice, the Owner has someone to compare words with.
+    // Once the app of one of these synced twice, the Owner has someone to compare words with. `or_add_back` as for
+    // `MakeAdmin`.
     HolderSigns {
         people: Vec<VaultPersonInfo>,
+        or_add_back: Option<VaultPersonInfo>,
     },
     // The Owner adds `person` back as an Admin, or deletes the vault once that account is gone.
     AddBack {
@@ -580,9 +585,15 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
             person: person(account),
             by: all(by),
         },
-        VaultKeyEnd::MakeAdmin { people } => VaultKeyEndInfo::MakeAdmin { people: all(people) },
+        VaultKeyEnd::MakeAdmin { people, or_add_back } => VaultKeyEndInfo::MakeAdmin {
+            people: all(people),
+            or_add_back: or_add_back.map(person),
+        },
         VaultKeyEnd::Compare { with } => VaultKeyEndInfo::Compare { with: person(with) },
-        VaultKeyEnd::HolderSigns { people } => VaultKeyEndInfo::HolderSigns { people: all(people) },
+        VaultKeyEnd::HolderSigns { people, or_add_back } => VaultKeyEndInfo::HolderSigns {
+            people: all(people),
+            or_add_back: or_add_back.map(person),
+        },
         VaultKeyEnd::AddBack { account } => VaultKeyEndInfo::AddBack {
             person: person(account),
         },

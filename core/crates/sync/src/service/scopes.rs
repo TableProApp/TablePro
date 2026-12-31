@@ -55,14 +55,17 @@ impl ServiceSync {
             if !matches!(info.scope, ScopeName::Team(_)) {
                 continue;
             }
-            if let Some(vault) = kept.get(&info.scope).filter(|row| row.is_vault()) {
-                info.team = vault.team;
-            }
-            let row = TeamScopeRow {
+            let mut row = TeamScopeRow {
                 scope: info.scope,
                 team: info.team,
                 name: info.name.clone(),
             };
+            if !row.is_vault()
+                && let Some(vault) = kept.get(&info.scope).filter(|row| row.is_vault())
+            {
+                row.team = vault.team;
+                info.team = vault.team;
+            }
             listed.insert(info.scope, row);
         }
         for (scope, row) in kept.iter().filter(|(_, row)| row.is_vault()) {

@@ -362,13 +362,7 @@ impl KeyService {
             let starter = starter(&roster)?;
             Some((roster, starter))
         }) else {
-            return Ok(Some(if requested {
-                VaultKey::Starting {
-                    wait: VaultKeyWait::Pass,
-                }
-            } else {
-                VaultKey::Reading
-            }));
+            return Ok(Some(VaultKey::Reading));
         };
         if book.versions().next().is_none() {
             if !requested || starter != self.account() {
@@ -468,8 +462,29 @@ async fn how_it_ends(
         return Ok(None);
     };
     let me = book.me();
-    let mut people: Vec<AccountId> = holding.managers.clone();
-    people.retain(|account| founders(roster).contains(account));
+    let others = people_of(roster);
+    let compare = match book
+        .comparable(|account| *account != owner && others.contains(account), facts)
+        .await?
+    {
+        Some(with) if facts.pin(with).await?.is_some_and(|pin| pin.alert) => {
+            Some(VaultKeyEnd::SettleAlert { account: with })
+        }
+        with => with.map(|with| VaultKeyEnd::Compare { with }),
+    };
+    // Another founder may have been given the key and refuse it too, so the Owner doesn't wait for their app.
+    if me == owner && book.row().is_none() && compare.is_some() {
+        return Ok(compare);
+    }
+    let mut people: Vec<AccountId> = Vec::new();
+    for account in founders(roster) {
+        // The Owner's own row says how they go on, and this device's app holds the key.
+        if holding.managers.contains(&account)
+            && (account == owner || account == me || book.has_used(account, facts).await?)
+        {
+            people.push(account);
+        }
+    }
     if people.contains(&me) {
         let unproven = roster::unproven_members(book.origin(), facts, roster, book, &[]).await?;
         if !unproven.is_empty() {
@@ -492,28 +507,19 @@ async fn how_it_ends(
             VaultKeyEnd::Confirm { account: owner, by }
         }));
     }
-    let others = people_of(roster);
-    if let Some(with) = book
-        .comparable(|account| *account != owner && others.contains(account), facts)
-        .await?
-    {
-        let alert = facts.pin(with).await?.is_some_and(|pin| pin.alert);
-        return Ok(Some(if alert {
-            VaultKeyEnd::SettleAlert { account: with }
-        } else {
-            VaultKeyEnd::Compare { with }
-        }));
+    if compare.is_some() {
+        return Ok(compare);
     }
     let mut people = holding.managers.clone();
     if roster.rotation_due {
         people.extend(&holding.rest);
     }
     people.retain(|account| *account != owner);
-    Ok(Some(if people.is_empty() {
-        nobody_can(book, roster, &holding, facts).await?
-    } else {
-        VaultKeyEnd::HolderSigns { people }
-    }))
+    if people.is_empty() {
+        return Ok(Some(nobody_can(book, roster, &holding, facts).await?));
+    }
+    let or_add_back = unless_used(book, roster, &holding, &people, facts).await?;
+    Ok(Some(VaultKeyEnd::HolderSigns { people, or_add_back }))
 }
 
 // Nobody in the vault who holds the key may confirm someone or sign the next one.
@@ -524,25 +530,46 @@ async fn nobody_can(
     facts: &mut dyn TeamFacts,
 ) -> Result<VaultKeyEnd, SyncError> {
     if !holding.rest.is_empty() {
-        return Ok(VaultKeyEnd::MakeAdmin {
-            people: holding.rest.clone(),
-        });
+        let people = holding.rest.clone();
+        let or_add_back = unless_used(book, roster, holding, &people, facts).await?;
+        return Ok(VaultKeyEnd::MakeAdmin { people, or_add_back });
     }
+    Ok(match holds_outside(book, roster, holding, facts).await? {
+        Some(account) => VaultKeyEnd::AddBack { account },
+        None => VaultKeyEnd::KeyLost,
+    })
+}
+
+// Someone out of the vault who has its key. Whoever signed it comes first, since they can be compared at once.
+async fn holds_outside(
+    book: &TeamBook,
+    roster: &Roster,
+    holding: &Holding,
+    facts: &mut dyn TeamFacts,
+) -> Result<Option<AccountId>, SyncError> {
     let inside = people_of(roster);
-    let mut outside = holding
-        .everyone
-        .iter()
-        .copied()
-        .filter(|account| !inside.contains(account));
-    // Whoever signed can be compared at once.
     let signed = book.comparable(|account| !inside.contains(account), facts).await?;
-    Ok(
-        match signed
-            .filter(|account| holding.everyone.contains(account))
-            .or(outside.next())
-        {
-            Some(account) => VaultKeyEnd::AddBack { account },
-            None => VaultKeyEnd::KeyLost,
-        },
-    )
+    Ok(signed.filter(|account| holding.everyone.contains(account)).or_else(|| {
+        holding
+            .everyone
+            .iter()
+            .copied()
+            .find(|account| !inside.contains(account))
+    }))
+}
+
+// Whom to add back if the key was only given to `people` and their apps refuse it. None when one of them used it.
+async fn unless_used(
+    book: &TeamBook,
+    roster: &Roster,
+    holding: &Holding,
+    people: &[AccountId],
+    facts: &mut dyn TeamFacts,
+) -> Result<Option<AccountId>, SyncError> {
+    for account in people {
+        if *account == book.me() || book.has_used(*account, facts).await? {
+            return Ok(None);
+        }
+    }
+    holds_outside(book, roster, holding, facts).await
 }

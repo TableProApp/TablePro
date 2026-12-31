@@ -58,12 +58,7 @@ async fn a_new_vault_gets_its_key_from_its_creator_and_the_people_in_it_take_tha
     server.set_vault(vault, team, Some(creator_id));
 
     let asked = creator.keys.request_vault_key(vault).await.unwrap();
-    assert_eq!(
-        asked,
-        VaultKey::Starting {
-            wait: VaultKeyWait::Pass
-        }
-    );
+    assert_eq!(asked, VaultKey::Reading);
     for device in [&owner, &editor, &creator] {
         device.pass().await;
     }
@@ -112,7 +107,10 @@ async fn a_key_waits_while_the_list_of_vaults_does_not_load() {
     server.add_team(vault, &[(owner_id, Role::Owner)]);
     server.set_vault(vault, team, Some(owner_id));
     let owner = signed_in(&server, owner_id, "dev_owner").await;
+    owner.wire.fail_next_vault_list();
     owner.keys.request_vault_key(vault).await.unwrap();
+    owner.pass().await;
+    assert_eq!(said(&owner, vault).await, VaultKey::Reading);
     owner.pass().await;
     let editor = signed_in(&server, editor_id, "dev_editor").await;
     server.set_role(vault, editor_id, Some(Role::Editor));
@@ -141,10 +139,7 @@ async fn a_request_ends_with_the_vault_and_not_before_the_server_lists_it() {
 
     creator.keys.request_vault_key(vault).await.unwrap();
     creator.pass().await;
-    let waits = VaultKey::Starting {
-        wait: VaultKeyWait::Pass,
-    };
-    assert_eq!(said(&creator, vault).await, waits);
+    assert_eq!(said(&creator, vault).await, VaultKey::Reading);
 
     server.add_team(vault, &[(owner_id, Role::Owner), (creator_id, Role::Admin)]);
     server.set_vault(vault, team, Some(creator_id));
@@ -248,6 +243,21 @@ async fn a_vault_stays_one_while_it_is_not_listed_and_when_it_comes_back_without
             assert_eq!(said(&editor, j.scope).await, VaultKey::Reading);
         }
     }
+}
+
+// A vault can move to another team, and its creator is asked there.
+#[tokio::test]
+async fn a_vault_listed_under_another_team_belongs_to_that_one() {
+    let j = waiting_on_the_owner(Some(TeamId(random_uuid().unwrap()))).await;
+    let moved = TeamId(random_uuid().unwrap());
+    j.server.set_vault(j.scope, moved, Some(j.owner_id));
+    let lists = lists_read(&j.editor, moved);
+    j.editor.pass().await;
+    assert_eq!(lists_read(&j.editor, moved), lists + 1);
+
+    j.server.set_scope_owner(j.scope, Some(j.scope), None);
+    j.editor.pass().await;
+    assert_eq!(lists_read(&j.editor, moved), lists + 2);
 }
 
 #[tokio::test]

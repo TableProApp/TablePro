@@ -1219,26 +1219,51 @@ pub enum VaultKey {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VaultKeyEnd {
     // The app of any of these changes the key in a later pass, or asks its own person first.
-    Opens { people: Vec<AccountId> },
-    // The key hangs on `account`, whose keys changed or whose words didn't match here. This person settles that.
-    SettleAlert { account: AccountId },
+    Opens {
+        people: Vec<AccountId>,
+    },
+    // The key hangs on `account`, whose keys changed or whose words didn't match here. This person settles that, or
+    // takes them out when their words never match. The Owner can't be taken out: see 0163.
+    SettleAlert {
+        account: AccountId,
+    },
     // This device changes the key once this person confirmed these, who may hold it already.
-    ConfirmFirst { people: Vec<AccountId> },
+    ConfirmFirst {
+        people: Vec<AccountId>,
+    },
     // The Owner has no keys. They set them up, then one of `by`, who hold the key and may confirm, confirms them.
-    OwnerSetsUpKeys { owner: AccountId, by: Vec<AccountId> },
+    OwnerSetsUpKeys {
+        owner: AccountId,
+        by: Vec<AccountId>,
+    },
     // One of `by`, who hold the key and may confirm, confirms `account`.
-    Confirm { account: AccountId, by: Vec<AccountId> },
-    // Only people who may not confirm or sign hold the key: the Owner makes one of them an Admin.
-    MakeAdmin { people: Vec<AccountId> },
+    Confirm {
+        account: AccountId,
+        by: Vec<AccountId>,
+    },
+    // Only people who may not confirm or sign hold the key: the Owner makes one of them an Admin. `or_add_back` as for
+    // `HolderSigns`.
+    MakeAdmin {
+        people: Vec<AccountId>,
+        or_add_back: Option<AccountId>,
+    },
     // The Owner compares words with this person, who signed the key, and takes it. Then their app changes it for
     // everyone.
-    Compare { with: AccountId },
+    Compare {
+        with: AccountId,
+    },
     // Nobody in the vault signed the key. The app of one of these, who hold it, signs the next one in a later pass, and
-    // then the Owner compares words with them.
-    HolderSigns { people: Vec<AccountId> },
+    // then the Owner compares words with them. When nobody saw them use the key, their app may refuse it as this one
+    // does: `or_add_back`, who has it, is then added back as an Admin.
+    HolderSigns {
+        people: Vec<AccountId>,
+        or_add_back: Option<AccountId>,
+    },
     // Nobody in the vault can go on. The Owner adds this person back as an Admin, or deletes the vault once that account
     // is gone.
-    AddBack { account: AccountId },
+    AddBack {
+        account: AccountId,
+    },
     // Nobody the Owner could add back has it either, so only deleting the vault is left.
     KeyLost,
 }

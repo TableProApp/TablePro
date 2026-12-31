@@ -330,7 +330,7 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn who_made_each_vault_reads_and_an_odd_creator_fails_the_answer() {
+async fn who_made_each_vault_reads_and_an_odd_entry_costs_only_its_own_vault() {
     let (team, first, second) = (
         TeamId(Uuid::from_u128(7)),
         TeamId(Uuid::from_u128(8)),
