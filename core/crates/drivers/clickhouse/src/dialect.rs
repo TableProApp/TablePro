@@ -357,7 +357,7 @@ fn text_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Opti
     })
 }
 
-// Up to 26.3 a parameter or a cast rounds some very large and very small floats. JSONExtract reads all but a BFloat16.
+// Before 26.7 a parameter or a cast reads some floats as the one next to them, as `1.66`. JSONExtract reads all but a BFloat16.
 fn json_float_type(column: &ColumnInfo) -> Result<Option<String>, BindError> {
     if !holds_floats(&column.column_type.kind) {
         return Ok(None);

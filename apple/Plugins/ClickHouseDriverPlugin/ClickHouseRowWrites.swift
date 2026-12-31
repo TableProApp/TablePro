@@ -241,7 +241,7 @@ nonisolated extension ClickHouseRowWrites {
                     )
                 )
             }
-            // Up to 26.3 a cast rounds some very large and very small floats.
+            // Before 26.7 a cast reads some floats as the one next to them, as `1.66`.
             if type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) {
                 return BoundCell(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")
             }
