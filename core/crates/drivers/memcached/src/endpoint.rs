@@ -43,9 +43,7 @@ impl MemcachedEndpoint {
         liveness: LivenessPolicy,
         _environment: &ConnectEnvironment,
     ) -> Result<Self, DriverError> {
-        let Credentials::Password { username, password } = &target.credentials else {
-            return Err(ConfigError::AuthModeUnsupported.into());
-        };
+        let (username, password) = password_login(&target.credentials)?;
         let tls = match build_client_config(&target.tls).map_err(setup_error)? {
             Some(mut config) => Some(TlsSetup {
                 certificate_requests: CertificateRequests::watch(&mut config),
@@ -255,18 +253,17 @@ fn setup_error(error: TlsSetupError) -> DriverError {
     }
 }
 
+// Memcached's login carries a username and password, so no other auth mode has anything to send.
+fn password_login(credentials: &Credentials) -> Result<(&str, &SecretString), ConfigError> {
+    match credentials {
+        Credentials::Password { username, password } => Ok((username, password)),
+        _ => Err(ConfigError::AuthModeUnsupported),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    impl MemcachedEndpoint {
-        fn check_credentials(credentials: &Credentials) -> Result<(), DriverError> {
-            match credentials {
-                Credentials::Password { .. } => Ok(()),
-                _ => Err(ConfigError::AuthModeUnsupported.into()),
-            }
-        }
-    }
 
     #[test]
     fn a_server_that_hangs_up_on_the_hello_refused_tls() {
@@ -285,11 +282,21 @@ mod tests {
     }
 
     #[test]
-    fn only_password_credentials_connect() {
-        let credentials = Credentials::Integrated;
+    fn only_password_credentials_pass_the_check() {
         assert!(matches!(
-            MemcachedEndpoint::check_credentials(&credentials),
-            Err(DriverError::Config(ConfigError::AuthModeUnsupported))
+            password_login(&Credentials::Integrated),
+            Err(ConfigError::AuthModeUnsupported)
         ));
+        assert!(matches!(
+            password_login(&Credentials::AccessToken(SecretString::from("token".to_owned()))),
+            Err(ConfigError::AuthModeUnsupported)
+        ));
+        assert!(
+            password_login(&Credentials::Password {
+                username: "user".to_owned(),
+                password: SecretString::from("secret".to_owned()),
+            })
+            .is_ok()
+        );
     }
 }

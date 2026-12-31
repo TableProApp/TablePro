@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,6 +10,7 @@ use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
 use secrecy::{ExposeSecret, SecretString};
+use serde_json::value::RawValue;
 use tablepro_core::{
     ConnectEnvironment, Credentials, DriverError, EngineStop, LivenessPolicy, NetworkTarget, StopDelivery, StopRequest,
     TimeoutPhase,
@@ -46,6 +48,21 @@ impl Answer {
         let value: serde_json::Value = serde_json::from_slice(&self.body)
             .map_err(|error| DriverError::Protocol(format!("Qdrant sent a body that is not JSON: {error}")))?;
         Ok(value.get("result").cloned().unwrap_or(serde_json::Value::Null))
+    }
+
+    /// The answer's `result` field as its raw JSON text, so a cell keeps
+    /// the server's own digits and key order. `result()` guards a non-2xx
+    /// status and a body that is not JSON, so an odd shape here reads as
+    /// null rather than erroring twice.
+    pub(crate) fn result_raw(&self, stage: RequestStage) -> Result<Box<RawValue>, DriverError> {
+        if !self.ok() {
+            return Err(status_error(self.status, &self.body, stage));
+        }
+        let mut fields: BTreeMap<String, Box<RawValue>> = match serde_json::from_slice(&self.body) {
+            Ok(fields) => fields,
+            Err(_) => return Ok(RawValue::NULL.to_owned()),
+        };
+        Ok(fields.remove("result").unwrap_or_else(|| RawValue::NULL.to_owned()))
     }
 }
 

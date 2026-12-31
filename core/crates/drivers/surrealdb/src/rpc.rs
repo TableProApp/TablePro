@@ -1,5 +1,29 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::value::{RawValue, to_raw_value};
+
+/// The bound variables of a `query`, by their `$p<n>` name, each kept as
+/// raw JSON so a `Json` cell goes back with its key order and number
+/// precision intact.
+pub(crate) type Variables = BTreeMap<String, Box<RawValue>>;
+
+/// `null` as a raw value, the stand-in when a value is missing or cannot be
+/// built.
+pub(crate) fn null_raw() -> Box<RawValue> {
+    RawValue::NULL.to_owned()
+}
+
+/// A value as raw JSON, `null` if it cannot serialize.
+pub(crate) fn to_raw<T: Serialize + ?Sized>(value: &T) -> Box<RawValue> {
+    to_raw_value(value).unwrap_or_else(|_| null_raw())
+}
+
+/// The first meaningful byte of a raw JSON value, which tells null, bool,
+/// string, number, array and object apart without decoding it.
+pub(crate) fn lead(raw: &RawValue) -> Option<u8> {
+    raw.get().bytes().find(|byte| !byte.is_ascii_whitespace())
+}
 
 /// A `query` RPC: the statement, and the bound variables as a second
 /// parameter when there are any. SurrealDB binds each by name, so the
@@ -8,14 +32,14 @@ use serde_json::{Value, json};
 pub(crate) struct QueryBody {
     pub(crate) id: u64,
     pub(crate) method: &'static str,
-    pub(crate) params: Vec<Value>,
+    pub(crate) params: Vec<Box<RawValue>>,
 }
 
 impl QueryBody {
-    pub(crate) fn new(id: u64, statement: &str, variables: Value) -> Self {
-        let mut params = vec![json!(statement)];
-        if matches!(&variables, Value::Object(map) if !map.is_empty()) {
-            params.push(variables);
+    pub(crate) fn new(id: u64, statement: &str, variables: Variables) -> Self {
+        let mut params = vec![to_raw(statement)];
+        if !variables.is_empty() {
+            params.push(to_raw(&variables));
         }
         Self {
             id,
@@ -38,7 +62,7 @@ impl QueryBody {
 #[derive(Debug, Deserialize)]
 pub(crate) struct Envelope {
     #[serde(default)]
-    pub(crate) result: Option<Value>,
+    pub(crate) result: Option<Box<RawValue>>,
     #[serde(default)]
     pub(crate) error: Option<RpcError>,
 }
@@ -53,13 +77,15 @@ pub(crate) struct RpcError {
 }
 
 /// One statement's outcome inside a `query` reply. `status` is `OK` or
-/// `ERR`; on `ERR` the `result` is the server's message.
+/// `ERR`; on `ERR` the `result` is the server's message. The value is kept
+/// as its own JSON text so a cell preserves the digits and key order the
+/// server sent.
 #[derive(Debug, Deserialize)]
 pub(crate) struct StatementResult {
     #[serde(default)]
     pub(crate) status: String,
-    #[serde(default)]
-    pub(crate) result: Value,
+    #[serde(default = "null_raw")]
+    pub(crate) result: Box<RawValue>,
 }
 
 impl StatementResult {
@@ -70,39 +96,39 @@ impl StatementResult {
 
 /// The statement results a `query` reply carries. A method other than
 /// `query` answers with one value, taken as a single OK result.
-pub(crate) fn statement_results(result: Value) -> Vec<StatementResult> {
-    match result {
-        Value::Array(entries) => entries
+pub(crate) fn statement_results(result: Box<RawValue>) -> Vec<StatementResult> {
+    match serde_json::from_str::<Vec<Box<RawValue>>>(result.get()) {
+        Ok(entries) => entries
             .into_iter()
-            .map(|entry| {
-                serde_json::from_value(entry).unwrap_or(StatementResult {
+            .map(|entry| match serde_json::from_str::<StatementResult>(entry.get()) {
+                Ok(parsed) => parsed,
+                Err(_) => StatementResult {
                     status: "OK".to_owned(),
-                    result: Value::Null,
-                })
+                    result: entry,
+                },
             })
             .collect(),
-        other => vec![StatementResult {
+        Err(_) => vec![StatementResult {
             status: "OK".to_owned(),
-            result: other,
+            result,
         }],
     }
 }
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::disallowed_types,
-        reason = "fixtures build variables with json!; key order is irrelevant to the assertions"
-    )]
+    use serde_json::json;
 
     use super::*;
 
     #[test]
     fn a_query_body_leaves_out_an_empty_variable_map() {
-        let bare = QueryBody::new(1, "SELECT 1", json!({}));
+        let bare = QueryBody::new(1, "SELECT 1", Variables::new());
         assert_eq!(bare.params.len(), 1);
 
-        let bound = QueryBody::new(2, "SELECT $p0", json!({ "p0": 7 }));
+        let mut variables = Variables::new();
+        variables.insert("p0".to_owned(), to_raw(&json!(7)));
+        let bound = QueryBody::new(2, "SELECT $p0", variables);
         assert_eq!(bound.params.len(), 2);
     }
 
@@ -117,7 +143,7 @@ mod tests {
         assert_eq!(results.len(), 2);
         assert!(!results[0].is_failure());
         assert!(results[1].is_failure());
-        assert_eq!(results[1].result, json!("boom"));
+        assert_eq!(results[1].result.get(), r#""boom""#);
     }
 
     #[test]

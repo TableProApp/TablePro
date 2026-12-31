@@ -6,6 +6,7 @@
 use http::Method;
 use hyper::body::Bytes;
 use serde::Deserialize;
+use serde_json::value::RawValue;
 use tablepro_core::DriverError;
 use tablepro_net::http::RequestStage;
 
@@ -83,6 +84,15 @@ pub(crate) async fn count(client: &WeaviateClient, class: &str) -> Result<u64, D
 /// Run a GraphQL query and return its `data`, turning any `errors` the
 /// answer carries into a `DriverError`.
 pub(crate) async fn graphql(client: &WeaviateClient, query: &str) -> Result<serde_json::Value, DriverError> {
+    let data = graphql_data(client, query).await?;
+    serde_json::from_str(&data)
+        .map_err(|error| DriverError::Protocol(format!("the GraphQL answer could not be read: {error}")))
+}
+
+/// The `data` of a GraphQL answer as the server wrote it, so a cell keeps
+/// the exact digits and key order a parsed `Value` would drop. Any
+/// `errors` the answer carries become a `DriverError`.
+pub(crate) async fn graphql_data(client: &WeaviateClient, query: &str) -> Result<String, DriverError> {
     #[expect(
         clippy::disallowed_types,
         reason = "outgoing GraphQL request body; key order is irrelevant"
@@ -101,7 +111,7 @@ pub(crate) async fn graphql(client: &WeaviateClient, query: &str) -> Result<serd
     #[derive(Deserialize)]
     struct Reply {
         #[serde(default)]
-        data: serde_json::Value,
+        data: Option<Box<RawValue>>,
         #[serde(default)]
         errors: Vec<GraphQlError>,
     }
@@ -110,5 +120,7 @@ pub(crate) async fn graphql(client: &WeaviateClient, query: &str) -> Result<serd
     if let Some(error) = graphql_errors(&reply.errors) {
         return Err(error);
     }
-    Ok(reply.data)
+    Ok(reply
+        .data
+        .map_or_else(|| "null".to_owned(), |data| data.get().to_owned()))
 }

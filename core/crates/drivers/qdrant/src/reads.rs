@@ -1,4 +1,5 @@
 use http::Method;
+use serde_json::value::RawValue;
 use serde_json::{Value as Json, json};
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::value::{JsonText, Value};
@@ -47,7 +48,8 @@ pub(crate) async fn execute(
         )
         .await?;
     let result = answer.result(RequestStage::Statement)?;
-    Ok(render(request, &result, limit))
+    let raw = answer.result_raw(RequestStage::Statement)?;
+    Ok(render(request, &result, &raw, limit))
 }
 
 /// Count the points of a collection, exactly.
@@ -99,7 +101,8 @@ pub(crate) async fn export(
             )
             .await?;
         let result = answer.result(RequestStage::Statement)?;
-        points.extend(point::points_of(&result));
+        let raw = answer.result_raw(RequestStage::Statement)?;
+        points.extend(point::points_of(&raw));
         match point::next_page_offset(&result) {
             Some(next) => offset = Some(next),
             None => break,
@@ -134,12 +137,12 @@ fn bounded_body(request: &Request, limit: Option<RowLimit>) -> Option<Json> {
     request.body.clone()
 }
 
-fn render(request: &Request, result: &Json, limit: Option<RowLimit>) -> QueryResult {
+fn render(request: &Request, result: &Json, raw_result: &RawValue, limit: Option<RowLimit>) -> QueryResult {
     let answers_points = request.path.contains("/points") || result.get("points").is_some();
-    if !answers_points && point::points_of(result).is_empty() {
-        return response_json(result);
+    let mut points = point::points_of(raw_result);
+    if !answers_points && points.is_empty() {
+        return response_json(result, raw_result);
     }
-    let mut points = point::points_of(result);
     let columns = point::columns(&points);
     let truncated = if is_scroll(request) {
         point::next_page_offset(result).is_some()
@@ -153,10 +156,13 @@ fn render(request: &Request, result: &Json, limit: Option<RowLimit>) -> QueryRes
     QueryResult::new(point::result_columns(&columns), rows).truncated(truncated)
 }
 
-/// A reply that is not points, shown as one pretty-printed JSON cell.
-fn response_json(result: &Json) -> QueryResult {
-    let text = serde_json::to_string_pretty(result).unwrap_or_else(|_| result.to_string());
-    let value = JsonText::parse(result.to_string()).map_or_else(|_| Value::Text(text.clone()), Value::Json);
+/// A reply that is not points, shown as one JSON cell kept from the
+/// server's own text so its digits and key order stand.
+fn response_json(result: &Json, raw_result: &RawValue) -> QueryResult {
+    let value = match JsonText::parse(raw_result.get().trim().to_owned()) {
+        Ok(json) => Value::Json(json),
+        Err(_) => Value::Text(serde_json::to_string_pretty(result).unwrap_or_else(|_| result.to_string())),
+    };
     let column = ResultColumn::new("response", ColumnType::untyped_text("json"));
     QueryResult::new(vec![column], vec![vec![value]])
 }
@@ -233,6 +239,10 @@ mod tests {
     use super::*;
     use crate::console;
 
+    fn raw(result: &Json) -> Box<RawValue> {
+        RawValue::from_string(result.to_string()).expect("raw json")
+    }
+
     #[test]
     fn a_scroll_body_is_held_to_the_row_limit() {
         let request = console::parse("POST /collections/docs/points/scroll\n{\"limit\": 1000}").expect("a request");
@@ -247,7 +257,7 @@ mod tests {
         let request = console::parse("POST /collections/docs/points/scroll\n{}").expect("a request");
         let result = json!({ "points": [{"id": 1, "payload": {"a": 1}}], "next_page_offset": null });
 
-        let rendered = render(&request, &result, RowLimit::new(10));
+        let rendered = render(&request, &result, &raw(&result), RowLimit::new(10));
 
         assert_eq!(rendered.row_count(), 1);
         assert!(!rendered.truncated);
@@ -258,7 +268,7 @@ mod tests {
         let request = console::parse("POST /collections/docs/points/scroll\n{}").expect("a request");
         let result = json!({ "points": [{"id": 1}], "next_page_offset": 2 });
 
-        assert!(render(&request, &result, RowLimit::new(1)).truncated);
+        assert!(render(&request, &result, &raw(&result), RowLimit::new(1)).truncated);
     }
 
     #[test]
@@ -266,7 +276,7 @@ mod tests {
         let request = console::parse("GET /collections").expect("a request");
         let result = json!({ "collections": [{"name": "docs"}] });
 
-        let rendered = render(&request, &result, None);
+        let rendered = render(&request, &result, &raw(&result), None);
 
         assert_eq!(rendered.columns.len(), 1);
         assert_eq!(rendered.columns[0].name, "response");
