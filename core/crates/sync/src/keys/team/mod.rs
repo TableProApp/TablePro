@@ -87,6 +87,11 @@ impl TeamFlows for KeyService {
         self.added().remove(&(vault, account));
     }
 
+    async fn rotate_without(&self, vault: TeamId, account: AccountId) -> Result<(), SyncError> {
+        let _serial = self.serialized().await;
+        self.rotate_after_removal(vault, account).await
+    }
+
     async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
         let _serial = self.serialized().await;
         self.vault_status(vault).await

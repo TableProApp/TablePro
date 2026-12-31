@@ -344,6 +344,49 @@ async fn a_first_vault_with_no_key_loses_nothing_with_a_person() {
     assert_eq!(risk, None);
 }
 
+// The owner's app shows the vault from the team's list before any pass read it.
+#[tokio::test]
+async fn a_vault_not_read_yet_may_lose_its_key_when_the_list_says_it_has_one() {
+    let t = team().await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    vaults(&t.owner, t.id).await;
+    let risk = || t.owner.sync.vault_removal_risk(vault, t.maker.account);
+    assert_eq!(risk().await.unwrap(), None);
+
+    compare(&t.maker, t.owner.account).await;
+    t.maker.pass().await;
+    vaults(&t.owner, t.id).await;
+    assert_eq!(risk().await.unwrap(), Some(VaultRemovalRisk { confirmers: Vec::new() }));
+}
+
+// The maker's device still has them on the list, and no pass said that the key is due to change.
+#[tokio::test]
+async fn the_key_changes_right_after_someone_is_taken_out() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    compare(&t.maker, t.other.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    let put = || t.maker.sync.put_vault_person(vault, t.other.account, Role::Editor);
+    let version = || async { t.maker.keys.team_keys(vault).await.unwrap().version.unwrap().get() };
+    put().await.unwrap();
+    for device in [&t.maker, &t.maker, &t.other] {
+        device.pass().await;
+    }
+    assert!(holds(&t.other, vault).await);
+    let before = version().await;
+
+    t.maker
+        .sync
+        .remove_vault_person(vault, t.other.account, false)
+        .await
+        .unwrap();
+
+    assert_eq!(version().await, before + 1);
+    put().await.unwrap();
+    t.other.pass().await;
+    assert!(!holds(&t.other, vault).await);
+}
+
 // Nobody else has the key yet, and leaving says so too.
 #[tokio::test]
 async fn the_only_one_with_the_key_leaves_only_knowing_it() {

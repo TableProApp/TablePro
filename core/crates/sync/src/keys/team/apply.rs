@@ -684,6 +684,29 @@ impl KeyService {
         Ok(())
     }
 
+    // One try: after a failure the next pass changes the key once the server says it is due.
+    pub(super) async fn rotate_after_removal(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
+        let mut roster = {
+            let mut txn = self.begin().await?;
+            match self.current_roster(&mut *txn, team).await? {
+                Some(roster) => roster,
+                None => return Ok(()),
+            }
+        };
+        roster.members.retain(|member| member.account != account);
+        let anew = self.founds_anew(team, &roster).await?;
+        if !self.may_rotate_unprompted(team, &roster, anew).await? || self.awaits_proof(team, &[account]).await? {
+            return Ok(());
+        }
+        let mut left_out = if anew {
+            self.left_out_anew(team, &roster).await?
+        } else {
+            Vec::new()
+        };
+        left_out.push(account);
+        self.rotate(team, &left_out).await
+    }
+
     // A version whose holders were never read, as an approval left one before its merge judged the teams (E2E W12), is
     // judged on the key objects the device holds, since the team may send none for a long time. A stale file judges its
     // teams when its rebuild ends.
