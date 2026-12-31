@@ -45,7 +45,7 @@ nonisolated struct ClickHouseTypedValue {
             guard index < typeNames.count, let name = typeNames[index] else { return ClickHouseTypedValue(value) }
             let type = types[name] ?? ClickHouseCellType(name, server: server)
             types[name] = type
-            do {
+            do throws(ClickHouseCellValue.Misfit) {
                 return try ClickHouseTypedValue(value, for: type)
             } catch {
                 throw ClickHouseError(message: String(

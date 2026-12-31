@@ -356,6 +356,7 @@ struct ColumnTypeCorpusRunner: Sendable {
     // The statement a CSV or JSON import sends for one row, which has to fail where `storedAs` is nil.
     private func importProblems(of text: String, storedAs cell: String?, table: String, page: Read) async -> [String] {
         let newID = 1_000
+        let quoted = driver.quoteIdentifier
         var context = PluginStatementContext()
         context.parameterTypeNames = [Self.idColumn, Self.valueColumn].map { name in
             page.columns.firstIndex(of: name).map { page.columnTypeNames[$0] }
