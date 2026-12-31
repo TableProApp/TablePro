@@ -14,7 +14,7 @@ use tablepro_sync::api::key_flows::{
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow, Table};
-use tablepro_sync::api::transport::{PulledRecord, RejectedCode};
+use tablepro_sync::api::transport::{PulledRecord, RejectedCode, TransportError};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
 use tablepro_sync_testing::service::ScopeOwner;
@@ -41,6 +41,33 @@ fn arrival(records: Vec<PulledRecord>) -> KeyArrival {
         order: ArrivalOrder::InOrder,
         in_force: None,
     }
+}
+
+// The server's limit holds every call back for the time it names, a request's included. The sheet reads as asking all
+// the while, and the request goes up once the wait is over.
+#[tokio::test]
+async fn a_request_the_server_s_limit_holds_back_waits_and_goes_up() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    n.pull().await;
+    let limited = TransportError::RateLimited {
+        retry_after_ms: Some(30_000),
+    };
+
+    n.wire.fail_next_push(limited.clone());
+    let request = n.service.request_approval().await.unwrap();
+    n.wire.fail_next_push(limited);
+    let held = n.service.approval_session(request).await.unwrap().phase;
+    let id = KeyRecordId::Request { request }.to_wire();
+    let sent_early = stored(&server, account, "key.request", &id).is_some();
+    let sent = n.service.approval_session(request).await.unwrap().phase;
+
+    assert_eq!((held, sent), (SessionPhase::Open, SessionPhase::Open));
+    assert!(!sent_early);
+    assert!(stored(&server, account, "key.request", &id).is_some());
 }
 
 #[tokio::test]

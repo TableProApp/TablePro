@@ -68,7 +68,7 @@ One engine in `tablepro-sync` syncs every app with TablePro Sync and the Apple a
     - each decision an app's consent store holds, such as the Mac's approved environment variable references and local credentials, moves into the core as it stands, refusals and the not yet asked included;
     - a value the device applies today without asking, such as a host or startup SQL an iCloud pull brought, counts as approved, so the upgrade asks nothing new;
     - a store that fails its integrity check grants nothing.
-- **Scheduling.** One pass at a time per state file, and one process per state file under a file lock. A pass runs on a journal signal, at launch, on foreground, when the network returns, on a CloudKit push, on the service's poll interval, and on iCloud's fallback timer. A failure backs off with jitter and honors `Retry-After` and CloudKit's retry-after.
+- **Scheduling.** One pass at a time per state file, and one process per state file under a file lock. A pass runs on a journal signal, at launch, on foreground, when the network returns, on a CloudKit push, on the service's poll interval, and on iCloud's fallback timer. A failure backs off with jitter and honors `Retry-After` and CloudKit's retry-after. A pass may ask for the next one, as when it brought a key. Eight in a row run at once; after that each waits longer, up to a minute, until a pass asks for none or something else asks.
 
 ### The CloudKit transport
 

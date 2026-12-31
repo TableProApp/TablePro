@@ -21,6 +21,8 @@ struct Recorder {
     poll: Duration,
     takes: Duration,
     gate: Option<Arc<Notify>>,
+    // How many more passes have a key flow ask for the next one, and the wake it asks.
+    asks: Mutex<Option<(usize, Wake)>>,
     running: AtomicUsize,
     overlapped: AtomicBool,
     done: Notify,
@@ -34,6 +36,7 @@ impl Recorder {
             poll,
             takes: Duration::ZERO,
             gate,
+            asks: Mutex::default(),
             running: AtomicUsize::new(0),
             overlapped: AtomicBool::new(false),
             done: Notify::new(),
@@ -60,6 +63,10 @@ impl Pass for Recorder {
             gate.notified().await;
         }
         tokio::time::sleep(self.takes).await;
+        if let Some((left @ 1.., wake)) = self.asks.lock().unwrap().as_mut() {
+            *left -= 1;
+            wake.pass_soon(PassReason::KeyFlow);
+        }
         let failure = self.failures.lock().unwrap().pop_front();
         self.running.fetch_sub(1, Ordering::SeqCst);
         self.done.notify_one();
@@ -288,4 +295,62 @@ async fn approval_polls_that_never_stop_do_not_hold_off_the_poll() {
         .filter(|why| *why == PassReason::Poll)
         .count();
     assert!(polls >= 4, "{:?}", pass.reasons());
+}
+
+fn asking(times: usize, wake: &Wake) -> Arc<Recorder> {
+    let pass = Recorder::new(Vec::new(), DAY, None);
+    *pass.asks.lock().unwrap() = Some((times, wake.clone()));
+    pass
+}
+
+#[tokio::test(start_paused = true)]
+async fn key_flows_that_settle_run_their_passes_at_once() {
+    let wake = Wake::new();
+    let pass = asking(4, &wake);
+    let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
+
+    let asked = Instant::now();
+    wake.pass_soon(PassReason::KeyFlow);
+    tokio::time::sleep(Duration::from_secs(600)).await;
+
+    let passes = pass.passes();
+    assert_eq!(passes.len(), 5);
+    assert!(passes[4].1 - asked < Duration::from_millis(100));
+}
+
+// Whatever keeps a key flow asking, the server gets about a pass a minute from it, as from the poll.
+#[tokio::test(start_paused = true)]
+async fn key_flows_that_never_settle_slow_down_to_the_poll() {
+    let wake = Wake::new();
+    let pass = asking(usize::MAX, &wake);
+    let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
+
+    wake.pass_soon(PassReason::KeyFlow);
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    let settled = pass.passes().len();
+    tokio::time::sleep(Duration::from_secs(600)).await;
+
+    assert!(settled < 40, "{settled}");
+    let later = pass.passes().len() - settled;
+    assert!((9..=21).contains(&later), "{later}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn anything_asked_while_key_flows_wait_runs_at_once() {
+    let wake = Wake::new();
+    let pass = asking(usize::MAX, &wake);
+    let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
+    wake.pass_soon(PassReason::KeyFlow);
+    tokio::time::sleep(Duration::from_secs(600)).await;
+
+    for why in [PassReason::Person, PassReason::KeyFlow, PassReason::Journal] {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let before = pass.passes().len();
+        let asked = Instant::now();
+        wake.pass_soon(why);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let passes = pass.passes();
+        assert_eq!(passes.len(), before + 1, "{why:?}");
+        assert!(passes[before].1 - asked < Duration::from_millis(100), "{why:?}");
+    }
 }

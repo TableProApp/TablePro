@@ -159,7 +159,11 @@ impl ApprovalFlows for KeyService {
     async fn approval_session(&self, request: RequestId) -> Result<ApprovalSession, SyncError> {
         let _serial = self.serialized().await;
         let mut record = self.require_session(request).await?;
-        self.drive(&mut record).await?;
+        match self.drive(&mut record).await {
+            // The server named a wait, and the step goes up at the first read after it: the session still runs.
+            Err(SyncError::Transport(TransportError::RateLimited { .. })) if record.live() => {}
+            driven => driven?,
+        }
         if record.live() {
             self.hooks().approval_poll_soon();
         }
