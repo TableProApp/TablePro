@@ -1,7 +1,7 @@
 // Once its person confirmed: A pushes the approval change set, and N takes it under the keys it compared and merges
 // the trust plaintext into its key tables in one commit (0056, Approving a device, steps 6 to 8; 0054, `key_versions`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use tablepro_keys::KeysError;
@@ -11,7 +11,7 @@ use tablepro_keys::encoding::{AccountId, KeyPurpose, Origin, Version, WrapPurpos
 use tablepro_keys::keys::{DeviceKeys, Ed25519Public};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::scope_key::VersionRecord;
-use tablepro_keys::trust::{TrustPin, TrustPlaintext, TrustVersion};
+use tablepro_keys::trust::{RECORD_LIMIT, Standing, TrustPin, TrustPlaintext, TrustVersion};
 use tablepro_keys::wrap::{Recipient, Wrap, device_target};
 
 use super::change_set::{self, Arrived};
@@ -21,7 +21,7 @@ use super::steps::{Pushed, pushed};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{KeyNoticeKind, SessionEnd, SessionPhase};
-use crate::api::state::{KeyDevicePinRow, KeysSettled, Row, RowKey, RowRange, StateTxn, Table};
+use crate::api::state::{KeyDevicePinRow, KeyVersionState, KeysSettled, Row, RowKey, RowRange, StateTxn, Table};
 use crate::api::transport::{DpopKey, RejectedCode, TransportError};
 use crate::keys::{HeldDeviceKeys, HeldObject, KeyService, OwnAccount, create_change, key_teams};
 
@@ -225,6 +225,44 @@ impl KeyService {
         self.approval_answered(record, &own, objects, answer).await
     }
 
+    // Whom the new device can't do without, and who left every team. Someone this device can't name may have signed a
+    // version it holds, and then everyone is kept. Rosters live only as long as the app runs, so while one is unread
+    // nobody counts as gone. A team this account left keeps its versions and has no roster any more (0163).
+    async fn standing(&self, txn: &mut dyn StateTxn, held: &HeldTables) -> Result<Standing, SyncError> {
+        let pinned = || held.pins.iter().map(|pin| pin.account);
+        let mut standing = Standing {
+            kept: HashSet::from([self.account()]),
+            gone: HashSet::new(),
+        };
+        let mut left = HashSet::new();
+        for row in &held.versions {
+            let ScopeName::Team(team) = row.scope else { continue };
+            if row.state == KeyVersionState::Ended {
+                left.insert(team);
+            }
+            match self.team_vouchers(txn, team).await? {
+                Some(accounts) => standing.kept.extend(accounts),
+                None => standing.kept.extend(pinned()),
+            }
+        }
+        let mut rostered = HashSet::new();
+        for row in scan_rows(txn, Table::Scopes).await? {
+            let Row::Scope(row) = row else { continue };
+            let ScopeName::Team(team) = row.scope else { continue };
+            if left.contains(&team) {
+                continue;
+            }
+            let Some(roster) = self.current_roster(txn, team).await? else {
+                return Ok(standing);
+            };
+            rostered.extend(roster.members.iter().map(|member| member.account));
+        }
+        standing.gone = pinned()
+            .filter(|account| !rostered.contains(account) && !standing.kept.contains(account))
+            .collect();
+        Ok(standing)
+    }
+
     // What A has to push, read and sealed in one transaction that ends before the push. An approval already applied
     // is finished here, in that same transaction.
     async fn approval_to_send(&self, record: &mut SessionRecord) -> Result<ToSend, SyncError> {
@@ -250,8 +288,14 @@ impl KeyService {
             Held::Candidates(objects) => objects,
             Held::Foreign => return Ok(ToSend::Cancel(KeysError::Conflict)),
             Held::None => {
-                let trust = trust_of(&held_tables(txn.as_mut()).await?, self.account());
-                let objects = change_set::build(self.origin(), self.account(), &own, &record.n, &trust)?;
+                let held = held_tables(txn.as_mut()).await?;
+                let trust = trust_of(&held, self.account());
+                let standing = if trust.fits_whole(RECORD_LIMIT, own.av)? {
+                    Standing::default()
+                } else {
+                    self.standing(txn.as_mut(), &held).await?
+                };
+                let objects = change_set::build(self.origin(), self.account(), &own, &record.n, &trust, &standing)?;
                 for object in &objects {
                     self.hold_object(txn.as_mut(), ScopeName::Personal, object, false)
                         .await?;

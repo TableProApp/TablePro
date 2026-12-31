@@ -221,6 +221,10 @@ nonisolated final class RedisDriver: DatabaseDriver, KeyContentsBrowsing, Export
 // MARK: - Redis Actor (thread-safe C API access)
 
 private actor RedisActor {
+    // hiredis blocks its thread for a whole statement, and Swift's own pool has about one thread per core.
+    nonisolated private let queue = DispatchSerialQueue(label: "com.TablePro.mobile.redis")
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
     private static let logger = Logger(subsystem: "com.TablePro", category: "RedisActor")
     private var ctx: UnsafeMutablePointer<redisContext>?
 
