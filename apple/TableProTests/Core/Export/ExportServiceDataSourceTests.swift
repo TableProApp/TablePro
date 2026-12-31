@@ -136,10 +136,33 @@ struct ExportServiceDataSourceTests {
         let currentPage = try String(contentsOf: url, encoding: .utf8)
         #expect(currentPage.contains(MaskedValue.bullets))
         try await service.exportStreamingQuery(
-            query: "SELECT phone FROM employees", sourceTableName: "employees", config: options, to: url
+            query: "SELECT phone FROM employees", maskedAs: ["employees", nil], config: options, to: url
         )
         #expect(format.receivedTables.first?.name == "customers")
         #expect(try String(contentsOf: url, encoding: .utf8) == currentPage)
+    }
+
+    @Test("A re-run masks a column by name where the statement's one table has no rule for it")
+    func streamedColumnFromElsewhereIsMasked() async throws {
+        var connection = TestFixtures.makeConnection(type: .sqlite)
+        connection.maskingRules = [MaskingRule(pattern: "employees.phone", style: .full)]
+        let format = LineWritingFormat()
+        let service = ExportService(
+            driver: PluginDriverAdapter(connection: connection, pluginDriver: PhoneDriver()), databaseType: .sqlite
+        ) { _ in format }
+        service.executionGate = AlwaysAllowGate()
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        try await service.exportStreamingQuery(
+            query: "SELECT phone FROM staff_view", maskedAs: ["staff_view", nil], config: config(), to: url
+        )
+        #expect(try String(contentsOf: url, encoding: .utf8).contains(MaskedValue.bullets))
+
+        try await service.exportStreamingQuery(
+            query: "SELECT phone FROM customers", maskedAs: ["customers"], config: config(), to: url
+        )
+        #expect(try !String(contentsOf: url, encoding: .utf8).contains(MaskedValue.bullets))
     }
 
     @Test("Parquet routes colliding file names to distinct results without changing SQL targets")

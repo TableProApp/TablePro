@@ -160,7 +160,7 @@ struct QueryResultExportTests {
         #expect(request.scope(withId: QueryResultExportScopeID.selected)?.choice.rowCount == 2)
     }
 
-    @Test("Reading a cut result again masks by the table the grid masked by", arguments: ["employees", nil] as [String?])
+    @Test("Reading a cut result again masks by the grid's table and by column name", arguments: ["employees", nil] as [String?])
     func streamedQueryKeepsTheMaskTable(_ table: String?) {
         let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .sqlite))
         let sql = "SELECT * FROM employees"
@@ -185,7 +185,59 @@ struct QueryResultExportTests {
             return
         }
         #expect(statement == sql)
-        #expect(maskedAs == table)
+        #expect(maskedAs == (table == nil ? [nil] : [table, nil]))
+    }
+
+    @Test("A cut result that can't be read again is offered as loaded rows, with a notice")
+    func cutResultWithoutMoreToLoadIsPartial() throws {
+        let fixture = CoordinatorFixture(connection: TestFixtures.makeConnection(type: .postgresql))
+        let rows = Self.makeRows([("1", "a"), ("2", "b")])
+        let result = ResultSet(label: "users", tableRows: rows)
+        result.isTruncated = true
+        var tab = QueryTab(title: "Query 1", query: "SELECT * FROM users", tabType: .query)
+        tab.display.resultSets = [result]
+        tab.display.activeResultSetId = result.id
+        fixture.addTab(tab, rows: rows)
+
+        let request = fixture.coordinator.resultExportRequest(for: tab)
+
+        #expect(request.scopes.map(\.choice.id) == [QueryResultExportScopeID.loaded])
+        let loaded = try #require(request.scopes.first?.choice)
+        #expect(loaded.title == "Loaded Rows (2)")
+        #expect(loaded.notice != nil)
+    }
+
+    @Test("A masking rule saved while the sheet is open reaches the rows it holds")
+    func laterRuleMasksHeldRows() throws {
+        let rows = TableRows.from(
+            queryRows: [["jane@example.com"]], columns: ["email"], columnTypes: [.text(rawType: "text")]
+        )
+        let policy = MaskingPolicy(rules: [MaskingRule(pattern: "users.email", style: .full)])
+        let sets = QueryResultExportSource.resultSets([QueryResultExportNamedSet(name: "users", tableRows: rows)])
+
+        guard case .rows(let held, _, _) = QueryResultExportSource.rows(rows).masked(by: policy, table: nil),
+              case .resultSets(let named) = sets.masked(by: policy, table: nil),
+              case .rows(let elsewhere, _, _) = QueryResultExportSource.rows(rows).masked(by: policy, table: "orders") else {
+            Issue.record("The source changed kind")
+            return
+        }
+        #expect(held.value(at: 0, column: 0) == .text(MaskedValue.bullets))
+        #expect(named.first?.tableRows.value(at: 0, column: 0) == .text(MaskedValue.bullets))
+        #expect(elsewhere.value(at: 0, column: 0) == .text("jane@example.com"))
+    }
+
+    @Test("Rows already loaded under the current rules are exported as the grid shows them")
+    func currentRulesLeaveHeldRowsAlone() {
+        let policy = MaskingPolicy(rules: [MaskingRule(pattern: "users.email", style: .full)])
+        let rows = TableRows.from(
+            queryRows: [["jane@example.com"]], columns: ["email"], columnTypes: [.text(rawType: "text")],
+            exportPolicy: policy, exportTable: "orders"
+        )
+        guard case .rows(let held, _, _) = QueryResultExportSource.rows(rows).masked(by: policy, table: nil) else {
+            Issue.record("The source changed kind")
+            return
+        }
+        #expect(held.value(at: 0, column: 0) == .text("jane@example.com"))
     }
 
     @Test("Reading every row from the server says that unsaved changes stay behind")

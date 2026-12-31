@@ -60,9 +60,6 @@ struct ExportState {
 
     // Kept apart from `warnings`: the success alert reads a non-empty `warnings` as a problem and drops its checkbox.
     var notes: [String] = []
-
-    // Nil when the format wrote other files beside the chosen name, as split SQL and Parquet do.
-    var writtenFile: URL?
 }
 
 // MARK: - Export Service
@@ -273,7 +270,6 @@ final class ExportService: ObservableObject {
         }
 
         await suppressStatementTimeout(on: driver)
-        let destination = ExportDestination(url)
         let result: ExportFormatResult
         do {
             result = try await plugin.export(
@@ -293,7 +289,6 @@ final class ExportService: ObservableObject {
 
         state.warnings = result.warnings + dataSource.cappedTableWarnings + dataSource.unreadableTextWarnings
         state.notes = result.notes
-        state.writtenFile = destination.writtenFile
     }
 
     // MARK: - Masking
@@ -436,7 +431,6 @@ final class ExportService: ObservableObject {
         let statusObservation = observeStatus(on: nsProgress)
         defer { statusObservation.invalidate() }
 
-        let destination = ExportDestination(url)
         let result: ExportFormatResult
         do {
             result = try await plugin.export(
@@ -453,7 +447,6 @@ final class ExportService: ObservableObject {
         state.processedRows = progress.processedRows
         state.warnings = result.warnings
         state.notes = result.notes
-        state.writtenFile = destination.writtenFile
     }
 
     private static func approximateRowCount(
@@ -473,7 +466,7 @@ final class ExportService: ObservableObject {
 
     func exportStreamingQuery(
         query: String,
-        sourceTableName: String? = nil,
+        maskedAs: [String?] = [nil],
         generatedColumns: Set<String> = [],
         config: ExportConfiguration,
         to url: URL
@@ -506,7 +499,7 @@ final class ExportService: ObservableObject {
             databaseType: databaseType,
             safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(driver.connection.id),
             maskingPolicy: masking,
-            sourceTableName: sourceTableName,
+            sourceTableName: maskedAs.last ?? nil,
             generatedColumns: generatedColumns
         )
 
@@ -528,13 +521,12 @@ final class ExportService: ObservableObject {
         let exportTable = Self.queryResultExportTable(named: config.effectiveTableName, plugin: plugin)
 
         await suppressStatementTimeout(on: driver)
-        let destination = ExportDestination(url)
         let result: ExportFormatResult
         do {
             result = try await plugin.export(
                 tables: [exportTable],
                 dataSource: MaskingExportDataSource.wrapping(
-                    dataSource, policy: masking, source: .result(table: sourceTableName)
+                    dataSource, policy: masking, source: .result(maskedAs: maskedAs)
                 ),
                 destination: url,
                 progress: progress
@@ -555,7 +547,6 @@ final class ExportService: ObservableObject {
         )
         state.warnings = result.warnings + [capWarning].compactMap { $0 } + dataSource.unreadableTextWarnings
         state.notes = result.notes
-        state.writtenFile = destination.writtenFile
     }
 
     // A file that reached the engine's ceiling, or the limit the driver cut its stream at, is named as partial.

@@ -683,7 +683,7 @@ extension QueryExecutionCoordinator {
     ) -> ResultSet {
         let resultSet = ResultSet(
             label: ResultSet.label(tableName: nil, anchor: nil, index: index),
-            tableRows: statementTableRows(result, tableName: nil, tabId: tabId, built: built?.prepared)
+            tableRows: statementTableRows(result, maskingTable: nil, tabId: tabId, built: built?.prepared)
         )
         resultSet.statementAnchor = anchor
         resultSet.executionTime = result.executionTime

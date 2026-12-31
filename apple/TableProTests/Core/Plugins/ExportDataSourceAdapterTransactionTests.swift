@@ -22,11 +22,15 @@ private final class SessionDriver: PluginDriverStub, @unchecked Sendable {
 struct ExportDataSourceAdapterTransactionTests {
     private static let snapshot = ["START TRANSACTION WITH CONSISTENT SNAPSHOT", "SELECT 1", "COMMIT"]
 
-    private func statementsSent(whileSessionIs state: PluginSessionTransactionState) async throws -> [String] {
+    private func statementsSent(
+        whileSessionIs state: PluginSessionTransactionState,
+        lastSeenOpen: Bool = false
+    ) async throws -> [String] {
         let driver = SessionDriver(state: state)
         let source = ExportDataSourceAdapter(
             driver: PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .mysql), pluginDriver: driver),
-            databaseType: .mysql
+            databaseType: .mysql,
+            heldTransaction: { _ in lastSeenOpen }
         )
         for statement in Self.snapshot {
             _ = try await source.execute(query: statement)
@@ -40,6 +44,12 @@ struct ExportDataSourceAdapterTransactionTests {
     )
     func leavesTheUserTransactionOpen(_ state: PluginSessionTransactionState) async throws {
         #expect(try await statementsSent(whileSessionIs: state) == ["SELECT 1"])
+    }
+
+    @Test("A session that doesn't answer is left alone while the app last saw a transaction on it")
+    func unansweredStateFallsBackToTheLastOneSeen() async throws {
+        #expect(try await statementsSent(whileSessionIs: .unknown, lastSeenOpen: true) == ["SELECT 1"])
+        #expect(try await statementsSent(whileSessionIs: .idle, lastSeenOpen: true) == Self.snapshot)
     }
 
     @Test("An idle session holds the export's snapshot", arguments: [PluginSessionTransactionState.idle, .unknown])

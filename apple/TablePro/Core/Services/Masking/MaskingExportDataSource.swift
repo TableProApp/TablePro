@@ -13,10 +13,11 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
     private let policy: MaskingPolicy
     private let source: Source
 
-    // A result's output name can be a file name or a user-chosen INSERT target.
+    // A result's output name can be a file name or a user-chosen INSERT target, so it names no table to match. Its
+    // rows are matched as each of `maskedAs`, and the strictest match holds.
     enum Source {
         case tables
-        case result(table: String?)
+        case result(maskedAs: [String?])
     }
 
     static func wrapping(
@@ -39,11 +40,11 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
     var supportsCascadeDrop: Bool { base.supportsCascadeDrop }
 
     func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        Self.masking(base.streamRows(table: table, databaseName: databaseName), table: sourceTable(table), policy: policy)
+        Self.masking(base.streamRows(table: table, databaseName: databaseName), tables: sourceTables(table), policy: policy)
     }
 
     func streamRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginStreamElement, Error> {
-        Self.masking(base.streamRows(for: object), table: sourceTable(object.name), policy: policy)
+        Self.masking(base.streamRows(for: object), tables: sourceTables(object.name), policy: policy)
     }
 
     func streamRows(
@@ -51,21 +52,21 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
         excludingDescendants descendants: [PluginExportTable]?
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         Self.masking(
-            base.streamRows(for: object, excludingDescendants: descendants), table: sourceTable(object.name), policy: policy
+            base.streamRows(for: object, excludingDescendants: descendants), tables: sourceTables(object.name), policy: policy
         )
     }
 
     func streamExportRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
-        maskingDocuments(base.streamExportRows(table: table, databaseName: databaseName), table: sourceTable(table))
+        maskingDocuments(base.streamExportRows(table: table, databaseName: databaseName), tables: sourceTables(table))
     }
 
     func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
-        maskingDocuments(base.streamExportRows(for: object), table: sourceTable(object.name))
+        maskingDocuments(base.streamExportRows(for: object), tables: sourceTables(object.name))
     }
 
     private func maskingDocuments(
         _ stream: AsyncThrowingStream<PluginExportStreamElement, Error>,
-        table: String?
+        tables: [String?]
     ) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
         let policy = self.policy
         let source = PulledMaskingSource(stream)
@@ -81,14 +82,14 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
                 guard let header = state.header else {
                     throw PluginExportError.exportFailed(String(localized: "Rows arrived before their columns", bundle: .main))
                 }
-                let masks = policy.columnMasks(table: table, columns: header.columns, typeNames: header.columnTypeNames)
+                let masks = policy.columnMasks(tables: tables, columns: header.columns, typeNames: header.columnTypeNames)
                 if let documents, documents.count != rows.count {
                     throw PluginExportError.exportFailed(String(localized: "Documents do not match their rows", bundle: .main))
                 }
                 let masked = documents?.enumerated().map { index, document in
                     ExportDocumentMasking.document(
                         document, columns: header.columns, masks: masks,
-                        policy: policy, table: table, row: rows[index]
+                        policy: policy, table: tables.last ?? nil, row: rows[index]
                     )
                 }
                 return .rows(masks.rows(rows), documents: masked)
@@ -98,10 +99,10 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
         })
     }
 
-    private func sourceTable(_ name: String) -> String? {
+    private func sourceTables(_ name: String) -> [String?] {
         switch source {
-        case .tables: name
-        case .result(let table): table
+        case .tables: [name]
+        case .result(let maskedAs): maskedAs
         }
     }
 
@@ -111,7 +112,7 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
 
     static func masking(
         _ stream: AsyncThrowingStream<PluginStreamElement, Error>,
-        table: String?,
+        tables: [String?],
         policy: MaskingPolicy
     ) -> AsyncThrowingStream<PluginStreamElement, Error> {
         let source = PulledMaskingSource(stream)
@@ -120,7 +121,7 @@ final class MaskingExportDataSource: PluginExportDataSource, @unchecked Sendable
             guard let element = try await source.next() else { return nil }
             switch element {
             case .header(let header):
-                state.masks = policy.columnMasks(table: table, columns: header.columns, typeNames: header.columnTypeNames)
+                state.masks = policy.columnMasks(tables: tables, columns: header.columns, typeNames: header.columnTypeNames)
                 return element
             case .rows(let rows):
                 // Without a header there are no column names to match, so no row goes out unmatched.

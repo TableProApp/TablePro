@@ -35,14 +35,19 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     private let columnNamesForStar = OSAllocatedUnfairLock<[String: [String]]>(initialState: [:])
     // Set from a snapshot's opening statement to its COMMIT while the session holds a transaction or locks of the user's.
     private let leavesSessionTransactionAlone = OSAllocatedUnfairLock(initialState: false)
+    private let heldTransaction: @MainActor @Sendable (DatabaseDriver) -> Bool
 
     init(
         driver: DatabaseDriver,
         databaseType: DatabaseType,
         safeModeIsReadOnly: Bool = false,
         maskingPolicy: MaskingPolicy = .none,
-        countsUnreadableText: Bool = true
+        countsUnreadableText: Bool = true,
+        heldTransaction: @escaping @MainActor @Sendable (DatabaseDriver) -> Bool = {
+            DatabaseManager.shared.sessionTransactions.holdsTransaction(on: $0)
+        }
     ) {
+        self.heldTransaction = heldTransaction
         self.safeModeIsReadOnly = safeModeIsReadOnly
         self.maskingPolicy = maskingPolicy
         // A transfer turns it off and counts only the values its column mapping writes.
@@ -329,7 +334,9 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
         guard ExportSnapshotStatements.opensTransaction(statement) else {
             return leavesSessionTransactionAlone.withLock { $0 }
         }
-        let leavesAlone = await !driver.shieldedSessionTransactionState().permitsAppTransaction
+        let state = await driver.shieldedSessionTransactionState()
+        // A read that timed out says nothing, so what the last statement left on the session decides.
+        let leavesAlone = if state == .unknown { await heldTransaction(driver) } else { !state.permitsAppTransaction }
         leavesSessionTransactionAlone.withLock { $0 = leavesAlone }
         return leavesAlone
     }

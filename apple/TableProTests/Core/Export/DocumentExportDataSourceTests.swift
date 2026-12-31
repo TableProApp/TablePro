@@ -142,7 +142,7 @@ struct DocumentExportDataSourceTests {
             MaskingRule(pattern: "users.email", style: .null),
             MaskingRule(pattern: "*", style: .lastFour)
         ])
-        let source = MaskingExportDataSource.wrapping(base, policy: policy, source: .result(table: nil))
+        let source = MaskingExportDataSource.wrapping(base, policy: policy, source: .result(maskedAs: [nil]))
         let documents = try await collect(source)
         #expect(documents?.first?.fields.first?.canonicalJSON == "null")
     }

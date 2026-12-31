@@ -17,9 +17,9 @@ extension MainContentCoordinator {
     func resultExportRequest(for tab: QueryTab, rowIDs: [RowID]? = nil) -> QueryResultExportRequest {
         let rows = exportedRows(of: tab)
         let fill = unloadedValueFill(for: tab)
-        let selected = Set((rowIDs ?? activeGridModel?.selectedRowIDs ?? []).filter { rows.index(of: $0) != nil })
+        let selected = Set((rowIDs ?? activeDataGridModel?.selectedRowIDs ?? []).filter { rows.index(of: $0) != nil })
         let hasUnloadedRows = switch tab.tabType {
-        case .query: tab.pagination.hasMoreRows
+        case .query: tab.pagination.hasMoreRows || tab.display.activeResultSet?.isTruncated == true
         case .table: tab.pagination.hasUnloadedRows(loadedRowCount: rows.fetchedRowCount) || tab.pagination.hasPreviousPage
         default: false
         }
@@ -51,7 +51,7 @@ extension MainContentCoordinator {
             scopes.append(QueryResultExportScope(
                 choice: everyRowChoice(of: tab),
                 source: .streamingQuery(
-                    statement, maskedAs: rows.rowShape.exportTable, generatedColumns: rows.generatedColumns
+                    statement, maskedAs: maskedTables(of: tab, rows: rows), generatedColumns: rows.generatedColumns
                 )
             ))
         }
@@ -65,8 +65,16 @@ extension MainContentCoordinator {
             title: resultExportTitle(of: tab),
             suggestedFileName: tab.tableContext.tableName ?? "query_results",
             scopes: scopes,
-            initialScopeId: initialScopeId(rowIDs: rowIDs, selected: selected, scopes: scopes)
+            initialScopeId: initialScopeId(rowIDs: rowIDs, selected: selected, scopes: scopes),
+            table: tab.tabType == .table ? tab.tableContext.tableName : nil,
+            revealsMaskedValues: tab.revealsMaskedValues
         )
+    }
+
+    // A view or a function can hide which table a statement reads, so its rules also match by column name alone.
+    private func maskedTables(of tab: QueryTab, rows: TableRows) -> [String?] {
+        let table = rows.rowShape.exportTable
+        return tab.tabType == .table || table == nil ? [table] : [table, nil]
     }
 
     // Export and import dialogs need the database the user switched to, not the saved one.

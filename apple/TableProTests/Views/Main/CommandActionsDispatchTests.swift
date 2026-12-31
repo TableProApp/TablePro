@@ -214,6 +214,24 @@ extension GlobalStateSuites {
             #expect(session.changeManager.workingColumns.isEmpty)
         }
 
+        // A structure row and a data row are both `.existing(n)`, so the selected column named a data row.
+        @Test("Export Results from Structure doesn't offer the selected column as a selected row")
+        func exportResults_structureMode_ignoresTheStructureSelection() throws {
+            let (actions, coordinator) = makeSUT()
+            _ = try showStructure(of: coordinator)
+            let tab = try #require(coordinator.tabManager.selectedTab)
+            coordinator.setActiveTableRows(
+                TableRows.from(queryRows: [["1"], ["2"]], columns: ["id"], columnTypes: [.integer(rawType: "INTEGER")]),
+                for: tab.id
+            )
+            actions.addNewRow()
+            try #require(coordinator.activeGridModel?.selectedRowIDs == [.existing(0)])
+
+            let request = coordinator.resultExportRequest(for: tab)
+
+            #expect(request.scopes.map(\.choice.id) == [QueryResultExportScopeID.loaded])
+        }
+
         @Test("A Structure view with no session takes no row commands")
         func structureModeWithoutASession_ownsNoSelection() throws {
             let (actions, coordinator) = makeSUT()

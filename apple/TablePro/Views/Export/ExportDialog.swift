@@ -24,8 +24,8 @@ struct ExportDialog: View {
     @State private var phase: Phase = .form
     @State private var suppressesSuccess = false
     @State private var exportStartedAt: ContinuousClock.Instant?
-    // Nil while the rows go to the clipboard, through a file that is deleted again.
-    @State private var exportedFileURL: URL?
+    // Empty until an export finishes, and after a copy to the clipboard.
+    @State private var exportedFiles: [URL] = []
     @State private var settingsSnapshot: PluginSettingsSnapshot?
     @State private var exportSucceeded = false
 
@@ -241,7 +241,7 @@ struct ExportDialog: View {
                         .toggleStyle(.checkbox)
                 }
             } actions: {
-                if exportedFileURL != nil {
+                if !exportedFiles.isEmpty {
                     Button("Show in Finder") {
                         openContainingFolder()
                         closeFromResult()
@@ -669,7 +669,7 @@ struct ExportDialog: View {
         exportSucceeded = true
         TransferDialogStorage.shared.saveLastExportFormatId(config.formatId, forResults: exportsSingleResult)
         settingsSnapshot = nil
-        reportExportFinished(.succeeded(OperationSummary(fileURL: exportedFileURL == nil ? nil : exportService?.state.writtenFile)))
+        reportExportFinished(.succeeded(OperationSummary(fileURL: onlyExportedFile)))
     }
 
     private func reportExportFinished(_ outcome: OperationOutcome) {
@@ -839,7 +839,7 @@ struct ExportDialog: View {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("tablepro-copy-\(UUID().uuidString)", isDirectory: true)
         let file = directory.appendingPathComponent("copy").appendingPathExtension(fileExtension)
-        beginExport(to: nil)
+        beginExport()
         defer {
             try? FileManager.default.removeItem(at: directory)
             endRunningWork()
@@ -848,7 +848,7 @@ struct ExportDialog: View {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try await resultWriter.write(to: file)
             ClipboardService.shared.writeText(try ExportClipboard.text(
-                of: exportService?.state.writtenFile,
+                of: FileManager.default.fileExists(atPath: file.path) ? file : nil,
                 encoding: ExportClipboard.encoding(of: currentPlugin as? any SettablePluginDiscoverable)
             ))
             finishCopy()
@@ -957,17 +957,19 @@ struct ExportDialog: View {
         }
         let route = DatabaseManager.shared.executionRoute(for: scope)
 
-        beginExport(to: url)
+        beginExport(writing: url.lastPathComponent)
         defer { endRunningWork() }
 
         do {
-            try await DatabaseManager.shared.withScopedDriver(
-                scope: scope,
-                route: route,
-                workload: .bulk,
-                cancellation: .untracked
-            ) { driver in
-                try await runTableExport(on: driver, databaseType: connection.type, to: url)
+            exportedFiles = try await ExportStaging.write(to: url, confirmingReplacementOf: confirmsReplacing) { staged in
+                try await DatabaseManager.shared.withScopedDriver(
+                    scope: scope,
+                    route: route,
+                    workload: .bulk,
+                    cancellation: .untracked
+                ) { driver in
+                    try await runTableExport(on: driver, databaseType: connection.type, to: staged)
+                }
             }
             finishSuccessfulExport()
         } catch {
@@ -975,21 +977,38 @@ struct ExportDialog: View {
         }
     }
 
-    private func beginExport(to url: URL?) {
+    private func beginExport(writing fileName: String? = nil) {
         exportStartedAt = .now
-        exportedFileURL = url
+        exportedFiles = []
         exportService = nil
         run.reset()
         let source = connection?.name ?? mode.resultTitle ?? ""
         let stopper = run
         run.job = SheetJob(
             .dataExport,
-            subject: url?.lastPathComponent ?? config.fullFileName,
+            subject: fileName ?? config.fullFileName,
             connectionName: source,
             connectionIds: Set([connection?.id].compactMap { $0 }),
             scope: sheetWork
         ) { stopper.stop() }
         phase = .running
+    }
+
+    // The save panel asked about the chosen name only. A stop while the question is up answers it too.
+    private func confirmsReplacing(_ names: [String]) async -> Bool {
+        var listed = Array(names.prefix(10))
+        if names.count > listed.count {
+            listed.append(String.localizedStringWithFormat(String(localized: "%lld more"), Int64(names.count - listed.count)))
+        }
+        let confirmed = await AlertHelper.confirmLoss(
+            title: names.count == 1
+                ? String(format: String(localized: "“%@” already exists. Do you want to replace it?"), names[0])
+                : String(format: String(localized: "%@ files already exist. Do you want to replace them?"), names.count.formatted()),
+            message: names.count == 1 ? "" : ListFormatter.localizedString(byJoining: listed),
+            confirmButton: String(localized: "Replace"),
+            window: hostWindow
+        )
+        return confirmed && !run.isStopRequested
     }
 
     private func endRunningWork() {
@@ -1013,7 +1032,7 @@ struct ExportDialog: View {
         } else {
             phase = .finished(TransferResults.exportSucceeded(
                 rowCount: state.processedRows,
-                fileName: state.writtenFile?.lastPathComponent,
+                fileName: onlyExportedFile?.lastPathComponent,
                 warnings: state.warnings,
                 notes: state.notes
             ))
@@ -1047,22 +1066,24 @@ struct ExportDialog: View {
 
     @MainActor
     private func startResultExport(to url: URL) async {
-        beginExport(to: url)
+        beginExport(writing: url.lastPathComponent)
         defer { endRunningWork() }
         do {
-            try await resultWriter.write(to: url)
+            exportedFiles = try await ExportStaging.write(to: url, confirmingReplacementOf: confirmsReplacing) {
+                try await resultWriter.write(to: $0)
+            }
             finishSuccessfulExport()
         } catch {
             finishExport(throwing: error)
         }
     }
 
+    private var onlyExportedFile: URL? {
+        exportedFiles.count == 1 ? exportedFiles.first : nil
+    }
+
     private func openContainingFolder() {
-        if let writtenFile = exportService?.state.writtenFile {
-            NSWorkspace.shared.activateFileViewerSelecting([writtenFile])
-        } else if let exportedFileURL {
-            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: exportedFileURL.deletingLastPathComponent().path)
-        }
+        NSWorkspace.shared.activateFileViewerSelecting(exportedFiles)
     }
 }
 

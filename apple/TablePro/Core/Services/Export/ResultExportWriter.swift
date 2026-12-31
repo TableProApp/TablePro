@@ -20,8 +20,15 @@ struct ResultExportWriter {
             try await service.export(dataSource: scope.makeDataSource(), config: config, to: url)
         case .queryResult(let request):
             guard let scope = request.scope(withId: choiceId) else { throw ExportError.noTablesSelected }
-            try await write(scope.source, of: request, to: url)
+            try await write(maskedSource(scope.source, of: request), of: request, to: url)
         }
+    }
+
+    // The sheet can stay open while a masking rule is saved in the connection form.
+    private func maskedSource(_ source: QueryResultExportSource, of request: QueryResultExportRequest) -> QueryResultExportSource {
+        guard !request.revealsMaskedValues else { return source }
+        let connection = DatabaseManager.shared.session(for: request.connection.id)?.connection ?? request.connection
+        return source.masked(by: connection.maskingPolicy, table: request.table)
     }
 
     private func write(_ source: QueryResultExportSource, of request: QueryResultExportRequest, to url: URL) async throws {
@@ -52,14 +59,14 @@ struct ResultExportWriter {
         _ query: String,
         on driver: DatabaseDriver,
         databaseType: DatabaseType,
-        maskedAs: String?,
+        maskedAs: [String?],
         generatedColumns: Set<String>,
         to url: URL
     ) async throws {
         let service = ExportService(driver: driver, databaseType: databaseType)
         onStart(service)
         try await service.exportStreamingQuery(
-            query: query, sourceTableName: maskedAs, generatedColumns: generatedColumns, config: config, to: url
+            query: query, maskedAs: maskedAs, generatedColumns: generatedColumns, config: config, to: url
         )
     }
 

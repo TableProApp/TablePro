@@ -1043,6 +1043,9 @@
         }
       }
     },
+    "“%@” already exists. Do you want to replace it?" : {
+
+    },
     "“%@” already has a column with that name." : {
       "localizations" : {
         "fr" : {
@@ -10472,6 +10475,9 @@
           }
         }
       }
+    },
+    "%@ files already exist. Do you want to replace them?" : {
+
     },
     "%@ files cannot be imported into this connection." : {
       "localizations" : {

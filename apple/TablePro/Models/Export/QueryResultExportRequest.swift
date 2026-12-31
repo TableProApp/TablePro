@@ -19,13 +19,32 @@ internal struct QueryResultExportNamedSet {
 
 internal enum QueryResultExportSource {
     case rows(TableRows, selected: Set<RowID>? = nil, fillUnloaded: UnloadedValueFill? = nil)
-    // `maskedAs` is the table the grid matched its masking rules with.
-    case streamingQuery(String, maskedAs: String?, generatedColumns: Set<String>)
+    // `maskedAs` holds the tables the masking rules are matched with; see `MaskingExportDataSource.Source`.
+    case streamingQuery(String, maskedAs: [String?], generatedColumns: Set<String>)
     case resultSets([QueryResultExportNamedSet])
 
     internal var isStreaming: Bool {
         if case .streamingQuery = self { return true }
         return false
+    }
+
+    // Rows loaded before a masking rule was saved take the rule now, matched as the grid matches it on a save.
+    internal func masked(by policy: MaskingPolicy, table: String?) -> QueryResultExportSource {
+        func masked(_ rows: TableRows) -> TableRows {
+            guard !policy.isEmpty, rows.rowShape.exportPolicy != policy else { return rows }
+            var rows = rows
+            let masks = policy.columnMasks(table: table, columns: rows.columns, columnTypes: rows.columnTypes)
+            rows.addMasks(masks, policy: policy, table: table)
+            return rows
+        }
+        switch self {
+        case .rows(let rows, let selected, let fillUnloaded):
+            return .rows(masked(rows), selected: selected, fillUnloaded: fillUnloaded)
+        case .resultSets(let sets):
+            return .resultSets(sets.map { QueryResultExportNamedSet(name: $0.name, tableRows: masked($0.tableRows)) })
+        case .streamingQuery:
+            return self
+        }
     }
 }
 
@@ -41,6 +60,9 @@ internal struct QueryResultExportRequest {
     internal let suggestedFileName: String
     internal let scopes: [QueryResultExportScope]
     internal let initialScopeId: String
+    // The one table a table tab shows. Nil for a query, whose rules match by column name.
+    internal var table: String?
+    internal var revealsMaskedValues = false
 
     internal func scope(withId id: String?) -> QueryResultExportScope? {
         scopes.first { $0.choice.id == id }

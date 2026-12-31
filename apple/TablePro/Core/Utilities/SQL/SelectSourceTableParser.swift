@@ -57,6 +57,16 @@ enum SelectSourceTableParser {
         return table
     }
 
+    /// Whether a SELECT holds another query. A text this cannot lex counts as one that does.
+    static func hasSubquery(in sql: String, dialect: SqlDialect, readings: SQLLexicalReadings) -> Bool {
+        var cursor = Cursor(sql, dialect: dialect, readings: readings)
+        guard cursor.consumeKeyword("SELECT") else { return false }
+        return cursor.advanceToSubquery()
+    }
+
+    // DuckDB reads `(FROM t)` and PostgreSQL `(TABLE t)`. `TRIM(FROM x)` matches too, which only masks more.
+    private static let subqueryOpeners: Set<String> = ["SELECT", "WITH", "FROM", "TABLE"]
+
     private struct Cursor {
         /// Scanning reads one code unit at a time. `NSString.character(at:)` leaves its fast path
         /// as soon as the bridged string is not ASCII, so a single accented character anywhere in
@@ -273,6 +283,24 @@ enum SelectSourceTableParser {
                 cursor += 1
             }
             return false
+        }
+
+        mutating func advanceToSubquery() -> Bool {
+            while true {
+                skipTrivia()
+                guard index < length, units[index] != 0x3B else { return false }
+                if startsAmbiguousLineComment(at: index) || closesUnreadDollarBody(at: index) { return true }
+                if units[index] == 0x28 {
+                    index += 1
+                    if let word = peekWord(), SelectSourceTableParser.subqueryOpeners.contains(word.uppercased()) { return true }
+                } else if let span = SQLNonCodeSpan.span(at: index, in: text, grammar: grammar) {
+                    guard span.isTerminated else { return true }
+                    index = max(span.end, index + 1)
+                } else {
+                    index += 1
+                    while index < length, Self.isIdentifierUnit(units[index - 1]), Self.isIdentifierUnit(units[index]) { index += 1 }
+                }
+            }
         }
 
         /// Finds the `FROM` belonging to the outer query.
