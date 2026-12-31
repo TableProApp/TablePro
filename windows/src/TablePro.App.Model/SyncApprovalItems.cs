@@ -152,6 +152,9 @@ public sealed record ApprovalItem(
     bool IsNew,
     IReadOnlyList<ApprovalRow> Rows);
 
+// The changes of one vault. Vault is null while no team has a second one, and for a vault this account was taken out of.
+public sealed record ApprovalGroup(TeamVaultRow? Vault, IReadOnlyList<ApprovalItem> Items);
+
 // Engine takes a record's type: a linked engine's display name (tablepro-records, DRIVER_TYPES) or this PC's engine id.
 public sealed record ApprovalLookup(Func<string, DatabaseEngine?> Engine)
 {
@@ -188,6 +191,21 @@ public static class SyncApprovalItems
         ArgumentNullException.ThrowIfNull(records);
         ArgumentNullException.ThrowIfNull(lookup);
         return [.. records.Select(record => Item(record, lookup))];
+    }
+
+    // In the order the lists show the vaults, and each vault's items as they came.
+    public static IReadOnlyList<ApprovalGroup> Groups(IReadOnlyList<ApprovalItem> items, IReadOnlyList<TeamVaultRow> vaults)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(vaults);
+        var known = vaults.Select(vault => vault.Id).ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. vaults
+                .Select(vault => new ApprovalGroup(vault, [.. items.Where(item => item.Record.Record.Scope == vault.Id)]))
+                .Append(new ApprovalGroup(null, [.. items.Where(item => !known.Contains(item.Record.Record.Scope))]))
+                .Where(group => group.Items.Count > 0),
+        ];
     }
 
     public static ApprovalRecordKind KindOf(string kind) => kind == "library_connection"
