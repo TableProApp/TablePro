@@ -435,7 +435,8 @@ async fn owes_a_rotation(device: &Device) -> bool {
 }
 
 // The creator is no Admin any more, so the Owner's app changes the key, also while a member who just removed a device
-// still owes a rotation. It leaves out whom that member confirmed before (0163), and the member is done with it.
+// still owes a rotation. It leaves out whom that member confirmed before (0163). An Admin's app then changes the key once
+// more, since only its own version meets the rotation it owes.
 #[tokio::test]
 async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
     for confirms in [false, true] {
@@ -467,7 +468,7 @@ async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
         pass(&device, t.vault).await.unwrap();
         device.service.resume_rotation(v(2)).await.unwrap();
         assert!(!owes_a_rotation(&device).await, "confirms {confirms}");
-        settled(&[&t.owner, &device], t.vault, 2).await;
+        settled(&[&t.owner, &device], t.vault, if confirms { 3 } else { 2 }).await;
     }
 }
 

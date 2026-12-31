@@ -1062,12 +1062,13 @@ async fn the_owner_hands_nothing_on_to_whoever_the_admin_who_recovered_confirmed
     assert!(has(2) && !has(4), "{}", world.told(&world.says().await));
 }
 
-// The Owner changed the key after the admin confirmed the editor, so the version in force says nothing of who did.
+// The Owner changed the key after the admin confirmed the editor, so the version in force says nothing of who did. The
+// Owner's new recovery key then leaves it without a signature someone new would take.
 #[tokio::test]
 async fn whoever_the_admin_confirmed_at_an_older_version_is_left_out_too() {
     let editor = 4;
     let mut steps = recovered_after_confirming().to_vec();
-    steps.splice(4..4, [Step::Due, Step::Sync(OWNER)]);
+    steps.splice(4..4, [Step::Due, Step::Sync(OWNER), Step::Replace(OWNER)]);
     assert_eq!(stuck(true, &steps).await, None);
 
     let mut world = World::new(true).await;
@@ -1076,14 +1077,13 @@ async fn whoever_the_admin_confirmed_at_an_older_version_is_left_out_too() {
     }
     let account = world.people[editor].account;
     let has = |world: &World| world.on_server().1.iter().any(|(who, _)| *who == account);
-    let versions = world.on_server().0.len();
-    assert!(versions == 2 && has(&world));
+    assert!(world.on_server().0.len() == 2 && has(&world));
     for _ in 0..2 {
         world.sync(OWNER).await;
         world.compare(OWNER, CREATOR).await;
     }
     world.sync(OWNER).await;
-    assert_eq!(world.on_server().0.len(), 3, "{}", world.told(&world.says().await));
+    assert_eq!(world.on_server().0.len(), 3);
     assert!(!has(&world));
 }
 
