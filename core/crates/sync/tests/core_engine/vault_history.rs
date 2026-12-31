@@ -1,0 +1,556 @@
+// A vault item's earlier versions (0161): what a write leaves behind, who may do what with it, and what a server that
+// lies about it can make a device believe.
+
+use serde_json::{Value, json};
+use tablepro_keys::encoding::AccountId;
+use tablepro_records::Kind;
+use tablepro_storage::TeamLibraryKind;
+use tablepro_sync::api::error::SyncError;
+use tablepro_sync::api::history::{HistoryAccess, ItemVersion, KeptCopy, VersionContent};
+use tablepro_sync::api::ids::DeviceRowId;
+use tablepro_sync::api::key_flows::{RecordBody, TeamFlows};
+use tablepro_sync::api::team_library::{
+    TeamEdit, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
+};
+use uuid::Uuid;
+
+use super::device::Device;
+use super::team_library_sealed::{
+    CONNECTION, FIRST, QUERY, SECOND, World, connection, id, publish, publish_connection, query, shared_world, sql,
+};
+
+const FOLDER: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00F1;
+const HOUR_US: i64 = 3_600_000_000;
+
+fn users() -> TeamItemRef {
+    TeamItemRef {
+        kind: TeamLibraryKind::Query,
+        id: id(FIRST),
+    }
+}
+
+// The first query is there as `select 1`, on a server that keeps versions.
+async fn world() -> World {
+    let world = shared_world().await;
+    world.server.set_record_versions(true);
+    for device in [&world.owner, &world.editor, &world.viewer] {
+        device.pass().await;
+    }
+    world
+}
+
+async fn edit(device: &Device, world: &World, text: &str) -> TeamPublish {
+    let opened = sql(device, world.team, FIRST).unwrap();
+    let edit = TeamEdit {
+        opened: Some(query(FIRST, "Users", &opened)),
+        edited: query(FIRST, "Users", text),
+    };
+    let saved = device
+        .sync
+        .save_team_queries(world.team, Vec::new(), vec![edit])
+        .await
+        .unwrap();
+    assert_eq!((saved.unsent, saved.problem.clone()), (0, None));
+    saved
+}
+
+async fn delete(device: &Device, world: &World) {
+    let removed = device.sync.remove_team_items(world.team, vec![users()]).await.unwrap();
+    assert_eq!((removed.unsent, removed.problem), (0, None));
+}
+
+async fn versions(device: &Device, world: &World) -> Vec<ItemVersion> {
+    device.sync.item_versions(world.team, &users()).await.unwrap()
+}
+
+fn text(version: &ItemVersion) -> &str {
+    match &version.content {
+        VersionContent::Readable { fields, .. } => fields["query"].as_str().unwrap(),
+        VersionContent::Deleted => "(deleted)",
+        VersionContent::Unreadable => "(unreadable)",
+    }
+}
+
+fn texts(versions: &[ItemVersion]) -> Vec<&str> {
+    versions.iter().map(text).collect()
+}
+
+fn digest(version: &ItemVersion) -> [u8; 32] {
+    let digest = match &version.content {
+        VersionContent::Readable { digest, .. } => Some(*digest),
+        _ => None,
+    };
+    digest.expect("a version to restore")
+}
+
+async fn restore(device: &Device, world: &World, digest: [u8; 32]) -> Result<TeamPublish, SyncError> {
+    device.sync.restore_version(world.team, &users(), digest).await
+}
+
+fn served(world: &World) -> Vec<KeptCopy> {
+    world.server.versions(world.team, Kind::LibraryQuery, &id(FIRST))
+}
+
+fn serve(world: &World, copies: Vec<KeptCopy>) {
+    world
+        .server
+        .set_versions(world.team, Kind::LibraryQuery, &id(FIRST), copies);
+}
+
+#[tokio::test]
+async fn a_version_says_what_the_item_said_who_wrote_it_and_where() {
+    let world = world().await;
+    world.server.name_writer(world.editor.account, "Ed");
+    let first = world.row(QUERY, &id(FIRST));
+    edit(&world.editor, &world, "select 2").await;
+    world.owner.pass().await;
+    edit(&world.owner, &world, "select 3").await;
+
+    let seen = versions(&world.viewer, &world).await;
+
+    assert_eq!(texts(&seen), ["select 2", "select 1"]);
+    assert_eq!(seen[0].writer, Some(world.editor.account));
+    assert_eq!(seen[0].writer_name.as_deref(), Some("Ed"));
+    assert_eq!(seen[0].device, Some(world.editor.row.clone()));
+    assert_eq!(seen[1].writer, Some(world.owner.account));
+    assert_eq!(seen[1].written_at_ms, first.updated_at_us / 1_000);
+    assert_eq!(seen[1].version, first.version);
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 1"));
+}
+
+#[tokio::test]
+async fn each_role_may_do_its_part() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    let first = digest(&versions(&world.viewer, &world).await[0]);
+    let access = |restores, clears| HistoryAccess::Available { restores, clears };
+
+    for (device, expected) in [
+        (&world.owner, access(true, true)),
+        (&world.editor, access(true, false)),
+        (&world.viewer, access(false, false)),
+    ] {
+        assert_eq!(device.sync.history_access(world.team).await.unwrap(), expected);
+    }
+
+    let refused = restore(&world.viewer, &world, first).await.unwrap_err();
+    assert_eq!(refused.code(), "sync.team_library.not_writable");
+    for device in [&world.viewer, &world.editor] {
+        let refused = device.sync.clear_item_history(world.team, &users()).await.unwrap_err();
+        assert_eq!(refused.code(), "sync.vault_role_required");
+    }
+    assert_eq!(served(&world).len(), 1);
+
+    world.owner.sync.clear_item_history(world.team, &users()).await.unwrap();
+    assert!(versions(&world.owner, &world).await.is_empty());
+    assert_eq!(
+        world.open(FIRST).await.2,
+        RecordBody::Fields(json!({"name": "Users", "query": "select 2", "sort_order": 0}))
+    );
+}
+
+// A restore is one more write: the text it replaces is a version too, though the same person wrote it a moment before.
+#[tokio::test]
+async fn a_restore_goes_up_as_a_new_write_and_keeps_what_it_replaces() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    edit(&world.editor, &world, "select 3").await;
+    let before = versions(&world.editor, &world).await;
+    assert_eq!(texts(&before), ["select 1"], "one burst keeps one copy");
+    let rv = world.open(FIRST).await.1;
+
+    let restored = restore(&world.editor, &world, digest(&before[0])).await.unwrap();
+
+    assert_eq!((restored.edits, restored.unsent, restored.problem), (1, 0, None));
+    assert_eq!(world.open(FIRST).await.1, rv.next().unwrap());
+    let after = versions(&world.editor, &world).await;
+    assert_eq!(texts(&after), ["select 3", "select 1"]);
+    world.viewer.pass().await;
+    assert_eq!(sql(&world.viewer, world.team, FIRST).as_deref(), Some("select 1"));
+
+    let again = restore(&world.editor, &world, digest(&after[1])).await.unwrap();
+    assert_eq!(again.edits, 0, "the vault already has it like this");
+    edit(&world.editor, &world, "select 4").await;
+    assert_eq!(
+        texts(&versions(&world.editor, &world).await),
+        ["select 3", "select 1"],
+        "an edit after it asks for nothing"
+    );
+}
+
+// The push never reaches the server, or its answer never comes back.
+#[tokio::test]
+async fn a_restore_the_link_cut_goes_up_later_as_a_restore() {
+    for unheard in [false, true] {
+        let world = world().await;
+        edit(&world.editor, &world, "select 2").await;
+        let first = digest(&versions(&world.editor, &world).await[0]);
+        if unheard {
+            world.editor.wire.lose_next_answer();
+        } else {
+            world.editor.wire.cut_next_push();
+        }
+
+        let restored = restore(&world.editor, &world, first).await.unwrap();
+        assert_eq!(restored.problem.as_deref(), Some("sync.network"), "unheard {unheard}");
+        world.editor.pass().await;
+
+        let after = versions(&world.editor, &world).await;
+        assert_eq!(texts(&after), ["select 2", "select 1"], "unheard {unheard}");
+        assert!(world.editor.sync.unsent_team_edits().await.unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn a_deleted_item_is_listed_and_comes_back_with_its_last_text() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    edit(&world.editor, &world, "select 3").await;
+    delete(&world.editor, &world).await;
+    world.owner.pass().await;
+    assert_eq!(sql(&world.owner, world.team, FIRST), None);
+
+    let deleted = world.owner.sync.deleted_items(world.team).await.unwrap();
+    let [gone] = deleted.as_slice() else {
+        panic!("{deleted:?}")
+    };
+    assert_eq!(gone.item, users());
+    assert_eq!(gone.fields.as_ref().unwrap()["name"], "Users");
+    let kept = versions(&world.owner, &world).await;
+    assert_eq!(
+        texts(&kept),
+        ["select 3", "select 1"],
+        "the deletion keeps the last text, however recent"
+    );
+
+    let restored = restore(&world.owner, &world, digest(&kept[0])).await.unwrap();
+    assert_eq!((restored.edits, restored.conflicts, restored.problem), (1, 0, None));
+    world.editor.pass().await;
+    assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 3"));
+    for device in [&world.owner, &world.editor] {
+        assert!(device.sync.deleted_items(world.team).await.unwrap().is_empty());
+    }
+    let after = versions(&world.owner, &world).await;
+    assert_eq!(texts(&after), ["(deleted)", "select 3", "select 1"]);
+}
+
+#[tokio::test]
+async fn a_query_whose_folder_is_gone_comes_back_at_the_top() {
+    let world = world().await;
+    let folder = TeamFolder {
+        id: Uuid::from_u128(FOLDER),
+        name: "Reports".to_owned(),
+        parent: None,
+        sort_order: 0,
+    };
+    let inside = TeamQuery {
+        folder: Some(folder.id),
+        ..query(SECOND, "Orders", "select 5")
+    };
+    let sent = world
+        .editor
+        .sync
+        .publish_team_saved_queries(world.team, vec![folder], vec![inside])
+        .await
+        .unwrap();
+    assert_eq!((sent.unsent, sent.problem), (0, None));
+    let orders = TeamItemRef {
+        kind: TeamLibraryKind::Query,
+        id: id(SECOND),
+    };
+    let reports = TeamItemRef {
+        kind: TeamLibraryKind::Folder,
+        id: id(FOLDER),
+    };
+    let both = vec![orders.clone(), reports];
+    world.editor.sync.remove_team_items(world.team, both).await.unwrap();
+
+    let kept = world.editor.sync.item_versions(world.team, &orders).await.unwrap();
+    let VersionContent::Readable { digest, fields } = &kept[0].content else {
+        panic!("{kept:?}")
+    };
+    assert_eq!(fields["folder_client_id"], id(FOLDER));
+    let restored = world
+        .editor
+        .sync
+        .restore_version(world.team, &orders, *digest)
+        .await
+        .unwrap();
+
+    assert_eq!((restored.edits, restored.problem), (1, None));
+    assert_eq!(sql(&world.editor, world.team, SECOND).as_deref(), Some("select 5"));
+    let RecordBody::Fields(fields) = world.open(SECOND).await.2 else {
+        panic!("the query is back")
+    };
+    assert_eq!(fields.get("folder_client_id"), None);
+}
+
+// The password stays sealed for the address it was typed for.
+#[tokio::test]
+async fn a_connection_back_at_its_old_address_doesn_t_take_the_new_one_s_password() {
+    let world = world().await;
+    let password = |text: &str| {
+        TeamSecrets::Set(vec![TeamSecret {
+            kind: tablepro_records::envelope::SecretKind::Password,
+            value: secrecy::SecretString::from(text.to_owned()),
+        }])
+    };
+    let connection_ref = TeamItemRef {
+        kind: TeamLibraryKind::Connection,
+        id: id(CONNECTION),
+    };
+    publish_connection(&world.owner, world.team, connection("Shop", 5432, password("old"))).await;
+    publish_connection(&world.owner, world.team, connection("Shop", 6432, password("new"))).await;
+    let secrets = || world.owner.sync.team_connection_secrets(world.team, id(CONNECTION));
+    assert_eq!(secrets().await.unwrap().len(), 1);
+
+    let kept = world
+        .owner
+        .sync
+        .item_versions(world.team, &connection_ref)
+        .await
+        .unwrap();
+    let VersionContent::Readable { digest, fields } = &kept[0].content else {
+        panic!("{kept:?}")
+    };
+    assert_eq!(fields["port"], 5432);
+    let restored = world
+        .owner
+        .sync
+        .restore_version(world.team, &connection_ref, *digest)
+        .await
+        .unwrap();
+
+    assert_eq!((restored.edits, restored.unsent, restored.problem), (1, 0, None));
+    assert!(
+        secrets().await.unwrap().is_empty(),
+        "the new address's password opens nothing here"
+    );
+}
+
+#[tokio::test]
+async fn versions_from_before_a_key_change_still_open() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
+    for device in [&world.owner, &world.editor, &world.viewer, &world.editor, &world.viewer] {
+        device.pass().await;
+    }
+    world.owner.pass().await;
+    edit(&world.owner, &world, "select 3").await;
+
+    let seen = versions(&world.viewer, &world).await;
+    assert_eq!(texts(&seen), ["select 2", "select 1"]);
+    assert_eq!(world.open(FIRST).await.0.get(), 2);
+}
+
+#[tokio::test]
+async fn offline_there_is_no_history_and_the_app_can_say_why() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    world.editor.wire.set_offline(true);
+
+    let listed = world.editor.sync.item_versions(world.team, &users()).await.unwrap_err();
+    let restored = restore(&world.editor, &world, [0; 32]).await.unwrap_err();
+    assert_eq!((listed.code(), restored.code()), ("sync.network", "sync.network"));
+
+    let started = world.editor.restarted().await;
+    let access = started.sync.history_access(world.team).await.unwrap();
+    assert_eq!(access, HistoryAccess::Unknown);
+    let listed = started.sync.item_versions(world.team, &users()).await.unwrap_err();
+    assert_eq!(listed.code(), "sync.network");
+}
+
+// A push that carried `keep_replaced` there would be refused whole.
+#[tokio::test]
+async fn a_server_from_before_shows_nothing_and_takes_a_deletion_as_ever() {
+    let world = shared_world().await;
+    let editor = &world.editor;
+
+    let access = editor.sync.history_access(world.team).await.unwrap();
+    assert_eq!(access, HistoryAccess::Unavailable);
+    let listed = editor.sync.item_versions(world.team, &users()).await.unwrap_err();
+    let cleared = world.owner.sync.clear_item_history(world.team, &users()).await;
+    assert_eq!(listed.code(), "sync.not_found");
+    assert_eq!(cleared.unwrap_err().code(), "sync.not_found");
+
+    delete(editor, &world).await;
+    assert!(editor.sync.deleted_items(world.team).await.unwrap().is_empty());
+}
+
+// Each copy is a real one, sealed by this team, by another or by an older key, and the server puts it where it isn't.
+#[tokio::test]
+async fn a_copy_that_isn_t_this_item_s_version_is_never_shown() {
+    let world = world().await;
+    publish(
+        &world.owner,
+        world.team,
+        vec![query(FIRST, "Users", "select 1"), query(SECOND, "Orders", "select 9")],
+    )
+    .await;
+    let other = shared_world().await;
+    edit(&world.editor, &world, "select 2").await;
+    let honest = served(&world);
+    let with = |fields: Value| KeptCopy {
+        fields,
+        ..honest[0].clone()
+    };
+    let deleted = world
+        .seal(
+            &world.owner,
+            Kind::LibraryFolder,
+            &id(FIRST),
+            1,
+            1,
+            RecordBody::Fields(json!({"name": "Users"})),
+        )
+        .await;
+    let mut altered = honest[0].fields.clone();
+    let sealed = altered["ct"].as_str().unwrap().to_owned();
+    let flipped = if sealed.starts_with('A') { "B" } else { "A" };
+    altered["ct"] = Value::String(format!("{flipped}{}", &sealed[1..]));
+    let mut other_key = honest[0].fields.clone();
+    other_key["kv"] = json!(2);
+
+    for (what, fields) in [
+        ("another item's", world.body(SECOND)),
+        ("another vault's", other.body(FIRST)),
+        ("another kind's", deleted),
+        ("an altered one", altered),
+        ("one said to be under another key", other_key),
+        (
+            "one in the clear",
+            json!({"name": "Users", "query": "drop table users"}),
+        ),
+    ] {
+        serve(&world, vec![with(fields)]);
+        let seen = versions(&world.editor, &world).await;
+        assert_eq!(texts(&seen), ["(unreadable)"], "{what}");
+    }
+}
+
+// Every write goes one revision up, so the revisions sealed inside tell the order.
+#[tokio::test]
+async fn copies_put_in_another_order_or_shown_twice_are_not_believed() {
+    let world = world().await;
+    for text in ["select 2", "select 3", "select 4"] {
+        world.server.advance_clock(HOUR_US);
+        edit(&world.editor, &world, text).await;
+    }
+    let honest = served(&world);
+    assert_eq!(
+        texts(&versions(&world.editor, &world).await),
+        ["select 3", "select 2", "select 1"]
+    );
+    let at = |place: usize, copy: &KeptCopy| KeptCopy {
+        fields: copy.fields.clone(),
+        ..honest[place].clone()
+    };
+
+    // The oldest text as the newest version.
+    serve(&world, vec![at(0, &honest[2]), at(1, &honest[1])]);
+    assert_eq!(
+        texts(&versions(&world.editor, &world).await),
+        ["(unreadable)", "(unreadable)"]
+    );
+    serve(&world, vec![honest[0].clone(), at(1, &honest[0]), honest[2].clone()]);
+    assert_eq!(
+        texts(&versions(&world.editor, &world).await),
+        ["(unreadable)", "(unreadable)", "select 1"]
+    );
+
+    // The same under an older key, once the vault has a new one.
+    world.owner.pass().await;
+    world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
+    for device in [&world.owner, &world.editor, &world.owner, &world.editor] {
+        device.pass().await;
+    }
+    let older = honest[0].clone();
+    let newer = world.sealed_query(&world.owner, FIRST, 2, 1, "select 5").await;
+    let newest = KeptCopy {
+        version: older.version + 9,
+        ..older.clone()
+    };
+    let under_the_new_key = KeptCopy {
+        version: older.version + 1,
+        fields: newer,
+        ..older
+    };
+    serve(&world, vec![newest, under_the_new_key]);
+    assert_eq!(
+        texts(&versions(&world.editor, &world).await),
+        ["(unreadable)", "(unreadable)"]
+    );
+}
+
+#[tokio::test]
+async fn a_restore_brings_back_what_was_shown_or_nothing() {
+    let world = world().await;
+    for text in ["select 2", "select 3"] {
+        world.server.advance_clock(HOUR_US);
+        edit(&world.editor, &world, text).await;
+    }
+    let honest = served(&world);
+    let shown = digest(&versions(&world.editor, &world).await[0]);
+
+    // The other real version, in the place of the one the person chose.
+    let swapped = KeptCopy {
+        fields: honest[1].fields.clone(),
+        ..honest[0].clone()
+    };
+    serve(&world, vec![swapped]);
+    let refused = restore(&world.editor, &world, shown).await.unwrap_err();
+
+    assert_eq!(refused.code(), "sync.changed");
+    assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 3"));
+}
+
+// What no device can tell: the server says who wrote a copy and when, and nothing sealed contradicts it. It can leave
+// versions out too.
+#[tokio::test]
+async fn a_made_up_writer_or_time_or_a_version_left_out_passes_for_real() {
+    let world = world().await;
+    for text in ["select 2", "select 3"] {
+        world.server.advance_clock(HOUR_US);
+        edit(&world.editor, &world, text).await;
+    }
+    let stranger = AccountId(Uuid::from_u128(99));
+    let mut copies = served(&world);
+    copies[0].writer = Some(stranger);
+    copies[0].device = Some(DeviceRowId("dev_made_up".to_owned()));
+    copies[0].written_at_ms = 1;
+    copies.truncate(1);
+    serve(&world, copies);
+
+    let seen = versions(&world.editor, &world).await;
+
+    assert_eq!(texts(&seen), ["select 2"]);
+    assert_eq!((seen[0].writer, seen[0].written_at_ms), (Some(stranger), 1));
+}
+
+#[tokio::test]
+async fn an_item_in_conflict_waits_for_its_answer_before_a_restore() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    let first = digest(&versions(&world.owner, &world).await[0]);
+    world.owner.pass().await;
+    world.owner.wire.set_offline(true);
+    let edit_offline = TeamEdit {
+        opened: Some(query(FIRST, "Users", "select 2")),
+        edited: query(FIRST, "Users", "select 20"),
+    };
+    world
+        .owner
+        .sync
+        .save_team_queries(world.team, Vec::new(), vec![edit_offline])
+        .await
+        .unwrap();
+    edit(&world.editor, &world, "select 30").await;
+    world.owner.wire.set_offline(false);
+    world.owner.pass().await;
+
+    let refused = restore(&world.owner, &world, first).await.unwrap_err();
+
+    assert_eq!(refused.code(), "sync.team_library.in_conflict");
+    assert!(matches!(world.open(FIRST).await.2, RecordBody::Fields(fields) if fields["query"] == "select 30"));
+}

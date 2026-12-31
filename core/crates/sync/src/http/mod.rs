@@ -5,6 +5,7 @@
 mod account;
 mod errors;
 mod events;
+mod history;
 mod wire;
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -18,8 +19,10 @@ use tablepro_cloud_api::v2::types;
 use tablepro_cloud_api::{ApiError, StepUpChallenge, dpop_nonce, dpop_nonce_challenge, read_capped};
 use tablepro_keys::dpop::{DpopRequest, proof as dpop_proof};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
+use tablepro_records::Kind;
 
 use crate::api::events::{EventStream, NoStream};
+use crate::api::history::KeptCopy;
 use crate::api::ids::{Cursor, DeviceRowId, IdempotencyKey, ScopeName};
 use crate::api::key_flows::VaultMaker;
 use crate::api::scopes::{Role, ScopesAnswer, SignInMethod};
@@ -750,6 +753,27 @@ impl ServiceTransport for HttpTransport {
 
     async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         let call = vault_call(Method::DELETE, vault_path(vault), None, Some(&proof));
+        self.answered(&call, ANSWER_BYTES).await.map(|_| ())
+    }
+
+    // As long as a page can be, so it gets a page's time.
+    async fn record_versions(&self, vault: TeamId, kind: Kind, id: String) -> Result<Vec<KeptCopy>, TransportError> {
+        let call = Call {
+            transfer: Some(Transfer::Page),
+            ..vault_call(Method::GET, history::path(vault, kind, &id), None, None)
+        };
+        let body = self.answered(&call, ANSWER_BYTES).await?;
+        history::copies(&body).map_err(|_| errors::malformed(StatusCode::OK))
+    }
+
+    async fn clear_record_versions(
+        &self,
+        vault: TeamId,
+        kind: Kind,
+        id: String,
+        proof: DpopKey,
+    ) -> Result<(), TransportError> {
+        let call = vault_call(Method::DELETE, history::path(vault, kind, &id), None, Some(&proof));
         self.answered(&call, ANSWER_BYTES).await.map(|_| ())
     }
 

@@ -5,8 +5,10 @@ use async_trait::async_trait;
 use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::keys::Ed25519Seed;
+use tablepro_records::Kind;
 
 use super::events::{EventStream, NoStream};
+use super::history::KeptCopy;
 use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
 use super::key_flows::VaultMaker;
 use super::scopes::{LibraryState, Role, ScopesAnswer};
@@ -113,6 +115,24 @@ pub trait ServiceTransport: Transport {
     // `DELETE /v2/sync/vaults/{vault}`, which needs a fresh step-up unless the vault is unused.
     async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         let _ = (vault, proof);
+        Err(TransportError::NotFound)
+    }
+
+    // `GET /v2/sync/scopes/{vault}/records/{kind}/{id}/versions`, newest first (0161).
+    async fn record_versions(&self, vault: TeamId, kind: Kind, id: String) -> Result<Vec<KeptCopy>, TransportError> {
+        let _ = (vault, kind, id);
+        Err(TransportError::NotFound)
+    }
+
+    // `DELETE` on the same path. The item stays.
+    async fn clear_record_versions(
+        &self,
+        vault: TeamId,
+        kind: Kind,
+        id: String,
+        proof: DpopKey,
+    ) -> Result<(), TransportError> {
+        let _ = (vault, kind, id, proof);
         Err(TransportError::NotFound)
     }
 
@@ -294,6 +314,9 @@ pub struct Change {
     // None creates the record.
     pub base: Option<ChangeTag>,
     pub op: ChangeOp,
+    // The server keeps the copy this replaces, however recent (0161). Only to one that lists `record_versions`: any other
+    // refuses the whole push.
+    pub keep_replaced: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

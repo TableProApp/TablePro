@@ -11,6 +11,7 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_records::Kind;
 use tablepro_sync::api::events::{EVENTS, EventStream, NoStream};
+use tablepro_sync::api::history::{self, KeptCopy};
 use tablepro_sync::api::ids::{DeviceRowId, IdempotencyKey, ScopeName};
 use tablepro_sync::api::key_flows::VaultMaker;
 use tablepro_sync::api::scopes::{
@@ -64,6 +65,7 @@ impl FakeClient {
             capabilities: [
                 (state.sealed_records, "sealed_records"),
                 (state.sealed_library, "sealed_library"),
+                (state.record_versions, history::CAPABILITY),
                 (self.server.lists_events(), EVENTS),
             ]
             .into_iter()
@@ -673,6 +675,20 @@ impl ServiceTransport for FakeClient {
         state.teams.remove(&vault);
         state.scopes.remove(&ScopeOwner::Team(vault));
         Ok(())
+    }
+
+    async fn record_versions(&self, vault: TeamId, kind: Kind, id: String) -> Result<Vec<KeptCopy>, TransportError> {
+        self.versions_of(vault, kind, &id)
+    }
+
+    async fn clear_record_versions(
+        &self,
+        vault: TeamId,
+        kind: Kind,
+        id: String,
+        proof: DpopKey,
+    ) -> Result<(), TransportError> {
+        self.clear_versions(vault, kind, &id, proof)
     }
 
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {

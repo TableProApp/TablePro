@@ -20,7 +20,7 @@ The server keeps the sealed copy that a write replaces. Apps upload no version, 
   - a copy from before the vault was encrypted, which is any row at or below `sealed_from`, whatever it looks like. So a conversion leaves no plaintext behind;
   - `key.*` objects and the marker;
   - `secret_envelope`, so a password someone removed doesn't stay.
-- **At most 10 versions and 4 MiB per item,** the oldest going first. One answer then fits the size of a page.
+- **At most 10 versions and 4 MiB per item.** Past that, copies out of bursts go first, then the oldest of the rest. The newest always stays. A copy is out of a burst when its writer has a next one both written and kept less than 10 minutes after it, whoever writes now. So a burst, even with `keep_replaced` on each write, costs its own copies and leaves the ones from before it.
 - **At most one version in 10 minutes from one person's edits.** An edit keeps no copy when its writer also wrote the copy it replaces and the item's newest version was kept less than 10 minutes ago. Otherwise saving often would push everything else out. An edit of someone else's copy always keeps it.
 - **A deletion and a restore always keep the copy they replace,** whoever wrote it and however recently. The server can't tell either from an edit, so the app says so: the change carries `keep_replaced`. The server never skips the copy for such a write.
 - **An app sends `keep_replaced` only to a server that lists `record_versions`** (Reading, below), and checks that when it sends, not when the change is made. A server refuses a member it doesn't know, so on an older one the whole push would fail.
@@ -30,13 +30,17 @@ The server keeps the sealed copy that a write replaces. Apps upload no version, 
 - **`GET /v2/sync/scopes/{scope}/records/{kind}/{id}/versions`** answers every version, newest first. It needs what a pull needs, so a Viewer can read it.
 - **The app opens each version under the `kv` it names,** through the ring. It is only shown: it touches no floor, base or store, since its revision is below the floor and an ordinary pull would refuse it as `keys.stale`.
 - **A body that isn't sealed or doesn't open** is listed as unreadable, with no content.
+- **So is one out of order.** Each write goes one revision up, under the same key or a later one, and both numbers are sealed in. When two copies stand the wrong way round, or one stands twice, the app believes neither. An old text passed off as a newer version shows only that way: alone, or with the copies that contradict it left out, it goes unnoticed.
+- **Nothing is kept on the computer.** Offline, the app says that history needs the network.
 - **The scopes body lists `record_versions`** among its capabilities. An app that doesn't see it offers no history.
-- **Who and when are the server's word.** It can leave a version out or put a wrong name or time on one. It can't make up content without the key.
+- **Who, which device and when come from the server, and nothing signs them.** A screen shows them as information, not as proof. The server can put a wrong name, device or time on a version, or leave one out, and no app can tell. It can't make up content without the key, or show another item's or another vault's as this one's: the seal names the item, its kind and the vault.
 
 ### Restoring
 
 - **A restore is an ordinary sealed write** of the old fields at the next revision, on the current tag. It needs a role that writes. It carries `keep_replaced`, so the text it replaces is always a version. Conflicts work as always.
-- **A deleted item comes back the same way,** as its last text was kept when it was deleted.
+- **It brings back what was shown.** The app names the version by the digest of what it opened, reads the versions again and stops when that one isn't there.
+- **A deleted item comes back the same way,** as its last text was kept when it was deleted. The sealed deletion it replaces then stands among its versions.
+- **A restore still unsent when the app quits** goes up later as an edit, since the app doesn't store that it was a restore. The server may then leave out the text it replaces, when the same person wrote that less than 10 minutes before.
 - **An old host or tunnel waits for approval on every other computer,** as any changed destination does. The password has to be typed again when the old address differs from the current one.
 - **An item whose folder is gone** lands at the top level.
 
@@ -44,6 +48,7 @@ The server keeps the sealed copy that a write replaces. Apps upload no version, 
 
 - **A rotation changes nothing.** The ring opens the older versions.
 - **A restart with no ring deletes the vault's versions** in the same transaction, since nobody can open them. A restart whose signer still held the key comes with a ring and keeps them.
+- **A deleted item keeps its versions,** up to 10 and with no end date, so it can be restored at any time. They go with Clear History, the vault or the team, or a restart with no ring.
 - **Clear History on an item** deletes its versions. Only an Owner or Admin can, with the proof and the interactive sign-in an item write needs.
 - **Deleting a vault, or its team at the purge,** deletes them.
 - **A move takes no history along,** as the target has another key. The versions stay in the vault it left, and the app says so before the move.
@@ -64,6 +69,11 @@ The server keeps the sealed copy that a write replaces. Apps upload no version, 
 - A query of about 1 KB takes about 2.8 KB as a sealed, padded row. 200 queries with 10 versions each are about 5.6 MB. The server logs the table's size per team from the first day, and a cap per vault can follow.
 - An app from before this sends no `keep_replaced`. When its person edits and then deletes within 10 minutes, the last edit is lost and the version before it stays.
 - A vault that isn't encrypted has no history.
+- Someone who writes to an item over 50 minutes can still push out every older version, or over 20 minutes when each copy is near 1 MiB. Two accounts need about 30 minutes, or 10 near 1 MiB; ten accounts, or four near 1 MiB, do it in seconds. A copy under 10 minutes old can go when its own writer writes again within 10 minutes.
+
+## Open
+
+- **Clearing a whole vault's history.** It needs a call on the server, which clears one item at a time. An app that went through the items would miss the deleted ones its computer never knew, and say that everything was gone.
 
 ## Alternatives considered
 

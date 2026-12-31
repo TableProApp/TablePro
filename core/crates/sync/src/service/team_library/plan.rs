@@ -232,7 +232,7 @@ impl<'a> TeamView<'a> {
             .map(|(_, base)| base)
     }
 
-    fn deleted(&self, kind: TeamLibraryKind, id: &str) -> bool {
+    pub(super) fn deleted(&self, kind: TeamLibraryKind, id: &str) -> bool {
         self.base(kind, id)
             .is_some_and(|base| base.deleted == Some(DeletedReason::User))
     }
@@ -281,7 +281,7 @@ impl<'a> TeamView<'a> {
             && self.declines(TeamLibraryKind::Connection, id, fields)
     }
 
-    fn publishes(&self, kind: TeamLibraryKind, id: &str) -> bool {
+    pub(super) fn publishes(&self, kind: TeamLibraryKind, id: &str) -> bool {
         self.published.iter().any(|held| held.names(kind, id)) || published_by(self.local, kind, id)
     }
 

@@ -398,6 +398,7 @@ async fn an_envelope_counts_under_the_version_in_force_at_its_place_in_a_real_pu
             fields: written.clone(),
             patch: written.clone(),
         },
+        keep_replaced: false,
     };
     b.service
         .push_change_set(ScopeName::Personal, vec![change.clone()], b.proof().await)
