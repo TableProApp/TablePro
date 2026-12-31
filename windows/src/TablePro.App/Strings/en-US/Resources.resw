@@ -12841,6 +12841,61 @@ New fingerprint: {2}</value>
   <data name="VaultKeptKind_Query" xml:space="preserve">
     <value>Query</value>
   </data>
+  <data name="MenuVault.Text" xml:space="preserve">
+    <value>Vault</value>
+  </data>
+  <data name="MenuVault.AccessKey" xml:space="preserve">
+    <value>B</value>
+  </data>
+  <data name="MenuNewVault" xml:space="preserve">
+    <value>New vault...</value>
+  </data>
+  <data name="MenuVaultSettings" xml:space="preserve">
+    <value>{0} settings</value>
+    <comment>{0} is a vault, or a vault and its team.</comment>
+  </data>
+  <data name="NewVaultTitle" xml:space="preserve">
+    <value>New vault</value>
+  </data>
+  <data name="NewVaultMessage" xml:space="preserve">
+    <value>A vault shares connections, queries and saved passwords with the people you choose.</value>
+  </data>
+  <data name="NewVaultCreate" xml:space="preserve">
+    <value>Create vault</value>
+  </data>
+  <data name="NewVaultOpen" xml:space="preserve">
+    <value>Open vault</value>
+  </data>
+  <data name="NewVaultTeam" xml:space="preserve">
+    <value>Team</value>
+  </data>
+  <data name="NewVaultOwner" xml:space="preserve">
+    <value>{0} owns the team, and is in every vault.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="NewVaultNotEveryone" xml:space="preserve">
+    <value>The vault is made, but not everyone is in it yet.</value>
+  </data>
+  <data name="NewVaultOnlyYou" xml:space="preserve">
+    <value>Until someone you add can open the vault, you're the only one with its key. If you lose your computers and your recovery key, what is in it is lost.</value>
+  </data>
+  <data name="NewVaultOnlyYouAndOwner" xml:space="preserve">
+    <value>{0} can open this vault too. Until they or someone you add has its key, only you can open it. If you leave before that, everything in it is lost.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="NewVaultCard" xml:space="preserve">
+    <value>New vault</value>
+  </data>
+  <data name="NewVaultButton" xml:space="preserve">
+    <value>New vault...</value>
+  </data>
+  <data name="VaultLimitNote" xml:space="preserve">
+    <value>{0} has {1:N0} vaults, the most a team can have.</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="VaultListPausedNote" xml:space="preserve">
+    <value>The team's plan or the server's license no longer covers changes, so nobody can make a vault until it's renewed.</value>
+  </data>
   <data name="VaultNoticeTitle_Closed" xml:space="preserve">
     <value>You can't open this vault yet</value>
   </data>

@@ -27,7 +27,7 @@ internal static class VaultDialogs
         dialog.IsPrimaryButtonEnabled = false;
         var editor = new VaultPeopleEditor(
             draft,
-            TeamText.Team(model.Team.Name),
+            () => TeamText.Team(model.Team.Name),
             () => (model.Candidates, model.KnowsPeople),
             model.LoadAsync);
         editor.Edited += (_, _) => dialog.IsPrimaryButtonEnabled = !editor.IsWorking && draft.Entries.Count > 0;
@@ -164,13 +164,13 @@ internal static class VaultDialogs
 internal sealed class VaultPeopleEditor
 {
     private readonly VaultDraft _draft;
-    private readonly string _team;
+    private readonly Func<string> _team;
     private readonly Func<(IReadOnlyList<TeamPerson> People, bool Known)> _candidates;
     private readonly Func<Task> _read;
 
     public VaultPeopleEditor(
         VaultDraft draft,
-        string team,
+        Func<string> team,
         Func<(IReadOnlyList<TeamPerson> People, bool Known)> candidates,
         Func<Task> read)
     {
@@ -200,6 +200,17 @@ internal sealed class VaultPeopleEditor
         finally
         {
             IsWorking = false;
+            Show();
+        }
+    }
+
+    // The name can be typed meanwhile.
+    public async Task WhileReadingAsync(Func<Task> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        await read().ConfigureAwait(true);
+        if (!IsWorking)
+        {
             Show();
         }
     }
@@ -264,7 +275,7 @@ internal sealed class VaultPeopleEditor
             menu.Items.Add(item);
         }
 
-        AddItem(Strings.Format("VaultAddEveryone", _team), choices);
+        AddItem(Strings.Format("VaultAddEveryone", _team()), choices);
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var person in choices)
         {
