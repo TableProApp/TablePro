@@ -22861,6 +22861,10 @@
         }
       }
     },
+    "%1$@ does not fit the type %2$@ in the column %3$@." : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "%1$@ failed inside the Redis transaction: %2$@" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -548882,16 +548886,6 @@
         }
       }
     },
-    "You compared this with %@. The server now shows this person as %@. Compare the words with them again." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "You compared this with %1$@. The server now shows this person as %2$@. Compare the words with them again."
-          }
-        }
-      }
-    },
     "You compared words with it" : {
       "localizations" : {
         "fr" : {
@@ -548931,6 +548925,9 @@
           }
         }
       }
+    },
+    "You compared words with them as %1$@. The server now shows them as %2$@. Compare the words again." : {
+
     },
     "You confirm it's you with your passkey first. Then you get a new recovery key." : {
       "localizations" : {

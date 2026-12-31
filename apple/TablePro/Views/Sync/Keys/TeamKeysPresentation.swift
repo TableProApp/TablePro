@@ -322,7 +322,7 @@ internal enum TeamKeysPresentation {
     // Names both, since the sheet's title shows no email.
     static func renamedText(from before: ShownAsInfo, to now: ShownAsInfo) -> String {
         String(
-            format: String(localized: "You compared this with %@. The server now shows this person as %@. Compare the words with them again."),
+            format: String(localized: "You compared words with them as %1$@. The server now shows them as %2$@. Compare the words again."),
             fullName(before),
             fullName(now)
         )

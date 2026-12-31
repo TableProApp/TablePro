@@ -152,6 +152,27 @@ async fn someone_compared_under_another_name_is_compared_again_before_they_get_t
     assert_eq!(t.maker.keys.fingerprint(who).await.unwrap().compared_as, Some(bob));
 }
 
+// The key hasn't gone yet, so the later answer counts.
+#[tokio::test]
+async fn someone_put_in_again_under_another_name_waits_for_the_words() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    let who = t.other.account;
+    let ik = t.maker.keys.fingerprint(who).await.unwrap().ik;
+    let (ana, bob) = (shown("Ana", "ana@example.com"), shown("Bob", "bob@example.com"));
+    t.maker.keys.words_compared(who, ik, ana.clone()).await.unwrap();
+    let put = |name| t.maker.sync.put_vault_person(vault, who, Role::Editor, name);
+
+    assert_eq!(put(ana).await.unwrap(), VaultAdded::KeyFollows);
+    assert_eq!(put(bob).await.unwrap(), VaultAdded::Confirm);
+    t.maker.pass().await;
+    t.other.pass().await;
+
+    assert!(!holds(&t.other, vault).await);
+}
+
 #[tokio::test]
 async fn the_same_name_typed_another_way_asks_nothing() {
     let t = team().await;

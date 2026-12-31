@@ -339,6 +339,9 @@ impl KeyService {
             .compared_under_another_name(txn.as_mut(), account, shown_as)
             .await?;
         drop(txn);
+        if renamed {
+            self.added().remove(&(vault, account));
+        }
         let follows = !renamed && self.hands_on(vault).await? && self.wraps_unasked(vault, account).await?;
         if follows {
             self.added().insert((vault, account));

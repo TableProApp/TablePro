@@ -10730,7 +10730,8 @@ New fingerprint: {2}</value>
     <comment>{0} is the member's name.</comment>
   </data>
   <data name="TeamComparedAs" xml:space="preserve">
-    <value>You compared this with {0}. The server now shows this person as {1}. Compare the words with them again.</value>
+    <value>You compared words with them as {0}. The server now shows them as {1}. Compare the words again.</value>
+    <comment>{0} is the name and email they were compared under, {1} the ones shown now.</comment>
   </data>
   <data name="TeamWordsDiffered" xml:space="preserve">
     <value>Their words or keys didn't match on one of your devices. This computer won't give them a team key until they do.</value>
