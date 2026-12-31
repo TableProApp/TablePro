@@ -91,6 +91,11 @@ internal static class VaultText
                 : null);
     }
 
+    // Whoever has the vault's key alone is told so when they make it (core ADR 0160).
+    public static string OnlyHolder(VaultPerson? owner) => owner is { IsSelf: false }
+        ? Strings.Format("NewVaultOnlyYouAndOwner", Name(owner))
+        : Strings.Get("NewVaultOnlyYou");
+
     public static string FailureTitle(VaultFailure failure, string vault)
     {
         ArgumentNullException.ThrowIfNull(failure);

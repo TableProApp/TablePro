@@ -250,6 +250,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         };
         ShowKeys();
         ShowRecentFiles();
+        ShowVaults();
         ShowProjects();
         WatchUpdates();
         _workbench.RecentFilesChanged += OnRecentFilesChanged;
@@ -262,6 +263,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         Root.KeyDown += OnRootKeyDown;
         Root.GotFocus += OnRootGotFocus;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;
+        _workbench.TeamVaults.Changed += OnVaultsChanged;
         _workbench.TeamLibraryOwners.Discarded += OnTeamLibraryDiscarded;
         _workbench.AccountChanged += OnAccountChanged;
         AppWindow.Closing += OnClosing;
