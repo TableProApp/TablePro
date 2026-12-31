@@ -9,7 +9,7 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, KeyState, LockCause, MemberKeyStatus, ResetFlows, ResetKind,
-    ResetState, TeamFlows, TeamKeys,
+    ResetState, TeamFlows, TeamKeys, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -133,6 +133,25 @@ async fn an_object_of_each_kind_waits_after_the_cursor_passed_it_and_the_app_res
     mac.pass().await;
 
     assert_eq!(lost(&mac, &objects).await, Vec::<String>::new());
+}
+
+// The server can make such a version up, so live editing waits for it and never takes a batch under it for empty (0164).
+#[tokio::test]
+async fn a_live_batch_under_a_version_past_this_suite_waits_for_an_update() {
+    let server = FakeServer::new();
+    let (account, team, mac) = owner_with_team(&server).await;
+    let id = format!("{}/team/2", uuid_to_wire(team.0));
+    server.plant(
+        owner_of(ScopeName::Team(team), account),
+        kind_of("key.version"),
+        &id,
+        newer_body(&id),
+    );
+    mac.pass().await;
+
+    let at = |version: u32| mac.keys.vault_key_at(team, Version::new(version).unwrap());
+    assert!(matches!(at(2).await.unwrap(), VaultKeyAt::NeedsUpdate));
+    assert!(matches!(at(1).await.unwrap(), VaultKeyAt::Held(_)));
 }
 
 #[tokio::test]

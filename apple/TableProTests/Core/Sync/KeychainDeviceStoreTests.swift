@@ -96,7 +96,8 @@ struct KeychainDeviceStoreTests {
     private static let keys: [DeviceItemTag] = [
         .deviceKeys(origin: origin, account: "ACCOUNT", deviceRow: "ROW"),
         .accountKeys(origin: origin, account: "ACCOUNT", av: 3),
-        .resetKeys(origin: origin, account: "ACCOUNT", reset: "RESET")
+        .resetKeys(origin: origin, account: "ACCOUNT", reset: "RESET"),
+        .liveDraftKey(origin: origin, account: "ACCOUNT")
     ]
     private static let anchor: [DeviceItemTag] = [
         .stateMacKey(state: "STATE"),

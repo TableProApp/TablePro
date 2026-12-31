@@ -53,7 +53,7 @@ fn io(error: impl std::fmt::Display) -> StateError {
 }
 
 // SQLITE_BUSY and SQLITE_LOCKED, with their extended codes in the bits above the first byte.
-pub(super) fn sql(error: sqlx::Error) -> StateError {
+pub(crate) fn sql(error: sqlx::Error) -> StateError {
     let busy = error
         .as_database_error()
         .and_then(|database| database.code())

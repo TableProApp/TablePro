@@ -48,9 +48,9 @@ nonisolated struct SystemDeviceKeychainItems: DeviceKeychainItems {
     }
 }
 
-// The core's device store in the Apple apps (core ADR 0054, Integrity and freshness): the device, account and reset
-// keys, and each state file's MAC key and anchor, as items of the data protection keychain that never sync. The
-// anchor's class stays out of backups and goes with the passcode, so a restored state file cannot bring its anchor
+// The core's device store in the Apple apps (core ADR 0054, Integrity and freshness): the device, account, reset and
+// live draft keys, and each state file's MAC key and anchor, as items of the data protection keychain that never sync.
+// The anchor's class stays out of backups and goes with the passcode, so a restored state file cannot bring its anchor
 // back; a device with no passcode keeps it in the keys' class, which a backup restores to the same device only.
 nonisolated final class KeychainDeviceStore: HostDeviceStore, @unchecked Sendable {
     static let service = "com.TablePro.sync.device"
@@ -168,6 +168,8 @@ nonisolated final class KeychainDeviceStore: HostDeviceStore, @unchecked Sendabl
             parts = ["account-keys", origin, account, String(av)]
         case let .resetKeys(origin, account, reset):
             parts = ["reset-keys", origin, account, reset]
+        case let .liveDraftKey(origin, account):
+            parts = ["live-draft-key", origin, account, "key"]
         case let .stateMacKey(state):
             parts = ["state-mac-key", state]
         case let .anchorRoot(state):
@@ -191,6 +193,8 @@ nonisolated final class KeychainDeviceStore: HostDeviceStore, @unchecked Sendabl
             return UInt32(last).map { .accountKeys(origin: origin, account: account, av: $0) }
         case "reset-keys":
             return .resetKeys(origin: origin, account: account, reset: last)
+        case "live-draft-key" where last == "key":
+            return .liveDraftKey(origin: origin, account: account)
         default:
             return nil
         }
@@ -198,7 +202,8 @@ nonisolated final class KeychainDeviceStore: HostDeviceStore, @unchecked Sendabl
 
     private static func owner(of item: DeviceItemTag) -> (String, String)? {
         switch item {
-        case let .deviceKeys(origin, account, _), let .accountKeys(origin, account, _), let .resetKeys(origin, account, _):
+        case let .deviceKeys(origin, account, _), let .accountKeys(origin, account, _), let .resetKeys(origin, account, _),
+             let .liveDraftKey(origin, account):
             return (origin, account)
         case .stateMacKey, .anchorRoot, .anchorCheckpoint:
             return nil

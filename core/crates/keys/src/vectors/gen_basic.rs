@@ -48,6 +48,7 @@ const LABELS: [Label; 32] = [
     Label::LiveChain,
     Label::PresenceKey,
     Label::Presence,
+    Label::LiveDraft,
 ];
 
 #[expect(clippy::too_many_lines, reason = "one case per vector the ADR lists")]

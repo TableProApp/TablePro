@@ -155,7 +155,9 @@ impl KeyService {
             match item {
                 DeviceItem::AccountKeys { av, .. } => self.erase_account_keys(av).await?,
                 DeviceItem::ResetKeys { reset, .. } => self.erase_reset_keys(reset).await?,
+                // The draft key goes with the drafts, once the person was asked about what never went out (0164).
                 DeviceItem::DeviceKeys { .. }
+                | DeviceItem::LiveDraftKey { .. }
                 | DeviceItem::StateMacKey { .. }
                 | DeviceItem::AnchorRoot { .. }
                 | DeviceItem::AnchorCheckpoint { .. } => {}
