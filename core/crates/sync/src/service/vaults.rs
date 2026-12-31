@@ -138,8 +138,10 @@ impl ServiceSync {
             }
             Some(_) => Vec::new(),
             None => {
+                // A team's first vault, which may have no key at all.
                 let keys = self.keys.team_keys(vault).await?;
-                if keys.holder {
+                let has_one = keys.version.is_some() || self.team_hidden(ScopeName::Team(vault)).await?;
+                if keys.holder || !has_one {
                     return Ok(None);
                 }
                 keys.members

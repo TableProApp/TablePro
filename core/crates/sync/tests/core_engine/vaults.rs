@@ -333,6 +333,13 @@ async fn whoever_waits_for_the_key_is_told_that_taking_someone_out_may_lose_it()
     assert!(!vaults(&t.maker, t.id).await.iter().any(|(id, _)| *id == vault));
 }
 
+#[tokio::test]
+async fn a_first_vault_with_no_key_loses_nothing_with_a_person() {
+    let t = team().await;
+    let risk = t.owner.sync.vault_removal_risk(t.id, t.other.account).await.unwrap();
+    assert_eq!(risk, None);
+}
+
 // Nobody else has the key yet, and leaving says so too.
 #[tokio::test]
 async fn the_only_one_with_the_key_leaves_only_knowing_it() {
