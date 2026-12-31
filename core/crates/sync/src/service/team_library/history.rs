@@ -71,17 +71,25 @@ impl ServiceSync {
         let bases = self.bases_in(scope, kind_of(item.kind)).await?;
         let current = team_copy(bases.iter().find(|base| base.key.record_id == item.id)).cloned();
         if item.kind == TeamLibraryKind::Connection {
-            let envelopes = self.bases_in(scope, Kind::SecretEnvelope).await?;
-            let envelopes: Vec<(SecretKind, bool)> = envelopes
-                .iter()
-                .filter_map(|base| {
-                    let (connection, kind) = connection_of(&base.key.record_id)?;
-                    library_ids_match(connection, &item.id).then_some((kind, base.deleted.is_none()))
-                })
-                .collect();
+            let mut passwords = Vec::new();
+            for base in self.bases_in(scope, Kind::SecretEnvelope).await? {
+                let id = &base.key.record_id;
+                let Some((_, kind)) = connection_of(id).filter(|(held, _)| library_ids_match(held, &item.id)) else {
+                    continue;
+                };
+                let live = base.fields.as_ref().filter(|_| base.deleted.is_none());
+                let password = match live {
+                    Some(sealed) => match self.open_here(vault, id, sealed).await? {
+                        Some(opened) => Password::For(opened.dest),
+                        None => Password::Unread,
+                    },
+                    None => Password::Gone,
+                };
+                passwords.push((kind, password));
+            }
             for version in &mut versions {
                 if let VersionContent::Readable { fields, .. } = &version.content {
-                    version.asks_password = asks_password(&envelopes, current.as_ref(), fields);
+                    version.asks_password = asks_password(&passwords, current.is_some(), fields);
                 }
             }
         }
@@ -399,13 +407,25 @@ fn team_copy(base: Option<&BaseRow>) -> Option<&Value> {
         .and_then(|base| base.fields.as_ref())
 }
 
-// The team's passwords of a connection, and whether each is still there. One is sealed for the address the team has now,
-// so a version with another address asks for it again.
-fn asks_password(envelopes: &[(SecretKind, bool)], now: Option<&Value>, then: &Value) -> bool {
-    let place = |fields: &Value, kind: &SecretKind| destination(Kind::LibraryConnection, kind, fields);
-    envelopes
-        .iter()
-        .any(|(kind, live)| applies(kind, then) && now.is_none_or(|now| *live && place(now, kind) != place(then, kind)))
+// The vault's password of a connection, as this device reads it.
+enum Password {
+    For(Value),
+    // It doesn't open here, so nothing says where it goes.
+    Unread,
+    Gone,
+}
+
+// By the address the password was sealed for, which can still be the old one when a move left it alone. One cleared
+// while the connection stayed was nobody's to bring back.
+fn asks_password(passwords: &[(SecretKind, Password)], lives: bool, then: &Value) -> bool {
+    passwords.iter().any(|(kind, password)| {
+        applies(kind, then)
+            && match password {
+                Password::For(place) => !lives || *place != destination(Kind::LibraryConnection, kind, then),
+                Password::Unread => true,
+                Password::Gone => !lives,
+            }
+    })
 }
 
 // Whether the folder is still there, and not inside the one that comes back.

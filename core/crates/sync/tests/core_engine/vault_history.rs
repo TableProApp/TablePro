@@ -17,7 +17,9 @@ use tablepro_sync::api::team_library::{
 use uuid::Uuid;
 
 use super::device::Device;
-use super::envelope_life::{everyone_catches_up, everyone_has, held_here, passwords, refuse_all, setting, untouched};
+use super::envelope_life::{
+    envelope, everyone_catches_up, everyone_has, held_here, passwords, refuse_all, setting, untouched,
+};
 use super::team_library_sealed::{
     CONNECTION, FIRST, QUERY, SECOND, World, approve_all, connection, id, publish, publish_connection, query,
     shared_world, sql,
@@ -799,26 +801,45 @@ async fn a_restore_over_a_connection_this_device_never_took_goes_up() {
     }
 }
 
-// Nobody's password is sealed for a place it wasn't typed for.
+// The colleague's move took the password along, or set a new one. This device took it from the pull, though the port
+// waits, so nobody has one for the old port any more, and the restore sends none there.
 #[tokio::test]
-async fn a_restored_address_takes_no_password_typed_for_the_one_it_replaces() {
+async fn a_restored_address_takes_no_password_sealed_for_the_one_it_replaces() {
+    for refused in [false, true] {
+        for secrets in [untouched(), setting("newer")] {
+            let case = format!("refused {refused}, {secrets:?}");
+            let world = shop_world().await;
+            owner_saves(&world, connection("Shop", MOVED, secrets)).await;
+            not_taken(&world, refused).await;
+            let sealed = world.row("secret_envelope", &envelope()).fields;
+            assert!(passwords(&world.editor, &world).await.is_empty(), "{case}");
+
+            restore_shop(&world, "Shop", PORT).await;
+            everyone_catches_up(&world).await;
+
+            assert_eq!(vault_has(&world).await.1, json!(PORT), "{case}");
+            assert_eq!(world.row("secret_envelope", &envelope()).fields, sealed, "{case}");
+            for device in [&world.owner, &world.editor, &world.viewer] {
+                assert!(passwords(device, &world).await.is_empty(), "{case}, {:?}", device.row);
+            }
+        }
+    }
+}
+
+// The colleague's move left the password for the old port, where it still opens.
+#[tokio::test]
+async fn a_password_a_move_left_behind_works_again_at_the_restored_address() {
     for refused in [false, true] {
         let world = shop_world().await;
-        owner_saves(&world, connection("Shop", MOVED, setting("newer"))).await;
+        owner_saves(&world, connection("Shop", MOVED, TeamSecrets::Keep)).await;
         not_taken(&world, refused).await;
+        let history = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+        assert!(!history.versions[0].asks_password, "refused {refused}");
 
         restore_shop(&world, "Shop", PORT).await;
         everyone_catches_up(&world).await;
 
-        assert_eq!(vault_has(&world).await.1, json!(PORT), "refused {refused}");
-        assert_eq!(passwords(&world.editor, &world).await, ["s3cret"], "refused {refused}");
-        for device in [&world.owner, &world.viewer] {
-            assert!(
-                passwords(device, &world).await.is_empty(),
-                "refused {refused}, {:?}",
-                device.row
-            );
-        }
+        everyone_has(&world, "Shop", PORT, "s3cret", &format!("refused {refused}")).await;
     }
 }
 

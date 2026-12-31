@@ -45,7 +45,7 @@ The server keeps the sealed copy that a write replaces. Apps upload no version, 
 - **It is judged by the vault's copy, not by the computer's own.** The two differ while a colleague's new address waits for approval here or was refused. Restoring the old address then goes up over the new one, and that answers the review: nothing asks about it again. A value the restore leaves as the vault has it stays in review, and the computer keeps its own.
 - **A restore that is dropped before it went up answers nothing.** What it had answered asks again, also what was refused before.
 - **An old host or tunnel waits for approval on every other computer,** as any changed destination does. On the one that restores it doesn't, so its app shows the host, port, user and tunnel that change, old and new, and asks first. A forged version could name a planted host.
-- **The password has to be typed again** when it was for another address than the version's. No password a colleague typed for the newer address is sealed for the old one. A computer that still has its own for the old address keeps it, and one nobody else replaced goes up with the restore.
+- **The password has to be typed again** when the vault's is sealed for another address than the version's. The restore seals none of those for the old one. One typed on this computer for the old address, and not sent since the new address was in review, goes up with it. One a move left behind for the old address works there again.
 - **An item whose folder is gone** lands at the top level.
 
 ### When versions go

@@ -59,8 +59,8 @@ pub struct ItemVersionInfo {
     // The item as it was, and what `restore_item_version` takes. Both None unless it is readable.
     pub item: Option<TeamLibraryItemInfo>,
     pub digest: Option<String>,
-    // The vault's password is for another address than this version's, or gone, so it has to be typed again after a
-    // restore. It can still be here when this computer has it for that address.
+    // The vault's password is sealed for another address than this version's, or went with the connection, so it has to be
+    // typed again after a restore, unless this computer has one for that address that it hasn't sent.
     pub asks_password: bool,
 }
 
