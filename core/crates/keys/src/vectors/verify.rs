@@ -1,6 +1,8 @@
 // Checks a case from its inputs alone, through the crate's own API: the outputs it lists, or the
 // client error it names. The Go side runs the same files.
 
+use std::collections::HashSet;
+
 use secrecy::ExposeSecret;
 use zeroize::Zeroizing;
 
@@ -36,7 +38,7 @@ use crate::recovery::{RecoveryKey, blob_aad};
 use crate::sas::{Comparison, SasDevice, Transcript};
 use crate::scope_key::{KeyRef, ring_aad};
 use crate::state_mac::{StateSnapshot, state_mac, state_mac_input};
-use crate::trust::TrustPlaintext;
+use crate::trust::{Standing, TrustPlaintext};
 use crate::words::{word_indexes, words};
 use crate::wrap::wrap_info;
 
@@ -1009,8 +1011,24 @@ pub(super) fn run(op: &str, input: &JsonValue) -> Result<Outputs, KeysError> {
             };
             let limit = usize::try_from(input.u64("record_limit")).expect("limit");
             let wrapper_av = input.version("wrapper_av");
+            let mut accounts = |name: &str| -> HashSet<AccountId> {
+                match input.optional(name) {
+                    Some(JsonValue::Array(accounts)) => accounts
+                        .iter()
+                        .map(|account| match account {
+                            JsonValue::String(text) => AccountId(uuid_from_wire(text).expect("a UUID")),
+                            other => panic!("input {name} holds {other:?}"),
+                        })
+                        .collect(),
+                    _ => HashSet::new(),
+                }
+            };
+            let standing = Standing {
+                kept: accounts("kept"),
+                gone: accounts("gone"),
+            };
             let record_len = crate::trust::trust_wrap_record_len(trust.encode().len(), wrapper_av)?;
-            match trust.fit_record(limit, wrapper_av)? {
+            match trust.fit_record(limit, wrapper_av, &standing)? {
                 Some(fitted) if input.has("text") => {
                     vec![
                         ("record_len", n(record_len as u64)),
@@ -1053,7 +1071,10 @@ pub(super) fn run(op: &str, input: &JsonValue) -> Result<Outputs, KeysError> {
             vec![
                 ("fields_len", n(fields_len as u64)),
                 ("within_limit", b(fields_len <= limit)),
-                ("fits", b(generated.fit_record(limit, wrapper_av)?.is_some())),
+                (
+                    "fits",
+                    b(generated.fit_record(limit, wrapper_av, &Standing::default())?.is_some()),
+                ),
                 ("read", read),
             ]
         }
