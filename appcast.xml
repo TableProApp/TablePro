@@ -4,6 +4,321 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
     <channel>
         <title>TablePro</title>
         <item>
+            <title>0.94.0-beta.2</title>
+            <pubDate>Thu, 31 Dec 2026 01:37:09 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>940002</sparkle:version>
+            <sparkle:shortVersionString>0.94.0-beta.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.94.0-beta.2
+
+### Added
+
+- Choose a white or black Dock icon in Settings > Appearance by @joelhy. ([#5397](https://github.com/TableProApp/TablePro/pull/5397))
+- SQLite files encrypted with SQLCipher open once you enter their key, which can be saved in the Keychain. ([#5588](https://github.com/TableProApp/TablePro/pull/5588))
+- On iPhone and iPad, SQLite files encrypted with SQLCipher open once you enter their key. ([#5591](https://github.com/TableProApp/TablePro/pull/5591))
+- Run a function or procedure from the sidebar on PostgreSQL, MySQL, MariaDB and SQL Server, with a form for its values. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Check open connections has an Automatic choice that leaves databases that sleep when idle alone. ([#5641](https://github.com/TableProApp/TablePro/pull/5641))
+- Connect to a SQL Server named instance as `HOST\NAME`, without looking up its port yourself. ([#5642](https://github.com/TableProApp/TablePro/pull/5642))
+- MySQL Workbench is a new shortcut preset. ([#5645](https://github.com/TableProApp/TablePro/pull/5645))
+- Import from Another App reads connections from MySQL Workbench 8.0 and 26. ([#5645](https://github.com/TableProApp/TablePro/pull/5645))
+- Sign in to Microsoft Entra ID right in your browser, without typing a code. ([#5811](https://github.com/TableProApp/TablePro/pull/5811))
+- Sign in to SQL Server with a Microsoft Entra ID access token, typed in or printed by a command. ([#5811](https://github.com/TableProApp/TablePro/pull/5811))
+- Move a saved query or a folder between My Queries and your team by dragging it or with Move to, and undo it. ([#5812](https://github.com/TableProApp/TablePro/pull/5812))
+
+### Changed
+
+- Browsing a MongoDB collection takes less time and about half the memory. ([#5623](https://github.com/TableProApp/TablePro/pull/5623))
+- SQL Server: turning a table's pages waits for one round trip less, which shows on a far server. ([#5626](https://github.com/TableProApp/TablePro/pull/5626))
+- Compare & Sync is on by default. Turn it off in Settings > Plugins if you don't use it. ([#5638](https://github.com/TableProApp/TablePro/pull/5638))
+- Accepting a teammate's new keys without comparing the six words asks first, and says what those keys can open. ([#5653](https://github.com/TableProApp/TablePro/pull/5653))
+- Oracle works without a plugin to install, on the same engine as TablePro for Linux and Windows. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Saving a query you opened from Team Library changes the team's query instead of making a separate copy. ([#5812](https://github.com/TableProApp/TablePro/pull/5812))
+
+### Fixed
+
+- After Install Driver, a connection opened from a link failed to log in: the link's password was lost. ([#5590](https://github.com/TableProApp/TablePro/pull/5590))
+- On iPhone and iPad, a connection could wait forever for an answer after a wrong password or key. ([#5591](https://github.com/TableProApp/TablePro/pull/5591))
+- SQLite backups with a full-text table couldn't be restored with Homebrew's sqlite3. ([#5599](https://github.com/TableProApp/TablePro/pull/5599))
+- MySQL backups from a server with GTIDs on could fail, or fail to restore. ([#5599](https://github.com/TableProApp/TablePro/pull/5599))
+- Pasting spreadsheet cells that hold a line break or quotes split the rows and kept the quote marks. ([#5601](https://github.com/TableProApp/TablePro/pull/5601))
+- Importing large whole numbers into a new table failed on DuckDB and stored NULL or another number on ClickHouse. ([#5606](https://github.com/TableProApp/TablePro/pull/5606))
+- Importing a CSV or Excel file into a new table dropped leading zeros and plus signs and rounded long numbers. ([#5606](https://github.com/TableProApp/TablePro/pull/5606))
+- Going through the pages of a table sorted by a repeated value showed some rows twice and never showed others. ([#5611](https://github.com/TableProApp/TablePro/pull/5611))
+- Copy To and an import of several files failed on foreign keys when a child table came before its parent. ([#5615](https://github.com/TableProApp/TablePro/pull/5615))
+- Restore Previous Values failed on large SQLite saves, and on PostgreSQL text keys that look like numbers. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- Deleting about 1,000 or more SQLite rows at once couldn't be saved. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- After Restore Previous Values, other tabs on the same table kept showing the old rows. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- Restore Previous Values threw away unsaved edits in the open table without asking. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- A MongoDB column of mixed types could change type after a refresh and show a UUID as bytes. ([#5623](https://github.com/TableProApp/TablePro/pull/5623))
+- A filter on a nested MongoDB field of mixed types could match other documents after a refresh. ([#5623](https://github.com/TableProApp/TablePro/pull/5623))
+- MongoDB: filtering by an integer above 2^53 found no documents. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- Redis: GET and HGET showed NULL for a binary value. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- Copying a table left out a column whose name differed only in case from a generated one. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- Redis: adding or duplicating a key in the grid failed with “This database has no column defaults”. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- DuckDB: a row of a table with a generated column couldn't be duplicated, and the column looked editable. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- SQL Server: `SELECT @@ROWCOUNT` run on its own always answered 0. ([#5626](https://github.com/TableProApp/TablePro/pull/5626))
+- SQL Server: exporting a query's result as SQL turned its sql_variant values into text. ([#5627](https://github.com/TableProApp/TablePro/pull/5627))
+- SQL Server: a duplicated or pasted sql_variant value, and one copied as INSERT, became text. ([#5627](https://github.com/TableProApp/TablePro/pull/5627))
+- A Boolean query parameter typed as true was refused by MySQL and MariaDB where a number was wanted. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Running one statement of several cleared the parameter values the other statements needed. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Exporting a long result ran its statement a second time, even one that changes data. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- On MySQL and MariaDB, a procedure or RETURNING statement was cut off once its rows passed the row limit. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Opening another Redis database replaced the sidebar's list of databases with a spinner that never ended. ([#5633](https://github.com/TableProApp/TablePro/pull/5633))
+- A Supabase host that has only an IPv6 address failed with a network error that didn't say what to use instead. ([#5641](https://github.com/TableProApp/TablePro/pull/5641))
+- An open but unused connection kept a Neon or ClickHouse Cloud database awake. ([#5641](https://github.com/TableProApp/TablePro/pull/5641))
+- EXPLAIN ANALYZE on CockroachDB showed one step's time as the time of the whole query by @err0rgod. ([#5661](https://github.com/TableProApp/TablePro/pull/5661))
+- Importing a connection with an unknown SSL mode could drop its certificate check by @err0rgod. ([#5663](https://github.com/TableProApp/TablePro/pull/5663))
+- Importing a JSON file into a new table rounded long numbers, or failed when the database refused them by @sangcodex. ([#5676](https://github.com/TableProApp/TablePro/pull/5676))
+- Editing or deleting a ClickHouse row in the hour that repeats in autumn could change the other row by @sangcodex. ([#5677](https://github.com/TableProApp/TablePro/pull/5677))
+- An Oracle SQL export of a partitioned table left out its partitions without saying so. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Deleting the index of an Oracle unique constraint failed, or dropped another table's index of that name. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Running an Oracle view's edited definition dropped the view's comments. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- An Oracle SQL export wrote disabled foreign keys as enabled and left out DEFERRABLE. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- An Oracle grant export left out role memberships and grants on sequences and other objects. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Two Oracle statements ran as one when a WITH clause named its query function or procedure. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Saving an Oracle view in the editor dropped its INSTEAD OF triggers without saying so. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Keep Mine could lose your edit to a Team Library item a teammate had deleted and then brought back. ([#5687](https://github.com/TableProApp/TablePro/pull/5687))
+- Adding back or editing a Team Library connection a teammate had just removed could lose its password. ([#5693](https://github.com/TableProApp/TablePro/pull/5693))
+- Team Library edits waited with no reason given while an owner's new keys still needed your approval by @err0rgod. ([#5703](https://github.com/TableProApp/TablePro/pull/5703))
+- The definition of an Oracle table left out its foreign keys. ([#5709](https://github.com/TableProApp/TablePro/pull/5709))
+- A Team Library password could become unreadable if TablePro quit while saving a connection's new server or port. ([#5711](https://github.com/TableProApp/TablePro/pull/5711))
+- Keep Mine on a Team Library connection could replace a newer team password with the old one. ([#5716](https://github.com/TableProApp/TablePro/pull/5716))
+- A tunnel turned off before sharing a removed connection again could come back for the rest of an unencrypted team. ([#5727](https://github.com/TableProApp/TablePro/pull/5727))
+- Your unsent edit to a Team Library connection could vanish after a teammate removed the connection and added it back. ([#5727](https://github.com/TableProApp/TablePro/pull/5727))
+- A Team Library connection you refused could stay missing after you chose Keep Theirs, with nothing left to answer. ([#5727](https://github.com/TableProApp/TablePro/pull/5727))
+- After someone moved to a new computer with their recovery key, their team's new passwords stopped syncing. ([#5729](https://github.com/TableProApp/TablePro/pull/5729))
+- Sidebar and inspector view switchers showed an accent highlight on macOS 26 instead of staying neutral by @joelhy. ([#5733](https://github.com/TableProApp/TablePro/pull/5733))
+- An Oracle SQL export could change how a text column compares when its schema has its own default collation by @err0rgod. ([#5734](https://github.com/TableProApp/TablePro/pull/5734))
+- After Keep Mine or Keep Theirs, a Team Library connection could keep the other side's SSH tunnel and lose its password by @err0rgod. ([#5735](https://github.com/TableProApp/TablePro/pull/5735))
+- Keep Mine on a Team Library connection a teammate removed and shared again could bring back its old password by @err0rgod. ([#5736](https://github.com/TableProApp/TablePro/pull/5736))
+- Connections and queries in a Team Library couldn't be deleted from the app. ([#5742](https://github.com/TableProApp/TablePro/pull/5742))
+- Sync could stay broken after an update when a newer TablePro on another device had changed your keys. ([#5744](https://github.com/TableProApp/TablePro/pull/5744))
+- Rows copied as INSERT or UPDATE from Oracle, and scripts from Compare & Sync, failed with ORA-01861 on dates. ([#5747](https://github.com/TableProApp/TablePro/pull/5747))
+- An Oracle date typed as 31-12-24 was saved in the year 31. ([#5747](https://github.com/TableProApp/TablePro/pull/5747))
+- On iPhone and iPad, saving an Oracle row with a date in it could fail with ORA-01861. ([#5747](https://github.com/TableProApp/TablePro/pull/5747))
+- A row with a sql_variant text over 4,000 characters could not be duplicated. ([#5748](https://github.com/TableProApp/TablePro/pull/5748))
+- Copying a SQL Server table with a sql_variant column to another connection failed, as did importing into one. ([#5748](https://github.com/TableProApp/TablePro/pull/5748))
+- Restore Previous Values refused every row of a SQL Server table with a sql_variant column. ([#5748](https://github.com/TableProApp/TablePro/pull/5748))
+- The filter bar and Open Quickly showed their selected segment in the accent color by @joelhy. ([#5756](https://github.com/TableProApp/TablePro/pull/5756))
+- A Mac could still reconnect to a shared connection after a teammate deleted it from the Team Library. ([#5758](https://github.com/TableProApp/TablePro/pull/5758))
+- On the Mac, changing or moving an invisible MySQL or MariaDB column in Structure made it visible. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On iPhone and iPad, a sorted table could repeat or skip rows with the same value as you scrolled. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- iPhone: a long value in a MySQL table keyed by a BIT column could load another row's text. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On the Mac, rows of a MySQL table whose only key is an invisible column couldn't be changed or deleted. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On the Mac, invisible MySQL and MariaDB columns were missing from tables, exports and copies. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- A table's rows exported as SQL could include computed columns, so importing the file failed. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On iPhone and iPad, invisible MySQL and MariaDB columns were missing from tables and exports. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- Contains, starts with, ends with and search on Oracle dates did not match the date the grid shows. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On iPhone and iPad, a filter on an Oracle date or timestamp column failed with ORA-01861. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- The Mac could not preview the referenced row or count cascade deletes for an Oracle date key. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On the Mac, a foreign key of several columns could preview or open a row that only shares one column. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On the Mac, filtering an Oracle time zone column by a value with an offset or region failed. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On MySQL, a JSON column filtered by equals or a list found nothing, and not equals hid nothing. ([#5762](https://github.com/TableProApp/TablePro/pull/5762))
+- On MySQL and MariaDB, a table page or an export on the Mac rounded a FLOAT to six digits. ([#5762](https://github.com/TableProApp/TablePro/pull/5762))
+- On MySQL and MariaDB, a FLOAT column filtered by a value on screen could find nothing. ([#5762](https://github.com/TableProApp/TablePro/pull/5762))
+- The delete prompt could not count child rows for a large SQLite delete with a multi-column key. ([#5772](https://github.com/TableProApp/TablePro/pull/5772))
+- Restore Previous Values refused your own edit when the database stored the value in another form. ([#5772](https://github.com/TableProApp/TablePro/pull/5772))
+- Importing or copying rows into tables that point at each other or at themselves was refused on MySQL. ([#5773](https://github.com/TableProApp/TablePro/pull/5773))
+- Import with Skip and Continue or no transaction could not empty a table that another file's rows point at. ([#5773](https://github.com/TableProApp/TablePro/pull/5773))
+- An import of several files under Manual Commit wrote its rows at once when no transaction wrapped it. ([#5773](https://github.com/TableProApp/TablePro/pull/5773))
+- A MySQL 9 VECTOR column was shown as garbled text. ([#5774](https://github.com/TableProApp/TablePro/pull/5774))
+- On iPhone and iPad, a filter, save or delete by a MySQL or MariaDB FLOAT value could find no row. ([#5774](https://github.com/TableProApp/TablePro/pull/5774))
+- On iPhone and iPad, a MySQL or MariaDB FLOAT was rounded to six digits in tables and exports. ([#5774](https://github.com/TableProApp/TablePro/pull/5774))
+- Team passwords stopped syncing after someone used their recovery key on two new computers in a row. ([#5776](https://github.com/TableProApp/TablePro/pull/5776))
+- A password you typed was lost when a teammate moved that Team Library connection before it synced. ([#5776](https://github.com/TableProApp/TablePro/pull/5776))
+- On iPhone and iPad, an import could not replace the rows of a table that points at itself on MySQL. ([#5777](https://github.com/TableProApp/TablePro/pull/5777))
+- Copy To with structure and data could not empty a table that points at itself on MySQL. ([#5777](https://github.com/TableProApp/TablePro/pull/5777))
+- Quitting, or losing the connection, while TablePro renewed its account sign-in could sign you out. ([#5799](https://github.com/TableProApp/TablePro/pull/5799))
+- The Mac app gave no reason when the server, or another copy of TablePro, ended your account sign-in. ([#5799](https://github.com/TableProApp/TablePro/pull/5799))
+- Teammates lost a team's shared passwords after an owner or admin used their recovery key. ([#5800](https://github.com/TableProApp/TablePro/pull/5800))
+- A connection using a credential profile no longer hides its sign-in method. ([#5811](https://github.com/TableProApp/TablePro/pull/5811))
+- Opening a saved query in the tab of an emptied SQL file made Save write the query into that file. ([#5812](https://github.com/TableProApp/TablePro/pull/5812))
+- After a server restore, a computer that needed approval couldn't get it or use the recovery key. ([#5815](https://github.com/TableProApp/TablePro/pull/5815))
+- Saving or deleting a team query or connection failed with a network error after TablePro started offline. ([#5816](https://github.com/TableProApp/TablePro/pull/5816))
+- A changed password that a team stopped taking could wait or disappear without being listed as unsent. ([#5816](https://github.com/TableProApp/TablePro/pull/5816))
+- Auto Refresh could drop the rows you had just selected in a table without a primary key. ([#5824](https://github.com/TableProApp/TablePro/pull/5824))
+- While Auto Refresh read a slow table, you couldn't edit, sort, filter or change pages. ([#5824](https://github.com/TableProApp/TablePro/pull/5824))
+- Editor tabs cut their titles short to keep room for buttons and icons that weren't showing. ([#5826](https://github.com/TableProApp/TablePro/pull/5826))
+- On macOS 13 to 15, editor tabs copied the macOS 26 design, and the selected tab hardly stood out. ([#5826](https://github.com/TableProApp/TablePro/pull/5826))
+- Confirm Again was offered for a computer it couldn't help, and did nothing. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- After a server restore, using a recovery key could shut teammates out of a team's shared passwords for good. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- A computer that was off while you changed your keys twice still showed as approved, but no longer synced. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- After a server restore, an edit of an encrypted team item could replace a teammate's newer one without asking. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- The team key page didn't say that replacing your recovery key gets you back into a team without an admin. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- After a server restore, a recovery or a computer removal that had worked could be reported as failed. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- Deleting an encrypted team item whose newer copy wasn't readable yet didn't show under unsent changes. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- After a server restore and an account reset, nothing said that teammates may need you to replace your recovery key. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- The app told you to ask a teammate to save an item again when the next sync would have brought it. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+
+### Security
+
+- An Oracle SQL export could run commands hidden in its data or definitions when SQL*Plus restored it. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+
+[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.94.0-beta.2)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.94.0-beta.2/TablePro-0.94.0-beta.2-arm64.tar.xz" length="49766472" type="application/octet-stream" sparkle:edSignature="dHigBnvZdVQMZNhDqAhbYinV737EduhkMGufSM3Hrp2Ik5ZQtv/yvbIAPyDLBpOJ2VrYdwFZCwJuIfHHEomcDQ=="/>
+        </item>
+        <item>
+            <title>0.94.0-beta.2</title>
+            <pubDate>Thu, 31 Dec 2026 01:37:09 +0000</pubDate>
+            <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
+            <sparkle:channel>beta</sparkle:channel>
+            <sparkle:version>940002</sparkle:version>
+            <sparkle:shortVersionString>0.94.0-beta.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <description sparkle:format="markdown"><![CDATA[# What's New in TablePro 0.94.0-beta.2
+
+### Added
+
+- Choose a white or black Dock icon in Settings > Appearance by @joelhy. ([#5397](https://github.com/TableProApp/TablePro/pull/5397))
+- SQLite files encrypted with SQLCipher open once you enter their key, which can be saved in the Keychain. ([#5588](https://github.com/TableProApp/TablePro/pull/5588))
+- On iPhone and iPad, SQLite files encrypted with SQLCipher open once you enter their key. ([#5591](https://github.com/TableProApp/TablePro/pull/5591))
+- Run a function or procedure from the sidebar on PostgreSQL, MySQL, MariaDB and SQL Server, with a form for its values. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Check open connections has an Automatic choice that leaves databases that sleep when idle alone. ([#5641](https://github.com/TableProApp/TablePro/pull/5641))
+- Connect to a SQL Server named instance as `HOST\NAME`, without looking up its port yourself. ([#5642](https://github.com/TableProApp/TablePro/pull/5642))
+- MySQL Workbench is a new shortcut preset. ([#5645](https://github.com/TableProApp/TablePro/pull/5645))
+- Import from Another App reads connections from MySQL Workbench 8.0 and 26. ([#5645](https://github.com/TableProApp/TablePro/pull/5645))
+- Sign in to Microsoft Entra ID right in your browser, without typing a code. ([#5811](https://github.com/TableProApp/TablePro/pull/5811))
+- Sign in to SQL Server with a Microsoft Entra ID access token, typed in or printed by a command. ([#5811](https://github.com/TableProApp/TablePro/pull/5811))
+- Move a saved query or a folder between My Queries and your team by dragging it or with Move to, and undo it. ([#5812](https://github.com/TableProApp/TablePro/pull/5812))
+
+### Changed
+
+- Browsing a MongoDB collection takes less time and about half the memory. ([#5623](https://github.com/TableProApp/TablePro/pull/5623))
+- SQL Server: turning a table's pages waits for one round trip less, which shows on a far server. ([#5626](https://github.com/TableProApp/TablePro/pull/5626))
+- Compare & Sync is on by default. Turn it off in Settings > Plugins if you don't use it. ([#5638](https://github.com/TableProApp/TablePro/pull/5638))
+- Accepting a teammate's new keys without comparing the six words asks first, and says what those keys can open. ([#5653](https://github.com/TableProApp/TablePro/pull/5653))
+- Oracle works without a plugin to install, on the same engine as TablePro for Linux and Windows. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Saving a query you opened from Team Library changes the team's query instead of making a separate copy. ([#5812](https://github.com/TableProApp/TablePro/pull/5812))
+
+### Fixed
+
+- After Install Driver, a connection opened from a link failed to log in: the link's password was lost. ([#5590](https://github.com/TableProApp/TablePro/pull/5590))
+- On iPhone and iPad, a connection could wait forever for an answer after a wrong password or key. ([#5591](https://github.com/TableProApp/TablePro/pull/5591))
+- SQLite backups with a full-text table couldn't be restored with Homebrew's sqlite3. ([#5599](https://github.com/TableProApp/TablePro/pull/5599))
+- MySQL backups from a server with GTIDs on could fail, or fail to restore. ([#5599](https://github.com/TableProApp/TablePro/pull/5599))
+- Pasting spreadsheet cells that hold a line break or quotes split the rows and kept the quote marks. ([#5601](https://github.com/TableProApp/TablePro/pull/5601))
+- Importing large whole numbers into a new table failed on DuckDB and stored NULL or another number on ClickHouse. ([#5606](https://github.com/TableProApp/TablePro/pull/5606))
+- Importing a CSV or Excel file into a new table dropped leading zeros and plus signs and rounded long numbers. ([#5606](https://github.com/TableProApp/TablePro/pull/5606))
+- Going through the pages of a table sorted by a repeated value showed some rows twice and never showed others. ([#5611](https://github.com/TableProApp/TablePro/pull/5611))
+- Copy To and an import of several files failed on foreign keys when a child table came before its parent. ([#5615](https://github.com/TableProApp/TablePro/pull/5615))
+- Restore Previous Values failed on large SQLite saves, and on PostgreSQL text keys that look like numbers. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- Deleting about 1,000 or more SQLite rows at once couldn't be saved. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- After Restore Previous Values, other tabs on the same table kept showing the old rows. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- Restore Previous Values threw away unsaved edits in the open table without asking. ([#5618](https://github.com/TableProApp/TablePro/pull/5618))
+- A MongoDB column of mixed types could change type after a refresh and show a UUID as bytes. ([#5623](https://github.com/TableProApp/TablePro/pull/5623))
+- A filter on a nested MongoDB field of mixed types could match other documents after a refresh. ([#5623](https://github.com/TableProApp/TablePro/pull/5623))
+- MongoDB: filtering by an integer above 2^53 found no documents. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- Redis: GET and HGET showed NULL for a binary value. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- Copying a table left out a column whose name differed only in case from a generated one. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- Redis: adding or duplicating a key in the grid failed with “This database has no column defaults”. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- DuckDB: a row of a table with a generated column couldn't be duplicated, and the column looked editable. ([#5624](https://github.com/TableProApp/TablePro/pull/5624))
+- SQL Server: `SELECT @@ROWCOUNT` run on its own always answered 0. ([#5626](https://github.com/TableProApp/TablePro/pull/5626))
+- SQL Server: exporting a query's result as SQL turned its sql_variant values into text. ([#5627](https://github.com/TableProApp/TablePro/pull/5627))
+- SQL Server: a duplicated or pasted sql_variant value, and one copied as INSERT, became text. ([#5627](https://github.com/TableProApp/TablePro/pull/5627))
+- A Boolean query parameter typed as true was refused by MySQL and MariaDB where a number was wanted. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Running one statement of several cleared the parameter values the other statements needed. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Exporting a long result ran its statement a second time, even one that changes data. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- On MySQL and MariaDB, a procedure or RETURNING statement was cut off once its rows passed the row limit. ([#5630](https://github.com/TableProApp/TablePro/pull/5630))
+- Opening another Redis database replaced the sidebar's list of databases with a spinner that never ended. ([#5633](https://github.com/TableProApp/TablePro/pull/5633))
+- A Supabase host that has only an IPv6 address failed with a network error that didn't say what to use instead. ([#5641](https://github.com/TableProApp/TablePro/pull/5641))
+- An open but unused connection kept a Neon or ClickHouse Cloud database awake. ([#5641](https://github.com/TableProApp/TablePro/pull/5641))
+- EXPLAIN ANALYZE on CockroachDB showed one step's time as the time of the whole query by @err0rgod. ([#5661](https://github.com/TableProApp/TablePro/pull/5661))
+- Importing a connection with an unknown SSL mode could drop its certificate check by @err0rgod. ([#5663](https://github.com/TableProApp/TablePro/pull/5663))
+- Importing a JSON file into a new table rounded long numbers, or failed when the database refused them by @sangcodex. ([#5676](https://github.com/TableProApp/TablePro/pull/5676))
+- Editing or deleting a ClickHouse row in the hour that repeats in autumn could change the other row by @sangcodex. ([#5677](https://github.com/TableProApp/TablePro/pull/5677))
+- An Oracle SQL export of a partitioned table left out its partitions without saying so. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Deleting the index of an Oracle unique constraint failed, or dropped another table's index of that name. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Running an Oracle view's edited definition dropped the view's comments. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- An Oracle SQL export wrote disabled foreign keys as enabled and left out DEFERRABLE. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- An Oracle grant export left out role memberships and grants on sequences and other objects. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Two Oracle statements ran as one when a WITH clause named its query function or procedure. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Saving an Oracle view in the editor dropped its INSTEAD OF triggers without saying so. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+- Keep Mine could lose your edit to a Team Library item a teammate had deleted and then brought back. ([#5687](https://github.com/TableProApp/TablePro/pull/5687))
+- Adding back or editing a Team Library connection a teammate had just removed could lose its password. ([#5693](https://github.com/TableProApp/TablePro/pull/5693))
+- Team Library edits waited with no reason given while an owner's new keys still needed your approval by @err0rgod. ([#5703](https://github.com/TableProApp/TablePro/pull/5703))
+- The definition of an Oracle table left out its foreign keys. ([#5709](https://github.com/TableProApp/TablePro/pull/5709))
+- A Team Library password could become unreadable if TablePro quit while saving a connection's new server or port. ([#5711](https://github.com/TableProApp/TablePro/pull/5711))
+- Keep Mine on a Team Library connection could replace a newer team password with the old one. ([#5716](https://github.com/TableProApp/TablePro/pull/5716))
+- A tunnel turned off before sharing a removed connection again could come back for the rest of an unencrypted team. ([#5727](https://github.com/TableProApp/TablePro/pull/5727))
+- Your unsent edit to a Team Library connection could vanish after a teammate removed the connection and added it back. ([#5727](https://github.com/TableProApp/TablePro/pull/5727))
+- A Team Library connection you refused could stay missing after you chose Keep Theirs, with nothing left to answer. ([#5727](https://github.com/TableProApp/TablePro/pull/5727))
+- After someone moved to a new computer with their recovery key, their team's new passwords stopped syncing. ([#5729](https://github.com/TableProApp/TablePro/pull/5729))
+- Sidebar and inspector view switchers showed an accent highlight on macOS 26 instead of staying neutral by @joelhy. ([#5733](https://github.com/TableProApp/TablePro/pull/5733))
+- An Oracle SQL export could change how a text column compares when its schema has its own default collation by @err0rgod. ([#5734](https://github.com/TableProApp/TablePro/pull/5734))
+- After Keep Mine or Keep Theirs, a Team Library connection could keep the other side's SSH tunnel and lose its password by @err0rgod. ([#5735](https://github.com/TableProApp/TablePro/pull/5735))
+- Keep Mine on a Team Library connection a teammate removed and shared again could bring back its old password by @err0rgod. ([#5736](https://github.com/TableProApp/TablePro/pull/5736))
+- Connections and queries in a Team Library couldn't be deleted from the app. ([#5742](https://github.com/TableProApp/TablePro/pull/5742))
+- Sync could stay broken after an update when a newer TablePro on another device had changed your keys. ([#5744](https://github.com/TableProApp/TablePro/pull/5744))
+- Rows copied as INSERT or UPDATE from Oracle, and scripts from Compare & Sync, failed with ORA-01861 on dates. ([#5747](https://github.com/TableProApp/TablePro/pull/5747))
+- An Oracle date typed as 31-12-24 was saved in the year 31. ([#5747](https://github.com/TableProApp/TablePro/pull/5747))
+- On iPhone and iPad, saving an Oracle row with a date in it could fail with ORA-01861. ([#5747](https://github.com/TableProApp/TablePro/pull/5747))
+- A row with a sql_variant text over 4,000 characters could not be duplicated. ([#5748](https://github.com/TableProApp/TablePro/pull/5748))
+- Copying a SQL Server table with a sql_variant column to another connection failed, as did importing into one. ([#5748](https://github.com/TableProApp/TablePro/pull/5748))
+- Restore Previous Values refused every row of a SQL Server table with a sql_variant column. ([#5748](https://github.com/TableProApp/TablePro/pull/5748))
+- The filter bar and Open Quickly showed their selected segment in the accent color by @joelhy. ([#5756](https://github.com/TableProApp/TablePro/pull/5756))
+- A Mac could still reconnect to a shared connection after a teammate deleted it from the Team Library. ([#5758](https://github.com/TableProApp/TablePro/pull/5758))
+- On the Mac, changing or moving an invisible MySQL or MariaDB column in Structure made it visible. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On iPhone and iPad, a sorted table could repeat or skip rows with the same value as you scrolled. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- iPhone: a long value in a MySQL table keyed by a BIT column could load another row's text. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On the Mac, rows of a MySQL table whose only key is an invisible column couldn't be changed or deleted. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On the Mac, invisible MySQL and MariaDB columns were missing from tables, exports and copies. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- A table's rows exported as SQL could include computed columns, so importing the file failed. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- On iPhone and iPad, invisible MySQL and MariaDB columns were missing from tables and exports. ([#5760](https://github.com/TableProApp/TablePro/pull/5760))
+- Contains, starts with, ends with and search on Oracle dates did not match the date the grid shows. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On iPhone and iPad, a filter on an Oracle date or timestamp column failed with ORA-01861. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- The Mac could not preview the referenced row or count cascade deletes for an Oracle date key. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On the Mac, a foreign key of several columns could preview or open a row that only shares one column. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On the Mac, filtering an Oracle time zone column by a value with an offset or region failed. ([#5761](https://github.com/TableProApp/TablePro/pull/5761))
+- On MySQL, a JSON column filtered by equals or a list found nothing, and not equals hid nothing. ([#5762](https://github.com/TableProApp/TablePro/pull/5762))
+- On MySQL and MariaDB, a table page or an export on the Mac rounded a FLOAT to six digits. ([#5762](https://github.com/TableProApp/TablePro/pull/5762))
+- On MySQL and MariaDB, a FLOAT column filtered by a value on screen could find nothing. ([#5762](https://github.com/TableProApp/TablePro/pull/5762))
+- The delete prompt could not count child rows for a large SQLite delete with a multi-column key. ([#5772](https://github.com/TableProApp/TablePro/pull/5772))
+- Restore Previous Values refused your own edit when the database stored the value in another form. ([#5772](https://github.com/TableProApp/TablePro/pull/5772))
+- Importing or copying rows into tables that point at each other or at themselves was refused on MySQL. ([#5773](https://github.com/TableProApp/TablePro/pull/5773))
+- Import with Skip and Continue or no transaction could not empty a table that another file's rows point at. ([#5773](https://github.com/TableProApp/TablePro/pull/5773))
+- An import of several files under Manual Commit wrote its rows at once when no transaction wrapped it. ([#5773](https://github.com/TableProApp/TablePro/pull/5773))
+- A MySQL 9 VECTOR column was shown as garbled text. ([#5774](https://github.com/TableProApp/TablePro/pull/5774))
+- On iPhone and iPad, a filter, save or delete by a MySQL or MariaDB FLOAT value could find no row. ([#5774](https://github.com/TableProApp/TablePro/pull/5774))
+- On iPhone and iPad, a MySQL or MariaDB FLOAT was rounded to six digits in tables and exports. ([#5774](https://github.com/TableProApp/TablePro/pull/5774))
+- Team passwords stopped syncing after someone used their recovery key on two new computers in a row. ([#5776](https://github.com/TableProApp/TablePro/pull/5776))
+- A password you typed was lost when a teammate moved that Team Library connection before it synced. ([#5776](https://github.com/TableProApp/TablePro/pull/5776))
+- On iPhone and iPad, an import could not replace the rows of a table that points at itself on MySQL. ([#5777](https://github.com/TableProApp/TablePro/pull/5777))
+- Copy To with structure and data could not empty a table that points at itself on MySQL. ([#5777](https://github.com/TableProApp/TablePro/pull/5777))
+- Quitting, or losing the connection, while TablePro renewed its account sign-in could sign you out. ([#5799](https://github.com/TableProApp/TablePro/pull/5799))
+- The Mac app gave no reason when the server, or another copy of TablePro, ended your account sign-in. ([#5799](https://github.com/TableProApp/TablePro/pull/5799))
+- Teammates lost a team's shared passwords after an owner or admin used their recovery key. ([#5800](https://github.com/TableProApp/TablePro/pull/5800))
+- A connection using a credential profile no longer hides its sign-in method. ([#5811](https://github.com/TableProApp/TablePro/pull/5811))
+- Opening a saved query in the tab of an emptied SQL file made Save write the query into that file. ([#5812](https://github.com/TableProApp/TablePro/pull/5812))
+- After a server restore, a computer that needed approval couldn't get it or use the recovery key. ([#5815](https://github.com/TableProApp/TablePro/pull/5815))
+- Saving or deleting a team query or connection failed with a network error after TablePro started offline. ([#5816](https://github.com/TableProApp/TablePro/pull/5816))
+- A changed password that a team stopped taking could wait or disappear without being listed as unsent. ([#5816](https://github.com/TableProApp/TablePro/pull/5816))
+- Auto Refresh could drop the rows you had just selected in a table without a primary key. ([#5824](https://github.com/TableProApp/TablePro/pull/5824))
+- While Auto Refresh read a slow table, you couldn't edit, sort, filter or change pages. ([#5824](https://github.com/TableProApp/TablePro/pull/5824))
+- Editor tabs cut their titles short to keep room for buttons and icons that weren't showing. ([#5826](https://github.com/TableProApp/TablePro/pull/5826))
+- On macOS 13 to 15, editor tabs copied the macOS 26 design, and the selected tab hardly stood out. ([#5826](https://github.com/TableProApp/TablePro/pull/5826))
+- Confirm Again was offered for a computer it couldn't help, and did nothing. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- After a server restore, using a recovery key could shut teammates out of a team's shared passwords for good. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- A computer that was off while you changed your keys twice still showed as approved, but no longer synced. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- After a server restore, an edit of an encrypted team item could replace a teammate's newer one without asking. ([#5830](https://github.com/TableProApp/TablePro/pull/5830))
+- The team key page didn't say that replacing your recovery key gets you back into a team without an admin. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- After a server restore, a recovery or a computer removal that had worked could be reported as failed. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- Deleting an encrypted team item whose newer copy wasn't readable yet didn't show under unsent changes. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- After a server restore and an account reset, nothing said that teammates may need you to replace your recovery key. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+- The app told you to ask a teammate to save an item again when the next sync would have brought it. ([#5837](https://github.com/TableProApp/TablePro/pull/5837))
+
+### Security
+
+- An Oracle SQL export could run commands hidden in its data or definitions when SQL*Plus restored it. ([#5684](https://github.com/TableProApp/TablePro/pull/5684))
+
+[View release notes](https://github.com/TableProApp/TablePro/releases/tag/v0.94.0-beta.2)
+]]></description>
+            <enclosure url="https://github.com/TableProApp/TablePro/releases/download/v0.94.0-beta.2/TablePro-0.94.0-beta.2-x86_64.tar.xz" length="59392600" type="application/octet-stream" sparkle:edSignature="/rfu1LZbE3vfIBxrq03g4Xrk3Y/+/yDJWwbzibxxpbVfOfWiHX2lI1R906E5E2wDO3sEdwvJQse8tZgCRnnzDQ=="/>
+        </item>
+        <item>
             <title>0.94.0-beta.1</title>
             <pubDate>Mon, 28 Dec 2026 05:49:56 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://docs.tablepro.app/changelog</sparkle:fullReleaseNotesLink>
@@ -1326,6 +1641,6 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: G0+cbfioA4Klo5/enVHydPb+2WLiMixMBkEm7sIXdL6m5J6XC8HdR/E/39Do/gHdVeMZ5Ewx18E0gQuYHeRFCg==
-length: 180070
+edSignature: NYfh1Cld7J5r1Cy2RCbAoZ6xKTeVJ9I9/IknaSb6s5+ayo/D+Ex69HYDCyrV72qkwmnWg0OOuxsqLAMLyQJqBg==
+length: 223808
 -->
