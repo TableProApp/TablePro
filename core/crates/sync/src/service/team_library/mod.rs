@@ -602,6 +602,7 @@ impl TeamLibraryControl for ServiceSync {
             Ok(plan::Plan {
                 writes: plan::saved_queries(view, &folders, &queries),
                 left_out: plan::left_to_moves(view, &folders, &queries),
+                ..plan::Plan::default()
             })
         };
         self.publish(team, plan, &[]).await

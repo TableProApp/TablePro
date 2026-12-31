@@ -1071,7 +1071,7 @@ impl Queue<'_> {
                         let lands = match row.decision {
                             ApprovalDecision::Approved => true,
                             ApprovalDecision::Waiting { .. } => held.is_some() || holds_back(row, Some(&fields)),
-                            ApprovalDecision::Rejected { .. } => false,
+                            ApprovalDecision::Rejected { .. } | ApprovalDecision::Restored { .. } => false,
                         };
                         if lands {
                             set(&mut landed, &row.field, as_member(&row.pulled));
