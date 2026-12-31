@@ -31,8 +31,13 @@ internal static class TeamConnectionDialogs
         dialog.PrimaryButtonText = Strings.Get("TeamPublishButton");
         dialog.CloseButtonText = Strings.Get("Cancel");
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
-        body.Children.Add(KeyDialogs.Paragraph(Strings.Get(
-            team.SyncsPasswords ? "TeamPublishConnectionsExplain" : "TeamPublishConnectionsExplainNoPasswords")));
+        body.Children.Add(KeyDialogs.Paragraph(Strings.Get((workbench.TeamLibrary.HasVaults, team.SyncsPasswords) switch
+        {
+            (true, true) => "VaultPublishConnectionsExplain",
+            (true, false) => "VaultPublishConnectionsExplainNoPasswords",
+            (false, true) => "TeamPublishConnectionsExplain",
+            _ => "TeamPublishConnectionsExplainNoPasswords",
+        })));
         if (TeamText.CreatesKeys(team))
         {
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamPublishCreatesKeys")));

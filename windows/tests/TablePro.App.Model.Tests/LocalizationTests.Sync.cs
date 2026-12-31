@@ -119,10 +119,12 @@ public sealed partial class LocalizationTests
         var names = Enum.GetValues<TeamEncryptionLine>().Select(line => "TeamEncryption_" + line)
             .Concat(Enum.GetValues<TeamEncryptionAction>().Select(action => "TeamEncryptionAction_" + action))
             .Concat(Enum.GetValues<TeamEncryptionState>().Select(state => "TeamEncryptionShort_" + state))
-            .Concat(Enum.GetValues<TeamLibraryNotice>().SelectMany(notice => notice
-                is TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner
-                ? new[] { $"TeamLibraryNotice_{notice}_one", $"TeamLibraryNotice_{notice}_other" }
-                : ["TeamLibraryNotice_" + notice]))
+            .Concat(Enum.GetValues<TeamLibraryNotice>().SelectMany(notice => new[] { false, true }
+                .Select(inVault => TeamLibraryNotices.TextKey(notice, inVault))
+                .SelectMany(key => notice is TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner
+                    ? new[] { key + "_one", key + "_other" }
+                    : [key])
+                .Append(TeamLibraryNotices.VaultTitleKey(notice))))
             .Concat(acts.Select(action => "TeamLibraryNoticeAction_" + action))
             .Concat(Enum.GetValues<TeamRiskReason>().Select(reason => "TeamRisk_" + reason))
             .Concat(Enum.GetValues<TeamUndecidedReason>().Select(reason => "TeamDecisionReason_" + reason))

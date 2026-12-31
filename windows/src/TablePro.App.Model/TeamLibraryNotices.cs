@@ -122,6 +122,9 @@ public enum TeamLibraryNotice
     WaitingForConfirmation,
     NoTeamKey,
     NoTeamKeyOwner,
+
+    // A vault after the team's first, whose key its own page asks for.
+    NoVaultKey,
     RestartHeld,
     KeyStopped,
 
@@ -156,6 +159,7 @@ public static class TeamLibraryNotices
     {
         ArgumentNullException.ThrowIfNull(team);
         var isOwner = team.Role == TeamRole.Owner;
+        var inVault = team.VaultOf is not null;
         switch (team.Encryption?.State)
         {
             case TeamEncryptionState.ServerTooOld:
@@ -170,11 +174,12 @@ public static class TeamLibraryNotices
             TeamAccess.NoAccountKeys => TeamLibraryNotice.SetUpKeys,
             TeamAccess.ApprovalNeeded => TeamLibraryNotice.ApproveComputer,
             TeamAccess.WaitingForConfirmation => TeamLibraryNotice.WaitingForConfirmation,
+            TeamAccess.NoTeamKey when inVault => TeamLibraryNotice.NoVaultKey,
             TeamAccess.NoTeamKey => isOwner ? TeamLibraryNotice.NoTeamKeyOwner : TeamLibraryNotice.NoTeamKey,
             TeamAccess.RestartHeld => TeamLibraryNotice.RestartHeld,
             TeamAccess.KeyStopped => TeamLibraryNotice.KeyStopped,
             TeamAccess.CompareWords => TeamLibraryNotice.CompareWords,
-            TeamAccess.KeyEnded => isOwner ? TeamLibraryNotice.KeyEndedOwner : TeamLibraryNotice.KeyEnded,
+            TeamAccess.KeyEnded => isOwner && !inVault ? TeamLibraryNotice.KeyEndedOwner : TeamLibraryNotice.KeyEnded,
             TeamAccess.UpdateNeeded => TeamLibraryNotice.UpdateNeeded,
             TeamAccess.RotationBlocked => TeamLibraryNotice.RotationBlocked,
             _ when team.WaitingItems > 0 =>
@@ -191,11 +196,32 @@ public static class TeamLibraryNotices
         TeamLibraryNotice.SetUpKeys or TeamLibraryNotice.ApproveComputer => TeamLibraryNoticeAction.OpenAccountKeys,
         // The Team keys page says why a key stopped and whom a rotation waits for, compares words, and looks for newer
         // keys again.
-        TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.RestartHeld
+        TeamLibraryNotice.UndoneOwner or TeamLibraryNotice.NoTeamKeyOwner or TeamLibraryNotice.NoVaultKey
+            or TeamLibraryNotice.RestartHeld
             or TeamLibraryNotice.KeyStopped or TeamLibraryNotice.CompareWords or TeamLibraryNotice.UpdateNeeded
             or TeamLibraryNotice.RotationBlocked =>
             TeamLibraryNoticeAction.OpenTeamKeys,
         _ => TeamLibraryNoticeAction.None,
+    };
+
+    // The team's words name its owner, its admins and the team key, none of which a later vault goes by.
+    public static string TextKey(TeamLibraryNotice notice, bool inVault) => notice switch
+    {
+        TeamLibraryNotice.NoVaultKey => "VaultNotice_NoVaultKey",
+        TeamLibraryNotice.WaitingForConfirmation or TeamLibraryNotice.RestartHeld or TeamLibraryNotice.KeyStopped
+            or TeamLibraryNotice.CompareWords or TeamLibraryNotice.KeyEnded or TeamLibraryNotice.UpdateNeeded
+            or TeamLibraryNotice.RotationBlocked when inVault => "VaultNotice_" + notice,
+        _ => "TeamLibraryNotice_" + notice,
+    };
+
+    // The title of a notice below its vault's own row, which already has the name.
+    public static string VaultTitleKey(TeamLibraryNotice notice) => notice switch
+    {
+        TeamLibraryNotice.NoVaultKey => "VaultNoticeTitle_NoKey",
+        TeamLibraryNotice.SignIn or TeamLibraryNotice.SetUpKeys or TeamLibraryNotice.ApproveComputer
+            or TeamLibraryNotice.WaitingForConfirmation => "VaultNoticeTitle_Closed",
+        TeamLibraryNotice.ItemsWaiting or TeamLibraryNotice.ItemsWaitingOwner => "VaultNoticeTitle_ItemsMissing",
+        _ => "VaultNoticeTitle_ChangesWait",
     };
 
     // A due rotation shows every item and ends by itself, so the Connections page keeps quiet about it.
@@ -203,4 +229,9 @@ public static class TeamLibraryNotices
 }
 
 // A team's notice as the Connections page lists it. WaitingItems is for the words that count them.
-public sealed record TeamNoticeRow(string Team, string? TeamName, TeamLibraryNotice Notice, int WaitingItems = 0);
+public sealed record TeamNoticeRow(
+    string Team,
+    string? TeamName,
+    TeamLibraryNotice Notice,
+    int WaitingItems = 0,
+    bool InVault = false);

@@ -88,7 +88,7 @@ public sealed partial class LibraryItem : INotifyPropertyChanged, IMergedRow<Lib
 
     public Style TitleStyle => (Style)Application.Current.Resources[
         Node.Kind is LibraryNodeKind.Favorites or LibraryNodeKind.Recent or LibraryNodeKind.AllConnections
-            or LibraryNodeKind.TeamLibrary
+            or LibraryNodeKind.TeamLibrary or LibraryNodeKind.Vault
             ? "BodyStrongTextBlockStyle"
             : "BodyTextBlockStyle"];
 
