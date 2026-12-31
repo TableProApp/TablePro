@@ -54,7 +54,7 @@ fn io(error: impl std::fmt::Display) -> StateError {
 }
 
 // SQLITE_BUSY and SQLITE_LOCKED, with their extended codes in the bits above the first byte.
-pub(super) fn sql(error: sqlx::Error) -> StateError {
+pub(crate) fn sql(error: sqlx::Error) -> StateError {
     let busy = error
         .as_database_error()
         .and_then(|database| database.code())
@@ -146,7 +146,7 @@ async fn whole<T: Send + 'static>(
 }
 
 // One process per state file (0054, Scheduling). The lock lives beside the file, so deleting the file never frees it.
-fn take_lock(path: &Path) -> Result<File, StateError> {
+pub(crate) fn take_lock(path: &Path) -> Result<File, StateError> {
     if let Some(parent) = path.parent() {
         tablepro_storage::fs::ensure_private_dir(parent).map_err(io)?;
     }

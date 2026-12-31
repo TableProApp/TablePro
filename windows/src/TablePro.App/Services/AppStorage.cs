@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
+using TablePro.App.Model;
+using TablePro.Interop;
 using Windows.ApplicationModel;
 
 namespace TablePro.App.Services;
@@ -14,7 +16,15 @@ internal static partial class AppStorage
     // The Store signs what it installs again, so a bundle built for it and installed by hand is not from the Store.
     public static bool IsFromStore { get; } = IsPackaged && Package.Current.SignatureKind == PackageSignatureKind.Store;
 
+    private static string? GivenFolder { get; } = Environment.GetEnvironmentVariable("TABLEPRO_DATA_DIR");
+
     public static string DataFolder { get; } = Resolve();
+
+    public static WindowsInstall Install { get; } = InstallScope.Of(
+        IsFromStore,
+        IsPackaged ? Package.Current.Id.FamilyName : null,
+        GivenFolder,
+        DataFolder);
 
     public static string Version { get; } =
         typeof(AppStorage).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
@@ -23,10 +33,9 @@ internal static partial class AppStorage
 
     private static string Resolve()
     {
-        var overridden = Environment.GetEnvironmentVariable("TABLEPRO_DATA_DIR");
-        if (!string.IsNullOrWhiteSpace(overridden))
+        if (!string.IsNullOrWhiteSpace(GivenFolder))
         {
-            return Path.GetFullPath(overridden);
+            return Path.GetFullPath(GivenFolder);
         }
 
         if (IsPackaged)

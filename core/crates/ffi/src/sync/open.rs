@@ -23,6 +23,7 @@ use super::service_records::categories_arg;
 use crate::account::AccountService;
 use crate::core_handle::Core;
 use crate::error::CoreError;
+use crate::install_scope::InstallScope;
 use crate::runtime::on_runtime;
 
 // What `SyncService::open` runs over, the host's services already under the engine's traits.
@@ -91,7 +92,7 @@ impl Core {
             .map(|host| {
                 Arc::new(HostDeviceStoreBridge::new(Arc::from(host), tasks.clone())) as Arc<dyn sync::HostDeviceStore>
             })
-            .or_else(|| own_device_store(&tasks));
+            .or_else(|| own_device_store(&self.install, &tasks));
         let files = match (&self.paths, &device_store) {
             (Some(paths), Some(store)) => {
                 Some(Arc::new(SqliteStateFiles::new(paths, Arc::clone(store))) as Arc<dyn StateFiles>)
@@ -202,13 +203,14 @@ fn chosen_synced_secrets(
 
 // Windows keeps its device items in Credential Manager; another platform's app passes its own store or has none.
 #[cfg(windows)]
-fn own_device_store(tasks: &Tasks) -> Option<Arc<dyn sync::HostDeviceStore>> {
-    let manager = crate::credential_manager::CredentialManager::new(crate::credential_manager::PREFIX, tasks.clone());
+fn own_device_store(install: &InstallScope, tasks: &Tasks) -> Option<Arc<dyn sync::HostDeviceStore>> {
+    let manager =
+        crate::credential_manager::CredentialManager::new(crate::credential_manager::PREFIX, install, tasks.clone());
     Some(Arc::new(crate::credential_manager::DeviceItems(Arc::new(manager))))
 }
 
 #[cfg(not(windows))]
-fn own_device_store(_: &Tasks) -> Option<Arc<dyn sync::HostDeviceStore>> {
+fn own_device_store(_: &InstallScope, _: &Tasks) -> Option<Arc<dyn sync::HostDeviceStore>> {
     None
 }
 

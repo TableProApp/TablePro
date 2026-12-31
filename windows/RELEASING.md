@@ -103,6 +103,8 @@ The app also ships through the Microsoft Store. The Store re-signs the package, 
 3. **Upload to Partner Center**: Product release > Packages > upload the bundle.
 4. **Submit for certification.** Review takes about three business days.
 
+A Store bundle you install by hand counts as another install than the Store's app ([core 0166](../core/docs/decisions/0166-two-windows-installs-of-one-user-are-two-devices.md)), so replacing it with the app from the Store signs that tester out once.
+
 The first submission fills out Pricing, Properties, Age ratings and Store listings by hand. Later submissions update only the package, unless the release changes what the app collects or sends. Then update the privacy answers under Properties before you submit.
 
 ## When a run fails

@@ -18,8 +18,8 @@ pub trait HostDeviceStore: Send + Sync {
     async fn delete(&self, item: DeviceItem) -> Result<(), DeviceStoreError>;
 
     // Every item of the keys' class this store holds for one origin and account, read from the store's own listing:
-    // the device keys of any row, the account keys of any `av` and the reset keys of any reset. Sign Out reads it, so
-    // keys a state file no longer names, as one put back from an older copy, go too (0081).
+    // the device keys of any row, the account keys of any `av`, the reset keys of any reset and the live draft key. Sign
+    // Out reads it, so keys a state file no longer names, as one put back from an older copy, go too (0081).
     async fn account_items(&self, origin: &Origin, account: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError>;
 
     // Whether this host keeps a device store at all. One that does but answers `Locked` or `Unavailable` is away for
@@ -52,6 +52,12 @@ pub enum DeviceItem {
         account: AccountId,
         reset: ResetId,
     },
+    // 32 random bytes that seal what this device keeps of its live sessions (0164, The draft on the device). Made with
+    // the first draft.
+    LiveDraftKey {
+        origin: Origin,
+        account: AccountId,
+    },
     // 32 random bytes per state file, in the anchor's class.
     StateMacKey {
         state: StateName,
@@ -75,14 +81,17 @@ impl DeviceItem {
         match self {
             Self::DeviceKeys { origin, account, .. }
             | Self::AccountKeys { origin, account, .. }
-            | Self::ResetKeys { origin, account, .. } => Some((origin, *account)),
+            | Self::ResetKeys { origin, account, .. }
+            | Self::LiveDraftKey { origin, account } => Some((origin, *account)),
             Self::StateMacKey { .. } | Self::AnchorRoot { .. } | Self::AnchorCheckpoint { .. } => None,
         }
     }
 
     pub const fn class(&self) -> DeviceItemClass {
         match self {
-            Self::DeviceKeys { .. } | Self::AccountKeys { .. } | Self::ResetKeys { .. } => DeviceItemClass::Keys,
+            Self::DeviceKeys { .. } | Self::AccountKeys { .. } | Self::ResetKeys { .. } | Self::LiveDraftKey { .. } => {
+                DeviceItemClass::Keys
+            }
             Self::StateMacKey { .. } | Self::AnchorRoot { .. } | Self::AnchorCheckpoint { .. } => {
                 DeviceItemClass::Anchor
             }

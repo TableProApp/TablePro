@@ -184,7 +184,7 @@ struct CoreAccountMappingTests {
     func snapshot() {
         let holder = DeviceInfo(
             id: "dev_1", platform: "linux", name: "Workstation", appVersion: "1.0", osVersion: "Fedora 43",
-            lastSeenAtSecs: 1_800_000_000, licensedAtSecs: 1_790_000_000, offlineUntilSecs: nil, isThisMachine: false
+            lastSeenAtSecs: 1_800_000_000, licensedAtSecs: 1_790_000_000, offlineUntilSecs: nil, isThisDevice: false
         )
         let status = AccountStatusInfo(
             state: .signedIn, accountId: "acct_1", email: "ada@example.com", name: "Ada", features: ["icloud_sync"],

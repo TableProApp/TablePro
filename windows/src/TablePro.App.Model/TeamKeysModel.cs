@@ -3,8 +3,8 @@ using TablePro.Interop;
 namespace TablePro.App.Model;
 
 // A team as Team Library reads it, with this account's role there, null until the server named it; owners and admins
-// manage its keys.
-public sealed record KeysTeam(string Id, string? Name, TeamRole? Role)
+// manage its keys. A vault's page asks about the vault's own key the same way, and words it as the vault's.
+public sealed record KeysTeam(string Id, string? Name, TeamRole? Role, bool InVault = false)
 {
     public bool ManagesKeys => Role is TeamRole.Owner or TeamRole.Admin;
 
@@ -13,7 +13,7 @@ public sealed record KeysTeam(string Id, string? Name, TeamRole? Role)
     public static KeysTeam Of(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
-        return new KeysTeam(team.TeamId, team.Name, team.Role);
+        return new KeysTeam(team.TeamId, team.TeamName ?? team.Name, team.Role);
     }
 }
 
@@ -271,6 +271,12 @@ public sealed class TeamKeysModel
                 if (generation == _generation)
                 {
                     Notices = NoticesFor(notices, Team.Id, snapshot);
+                    if (Team.InVault)
+                    {
+                        // The page's note about the key says these.
+                        Notices = [.. Notices.Where(notice =>
+                            notice.Kind is not (TeamKeyNoticeKind.RestartHeld or TeamKeyNoticeKind.Conflict))];
+                    }
                 }
             }
             catch (Exception exception) when (KeyErrors.Of(exception) is not null)

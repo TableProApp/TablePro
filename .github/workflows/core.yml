@@ -173,6 +173,14 @@ jobs:
       # The key vectors, RFC 9180's and Wycheproof's through aws-lc as each platform builds it.
       - name: Key unit tests
         run: cargo test --locked --target "$TARGET" -p tablepro-keys --lib
+      # Only Windows compiles the Credential Manager store and its tests. A filter that matches nothing passes, so the run
+      # checks its count.
+      - name: Credential Manager tests
+        if: runner.os == 'Windows'
+        run: |
+          cargo test --locked --target "$TARGET" -p tablepro-ffi --lib --no-default-features --features sqlite \
+            credential_manager:: 2>&1 | tee credential-manager.log
+          grep -E "test result: ok\. [1-9][0-9]* passed" credential-manager.log
       # DuckDB recurses on threads whose stack each platform sizes (core/docs/decisions/0031-duckdb-expression-depth.md).
       - name: DuckDB's deepest expressions
         run: cargo test --locked --target "$TARGET" -p tablepro-driver-duckdb --test deep_expressions

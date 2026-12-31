@@ -518,7 +518,6 @@ impl AccountPage {
             status: &status,
             profile: &profile,
             devices: &devices,
-            machine_id: machine_id.as_deref(),
             now: Utc::now(),
         };
         let mode = account_view::mode(&status);
@@ -1339,7 +1338,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     os_version: "Ubuntu 26.04".to_owned(),
                 },
-                install_id: InstallId::derive(&machine_id, b"1000"),
+                install_id: InstallId::derive(&machine_id, b"1000", None),
                 machine_id,
                 account_file: self.dir.path().join("account.json"),
                 callback_page: CallbackPage {
@@ -1374,7 +1373,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     os_version: "Ubuntu 26.04".to_owned(),
                 },
-                install_id: InstallId::derive(&machine, b"1000"),
+                install_id: InstallId::derive(&machine, b"1000", None),
                 machine_id: machine,
                 account_file: self.dir.path().join("account.json"),
                 callback_page: CallbackPage {
@@ -1508,6 +1507,7 @@ mod tests {
             licensed_at: Some(Utc::now()),
             offline_until: None,
             key_device: None,
+            this_device: id == "dev_here",
         }
     }
 

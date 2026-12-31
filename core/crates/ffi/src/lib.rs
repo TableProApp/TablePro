@@ -45,6 +45,7 @@ mod host_result;
 mod host_stores;
 mod hosted_server;
 mod import;
+mod install_scope;
 mod key_read;
 mod keymap;
 mod library;

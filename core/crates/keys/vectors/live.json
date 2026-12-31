@@ -2,7 +2,7 @@
   "area": "live",
   "suite": "tp1",
   "format": 1,
-  "about": "The messages of live editing (ADR 0164, Encryption): the two keys of a log, chain(0) and each step, batches, snapshots and cursor messages with what is authenticated, each field changed alone, and whole logs with the verdict on every batch.",
+  "about": "The messages of live editing (ADR 0164, Encryption): the two keys of a log, chain(0) and each step, batches, snapshots and cursor messages with what is authenticated, each field changed alone, whole logs with the verdict on every batch, and what a device keeps of its session.",
   "keys": [
     {
       "name": "the keys of a log",
@@ -3468,6 +3468,189 @@
         "last": "behind",
         "chain_hex": "a7f595189c1687d1c95de9493e3841cf799464dc789be907ad7dd18a57b915c2"
       }
+    }
+  ],
+  "drafts": [
+    {
+      "name": "a draft",
+      "op": "live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "plaintext": "what a device keeps of its session"
+      },
+      "output": {
+        "aad_hex": "000000167461626c6570726f2f76312f6c6976652d6472616674000000037470310000001868747470733a2f2f73796e632e6578616d706c652e636f6d00000010019a6b2e8f3c7d41b2a56c0e9f14d7b8000000047465616d00000010019a6b301d277e9a8c442f5b7a1e0c630000000d6c6962726172795f71756572790000002436663163326139652d306234642d346338652d396135312d33643765326231663063343400000001",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      }
+    },
+    {
+      "name": "the draft as it was sealed",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "output": {
+        "plaintext": "what a device keeps of its session"
+      }
+    },
+    {
+      "name": "a draft of another server",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.net",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft of another account",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B31-4C8D-7F02-9A16-3E7D5B2C8F90",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft of another vault",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "F8C2B7A4-A097-4C44-9E64-2FABD103CD80",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft of another kind",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_folder",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft of another query",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "0b9e4a27-5c1d-4f38-8e62-7a0d3c9b1e55",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft said to be of another format",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 2,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft under another key",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "538f8761224cde1617ea115c8bdcfaf00194c7cf4e657836dbd675181997b70f",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft with another nonce",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "11a1694804034f9bd53f956c",
+        "ct_hex": "f984dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
+    },
+    {
+      "name": "a draft with a bit changed",
+      "op": "open_live_draft",
+      "input": {
+        "origin": "https://sync.example.com",
+        "account": "019A6B2E-8F3C-7D41-B2A5-6C0E9F14D7B8",
+        "vault": "019A6B30-1D27-7E9A-8C44-2F5B7A1E0C63",
+        "kind": "library_query",
+        "record_id": "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44",
+        "format": 1,
+        "key_hex": "4f6732db99836441d8d6b53f76f4095be5ff5add00760ff9dd86d0e2c7511a3c",
+        "nonce_hex": "7300cc2a8a0948b10445cfbd",
+        "ct_hex": "f884dbd249db27ef54fa3f0a0171470cf7215025af3848fe97b4a510b9a09c819215d611626b8c926dcc94f2233f6e095eac0b9d0f3e3536828248993bd2e47651147ab89eb83be32e299dca7d991330"
+      },
+      "error": "keys.open"
     }
   ]
 }

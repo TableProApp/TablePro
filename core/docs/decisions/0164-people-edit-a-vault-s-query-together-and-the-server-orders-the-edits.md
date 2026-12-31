@@ -169,7 +169,7 @@ chain(n) = SHA-256(LP("tablepro/v1/live-chain") || LP("tp1") || LP(chain(n-1)) |
 1. A gap in the numbers, a body of a length no writer makes, another name in `suite`, or a number over 2^53-1 is the server's fault. The device takes nothing and asks again. **The server must refuse such a batch before it gives a number,** or nobody gets past it.
 2. `after` before the last mark or more than 500 back: empty. It isn't opened, since a newcomer couldn't. `after` past the end of the log is empty too: its writer was told another history.
 3. `kv` below that of a batch that opened before it: empty. **The key version never goes down in a log.** A version that is only claimed raises nothing.
-4. The version belongs to another suite than the log's: empty. The version record says so, which is the same for everyone.
+4. The version belongs to another suite than the log's: empty. The version record says so, which is the same for everyone. A build that doesn't know that suite can't verify the record, and the server could have made it up. So it waits as under 5, and the app asks for an update.
 5. The device doesn't have that version yet: it waits and gets its keys. It is not empty, because others can read it. That goes for a version the vault never had too. A device can't tell it from one that is new, and if one device called it empty and another waited, their texts would split. After an account's keys start over, someone may never get the old one, and can join again once there is a snapshot under the new one.
 6. It doesn't open, or its padding is wrong: empty.
 7. The `mark` beside it is not the one inside: empty.
@@ -275,7 +275,7 @@ The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts
 - **The list holds 1,000 steps.** Fewer when someone else changes thousands of places in one batch, so that moving the steps past it stays fast.
 - **A caret stays before text that someone puts right at it,** and a selection keeps its text.
 - **A cursor message goes out only when nothing of ours waits for a number,** since its positions are for a numbered text. Typing brings its own caret.
-- **After a crash** a device needs the shape of up to 500 batches back, besides its position, text and typing. Otherwise it can't place a batch written before its own position. `State::write` has it all, with a version of its own. The app stores it before each batch goes out, and stores it sealed, since the query is in it. The order matters: a state from before the batch was built still has that typing as not sent, and the text gets it twice. The device can go on from there, since it counts on behind what the log has under its id.
+- **After a crash** a device needs the shape of up to 500 batches back, besides its position, text and typing. Otherwise it can't place a batch written before its own position. `State::write` has it all, with a version of its own. The app stores it before each batch goes out, [sealed](#the-draft-on-the-device), since the query is in it. The order matters: a state from before the batch was built still has that typing as not sent, and the text gets it twice. The device can go on from there, since it counts on behind what the log has under its id.
 - **The sealed batch is stored in the same write,** with its clear fields, and the same bytes go out after a crash. They can't be made again. `send` gives nothing while a batch is on its way, and once a mark has passed, the chain the batch was sealed on is gone and sealing fails with `keys.session`. Without the bytes the device can only wait for a number that may never come.
 - **The app also stores it before the first cursor message each time it runs.** The state has the end of a block of 2^32 counts, and the next run starts the next block. If it was not stored, the others would take the next run's messages for old ones until its count passes the last.
 - **A state from a newer version of the app is kept,** not deleted or written over. Typing that never went out may be in it.
@@ -304,6 +304,37 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 - **A clean merge can be wrong SQL.** Two correct edits can make one wrong `DELETE`. The check above and a note after coming back from offline help. They don't solve it.
 - **The People page has to say what the server learns,** since saved queries never told it who reads what.
 
+### The draft on the device
+
+`core/crates/sync/src/live/` keeps what a device needs to go on with a session after a restart: `State`, the chain, the log with its epoch, the hashes of the last saved texts, and the batch on its way. One file for each account, one row for each query, written in one transaction.
+
+**It is a file of its own.** The state file of [0054](0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md) writes its anchor to the device's key store with every commit, which is too much for two batches a second. That anchor is there to show an old copy of the file. An old draft shows by itself: the device reads the log to its end before it sends anything, and finds its own later batches there.
+
+**An old draft never sends its typing by itself.** Someone who restores the folder from a backup while the key is still in the key store puts such a draft back. What it holds as not sent may have gone out since, under a count it doesn't know, and would be in the text twice. So if the log has a batch of this session with a higher count than the draft knows, nothing in the draft goes out: the app shows both texts, as when a log has ended, and the person picks.
+
+**One process has the file.** A lock file beside it is taken before the key is read or made, and before a draft is erased. Without it, two processes that start at once each make a key, and the draft of one never opens again. The second one gets `sync.state.busy`. The lock file is empty and stays.
+
+**The key** is 32 random bytes for each account, in the device's key store with the keys of 0056. It never leaves the device, and the first draft makes it. It is not derived from the vault's key, since a draft has to open after that key changed, and typing must not be lost when this person is taken out of the vault.
+
+```
+AAD = LP("tablepro/v1/live-draft") || LP("tp1") || LP(origin) || LP(account) || scope || LP(kind) || LP(record id) || u32(row format)
+```
+
+- **AES-256-GCM under a random nonce,** padded as every message. At 10 writes a second without a pause, 2^32 of them take 13 years.
+- **Someone who reads the disk learns** which queries of which vaults have a draft, how long each is after padding, when the file was last written, and about how often: the WAL keeps each written copy of a row until the next checkpoint. The name of the file is a hash of the server and the account. The row's format is readable too: each row opens under its own, and a build keeps the row of a later one.
+- **A row moved to another query, account or server doesn't open.** Someone who can write to the disk can still put back an older row, or delete the file.
+
+**What can't be opened is no draft.** That goes for a lost key, a changed row and a file that is no database. The query opens, the log gives the text, and typing that had no number is gone. A changed row takes no other with it. After a lost key or a broken file the next draft starts a new file. A key store that is only locked or away is an error, and nothing is written over.
+
+**When a draft goes:**
+
+- When the person leaves the session and nothing of theirs waits for a number: the row.
+- When the vault is lost: its rows, after the person was offered what never went out.
+- At Sign Out and when the account is removed: the key first, then the file. If there is typing that never went out, the person is asked before, as about unsent changes. Sign Out writes down that the key goes, together with the account's other keys, so one that is cut off leaves no draft that opens.
+- Not when the server put the account on a new device row: the next sign-in goes on with the drafts.
+
+An app that never edits together has no such file and no such key.
+
 ## What this changes in earlier records
 
 | Where | Change |
@@ -311,7 +342,7 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 | 0044, Out of scope, "CRDTs, ... or a merge of SQL text" | SQL text is merged, in a live session and when three texts differ on different lines. CRDTs and clocks stay out |
 | 0044, Out of scope, "SSE, WebSocket, ..." | SSE is in, as 0159 has it. WebSocket, gRPC and push services stay out |
 | 0051, DPoP, each `jti` is kept | Not for a cursor message. One goes out up to 10 times a second, and the count inside its seal shows a repeat |
-| 0056, labels and Errors | Seven labels, for the keys, messages and chain of a log. `keys.forked`: someone was shown another history of this log, or lies |
+| 0056, labels and Errors | Eight labels, for the keys, messages and chain of a log and for the draft on a device. `keys.forked`: someone was shown another history of this log, or lies |
 | 0044, Conflict rules, library query | Unchanged. A Save is one writer's ordinary write, and two versions of the saved record that conflict are the person's to pick from. Three texts are merged only on the way into a live session, never into the record |
 
 ## Consequences

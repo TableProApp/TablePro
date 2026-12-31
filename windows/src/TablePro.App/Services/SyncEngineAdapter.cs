@@ -214,6 +214,29 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task DismissKeyNoticeAsync(string notice) => sync.DismissKeyNoticeAsync(notice);
 
+    public Task<TeamVaultList> GetTeamVaultsAsync(string team) => sync.GetTeamVaultsAsync(team);
+
+    public Task<string> MakeVaultAsync(string team, string name) => sync.MakeVaultAsync(team, name);
+
+    public Task RenameVaultAsync(string vault, string name) => sync.RenameVaultAsync(vault, name);
+
+    public Task PutVaultPersonAsync(string vault, VaultPerson person, TeamRole role) =>
+        sync.PutVaultPersonAsync(vault, person, role);
+
+    public Task<VaultRemovalRisk?> GetVaultRemovalRiskAsync(string vault, string account) =>
+        sync.GetVaultRemovalRiskAsync(vault, account);
+
+    public Task RemoveVaultPersonAsync(string vault, string account, bool knowing) =>
+        sync.RemoveVaultPersonAsync(vault, account, knowing);
+
+    public Task<bool> OnlyThisAccountHasVaultKeyAsync(string vault) => sync.OnlyThisAccountHasVaultKeyAsync(vault);
+
+    public Task DeleteVaultAsync(string vault) => sync.DeleteVaultAsync(vault);
+
+    public Task<VaultKey?> GetVaultKeyAsync(string vault) => sync.GetVaultKeyAsync(vault);
+
+    public Task<VaultKey> RequestVaultKeyAsync(string vault) => sync.RequestVaultKeyAsync(vault);
+
     public Task<TeamEncryptionReadiness> GetTeamEncryptionReadinessAsync(TeamLibraryOwner owner, string teamId) =>
         sync.GetTeamEncryptionReadinessAsync(owner, teamId);
 

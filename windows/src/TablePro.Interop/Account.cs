@@ -169,7 +169,7 @@ public sealed record AccountDevice(
     DateTimeOffset LastSeenAt,
     DateTimeOffset? LicensedAt,
     DateTimeOffset? OfflineUntil,
-    bool IsThisMachine);
+    bool IsThisDevice);
 
 // One per app; disposing it stops the refresh schedule. Every call throws TableProException with an account.* code.
 public sealed class TableProAccount : IDisposable

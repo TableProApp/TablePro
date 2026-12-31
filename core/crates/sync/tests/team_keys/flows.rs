@@ -46,7 +46,7 @@ pub(super) async fn team_pass(device: &Device, team: TeamId) -> KeyApplied {
 }
 
 // The same, with what the roster read answered.
-async fn team_pass_read(device: &Device, team: TeamId) -> (KeyApplied, Result<(), SyncError>) {
+pub(super) async fn team_pass_read(device: &Device, team: TeamId) -> (KeyApplied, Result<(), SyncError>) {
     let proof = Proof::Dpop(device.proof().await);
     let ScopesAnswer::Body { body, .. } = device.transport.scopes(None, proof).await.unwrap() else {
         return (KeyApplied::default(), Ok(()));

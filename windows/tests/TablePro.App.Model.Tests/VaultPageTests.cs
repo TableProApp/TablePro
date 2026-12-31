@@ -1,0 +1,352 @@
+using TablePro.Interop;
+using static TablePro.App.Model.Tests.VaultFixture;
+
+namespace TablePro.App.Model.Tests;
+
+// One vault's page, over the scripted calls.
+public sealed class VaultPageTests
+{
+    private readonly FakeTeamCalls _calls = new()
+    {
+        Keys = new TeamKeys(Shop, "Shop", 1, TeamKeyState.Ok, null, false, true, [], []) { RosterKnown = true, HoldersKnown = true },
+        VaultKey = new VaultKey.Held(null),
+    };
+
+    private int _unsent;
+
+    private async Task<VaultPageModel> OpenAsync(TeamVault vault, bool paused = false, StepUpRetry? stepUp = null)
+    {
+        _calls.Vaults = List(vault);
+        Task<ITeamCalls> Calls() => Task.FromResult<ITeamCalls>(_calls);
+        var vaults = new TeamVaultsModel(Calls);
+        vaults.Follow([Scope(Team, paused: paused), Scope(Shop, Team, paused)]);
+        var page = new VaultPageModel(
+            new VaultTeam(Team, "Acme"),
+            vault.Id,
+            vaults,
+            Calls,
+            stepUp ?? new StepUpRetry(_ => Task.CompletedTask),
+            () => _unsent);
+        await page.LoadAsync();
+        return page;
+    }
+
+    private string[] Changes => [.. _calls.Calls.Where(call => call.Split(' ')[0]
+        is "put-person" or "remove-person" or "rename-vault" or "delete-vault" or "request-key" or "removal-risk")];
+
+    [Theory]
+    [InlineData(TeamRole.Owner, true, true, false)]
+    [InlineData(TeamRole.Admin, true, true, true)]
+    [InlineData(TeamRole.Editor, false, false, true)]
+    [InlineData(TeamRole.Member, false, false, true)]
+    public async Task ARoleDecidesWhatThePageOffers(TeamRole role, bool changes, bool removes, bool leaves)
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(role, more: ben));
+
+        Assert.Equal(changes, page.TakesChanges);
+        Assert.Equal(changes, page.CanChangeRole(ben));
+        Assert.Equal(removes, page.CanRemove(ben));
+        Assert.Equal(leaves, page.CanLeave);
+        Assert.False(page.CanRemove(Member(Me, role)));
+        Assert.False(page.CanChangeRole(Member(Me, role)));
+        Assert.False(page.CanRemove(Member(Ana, TeamRole.Owner)));
+    }
+
+    [Fact]
+    public async Task AnAdminOfTheTeamWhoIsNotInTheVaultOnlyLooks()
+    {
+        var ben = Member(Ben, TeamRole.Admin);
+        var page = await OpenAsync(Vault(null, more: ben));
+
+        Assert.Equal(2, page.Vault?.People.Count);
+        Assert.Null(page.Keys);
+        Assert.Null(page.Note);
+        Assert.False(page.TakesChanges || page.CanRemove(ben) || page.CanLeave);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("vault-key", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AnEndedPlanLetsPeopleLeaveAndTakesNoOtherChange()
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(more: ben), paused: true);
+
+        Assert.True(page.IsPaused);
+        Assert.False(page.TakesChanges || page.CanChangeRole(ben) || page.CanRename("Other"));
+        Assert.True(page.CanRemove(ben) && page.CanLeave);
+    }
+
+    [Fact]
+    public async Task ASeatlessPersonSeesNoNoteAboutTheKeyAndChangesNothing()
+    {
+        _calls.VaultKey = new VaultKey.NoKey(Me);
+        var vault = Vault();
+        var page = await OpenAsync(vault with { People = [Member(Me, TeamRole.Admin, seat: false)] });
+
+        Assert.False(page.HasSeat || page.TakesChanges);
+        Assert.Null(page.Note);
+    }
+
+    [Fact]
+    public async Task AFirstVaultsRolesChangeInTheTeamAndPeopleComeInWithThem()
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(id: Team, name: "Everyone", more: ben));
+        Assert.False(page.CanChangeRole(ben));
+
+        var draft = new VaultDraft(usesTeamRoles: true);
+        draft.Add(draft.Choices(page.Candidates));
+
+        Assert.Equal([new VaultDraftEntry(Cleo, TeamRole.Member)], draft.Entries);
+    }
+
+    [Fact]
+    public async Task ARoleChangeGoesOutOnceAndTheListIsReadAgain()
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(more: ben));
+
+        Assert.False(await page.SetRoleAsync(ben, TeamRole.Editor));
+        _calls.VaultChanges = () => _calls.Vaults = List(Vault(more: Member(Ben, TeamRole.Admin)));
+        Assert.True(await page.SetRoleAsync(ben, TeamRole.Admin));
+
+        Assert.Equal([$"put-person {Shop} ben Admin"], Changes);
+        Assert.Equal(TeamRole.Admin, page.Vault?.People[^1].Role);
+    }
+
+    [Fact]
+    public async Task ARefusedChangeSaysWhoItWasAbout()
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(more: ben));
+        _calls.Refuses["ben"] = SyncErrors.Of("sync.person_needs_seat");
+
+        Assert.False(await page.SetRoleAsync(ben, TeamRole.Admin));
+
+        Assert.Equal(VaultWork.ChangingRole, page.Failure?.Work);
+        Assert.Equal(Ben, page.Failure?.Person);
+        Assert.Null(page.Work);
+    }
+
+    [Fact]
+    public async Task ANameIsTrimmedAndHasItsLimit()
+    {
+        var page = await OpenAsync(Vault());
+        Assert.False(page.CanRename(" Shop "));
+        Assert.False(page.CanRename("  "));
+        Assert.False(page.CanRename(new string('a', 101)));
+        // Counted as the server counts, by Unicode scalars.
+        Assert.True(page.CanRename(string.Concat(Enumerable.Repeat("😀", 100))));
+
+        Assert.True(await page.RenameAsync(" Store "));
+
+        Assert.Equal([$"rename-vault {Shop} Store"], Changes);
+    }
+
+    [Fact]
+    public async Task RemovingAsksWhatMayBeLostFirst()
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(more: ben));
+        _calls.RemovalRisk = new VaultRemovalRisk([Ben]);
+
+        var removal = await page.AskToRemoveAsync(ben);
+        Assert.Equal([Ben], removal?.Risk?.Confirmers);
+        Assert.False(await page.RemoveAsync(removal!));
+
+        Assert.Equal([$"removal-risk {Shop} ben", $"remove-person {Shop} ben True"], Changes);
+    }
+
+    [Fact]
+    public async Task ADangerThatCameUpAfterTheQuestionAsksAgain()
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(more: ben));
+        var removal = await page.AskToRemoveAsync(ben);
+        _calls.Fails["remove-person"] = SyncErrors.Of(VaultPageModel.KeyAtRisk);
+
+        Assert.True(await page.RemoveAsync(removal!));
+
+        Assert.Null(page.Failure);
+        Assert.False(page.IsGone);
+        Assert.Contains($"remove-person {Shop} ben False", _calls.Calls);
+    }
+
+    [Fact]
+    public async Task NoQuestionShowsWhileItsDangerIsUnread()
+    {
+        var ben = Member(Ben, TeamRole.Editor);
+        var page = await OpenAsync(Vault(more: ben));
+        _calls.Fails["removal-risk"] = SyncErrors.Of("sync.network");
+
+        Assert.Null(await page.AskToRemoveAsync(ben));
+
+        Assert.Equal(VaultWork.Removing, page.Failure?.Work);
+    }
+
+    [Fact]
+    public async Task LeavingCountsWhatWouldStayAndClosesThePage()
+    {
+        _unsent = 2;
+        _calls.OnlyHolder = true;
+        var page = await OpenAsync(Vault(TeamRole.Editor));
+
+        var leaving = await page.AskToLeaveAsync();
+        Assert.Equal(new VaultLeaving(2, true), leaving);
+        Assert.False(await page.LeaveAsync(leaving!));
+
+        Assert.True(page.IsGone);
+        Assert.Equal([$"remove-person {Shop} me True"], Changes);
+    }
+
+    [Fact]
+    public async Task DeletingStepsUpOnceAndARefusalKeepsThePage()
+    {
+        var steps = 0;
+        var page = await OpenAsync(Vault(TeamRole.Owner, canDelete: true), stepUp: new StepUpRetry(_ =>
+        {
+            steps++;
+            return Task.CompletedTask;
+        }));
+        _calls.Fails["delete-vault"] = SyncErrors.Of("sync.network");
+        await page.DeleteAsync();
+        Assert.False(page.IsGone);
+        Assert.Equal(VaultWork.Deleting, page.Failure?.Work);
+
+        _calls.Fails["delete-vault"] = SyncErrors.Of("sync.step_up_required") with { StepUp = new StepUpChallenge(["acr"], TimeSpan.FromMinutes(5)) };
+        await page.DeleteAsync();
+
+        Assert.Equal(1, steps);
+        Assert.True(page.IsGone);
+        Assert.Null(page.Failure);
+    }
+
+    [Fact]
+    public async Task AVaultThatGoesWhileThePageIsOpenClosesIt()
+    {
+        var page = await OpenAsync(Vault());
+        _calls.Vaults = List();
+
+        await page.LoadAsync();
+
+        Assert.True(page.IsGone);
+    }
+
+    [Fact]
+    public async Task AVaultThatWasNeverThereSaysSoInstead()
+    {
+        var page = await OpenAsync(Vault(id: "team_other"));
+        Assert.NotNull(page.Vault);
+        _calls.Vaults = List();
+        var vaults = new TeamVaultsModel(() => Task.FromResult<ITeamCalls>(_calls));
+        var missing = new VaultPageModel(
+            new VaultTeam(Team, "Acme"),
+            Shop,
+            vaults,
+            () => Task.FromResult<ITeamCalls>(_calls),
+            new StepUpRetry(_ => Task.CompletedTask),
+            () => 0);
+
+        await missing.LoadAsync();
+
+        Assert.True(missing.HasLoaded);
+        Assert.Null(missing.Vault);
+        Assert.False(missing.IsGone);
+    }
+
+    [Fact]
+    public async Task WhoeverTheServerRefusesStaysInTheDraftWithWhy()
+    {
+        var page = await OpenAsync(Vault());
+        var draft = new VaultDraft();
+        draft.Add(draft.Choices(page.Candidates));
+        Assert.Equal(["ben", "cleo"], draft.Entries.Select(entry => entry.Person.Account));
+        draft.SetRole("ben", TeamRole.Admin);
+        _calls.Refuses["cleo"] = SyncErrors.Of("sync.person_needs_seat");
+
+        Assert.False(await page.AddAsync(draft));
+        var left = Assert.Single(draft.Entries);
+        Assert.Equal(("cleo", "sync.person_needs_seat"), (left.Person.Account, left.Refusal?.Code));
+
+        _calls.Refuses.Clear();
+        Assert.True(await page.AddAsync(draft));
+        Assert.Equal([$"put-person {Shop} ben Admin", $"put-person {Shop} cleo Member"], Changes);
+    }
+
+    [Fact]
+    public async Task CreatingTheKeyAsksForItAndReadsWhatItWaitsFor()
+    {
+        _calls.VaultKey = new VaultKey.NoKey(Me);
+        var page = await OpenAsync(Vault());
+        Assert.IsType<VaultKeyAct.CreateKey>(page.Note?.Act);
+        _calls.VaultChanges = () => _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+
+        Assert.True(await page.CreateKeyAsync());
+
+        Assert.Equal(new VaultKeyAct.CompareWords("ana"), page.Note?.Act);
+    }
+
+    [Fact]
+    public async Task NewKeysTheVaultHangsOnAreComparedAndNeverOnlyAccepted()
+    {
+        _calls.VaultKey = new VaultKey.KeysChanged(Ana);
+        var page = await OpenAsync(Vault());
+
+        Assert.True(page.MustCompare("ana"));
+        Assert.False(page.MustCompare("ben"));
+        Assert.Equal(new VaultKeyAct.CompareWords("ana", KeysChanged: true), page.Note?.Act);
+        // The team's list can come after the vault's, and the dialog needs the member either way.
+        Assert.Equal("Ana", page.Member("ana")?.Name);
+    }
+
+    [Fact]
+    public async Task AStoppedKeySaysWhyFromTheTeamKeys()
+    {
+        _calls.VaultKey = new VaultKey.Stopped();
+        _calls.Keys = _calls.Keys! with { State = TeamKeyState.Stopped, StoppedCause = StopCause.RestartHeld };
+        var page = await OpenAsync(Vault());
+
+        Assert.Equal("VaultKey_RestartHeld", page.Note?.Lines[0].Key);
+        Assert.IsType<VaultKeyAct.CompareRestart>(page.Note?.Act);
+    }
+
+    [Fact]
+    public async Task ChangesThatWaitComeBeforeWhatHoldsUpNewPeople()
+    {
+        _calls.VaultKey = new VaultKey.Held(new VaultKeyEnd.Confirm(Ben, [Ana]));
+        var page = await OpenAsync(Vault());
+        Assert.Equal("VaultKey_NewcomersWait", page.Note?.Lines[0].Key);
+
+        _calls.Keys = _calls.Keys! with { RotationDue = true };
+        await page.LoadAsync();
+
+        Assert.Equal("VaultKey_RotationDue", page.Note?.Lines[0].Key);
+    }
+
+    [Fact]
+    public async Task AFirstVaultsKeyIsItsTeams()
+    {
+        _calls.VaultKey = null;
+        _calls.Keys = _calls.Keys! with { Version = null };
+        var page = await OpenAsync(Vault(id: Team, name: "Everyone"));
+
+        Assert.Equal("VaultKey_FirstClosed", page.Note?.Lines[0].Key);
+        Assert.Equal(new VaultWord.Text("Acme"), page.Note?.Lines[0].Words[0]);
+    }
+
+    [Fact]
+    public async Task OneFailureShowsAtATime()
+    {
+        var page = await OpenAsync(Vault());
+        _calls.Fails["vaults"] = SyncErrors.Of("sync.network");
+        _calls.Fails["team"] = SyncErrors.Of("sync.server");
+
+        await page.LoadAsync();
+
+        Assert.Equal("sync.network", page.LoadFailure?.Code);
+        Assert.Null(page.KeysFailure);
+        await page.LoadAsync();
+        Assert.Null(page.LoadFailure);
+    }
+}

@@ -498,6 +498,8 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
             )
             .await;
     assert_eq!(sealed.unwrap_err().code(), "keys.restart_held");
+    let live = s.p.service.vault_sealing_key(s.t.team).await;
+    assert_eq!(live.unwrap_err().code(), "keys.restart_held");
 
     // The restart came because no holder is left among the owners and admins; a roster read saying so ends nothing.
     for account in [s.t.owner.account, s.a_before.account] {

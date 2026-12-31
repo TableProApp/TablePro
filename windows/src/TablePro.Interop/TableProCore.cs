@@ -6,6 +6,18 @@ namespace TablePro.Interop;
 // ClientVersion goes to servers beside the app's name. A null StorageDirectory leaves the library out.
 public sealed record HostConfiguration(string ClientVersion, string? StorageDirectory = null);
 
+// Which of one user's installs this is: the Microsoft Store's app, or another by its scope (core ADR 0166).
+public abstract record WindowsInstall
+{
+    private WindowsInstall()
+    {
+    }
+
+    public sealed record Store : WindowsInstall;
+
+    public sealed record Other(string Scope) : WindowsInstall;
+}
+
 // Path is absolute. A null EngineId lets the file's first bytes decide, then its name. Create needs a new Path.
 // Key opens an encrypted file, and encrypts a new one.
 public sealed record FileOpenOptions(
@@ -60,10 +72,12 @@ public sealed class TableProCore : IDisposable
     }
 
     // Secrets stay in the platform's own store, which the core reaches itself: Credential Manager on Windows.
-    public static TableProCore CreateWithSystemSecrets(HostConfiguration configuration)
+    public static TableProCore CreateWithSystemSecrets(HostConfiguration configuration, WindowsInstall install)
     {
         ArgumentNullException.ThrowIfNull(configuration);
-        return new TableProCore(CoreCall.Run(() => Native.Core.WithSystemSecrets(Mapping.Host(configuration))));
+        ArgumentNullException.ThrowIfNull(install);
+        return new TableProCore(CoreCall.Run(
+            () => Native.Core.WithSystemSecrets(Mapping.Host(configuration), Mapping.Install(install))));
     }
 
     public static ParsedConnectionUrl ParseConnectionUrl(string url)
