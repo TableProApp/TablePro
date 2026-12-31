@@ -8,7 +8,7 @@ use tablepro_core::dialect::{
     LikeCase, LikeForm, LiteralError, Placeholder, SqlDialect,
 };
 use tablepro_core::dump::DumpDialect;
-use tablepro_core::edit::{CellExpression, MomentKind};
+use tablepro_core::edit::{ArrayTextDialect, CellExpression, EditParseError, MomentKind, read_only_reason};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart, TableRef};
 use tablepro_core::sql_syntax::{
@@ -16,8 +16,9 @@ use tablepro_core::sql_syntax::{
     parse_expression, parse_type,
 };
 use tablepro_core::statement::{BoundParam, ParamType};
-use tablepro_core::value::{Temporal, Value};
+use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
+use crate::array_text::{array_text, float_json, read_array};
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
 use crate::instant_key::{InstantKey, reads_as};
@@ -200,6 +201,10 @@ impl SqlDialect for ClickHouseDialect {
         SqlGrammar::ClickHouse.history_recording(sql)
     }
 
+    fn array_text(&self) -> Option<&dyn ArrayTextDialect> {
+        Some(self)
+    }
+
     fn ddl(&self) -> Option<&dyn DdlDialect> {
         Some(self)
     }
@@ -251,6 +256,24 @@ impl SqlDialect for ClickHouseDialect {
     }
 }
 
+impl ArrayTextDialect for ClickHouseDialect {
+    fn edits_arrays_of(&self, element: &ColumnKind) -> bool {
+        match element {
+            ColumnKind::Array { element } => self.edits_arrays_of(element),
+            ColumnKind::Other => false,
+            element => read_only_reason(element).is_none(),
+        }
+    }
+
+    fn format_array(&self, elements: &[Value], _column: &ColumnType) -> Result<String, UndecodableReason> {
+        array_text(elements).map_err(|_| UndecodableReason::UnsupportedType)
+    }
+
+    fn read_array(&self, text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
+        read_array(text, column)
+    }
+}
+
 pub(crate) fn quote(name: &str) -> String {
     let mut quoted = String::with_capacity(name.len() + 2);
     quoted.push('`');
@@ -288,8 +311,19 @@ fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Op
     let marker = format!("{{{}:String}}", param_name(ordinal));
     let other = match value {
         Value::Array(elements) => {
-            let sql = format!("CAST({marker}, {})", quoted(&bind_type(column)?));
-            return Ok(Some((sql, array_text(elements)?)));
+            let type_sql = bind_type(column)?;
+            // Up to 26.3 the cast rounds some very large and very small floats. JSONExtract reads all but a BFloat16.
+            let as_json = holds_floats(&column.column_type.kind) && !type_sql.contains("BFloat16");
+            let (function, text) = match as_json {
+                true => ("JSONExtract", float_json(elements)),
+                false => ("CAST", array_text(elements)),
+            };
+            let sql = format!("{function}({marker}, {})", quoted(&type_sql));
+            let text = text.map_err(|found| BindError::Unrepresentable {
+                expected: "an array element with a text form",
+                found,
+            })?;
+            return Ok(Some((sql, text)));
         }
         // A type the driver does not know has an editor, and its text may
         // be what the user typed.
@@ -312,35 +346,22 @@ fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Op
     })
 }
 
+fn holds_floats(array: &ColumnKind) -> bool {
+    match array {
+        ColumnKind::Array { element } => holds_floats(element),
+        element => matches!(element, ColumnKind::Float(_)),
+    }
+}
+
 /// A string cast to one value of a type. The server casts no string to a
 /// Map, but does to an array of them.
 fn cast_one(text_sql: &str, type_sql: &str) -> String {
     format!("CAST({text_sql}, {})[1]", quoted(&format!("Array({type_sql})")))
 }
 
-fn array_text(elements: &[Value]) -> Result<String, BindError> {
-    let refused = |element: &Value| BindError::Unrepresentable {
-        expected: "an array element with a text form",
-        found: element.variant_name(),
-    };
-    let texts = elements
-        .iter()
-        .map(|element| match element {
-            Value::Array(inner) => array_text(inner),
-            Value::Text(text) => Ok(quoted(text)),
-            Value::Bytes(_) => Err(refused(element)),
-            Value::Other(other) if is_raw(&other.type_name) => {
-                server_text(&other.type_name, &other.text).ok_or_else(|| refused(element))
-            }
-            _ => literal(element).map_err(|_| refused(element)),
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(format!("[{}]", texts.join(", ")))
-}
-
 /// Whether the driver keeps a value of this type as the JSON the server
 /// wrote for it.
-fn is_raw(type_name: &str) -> bool {
+pub(crate) fn is_raw(type_name: &str) -> bool {
     let mut plan = &ClickHouseType::parse(type_name).plan;
     while let CellPlan::Nullable(inner) = plan {
         plan = inner;
@@ -404,7 +425,7 @@ fn column_param_type(column: &ColumnInfo, value: &Value) -> Result<ParamType, Bi
     })
 }
 
-fn literal(value: &Value) -> Result<String, LiteralError> {
+pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
     Ok(match value {
         Value::Null => "NULL".to_owned(),
         Value::Bool(flag) => flag.to_string(),
@@ -474,7 +495,7 @@ fn unhex(bytes: &[u8]) -> String {
 }
 
 /// The words ClickHouse uses for the non-finite floats.
-fn float_literal(value: f64) -> Option<String> {
+pub(crate) fn float_literal(value: f64) -> Option<String> {
     if value.is_nan() {
         return Some("nan".to_owned());
     }
@@ -682,6 +703,73 @@ mod tests {
                 "{type_name}"
             );
         }
+    }
+
+    #[test]
+    fn an_array_of_floats_binds_as_json() {
+        let floats = [f64::NAN, f64::NEG_INFINITY, -0.0, 1e23].map(Value::Float64);
+        let nested = Value::Array(vec![Value::Array(floats.to_vec()), Value::Array(vec![Value::Null])]);
+        let bound = bind(1, nested, "Array(Array(Nullable(Float64)))").expect("an array");
+
+        assert_eq!(bound.sql, "JSONExtract({p1:String}, 'Array(Array(Nullable(Float64)))')");
+        assert_eq!(
+            bound.param.map(|param| param.value().clone()),
+            Some(Value::Text(r#"[["nan", "-inf", -0.0, 1e23], [null]]"#.to_owned()))
+        );
+
+        let short = bind(1, Value::Array(vec![Value::Float32(0.5)]), "Array(BFloat16)").expect("an array");
+        assert_eq!(short.sql, "CAST({p1:String}, 'Array(BFloat16)')");
+    }
+
+    #[test]
+    fn an_array_opens_where_its_elements_do() {
+        use tablepro_core::edit::{EditText, edit_text_with, read_only_reason_for};
+
+        let dialect = dialect();
+        let opens = |type_name: &str| {
+            let kind = column(type_name).column_type.kind;
+            read_only_reason_for(&kind, Some(&dialect)).is_none()
+        };
+        for type_name in ["Array(String)", "Array(Array(Nullable(Int8)))", "Array(Enum8('a' = 1))"] {
+            assert!(opens(type_name), "{type_name}");
+        }
+        for type_name in [
+            "Array(Map(String, UInt8))",
+            "Array(Array(Tuple(UInt8, String)))",
+            "Array(Tuple(a UInt8))",
+            "Array(Variant(Date, String))",
+            "Array(Dynamic)",
+            "Array(JSON)",
+            "Array(Point)",
+        ] {
+            assert!(!opens(type_name), "{type_name}");
+        }
+
+        let binary = Value::Array(vec![Value::Bytes(vec![0xff])]);
+        assert!(matches!(
+            edit_text_with(&binary, &column("Array(String)").column_type, Some(&dialect)),
+            EditText::ReadOnly(_)
+        ));
+    }
+
+    #[test]
+    fn an_edited_array_is_typed_or_pasted_as_json() {
+        use tablepro_core::edit::{CellInput, EditContext, parse_edit_text_with};
+
+        let tags = column("Array(Nullable(String))");
+        let expected = Value::Array(vec![Value::Text("a,b".to_owned()), Value::Null]);
+        for typed in ["['a,b', NULL]", r#"["a,b",null]"#] {
+            assert_eq!(
+                parse_edit_text_with(typed, &tags, EditContext::InsertDraft, None, Some(&dialect())),
+                Ok(CellInput::Value(expected.clone())),
+                "{typed}"
+            );
+        }
+        let bytes = column("Array(UInt8)");
+        assert!(
+            parse_edit_text_with(r#"["300"]"#, &bytes, EditContext::InsertDraft, None, Some(&dialect())).is_err(),
+            "the server would store 44"
+        );
     }
 
     #[test]

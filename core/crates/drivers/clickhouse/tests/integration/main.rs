@@ -6,6 +6,7 @@
     reason = "the setup helpers fail a test the way the test functions themselves do"
 )]
 
+mod array_edits;
 mod conformance_engine;
 mod csv_import;
 mod ddl;

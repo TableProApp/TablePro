@@ -21,12 +21,12 @@ pub use array_text_dialect::ArrayTextDialect;
 pub use cell_expression::{CellExpression, MomentKind, cell_expressions, typed_cell_expression};
 pub use cell_input::CellInput;
 pub use edit_context::EditContext;
-pub use edit_parse_error::{EditParseError, ReadOnlyReason};
+pub use edit_parse_error::{ArrayForm, EditParseError, ReadOnlyReason};
 pub use edit_text::{EditText, edit_text, edit_text_with, read_only_reason, read_only_reason_for};
 pub use empty_input_meaning::{EmptyInputMeaning, empty_input_meaning};
 pub use is_unchanged::is_unchanged;
 pub use new_draft_cell::{new_draft_cell, read_cell};
-pub use parse_edit_text::{parse_edit_text, parse_edit_text_with};
+pub use parse_edit_text::{parse_edit_text, parse_edit_text_with, refuse_rounding};
 pub use parse_literal_text::{
     parse_filter_text, parse_literal_text, parse_time_with_offset, parse_timestamp_with_offset, parse_untyped_number,
 };

@@ -4,7 +4,7 @@ use crate::export::value_text;
 use crate::value::Value;
 
 use super::result_target::text_is_exact;
-use super::{ArrayTextDialect, ReadOnlyReason};
+use super::{ArrayTextDialect, EditParseError, ReadOnlyReason};
 
 /// What a cell editor starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,8 +53,10 @@ fn array_edit_text(value: &Value, column: &ColumnType, array: &dyn ArrayTextDial
         other => value_text(other, column),
     };
     match text {
-        Some(text) if array.array_elements(&text, column).is_some() => EditText::Editable(text),
-        Some(_) => EditText::ReadOnly(ReadOnlyReason::Composite),
+        Some(text) => match array.read_array(&text, column) {
+            Err(EditParseError::InvalidArray(_)) => EditText::ReadOnly(ReadOnlyReason::Composite),
+            _ => EditText::Editable(text),
+        },
         None => EditText::ReadOnly(ReadOnlyReason::Undecodable),
     }
 }
@@ -64,7 +66,7 @@ pub(super) fn array_text<'a>(
     dialect: Option<&'a dyn SqlDialect>,
 ) -> Option<&'a dyn ArrayTextDialect> {
     match kind {
-        ColumnKind::Array { .. } => dialect?.array_text(),
+        ColumnKind::Array { element } => dialect?.array_text().filter(|array| array.edits_arrays_of(element)),
         _ => None,
     }
 }

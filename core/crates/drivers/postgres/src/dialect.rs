@@ -11,7 +11,7 @@ use tablepro_core::dialect::{
     Placeholder, SqlDialect,
 };
 use tablepro_core::dump::DumpDialect;
-use tablepro_core::edit::{ArrayTextDialect, CellExpression, MomentKind};
+use tablepro_core::edit::{ArrayForm, ArrayTextDialect, CellExpression, EditParseError, MomentKind, refuse_rounding};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
 use tablepro_core::plan::ExplainVariant;
@@ -21,7 +21,7 @@ use tablepro_core::sql_syntax::{
     parse_expression, parse_type,
 };
 use tablepro_core::statement::{BoundParam, ParamType};
-use tablepro_core::value::{Temporal, UndecodableReason, Value};
+use tablepro_core::value::{OtherValue, Temporal, UndecodableReason, Value};
 
 use crate::cockroach_activity::CockroachActivity;
 use crate::codec::{array_elements, array_text, high_char};
@@ -287,8 +287,14 @@ impl ArrayTextDialect for PgDialect {
         array_text(elements, &column.name)
     }
 
-    fn array_elements(&self, text: &str, column: &ColumnType) -> Option<Vec<Option<String>>> {
-        array_elements(text, &column.name)
+    // Sent as it was typed: reading the elements here and writing them again could change one.
+    fn read_array(&self, text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
+        let elements = array_elements(text, &column.name).ok_or(EditParseError::InvalidArray(ArrayForm::Braces))?;
+        refuse_rounding(&elements, column)?;
+        Ok(Value::Other(Box::new(OtherValue {
+            type_name: column.name.clone(),
+            text: text.to_owned(),
+        })))
     }
 }
 
