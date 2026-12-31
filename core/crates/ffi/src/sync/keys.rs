@@ -99,8 +99,20 @@ pub enum SignOutOutcomeTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FingerprintInfo {
+    // The identity these words stand for, as base64url: `account_words_differ` and `words_compared` take it.
+    pub ik: String,
     pub words: Vec<String>,
     pub qr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ScannedCodeInfo {
+    Matches,
+    Differs,
+    // This account's own code, which says nothing about the member.
+    Own,
+    // The code of another person this device knows, which says nothing about the member either.
+    Someone { account: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -129,23 +141,55 @@ pub enum StopCauseTag {
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum KeyNoticeKindTag {
-    RecoveryKeyReplaced { account: String },
+    RecoveryKeyReplaced {
+        account: String,
+    },
     // This account's recovery key was replaced, from this device or another of the account's (core ADR 0056, Replace
     // Recovery Key). The person sees it as their own, never as a teammate's.
     OwnRecoveryKeyReplaced,
-    KeysChanged { account: String },
-    TeamKeyRestarted { team: String },
-    RestartHeld { team: String, signer: String },
-    ResetPending { reset: String },
+    KeysChanged {
+        account: String,
+    },
+    TeamKeyRestarted {
+        team: String,
+    },
+    RestartHeld {
+        team: String,
+        signer: String,
+    },
+    ResetPending {
+        reset: String,
+    },
     // A kind 3 reset a restore lost, proposed again only after a fresh step-up (core ADR 0065).
-    ResetWaitsForStepUp { reset: String },
-    ResetEnded { reset: String, state: ResetStateTag },
-    DeviceRemoved { device: String },
-    SupersededWrap { team: String },
-    Conflict { scope: String },
-    ScopeStopped { scope: String, cause: StopCauseTag },
-    ScopeEnded { scope: String },
-    Locked { cause: LockCauseTag },
+    ResetWaitsForStepUp {
+        reset: String,
+    },
+    // With replace_recovery_key teammates may refuse the new keys until the recovery key is replaced (core ADR 0051,
+    // Restore).
+    ResetEnded {
+        reset: String,
+        state: ResetStateTag,
+        replace_recovery_key: bool,
+    },
+    DeviceRemoved {
+        device: String,
+    },
+    SupersededWrap {
+        team: String,
+    },
+    Conflict {
+        scope: String,
+    },
+    ScopeStopped {
+        scope: String,
+        cause: StopCauseTag,
+    },
+    ScopeEnded {
+        scope: String,
+    },
+    Locked {
+        cause: LockCauseTag,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -285,6 +329,9 @@ pub enum MemberKeyStatusTag {
     AwaitingConfirmation,
     Holder,
     Alert,
+    // The member's words didn't match, here or on another of this account's devices, or two of them pinned other keys for
+    // it. The person compares again: `account_fingerprint`, then `words_compared`.
+    WordsDiffer,
     // The member's keys are of a kind only a newer app reads.
     UpdateNeeded,
 }
@@ -340,6 +387,7 @@ pub struct HeldRestartInfo {
     pub signer: String,
     pub signer_ik: String,
     pub words: FingerprintInfo,
+    pub words_differed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -602,9 +650,23 @@ impl SyncService {
             .await
     }
 
-    pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<bool, CoreError> {
+    pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<ScannedCodeInfo, CoreError> {
         let account = account_arg(&account)?;
-        self.on_keys(move |keys| async move { keys.compare_qr(account, text).await })
+        self.on_keys(move |keys| async move { keys.compare_qr(account, text).await.map(ScannedCodeInfo::from) })
+            .await
+    }
+
+    // `ik` is the one of the words the person saw. Nothing is shared with it until a later comparison matches or the
+    // account's keys change.
+    pub async fn account_words_differ(&self, account: String, ik: String) -> Result<(), CoreError> {
+        let (account, shown) = (account_arg(&account)?, ik_arg(&ik)?);
+        self.on_keys(move |keys| async move { keys.account_words_differ(account, shown).await })
+            .await
+    }
+
+    pub async fn words_compared(&self, account: String, ik: String) -> Result<(), CoreError> {
+        let (account, shown) = (account_arg(&account)?, ik_arg(&ik)?);
+        self.on_keys(move |keys| async move { keys.words_compared(account, shown).await })
             .await
     }
 

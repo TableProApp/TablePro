@@ -411,6 +411,7 @@ pub(crate) fn supersede_reset(model: &mut Model) {
             tablepro_sync::api::key_flows::KeyNoticeKind::ResetEnded {
                 reset,
                 state: tablepro_sync::api::key_flows::ResetState::Superseded,
+                replace_recovery_key: false,
             },
         );
     }

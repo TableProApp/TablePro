@@ -366,8 +366,8 @@ public sealed partial class AccountKeysView : UserControl
         {
             var bar = Bar(
                 KeysText.ResetNoticeText(notice),
-                notice.Ended == ResetState.Active ? InfoBarSeverity.Success
-                    : notice.WaitsForStepUp is not null ? InfoBarSeverity.Warning : InfoBarSeverity.Informational,
+                notice.WaitsForStepUp is not null || notice.ReplaceRecoveryKey ? InfoBarSeverity.Warning
+                    : notice.Ended == ResetState.Active ? InfoBarSeverity.Success : InfoBarSeverity.Informational,
                 notice.WaitsForStepUp is { } reset
                     ? ActionButton("KeysResetAskAgain", "KeysResetAskAgain", () => _resets.ProposeAgainAsync(reset))
                     : null,

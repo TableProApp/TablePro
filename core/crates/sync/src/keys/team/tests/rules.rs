@@ -2,6 +2,8 @@
 // forks, restarts, joining, stops, reading keys, and the checks the service makes before it seals, confirms, rotates
 // or decides on a roster: the 5,000-holder limit, envelope versions, `rotation_due`, member standing and recipients.
 
+use std::collections::BTreeSet;
+
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject, VersionBody};
 use tablepro_keys::encoding::KeyPurpose;
@@ -14,7 +16,7 @@ use super::{Account, TestFacts, TestKeyring, book, insert_all, origin, row, team
 use crate::api::ids::DeviceRowId;
 use crate::api::key_flows::{MemberKeyStatus, Roster};
 use crate::api::scopes::{Role, StopReport, TeamMember};
-use crate::api::state::{Holder, KeyVersionState, StoppedCause};
+use crate::api::state::{Holder, KeyVersionRow, KeyVersionState, StoppedCause};
 use crate::api::transport::RejectedCode;
 use crate::keys::team::book::{Progress, TeamEvent};
 use crate::keys::team::envelopes::{check_not_due, check_open_kv, check_role_seals};
@@ -1503,4 +1505,51 @@ async fn a_version_signed_before_its_signers_replace_is_stale_and_one_after_it_r
     let progress = team.advance(&mut facts).await.unwrap();
 
     assert_eq!(refusal(&progress, &after, "key.version"), Some("keys.retired_ik"));
+}
+
+// Whoever the server only names in a record or a wrap no holder signed stands behind nothing: it could make up as many
+// as it likes, and an approval could then leave out nobody.
+#[tokio::test]
+async fn a_held_version_rests_on_its_signer_its_holders_and_the_unproven_and_on_nobody_the_server_made_up() {
+    let [a, b, c, d, stranger, made_up] = [1, 2, 3, 4, 5, 6].map(|id| Account::generated(id, 1));
+    let key = ScopeKey::generate().unwrap();
+    let mut facts = TestFacts::default();
+    for account in [&a, &b, &c, &d, &stranger, &made_up] {
+        facts.know(account, 1);
+    }
+    let mut objects = version(1, Start::Over, &key, None, (&a, 1), &[(&a, 1), (&b, 1)]);
+    objects.push(wrap(1, &key, (&b, 1), (&c, 1)));
+    objects.push(wrap(1, &key, (&stranger, 1), (&made_up, 1)));
+    let as_if_by_a = Account {
+        id: a.id,
+        ..stranger.clone()
+    };
+    objects.push(wrap(1, &key, (&as_if_by_a, 1), (&stranger, 1)));
+    let record = objects
+        .iter()
+        .find_map(KeyObject::version_record)
+        .unwrap()
+        .digest(&origin())
+        .unwrap();
+    let imported = KeyVersionRow {
+        record,
+        ..row(1, &[], KeyVersionState::Ok)
+    };
+    let accounts = |of: &[&Account]| Some(of.iter().map(|account| account.id).collect::<BTreeSet<_>>());
+
+    let mut came_with_an_approval = book(&a, Some(imported.clone())).with_unproven(&[d.holder(1)]);
+    assert_eq!(came_with_an_approval.vouchers(&mut facts).await.unwrap(), None);
+    insert_all(&mut came_with_an_approval, &objects);
+    assert_eq!(
+        came_with_an_approval.vouchers(&mut facts).await.unwrap(),
+        accounts(&[&a, &b, &c, &d])
+    );
+
+    let mut held = book(&a, Some(row(1, &[a.holder(1), b.holder(1)], KeyVersionState::Stopped)));
+    insert_all(&mut held, &objects);
+    assert_eq!(held.vouchers(&mut facts).await.unwrap(), accounts(&[&a, &b, &c]));
+
+    let mut another_record = book(&a, Some(row(1, &[], KeyVersionState::Ok)));
+    insert_all(&mut another_record, &objects);
+    assert_eq!(another_record.vouchers(&mut facts).await.unwrap(), None);
 }

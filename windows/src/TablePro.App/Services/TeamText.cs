@@ -144,6 +144,8 @@ internal static class TeamText
         var name = member is null ? null : MemberName(member);
         return notice.Kind switch
         {
+            TeamKeyNoticeKind.KeysChanged when member is { Status: MemberKeyStatus.WordsDiffer } =>
+                Strings.Format("TeamNotice_WordsDiffer", name ?? string.Empty),
             TeamKeyNoticeKind.KeysChanged => Strings.Format("TeamNotice_KeysChanged", name ?? string.Empty),
             TeamKeyNoticeKind.RecoveryKeyReplaced => Strings.Format("TeamNotice_RecoveryKeyReplaced", name ?? string.Empty),
             TeamKeyNoticeKind.RestartHeld when name is not null => Strings.Format("TeamNotice_RestartHeld", name),

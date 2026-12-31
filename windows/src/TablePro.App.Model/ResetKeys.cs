@@ -3,7 +3,9 @@ using TablePro.Interop;
 namespace TablePro.App.Model;
 
 // A reset that ended, or one a server restore lost, which goes up again only after a fresh step-up (core ADR 0065).
-public sealed record ResetNotice(string Id, ResetState? Ended, string? WaitsForStepUp);
+// ReplaceRecoveryKey: the server may have gone back to a backup before the reset, so a teammate may refuse the new keys
+// (core ADR 0051).
+public sealed record ResetNotice(string Id, ResetState? Ended, string? WaitsForStepUp, bool ReplaceRecoveryKey = false);
 
 public enum ResetWork
 {
@@ -180,7 +182,7 @@ public sealed class ResetKeys
 
     private static ResetNotice? Notice(KeyNotice notice) => notice.Kind switch
     {
-        KeyNoticeKind.ResetEnded ended => new ResetNotice(notice.Id, ended.State, null),
+        KeyNoticeKind.ResetEnded ended => new ResetNotice(notice.Id, ended.State, null, ended.ReplaceRecoveryKey),
         KeyNoticeKind.ResetWaitsForStepUp waits => new ResetNotice(notice.Id, null, waits.Reset),
         _ => null,
     };

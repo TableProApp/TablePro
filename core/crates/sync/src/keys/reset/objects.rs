@@ -251,7 +251,11 @@ impl KeyService {
             pending
         };
         if ended {
-            self.raise_notice(KeyNoticeKind::ResetEnded { reset, state })?;
+            self.raise_notice(KeyNoticeKind::ResetEnded {
+                reset,
+                state,
+                replace_recovery_key: false,
+            })?;
         }
         Ok(())
     }

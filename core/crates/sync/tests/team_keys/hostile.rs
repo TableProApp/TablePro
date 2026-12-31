@@ -1,20 +1,24 @@
 // What a hostile server serves a team member, straight to the key layer in order: S3-C1 and S5-M2 of gate G0, with
 // the pins and certificates the real account flows keep. Each must fail closed.
 
-use tablepro_keys::body::{KeyBody, KeyObject, VersionBody, WrapBody};
+use tablepro_keys::body::{AccountBody, KeyBody, KeyObject, VersionBody, WrapBody};
+use tablepro_keys::cert::{AccountCertificate, CertKind};
 use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version};
-use tablepro_keys::keys::{AccountKeys, ScopeKey};
+use tablepro_keys::keys::{AccountKeys, Ed25519Seed, ScopeKey};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
+use tablepro_keys::trust::PinHow;
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::{EpochId, KindName, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyApplied, KeyArrival, TeamFlows};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, ArrivalOrder, HeldRestart, KeyApplied, KeyArrival, KeyNoticeKind, ScannedCode, TeamFlows,
+};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyObjectRow, KeyVersionState, Row, RowKey, StoppedCause};
 use tablepro_sync::api::transport::{PulledRecord, ServiceMeta};
 
 use super::flows::{Team, created, team_pass, v};
-use super::harness::{Device, new_account, record_of, refused_codes, typed_back};
+use super::harness::{Device, new_account, record_of, refused_codes, stored, typed_back};
 
 struct Signer {
     account: AccountId,
@@ -39,6 +43,28 @@ fn team_key(team: TeamId, version: u32) -> KeyRef {
         owner: team.0,
         purpose: KeyPurpose::Team,
         version: v(version),
+    }
+}
+
+fn certificate(by: &Signer, at: u32, ik: &Ed25519Seed) -> KeyObject {
+    let public = by.keys.public().unwrap();
+    let origin = super::harness::origin();
+    let certificate = AccountCertificate::sign(
+        &origin,
+        by.account,
+        v(at),
+        CertKind::GenesisOrRotation,
+        ik,
+        public,
+        None,
+    )
+    .unwrap();
+    KeyObject {
+        id: KeyRecordId::Member {
+            account: by.account,
+            av: v(at),
+        },
+        body: KeyBody::Member(AccountBody::of(&certificate)),
     }
 }
 
@@ -135,6 +161,8 @@ async fn staged() -> Stage {
         .finish_replace(draft.recovery.draft, typed_back(&draft.recovery), Vec::new())
         .await
         .unwrap();
+    // The server hides that the team is due a rotation, which P would run before the test's own versions.
+    t.server.set_rotation_due(t.team, false);
     a.service.publish_member_certificate(t.team).await.unwrap();
     team_pass(&p, t.team).await;
     assert_eq!(p.pin(a_id).await.unwrap().av, v(2));
@@ -474,7 +502,35 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
         Some(StoppedCause::RestartHeld)
     );
 
+    // Words that didn't match keep the restart held, to be compared again right there.
+    s.p.service
+        .account_words_differ(s.m.account, shown.words.ik)
+        .await
+        .unwrap();
+    team_pass(&s.p, s.t.team).await;
+    assert!(!shown.words_differed);
+    assert_eq!(
+        s.p.service.held_restart(s.t.team).await.unwrap().unwrap(),
+        HeldRestart {
+            words_differed: true,
+            ..shown.clone()
+        }
+    );
+    assert_eq!(
+        s.p.service.team_keys(s.t.team).await.unwrap().stopped_cause,
+        Some(StoppedCause::RestartHeld)
+    );
+    let wrong = s.p.service.accept_restart(s.t.team, other).await;
+    assert_eq!(wrong.unwrap_err().code(), "keys.restart_held");
+    assert!(s.p.pin(s.m.account).await.unwrap().alert);
+    // An approval's merge raises it for the alert it opens.
+    let changed = KeyNoticeKind::KeysChanged { account: s.m.account };
+    s.p.service.raise_notice(changed.clone()).unwrap();
+
     s.p.service.accept_restart(s.t.team, shown.signer_ik).await.unwrap();
+
+    let notices = s.p.service.notices().await.unwrap();
+    assert!(notices.iter().all(|notice| notice.kind != changed));
 
     let taken = s.p.service.team_keys(s.t.team).await.unwrap();
     assert_eq!(
@@ -483,8 +539,84 @@ async fn a_restart_another_account_signed_waits_for_the_person_to_compare_its_si
     );
     assert!(taken.holder);
     let pin = s.p.pin(s.m.account).await.unwrap();
+    assert_eq!((pin.ik, pin.how, pin.alert), (shown.signer_ik, PinHow::Compared, false));
+}
+
+// Other keys on offer are answered first: words of the pinned ones take no restart meanwhile.
+#[tokio::test]
+async fn a_held_restart_waits_while_its_signer_has_other_keys_on_offer() {
+    let s = staged().await;
+    let p_signer = signer(&s.p).await;
+    team_pass(&s.t.owner, s.t.team).await;
+    s.t.owner
+        .service
+        .rotate_team(s.t.team, vec![s.p.account])
+        .await
+        .unwrap();
+    team_pass(&s.p, s.t.team).await;
+    let restart = ScopeKey::generate().unwrap();
+    served(
+        &s.p,
+        s.t.team,
+        &[
+            restart_object(s.t.team, 3, &restart, &s.m),
+            wrap_object(s.t.team, 3, &restart, &s.m, &p_signer),
+        ],
+    )
+    .await;
+    let shown = s.p.service.held_restart(s.t.team).await.unwrap().unwrap();
+    s.p.service
+        .account_words_differ(s.m.account, shown.words.ik)
+        .await
+        .unwrap();
+
+    let unrelated = Ed25519Seed::generate().unwrap();
+    let av = s.p.pin(s.m.account).await.unwrap().av.get() + 1;
+    served(&s.p, s.t.team, &[certificate(&s.m, av, &unrelated)]).await;
+    let accepted = s.p.service.accept_restart(s.t.team, shown.signer_ik).await;
+
+    assert_eq!(accepted.unwrap_err().code(), "sync.not_allowed");
+    assert!(s.p.pin(s.m.account).await.unwrap().alert);
+}
+
+// First use looks at every certificate of someone new, so it must leave alone a person this account compared: in another
+// scope too, whatever that scope shows first.
+#[tokio::test]
+async fn a_compared_teammate_keeps_their_pin_whatever_certificate_another_vault_shows_first() {
+    let Stage { t, p, m, .. } = staged().await;
+    let known = p.pin(m.account).await.unwrap();
+    let words = p.service.fingerprint(m.account).await.unwrap();
+    let scanned = p.service.compare_qr(m.account, words.qr.clone()).await.unwrap();
+    assert_eq!(scanned, ScannedCode::Matches);
+    let compared = p.pin(m.account).await.unwrap();
+    assert_eq!((compared.ik, compared.how), (known.ik, PinHow::Compared));
+    let unrelated = Ed25519Seed::generate().unwrap();
+
+    let older = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    let real = KeyObject::parse(
+        "key.member",
+        &format!("{}/1", m.account.to_wire()),
+        stored(
+            &t.server,
+            m.account,
+            "key.account",
+            &format!("{}/1", m.account.to_wire()),
+        )
+        .fields_json()
+        .as_bytes(),
+    )
+    .unwrap();
+    let applied = served(&p, older, &[real, certificate(&m, 2, &unrelated)]).await;
+    assert!(applied.refused.is_empty(), "{:?}", refused_codes(&applied));
+    let alerted = p.pin(m.account).await.unwrap();
     assert_eq!(
-        (pin.ik, pin.how),
-        (shown.signer_ik, tablepro_keys::trust::PinHow::Compared)
+        (alerted.ik, alerted.av, alerted.alert, alerted.replaced),
+        (compared.ik, v(1), true, Vec::new())
     );
+
+    p.put(vec![Row::KeyPin(compared.clone())]).await;
+    let first = TeamId(tablepro_keys::encoding::random_uuid().unwrap());
+    let applied = served(&p, first, &[certificate(&m, 1, &unrelated)]).await;
+    assert_eq!(refused_codes(&applied), ["keys.signature"]);
+    assert_eq!(p.pin(m.account).await.unwrap(), compared);
 }

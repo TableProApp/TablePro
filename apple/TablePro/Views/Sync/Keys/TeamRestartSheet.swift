@@ -30,6 +30,10 @@ internal struct TeamRestartSheet: View {
         model.snapshot.map(TeamKeysPresentation.restartWaitsForKeyChange) ?? []
     }
 
+    private var waitingForWords: [TeamMemberKeys] {
+        model.snapshot.map(TeamKeysPresentation.restartWaitsForWords) ?? []
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
@@ -76,6 +80,12 @@ internal struct TeamRestartSheet: View {
                                 Text(String(
                                     format: String(localized: "Left out until you compare their new keys on the team page: %@."),
                                     waitingForKeyChange.map(\.displayName).formatted(.list(type: .and))
+                                ))
+                            }
+                            if !waitingForWords.isEmpty {
+                                Text(String(
+                                    format: String(localized: "Left out until their words match: %@. Compare them on the team page."),
+                                    waitingForWords.map(\.displayName).formatted(.list(type: .and))
                                 ))
                             }
                         }
@@ -150,12 +160,21 @@ internal struct TeamRestartSheet: View {
             if shownWords == member.account, !included {
                 VStack(alignment: .leading, spacing: 8) {
                     TeamFingerprintLoadView(load: selection.words[member.account] ?? .loading)
-                    if case .loaded? = selection.words[member.account] {
-                        Button(String(localized: "Words Match")) {
-                            selection.wordsMatch(member.account)
-                            shownWords = nil
+                    if case .loaded(let shown)? = selection.words[member.account] {
+                        HStack(spacing: 8) {
+                            Button(String(localized: "Words Match")) {
+                                selection.wordsMatch(member.account)
+                                shownWords = nil
+                            }
+                            .accessibilityLabel(Text(String(format: String(localized: "%@'s words match"), member.displayName)))
+                            Button(String(localized: "Words Don't Match")) {
+                                Task {
+                                    if await model.wordsDiffer(member.account, shown: shown) { shownWords = nil }
+                                }
+                            }
+                            .accessibilityLabel(Text(String(format: String(localized: "%@'s words don't match"), member.displayName)))
                         }
-                        .accessibilityLabel(Text(String(format: String(localized: "%@'s words match"), member.displayName)))
+                        .disabled(model.work != nil)
                     }
                 }
                 .padding(.leading, 12)

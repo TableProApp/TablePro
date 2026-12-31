@@ -186,10 +186,11 @@ A new secret kind needs a row here first.
 
 A client keeps, per account it meets, its own included, a pin: the IK, the newest `av` it has verified, how it pinned (`first_use`, `compared`, `replaced`), whether an alert is open, and the IKs it saw replaced.
 
-- **First use.** The first time a client meets an account, it pins that account's IK from its certificate, with no prompt.
+- **First use.** The first time a client meets an account, it pins that account's IK from its certificate, with no prompt. When the scope brings several certificates of the account, it pins the newest ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)).
 - **Following.** A certificate with the pinned IK and a higher `av` is followed silently: the account rotated its keys, as after a device removal (D7). A lower `av` never becomes the newest; it still verifies the objects signed under it (Rollback, Verifying).
-- **Replace.** A new IK endorsed by the pinned IK is followed with a notice ("Ana replaced her recovery key"), and the old IK joins the replaced list. The client never goes back to an IK it has seen replaced.
+- **Replace.** A new IK endorsed by the pinned IK is followed with a notice ("Ana replaced her recovery key"), and the old IK joins the replaced list. A pin the person compared stays `compared` ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)). The client never goes back to an IK it has seen replaced.
 - **Any other change** is an alert, in every team the account is in: "Ana's keys changed. Compare her words before sharing team keys with her." Until the person re-confirms on that device, the client wraps nothing to the account and gives its version records and wraps no effect as a holder's. Re-confirming offers the words. Accepting without comparing is allowed and recorded as `first_use`.
+- **Words that don't match** open the same alert with no other keys on offer, on the devices that know ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)). It ends when a later comparison of the pinned IK matches, or when the person takes other keys that are offered.
 - **The person's own account.** An unendorsed IK on its own account, as after a reset on another device, locks the device: it keeps its keys, syncs nothing personal and asks to be approved again from the device that reset.
 - **Fingerprint words.** `f = HKDF-SHA256(salt = none, IKM = IK pub, info = LP("tablepro/v1/fingerprint") || LP("tp1") || LP(origin) || LP(account), L = 32)`. The words are words 0 to 5 of f (Encoding), about 77 bits. Both people read their own account's words on their own device and compare out of band. In person, one device shows a QR code of `TPF1:` and the 52 Base32 symbols of f, upper case and ungrouped, its last 4 bits zero, and the other scans it.
 - **Own devices.** A device approved by another starts from the approver's trust plaintext, so for the pins the approver sends a server cannot show a new device a teammate the approver pinned otherwise, or without an alert the approver holds. First-use pins left out for size (below) are pinned on first use again. A device recovered with R starts with none. Own-device pins, the devices a device compared with, are kept beside the pins and never sent.
@@ -210,7 +211,8 @@ A client keeps, per account it meets, its own included, a pin: the IK, the newes
 ```
 
 - `pins` holds one entry per account the approver pinned, its own included, and `versions` one per scope key it holds: the owner is the account for `personal` and `history` and the team for `team`, and `record` is the SHA-256 of that version record's signed bytes (Rollback). UUIDs are upper-case text as 0052 writes them.
-- When the encoded `trust` wrap would pass 0051's record limit, the approver leaves out pins with `how` `first_use`, no alert and no replaced IK, which the new device pins on first use again. If it still does not fit, the approval fails with `too_large`; no alert, comparison or replaced IK is dropped.
+- Of each pin's replaced IKs the wrap carries the 16 newest ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)).
+- When the encoded `trust` wrap would still pass 0051's record limit, the approver gives up only what it must, in this order ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)): pins with `how` `first_use`, no alert and no replaced IK of people who left every team, then replaced IKs, then other pins of people who left every team, then such `first_use` pins of anyone else. The new device pins those people on first use again. If it still does not fit, the approval fails with `too_large`; no alert, no comparison and no pin of someone who signed or holds a held version is dropped.
 
 Bitwarden's fingerprint phrase is five EFF words over the public key. The sixth word here adds margin, since a teammate's pin lasts and the words are compared remotely.
 
@@ -272,7 +274,7 @@ The request expires after 10 minutes, and both devices poll every 1 to 2 seconds
 4. It zeroizes R, R' and IK once the change set is built and R' has been typed back.
 
 - The server then treats only the devices in D as approved. Each of them pulls, finds its new certificate and wrap, checks the wrap under X's DSK from its own-device pin and the keys under IK, and adopts them.
-- **A device left out** finds a verified certificate at `av + 1` and no certificate of its own at that `av` once it has the whole change set (0051, a page never splits one). It locks, keeps its keys, and asks to be approved again from a device in D. The server deletes the blob of an older `av`, so after two changes the first one's set comes without it: a device counts that set as whole only when it holds a later certificate that verifies step by step from its pin. At the newest `av` a missing blob still means the set isn't whole. The same goes for a kept device, which then follows both. The absence of a record is not signed, so it erases nothing (Erasing).
+- **A device left out** finds a verified certificate at `av + 1` and no certificate of its own at that `av` once it has the whole change set (0051, a page never splits one). It locks, keeps its keys, and asks to be approved again from a device in D. The server deletes the blob of an older `av`, so after two changes the first one's set comes without it: a device counts that set as whole only when it holds a later certificate that verifies step by step from its pin. At the newest `av` a missing blob still means the set isn't whole. The same goes for a kept device, which then follows both. The first pass after a start judges the objects already held, since a build from before this rule stopped there and no new object may come. The absence of a record is not signed, so it erases nothing (Erasing).
 - A rotation that applies at `av + 1` ends a pending reset that proposed the same `av` (Reset): whoever rotated holds R.
 
 **Removing a device** (D7).
@@ -473,7 +475,6 @@ JSON in `core/crates/keys/vectors/`, one file per area, with every random input 
 | A genesis, rotation, approval, reset or team rotation change set with one bad object | that object's error | that object's code, `change_set` for the rest; nothing applies |
 | Two genesis change sets; an identical retry after a timeout | none | `create_only` for the loser; `applied` for the retry |
 | A device left out of a rotation, shown the certificate but not yet the whole change set; then all of it | waits; then locks, erases nothing | none |
-| Two rotations while a device was off, the first one's blob deleted; the same with no later certificate, one under another identity, or one past a gap | follows both, or locks when left out; waits | none |
 | Recovery from zero devices that reads the old PK and HK versions and rings before approval and carries them into the new rings | succeeds | `applied` |
 | A cancel signed for one reset, replayed against a later reset at the same `av` | `keys.signature` | `bad_statement` |
 | A cancel from a removed row's device | none | `device_removed` |
@@ -515,7 +516,7 @@ JSON in `core/crates/keys/vectors/`, one file per area, with every random input 
 | A device approved again: its own-device pins become the approver alone, and its next rotation can keep no other | as stated | none |
 | A device approved again after a lock or a lost anchor | new key device id; old keys kept until it applies | `applied` |
 | A recovery from a fresh row, then a call that needs approval | succeeds | `applied`, then approved |
-| A trust record whose alerts, comparisons and replaced IKs alone pass the record limit; a first-use pin with a replaced IK, kept | the approval fails, nothing dropped | `too_large` |
+| A trust record that is too large with only its alerts, its comparisons and whoever signed or holds a held version | the approval fails, nothing dropped | `too_large` |
 | A sealed destination that differs from the record's | `keys.destination` | none |
 | An Ed25519 A of small order, a non-canonical A or R, S at or above L | `keys.signature` | `bad_statement` |
 | A rotation or a trust record at the record limit | succeeds | `applied`; over it `too_large` |

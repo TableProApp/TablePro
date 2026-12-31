@@ -69,6 +69,12 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.resume_genesis")
     }
 
+    // Judges the account key objects this device already holds, once per start: an earlier build may have stopped short
+    // of a change it can follow, and nothing more arrives for that change (0056, A device left out).
+    async fn settle_held(&self) -> Result<(), SyncError> {
+        Ok(())
+    }
+
     // The revoke when online, then the device keys and key device id erased; nothing rotates (D7).
     async fn sign_out(&self) -> Result<SignOutOutcome, SyncError> {
         unimplemented("keys.sign_out")
@@ -104,10 +110,25 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.fingerprint")
     }
 
-    // A scanned `TPF1:` code against the account's pinned IK; a match counts as a comparison.
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<bool, SyncError> {
+    // A scanned `TPF1:` code against the account's pinned IK. `Matches` and `Differs` count as `words_compared` and
+    // `account_words_differ` do; anyone else's code says nothing about the account.
+    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
         let _ = (account, text);
         unimplemented("keys.compare_qr")
+    }
+
+    // The account's words didn't match the person's. Nothing is wrapped to `shown`, the IK of the words they saw, until
+    // a later comparison matches or its key changes (0056, Pins).
+    async fn account_words_differ(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let _ = (account, shown);
+        unimplemented("keys.account_words_differ")
+    }
+
+    // The person compared the account's words another way, as on a call. `shown` is the IK of the words they saw: one
+    // this device no longer pins, one replaced since, or other keys on offer, refuses it (0163).
+    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+        let _ = (account, shown);
+        unimplemented("keys.words_compared")
     }
 
     // An open key-change alert: the IK pinned and the one offered, each with its words, to compare before accepting.
@@ -752,6 +773,8 @@ pub struct HeldRestart {
     pub signer: AccountId,
     pub signer_ik: Ed25519Public,
     pub words: Fingerprint,
+    // The signer may be on no roster, so their row can't say it.
+    pub words_differed: bool,
 }
 
 // R' as a draft, with the devices a rotation can keep, ticked by default when they can be kept.
@@ -771,10 +794,21 @@ pub struct KeyChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Fingerprint {
+    pub ik: Ed25519Public,
     // Words 0 to 5 of the account's fingerprint.
     pub words: Vec<String>,
     // `TPF1:` and 52 Base32 symbols.
     pub qr: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScannedCode {
+    Matches,
+    Differs,
+    // This account's own.
+    Own,
+    // Another person's this device pinned.
+    Someone(AccountId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -792,24 +826,56 @@ pub struct KeyNotice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KeyNoticeKind {
     // "Ana replaced her recovery key."
-    RecoveryKeyReplaced { account: AccountId },
+    RecoveryKeyReplaced {
+        account: AccountId,
+    },
     // An alert in every team the account is in.
-    KeysChanged { account: AccountId },
-    TeamKeyRestarted { team: TeamId },
+    KeysChanged {
+        account: AccountId,
+    },
+    TeamKeyRestarted {
+        team: TeamId,
+    },
     // "The team key was started over by Ana. Compare her words before using it." (0064)
-    RestartHeld { team: TeamId, signer: AccountId },
-    ResetPending { reset: ResetId },
+    RestartHeld {
+        team: TeamId,
+        signer: AccountId,
+    },
+    ResetPending {
+        reset: ResetId,
+    },
     // A kind 3 reset a restore lost, which this device proposes again only after a fresh step-up (0065).
-    ResetWaitsForStepUp { reset: ResetId },
-    ResetEnded { reset: ResetId, state: ResetState },
-    DeviceRemoved { device: DeviceRowId },
+    ResetWaitsForStepUp {
+        reset: ResetId,
+    },
+    // With `replace_recovery_key` the server may have gone back to a backup since the keys before the reset, so a
+    // teammate may refuse the new ones until the person replaces the recovery key (0051, Restore).
+    ResetEnded {
+        reset: ResetId,
+        state: ResetState,
+        replace_recovery_key: bool,
+    },
+    DeviceRemoved {
+        device: DeviceRowId,
+    },
     // A wrap or version addressed to one of this account's superseded `av`s: the member copied its certificate again.
-    SupersededWrap { team: TeamId },
+    SupersededWrap {
+        team: TeamId,
+    },
     // A key object at a held id with other fields, or another record at an anchored version.
-    Conflict { scope: ScopeName },
-    ScopeStopped { scope: ScopeName, cause: StoppedCause },
-    ScopeEnded { scope: ScopeName },
-    Locked { cause: LockCause },
+    Conflict {
+        scope: ScopeName,
+    },
+    ScopeStopped {
+        scope: ScopeName,
+        cause: StoppedCause,
+    },
+    ScopeEnded {
+        scope: ScopeName,
+    },
+    Locked {
+        cause: LockCause,
+    },
 }
 
 // What a pull served for the key layer, in revision order on a delta page; a snapshot's go in as one set once the
@@ -1135,6 +1201,9 @@ pub enum MemberKeyStatus {
     Holder,
     // A key-change alert: nothing is wrapped to it until re-confirmed.
     Alert,
+    // Its words didn't match, here or on the device that approved this one, or the two devices pinned other keys for
+    // it. No other keys are on offer: the person compares the pinned ones again (0163).
+    WordsDiffer,
     // Its newest certificate is of a suite this build does not know (0051, Key suites).
     UpdateNeeded,
 }

@@ -15,7 +15,7 @@ struct TeamRestartSelectionTests {
     private let service = FakeTeamKeysService()
 
     private func fingerprint(_ words: [String]) -> FingerprintInfo {
-        FingerprintInfo(words: words, qr: F.qr)
+        FingerprintInfo(ik: words.joined(), words: words, qr: F.qr)
     }
 
     @Test("Nobody is included before their words loaded and the person said they match")

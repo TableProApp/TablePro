@@ -16,7 +16,7 @@ use tablepro_sync::api::transport::{
 };
 use uuid::Uuid;
 
-use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord, sealed};
+use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord, applied, sealed};
 
 const MAX_CHANGES: usize = 500;
 const MAX_CHANGE_SET: usize = 10_000;
@@ -129,7 +129,9 @@ impl FakeClient {
             .any(|(change, wrote)| wrote.is_some() && change.kind.as_str() == "key.version");
         if change_set && applied.iter().any(Option::is_some) {
             self.bind_rows(&mut state, owner, batch, proof_key(&batch.proof));
-            delete_older_blobs(&mut state, owner, &batch.changes);
+            if let ScopeOwner::Personal(account) = owner {
+                applied::personal_set(&mut state, account, &self.device_row, &batch.changes);
+            }
         }
         if applied.iter().any(Option::is_some) {
             let mut answer = stored.unwrap_or(StoredAnswer {
@@ -790,7 +792,7 @@ fn step<'a>(state: &'a State, account: AccountId, request: &str, step: &str) -> 
     live(state, account, "key.sas").find(|record| record.record_id == id)
 }
 
-fn text<'a>(record: &'a StoredRecord, member: &str) -> Option<&'a str> {
+pub(crate) fn text<'a>(record: &'a StoredRecord, member: &str) -> Option<&'a str> {
     record.fields.as_ref()?.get(member)?.as_str()
 }
 
@@ -1140,22 +1142,6 @@ fn conflict(record: Option<&StoredRecord>) -> ChangeOutcome {
 
 fn rejected(code: RejectedCode) -> (ChangeOutcome, bool) {
     (ChangeOutcome::Rejected { code }, false)
-}
-
-// Each recovery blob below a certificate that just applied goes for good (0051, Lifecycle and audit).
-fn delete_older_blobs(state: &mut State, owner: ScopeOwner, changes: &[Change]) {
-    let applied = changes.iter().find_map(|change| {
-        (change.kind.as_str() == "key.account")
-            .then(|| KeyRecordId::parse(KeyKind::Account, &change.record_id).ok())
-            .flatten()
-    });
-    let (Some(KeyRecordId::Account { av: newest, .. }), Some(data)) = (applied, state.scopes.get_mut(&owner)) else {
-        return;
-    };
-    data.records.retain(|(kind, id), _| {
-        kind != "key.recovery"
-            || !matches!(KeyRecordId::parse(KeyKind::Recovery, id), Ok(KeyRecordId::Recovery { av, .. }) if av < newest)
-    });
 }
 
 // A change set applies whole or not at all: the rejected change keeps its code, every other answers `change_set`.

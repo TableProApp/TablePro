@@ -9,7 +9,8 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::key_flows::{
     AccountDevice, ApprovalRequest, ApprovalSession, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, HeldRestart,
     KeyChange, KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, PendingReset, RecoveryKeyDraft,
-    ResetKind, ResetState, ReviewedDevice, SessionEnd, SessionPhase, SessionRole, SignOutOutcome, TypedBack,
+    ResetKind, ResetState, ReviewedDevice, ScannedCode, SessionEnd, SessionPhase, SessionRole, SignOutOutcome,
+    TypedBack,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyVersionState, StoppedCause};
@@ -19,7 +20,7 @@ use super::keys::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, FingerprintInfo, FinishOutcomeTag, GenesisOutcomeTag,
     HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, KeyVersionStateTag,
     MemberKeyStatusTag, PendingResetInfo, RecoveryKeyDraftInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo,
-    SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, TeamRoleTag,
+    ScannedCodeInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag, TeamRoleTag,
 };
 
 fn malformed(what: &'static str) -> SyncError {
@@ -131,9 +132,23 @@ impl From<SignOutOutcome> for SignOutOutcomeTag {
     }
 }
 
+impl From<ScannedCode> for ScannedCodeInfo {
+    fn from(code: ScannedCode) -> Self {
+        match code {
+            ScannedCode::Matches => Self::Matches,
+            ScannedCode::Differs => Self::Differs,
+            ScannedCode::Own => Self::Own,
+            ScannedCode::Someone(account) => Self::Someone {
+                account: account.to_wire(),
+            },
+        }
+    }
+}
+
 impl From<Fingerprint> for FingerprintInfo {
     fn from(fingerprint: Fingerprint) -> Self {
         Self {
+            ik: b64::encode(&fingerprint.ik.0),
             words: fingerprint.words,
             qr: fingerprint.qr,
         }
@@ -206,9 +221,14 @@ impl From<KeyNoticeKind> for KeyNoticeKindTag {
             },
             KeyNoticeKind::ResetPending { reset } => Self::ResetPending { reset: reset.to_wire() },
             KeyNoticeKind::ResetWaitsForStepUp { reset } => Self::ResetWaitsForStepUp { reset: reset.to_wire() },
-            KeyNoticeKind::ResetEnded { reset, state } => Self::ResetEnded {
+            KeyNoticeKind::ResetEnded {
+                reset,
+                state,
+                replace_recovery_key,
+            } => Self::ResetEnded {
                 reset: reset.to_wire(),
                 state: state.into(),
+                replace_recovery_key,
             },
             KeyNoticeKind::DeviceRemoved { device } => Self::DeviceRemoved { device: device.0 },
             KeyNoticeKind::SupersededWrap { team } => Self::SupersededWrap { team: team_text(team) },
@@ -357,6 +377,7 @@ impl From<MemberKeyStatus> for MemberKeyStatusTag {
             MemberKeyStatus::AwaitingConfirmation => Self::AwaitingConfirmation,
             MemberKeyStatus::Holder => Self::Holder,
             MemberKeyStatus::Alert => Self::Alert,
+            MemberKeyStatus::WordsDiffer => Self::WordsDiffer,
             MemberKeyStatus::UpdateNeeded => Self::UpdateNeeded,
         }
     }
@@ -381,6 +402,7 @@ impl From<HeldRestart> for HeldRestartInfo {
             signer: restart.signer.to_wire(),
             signer_ik: b64::encode(&restart.signer_ik.0),
             words: restart.words.into(),
+            words_differed: restart.words_differed,
         }
     }
 }

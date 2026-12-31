@@ -155,6 +155,7 @@ internal static partial class Mapping
                 Native.MemberKeyStatusTag.AwaitingConfirmation => MemberKeyStatus.AwaitingConfirmation,
                 Native.MemberKeyStatusTag.Holder => MemberKeyStatus.Holder,
                 Native.MemberKeyStatusTag.Alert => MemberKeyStatus.Alert,
+                Native.MemberKeyStatusTag.WordsDiffer => MemberKeyStatus.WordsDiffer,
                 Native.MemberKeyStatusTag.UpdateNeeded => MemberKeyStatus.UpdateNeeded,
                 _ => MemberKeyStatus.NoKeys,
             },

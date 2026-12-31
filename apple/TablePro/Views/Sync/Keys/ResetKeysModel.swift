@@ -28,6 +28,8 @@ internal struct ResetCancelRequest: Identifiable, Equatable {
 internal struct ResetNotice: Identifiable, Equatable {
     enum Kind: Equatable {
         case ended(ResetStateTag)
+        // The server may have gone back to a backup before the reset, so a teammate may refuse the new keys (core ADR 0051).
+        case endedAfterRestore
         // A kind 3 reset a server restore lost, which goes up again only after a fresh step-up (core ADR 0065).
         case waitsForStepUp(reset: String)
     }
@@ -41,6 +43,13 @@ internal struct ResetNotice: Identifiable, Equatable {
         case .ended(.superseded): String(localized: "The key reset ended without changing your keys.")
         case .ended(.active): String(localized: "Your keys were reset.")
         case .ended(.pending): String(localized: "A key reset is waiting.")
+        case .endedAfterRestore:
+            [
+                String(localized: "Your keys were reset."),
+                String(
+                    localized: "The server may have gone back to a backup before this reset. If a teammate can't confirm you, replace your recovery key."
+                ),
+            ].joined(separator: "\n\n")
         case .waitsForStepUp: String(localized: "A server restore lost your key reset. Confirm it's you to ask for it again.")
         }
     }
@@ -49,7 +58,7 @@ internal struct ResetNotice: Identifiable, Equatable {
         switch kind {
         case .ended(.active): .success
         case .ended: .info
-        case .waitsForStepUp: .warning
+        case .endedAfterRestore, .waitsForStepUp: .warning
         }
     }
 }
@@ -215,7 +224,8 @@ internal final class ResetKeysModel: ObservableObject {
             guard current == generation else { return }
             self.notices = notices.compactMap { notice -> ResetNotice? in
                 switch notice.kind {
-                case .resetEnded(_, let state): ResetNotice(id: notice.id, kind: .ended(state))
+                case .resetEnded(_, .active, true): ResetNotice(id: notice.id, kind: .endedAfterRestore)
+                case .resetEnded(_, let state, _): ResetNotice(id: notice.id, kind: .ended(state))
                 case .resetWaitsForStepUp(let reset): ResetNotice(id: notice.id, kind: .waitsForStepUp(reset: reset))
                 default: nil
                 }
