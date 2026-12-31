@@ -272,10 +272,15 @@ internal static class KeyDialogs
                 body.Children.Add(Paragraph(message));
             }
 
-            dialog.PrimaryButtonText = string.Empty;
-            dialog.SecondaryButtonText = string.Empty;
+            // Each poll renders the words again, and a button without its text is hidden and loses the focus.
+            if (flow.Step != ApprovalStep.Compare)
+            {
+                dialog.PrimaryButtonText = string.Empty;
+                dialog.SecondaryButtonText = string.Empty;
+                dialog.DefaultButton = ContentDialogButton.Primary;
+            }
+
             dialog.CloseButtonText = Strings.Get(flow.HasEnded ? "KeysDone" : "Cancel");
-            dialog.DefaultButton = ContentDialogButton.Primary;
             switch (flow.Step)
             {
                 case ApprovalStep.Reviewing when picked is not null:
