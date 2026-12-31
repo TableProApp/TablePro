@@ -143,6 +143,12 @@ impl KeyService {
         })
     }
 
+    // Also before a pass read the vault, whose row then says no more than `Reading`.
+    pub(super) async fn key_requested(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let mut txn = self.begin().await?;
+        Ok(self.requested(&mut *txn, vault).await?.is_some())
+    }
+
     async fn drop_request(&self, mut txn: Box<dyn StateTxn>, vault: TeamId) -> Result<(), SyncError> {
         txn.delete(&RowKey::VaultRequest(vault)).await?;
         txn.commit().await?;
@@ -312,6 +318,10 @@ impl KeyService {
         }
         let judged = self.judge_team(&mut *txn, vault).await?;
         txn.commit().await?;
+        // What the pull held back until then opens in the next pass.
+        if judged.joined() {
+            self.hooks().pass_soon();
+        }
         self.tell_judged(&judged).await
     }
 
@@ -327,8 +337,11 @@ impl KeyService {
 
     // Whether this device has the key to give, or starts it, and someone new would take it from here.
     async fn hands_on(&self, vault: TeamId) -> Result<bool, SyncError> {
+        if self.key_requested(vault).await? {
+            return Ok(true);
+        }
         match self.vault_status(vault).await? {
-            Some(VaultKey::Starting { .. } | VaultKey::Held { newcomers_wait: None }) => return Ok(true),
+            Some(VaultKey::Held { newcomers_wait: None }) => return Ok(true),
             // This device's next pass changes the key, for them too.
             Some(VaultKey::Held {
                 newcomers_wait: Some(VaultKeyEnd::Opens { people }),

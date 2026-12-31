@@ -450,6 +450,12 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.request_vault_key")
     }
 
+    // Whether this device was asked to start the vault's key and hasn't yet.
+    async fn starts_vault_key(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let _ = vault;
+        Ok(false)
+    }
+
     // This person just put `account` in the vault. True when this device has its key, or starts it, and wraps it to them
     // once it read them there, since the person compared them before and no alert is open (0160). Not remembered across a
     // restart.

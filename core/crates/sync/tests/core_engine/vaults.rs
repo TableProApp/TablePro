@@ -13,6 +13,7 @@ use tablepro_sync_testing::service::ScopeOwner;
 
 use super::device::Device;
 use super::harness::new_account;
+use super::team_library_sealed::joined;
 
 struct Team {
     server: Arc<FakeServer>,
@@ -138,6 +139,8 @@ async fn someone_put_in_before_the_key_starts_gets_it_too() {
     let put = |role| t.maker.sync.put_vault_person(vault, t.other.account, role);
 
     assert_eq!(put(Role::Editor).await.unwrap(), VaultAdded::KeyFollows);
+    let risk = t.maker.sync.vault_removal_risk(vault, t.other.account).await.unwrap();
+    assert_eq!(risk, None);
     t.maker.pass().await;
     t.maker.pass().await;
     t.other.pass().await;
@@ -466,7 +469,12 @@ async fn a_vault_with_a_key_is_the_owner_s_to_delete_after_a_step_up() {
 // A renamed first vault shows its new name, and an offline start still knows which team a vault is in.
 #[tokio::test]
 async fn an_offline_start_knows_each_vaults_name_and_its_team() {
-    let t = team().await;
+    let mut t = team_before_the_owner_has_keys().await;
+    t.owner.genesis().await;
+    let dir = tempfile::tempdir().unwrap();
+    let account = new_account();
+    t.server.set_role(t.id, account, Some(Role::Member));
+    t.maker = joined(&t.server, account, "dev_library", dir.path()).await;
     compare(&t.maker, t.owner.account).await;
     let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
     t.owner.sync.rename_vault(t.id, "Everyone".to_owned()).await.unwrap();

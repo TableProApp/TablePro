@@ -54,6 +54,10 @@ async fn shared() -> Shared {
     let published = publish(&maker, vault, vec![query(FIRST, "Users", "select 1")]).await;
     assert_eq!((published.unsent, published.problem), (0, None));
     for device in [&owner, &editor] {
+        // The first pass takes the key once it knows who made the vault, and asks for the one that opens the items.
+        device.wake.take();
+        device.pass().await;
+        assert!(device.wake.take().is_some());
         device.pass().await;
         assert_eq!(sql(device, vault, FIRST).as_deref(), Some("select 1"));
     }

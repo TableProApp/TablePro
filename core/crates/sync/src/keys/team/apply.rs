@@ -47,6 +47,14 @@ pub(crate) struct TeamJudged {
     epoch: Option<EpochId>,
 }
 
+impl TeamJudged {
+    pub(super) fn joined(&self) -> bool {
+        self.events
+            .iter()
+            .any(|event| matches!(event, TeamEvent::Joined { .. }))
+    }
+}
+
 fn parse(record: &PulledRecord) -> Result<KeyObject, KeysError> {
     let fields = record.fields_json.as_deref().ok_or(KeysError::Encoding {
         what: "a key object with no fields",

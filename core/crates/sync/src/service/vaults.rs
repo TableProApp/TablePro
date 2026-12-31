@@ -125,6 +125,7 @@ impl ServiceSync {
         }
         let confirmers = match self.keys.vault_key(vault).await? {
             Some(VaultKey::Held { .. } | VaultKey::Starting { .. }) => return Ok(None),
+            Some(VaultKey::Reading) if self.keys.starts_vault_key(vault).await? => return Ok(None),
             // The person named may have started it since.
             Some(VaultKey::NoKey { by }) if by != account => return Ok(None),
             Some(VaultKey::Unconfirmed {
