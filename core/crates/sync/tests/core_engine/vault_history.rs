@@ -7,16 +7,20 @@ use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::history::{HistoryAccess, ItemVersion, KeptCopy, VersionContent};
-use tablepro_sync::api::ids::DeviceRowId;
-use tablepro_sync::api::key_flows::{RecordBody, TeamFlows};
+use tablepro_sync::api::control::SyncControl;
+use tablepro_sync::api::ids::{DeviceRowId, KindName};
+use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, TeamFlows};
 use tablepro_sync::api::team_library::{
-    TeamEdit, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret, TeamSecrets,
+    TeamConnection, TeamEdit, TeamFolder, TeamItemRef, TeamLibraryControl, TeamPublish, TeamQuery, TeamSecret,
+    TeamSecrets,
 };
 use uuid::Uuid;
 
 use super::device::Device;
+use super::envelope_life::{everyone_catches_up, everyone_has, held_here, passwords, refuse_all, setting, untouched};
 use super::team_library_sealed::{
-    CONNECTION, FIRST, QUERY, SECOND, World, connection, id, publish, publish_connection, query, shared_world, sql,
+    CONNECTION, FIRST, QUERY, SECOND, World, approve_all, connection, id, publish, publish_connection, query,
+    shared_world, sql,
 };
 
 const FOLDER: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00F1;
@@ -553,4 +557,246 @@ async fn an_item_in_conflict_waits_for_its_answer_before_a_restore() {
 
     assert_eq!(refused.code(), "sync.team_library.in_conflict");
     assert!(matches!(world.open(FIRST).await.2, RecordBody::Fields(fields) if fields["query"] == "select 30"));
+}
+
+// A version the owner's device wrote goes under the key in force, at that key's next revision.
+#[tokio::test]
+async fn a_version_from_before_a_key_change_comes_back_under_the_new_key() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
+    for device in [&world.owner, &world.editor, &world.owner, &world.editor] {
+        device.pass().await;
+    }
+    let first = digest(&versions(&world.editor, &world).await[0]);
+
+    restore(&world.editor, &world, first).await.unwrap();
+
+    let (kv, rv, body) = world.open(FIRST).await;
+    assert_eq!((kv.get(), rv.get()), (2, 1));
+    assert!(matches!(body, RecordBody::Fields(fields) if fields["query"] == "select 1"));
+}
+
+const LIBRARY_CONNECTION: &str = "library_connection";
+const PORT: u16 = 5432;
+const MOVED: u16 = 6432;
+
+fn shop() -> TeamItemRef {
+    TeamItemRef {
+        kind: TeamLibraryKind::Connection,
+        id: id(CONNECTION),
+    }
+}
+
+// The connection as the server has it.
+async fn vault_has(world: &World) -> (Value, Value) {
+    let asked = RecordToOpen {
+        kind: KindName::of(Kind::LibraryConnection),
+        wire_id: id(CONNECTION),
+        fields: world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap(),
+    };
+    let mut opened = world
+        .owner
+        .keys
+        .open_team_records(world.team, vec![asked])
+        .await
+        .unwrap();
+    let RecordBody::Fields(fields) = opened.records.remove(0).unwrap().body else {
+        panic!("the connection is there")
+    };
+    (fields["name"].clone(), fields["port"].clone())
+}
+
+fn here(device: &Device, world: &World) -> (Value, Value) {
+    let held = held_here(device, world).unwrap_or_default();
+    (held["name"].clone(), held["port"].clone())
+}
+
+async fn asks(device: &Device) -> usize {
+    device.sync.approvals().await.unwrap().len()
+}
+
+// Everyone has the connection at the old port with a password. Each of the owner's saves is long after the one before.
+async fn shop_world() -> World {
+    let world = world().await;
+    publish_connection(&world.owner, world.team, connection("Shop", PORT, setting("s3cret"))).await;
+    for device in [&world.editor, &world.viewer] {
+        device.pass().await;
+        approve_all(device).await;
+        device.pass().await;
+    }
+    world
+}
+
+async fn owner_saves(world: &World, copy: TeamConnection) {
+    world.server.advance_clock(HOUR_US);
+    world.owner.pass().await;
+    let saved = publish_connection(&world.owner, world.team, copy).await;
+    assert_eq!((saved.unsent, saved.problem), (0, None));
+}
+
+// The editor's computer keeps the old port: the person hasn't answered, or said no.
+async fn not_taken(world: &World, refused: bool) {
+    world.editor.pass().await;
+    assert_eq!(asks(&world.editor).await, 1);
+    if refused {
+        refuse_all(&world.editor).await;
+    }
+}
+
+async fn restore_shop(world: &World, name: &str, port: u16) -> TeamPublish {
+    let listed = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    let chosen = listed.iter().find_map(|version| match &version.content {
+        VersionContent::Readable { digest, fields } if fields["name"] == name && fields["port"] == port => Some(*digest),
+        _ => None,
+    });
+    world
+        .editor
+        .sync
+        .restore_version(world.team, &shop(), chosen.unwrap())
+        .await
+        .unwrap()
+}
+
+// Someone broke the address, and a person who didn't take it puts the old one back for everyone.
+#[tokio::test]
+async fn a_restore_over_a_move_this_device_did_not_take_puts_the_old_port_back() {
+    for refused in [false, true] {
+        for renamed in [false, true] {
+            let case = format!("refused {refused}, renamed {renamed}");
+            let world = shop_world().await;
+            let name = if renamed { "Shop 2" } else { "Shop" };
+            owner_saves(&world, connection(name, MOVED, untouched())).await;
+            not_taken(&world, refused).await;
+
+            let restored = restore_shop(&world, "Shop", PORT).await;
+
+            assert!(restored.edits > 0, "{case}: {restored:?}");
+            assert_eq!((restored.unsent, restored.problem), (0, None), "{case}");
+            assert_eq!(vault_has(&world).await, (json!("Shop"), json!(PORT)), "{case}");
+            assert_eq!(here(&world.editor, &world), (json!("Shop"), json!(PORT)), "{case}");
+            assert_eq!(asks(&world.editor).await, 0, "{case}");
+            everyone_catches_up(&world).await;
+            assert_eq!(here(&world.owner, &world), (json!("Shop"), json!(PORT)), "{case}");
+
+            // The answer was for that change. The same one made again asks again.
+            owner_saves(&world, connection("Shop", MOVED, untouched())).await;
+            world.editor.pass().await;
+            world.editor.pass().await;
+            assert_eq!(asks(&world.editor).await, 1, "{case}");
+            assert_eq!(vault_has(&world).await, (json!("Shop"), json!(MOVED)), "{case}");
+        }
+    }
+}
+
+// The version has the port the vault has now, so the restore says nothing about it.
+#[tokio::test]
+async fn a_restore_leaves_open_what_it_doesn_t_change() {
+    for refused in [false, true] {
+        let world = shop_world().await;
+        owner_saves(&world, connection("Shop", MOVED, untouched())).await;
+        owner_saves(&world, connection("Shop 2", MOVED, untouched())).await;
+        not_taken(&world, refused).await;
+        assert_eq!(here(&world.editor, &world), (json!("Shop 2"), json!(PORT)));
+
+        let restored = restore_shop(&world, "Shop", MOVED).await;
+        world.editor.pass().await;
+
+        assert_eq!((restored.unsent, restored.problem), (0, None), "refused {refused}");
+        assert_eq!(vault_has(&world).await, (json!("Shop"), json!(MOVED)), "refused {refused}");
+        assert_eq!(here(&world.editor, &world), (json!("Shop"), json!(PORT)), "refused {refused}");
+        assert_eq!(asks(&world.editor).await, usize::from(!refused), "refused {refused}");
+    }
+}
+
+// The push is cut. The next one, after a restart too, still says what the person chose; dropping it instead takes nothing
+// the person did not take.
+#[tokio::test]
+async fn a_restore_that_waits_to_go_up_keeps_its_answer_until_it_is_dropped() {
+    for refused in [false, true] {
+        for (restarts, drops) in [(false, false), (true, false), (false, true)] {
+            let case = format!("refused {refused}, restarts {restarts}, drops {drops}");
+            let mut world = shop_world().await;
+            owner_saves(&world, connection("Shop 2", MOVED, untouched())).await;
+            not_taken(&world, refused).await;
+            world.editor.wire.cut_next_push();
+            let restored = restore_shop(&world, "Shop", PORT).await;
+            assert!(restored.unsent > 0, "{case}: {restored:?}");
+            assert_eq!(vault_has(&world).await, (json!("Shop 2"), json!(MOVED)), "{case}");
+
+            if drops {
+                world.editor.sync.discard_team_edits(Some(world.team)).await.unwrap();
+            }
+            if restarts {
+                world.editor = world.editor.restarted().await;
+            }
+            world.editor.pass().await;
+            world.editor.pass().await;
+
+            assert_eq!(here(&world.editor, &world).1, json!(PORT), "{case}");
+            let there = if drops {
+                (json!("Shop 2"), json!(MOVED))
+            } else {
+                (json!("Shop"), json!(PORT))
+            };
+            assert_eq!(vault_has(&world).await, there, "{case}");
+            assert_eq!(asks(&world.editor).await, usize::from(drops), "{case}");
+        }
+    }
+}
+
+// The connection is new to this device, which holds all of it back.
+#[tokio::test]
+async fn a_restore_over_a_connection_this_device_never_took_goes_up() {
+    for refused in [false, true] {
+        let world = world().await;
+        publish_connection(&world.owner, world.team, connection("Shop", PORT, setting("s3cret"))).await;
+        owner_saves(&world, connection("Shop", MOVED, untouched())).await;
+        not_taken(&world, refused).await;
+        assert_eq!(held_here(&world.editor, &world), None);
+
+        let restored = restore_shop(&world, "Shop", PORT).await;
+
+        assert_eq!((restored.unsent, restored.problem), (0, None), "refused {refused}");
+        assert_eq!(vault_has(&world).await, (json!("Shop"), json!(PORT)), "refused {refused}");
+        assert_eq!(here(&world.editor, &world), (json!("Shop"), json!(PORT)), "refused {refused}");
+        assert_eq!(asks(&world.editor).await, 0, "refused {refused}");
+    }
+}
+
+// Nobody's password is sealed for a place it wasn't typed for.
+#[tokio::test]
+async fn a_restored_address_takes_no_password_typed_for_the_one_it_replaces() {
+    for refused in [false, true] {
+        let world = shop_world().await;
+        owner_saves(&world, connection("Shop", MOVED, setting("newer"))).await;
+        not_taken(&world, refused).await;
+
+        restore_shop(&world, "Shop", PORT).await;
+        everyone_catches_up(&world).await;
+
+        assert_eq!(vault_has(&world).await.1, json!(PORT), "refused {refused}");
+        assert_eq!(passwords(&world.editor, &world).await, ["s3cret"], "refused {refused}");
+        for device in [&world.owner, &world.viewer] {
+            assert!(passwords(device, &world).await.is_empty(), "refused {refused}, {:?}", device.row);
+        }
+    }
+}
+
+// The person typed it for the old port, and it waited because the port was in review.
+#[tokio::test]
+async fn a_password_that_waited_with_the_old_port_goes_up_with_its_restore() {
+    for refused in [false, true] {
+        let world = shop_world().await;
+        world.editor.wire.cut_next_push();
+        let typed = publish_connection(&world.editor, world.team, connection("Shop", PORT, setting("typed"))).await;
+        assert!(typed.unsent > 0);
+        owner_saves(&world, connection("Shop", MOVED, untouched())).await;
+        not_taken(&world, refused).await;
+
+        restore_shop(&world, "Shop", PORT).await;
+        everyone_catches_up(&world).await;
+
+        everyone_has(&world, "Shop", PORT, "typed", &format!("refused {refused}")).await;
+    }
 }
