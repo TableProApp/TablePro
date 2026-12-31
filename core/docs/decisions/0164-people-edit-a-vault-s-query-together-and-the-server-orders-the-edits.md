@@ -24,8 +24,8 @@ This record covers the merge, which is the crate `core/crates/live-text`, and wh
 - **A log** is the numbered list of batches since a base text. **A batch** is one sealed edit, with `after`: the number of the last batch its writer had seen.
 - **The server numbers a batch and does not refuse it for being behind.** Each device adjusts it past the ones its writer had not seen, in the order of the numbers. All take the same steps, so all get the same text. In a simulation with a round trip of 200 ms, a server that refused made one batch in a hundred wait 23 seconds or more. This one took 0.6.
 - **A device has one batch on its way at a time,** and sends the same bytes again until it is answered. It counts its batches, and the count is sealed in and goes to the server too.
-- **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone else. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
-- **The server looks for a repeat before anything else.** A batch it has numbered gets that number again, also after a mark. If it refused the second copy, the text would go in twice.
+- **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone but its owner. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
+- **The server looks for a repeat before anything else.** A batch it has numbered gets that number again, also after a mark. If it refused the second copy, the text would go in twice. It never answers "repeat" for a count it has not numbered, since the device would then wait for a batch that never comes.
 - **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET. With no stream the app polls.
 
 ### Two inserts at one place
@@ -54,7 +54,7 @@ A batch that does not fit takes its number and changes nothing. Every device dec
 
 The server refuses the second kind before it gives a number. The core has the same rule, because one slip of the server would otherwise split the texts for good. A mark only has to pass the first two, as it does on the server.
 
-**What a batch costs is looked at before the work.** Without the two rules in the middle, 37 bytes that never count could take each device a second, and 437 of them could follow. Now that is under a microsecond, and the most any one message takes is about 16 ms on an M-series Mac, a cursor message with 100 selections included. An honest device is a few batches behind, and what comes back is built again on the newest text, where it passes almost nothing.
+**What a batch costs is looked at before the work.** Without the two rules in the middle, 37 bytes that never count could take each device a second, and 437 of them could follow. Now that is under a microsecond, and the dearest messages take 13 to 14 ms at the median on a busy M-series Mac, with single peaks up to 25 ms. An honest device is a few batches behind, and what comes back is built again on the newest text, where it passes almost nothing.
 
 ### A batch that comes back
 
@@ -79,8 +79,8 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 **The way back is to join again:**
 
 1. The device sends one more cursor message, with its hash and no selections. Otherwise the other one never finds out, and everyone who joins again splits with it.
-2. It leaves, and joins as a new session from the newest snapshot and the batches after it. The server drops the cursor message of a session that has ended.
-3. If the log's text is not the one the person had, the app shows both. What the person picks goes in as an edit. The rest stays in a loose tab. Nothing is merged by itself here.
+2. It leaves, and joins as a new session from the newest snapshot and the batches after it. The server ends the old session before the new one may write. From then on it refuses the old one's batches and drops its cursor messages. A late batch would land on top of the text the person put back: `SELECT 1 FROM t FROM t`.
+3. If the log's text is not the one the person had, the app shows both. What the person picks goes in as an edit. The rest stays in a loose tab. Nothing is merged by itself here. The app keeps the old session's state until the person has picked.
 
 **The newest snapshot is the text of the log for everyone who joins, also when it is the wrong one.** Then the people who were right split as well, come back by the same snapshot, and have one text again. Their own text is still in their editor, so the mistake is an edit away from being put right. This needs three rules:
 
@@ -88,7 +88,9 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 - The next one comes with the next mark. Any session whose role writes may send it, except one that has split. As a rule it is whoever sent the last batch.
 - A session that joined compares its text with someone's before it writes a snapshot, unless it is alone.
 
-An app that keeps writing wrong snapshots, or wrong hashes, stops the others each time. We take that over a rule that hides a real difference. It could delete the whole draft as well, and here nobody loses text. The owner can take the person out.
+**A wrong snapshot can go unseen.** If everyone with the right text has left, the next person gets the wrong one, and no hash is there to differ. The app tells a person who joins alone from a snapshot that nobody has confirmed this text.
+
+An app that keeps writing wrong snapshots, or wrong hashes, stops the others each time. We take that over a rule that hides a real difference. It could delete the whole draft as well, and here everyone who is there keeps the text in their editor. The owner can take the person out.
 
 ### The format
 
@@ -111,7 +113,7 @@ The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts
 
 - **The hash says so only when its batch counted.** `Applied::saving` leaves it out otherwise, and so does the list in a snapshot.
 - **The server numbers one adoption for each saved version,** by a tag beside the sealed batch, as `mark` is. If it numbered two, the text would be in twice. The device that was too late drops its batch. It never put the change in its own text, so there is nothing to undo.
-- **An adoption that did not count can be sent again.** The server can't see that, so the next one for the same tag names the number of the one before, and the server takes it only if that is still the last one. Of two devices that try again, one gets in.
+- **An adoption that did not count can be sent again.** The server can't see that, so the next one for the same tag names the number of the one before, and the server takes it only if that is still the last one. Of two devices that try again, one gets in. A device tries again only after it has seen the first one not count, and once its text has matched someone's.
 
 ### The text
 
@@ -132,6 +134,7 @@ The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts
 - **A cursor message goes out only when nothing of ours waits for a number,** since its positions are for a numbered text. Typing brings its own caret.
 - **After a crash** a device needs the shape of up to 500 batches back, besides its position, text and typing. Otherwise it can't place a batch written before its own position. `State::write` has it all, with a version of its own. The app stores it before each batch goes out, and stores it sealed, since the query is in it. The order matters: a state from before the batch was built still has that typing as not sent, and the text gets it twice. The device can go on from there, since it counts on behind what the log has under its id.
 - **A state from a newer version of the app is kept,** not deleted or written over. Typing that never went out may be in it.
+- **The app shows `TooLong`, `Stopped` and `Split`.** In each of them the others don't have what this person sees.
 - **An open word of an input method** can make a batch wait: `Session::touches` says whether it would change text there, before it is taken.
 - **Two texts become an edit** by lines, then by words in the lines that changed. Three texts merge when nobody changed the same line. If they did, the person is asked, as today.
 
@@ -142,7 +145,7 @@ Everyone in a session holds the vault's key. The live key and the presence key c
 | Who | Can | Can't |
 |---|---|---|
 | The server, or whoever has its data | See who has which query open, when each person types and about how much, and who saves. Hold batches back or refuse them. Choose the numbers, which decide who stands first only where something was deleted | Read or change text, cursors or selections. Move, copy or replay a batch. Show two people different histories without the next batch or cursor failing to match |
-| A member with a broken or changed app | Write or delete any text in the draft, which their role allows. Put their text first at a place. Make each device spend up to about 16 ms a message and 33 MB in all with the largest ones. Stop live editing for everyone by a wrong hash or snapshot, until they join again | Crash an app, end the log, replace someone's text unseen, or split the texts without a cursor message showing it |
+| A member with a broken or changed app | Write or delete any text in the draft, which their role allows. Put their text first at a place. Make each device spend 13 to 14 ms a message, 25 ms at worst, and 33 MB in all with the largest ones. Stop live editing for everyone by a wrong hash or snapshot, until they join again. Leave a wrong snapshot that nobody notices, if everyone with the right text has left | Crash an app, end the log, change the text of someone who is there without their editor showing it, or split the texts of people who are there without a cursor message showing it |
 | A member together with the server | Write as another member. All hold one key and nothing is signed, as 0152 accepts for records | |
 | Someone taken out of the vault | Keep what they saw | Read or write anything sealed after the new key |
 | A Viewer | Open batches if the server hands them over, since they hold the key | Get them from an honest server |
