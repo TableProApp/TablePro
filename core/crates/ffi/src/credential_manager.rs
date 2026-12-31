@@ -787,6 +787,14 @@ mod tests {
         assert!(connection.is_stored());
     }
 
+    async fn old_sign_in(manager: &CredentialManager, target: &str, token: &'static str) {
+        let target = target.to_owned();
+        manager
+            .blocking(move || write(&target, token, REFRESH_TOKEN_LABEL))
+            .await
+            .unwrap();
+    }
+
     fn installs() -> (Arc<CredentialManager>, Arc<CredentialManager>) {
         let root = format!("TableProTest-{}", Uuid::new_v4());
         (
@@ -855,7 +863,7 @@ mod tests {
     async fn only_the_store_app_takes_the_sign_in_from_before_sign_ins_had_a_key() {
         let (store, direct) = installs();
         let legacy = format!("{}/{LEGACY_REFRESH_TOKEN_ITEM}", store.root);
-        write(&legacy, "kept from before", REFRESH_TOKEN_LABEL).unwrap();
+        old_sign_in(&store, &legacy, "kept from before").await;
         let theirs = direct.refresh_token("bbbbbbbbbbbbbbbb", true);
 
         let read_by_direct = theirs.load_refresh_token().await.unwrap();
@@ -1194,7 +1202,7 @@ mod tests {
     async fn tablepro_app_s_first_read_moves_the_token_every_sign_in_once_shared() {
         let manager = Arc::new(manager());
         let legacy = format!("{}/{LEGACY_REFRESH_TOKEN_ITEM}", manager.prefix);
-        write(&legacy, "kept from before", REFRESH_TOKEN_LABEL).unwrap();
+        old_sign_in(&manager, &legacy, "kept from before").await;
         let local = manager.refresh_token("bbbbbbbbbbbbbbbb", false);
         let production = manager.refresh_token("aaaaaaaaaaaaaaaa", true);
 
@@ -1202,7 +1210,7 @@ mod tests {
         let moved = production.load_refresh_token().await.unwrap();
         let left = read(&legacy).unwrap();
         let again = production.load_refresh_token().await.unwrap();
-        write(&legacy, "stale", REFRESH_TOKEN_LABEL).unwrap();
+        old_sign_in(&manager, &legacy, "stale").await;
         production.delete_refresh_token().await.unwrap();
         let after_sign_out = (production.load_refresh_token().await.unwrap(), read(&legacy).unwrap());
 
