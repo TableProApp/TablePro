@@ -180,8 +180,9 @@ impl SyncService {
     }
 
     // Writes the version over the copy the vault has now, or brings a deleted item back, and answers as any edit does. No
-    // `edits` means the vault already has it like this. `digest` is the version's as it was shown; `sync.changed` when the
-    // server doesn't have it any more. A connection back at an old address asks for its password again.
+    // `edits` means the vault already has it like this, though this computer can hold another value in review. A value in
+    // review that the version changes for everyone is answered by it. `digest` is the version's as it was shown;
+    // `sync.changed` when the server doesn't have it any more.
     pub async fn restore_item_version(
         &self,
         vault: String,
