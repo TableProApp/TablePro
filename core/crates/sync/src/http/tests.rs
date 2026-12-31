@@ -378,6 +378,81 @@ async fn who_made_each_vault_reads_and_an_odd_entry_costs_only_its_own_vault() {
     assert_eq!(log[0].header("tablepro-sealed-library"), Some("1"));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn each_call_on_a_vault_goes_where_the_server_takes_it() {
+    let (team, vault) = (TeamId(Uuid::from_u128(1)), TeamId(Uuid::from_u128(2)));
+    let id = |team| ScopeName::Team(team).wire();
+    let one = format!(
+        r#"{{"id":"{}","team":"{}","name":"Payments","role":"admin","people":[
+            {{"account":"{ACCOUNT_TYPEID}","role":"viewer","has_seat":true,"has_keys":false}}],
+            "creator":"{ACCOUNT_TYPEID}","has_key":false,"unused":true}}"#,
+        id(vault),
+        id(team)
+    );
+    let list = |more: &str| format!(r#"{{"vaults":[{one}],"limits":{{"vaults":20,"key_holders":500}}{more}}}"#);
+    let answers = [
+        list(r#","creation_open":false"#),
+        list(""),
+        one.clone(),
+        one.clone(),
+        one.clone(),
+        String::new(),
+        String::new(),
+        String::new(),
+    ];
+    let (api, log) = server(move |index, _| ok(answers[index].clone()));
+    let (transport, _) = transport(&api).await;
+    let account = wire::account(ACCOUNT_TYPEID).unwrap();
+
+    let closed = transport.vaults(team).await.unwrap();
+    let older = transport.vaults(team).await.unwrap();
+    let made = transport
+        .create_vault(team, "Payments".to_owned(), IdempotencyKey::parse("k").unwrap(), key())
+        .await
+        .unwrap();
+    transport
+        .rename_vault(vault, "A \"b\"".to_owned(), key())
+        .await
+        .unwrap();
+    transport
+        .put_vault_person(vault, account, Role::Editor, key())
+        .await
+        .unwrap();
+    for proof in [Proof::Dpop(key()), Proof::None] {
+        transport.remove_vault_person(vault, account, proof).await.unwrap();
+    }
+    transport.delete_vault(vault, key()).await.unwrap();
+
+    assert_eq!((closed.limit, closed.creation_open), (Some(20), Some(false)));
+    assert_eq!(older.creation_open, None);
+    assert_eq!(older.vaults, std::slice::from_ref(&made));
+    assert_eq!(made.role, Some(Role::Admin));
+    assert_eq!((made.people[0].role, made.people[0].has_seat), (Role::Member, true));
+    assert_eq!((made.maker, made.unused), (VaultMaker::Account(account), true));
+    let log = log.lock().unwrap();
+    let person = format!("/v2/sync/vaults/{}/people/{ACCOUNT_TYPEID}", id(vault));
+    let calls: Vec<(&str, &str)> = log[2..]
+        .iter()
+        .map(|sent| (sent.method.as_str(), sent.target.as_str()))
+        .collect();
+    assert_eq!(
+        calls,
+        [
+            ("POST", format!("/v2/sync/teams/{}/vaults", id(team)).as_str()),
+            ("PATCH", format!("/v2/sync/vaults/{}", id(vault)).as_str()),
+            ("PUT", person.as_str()),
+            ("DELETE", person.as_str()),
+            ("DELETE", person.as_str()),
+            ("DELETE", format!("/v2/sync/vaults/{}", id(vault)).as_str()),
+        ]
+    );
+    assert_eq!(log[2].header("idempotency-key"), Some("k"));
+    assert_eq!(log[3].body, r#"{"name":"A \"b\""}"#);
+    assert_eq!(log[4].body, r#"{"role":"editor"}"#);
+    assert!(log[5].header("dpop").is_some());
+    assert!(log[6].header("dpop").is_none());
+}
+
 // 0152, Turning it on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() {

@@ -46,7 +46,7 @@ use crate::api::adapter::RecordAdapter;
 use crate::api::error::{AdapterError, StateError, SyncError};
 use crate::api::ids::ScopeName;
 use crate::api::scopes::{Role, ScopePolicies, ScopesBody};
-use crate::api::state::{BaseRow, Row, RowRange, ScopeRow, StateIdentity, Table};
+use crate::api::state::{BaseRow, Row, RowRange, ScopeRow, StateIdentity, Table, TeamScopeRow};
 use crate::api::team_encryption::{
     TeamAccess, TeamConversion, TeamEncryption, TeamEncryptionReadiness, TeamItemDecision, TeamNamedItem,
     TeamRestartPreview,
@@ -472,6 +472,12 @@ impl TeamLibraryControl for ServiceSync {
         let body = session.body.clone();
         drop(session);
         let mut teams = Vec::new();
+        let mut vaults: HashMap<ScopeName, TeamScopeRow> = self
+            .team_scopes()
+            .await?
+            .into_iter()
+            .map(|row| (row.scope, row))
+            .collect();
         let scopes: Vec<(ScopeName, Option<Role>, ScopePolicies)> = match &body {
             Some(body) => body
                 .scopes
@@ -507,8 +513,11 @@ impl TeamLibraryControl for ServiceSync {
                 Some(TeamEncryption::Sealed) if !hidden => self.items_in_the_clear(scope, &bases).await?,
                 _ => 0,
             };
+            let vault = vaults.remove(&scope);
             teams.push(TeamLibraryTeam {
                 team,
+                vault_of: vault.as_ref().filter(|row| row.is_vault()).and_then(|row| row.team),
+                vault_name: vault.and_then(|row| row.name),
                 role,
                 writable: writes(role),
                 syncs_passwords: policies.password_sync != Some(false),

@@ -2915,6 +2915,22 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -10838,6 +10854,94 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_unsent_team_edits(ulong @ptr,RustBuffer @expectedOwner
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_delete_vault(ulong @ptr,RustBuffer @vault
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_make_vault(ulong @ptr,RustBuffer @team,RustBuffer @name
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_only_this_account_has_vault_key(ulong @ptr,RustBuffer @vault
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_put_vault_person(ulong @ptr,RustBuffer @vault,RustBuffer @account,RustBuffer @role
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_remove_vault_person(ulong @ptr,RustBuffer @vault,RustBuffer @account,sbyte @knowing
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_rename_vault(ulong @ptr,RustBuffer @vault,RustBuffer @name
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_team_vaults(ulong @ptr,RustBuffer @team
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_vault_removal_risk(ulong @ptr,RustBuffer @vault,RustBuffer @account
     );
 
     #if NET8_0_OR_GREATER
@@ -21023,6 +21127,94 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_delete_vault(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_make_vault(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_only_this_account_has_vault_key(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_put_vault_person(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_remove_vault_person(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_rename_vault(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_team_vaults(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_vault_removal_risk(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_tablefolderstore_contents(
     );
 
@@ -26450,6 +26642,54 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_unsent_team_edits();
             if (checksum != 57278) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_unsent_team_edits` checksum `57278`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_delete_vault();
+            if (checksum != 6) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_delete_vault` checksum `6`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_make_vault();
+            if (checksum != 29436) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_make_vault` checksum `29436`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_only_this_account_has_vault_key();
+            if (checksum != 46712) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_only_this_account_has_vault_key` checksum `46712`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_put_vault_person();
+            if (checksum != 9899) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_put_vault_person` checksum `9899`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_remove_vault_person();
+            if (checksum != 16336) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_remove_vault_person` checksum `16336`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_rename_vault();
+            if (checksum != 64912) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_rename_vault` checksum `64912`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_team_vaults();
+            if (checksum != 20053) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_team_vaults` checksum `20053`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_vault_removal_risk();
+            if (checksum != 59549) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_vault_removal_risk` checksum `59549`, library returned `{checksum}`");
             }
         }
         {
@@ -41472,6 +41712,22 @@ internal interface ISyncService {
     Task<TeamScopeStatusInfo[]> TeamScopeStatus(TeamLibraryOwnerArg @expectedOwner);
     /// <exception cref="CoreException"></exception>
     Task<UnsentTeamEditInfo[]> UnsentTeamEdits(TeamLibraryOwnerArg @expectedOwner);
+    /// <exception cref="CoreException"></exception>
+    Task DeleteVault(string @vault);
+    /// <exception cref="CoreException"></exception>
+    Task<string> MakeVault(string @team, string @name);
+    /// <exception cref="CoreException"></exception>
+    Task<bool> OnlyThisAccountHasVaultKey(string @vault);
+    /// <exception cref="CoreException"></exception>
+    Task<VaultAddedTag> PutVaultPerson(string @vault, string @account, TeamRoleTag @role);
+    /// <exception cref="CoreException"></exception>
+    Task RemoveVaultPerson(string @vault, string @account, bool @knowing);
+    /// <exception cref="CoreException"></exception>
+    Task RenameVault(string @vault, string @name);
+    /// <exception cref="CoreException"></exception>
+    Task<TeamVaultsInfo> TeamVaults(string @team);
+    /// <exception cref="CoreException"></exception>
+    Task<VaultRemovalRiskInfo?> VaultRemovalRisk(string @vault, string @account);
 }
 internal class SyncService : ISyncService, IDisposable {
     protected ulong pointer;
@@ -43642,6 +43898,170 @@ internal class SyncService : ISyncService, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterSequenceTypeUnsentTeamEditInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task DeleteVault(string @vault) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_delete_vault(thisPtr, FfiConverterString.INSTANCE.Lower(@vault));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<string> MakeVault(string @team, string @name) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_make_vault(thisPtr, FfiConverterString.INSTANCE.Lower(@team), FfiConverterString.INSTANCE.Lower(@name));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterString.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<bool> OnlyThisAccountHasVaultKey(string @vault) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_only_this_account_has_vault_key(thisPtr, FfiConverterString.INSTANCE.Lower(@vault));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_i8(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_i8(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_i8(future),
+        // Lift
+        (result) => FfiConverterBoolean.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<VaultAddedTag> PutVaultPerson(string @vault, string @account, TeamRoleTag @role) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_put_vault_person(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@account), FfiConverterTypeTeamRoleTag.INSTANCE.Lower(@role));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeVaultAddedTag.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task RemoveVaultPerson(string @vault, string @account, bool @knowing) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_remove_vault_person(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@account), FfiConverterBoolean.INSTANCE.Lower(@knowing));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task RenameVault(string @vault, string @name) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_rename_vault(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@name));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<TeamVaultsInfo> TeamVaults(string @team) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_team_vaults(thisPtr, FfiConverterString.INSTANCE.Lower(@team));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeTeamVaultsInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<VaultRemovalRiskInfo?> VaultRemovalRisk(string @vault, string @account) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_vault_removal_risk(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@account));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalTypeVaultRemovalRiskInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -60892,7 +61312,9 @@ internal record TeamLibraryTeamInfo (
     TeamEncryptionTag? Encryption = null, 
     TeamAccessTag? Access = null, 
     uint UnreadableItems = 0u, 
-    uint WaitingItems = 0u
+    uint WaitingItems = 0u, 
+    string? VaultOf = null, 
+    string? VaultName = null
 ) {
 }
 
@@ -60910,7 +61332,9 @@ class FfiConverterTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLibraryTea
             Encryption: FfiConverterOptionalTypeTeamEncryptionTag.INSTANCE.Read(stream),
             Access: FfiConverterOptionalTypeTeamAccessTag.INSTANCE.Read(stream),
             UnreadableItems: FfiConverterUInt32.INSTANCE.Read(stream),
-            WaitingItems: FfiConverterUInt32.INSTANCE.Read(stream)
+            WaitingItems: FfiConverterUInt32.INSTANCE.Read(stream),
+            VaultOf: FfiConverterOptionalString.INSTANCE.Read(stream),
+            VaultName: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
@@ -60925,7 +61349,9 @@ class FfiConverterTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLibraryTea
             + FfiConverterOptionalTypeTeamEncryptionTag.INSTANCE.AllocationSize(value.Encryption)
             + FfiConverterOptionalTypeTeamAccessTag.INSTANCE.AllocationSize(value.Access)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.UnreadableItems)
-            + FfiConverterUInt32.INSTANCE.AllocationSize(value.WaitingItems);
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.WaitingItems)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.VaultOf)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.VaultName);
     }
 
     public override void Write(TeamLibraryTeamInfo value, BigEndianStream stream) {
@@ -60939,6 +61365,8 @@ class FfiConverterTypeTeamLibraryTeamInfo: FfiConverterRustBuffer<TeamLibraryTea
             FfiConverterOptionalTypeTeamAccessTag.INSTANCE.Write(value.Access, stream);
             FfiConverterUInt32.INSTANCE.Write(value.UnreadableItems, stream);
             FfiConverterUInt32.INSTANCE.Write(value.WaitingItems, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.VaultOf, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.VaultName, stream);
     }
 }
 
@@ -61075,6 +61503,40 @@ class FfiConverterTypeTeamPersonAtRiskInfo: FfiConverterRustBuffer<TeamPersonAtR
             FfiConverterBoolean.INSTANCE.Write(value.IsSelf, stream);
             FfiConverterSequenceTypeTeamRiskReasonTag.INSTANCE.Write(value.Reasons, stream);
             FfiConverterSequenceTypeTeamRiskDeviceInfo.INSTANCE.Write(value.Devices, stream);
+    }
+}
+
+
+
+internal record TeamPersonInfo (
+    VaultPersonInfo Person, 
+    TeamRoleTag? Role, 
+    bool HasSeat
+) {
+}
+
+class FfiConverterTypeTeamPersonInfo: FfiConverterRustBuffer<TeamPersonInfo> {
+    public static FfiConverterTypeTeamPersonInfo INSTANCE = new FfiConverterTypeTeamPersonInfo();
+
+    public override TeamPersonInfo Read(BigEndianStream stream) {
+        return new TeamPersonInfo(
+            Person: FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream),
+            Role: FfiConverterOptionalTypeTeamRoleTag.INSTANCE.Read(stream),
+            HasSeat: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TeamPersonInfo value) {
+        return 0
+            + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(value.Person)
+            + FfiConverterOptionalTypeTeamRoleTag.INSTANCE.AllocationSize(value.Role)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasSeat);
+    }
+
+    public override void Write(TeamPersonInfo value, BigEndianStream stream) {
+            FfiConverterTypeVaultPersonInfo.INSTANCE.Write(value.Person, stream);
+            FfiConverterOptionalTypeTeamRoleTag.INSTANCE.Write(value.Role, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasSeat, stream);
     }
 }
 
@@ -61441,6 +61903,44 @@ class FfiConverterTypeTeamUndecidedItemInfo: FfiConverterRustBuffer<TeamUndecide
             FfiConverterSequenceTypeTeamMemberShownInfo.INSTANCE.Write(value.Others, stream);
             FfiConverterBoolean.INSTANCE.Write(value.DestinationChanged, stream);
             FfiConverterTypeTeamUndecidedReasonTag.INSTANCE.Write(value.Reason, stream);
+    }
+}
+
+
+
+internal record TeamVaultsInfo (
+    VaultInfo[] Vaults, 
+    uint? Limit, 
+    bool CanMake, 
+    TeamPersonInfo[]? TeamPeople
+) {
+}
+
+class FfiConverterTypeTeamVaultsInfo: FfiConverterRustBuffer<TeamVaultsInfo> {
+    public static FfiConverterTypeTeamVaultsInfo INSTANCE = new FfiConverterTypeTeamVaultsInfo();
+
+    public override TeamVaultsInfo Read(BigEndianStream stream) {
+        return new TeamVaultsInfo(
+            Vaults: FfiConverterSequenceTypeVaultInfo.INSTANCE.Read(stream),
+            Limit: FfiConverterOptionalUInt32.INSTANCE.Read(stream),
+            CanMake: FfiConverterBoolean.INSTANCE.Read(stream),
+            TeamPeople: FfiConverterOptionalSequenceTypeTeamPersonInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TeamVaultsInfo value) {
+        return 0
+            + FfiConverterSequenceTypeVaultInfo.INSTANCE.AllocationSize(value.Vaults)
+            + FfiConverterOptionalUInt32.INSTANCE.AllocationSize(value.Limit)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CanMake)
+            + FfiConverterOptionalSequenceTypeTeamPersonInfo.INSTANCE.AllocationSize(value.TeamPeople);
+    }
+
+    public override void Write(TeamVaultsInfo value, BigEndianStream stream) {
+            FfiConverterSequenceTypeVaultInfo.INSTANCE.Write(value.Vaults, stream);
+            FfiConverterOptionalUInt32.INSTANCE.Write(value.Limit, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.CanMake, stream);
+            FfiConverterOptionalSequenceTypeTeamPersonInfo.INSTANCE.Write(value.TeamPeople, stream);
     }
 }
 
@@ -62844,6 +63344,98 @@ class FfiConverterTypeUnsyncedInfo: FfiConverterRustBuffer<UnsyncedInfo> {
 
 
 
+internal record VaultInfo (
+    string Id, 
+    string Name, 
+    bool IsFirst, 
+    TeamRoleTag? Role, 
+    VaultMemberInfo[] People, 
+    VaultPersonInfo? MadeBy, 
+    bool HasKey, 
+    bool CanDelete
+) {
+}
+
+class FfiConverterTypeVaultInfo: FfiConverterRustBuffer<VaultInfo> {
+    public static FfiConverterTypeVaultInfo INSTANCE = new FfiConverterTypeVaultInfo();
+
+    public override VaultInfo Read(BigEndianStream stream) {
+        return new VaultInfo(
+            Id: FfiConverterString.INSTANCE.Read(stream),
+            Name: FfiConverterString.INSTANCE.Read(stream),
+            IsFirst: FfiConverterBoolean.INSTANCE.Read(stream),
+            Role: FfiConverterOptionalTypeTeamRoleTag.INSTANCE.Read(stream),
+            People: FfiConverterSequenceTypeVaultMemberInfo.INSTANCE.Read(stream),
+            MadeBy: FfiConverterOptionalTypeVaultPersonInfo.INSTANCE.Read(stream),
+            HasKey: FfiConverterBoolean.INSTANCE.Read(stream),
+            CanDelete: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(VaultInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsFirst)
+            + FfiConverterOptionalTypeTeamRoleTag.INSTANCE.AllocationSize(value.Role)
+            + FfiConverterSequenceTypeVaultMemberInfo.INSTANCE.AllocationSize(value.People)
+            + FfiConverterOptionalTypeVaultPersonInfo.INSTANCE.AllocationSize(value.MadeBy)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasKey)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.CanDelete);
+    }
+
+    public override void Write(VaultInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Id, stream);
+            FfiConverterString.INSTANCE.Write(value.Name, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsFirst, stream);
+            FfiConverterOptionalTypeTeamRoleTag.INSTANCE.Write(value.Role, stream);
+            FfiConverterSequenceTypeVaultMemberInfo.INSTANCE.Write(value.People, stream);
+            FfiConverterOptionalTypeVaultPersonInfo.INSTANCE.Write(value.MadeBy, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasKey, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.CanDelete, stream);
+    }
+}
+
+
+
+internal record VaultMemberInfo (
+    VaultPersonInfo Person, 
+    TeamRoleTag Role, 
+    bool HasSeat, 
+    bool HasKeys
+) {
+}
+
+class FfiConverterTypeVaultMemberInfo: FfiConverterRustBuffer<VaultMemberInfo> {
+    public static FfiConverterTypeVaultMemberInfo INSTANCE = new FfiConverterTypeVaultMemberInfo();
+
+    public override VaultMemberInfo Read(BigEndianStream stream) {
+        return new VaultMemberInfo(
+            Person: FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream),
+            Role: FfiConverterTypeTeamRoleTag.INSTANCE.Read(stream),
+            HasSeat: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasKeys: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(VaultMemberInfo value) {
+        return 0
+            + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(value.Person)
+            + FfiConverterTypeTeamRoleTag.INSTANCE.AllocationSize(value.Role)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasSeat)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasKeys);
+    }
+
+    public override void Write(VaultMemberInfo value, BigEndianStream stream) {
+            FfiConverterTypeVaultPersonInfo.INSTANCE.Write(value.Person, stream);
+            FfiConverterTypeTeamRoleTag.INSTANCE.Write(value.Role, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasSeat, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasKeys, stream);
+    }
+}
+
+
+
 internal record VaultPersonInfo (
     string Account, 
     string? Name, 
@@ -62877,6 +63469,32 @@ class FfiConverterTypeVaultPersonInfo: FfiConverterRustBuffer<VaultPersonInfo> {
             FfiConverterOptionalString.INSTANCE.Write(value.Name, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.Email, stream);
             FfiConverterBoolean.INSTANCE.Write(value.IsSelf, stream);
+    }
+}
+
+
+
+internal record VaultRemovalRiskInfo (
+    VaultPersonInfo[] Confirmers
+) {
+}
+
+class FfiConverterTypeVaultRemovalRiskInfo: FfiConverterRustBuffer<VaultRemovalRiskInfo> {
+    public static FfiConverterTypeVaultRemovalRiskInfo INSTANCE = new FfiConverterTypeVaultRemovalRiskInfo();
+
+    public override VaultRemovalRiskInfo Read(BigEndianStream stream) {
+        return new VaultRemovalRiskInfo(
+            Confirmers: FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(VaultRemovalRiskInfo value) {
+        return 0
+            + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(value.Confirmers);
+    }
+
+    public override void Write(VaultRemovalRiskInfo value, BigEndianStream stream) {
+            FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(value.Confirmers, stream);
     }
 }
 
@@ -83707,6 +84325,42 @@ class FfiConverterTypeValueKind: FfiConverterRustBuffer<ValueKind> {
 
 
 
+internal enum VaultAddedTag: int {
+    KeyFollows,
+    Confirm
+}
+
+class FfiConverterTypeVaultAddedTag: FfiConverterRustBuffer<VaultAddedTag> {
+    public static FfiConverterTypeVaultAddedTag INSTANCE = new FfiConverterTypeVaultAddedTag();
+
+    public override VaultAddedTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return VaultAddedTag.KeyFollows;
+            case 2: return VaultAddedTag.Confirm;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultAddedTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(VaultAddedTag value) {
+        return 4;
+    }
+
+    public override void Write(VaultAddedTag value, BigEndianStream stream) {
+        switch (value) {
+            case VaultAddedTag.KeyFollows: stream.WriteInt(1); break;
+            case VaultAddedTag.Confirm: stream.WriteInt(2); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultAddedTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 internal record VaultAuthRecord {
     
     public record Token: VaultAuthRecord {}
@@ -90008,6 +90662,68 @@ class FfiConverterOptionalTypeTunnelCommandRecord: FfiConverterRustBuffer<Tunnel
 
 
 
+class FfiConverterOptionalTypeVaultPersonInfo: FfiConverterRustBuffer<VaultPersonInfo?> {
+    public static FfiConverterOptionalTypeVaultPersonInfo INSTANCE = new FfiConverterOptionalTypeVaultPersonInfo();
+
+    public override VaultPersonInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(VaultPersonInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize((VaultPersonInfo)value);
+        }
+    }
+
+    public override void Write(VaultPersonInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeVaultPersonInfo.INSTANCE.Write((VaultPersonInfo)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeVaultRemovalRiskInfo: FfiConverterRustBuffer<VaultRemovalRiskInfo?> {
+    public static FfiConverterOptionalTypeVaultRemovalRiskInfo INSTANCE = new FfiConverterOptionalTypeVaultRemovalRiskInfo();
+
+    public override VaultRemovalRiskInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeVaultRemovalRiskInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(VaultRemovalRiskInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeVaultRemovalRiskInfo.INSTANCE.AllocationSize((VaultRemovalRiskInfo)value);
+        }
+    }
+
+    public override void Write(VaultRemovalRiskInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeVaultRemovalRiskInfo.INSTANCE.Write((VaultRemovalRiskInfo)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeAiPolicyTag: FfiConverterRustBuffer<AiPolicyTag?> {
     public static FfiConverterOptionalTypeAiPolicyTag INSTANCE = new FfiConverterOptionalTypeAiPolicyTag();
 
@@ -91923,6 +92639,37 @@ class FfiConverterOptionalSequenceString: FfiConverterRustBuffer<string[]?> {
         } else {
             stream.WriteByte(1);
             FfiConverterSequenceString.INSTANCE.Write((string[])value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalSequenceTypeTeamPersonInfo: FfiConverterRustBuffer<TeamPersonInfo[]?> {
+    public static FfiConverterOptionalSequenceTypeTeamPersonInfo INSTANCE = new FfiConverterOptionalSequenceTypeTeamPersonInfo();
+
+    public override TeamPersonInfo[]? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterSequenceTypeTeamPersonInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(TeamPersonInfo[]? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterSequenceTypeTeamPersonInfo.INSTANCE.AllocationSize((TeamPersonInfo[])value);
+        }
+    }
+
+    public override void Write(TeamPersonInfo[]? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterSequenceTypeTeamPersonInfo.INSTANCE.Write((TeamPersonInfo[])value, stream);
         }
     }
 }
@@ -100794,6 +101541,52 @@ class FfiConverterSequenceTypeTeamPersonAtRiskInfo: FfiConverterRustBuffer<TeamP
 
 
 
+class FfiConverterSequenceTypeTeamPersonInfo: FfiConverterRustBuffer<TeamPersonInfo[]> {
+    public static FfiConverterSequenceTypeTeamPersonInfo INSTANCE = new FfiConverterSequenceTypeTeamPersonInfo();
+
+    public override TeamPersonInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new TeamPersonInfo[length];
+        var readFn = FfiConverterTypeTeamPersonInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(TeamPersonInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeTeamPersonInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(TeamPersonInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeTeamPersonInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypeTeamQueryArg: FfiConverterRustBuffer<TeamQueryArg[]> {
     public static FfiConverterSequenceTypeTeamQueryArg INSTANCE = new FfiConverterSequenceTypeTeamQueryArg();
 
@@ -101431,6 +102224,98 @@ class FfiConverterSequenceTypeUnsentTeamEditInfo: FfiConverterRustBuffer<UnsentT
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeUnsentTeamEditInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeVaultInfo: FfiConverterRustBuffer<VaultInfo[]> {
+    public static FfiConverterSequenceTypeVaultInfo INSTANCE = new FfiConverterSequenceTypeVaultInfo();
+
+    public override VaultInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new VaultInfo[length];
+        var readFn = FfiConverterTypeVaultInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(VaultInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeVaultInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(VaultInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeVaultInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeVaultMemberInfo: FfiConverterRustBuffer<VaultMemberInfo[]> {
+    public static FfiConverterSequenceTypeVaultMemberInfo INSTANCE = new FfiConverterSequenceTypeVaultMemberInfo();
+
+    public override VaultMemberInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new VaultMemberInfo[length];
+        var readFn = FfiConverterTypeVaultMemberInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(VaultMemberInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeVaultMemberInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(VaultMemberInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeVaultMemberInfo.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }

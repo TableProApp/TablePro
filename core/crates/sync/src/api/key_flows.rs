@@ -450,6 +450,30 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.request_vault_key")
     }
 
+    // Whether this device was asked to start the vault's key and hasn't yet.
+    async fn starts_vault_key(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let _ = vault;
+        Ok(false)
+    }
+
+    // This person just put `account` in the vault. True when this device has its key, or starts it, and wraps it to them
+    // once it read them there, since the person compared them before and no alert is open (0160). Not remembered across a
+    // restart.
+    async fn confirm_once_read(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        let _ = (vault, account);
+        Ok(false)
+    }
+
+    // Whom `confirm_once_read` still waits to read.
+    async fn people_to_confirm(&self) -> Vec<(TeamId, AccountId)> {
+        Vec::new()
+    }
+
+    // `account` is taken out again, by this person or someone else.
+    async fn confirm_no_more(&self, vault: TeamId, account: AccountId) {
+        let _ = (vault, account);
+    }
+
     // None for a team's first vault, whose key 0056 covers.
     async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
         let _ = vault;
@@ -1187,6 +1211,11 @@ impl TeamKeys {
             .any(|member| member.account == me && member.role.manages_keys())
             && !others().any(|member| member.role.manages_keys())
             && others().any(|member| member.holder)
+    }
+
+    // Nobody else in it can open what it holds, so it is lost to all of them once this account leaves (0160).
+    pub fn only_holder(&self, me: AccountId) -> bool {
+        self.holder && !self.members.iter().any(|member| member.account != me && member.holder)
     }
 }
 
