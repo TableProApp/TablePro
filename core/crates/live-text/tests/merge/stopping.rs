@@ -257,6 +257,32 @@ fn a_server_that_says_later_never_stops_the_sending() {
     }
 }
 
+// It came too soon, and typing goes on without it. Then it comes in all the same: the server had lost its own answer, or
+// lied.
+#[test]
+fn a_refused_mark_that_got_a_number_after_all_does_no_harm() {
+    let (mut mine, mut theirs) = (session(ME, "ab"), session(OTHER, "ab"));
+    let refused = mine.send(Purpose::Mark).expect("a mark").expect("a mark");
+    mine.refused(refused.count, Refusal::ThisBatch);
+    assert_eq!(mine.delivery(), Delivery::UpToDate);
+    type_at(&mut mine, 2, "!");
+    let batch = post(&mut mine, ME);
+    assert!(batch.count > refused.count);
+    let late = Incoming {
+        from: ME,
+        count: refused.count,
+        ..mark(refused.after)
+    };
+    deliver(&mut [&mut mine, &mut theirs], 1, &late);
+    assert_eq!((mine.text().as_str(), mine.delivery()), ("ab!", Delivery::OnItsWay));
+    assert_eq!(mine.snapshot_text().as_deref(), Some("ab"));
+    deliver(&mut [&mut mine, &mut theirs], 2, &batch);
+    assert_eq!((mine.text().as_str(), theirs.text().as_str()), ("ab!", "ab"));
+    let again = post(&mut mine, ME);
+    deliver(&mut [&mut mine, &mut theirs], 3, &again);
+    assert_eq!((mine.text().as_str(), theirs.text().as_str()), ("ab!", "ab!"));
+}
+
 // The server only sees that it is a mark, and refuses what was written before it. So the devices have to go by the same.
 #[test]
 fn a_mark_that_is_noise_moves_the_window_too() {

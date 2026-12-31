@@ -54,13 +54,14 @@ pub enum Purpose {
 /// Why the server gave a batch no number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// It can't take any batch now, such as while writes are paused, for a rate limit, when a mark came too soon or for a
-    /// 5xx. The batch stays on its way: wait, and send the same bytes again.
+    /// It can't take any batch now, such as while writes are paused, for a rate limit or for a 5xx. The batch stays on
+    /// its way: wait, and send the same bytes again.
     Later,
     /// It was written before a mark or too far behind. `from` is the first position the server takes one from. The next
     /// batch waits for that text and is built on it. If it names no newer position, it is `ThisBatch`.
     Behind { from: u64 },
-    /// Any other reason in the batch itself. It counts as a batch that came back.
+    /// Any other reason in the batch itself. It counts as a batch that came back, unless it is a mark, such as one that
+    /// came too soon: that is dropped, so typing doesn't wait for it.
     ThisBatch,
 }
 
