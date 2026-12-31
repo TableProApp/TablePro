@@ -28,11 +28,11 @@ impl ActivityDialect for MySqlDialect {
             // StarRocks numbers no statement, so it takes the MySQL key.
             MySqlFlavour::MySql | MySqlFlavour::StarRocks => "UNIX_TIMESTAMP() - TIME",
         };
-        let status = self.status_table();
+        let uptime = self.uptime();
         format!(
             "SELECT ID AS process_id, \
              IF(LENGTH(HOST) > 0, CONCAT(HOST, ' ', @@hostname, ':', @@port, ' ', UNIX_TIMESTAMP() - \
-             (SELECT VARIABLE_VALUE FROM {status} WHERE VARIABLE_NAME = 'Uptime')), NULL) AS session_key, \
+             ({uptime})), NULL) AS session_key, \
              IF(INFO IS NULL, NULL, CAST({statement_key} AS CHAR)) AS statement_key, \
              USER AS user_name, DB AS database_name, HOST AS client, \
              COMMAND AS command, STATE AS state, TIME AS seconds, LEFT(INFO, {QUERY_TEXT_LIMIT}) AS query_text \
@@ -74,73 +74,105 @@ impl ActivityDialect for MySqlDialect {
         }
     }
 
-    // MySQL 8.0 removed information_schema.INNODB_LOCKS and INNODB_LOCK_WAITS in favor of performance_schema.
-    // Group solely by requesting thread id so every waiting session yields one row even under ONLY_FULL_GROUP_BY.
+    // InnoDB says which session waits for a row or a table, and the session's state says it for a metadata, global or
+    // user lock. Only MySQL 8.0 and later say who holds one of those. A prepared XA transaction is thread 0, or a
+    // metadata lock whose owner has no thread. trx_wait_started is in the system's zone, whatever the session's is.
     fn lock_waits_sql(&self) -> Option<String> {
-        if self.mysql_at_least((8, 0, 0)) {
-            Some(format!(
-                "SELECT rt.trx_mysql_thread_id, \
-                 CAST(GROUP_CONCAT(DISTINCT bt.trx_mysql_thread_id ORDER BY bt.trx_mysql_thread_id SEPARATOR ',') AS CHAR), \
-                 MIN(CONCAT_WS('.', dl.OBJECT_SCHEMA, dl.OBJECT_NAME)), \
-                 MIN(dl.LOCK_TYPE), \
-                 MIN(dl.LOCK_MODE), \
-                 TIMESTAMPDIFF(SECOND, MIN(rt.trx_wait_started), CONVERT_TZ(NOW(), @@session.time_zone, 'SYSTEM')), \
-                 MIN(p.USER), \
-                 MIN(p.DB), \
-                 LEFT(COALESCE(MIN(p.INFO), MIN(rt.trx_query)), {QUERY_TEXT_LIMIT}) \
-                 FROM performance_schema.data_lock_waits w \
-                 JOIN information_schema.INNODB_TRX rt ON rt.trx_id = w.REQUESTING_ENGINE_TRANSACTION_ID \
-                 JOIN information_schema.INNODB_TRX bt ON bt.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID \
-                 LEFT JOIN performance_schema.data_locks dl \
-                 ON dl.ENGINE = w.ENGINE \
-                 AND dl.ENGINE_LOCK_ID = w.REQUESTING_ENGINE_LOCK_ID \
-                 AND dl.ENGINE_TRANSACTION_ID = w.REQUESTING_ENGINE_TRANSACTION_ID \
-                 LEFT JOIN information_schema.PROCESSLIST p ON p.ID = rt.trx_mysql_thread_id \
-                 WHERE rt.trx_mysql_thread_id <> CONNECTION_ID() \
-                 AND bt.trx_mysql_thread_id > 0 \
-                 GROUP BY rt.trx_mysql_thread_id \
-                 ORDER BY MIN(rt.trx_wait_started) IS NULL, MIN(rt.trx_wait_started) ASC, rt.trx_mysql_thread_id"
-            ))
-        } else {
-            Some(format!(
-                "SELECT rt.trx_mysql_thread_id, \
-                 CAST(GROUP_CONCAT(DISTINCT bt.trx_mysql_thread_id ORDER BY bt.trx_mysql_thread_id SEPARATOR ',') AS CHAR), \
-                 MIN(dl.lock_table), \
-                 MIN(dl.lock_type), \
-                 MIN(dl.lock_mode), \
-                 TIMESTAMPDIFF(SECOND, MIN(rt.trx_wait_started), CONVERT_TZ(NOW(), @@session.time_zone, 'SYSTEM')), \
-                 MIN(p.USER), \
-                 MIN(p.DB), \
-                 LEFT(COALESCE(MIN(p.INFO), MIN(rt.trx_query)), {QUERY_TEXT_LIMIT}) \
-                 FROM information_schema.INNODB_LOCK_WAITS w \
-                 JOIN information_schema.INNODB_TRX rt ON rt.trx_id = w.requesting_trx_id \
-                 JOIN information_schema.INNODB_TRX bt ON bt.trx_id = w.blocking_trx_id \
-                 LEFT JOIN information_schema.INNODB_LOCKS dl ON dl.lock_id = w.requested_lock_id \
-                 LEFT JOIN information_schema.PROCESSLIST p ON p.ID = rt.trx_mysql_thread_id \
-                 WHERE rt.trx_mysql_thread_id <> CONNECTION_ID() \
-                 AND bt.trx_mysql_thread_id > 0 \
-                 GROUP BY rt.trx_mysql_thread_id \
-                 ORDER BY MIN(rt.trx_wait_started) IS NULL, MIN(rt.trx_wait_started) ASC, rt.trx_mysql_thread_id"
-            ))
+        if self.flavour().is_starrocks() {
+            return None;
         }
+        let LockSource {
+            blockers,
+            relation,
+            lock_type,
+            mode,
+            joins,
+        } = match self.mysql_at_least((8, 0, 1)) {
+            true => performance_schema_locks(),
+            false => information_schema_locks(),
+        };
+        Some(format!(
+            "SELECT p.ID, {blockers}, {relation}, \
+             COALESCE({lock_type}, IF(t.trx_id IS NULL, REPLACE(p.STATE, 'Waiting for ', ''), NULL)), {mode}, \
+             COALESCE(GREATEST(TIMESTAMPDIFF(SECOND, t.trx_wait_started, \
+             CONVERT_TZ(UTC_TIMESTAMP(), '+00:00', 'SYSTEM')), 0), p.TIME) AS waited, \
+             p.USER, p.DB, LEFT(p.INFO, {QUERY_TEXT_LIMIT}) \
+             FROM information_schema.PROCESSLIST p \
+             LEFT JOIN information_schema.INNODB_TRX t ON t.trx_mysql_thread_id = p.ID AND t.trx_state = 'LOCK WAIT' \
+             {joins} \
+             WHERE (t.trx_id IS NOT NULL OR p.STATE LIKE 'Waiting for % lock' OR p.STATE = 'User lock') \
+             AND p.ID <> CONNECTION_ID() \
+             ORDER BY waited DESC, p.ID"
+        ))
     }
 
     fn uptime_sql(&self) -> Option<&'static str> {
-        Some(if self.mysql_at_least((5, 7, 6)) {
-            "SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'"
-        } else {
-            "SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Uptime'"
-        })
+        Some(self.uptime())
     }
 }
 
 impl MySqlDialect {
-    fn status_table(&self) -> &'static str {
-        if self.mysql_at_least((5, 7, 6)) {
-            "performance_schema.global_status"
-        } else {
-            "information_schema.GLOBAL_STATUS"
+    fn uptime(&self) -> &'static str {
+        match self.mysql_at_least((5, 7, 6)) {
+            true => "SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'",
+            false => "SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Uptime'",
         }
+    }
+}
+
+/// What `lock_waits_sql` reads about a wait beside `p`, its session, and `t`, its InnoDB transaction.
+struct LockSource {
+    blockers: String,
+    relation: &'static str,
+    lock_type: &'static str,
+    mode: &'static str,
+    joins: &'static str,
+}
+
+// A metadata lock waits for each granted lock it conflicts with, and behind an exclusive one still asked for.
+fn performance_schema_locks() -> LockSource {
+    const EXCLUSIVE: &str = "('EXCLUSIVE', 'SHARED_NO_READ_WRITE')";
+    const CONFLICTS: &str = "(('SHARED_WRITE', 'SHARED_READ_ONLY'), ('SHARED_READ_ONLY', 'SHARED_WRITE'), \
+         ('SHARED_WRITE', 'SHARED_NO_WRITE'), ('SHARED_NO_WRITE', 'SHARED_WRITE'), \
+         ('SHARED_UPGRADABLE', 'SHARED_NO_WRITE'), ('SHARED_NO_WRITE', 'SHARED_UPGRADABLE'), \
+         ('SHARED_UPGRADABLE', 'SHARED_UPGRADABLE'), ('SHARED_NO_WRITE', 'SHARED_NO_WRITE'), \
+         ('INTENTION_EXCLUSIVE', 'SHARED'), ('SHARED', 'INTENTION_EXCLUSIVE'))";
+    LockSource {
+        blockers: format!(
+            "COALESCE(\
+             (SELECT GROUP_CONCAT(DISTINCT b.trx_mysql_thread_id) FROM performance_schema.data_lock_waits w \
+             JOIN information_schema.INNODB_TRX b ON b.trx_id = w.BLOCKING_ENGINE_TRANSACTION_ID \
+             WHERE w.REQUESTING_ENGINE_TRANSACTION_ID = t.trx_id), \
+             (SELECT GROUP_CONCAT(DISTINCT COALESCE(h.PROCESSLIST_ID, 0)) FROM performance_schema.metadata_locks b \
+             LEFT JOIN performance_schema.threads h ON h.THREAD_ID = b.OWNER_THREAD_ID \
+             WHERE b.OBJECT_TYPE = m.OBJECT_TYPE AND b.OBJECT_SCHEMA <=> m.OBJECT_SCHEMA \
+             AND b.OBJECT_NAME <=> m.OBJECT_NAME AND NOT b.OWNER_THREAD_ID <=> m.OWNER_THREAD_ID \
+             AND IF(b.LOCK_STATUS = 'GRANTED', \
+             b.LOCK_TYPE IN {EXCLUSIVE} OR m.LOCK_TYPE IN {EXCLUSIVE} OR (m.LOCK_TYPE, b.LOCK_TYPE) IN {CONFLICTS}, \
+             b.LOCK_TYPE IN {EXCLUSIVE} AND m.LOCK_TYPE NOT IN {EXCLUSIVE})))"
+        ),
+        relation: "COALESCE(CONCAT(l.OBJECT_SCHEMA, '.', l.OBJECT_NAME), \
+                   IF(m.OBJECT_TYPE = 'TABLE', CONCAT(m.OBJECT_SCHEMA, '.', m.OBJECT_NAME), NULL))",
+        lock_type: "l.LOCK_TYPE",
+        mode: "COALESCE(l.LOCK_MODE, m.LOCK_TYPE)",
+        joins: "LEFT JOIN performance_schema.data_locks l ON l.ENGINE_LOCK_ID = t.trx_requested_lock_id \
+                LEFT JOIN performance_schema.threads o ON o.PROCESSLIST_ID = p.ID \
+                LEFT JOIN performance_schema.metadata_locks m \
+                ON m.OWNER_THREAD_ID = o.THREAD_ID AND m.LOCK_STATUS = 'PENDING'",
+    }
+}
+
+// MySQL before 8.0, and every MariaDB.
+fn information_schema_locks() -> LockSource {
+    LockSource {
+        blockers: "(SELECT GROUP_CONCAT(DISTINCT b.trx_mysql_thread_id) FROM information_schema.INNODB_LOCK_WAITS w \
+                   JOIN information_schema.INNODB_TRX b ON b.trx_id = w.blocking_trx_id \
+                   WHERE w.requesting_trx_id = t.trx_id)"
+            .to_owned(),
+        relation: "REPLACE(l.lock_table, '`', '')",
+        lock_type: "l.lock_type",
+        mode: "l.lock_mode",
+        joins: "LEFT JOIN information_schema.INNODB_LOCKS l ON l.lock_id = t.trx_requested_lock_id",
     }
 }
 
@@ -168,45 +200,45 @@ mod tests {
             .expect("a statement")
     }
 
+    fn of_release(flavour: MySqlFlavour, (major, minor, patch): (u32, u32, u32)) -> MySqlDialect {
+        MySqlDialect::new(flavour, &ServerInfo::new("", "", major, minor, patch))
+    }
+
     #[test]
     fn the_uptime_is_read_where_the_release_keeps_it() {
-        let dialect =
-            |flavour, (major, minor, patch)| MySqlDialect::new(flavour, &ServerInfo::new("", "", major, minor, patch));
-        for version in [(5, 7, 6), (8, 4, 0)] {
-            let d = dialect(MySqlFlavour::MySql, version);
-            assert!(d.processes_sql().contains("performance_schema.global_status"));
-            assert_eq!(
-                d.uptime_sql(),
-                Some("SELECT VARIABLE_VALUE FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Uptime'")
-            );
-        }
-        for (flavour, version) in [(MySqlFlavour::MySql, (5, 6, 51)), (MySqlFlavour::MariaDb, (11, 4, 0))] {
-            let d = dialect(flavour, version);
-            assert!(d.processes_sql().contains("information_schema.GLOBAL_STATUS"));
-            assert_eq!(
-                d.uptime_sql(),
-                Some("SELECT VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME = 'Uptime'")
+        for (flavour, version, table) in [
+            (MySqlFlavour::MySql, (5, 7, 6), "performance_schema.global_status"),
+            (MySqlFlavour::MySql, (8, 4, 0), "performance_schema.global_status"),
+            (MySqlFlavour::MySql, (5, 6, 51), "information_schema.GLOBAL_STATUS"),
+            (MySqlFlavour::MariaDb, (11, 4, 0), "information_schema.GLOBAL_STATUS"),
+        ] {
+            let dialect = of_release(flavour, version);
+            assert!(dialect.processes_sql().contains(table), "{flavour:?} {version:?}");
+            assert!(
+                dialect.uptime_sql().is_some_and(|sql| sql.contains(table)),
+                "{flavour:?} {version:?}"
             );
         }
     }
 
     #[test]
-    fn lock_waits_use_data_lock_waits_on_mysql_8_and_innodb_lock_waits_otherwise() {
-        let mysql8 = MySqlDialect::new(MySqlFlavour::MySql, &ServerInfo::new("", "", 8, 0, 36))
-            .lock_waits_sql()
-            .expect("lock waits sql");
-        assert!(mysql8.contains("performance_schema.data_lock_waits"));
-        assert!(mysql8.contains("dl.ENGINE = w.ENGINE"));
-        assert!(mysql8.contains("CONVERT_TZ(NOW(), @@session.time_zone, 'SYSTEM')"));
-        assert!(mysql8.contains("GROUP BY rt.trx_mysql_thread_id"));
-
-        for (flavour, version) in [(MySqlFlavour::MySql, (5, 7, 44)), (MySqlFlavour::MariaDb, (11, 4, 0))] {
-            let sql = MySqlDialect::new(flavour, &ServerInfo::new("", "", version.0, version.1, version.2))
-                .lock_waits_sql()
-                .expect("lock waits sql");
-            assert!(sql.contains("information_schema.INNODB_LOCK_WAITS"), "{flavour:?}");
-            assert!(sql.contains("GROUP BY rt.trx_mysql_thread_id"), "{flavour:?}");
+    fn lock_waits_are_read_where_the_release_keeps_them() {
+        let waits = |flavour, version| of_release(flavour, version).lock_waits_sql();
+        for (flavour, version, kept, removed) in [
+            (MySqlFlavour::MySql, (8, 0, 36), "data_lock_waits", "INNODB_LOCK_WAITS"),
+            (MySqlFlavour::MySql, (5, 7, 44), "INNODB_LOCK_WAITS", "data_lock_waits"),
+            (
+                MySqlFlavour::MariaDb,
+                (11, 4, 0),
+                "INNODB_LOCK_WAITS",
+                "data_lock_waits",
+            ),
+        ] {
+            let sql = waits(flavour, version).expect("a statement");
+            assert!(sql.contains(kept), "{flavour:?} {version:?}");
+            assert!(!sql.contains(removed), "{flavour:?} {version:?}");
         }
+        assert_eq!(waits(MySqlFlavour::StarRocks, (5, 1, 0)), None);
     }
 
     #[test]

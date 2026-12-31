@@ -2,13 +2,16 @@
 
 use std::time::Duration;
 
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessList, ServerProcess};
-use tablepro_core::{Connection, EditorSession, QueryResult, ResultEvent, RowLimit, RunEnd};
+use tablepro_core::admin::{
+    ActivityDialect, LockWait, ProcessAction, ProcessActivity, ProcessList, ServerProcess, uptime_seconds,
+};
+use tablepro_core::{Connection, DriverError, EditorSession, QueryResult, ResultEvent, RowLimit, RunEnd};
 use tablepro_driver_mysql::{MySqlDialect, MySqlFlavour};
-use tablepro_test_fixtures::MysqlFlavour;
+use tablepro_test_fixtures::{MysqlFlavour, MysqlOptions};
 
 use crate::support::{
-    CALL, Events, FLAVOURS, connect, connect_root, run, run_ok, session, session_scalar, start, statement, within,
+    CALL, Events, FLAVOURS, connect, connect_root, run, run_ok, session, session_scalar, start, start_with, statement,
+    within,
 };
 
 fn dialect(flavour: MysqlFlavour, connection: &dyn Connection) -> MySqlDialect {
@@ -251,5 +254,128 @@ async fn an_account_without_the_privilege_reads_its_own_sessions() {
             !seen.iter().any(|process| process.id == others),
             "{flavour:?}: {seen:?}"
         );
+        assert!(waits(&dialect, &*account).await.is_err(), "{flavour:?}");
+    }
+}
+
+async fn waits(dialect: &MySqlDialect, connection: &dyn Connection) -> Result<Vec<LockWait>, DriverError> {
+    let sql = dialect.lock_waits_sql().expect("a statement");
+    let result = connection
+        .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await?;
+    Ok(LockWait::read(&result))
+}
+
+async fn thread_of(session: &dyn EditorSession) -> i64 {
+    id_of(session).await.parse().expect("a thread id")
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_wait_names_its_blocker_its_table_and_its_time() {
+    for flavour in FLAVOURS {
+        let fixture = start_with(MysqlOptions::new(flavour).allowing_plaintext().in_time_zone("EST5")).await;
+        let connection = connect_root(&fixture).await;
+        let dialect = dialect(flavour, &*connection);
+        let (holder, reader) = (session(&*connection).await, session(&*connection).await);
+        let (updating, stuck, altering) = (
+            session(&*connection).await,
+            session(&*connection).await,
+            session(&*connection).await,
+        );
+        run_ok(
+            &*holder,
+            "CREATE TABLE held (id int PRIMARY KEY, note int) ENGINE=InnoDB; INSERT INTO held VALUES (1, 0), (2, 0); \
+             CREATE TABLE plain (id int) ENGINE=InnoDB",
+        )
+        .await;
+        let gone = session(&*connection).await;
+        run_ok(
+            &*gone,
+            "XA START 'gone'; UPDATE held SET note = 1 WHERE id = 2; XA END 'gone'; XA PREPARE 'gone'",
+        )
+        .await;
+        gone.close().await;
+        assert!(waits(&dialect, &*connection).await.expect("no waits").is_empty());
+        run_ok(&*holder, "START TRANSACTION; UPDATE held SET note = 1 WHERE id = 1").await;
+        run_ok(&*reader, "START TRANSACTION; SELECT * FROM plain").await;
+
+        let watching = async {
+            let mut seen = Vec::new();
+            for _ in 0..40 {
+                seen = waits(&dialect, &*connection).await.expect("the lock waits");
+                if seen.len() == 3 && seen.iter().all(|wait| wait.seconds.is_some_and(|waited| waited >= 2)) {
+                    break;
+                }
+                // InnoDB answers from its last snapshot until no one has read it for 100 ms.
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            run_ok(&*holder, "ROLLBACK; XA ROLLBACK 'gone'").await;
+            run_ok(&*reader, "ROLLBACK").await;
+            seen
+        };
+        let (_, _, _, seen) = tokio::join!(
+            run_ok(&*updating, "UPDATE held SET note = 2 WHERE id = 1"),
+            run_ok(&*stuck, "UPDATE held SET note = 2 WHERE id = 2"),
+            run_ok(&*altering, "ALTER TABLE plain ADD note int"),
+            watching
+        );
+
+        assert_eq!(seen.len(), 3, "{flavour:?}: {seen:?}");
+        let (holder, reader) = (thread_of(&*holder).await, thread_of(&*reader).await);
+        let (updating, stuck, altering) = (
+            thread_of(&*updating).await,
+            thread_of(&*stuck).await,
+            thread_of(&*altering).await,
+        );
+        let of = |id| seen.iter().find(|wait| wait.id == id).expect("the waiting session");
+        for wait in &seen {
+            assert!(wait.seconds.is_some_and(|waited| waited < 60), "{flavour:?}: {wait:?}");
+            assert_eq!(wait.user.as_deref(), Some("root"), "{flavour:?}");
+            assert_eq!(wait.database.as_deref(), Some(fixture.database()), "{flavour:?}");
+        }
+        for (id, blocker) in [(updating, holder), (stuck, 0)] {
+            let wait = of(id);
+            assert_eq!(wait.blocked_by, [blocker], "{flavour:?}: {wait:?}");
+            assert_eq!(wait.relation.as_deref(), Some("tablepro.held"), "{flavour:?}");
+            assert_eq!(wait.lock_type.as_deref(), Some("RECORD"), "{flavour:?}");
+            assert!(
+                wait.mode.as_deref().is_some_and(|mode| mode.starts_with('X')),
+                "{flavour:?}: {wait:?}"
+            );
+        }
+        let wait = of(altering);
+        assert_eq!(wait.lock_type.as_deref(), Some("table metadata lock"), "{flavour:?}");
+        assert_eq!(
+            wait.query.as_deref(),
+            Some("ALTER TABLE plain ADD note int"),
+            "{flavour:?}"
+        );
+        match flavour {
+            MysqlFlavour::Mysql => {
+                assert_eq!(wait.blocked_by, [reader]);
+                assert_eq!(wait.relation.as_deref(), Some("tablepro.plain"));
+                assert_eq!(wait.mode.as_deref(), Some("EXCLUSIVE"));
+            }
+            MysqlFlavour::Mariadb => assert!(wait.blocked_by.is_empty(), "{wait:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn the_uptime_is_the_time_since_the_server_started() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let connection = connect(&fixture, false).await;
+        let sql = dialect(flavour, &*connection).uptime_sql().expect("a statement");
+
+        let result = connection
+            .query_bound(&statement(sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+            .await
+            .expect("the uptime");
+
+        let uptime = uptime_seconds(&result).expect("whole seconds");
+        assert!((0..600).contains(&uptime), "{flavour:?}: {uptime}");
     }
 }

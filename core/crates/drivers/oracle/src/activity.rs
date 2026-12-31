@@ -6,6 +6,7 @@ use tablepro_core::admin::{
 use crate::dialect::{OracleDialect, string_literal};
 use crate::errors::oracle_number;
 
+const HAS_CONTAINERS: u32 = 12;
 const CANCELS_SQL: u32 = 18;
 const NO_SUCH_SESSION: [u32; 2] = [26, 30];
 const NO_SUCH_STATEMENT: u32 = 866;
@@ -15,12 +16,6 @@ impl ActivityDialect for OracleDialect {
     // Oracle hands a session's id to the next login with another serial number, and counts both for each instance. A
     // wait outside the Idle class holds the statement up. V$SQL has a row for each way the statement was planned.
     fn processes_sql(&self) -> String {
-        let text = |id: &str| {
-            format!(
-                "(SELECT SUBSTR(q.sql_fulltext, 1, {QUERY_TEXT_LIMIT}) FROM sys.v_$sql q WHERE q.sql_id = s.{id} \
-                 AND ROWNUM = 1)"
-            )
-        };
         format!(
             "SELECT TO_CHAR(s.sid) AS process_id, \
              s.serial# || ' ' || SYS_CONTEXT('USERENV', 'INSTANCE') || ' ' || \
@@ -37,8 +32,8 @@ impl ActivityDialect for OracleDialect {
              LEFT JOIN sys.v_$sqlcommand c ON c.command_type = s.command \
              WHERE s.type = 'USER' AND s.sid <> SYS_CONTEXT('USERENV', 'SID') \
              ORDER BY s.last_call_et DESC, s.sid",
-            text("sql_id"),
-            text("prev_sql_id")
+            statement_text("sql_id"),
+            statement_text("prev_sql_id")
         )
     }
 
@@ -85,34 +80,41 @@ impl ActivityDialect for OracleDialect {
         }
     }
 
-    // Wrap numeric columns in TO_CHAR so Oracle's unprecised NUMBER values do not decode as Decimal, which integer_of
-    // ignores.
+    // P1 of an enqueue carries the mode asked for and P2 of a TM enqueue the table. An id counts for its instance and an
+    // object id for its container, so another instance's blocker has none and another container's table no name.
     fn lock_waits_sql(&self) -> Option<String> {
+        let here = match self.major_version() >= HAS_CONTAINERS {
+            true => " AND s.con_id = SYS_CONTEXT('USERENV', 'CON_ID')",
+            false => "",
+        };
         Some(format!(
             "SELECT TO_CHAR(s.sid), \
-             TO_CHAR(s.blocking_session), \
-             CASE WHEN s.row_wait_obj# > 0 THEN o.object_name END, \
-             s.wait_class, \
-             s.event, \
-             TO_CHAR(s.seconds_in_wait), \
-             s.username, \
-             s.schemaname, \
-             (SELECT SUBSTR(q.sql_fulltext, 1, {QUERY_TEXT_LIMIT}) FROM sys.v_$sql q \
-             WHERE q.sql_id = s.sql_id AND ROWNUM = 1) \
+             CASE WHEN s.blocking_session_status = 'VALID' AND s.blocking_instance = SYS_CONTEXT('USERENV', 'INSTANCE') \
+             THEN TO_CHAR(s.blocking_session) END, \
+             (SELECT o.owner || '.' || o.object_name FROM sys.all_objects o WHERE o.object_id = \
+             CASE WHEN s.event LIKE 'enq: TM%' THEN s.p2 WHEN s.event LIKE 'enq: TX%' THEN s.row_wait_obj# END{here}), \
+             REPLACE(s.event, 'enq: '), \
+             CASE WHEN s.event LIKE 'enq: %' THEN DECODE(BITAND(s.p1, 65535), 1, 'Null', 2, 'Row Share', \
+             3, 'Row Exclusive', 4, 'Share', 5, 'Share Row Exclusive', 6, 'Exclusive') END, \
+             TO_CHAR(FLOOR(s.wait_time_micro / 1000000)), \
+             s.username, s.schemaname, {} \
              FROM sys.v_$session s \
-             LEFT JOIN sys.all_objects o ON o.object_id = s.row_wait_obj# AND s.row_wait_obj# > 0 \
-             WHERE s.type = 'USER' \
-             AND s.blocking_session IS NOT NULL \
-             AND s.blocking_session > 0 \
-             AND s.blocking_session_status = 'VALID' \
-             AND s.sid <> SYS_CONTEXT('USERENV', 'SID') \
-             ORDER BY s.seconds_in_wait DESC, s.sid"
+             WHERE s.type = 'USER' AND s.state = 'WAITING' AND s.sid <> SYS_CONTEXT('USERENV', 'SID') \
+             AND (s.event LIKE 'enq: %' OR s.event IN ('library cache lock', 'library cache pin')) \
+             ORDER BY s.wait_time_micro DESC, s.sid",
+            statement_text("sql_id")
         ))
     }
 
     fn uptime_sql(&self) -> Option<&'static str> {
-        Some("SELECT TO_CHAR(FLOOR((SYSDATE - startup_time) * 86400)) FROM sys.v_$instance")
+        Some("SELECT TO_CHAR(ROUND((SYSDATE - startup_time) * 86400)) FROM sys.v_$instance")
     }
+}
+
+fn statement_text(id: &str) -> String {
+    format!(
+        "(SELECT SUBSTR(q.sql_fulltext, 1, {QUERY_TEXT_LIMIT}) FROM sys.v_$sql q WHERE q.sql_id = s.{id} AND ROWNUM = 1)"
+    )
 }
 
 fn first_word(key: Option<&str>) -> Option<&str> {
@@ -207,21 +209,10 @@ mod tests {
     }
 
     #[test]
-    fn lock_waits_and_uptime_qualify_views_and_format_numbers_as_text() {
-        let dialect = OracleDialect::new(19);
-        let locks = dialect.lock_waits_sql().expect("lock waits sql");
-        assert!(locks.contains("sys.v_$session"));
-        assert!(locks.contains("sys.v_$sql"));
-        assert!(locks.contains("sys.all_objects"));
-        assert!(locks.contains("s.blocking_session_status = 'VALID'"));
-        assert!(locks.contains("TO_CHAR(s.sid)"));
-        assert!(locks.contains("TO_CHAR(s.blocking_session)"));
-        assert!(locks.contains("TO_CHAR(s.seconds_in_wait)"));
-        assert!(locks.contains("s.blocking_session > 0"));
+    fn only_a_server_with_containers_is_asked_for_one() {
+        let waits = |major| OracleDialect::new(major).lock_waits_sql().expect("a statement");
 
-        assert_eq!(
-            dialect.uptime_sql(),
-            Some("SELECT TO_CHAR(FLOOR((SYSDATE - startup_time) * 86400)) FROM sys.v_$instance")
-        );
+        assert!(!waits(11).contains("con_id"));
+        assert!(waits(12).contains("con_id"));
     }
 }
