@@ -1,6 +1,6 @@
 // Who a change of the key keeps when nobody is waited for (0163): the people whose place in the vault goes back to this
-// account or to whoever started the key, through signatures none of whose keys changed since. A lost computer may have
-// signed the rest, and someone confirms those again.
+// account, to whoever started the key or to a signer compared here, through signatures none of whose keys changed since.
+// A lost computer may have signed the rest, and someone confirms those again.
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
@@ -164,7 +164,7 @@ pub(crate) async fn no_longer_vouched(
 
     let mut next: Vec<usize> = Vec::new();
     for signed in &stays.signed {
-        if signed_as_compared(facts, signed).await? && !keys_changed_after(facts, signed.by, signed.av).await? {
+        if signed_as_compared(facts, signed).await? {
             next.push(signed.stay);
         }
     }
@@ -204,7 +204,8 @@ pub(crate) async fn no_longer_vouched(
 }
 
 // Whether this person compared the key the version was signed under. One that key replaced doesn't count, endorsed or not:
-// a server can make up what came before a key (0163).
+// a server can make up what came before a key (0163). Removing a computer leaves that key as it was, so the signer stays,
+// and each person they let in is checked by itself.
 async fn signed_as_compared(facts: &mut dyn TeamFacts, signed: &Signed) -> Result<bool, SyncError> {
     let Some(pin) = facts.pin(signed.by).await?.filter(|pin| pin.compared && !pin.alert) else {
         return Ok(false);

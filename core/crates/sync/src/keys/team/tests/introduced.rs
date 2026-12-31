@@ -276,7 +276,7 @@ async fn a_comparison_counts_only_for_the_keys_a_version_was_signed_with() {
     let mut lost = taken_on_the_words_of_m();
     lost.compared = vec![lost.m.id];
     moved(&mut lost.m);
-    assert_eq!(lost.left_out(2).await, [lost.m.id, lost.x.id]);
+    assert_eq!(lost.left_out(2).await, [lost.x.id]);
 
     for endorsed in [true, false] {
         let mut other = taken_on_the_words_of_m();

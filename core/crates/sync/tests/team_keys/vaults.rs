@@ -408,7 +408,7 @@ async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
 }
 
 // The account part of a removal goes through, and the vault's rotation waits for the next sync.
-async fn removes_a_device(device: &Device, recovery: SecretString, vault: TeamId) {
+pub(super) async fn removes_a_device(device: &Device, recovery: SecretString, vault: TeamId) {
     let scope = RowKey::Scope(ScopeName::Team(vault));
     let Some(Row::Scope(row)) = device.get(scope).await else {
         unreachable!("no scope row");

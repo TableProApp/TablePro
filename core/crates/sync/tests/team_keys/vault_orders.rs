@@ -27,7 +27,7 @@ use tablepro_sync_testing::service::{FakeServer, ScopeOwner};
 
 use super::flows::new_team;
 use super::harness::{Device, new_account, stored_certificate, typed_back};
-use super::vaults::{member_with_recovery, pass, read_epoch};
+use super::vaults::{member_with_recovery, pass, read_epoch, removes_a_device};
 
 const NAMES: [&str; 5] = ["owner", "creator", "admin", "second", "editor"];
 const OWNER: usize = 0;
@@ -1143,6 +1143,48 @@ async fn whoever_the_owner_compared_to_take_the_key_keeps_it() {
         let account = world.people[who].account;
         assert!(given.iter().any(|(to, _)| *to == account), "{} lost it", NAMES[who]);
     }
+    assert_eq!(world.broken, Vec::<String>::new());
+}
+
+// The Owner compared the admin's identity key, which removing a device leaves as it was. Whom the admin let in before may
+// be the lost device's doing.
+#[tokio::test]
+async fn whoever_the_owner_compared_keeps_the_key_after_removing_a_device() {
+    let (admin, editor) = (2, 4);
+    let confirm = |by, who| Step::Confirm { by, who };
+    let steps = [
+        confirm(CREATOR, admin),
+        Step::Sync(admin),
+        confirm(admin, editor),
+        Step::Due,
+        Step::Sync(admin),
+        Step::Sync(OWNER),
+        Step::Compare { by: OWNER, who: admin },
+        Step::NewComputer(CREATOR),
+        Step::Role(CREATOR, None),
+    ];
+    let mut world = World::new(true).await;
+    for step in steps {
+        world.take(step).await;
+    }
+    let state = |world: &World| {
+        let (versions, given) = world.on_server();
+        let (newest, signed) = versions.last_key_value().unwrap();
+        let mut has: Vec<(usize, u32)> = given.iter().map(|(to, av)| (world.who(*to), av.get())).collect();
+        has.sort_unstable();
+        (newest.get(), world.who(signed.by), has)
+    };
+    assert_eq!(
+        state(&world),
+        (2, admin, vec![(OWNER, 1), (CREATOR, 1), (admin, 1), (editor, 1)])
+    );
+
+    let person = &world.people[admin];
+    removes_a_device(&person.computers[0].device, person.recovery.clone(), world.vault).await;
+    world.current = None;
+    world.sync(OWNER).await;
+
+    assert_eq!(state(&world), (3, OWNER, vec![(OWNER, 1), (admin, 2)]));
     assert_eq!(world.broken, Vec::<String>::new());
 }
 
