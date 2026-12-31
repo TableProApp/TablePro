@@ -6,6 +6,7 @@ use tablepro_core::ui_model::{
     TransferOutcome, TransferOverall, Unavailable,
 };
 
+use tablepro_core::grid;
 use tablepro_core::{SafeModeLevel, SafeModeTile};
 
 use crate::error::ErrorInfo;
@@ -496,6 +497,22 @@ pub fn evaluate_table_auto_refresh(gate: TableAutoRefreshGateArg) -> TableAutoRe
     .into()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HexDumpInfo {
+    pub text: String,
+    pub left_out: u64,
+}
+
+#[uniffi::export]
+pub fn hex_dump(bytes: Vec<u8>, edit_budget: u64) -> HexDumpInfo {
+    let budget = usize::try_from(edit_budget).unwrap_or(usize::MAX);
+    let (text, left_out) = grid::hex_dump(&bytes, budget);
+    HexDumpInfo {
+        text,
+        left_out: left_out as u64,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,5 +728,19 @@ mod tests {
                 pause: TableAutoRefreshPauseTag::Editing
             }
         );
+    }
+
+    #[test]
+    fn hex_dump_forwards_to_core_and_reports_left_out_bytes() {
+        let info = hex_dump(b"Hello, TablePro!".to_vec(), 1_000);
+        assert_eq!(info.left_out, 0);
+        assert_eq!(
+            info.text,
+            "00000000  48 65 6c 6c 6f 2c 20 54  61 62 6c 65 50 72 6f 21  |Hello, TablePro!|"
+        );
+
+        let cut = hex_dump(vec![0u8; 40], 100);
+        assert_eq!(cut.left_out, 24);
+        assert_eq!(cut.text.lines().count(), 1);
     }
 }
