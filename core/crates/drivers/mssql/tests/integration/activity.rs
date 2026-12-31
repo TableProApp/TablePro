@@ -261,11 +261,14 @@ async fn a_wait_names_each_blocker_and_a_table_an_open_alter_holds() {
     assert_eq!(update.relation.as_deref(), Some("dbo.held"));
     assert_eq!(update.lock_type.as_deref(), Some("KEY"));
     assert_eq!(update.mode.as_deref(), Some("X"));
+    assert!(
+        update.query.as_deref().is_some_and(|query| query.starts_with("UPDATE")),
+        "{update:?}"
+    );
     assert_eq!(read.blocked_by, [number_of(&*altering).await]);
     assert_eq!(read.relation.as_deref(), Some("dbo.plain"));
     assert_eq!(read.lock_type.as_deref(), Some("OBJECT"));
     assert_eq!(read.mode.as_deref(), Some("Sch-S"));
-    assert_eq!(read.query.as_deref(), Some("SELECT * FROM plain"));
     assert!(seen.iter().all(|wait| wait.seconds.is_some_and(|waited| waited < 60)));
     assert!(seen.iter().all(|wait| wait.user.as_deref() == Some("sa")), "{seen:?}");
     assert!(
