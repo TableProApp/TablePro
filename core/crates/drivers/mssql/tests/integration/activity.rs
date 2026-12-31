@@ -2,7 +2,9 @@
 
 use std::time::Duration;
 
-use tablepro_core::admin::{ActivityDialect, ProcessAction, ProcessActivity, ProcessList, ServerProcess};
+use tablepro_core::admin::{
+    ActivityDialect, LockWait, ProcessAction, ProcessActivity, ProcessList, ServerProcess, uptime_seconds,
+};
 use tablepro_core::{Connection, EditorSession, QueryResult, ResultEvent, RowLimit};
 use tablepro_driver_mssql::MssqlDialect;
 use tokio_util::sync::CancellationToken;
@@ -188,4 +190,105 @@ async fn a_session_that_ran_nothing_yet_is_listed_with_its_age() {
             .all(|process| process.seconds.is_some_and(|seconds| seconds >= 0)),
         "{seen:?}"
     );
+}
+
+async fn waits(connection: &dyn Connection) -> Vec<LockWait> {
+    let sql = dialect(connection).lock_waits_sql().expect("a statement");
+    let result = connection
+        .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("the lock waits");
+    LockWait::read(&result)
+}
+
+async fn number_of(session: &dyn EditorSession) -> i64 {
+    id_of(session).await.parse().expect("a session id")
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_wait_names_each_blocker_and_a_table_an_open_alter_holds() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let (first, second, altering) = (
+        session(&*connection).await,
+        session(&*connection).await,
+        session(&*connection).await,
+    );
+    let (updating, reading) = (session(&*connection).await, session(&*connection).await);
+    run_ok(
+        &*first,
+        "CREATE TABLE held (id int PRIMARY KEY, note int); INSERT INTO held VALUES (1, 0); CREATE TABLE plain (id int)",
+    )
+    .await;
+    assert!(waits(&*connection).await.is_empty());
+    for holder in [&first, &second] {
+        run_ok(
+            &**holder,
+            "BEGIN TRANSACTION; SELECT * FROM held WITH (REPEATABLEREAD, ROWLOCK) WHERE id = 1",
+        )
+        .await;
+    }
+    run_ok(&*altering, "BEGIN TRANSACTION; ALTER TABLE plain ADD note int").await;
+
+    let watching = async {
+        let mut seen = Vec::new();
+        for _ in 0..200 {
+            seen = waits(&*connection).await;
+            if seen.len() == 2 && seen.iter().all(|wait| wait.seconds.is_some_and(|waited| waited >= 1)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        for holder in [&first, &second, &altering] {
+            run_ok(&**holder, "ROLLBACK").await;
+        }
+        seen
+    };
+    let (_, _, seen) = tokio::join!(
+        run_ok(&*updating, "UPDATE held SET note = 1 WHERE id = 1"),
+        run_ok(&*reading, "SELECT * FROM plain"),
+        watching
+    );
+
+    assert_eq!(seen.len(), 2, "{seen:?}");
+    let (updating, reading) = (number_of(&*updating).await, number_of(&*reading).await);
+    let of = |id| seen.iter().find(|wait| wait.id == id).expect("the waiting session");
+    let (update, read) = (of(updating), of(reading));
+    let mut holders = [number_of(&*first).await, number_of(&*second).await];
+    holders.sort_unstable();
+    assert_eq!(update.blocked_by, holders);
+    assert_eq!(update.relation.as_deref(), Some("dbo.held"));
+    assert_eq!(update.lock_type.as_deref(), Some("KEY"));
+    assert_eq!(update.mode.as_deref(), Some("X"));
+    assert!(
+        update.query.as_deref().is_some_and(|query| query.starts_with("UPDATE")),
+        "{update:?}"
+    );
+    assert_eq!(read.blocked_by, [number_of(&*altering).await]);
+    assert_eq!(read.relation.as_deref(), Some("dbo.plain"));
+    assert_eq!(read.lock_type.as_deref(), Some("OBJECT"));
+    assert_eq!(read.mode.as_deref(), Some("Sch-S"));
+    assert!(seen.iter().all(|wait| wait.seconds.is_some_and(|waited| waited < 60)));
+    assert!(seen.iter().all(|wait| wait.user.as_deref() == Some("sa")), "{seen:?}");
+    assert!(
+        seen.iter().all(|wait| wait.database.as_deref() == Some("master")),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn the_uptime_is_the_time_since_the_server_started() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let sql = dialect(&*connection).uptime_sql().expect("a statement");
+
+    let result = connection
+        .query_bound(&statement(sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .await
+        .expect("the uptime");
+
+    let uptime = uptime_seconds(&result).expect("whole seconds");
+    assert!((0..600).contains(&uptime), "{uptime}");
 }

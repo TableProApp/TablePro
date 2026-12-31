@@ -92,7 +92,11 @@ final class ExportService: ObservableObject {
     }
 
     // The driver only quotes and escapes for rows already held, so no lease is taken; nil once the connection is gone.
-    init(queryResultsDriver driver: DatabaseDriver?, databaseType: DatabaseType) {
+    init(
+        queryResultsDriver driver: DatabaseDriver?,
+        databaseType: DatabaseType,
+        exportPlugin: @escaping @MainActor (String) -> (any ExportFormatPlugin)? = ExportService.installedExportPlugin
+    ) {
         self.driver = driver
         self.databaseType = databaseType
         self.effectiveQueryTimeoutSeconds = driver.map { driver in
@@ -102,7 +106,7 @@ final class ExportService: ObservableObject {
                     globalSeconds: AppSettingsManager.shared.general.queryTimeoutSeconds
                 )
         } ?? Self.effectiveGlobalQueryTimeoutSeconds
-        self.exportPlugin = Self.installedExportPlugin
+        self.exportPlugin = exportPlugin
     }
 
     init(exportPlugin: @escaping @MainActor (String) -> (any ExportFormatPlugin)? = ExportService.installedExportPlugin) {
@@ -283,7 +287,8 @@ final class ExportService: ObservableObject {
 
         state.processedRows = progress.processedRows
 
-        state.warnings = result.warnings + dataSource.cappedTableWarnings + dataSource.unreadableTextWarnings
+        state.warnings = result.warnings + dataSource.snapshotWarnings + dataSource.cappedTableWarnings
+            + dataSource.unreadableTextWarnings
         state.notes = result.notes
     }
 
@@ -317,6 +322,7 @@ final class ExportService: ObservableObject {
     func exportQueryResults(
         tableRows: TableRows,
         fillUnloaded: UnloadedValueFill? = nil,
+        selectedRowIDs: Set<RowID>? = nil,
         config: ExportConfiguration,
         to url: URL
     ) async throws {
@@ -327,10 +333,45 @@ final class ExportService: ObservableObject {
             tableRows: tableRows,
             databaseType: databaseType,
             driver: driver,
-            fillUnloaded: fillUnloaded
+            fillUnloaded: fillUnloaded,
+            selectedRowIDs: selectedRowIDs
         )
         try await export(dataSource: dataSource, config: config, to: url)
         state.warnings += dataSource.unreadableTextWarnings
+    }
+
+    func exportQueryResultSets(
+        _ sets: [QueryResultExportNamedSet],
+        config: ExportConfiguration,
+        to url: URL
+    ) async throws {
+        guard let databaseType else {
+            throw ExportError.notConnected
+        }
+        guard let plugin = exportPlugin(config.formatId) else {
+            throw ExportError.formatNotFound(config.formatId)
+        }
+        var names = sets.map(\.name)
+        if config.formatId == "parquet" {
+            // Parquet names a file after each set, with "/" replaced, and the volume may ignore case.
+            names = QueryResultExportRequest.uniqueSetNames(for: names) {
+                $0.replacingOccurrences(of: "/", with: "_").lowercased()
+            }
+        }
+        let namedSources = zip(names, sets).map { name, set in
+            (
+                name: name,
+                dataSource: QueryResultExportDataSource(
+                    tableRows: set.tableRows,
+                    databaseType: databaseType,
+                    driver: driver
+                )
+            )
+        }
+        let exportTables = names.map { Self.queryResultExportTable(named: $0, plugin: plugin) }
+        let multiSource = try MultiQueryResultExportDataSource(namedSources: namedSources)
+        try await export(tables: exportTables, dataSource: multiSource, plugin: plugin, to: url)
+        state.warnings += multiSource.unreadableTextWarnings
     }
 
     func export(
@@ -341,10 +382,21 @@ final class ExportService: ObservableObject {
         guard let plugin = exportPlugin(config.formatId) else {
             throw ExportError.formatNotFound(config.formatId)
         }
+        let table = Self.queryResultExportTable(named: config.effectiveTableName, plugin: plugin)
+        try await export(tables: [table], dataSource: dataSource, plugin: plugin, to: url)
+    }
 
-        let exportTable = Self.queryResultExportTable(named: config.fileName, plugin: plugin)
-        state = ExportState(isExporting: true, totalTables: 1)
-        let totalRows = await Self.approximateRowCount(of: exportTable, in: dataSource)
+    private func export(
+        tables exportTables: [PluginExportTable],
+        dataSource: any PluginExportDataSource,
+        plugin: any ExportFormatPlugin,
+        to url: URL
+    ) async throws {
+        state = ExportState(isExporting: true, totalTables: exportTables.count)
+        var totalRows = 0
+        for table in exportTables {
+            totalRows += await Self.approximateRowCount(of: table, in: dataSource)
+        }
         state.totalRows = totalRows
 
         defer {
@@ -383,7 +435,7 @@ final class ExportService: ObservableObject {
         let result: ExportFormatResult
         do {
             result = try await plugin.export(
-                tables: [exportTable],
+                tables: exportTables,
                 dataSource: dataSource,
                 destination: url,
                 progress: progress
@@ -394,7 +446,6 @@ final class ExportService: ObservableObject {
         }
 
         state.processedRows = progress.processedRows
-
         state.warnings = result.warnings
         state.notes = result.notes
     }
@@ -416,6 +467,8 @@ final class ExportService: ObservableObject {
 
     func exportStreamingQuery(
         query: String,
+        maskedAs: [String?] = [nil],
+        generatedColumns: Set<String> = [],
         config: ExportConfiguration,
         to url: URL
     ) async throws {
@@ -446,7 +499,9 @@ final class ExportService: ObservableObject {
             driver: driver,
             databaseType: databaseType,
             safeModeIsReadOnly: ExecutionGateProvider.runsAtReadOnly(driver.connection.id),
-            maskingPolicy: masking
+            maskingPolicy: masking,
+            sourceTableName: maskedAs.last ?? nil,
+            generatedColumns: generatedColumns
         )
 
         let nsProgress = Progress(totalUnitCount: Int64(max(estimatedRows, 1)))
@@ -464,14 +519,16 @@ final class ExportService: ObservableObject {
         let statusObservation = observeStatus(on: nsProgress)
         defer { statusObservation.invalidate() }
 
-        let exportTable = Self.queryResultExportTable(named: config.fileName, plugin: plugin)
+        let exportTable = Self.queryResultExportTable(named: config.effectiveTableName, plugin: plugin)
 
         await suppressStatementTimeout(on: driver)
         let result: ExportFormatResult
         do {
             result = try await plugin.export(
                 tables: [exportTable],
-                dataSource: MaskingExportDataSource.wrapping(dataSource, policy: masking, streamsTables: false),
+                dataSource: MaskingExportDataSource.wrapping(
+                    dataSource, policy: masking, source: .result(maskedAs: maskedAs)
+                ),
                 destination: url,
                 progress: progress
             )

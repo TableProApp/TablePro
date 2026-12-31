@@ -182,7 +182,7 @@ extension QueryExecutionCoordinator {
                 // Rows and definition commit together after a definition change, so new columns never sit under old keys or defaults.
                 let definition = needsDefinition ? try? await schemaTask?.value : nil
                 let prepared = await parent.preparedPhase1Rows(
-                    fetchResult, tabId: tabId, tableName: tableName, isTableTab: isTableTab
+                    fetchResult, tabId: tabId, tableName: tableName, sql: sql, isTableTab: isTableTab
                 )
                 // A page built on the catalog's columns waits for the read beside it, so its verdict lands with it.
                 let confirmedColumns = await parent.confirmedColumns(for: catalogCheck, from: confirmation)

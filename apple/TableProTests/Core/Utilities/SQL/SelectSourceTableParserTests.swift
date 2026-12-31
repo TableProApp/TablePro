@@ -381,4 +381,28 @@ struct SelectSourceTableParserTests {
         #expect(table("SELECT * FROM users u USE INDEX (i) WHERE 1", .mysql) == nil)
         #expect(table("SELECT 1; SELECT * FROM users") == nil)
     }
+
+    @Test("A second query inside a SELECT is found wherever it sits", arguments: [
+        "SELECT (SELECT email FROM users LIMIT 1) AS email FROM orders",
+        "SELECT id, coalesce(( /* first */ select email FROM users), '') FROM orders",
+        "SELECT ARRAY(TABLE users) FROM orders",
+        "SELECT (FROM users) FROM orders",
+        "SELECT id FROM orders WHERE user_id IN (SELECT id FROM users)",
+        "SELECT (WITH u AS (SELECT 1) SELECT * FROM u) FROM orders",
+        "SELECT 'unclosed FROM orders"
+    ])
+    func findsSubqueries(_ sql: String) {
+        #expect(SelectSourceTableParser.hasSubquery(in: sql, dialect: .postgres, readings: Self.readings(for: .postgres)))
+    }
+
+    @Test("Text that only looks like a second query is not one", arguments: [
+        "SELECT * FROM orders",
+        "SELECT count(*), max(total) FROM orders WHERE (id > 1)",
+        "SELECT '(SELECT 1)' AS note, \"(select\" FROM orders -- (SELECT 1)",
+        "SELECT selected, (selection) FROM orders",
+        "UPDATE orders SET total = (SELECT 1)"
+    ])
+    func ignoresLookalikes(_ sql: String) {
+        #expect(!SelectSourceTableParser.hasSubquery(in: sql, dialect: .postgres, readings: Self.readings(for: .postgres)))
+    }
 }

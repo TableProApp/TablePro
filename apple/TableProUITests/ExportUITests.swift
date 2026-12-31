@@ -59,7 +59,7 @@ final class ExportUITests: UITestCase {
 
         let sheet = window.children(matching: .sheet).firstMatch
         XCTAssertTrue(
-            sheet.staticTexts["6 rows to export"].waitToExist(timeout: 30),
+            sheet.staticTexts["All Rows (6)"].waitToExist(timeout: 30),
             "Option-Shift-Command-E must open Export Results on the query's rows"
         )
         let format = sheet.popUpButtons["export-format"].firstMatch
@@ -71,6 +71,7 @@ final class ExportUITests: UITestCase {
             csv.click()
         }
         XCTAssertTrue(waitForPredicate(timeout: 10) { (format.value as? String) == "CSV" }, "The format must be CSV")
+        XCTAssertTrue(sheet.buttons["export-copy"].isEnabled, "Loaded rows in CSV can be copied")
 
         save(from: sheet, to: exported, in: app)
 

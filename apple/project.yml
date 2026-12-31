@@ -975,7 +975,9 @@ targets:
       - path: Plugins/XLSXImportPlugin
         excludes:
           - Info.plist
+      - Plugins/ParquetExportPlugin/ParquetExportModels.swift
       - Plugins/ParquetExportPlugin/ParquetStaging.swift
+      - Plugins/ParquetExportPlugin/ParquetTableFiles.swift
       - Plugins/Shared
       - Plugins/FormatPluginTests
     dependencies:

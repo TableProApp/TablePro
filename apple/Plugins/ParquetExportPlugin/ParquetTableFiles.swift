@@ -13,23 +13,29 @@ public enum ParquetTableFiles {
         progress: PluginExportProgress,
         writeTable: (PluginExportTable, URL) async throws -> Void
     ) async throws {
-        var written: [URL] = []
-        do {
-            for (index, table) in tables.enumerated() {
-                try progress.checkCancellation()
-                progress.setCurrentTable(table.qualifiedName, index: index + 1)
-                let fileURL = fileURL(for: table, tableCount: tables.count, destination: destination)
-                try await writeTable(table, fileURL)
-                written.append(fileURL)
-            }
-        } catch {
-            for url in written { try? FileManager.default.removeItem(at: url) }
-            throw error
+        for (index, entry) in zip(tables, files(for: tables, destination: destination)).enumerated() {
+            try progress.checkCancellation()
+            progress.setCurrentTable(entry.0.qualifiedName, index: index + 1)
+            try await writeTable(entry.0, entry.1)
         }
     }
 
-    private static func fileURL(for table: PluginExportTable, tableCount: Int, destination: URL) -> URL {
-        guard tableCount > 1 else { return destination }
-        return ParquetFileNaming.perTableURL(destination: destination, table: table.name)
+    // Two schemas can hold a table of one name, and a volume that ignores case holds `Users` and `users` as one file.
+    static func files(for tables: [PluginExportTable], destination: URL) -> [URL] {
+        guard tables.count > 1 else { return tables.map { _ in destination } }
+        func url(_ name: String) -> URL { ParquetFileNaming.perTableURL(destination: destination, table: name) }
+        func key(_ name: String) -> String { url(name).lastPathComponent.lowercased() }
+        let sharing = Dictionary(grouping: tables) { key($0.name) }
+        var used: Set<String> = []
+        return tables.map { table in
+            let base = sharing[key(table.name)]?.count == 1 ? table.name : table.qualifiedName
+            var name = base
+            var ordinal = 2
+            while !used.insert(key(name)).inserted {
+                name = "\(base) \(ordinal)"
+                ordinal += 1
+            }
+            return url(name)
+        }
     }
 }

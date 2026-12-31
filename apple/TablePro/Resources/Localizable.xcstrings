@@ -1043,6 +1043,9 @@
         }
       }
     },
+    "“%@” already exists. Do you want to replace it?" : {
+
+    },
     "“%@” already has a column with that name." : {
       "localizations" : {
         "fr" : {
@@ -10481,6 +10484,9 @@
           }
         }
       }
+    },
+    "%@ files already exist. Do you want to replace them?" : {
+
     },
     "%@ files cannot be imported into this connection." : {
       "localizations" : {
@@ -25289,6 +25295,9 @@
         }
       }
     },
+    "%1$@ row written to %2$@." : {
+
+    },
     "%1$@ rows modified since it was last analyzed %2$@, more than the %3$@ that start an autoanalyze." : {
       "localizations" : {
         "fr" : {
@@ -25368,6 +25377,9 @@
           }
         }
       }
+    },
+    "%1$@ rows written to %2$@." : {
+
     },
     "%1$@ stops reaching your databases through TablePro. The current %2$@ is kept next to it as %3$@." : {
       "localizations" : {
@@ -25556,6 +25568,9 @@
           }
         }
       }
+    },
+    "%1$@ These older files could not be put back. Each may be in the same folder under the hidden name after it: %2$@" : {
+
     },
     "%1$@ through the SSH server %2$@" : {
       "localizations" : {
@@ -67308,6 +67323,9 @@
           }
         }
       }
+    },
+    "All Result Sets (%@)" : {
+
     },
     "All rights reserved." : {
       "extractionState" : "stale",
@@ -154725,6 +154743,9 @@
         }
       }
     },
+    "Current Page (%@)" : {
+
+    },
     "Current Query" : {
       "localizations" : {
         "fr" : {
@@ -207780,6 +207801,9 @@
         }
       }
     },
+    "Filtered Rows" : {
+
+    },
     "Filtered Rows (%@)" : {
       "localizations" : {
         "fr" : {
@@ -258843,6 +258867,9 @@
         }
       }
     },
+    "Loaded Rows (%@)" : {
+
+    },
     "Loading" : {
       "localizations" : {
         "fr" : {
@@ -307847,6 +307874,9 @@
         }
       }
     },
+    "Only an uncompressed text format can be copied." : {
+
+    },
     "Only BEGIN, COMMIT and ROLLBACK are supported for Spanner transactions." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -308451,6 +308481,9 @@
           }
         }
       }
+    },
+    "Only loaded rows can be copied." : {
+
     },
     "Only one condition applied" : {
       "localizations" : {
@@ -360526,6 +360559,9 @@
         }
       }
     },
+    "Results split into several files can't be copied. Export to a file instead." : {
+
+    },
     "Resume" : {
       "localizations" : {
         "fr" : {
@@ -367222,6 +367258,9 @@
         }
       }
     },
+    "Rows:" : {
+
+    },
     "Rule column" : {
       "localizations" : {
         "fr" : {
@@ -371811,6 +371850,9 @@
           }
         }
       }
+    },
+    "Runs the query again to read every row." : {
+
     },
     "rustledger command failed" : {
       "extractionState" : "manual",
@@ -405734,6 +405776,9 @@
         }
       }
     },
+    "Some results have more rows than are loaded. Only the loaded ones are exported." : {
+
+    },
     "Some rows are no longer in the table, so their values could not be read." : {
       "localizations" : {
         "fr" : {
@@ -427355,6 +427400,9 @@
           }
         }
       }
+    },
+    "Table:" : {
+
     },
     "TablePro" : {
       "localizations" : {
@@ -470101,6 +470149,9 @@
         }
       }
     },
+    "The rows are read from the server, so unsaved changes aren't exported." : {
+
+    },
     "The rows could not be inserted." : {
       "localizations" : {
         "fr" : {
@@ -481703,6 +481754,9 @@
           }
         }
       }
+    },
+    "The tables weren’t read at one snapshot, because the connection is read-only or has a transaction open. Changes made during the export can be in some tables and not in others." : {
+
     },
     "The tables you starred here no longer exist." : {
       "localizations" : {

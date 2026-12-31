@@ -81,7 +81,7 @@ public sealed partial class ShellTests
         Assert.Null(app.TryFind("NameBox", form));
 
         Assert.True(
-            Downs(() => FocusedId() is "Engine_bigtable" or "Engine_cassandra"),
+            Downs(() => FocusedId() == "Engine_cassandra"),
             $"The Down key stopped at {app.Window.Automation.FocusedElement()}.");
         Assert.True(InView("Engine_cassandra"));
         app.Screenshot("13-engine-keys", form);

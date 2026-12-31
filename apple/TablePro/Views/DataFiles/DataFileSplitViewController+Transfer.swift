@@ -6,9 +6,11 @@
 import AppKit
 
 extension DataFileSplitViewController {
-    func presentExport() {
+    func presentExport(selectedKeys: [Int]? = nil) {
         guard let window = view.window,
-              let request = controller.exportRequest(title: exportTitle, suggestedFileName: exportFileName) else { return }
+              let request = controller.exportRequest(
+                  title: exportTitle, suggestedFileName: exportFileName, selectedKeys: selectedKeys
+              ) else { return }
         exportPresenter.present(request, on: window)
     }
 
