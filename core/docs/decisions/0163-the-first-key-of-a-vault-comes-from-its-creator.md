@@ -92,6 +92,7 @@ Replacing a recovery key is ordinary, and so is leaving. Neither should make the
   - **Who stays:** this account, whoever started the key, and everyone they let in, directly or through others who stay. A signature counts while its account hasn't removed a computer or recovered since. The Owner is no exception.
   - **What lets someone in:** a wrap to them by anyone but the version's signer, or by the signer when the version starts the key over or they didn't have the one below. A rotation passes the key on to whoever had it, so it vouches for nobody. Neither does a copy to one's own new keys.
   - **A member who changed the key with their new keys** was asked about the people they had let in (0108), so those they kept stay.
+    - An Admin who still owes a rotation changes the key once more after the Owner's app did. Nobody left out comes back with it.
   - **Being taken out ends it.** Whoever was added again needs someone who vouches for them since.
   - **When a version below is missing,** its signer's wraps don't count, as they may only have passed the key on. Without version 1, only those this account let in stay, and those they let in. The app doesn't wait for the missing one, or a server could hide a record and block the change for good.
   - **Whoever is left out stays in the vault** and waits to be confirmed again. No key goes to anyone new.

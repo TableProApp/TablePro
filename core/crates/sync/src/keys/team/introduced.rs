@@ -130,8 +130,9 @@ impl Stays {
     }
 }
 
-// The members on the roster with the version in force whom nothing this device holds vouches for any more. It works outward from this
-// account and from whoever started the key, so two people let in by a lost computer can't vouch for each other.
+// The members on the roster with the version in force whom nothing this device holds vouches for any more. It works
+// outward from this account and from whoever started the key, so two people let in by a lost computer can't vouch for
+// each other.
 pub(crate) async fn no_longer_vouched(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,
