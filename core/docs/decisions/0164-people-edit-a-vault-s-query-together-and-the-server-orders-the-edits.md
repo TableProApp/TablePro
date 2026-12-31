@@ -25,7 +25,7 @@ This record covers the merge, which is the crate `core/crates/live-text`, the en
 - **The server numbers a batch and does not refuse it for being behind.** Each device adjusts it past the ones its writer had not seen, in the order of the numbers. All take the same steps, so all get the same text. In a simulation with a round trip of 200 ms, a server that refused made one batch in a hundred wait 23 seconds or more. This one took 0.6.
 - **A device has one batch on its way at a time,** and sends the same bytes again until it is answered. It counts its batches, and the count is sealed in and goes to the server too.
 - **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone but its owner. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
-- **The server looks for a repeat before anything else.** A batch it has numbered gets that number again, also after a mark. If it refused the second copy, the text would go in twice. It never answers "repeat" for a count it has not numbered, since the device would then wait for a batch that never comes.
+- **The server looks for a repeat before anything else.** A session's last batch gets its number again, also after a mark. If the server refused the second copy, the text would go in twice. An older count is refused with `live_count_used`, also with the same bytes. So a session never has two batches on their way, and a device that starts again reads the log to its end before it sends the stored batch. It never answers "repeat" for a count it has not numbered, since the device would then wait for a batch that never comes.
 - **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET. With no stream the app polls.
 
 ### Two inserts at one place
@@ -85,7 +85,7 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 - **The app sends one right after joining, ahead of any typing,** when the text has been quiet for a moment, and every 20 seconds. Not only when the caret moves.
 - **It has a count inside the seal,** which goes up by one with each. A device leaves out one that is not above the last from that session. Otherwise the server could show an old caret again as often as it likes, also after the person left.
 - **A device that has just joined or started again has no counts yet.** Then the server can show it one old message for each session, until the next one comes.
-- **A message about a text the device doesn't have yet waits.** When the batch comes, `Applied::due` hands the message back. The app compares its chain, then gives it to `meet`, as if it had just come. Until then it counts for nothing: two histories can end in the same text.
+- **A message about a text the device doesn't have yet waits.** When the batch comes, `Applied::due` hands the message back. The app compares its chain, then gives it to `meet`, as if it had just come. Until then it counts for nothing: two histories can end in the same text. `receive` takes no other batch before that, and there is no snapshot.
 - **The hash is not in the log.** In a batch it would be read again by everyone who joins, and one wrong hash would end the log for good.
 
 **When they differ, live editing stops on the device that sees it.** No more batches go out or come in, a restart does not change that, and no text is replaced: the editor keeps what it shows. The app says whose message showed it, but not that this person is wrong. The core can't know that, and two people have no majority.
@@ -159,10 +159,10 @@ chain(n) = SHA-256(LP("tablepro/v1/live-chain") || LP("tp1") || LP(chain(n-1)) |
 
 - **Every numbered batch is in it, also one that doesn't open,** with all its clear fields. So the server can't tell two people different things about such a batch either.
 - **A batch opens only for someone with its writer's history.** For everyone else it counts as empty. That alone is no alarm: one member can make a batch that opens for nobody, and if that stopped the devices, it would end the log for good.
-- **The cursor message is the alarm.** It has `n` and `chain(n)`. If they differ, the error is `keys.forked`, and the way back is that of [When two texts differ](#when-two-texts-differ). A device sends a cursor message as soon as it meets a batch that doesn't open. It can compare back to the last mark, or 500 batches.
+- **The cursor message is the alarm.** It has `n` and `chain(n)`. If they differ, the error is `keys.forked`, and the app calls `Session::forked`. The session then stops as it does for another text, also after a restart, and the way back is that of [When two texts differ](#when-two-texts-differ). A device sends a cursor message as soon as it meets a batch that doesn't open. It can compare back to the last mark, or 500 batches.
 - **A cursor message that doesn't open, or is under an older key than the newest, is not compared.** Nothing stops, since anyone who can send could make one.
-- **The server can keep two people from ever being compared.** It holds back everything one of them sends, and to each the other looks gone. Or it holds each cursor message until its reader has passed a later mark. Then there is nothing left to compare it with, on either side, and the carets still move.
-- **So the app says when someone hasn't been compared for a while.** `Session::compared_at` has the newest number at which a person's history was the same as this device's. It is gone after a restart. If it is missing or stands still for minutes while that person writes or moves a caret, the app says that nothing confirms they see the same text.
+- **The server can keep two people from ever being compared.** It holds back everything one of them sends, and to each the other looks gone. Or it holds each cursor message until its reader has passed a later mark. Then there is nothing left to compare it with, on either side. No caret moves then, and what one of them writes counts as empty for the other.
+- **So the app says when someone hasn't been compared for a while.** `Session::compared_at` has the newest number at which a person's history was the same as this device's. It is gone after a restart. If it is missing or behind this device's place for minutes, and messages under that name keep coming, the app says that nothing confirms they see the same text. A batch that counts as empty is such a message, and so is a cursor message that came too late to compare.
 
 **What a numbered batch counts as,** in this order. Each answer follows from the log since the last mark, so someone who joined there gives the same ones:
 
@@ -179,21 +179,26 @@ If it is a mark, the window moves in each case from 2 on, once it has its number
 **A snapshot says which key version the log had reached,** as `log_kv`. Without it a newcomer would take a batch under an older key that the others leave out. A snapshot can be under a newer key than the log, never an older one.
 
 - **A snapshot under an older key than the device's newest opens, and says so.** Someone who is out of the vault by now can have made it, with the log after it. Right after a key change an honest one is under the older key too, and refusing it would keep people out until the next mark. So the app shows the difference to the saved query first, and the person decides.
+- **Until then that device sends no mark and no snapshot.** Under the new key they would take the warning away for whoever joins next, and a made-up text would look like any other. `LiveChain` refuses to seal either with `keys.session` before `person_decided`, also after a restart. The app looks at `is_undecided` before it makes a mark. This goes before the rule below to send both at once under a new key.
 - **Only a snapshot that opened can be joined from.** Its number and `log_kv` come from the head that was authenticated with it.
 - **Whoever starts a log joins it first, then sends the snapshot at 0.** The server makes the log's id, and both the snapshot's key and `chain(0)` need it. Until the snapshot is there, nobody else can join. A device that joins there works out `chain(0)` from the text itself and refuses another one with `keys.forked`.
 - **In a later snapshot the chain is its writer's word,** like the text. If it is wrong, nothing written later opens for the people who join by it, and the first cursor message they compare shows it.
 
-**When the vault's key changes,** the first device with the new key sends a mark and a snapshot under it at once. From that mark on, nothing under the old key counts. Until then, a person taken out of the vault can still write if the server helps them. A cursor message is in no log, so each device refuses one under a key older than its newest, with `keys.stale`.
+**When the vault's key changes,** the first device with the new key sends a mark and a snapshot under it at once, unless it is still [undecided](#encryption) about an older one. From that mark on, nothing under the old key counts. Until then, a person taken out of the vault can still write if the server helps them. A cursor message is in no log, so each device refuses one under a key older than its newest, with `keys.stale`.
 
 **The device stores the chains since the last mark,** 16 KB at most, with a format number of their own, their position and a hash of the log's context. They go in the same write as `State`: either is useless at another place in the log than the other. Chains of another log or another position are refused with `keys.mismatch`.
 
-**A key and its version are one value when something is sealed.** It is made from the version record and the key, and the key has to match the record. With the wrong number beside it, a batch would be empty for everyone.
+**A key and its version are one value,** made from the version record and the key, which has to match the record. A batch sealed with the wrong number would be empty for everyone. One opened with the wrong key would be empty for that device alone, and its text would split. So opening checks the version and the vault too.
 
 **What the server needs for this:**
 
 - It gets a batch's clear fields, with `mark` and the adoption, checks that account and session are the sender's, and shows each field as it came.
 - It checks `kv` against the vault's current version in the same transaction that gives the number, and refuses any other. That is an ordinary refusal, and the device seals its typing again under a new count.
 - **If a batch got a number that should never have had one, the server ends the log.** That goes for a `kv` the vault never had and for everything under 1 above. The devices go on as in [When a log ends](#when-a-log-ends).
+- **For a mark above 0, a snapshot's `log_kv` has to be the version of that mark.** Anything else is `validation_failed`. A mark that opens always gives that. The first mark under a new key may not open. The devices then still have the older version, and that mark gets no snapshot from them. The next mark does.
+- **While a key change is due, it takes no cursor messages either,** and answers `rotation_due` as for a batch. Nobody is compared until the key has changed.
+- **It closes the event stream with `access_changed`** when the device's key is no longer on the account.
+- **A full log whose snapshot came in time has not ended.** The batch gets `rate_limited`, not `live_gone`, and the device sends it again.
 - A sealed batch is up to 350 KB in base64. A snapshot can reach 4.2 MB, because an escaped character takes up to six bytes, so its route needs a limit of its own: 4.5 MB for the JSON of the sealed fields. The reader has the same one, above that of a record, and nothing larger is sealed. A cursor message is under 3 KB.
 - **A save goes before the live calls that come after it.** Each live call shares a lock on the vault's scope with the others, and a save takes it alone. With Postgres's row lock only, new live calls passed a save that waited. With four callers that each held it for 20 ms without a pause, a save waited up to 2.8 s, and nothing set an upper bound. So both take an advisory lock first, which queues. The longest wait in the same test was then 63 ms.
 - **A live call's transaction lasts 900 ms at most, and a wait for a lock in it 600 ms.** Past either, the server answers "later" and has changed nothing. If the server's process hangs in the middle of a live call, a save goes on after 0.94 s.
@@ -317,6 +322,7 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 - The difference of two texts gives up after 1,000 lines or words that go or come. A changed line is one of each, so that is 500 changed lines. Then it is one edit of everything between the first and the last change.
 - The keys crate tests its part together with the merge, so it has `live-text` as a dependency of its tests only.
 - The server's log, the session around the merge and the apps each come in their own change.
+- **Known limit:** a snapshot is read into a tree of JSON values before anything in it is checked. A hostile body of 4.5 MB can take 100 to 150 MB for that moment.
 
 ## Alternatives considered
 

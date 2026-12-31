@@ -7,7 +7,7 @@ use tablepro_keys::encoding::{
 use tablepro_keys::envelope::Sealed;
 use tablepro_keys::keys::{ScopeKey, Signature};
 use tablepro_keys::live::{
-    Adoption, BatchHead, LiveChain, LiveLog, Opened, SealingKey, Sender, VaultKey, open_snapshot,
+    Adoption, BatchHead, LiveChain, LiveLog, Opened, Sender, VaultKey, VersionKey, open_snapshot,
 };
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 
@@ -62,10 +62,14 @@ fuzz_target!(|data: &[u8]| {
     };
     let keys: Vec<ScopeKey> = (0..3).map(|byte| key(kv(byte))).collect();
     let records: Vec<VersionRecord> = (0..3).map(|byte| record(kv(byte))).collect();
-    let sealing: Vec<SealingKey> = (0..3)
-        .map(|at| SealingKey::new(&records[at], &keys[at]).expect("a key and its record"))
+    let sealing: Vec<VersionKey> = (0..3)
+        .map(|at| VersionKey::new(&records[at], &keys[at]).expect("a key and its record"))
         .collect();
-    let find = |kv: Version| keys.get(kv.get() as usize - 1).map_or(VaultKey::NotYet, VaultKey::Held);
+    let find = |kv: Version| {
+        sealing
+            .get(kv.get() as usize - 1)
+            .map_or(VaultKey::NotYet, |key| VaultKey::Held(*key))
+    };
     let start = LiveChain::start(log(), "SELECT 1", kv(0)).expect("start");
     let mut devices = vec![start.clone(), start];
     let mut sent: Vec<(BatchHead, Sealed)> = Vec::new();
@@ -116,7 +120,7 @@ fuzz_target!(|data: &[u8]| {
             && let Ok((head, sealed)) = devices[0].seal_snapshot(sealing[2], from, b"text")
         {
             assert!(sealed.kv >= head.log_kv);
-            let opened = open_snapshot(&keys[2], &log(), kv(2), &head, &sealed).expect("as it was sealed");
+            let opened = open_snapshot(sealing[2], &log(), kv(2), &head, &sealed).expect("as it was sealed");
             if let Ok(joined) = LiveChain::join(opened, head.number, devices[0].chain(), "SELECT 1") {
                 devices.push(joined);
             }

@@ -242,6 +242,34 @@ fn messages_that_all_come_too_late_leave_someone_not_compared() {
     assert_eq!(new.compared_at(OLD), Some(5));
 }
 
+// Two histories that end in one text. Only the chain differs, and the session can't see that by itself.
+#[test]
+fn another_history_with_the_same_text_splits() {
+    let (mut old, mut new) = old_and_new("SELECT 1");
+    old.receive(2, mark(1)).expect("the next number");
+    let presence = old.presence([1; 32]).expect("nothing waits");
+    assert_eq!(new.meet(OLD, presence.clone()), Ok(Met::NotCompared));
+    assert_eq!(new.receive(2, mark(1)).expect("the next number").due.len(), 1);
+    // Nothing goes on before it was compared.
+    assert_eq!(new.snapshot_text(true), None);
+    assert_eq!(new.receive(3, mark(2)), Err(ReceiveError::NotCompared));
+    for left in [false, true] {
+        let mut new = new.clone();
+        if left {
+            new.drop_cursor(OLD);
+        } else {
+            assert_eq!(new.meet(OLD, presence.clone()), Ok(Met::Same));
+        }
+        assert_eq!(new.snapshot_text(true).as_deref(), Some("SELECT 1"));
+        assert!(new.receive(3, mark(2)).is_ok());
+    }
+    new.forked(NEW);
+    assert_eq!(new.split_by(), None);
+    new.forked(OLD);
+    new.forked(Writer(3));
+    assert_split(&mut new, OLD, "SELECT 1");
+}
+
 struct Tab {
     id: Writer,
     session: Session,

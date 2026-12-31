@@ -170,15 +170,16 @@ pub struct SnapshotHead {
     pub log_kv: Version,
 }
 
-// The vault's key with the version it is of. Under another version's number, a batch would be empty for everyone.
+// The vault's key with the version it is of. Under another version's number, a batch would be empty for everyone, or
+// for this device alone.
 #[derive(Debug, Clone, Copy)]
-pub struct SealingKey<'k> {
+pub struct VersionKey<'k> {
     key: &'k ScopeKey,
     kv: Version,
     scope: Scope,
 }
 
-impl<'k> SealingKey<'k> {
+impl<'k> VersionKey<'k> {
     // `record` is one the device has verified.
     pub fn new(record: &VersionRecord, key: &'k ScopeKey) -> Result<Self, KeysError> {
         record.check_key(key)?;
@@ -187,6 +188,26 @@ impl<'k> SealingKey<'k> {
             kv: record.key.version,
             scope: record.key.scope(),
         })
+    }
+
+    // For tests and vectors, with no record to check the key against.
+    #[cfg(test)]
+    pub(crate) fn claimed(log: &LiveLog, kv: Version, key: &'k ScopeKey) -> Self {
+        Self {
+            key,
+            kv,
+            scope: Scope::Team(log.vault),
+        }
+    }
+
+    fn check_opens(&self, log: &LiveLog, sealed: &Sealed) -> Result<(), KeysError> {
+        self.check_is_for(log)?;
+        if self.kv != sealed.kv {
+            return Err(KeysError::Mismatch {
+                what: "a key is of another version than the message",
+            });
+        }
+        Ok(())
     }
 
     fn check_is_for(&self, log: &LiveLog) -> Result<(), KeysError> {
@@ -324,7 +345,7 @@ pub enum Opened {
 // verified (ADR 0056), never from what came with the batch.
 #[derive(Clone, Copy)]
 pub enum VaultKey<'k> {
-    Held(&'k ScopeKey),
+    Held(VersionKey<'k>),
     // No verified record of it yet, or no key that opens.
     NotYet,
     // Its record names another suite than the log's.
@@ -352,13 +373,27 @@ pub enum Compared {
 
 // One device's place in a log: the chain from the last mark on, and the newest key version a batch was under. Store it
 // in the same write as live-text's `State`, since each is of no use at another place than the other.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct LiveChain {
     log: LiveLog,
     position: u64,
     log_kv: Version,
     // The last one is the chain at `position`, the first the one at the last mark or MAX_BEHIND batches back.
     recent: VecDeque<[u8; 32]>,
+    // Joined from a snapshot under an older key, and the person hasn't decided about its text.
+    undecided: bool,
+}
+
+// The first of these hashes comes from the query alone, so they aren't printed.
+impl fmt::Debug for LiveChain {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LiveChain")
+            .field("position", &self.position)
+            .field("log_kv", &self.log_kv)
+            .field("recent", &self.recent.len())
+            .field("undecided", &self.undecided)
+            .finish_non_exhaustive()
+    }
 }
 
 impl LiveChain {
@@ -370,7 +405,20 @@ impl LiveChain {
 
     // `number`, `chain` and `text` are what the snapshot says inside.
     pub fn join(snapshot: OpenedSnapshot, number: u64, chain: [u8; 32], text: &str) -> Result<Self, KeysError> {
-        Self::join_at(snapshot.log, &snapshot.head, number, chain, text)
+        let undecided = snapshot.under_older_key;
+        let joined = Self::join_at(snapshot.log, &snapshot.head, number, chain, text)?;
+        Ok(Self { undecided, ..joined })
+    }
+
+    // Whether the text is from a snapshot under an older key and the person hasn't decided about it. Until then this
+    // device seals no mark and no snapshot: the next one to join would get the text under the new key, with no warning.
+    pub fn is_undecided(&self) -> bool {
+        self.undecided
+    }
+
+    // The person has seen the difference to the saved query and picked a text.
+    pub fn person_decided(&mut self) {
+        self.undecided = false;
     }
 
     // `head` has to come from a snapshot that opened.
@@ -398,6 +446,7 @@ impl LiveChain {
             position,
             log_kv,
             recent: VecDeque::from([chain]),
+            undecided: false,
         }
     }
 
@@ -421,13 +470,13 @@ impl LiveChain {
 
     // Store what comes back in the same write as the chain and live-text's `State`. After a mark it can't be sealed
     // again.
-    pub fn seal_batch(&self, key: SealingKey<'_>, head: &BatchHead, plaintext: &[u8]) -> Result<Sealed, KeysError> {
+    pub fn seal_batch(&self, key: VersionKey<'_>, head: &BatchHead, plaintext: &[u8]) -> Result<Sealed, KeysError> {
         self.seal_batch_with(key, head, plaintext, crypto::random_array()?)
     }
 
     pub(crate) fn seal_batch_with(
         &self,
-        key: SealingKey<'_>,
+        key: VersionKey<'_>,
         head: &BatchHead,
         plaintext: &[u8],
         nonce: [u8; NONCE_LEN],
@@ -435,6 +484,9 @@ impl LiveChain {
         key.check_is_for(&self.log)?;
         check_not_below(self.log_kv, key.kv)?;
         check_head(head)?;
+        if head.mark && self.undecided {
+            return Err(KeysError::Session);
+        }
         let seen = self.at(head.after).ok_or(KeysError::Session)?;
         let aad = batch_aad(&self.log, key.kv, head, seen)?;
         seal(&*live_key(key.key, &self.log)?, key.kv, &aad, plaintext, nonce)
@@ -464,8 +516,9 @@ impl LiveChain {
                 VaultKey::NotYet => return Ok(Opened::NeedsKey(sealed.kv)),
                 VaultKey::OtherSuite => Opened::Empty(Empty::OtherSuite),
                 VaultKey::Held(key) => {
+                    key.check_opens(&self.log, sealed)?;
                     let aad = batch_aad(&self.log, sealed.kv, head, seen)?;
-                    match open(&*live_key(key, &self.log)?, &aad, sealed) {
+                    match open(&*live_key(key.key, &self.log)?, &aad, sealed) {
                         Ok(plaintext) => Opened::Batch(plaintext),
                         // Padding that is wrong inside a good seal is a member's doing too.
                         Err(KeysError::Open | KeysError::Encoding { .. }) => Opened::Empty(Empty::DoesNotOpen),
@@ -493,7 +546,7 @@ impl LiveChain {
     // can be sent later.
     pub fn seal_snapshot(
         &self,
-        key: SealingKey<'_>,
+        key: VersionKey<'_>,
         from: Sender,
         plaintext: &[u8],
     ) -> Result<(SnapshotHead, Sealed), KeysError> {
@@ -502,7 +555,7 @@ impl LiveChain {
 
     pub(crate) fn seal_snapshot_with(
         &self,
-        key: SealingKey<'_>,
+        key: VersionKey<'_>,
         from: Sender,
         plaintext: &[u8],
         nonce: [u8; NONCE_LEN],
@@ -512,7 +565,7 @@ impl LiveChain {
         if plaintext.len() > MAX_SNAPSHOT {
             return Err(KeysError::encoding("a snapshot longer than anyone reads"));
         }
-        if self.recent.len() != 1 {
+        if self.recent.len() != 1 || self.undecided {
             return Err(KeysError::Session);
         }
         let head = SnapshotHead {
@@ -539,11 +592,12 @@ impl LiveChain {
     }
 
     pub fn to_bytes(&self) -> Result<Vec<u8>, KeysError> {
-        let mut out = Vec::with_capacity(45 + 32 * self.recent.len());
+        let mut out = Vec::with_capacity(46 + 32 * self.recent.len());
         out.push(CHAIN_FORMAT);
         out.extend_from_slice(&self.log.fingerprint()?);
         out.extend_from_slice(&self.position.to_be_bytes());
         out.extend_from_slice(&self.log_kv.get().to_be_bytes());
+        out.push(self.undecided.into());
         out.extend(self.recent.iter().flatten());
         Ok(out)
     }
@@ -557,12 +611,19 @@ impl LiveChain {
         let (fingerprint, rest) = rest.split_first_chunk::<32>().ok_or(DAMAGED)?;
         let (at, rest) = rest.split_first_chunk::<8>().ok_or(DAMAGED)?;
         let (log_kv, rest) = rest.split_first_chunk::<4>().ok_or(DAMAGED)?;
+        let (undecided, rest) = rest.split_first().ok_or(DAMAGED)?;
         let (recent, []) = rest.as_chunks::<32>() else {
             return Err(DAMAGED);
         };
         let at = u64::from_be_bytes(*at);
         let kept = recent.len();
-        if *format != CHAIN_FORMAT || at > MAX_NUMBER || kept == 0 || kept > MAX_BEHIND + 1 || kept as u64 > at + 1 {
+        if *format != CHAIN_FORMAT
+            || *undecided > 1
+            || at > MAX_NUMBER
+            || kept == 0
+            || kept > MAX_BEHIND + 1
+            || kept as u64 > at + 1
+        {
             return Err(DAMAGED);
         }
         if *fingerprint != log.fingerprint()? || at != position {
@@ -575,6 +636,7 @@ impl LiveChain {
             position,
             log_kv: Version::new(u32::from_be_bytes(*log_kv))?,
             recent: recent.iter().copied().collect(),
+            undecided: *undecided == 1,
         })
     }
 }
@@ -616,9 +678,9 @@ impl fmt::Debug for OpenedSnapshot {
     }
 }
 
-// `key` is the vault's at `sealed.kv`, and `newest` the newest version this device holds.
+// `newest` is the vault's newest version this device holds.
 pub fn open_snapshot(
-    key: &ScopeKey,
+    key: VersionKey<'_>,
     log: &LiveLog,
     newest: Version,
     head: &SnapshotHead,
@@ -630,7 +692,8 @@ pub fn open_snapshot(
     if head.number > MAX_NUMBER {
         return Err(KeysError::encoding("a number past 2^53-1"));
     }
-    let plaintext = open(&*live_key(key, log)?, &snapshot_aad(log, sealed.kv, head)?, sealed)?;
+    key.check_opens(log, sealed)?;
+    let plaintext = open(&*live_key(key.key, log)?, &snapshot_aad(log, sealed.kv, head)?, sealed)?;
     Ok(OpenedSnapshot {
         log: log.clone(),
         head: *head,
@@ -639,7 +702,7 @@ pub fn open_snapshot(
     })
 }
 
-pub fn seal_presence(key: SealingKey<'_>, log: &LiveLog, from: Sender, plaintext: &[u8]) -> Result<Sealed, KeysError> {
+pub fn seal_presence(key: VersionKey<'_>, log: &LiveLog, from: Sender, plaintext: &[u8]) -> Result<Sealed, KeysError> {
     key.check_is_for(log)?;
     let aad = presence_aad(log, key.kv, from)?;
     let nonce = crypto::random_array()?;
@@ -650,7 +713,7 @@ pub fn seal_presence(key: SealingKey<'_>, log: &LiveLog, from: Sender, plaintext
 // refused for its key by what this device alone knows. One that is refused or does not open says nothing about the
 // history: it isn't compared, and nothing stops.
 pub fn open_presence(
-    key: &ScopeKey,
+    key: VersionKey<'_>,
     log: &LiveLog,
     newest: Version,
     from: Sender,
@@ -658,7 +721,12 @@ pub fn open_presence(
 ) -> Result<Zeroizing<Vec<u8>>, KeysError> {
     check_sealed_len(&sealed.ct)?;
     check_not_below(newest, sealed.kv)?;
-    open(&*presence_key(key, log)?, &presence_aad(log, sealed.kv, from)?, sealed)
+    key.check_opens(log, sealed)?;
+    open(
+        &*presence_key(key.key, log)?,
+        &presence_aad(log, sealed.kv, from)?,
+        sealed,
+    )
 }
 
 #[cfg(test)]

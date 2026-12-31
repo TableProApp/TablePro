@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::fmt;
 use std::ops::RangeInclusive;
 
 use crate::change::{Change, Edit, Send};
@@ -11,7 +12,7 @@ use crate::limits::{
 use crate::selection::{Selection, move_all};
 use crate::shape::{First, Shape};
 use crate::state::{Sent, State};
-use crate::text::{Text, check, is_high, is_low};
+use crate::text::{Hidden, Text, check, is_high, is_low};
 use crate::undo::Steps;
 use crate::wire::{Batch, Presence};
 
@@ -43,12 +44,22 @@ pub enum UndoStep {
     None,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Purpose {
     Typing,
     Mark,
     /// Carries the hash of the text about to be saved. Text too long for one batch goes first, without the hash.
     Saving([u8; 32]),
+}
+
+impl fmt::Debug for Purpose {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Typing => "Typing",
+            Self::Mark => "Mark",
+            Self::Saving(_) => "Saving(hidden)",
+        })
+    }
 }
 
 /// Why the server gave a batch no number.
@@ -101,16 +112,27 @@ pub struct Incoming {
     pub batch: Option<Batch>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Applied {
     /// What the editor has to change. Empty for our own batch.
     pub edits: Vec<Edit>,
     pub counted: bool,
     /// The hash of a saved text that is in this log from now on.
     pub saving: Option<[u8; 32]>,
-    /// Cursor messages that waited for this text. Compare their chains and give them to `meet` before the next batch,
-    /// as if they had just come.
+    /// Cursor messages that waited for this text. Compare their chains and give each to `meet`, or call `forked`.
+    /// `receive` takes no other batch before that.
     pub due: Vec<(Writer, Presence)>,
+}
+
+impl fmt::Debug for Applied {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Applied")
+            .field("edits", &self.edits)
+            .field("counted", &self.counted)
+            .field("saving", &self.saving.map(|hash| Hidden(hash.len())))
+            .field("due", &self.due)
+            .finish()
+    }
 }
 
 /// What someone's cursor message says of our text.
@@ -124,7 +146,7 @@ pub enum Met {
     NotCompared,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 struct Cursor {
     shown: Vec<Selection>,
     // For a text that has not arrived yet.
@@ -133,7 +155,7 @@ struct Cursor {
     compared: Option<u64>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Session {
     me: Writer,
     sha256: Sha256,
@@ -166,6 +188,14 @@ pub struct Session {
     // The count of our last cursor message.
     said: u64,
     heard: Heard,
+    // Whose messages `receive` handed back, with their counts, until they were compared.
+    owed: Vec<(Writer, u64)>,
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Session").field(&self.state()).finish()
+    }
 }
 
 impl Session {
@@ -271,7 +301,7 @@ impl Session {
     /// Nothing until our text has matched someone's, so a wrong one isn't handed on, unless we are `alone`. A cursor
     /// message can still bring the match before the next batch, so ask again after `meet`.
     pub fn snapshot_text(&self, alone: bool) -> Option<String> {
-        let at_a_mark = self.position == self.floor && self.split_by.is_none();
+        let at_a_mark = self.position == self.floor && self.split_by.is_none() && self.owed.is_empty();
         (at_a_mark && (alone || self.matched)).then(|| self.numbered.to_string())
     }
 
@@ -490,6 +520,9 @@ impl Session {
         if self.split_by.is_some() {
             return Err(ReceiveError::Split);
         }
+        if !self.owed.is_empty() {
+            return Err(ReceiveError::NotCompared);
+        }
         if number != expected {
             return Err(ReceiveError::OutOfOrder { expected });
         }
@@ -565,12 +598,21 @@ impl Session {
         })
     }
 
+    /// The chain in their message is not ours: the server told one of us another history, or they lie. The session
+    /// splits as it does for another text, since two histories can end in the same one.
+    pub fn forked(&mut self, from: Writer) {
+        if from != self.me {
+            self.split_by.get_or_insert(from);
+        }
+    }
+
     /// Takes someone's cursor message that opened, once its chain was compared. One for a text that isn't here yet
     /// waits and comes back in `Applied::due`, since its chain can't be compared before that either.
     pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<Met, ReceiveError> {
         if self.split_by.is_some() {
             return Err(ReceiveError::Split);
         }
+        self.owed.retain(|owed| *owed != (from, presence.count));
         if from == self.me || !self.heard.is_above(from, presence.count) {
             return Ok(Met::NotCompared);
         }
@@ -630,11 +672,13 @@ impl Session {
         if let Some(waiting) = self.cursors.remove(&from).and_then(|cursor| cursor.waiting) {
             self.heard.is_new(from, waiting.count);
         }
+        self.owed.retain(|(writer, _)| *writer != from);
     }
 
     /// The newest number at which this person's history was the same as ours. The server can hold back each cursor
-    /// message until a later mark has passed, and then nothing is ever compared. So if this stands still for minutes
-    /// while the log goes on or messages come, say that they haven't been compared for a while.
+    /// message until a later mark has passed, and then nothing is ever compared. So if this is missing or behind
+    /// `position` for minutes while messages under their name keep coming, also ones that don't count, say that they
+    /// haven't been compared for a while.
     pub fn compared_at(&self, from: Writer) -> Option<u64> {
         self.cursors.get(&from)?.compared
     }
@@ -674,6 +718,7 @@ impl Session {
             cursors: BTreeMap::new(),
             said: 0,
             heard: Heard::default(),
+            owed: Vec::new(),
         }
     }
 
@@ -850,13 +895,16 @@ impl Session {
 
     fn take_due(&mut self) -> Vec<(Writer, Presence)> {
         let position = self.position;
-        self.cursors
+        let due: Vec<_> = self
+            .cursors
             .iter_mut()
             .filter_map(|(writer, cursor)| {
                 let presence = cursor.waiting.take_if(|presence| presence.at <= position)?;
                 Some((*writer, presence))
             })
-            .collect()
+            .collect();
+        self.owed = due.iter().map(|(writer, presence)| (*writer, presence.count)).collect();
+        due
     }
 
     fn move_cursors(&mut self, shape: &Shape) {

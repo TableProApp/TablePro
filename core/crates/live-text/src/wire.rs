@@ -16,7 +16,7 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 
 const MAX_PRESENCE_BYTES: usize = 4096;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Batch {
     pub change: Change,
     /// The writer's selections in the text after the change. Empty when they were in text that is not in the batch.
@@ -29,7 +29,7 @@ pub struct Batch {
     pub mark: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Presence {
     /// Goes up by one with each cursor message of a session, over all its runs.
     pub count: u64,
@@ -174,6 +174,30 @@ impl HasOpen {
         reader.expect("}")?;
         reader.end()?;
         Ok(Self { count, gone })
+    }
+}
+
+impl fmt::Debug for Batch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Batch")
+            .field("change", &self.change)
+            .field("selections", &self.selections)
+            .field("saving", &self.saving.map(|hash| Hidden(hash.len())))
+            .field("mark", &self.mark)
+            .finish()
+    }
+}
+
+impl fmt::Debug for Presence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Presence")
+            .field("count", &self.count)
+            .field("at", &self.at)
+            .field("chain", &Hidden(self.chain.len()))
+            .field("text", &Hidden(self.text.len()))
+            .field("selections", &self.selections)
+            .field("gone", &self.gone)
+            .finish()
     }
 }
 

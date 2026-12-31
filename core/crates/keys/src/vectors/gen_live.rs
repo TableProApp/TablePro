@@ -6,19 +6,16 @@ use super::out::{arr, b, case, fields, file, h, n, null, obj, refused, s};
 use super::verify::{In, Outputs};
 use crate::KeysError;
 use crate::body::{parse_sealed, sealed_json};
-use crate::encoding::{
-    AccountId, KeyPurpose, Label, LiveLogId, LiveSessionId, SUITE, TeamId, Version, uuid_from_wire, uuid_to_wire,
-};
+use crate::encoding::{Label, LiveLogId, LiveSessionId, SUITE, TeamId, Version, uuid_from_wire, uuid_to_wire};
 use crate::envelope::Sealed;
 use crate::json::JsonValue;
-use crate::keys::{ScopeKey, Signature};
+use crate::keys::ScopeKey;
 use crate::live::{
-    Adoption, BatchHead, LiveChain, LiveLog, Opened, SealingKey, Sender, SnapshotHead, VaultKey, batch_aad,
+    Adoption, BatchHead, LiveChain, LiveLog, Opened, Sender, SnapshotHead, VaultKey, VersionKey, batch_aad,
     chain_input, chain_start, chain_start_input, chain_step, live_key, open, open_presence, open_snapshot,
     presence_aad, presence_key, seal, snapshot_aad,
 };
 use crate::padding;
-use crate::scope_key::{KeyRef, Start, VersionRecord};
 
 const QUERY: &str = "6f1c2a9e-0b4d-4c8e-9a51-3d7e2b1f0c44";
 const OTHER_QUERY: &str = "0b9e4a27-5c1d-4f38-8e62-7a0d3c9b1e55";
@@ -32,22 +29,6 @@ type Members = Vec<(&'static str, JsonValue)>;
 
 fn key(kv: u32) -> ScopeKey {
     scope_key(&format!("live/VK {kv}"))
-}
-
-fn record(kv: u32) -> VersionRecord {
-    let owner = uuid_from_wire(TEAM_T).expect("vault");
-    VersionRecord {
-        key: KeyRef {
-            owner,
-            purpose: KeyPurpose::Team,
-            version: Version::new(kv).expect("version"),
-        },
-        start: Start::Next,
-        kid: key(kv).kid().expect("kid"),
-        signer: AccountId(owner),
-        signer_av: Version::FIRST,
-        sig: Signature([0; 64]),
-    }
 }
 
 fn session(name: &str) -> String {
@@ -224,13 +205,20 @@ pub(super) fn run(op: &str, input: &mut In<'_>) -> Result<Outputs, KeysError> {
         }
         "open_live_snapshot" => {
             let (key, head, sealed) = (key_of(input), snapshot_head_of(input), sealed_of(input)?);
-            let opened = open_snapshot(&key, &log, sealed.kv, &head, &sealed)?;
+            let opened = open_snapshot(
+                VersionKey::claimed(&log, sealed.kv, &key),
+                &log,
+                sealed.kv,
+                &head,
+                &sealed,
+            )?;
             vec![("plaintext", text(opened.plaintext()))]
         }
         "open_live_presence" => {
             let (key, from, sealed) = (key_of(input), presence_head_of(input), sealed_of(input)?);
             let newest = input.version("newest_kv");
-            vec![("plaintext", text(&open_presence(&key, &log, newest, from, &sealed)?))]
+            let key = VersionKey::claimed(&log, sealed.kv, &key);
+            vec![("plaintext", text(&open_presence(key, &log, newest, from, &sealed)?))]
         }
         "live_log" => run_log(log, input)?,
         "live_repeated" => run_repeated(log, input)?,
@@ -263,14 +251,20 @@ fn run_log(log: LiveLog, input: &mut In<'_>) -> Result<Outputs, KeysError> {
             number: from.u64("number"),
             log_kv: from.version("log_kv"),
         };
-        LiveChain::join_at(log, &head, head.number, from.hex32("chain_hex"), from.str("text"))?
+        LiveChain::join_at(
+            log.clone(),
+            &head,
+            head.number,
+            from.hex32("chain_hex"),
+            from.str("text"),
+        )?
     };
     let mut results = Vec::new();
     for batch in items(input, "batches") {
         let mut batch = In::of(batch);
         let (number, head, sealed) = (batch.u64("number"), batch_head_of(&mut batch), sealed_of(&mut batch)?);
         let find = |kv: Version| match keys.iter().find(|(held, _)| *held == kv) {
-            Some((_, Some(key))) => VaultKey::Held(key),
+            Some((_, Some(key))) => VaultKey::Held(VersionKey::claimed(&log, kv, key)),
             Some((_, None)) => VaultKey::OtherSuite,
             None => VaultKey::NotYet,
         };
@@ -287,10 +281,15 @@ fn run_log(log: LiveLog, input: &mut In<'_>) -> Result<Outputs, KeysError> {
 // One batch, numbered as often as `times` says from 1 on. It was written on 0 each time, so it leaves the window.
 fn run_repeated(log: LiveLog, input: &mut In<'_>) -> Result<Outputs, KeysError> {
     let (key, head, sealed) = (key_of(input), batch_head_of(input), sealed_of(input)?);
-    let mut chain = LiveChain::start(log, input.str("base"), sealed.kv)?;
+    let mut chain = LiveChain::start(log.clone(), input.str("base"), sealed.kv)?;
     let (mut opened, mut last) = (0, "opens");
     for number in 1..=input.u64("times") {
-        last = match chain.open_batch(|_| VaultKey::Held(&key), number, &head, &sealed)? {
+        last = match chain.open_batch(
+            |kv| VaultKey::Held(VersionKey::claimed(&log, kv, &key)),
+            number,
+            &head,
+            &sealed,
+        )? {
             Opened::Batch(_) => "opens",
             Opened::Empty(empty) => empty.name(),
             Opened::NeedsKey(_) => "needs_key",
@@ -719,7 +718,7 @@ impl Script {
         let sealed = self
             .chain
             .seal_batch_with(
-                SealingKey::new(&record(kv), &key(kv)).expect("a key and its record"),
+                VersionKey::claimed(self.chain.log(), Version::new(kv).expect("version"), &key(kv)),
                 &batch_head_of(&mut In::of(&holder)),
                 plaintext.as_bytes(),
                 draw(&format!("live/log/{name}/nonce")),
@@ -738,10 +737,11 @@ impl Script {
         ]);
         let mut input = In::of(&batch);
         let (head, sealed) = (batch_head_of(&mut input), sealed_of(&mut input).expect("fields"));
-        let keys: Vec<ScopeKey> = (3..=4).map(key).collect();
+        let (log, keys) = (self.chain.log().clone(), (3..=4).map(key).collect::<Vec<ScopeKey>>());
         let find = |kv: Version| {
-            keys.get(kv.get() as usize - 3)
-                .map_or(VaultKey::OtherSuite, VaultKey::Held)
+            keys.get(kv.get() as usize - 3).map_or(VaultKey::OtherSuite, |key| {
+                VaultKey::Held(VersionKey::claimed(&log, kv, key))
+            })
         };
         self.chain
             .open_batch(find, number, &head, &sealed)

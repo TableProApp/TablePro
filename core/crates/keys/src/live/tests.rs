@@ -2,13 +2,14 @@ use std::sync::LazyLock;
 
 use live_text::limits::{FORMAT, MAX_MERGED_BYTES, MAX_SAVING, MAX_SNAPSHOT_BYTES};
 use live_text::{
-    Applied, Batch, Change, Edit, Incoming, Met, Outgoing, Presence, Purpose, Session, Snapshot, UndoStep, Writer,
+    Applied, Batch, Change, Delivery, Edit, Incoming, Met, Outgoing, Presence, Purpose, Session, Snapshot, State,
+    UndoStep, Writer,
 };
 use uuid::Uuid;
 
 use super::{
     Adoption, BatchHead, Compared, LiveChain, LiveLog, MAX_BEHIND, MAX_NUMBER, MAX_SNAPSHOT, MAX_SNAPSHOT_FIELDS,
-    Opened, OpenedSnapshot, SealingKey, Sender, SnapshotHead, VaultKey, batch_aad, chain_start, chain_step, live_key,
+    Opened, OpenedSnapshot, Sender, SnapshotHead, VaultKey, VersionKey, batch_aad, chain_start, chain_step, live_key,
     open_presence, open_snapshot, presence_aad, presence_key, seal, seal_presence, snapshot_aad,
 };
 use crate::KeysError;
@@ -45,9 +46,9 @@ fn record(vault: u128, kv: u32) -> VersionRecord {
     }
 }
 
-fn sealing(kv: u32) -> SealingKey<'static> {
+fn sealing(kv: u32) -> VersionKey<'static> {
     static KEYS: LazyLock<Vec<ScopeKey>> = LazyLock::new(|| (1..=4).map(|kv| key(v(kv))).collect());
-    SealingKey::new(&record(PLACE.vault, kv), &KEYS[kv as usize - 1]).unwrap()
+    VersionKey::new(&record(PLACE.vault, kv), &KEYS[kv as usize - 1]).unwrap()
 }
 
 struct Ring(Vec<ScopeKey>);
@@ -58,10 +59,15 @@ impl Ring {
     }
 
     fn at<'k>(&'k self) -> impl FnOnce(Version) -> VaultKey<'k> {
+        self.for_log(&PLACE.log())
+    }
+
+    fn for_log<'k>(&'k self, log: &LiveLog) -> impl FnOnce(Version) -> VaultKey<'k> + use<'k> {
+        let log = log.clone();
         move |kv| {
-            self.0
-                .get(kv.get() as usize - 1)
-                .map_or(VaultKey::NotYet, VaultKey::Held)
+            self.0.get(kv.get() as usize - 1).map_or(VaultKey::NotYet, |key| {
+                VaultKey::Held(VersionKey::claimed(&log, kv, key))
+            })
         }
     }
 }
@@ -181,7 +187,9 @@ fn verdict(opened: Opened) -> &'static str {
 
 fn number(chain: &mut LiveChain, kv: u32, head: &BatchHead, sealed: &Sealed) -> &'static str {
     let next = chain.position() + 1;
-    verdict(chain.open_batch(Ring::up_to(kv).at(), next, head, sealed).unwrap())
+    let ring = Ring::up_to(kv);
+    let find = ring.for_log(&chain.log);
+    verdict(chain.open_batch(find, next, head, sealed).unwrap())
 }
 
 #[test]
@@ -376,7 +384,9 @@ fn a_snapshot_opens_only_as_it_was_sealed() {
     let (at, sealed) = writer.seal_snapshot(sealing(2), sender(5), b"text").unwrap();
     assert_eq!((at.number, at.log_kv), (1, v(1)));
     let open = |log: &LiveLog, kv: u32, head: SnapshotHead, sealed: &Sealed| {
-        open_snapshot(&key(v(kv)), log, v(2), &head, sealed).map(|opened| opened.plaintext().to_vec())
+        let key = key(v(kv));
+        open_snapshot(VersionKey::claimed(log, sealed.kv, &key), log, v(2), &head, sealed)
+            .map(|opened| opened.plaintext().to_vec())
     };
     let log = PLACE.log();
     assert_eq!(open(&log, 2, at, &sealed), Ok(b"text".to_vec()));
@@ -411,7 +421,8 @@ fn a_cursor_message_opens_only_as_it_was_sealed_and_under_the_newest_key() {
     let log = PLACE.log();
     let sealed = seal_presence(sealing(2), &log, sender(5), b"text").unwrap();
     let open = |log: &LiveLog, kv: u32, newest: u32, from: Sender, sealed: &Sealed| {
-        open_presence(&key(v(kv)), log, v(newest), from, sealed).map(|text| text.to_vec())
+        let key = key(v(kv));
+        open_presence(VersionKey::claimed(log, sealed.kv, &key), log, v(newest), from, sealed).map(|text| text.to_vec())
     };
     assert_eq!(open(&log, 2, 2, sender(5), &sealed), Ok(b"text".to_vec()));
     assert_eq!(open(&log, 2, 1, sender(5), &sealed), Ok(b"text".to_vec()));
@@ -438,20 +449,19 @@ fn a_cursor_message_opens_only_as_it_was_sealed_and_under_the_newest_key() {
 fn one_kind_of_message_never_opens_as_another() {
     let mut reader = chain();
     let log = PLACE.log();
-    let vault_key = key(v(1));
     let first = head(5, 1, 0);
     let cursor = seal_presence(sealing(1), &log, sender(5), b"text").unwrap();
     let (at, snapshot) = reader.seal_snapshot(sealing(1), sender(5), b"text").unwrap();
     let batch = seal_under(&reader, 1, &first);
     for body in [&batch, &snapshot] {
         assert_eq!(
-            open_presence(&vault_key, &log, v(1), sender(5), body).unwrap_err(),
+            open_presence(sealing(1), &log, v(1), sender(5), body).unwrap_err(),
             KeysError::Open
         );
     }
     for body in [&batch, &cursor] {
         assert_eq!(
-            open_snapshot(&vault_key, &log, v(1), &at, body).unwrap_err(),
+            open_snapshot(sealing(1), &log, v(1), &at, body).unwrap_err(),
             KeysError::Open
         );
     }
@@ -467,7 +477,7 @@ fn having_a_query_open_needs_no_log() {
     let vault = TeamId(Uuid::from_u128(PLACE.vault));
     let none = LiveLog::none(&origin, vault, PLACE.kind, QUERY).unwrap();
     let sealed = seal_presence(sealing(1), &none, sender(5), b"open").unwrap();
-    let open = |log: &LiveLog| open_presence(&key(v(1)), log, v(1), sender(5), &sealed);
+    let open = |log: &LiveLog| open_presence(sealing(1), log, v(1), sender(5), &sealed);
     assert_eq!(open(&none).unwrap().as_slice(), b"open");
     assert_eq!(open(&PLACE.log()).unwrap_err(), KeysError::Open);
     assert_eq!(
@@ -480,7 +490,7 @@ fn having_a_query_open_needs_no_log() {
         log_kv: v(1),
     };
     assert_eq!(
-        open_snapshot(&key(v(1)), &none, v(1), &at, &sealed).unwrap_err().code(),
+        open_snapshot(sealing(1), &none, v(1), &at, &sealed).unwrap_err().code(),
         "keys.encoding"
     );
     let named = |id: u128, format: u32| {
@@ -843,7 +853,7 @@ fn a_stored_chain_goes_on_where_it_was() {
         assert_eq!(bytes(&writer), Ok(writer.clone()));
     }
     let good = writer.to_bytes().unwrap();
-    assert_eq!(good.len(), 45 + 4 * 32);
+    assert_eq!(good.len(), 46 + 4 * 32);
     let read = |position: u64, bytes: &[u8]| LiveChain::from_bytes(PLACE.log(), position, bytes);
     let changed = |at: usize, value: u8| {
         let mut bytes = good.clone();
@@ -861,16 +871,17 @@ fn a_stored_chain_goes_on_where_it_was() {
         "more hashes than numbers"
     );
     assert_eq!([changed(44, 1), changed(44, 0)], [true, false], "a version");
+    assert_eq!([changed(45, 1), changed(45, 2)], [true, false], "undecided or not");
     let mut long = good.clone();
     long[39] = 9;
     let far = (9 << 8) + 3;
-    long.resize(45 + 32 * (MAX_BEHIND + 1), 0);
+    long.resize(46 + 32 * (MAX_BEHIND + 1), 0);
     assert!(read(far, &long).is_ok());
-    long.resize(45 + 32 * (MAX_BEHIND + 2), 0);
+    long.resize(46 + 32 * (MAX_BEHIND + 2), 0);
     assert!(read(far, &long).is_err());
     for cut in 0..good.len() {
         let kept = read(3, &good[..cut]);
-        assert_eq!(kept.is_ok(), cut > 45 && (cut - 45).is_multiple_of(32), "{cut} bytes");
+        assert_eq!(kept.is_ok(), cut > 46 && (cut - 46).is_multiple_of(32), "{cut} bytes");
     }
     for position in [2, 4] {
         assert_eq!(read(position, &good).unwrap_err().code(), "keys.mismatch");
@@ -902,12 +913,12 @@ impl Device {
     }
 
     fn join(session: u128, head: &SnapshotHead, sealed: &Sealed, ring: &Ring) -> Self {
-        let vault_key = &ring.0[sealed.kv.get() as usize - 1];
+        let vault_key = VersionKey::claimed(&PLACE.log(), sealed.kv, &ring.0[sealed.kv.get() as usize - 1]);
         let newest = v(ring.0.len() as u32);
-        Self::join_from(
-            session,
-            open_snapshot(vault_key, &PLACE.log(), newest, head, sealed).unwrap(),
-        )
+        let opened = open_snapshot(vault_key, &PLACE.log(), newest, head, sealed).unwrap();
+        let mut joined = Self::join_from(session, opened);
+        joined.chain.person_decided();
+        joined
     }
 
     fn join_from(session: u128, opened: OpenedSnapshot) -> Self {
@@ -1140,9 +1151,8 @@ fn a_cursor_of_the_merge_goes_through() {
         assert!(device.read(&ring, &first));
     }
     let presence = one.text.presence(one.chain.chain()).unwrap();
-    let vault_key = key(v(1));
     let sealed = seal_presence(sealing(1), &PLACE.log(), sender(5), presence.write().as_bytes()).unwrap();
-    let opened = open_presence(&vault_key, &PLACE.log(), v(1), sender(5), &sealed).unwrap();
+    let opened = open_presence(sealing(1), &PLACE.log(), v(1), sender(5), &sealed).unwrap();
     let read = Presence::read(&opened).unwrap();
     assert_eq!(two.chain.compare(read.at, &read.chain), Ok(Compared::Same));
     assert_eq!(two.text.meet(Writer(5), read), Ok(Met::Same));
@@ -1157,12 +1167,14 @@ fn debug_never_prints_a_plaintext() {
     let (at, snapshot) = reader.seal_snapshot(sealing(1), sender(5), b"SECRET").unwrap();
     let opened = reader.open_batch(ring.at(), 1, &first, &sealed).unwrap();
     assert_eq!(format!("{opened:?}"), "Batch(redacted)");
-    let opened = open_snapshot(&key(v(1)), &PLACE.log(), v(1), &at, &snapshot).unwrap();
+    let opened = open_snapshot(sealing(1), &PLACE.log(), v(1), &at, &snapshot).unwrap();
     let printed = format!("{opened:?}");
     assert!(
         !printed.contains("SECRET") && !printed.contains("83, 69, 67"),
         "{printed}"
     );
+    let printed = format!("{:?}", chain());
+    assert!(!printed.contains(&format!("{:?}", chain().chain())[1..30]), "{printed}");
 }
 
 // A pair that doesn't belong together would seal a batch that is empty for everyone.
@@ -1170,13 +1182,13 @@ fn debug_never_prints_a_plaintext() {
 fn a_key_seals_only_under_its_own_version_and_in_its_own_vault() {
     let (one, two) = (key(v(1)), key(v(2)));
     assert_eq!(
-        SealingKey::new(&record(PLACE.vault, 2), &one).unwrap_err(),
+        VersionKey::new(&record(PLACE.vault, 2), &one).unwrap_err(),
         KeysError::Kid
     );
-    let elsewhere = SealingKey::new(&record(9, 2), &two).unwrap();
-    let own = SealingKey::new(&record(PLACE.vault, 2), &two).unwrap();
+    let elsewhere = VersionKey::new(&record(9, 2), &two).unwrap();
+    let own = VersionKey::new(&record(PLACE.vault, 2), &two).unwrap();
     let chain = chain();
-    let tries = |key: SealingKey<'_>| {
+    let tries = |key: VersionKey<'_>| {
         [
             chain.seal_batch(key, &head(5, 1, 0), b"text").map(|sealed| sealed.kv),
             chain
@@ -1189,6 +1201,28 @@ fn a_key_seals_only_under_its_own_version_and_in_its_own_vault() {
     for refused in tries(elsewhere) {
         assert_eq!(refused.unwrap_err().code(), "keys.mismatch");
     }
+
+    // Opened with the wrong pair, a batch would be empty for this device alone.
+    let first = head(5, 1, 0);
+    let batch = chain.seal_batch(own, &first, b"text").unwrap();
+    let (at, snapshot) = chain.seal_snapshot(own, sender(5), b"text").unwrap();
+    let cursor = seal_presence(own, chain.log(), sender(5), b"text").unwrap();
+    let opens = |key: VersionKey<'_>| {
+        let mut reader = chain.clone();
+        let codes = [
+            reader
+                .open_batch(|_| VaultKey::Held(key), 1, &first, &batch)
+                .map(|_| ()),
+            open_snapshot(key, chain.log(), v(2), &at, &snapshot).map(|_| ()),
+            open_presence(key, chain.log(), v(2), sender(5), &cursor).map(|_| ()),
+        ]
+        .map(|opened| opened.map_err(|error| error.code()));
+        (codes, reader.position())
+    };
+    assert_eq!(opens(own), ([Ok(()); 3], 1));
+    for wrong in [elsewhere, sealing(1)] {
+        assert_eq!(opens(wrong), ([Err("keys.mismatch"); 3], 0));
+    }
 }
 
 // Someone out of the vault can make up a log under the key they had. Right after a key change an honest snapshot is
@@ -1197,13 +1231,40 @@ fn a_key_seals_only_under_its_own_version_and_in_its_own_vault() {
 fn a_snapshot_under_an_older_key_opens_and_says_so() {
     let made_up = Device::new(5);
     let (head, sealed) = made_up.snapshot(1);
-    let open = |newest: u32| open_snapshot(&key(v(1)), &PLACE.log(), v(newest), &head, &sealed).unwrap();
+    let open = |newest: u32| open_snapshot(sealing(1), &PLACE.log(), v(newest), &head, &sealed).unwrap();
     assert!(!open(1).is_under_older_key());
     let opened = open(2);
     assert!(opened.is_under_older_key());
     let mut joined = Device::join_from(7, opened);
     let first = joined.write(2, 0, "a");
     assert!(joined.read(&Ring::up_to(2), &first));
+}
+
+// Its snapshot under the new key would take the warning away for whoever joins next.
+#[test]
+fn a_device_that_was_warned_hands_nothing_on_before_the_person_decides() {
+    let (head, sealed) = Device::new(5).snapshot(1);
+    let open = |newest: u32| open_snapshot(sealing(1), &PLACE.log(), v(newest), &head, &sealed).unwrap();
+    assert!(!Device::join_from(7, open(1)).chain.is_undecided());
+    let joined = Device::join_from(7, open(2)).chain;
+    let mut stored = LiveChain::from_bytes(PLACE.log(), 0, &joined.to_bytes().unwrap()).unwrap();
+    let edit = BatchHead {
+        mark: false,
+        ..mark(7, 1, 0)
+    };
+    let tries = |chain: &LiveChain| {
+        [
+            chain.seal_snapshot(sealing(2), sender(7), b"text").map(|_| ()),
+            chain.seal_batch(sealing(2), &mark(7, 1, 0), b"text").map(|_| ()),
+            chain.seal_batch(sealing(2), &edit, b"text").map(|_| ()),
+        ]
+    };
+    for chain in [&joined, &stored] {
+        assert!(chain.is_undecided());
+        assert_eq!(tries(chain), [Err(KeysError::Session), Err(KeysError::Session), Ok(())]);
+    }
+    stored.person_decided();
+    assert_eq!(tries(&stored), [Ok(()), Ok(()), Ok(())]);
 }
 
 // Each control character takes six bytes in the JSON, and base64 adds a third.
@@ -1222,7 +1283,7 @@ fn the_largest_snapshot_goes_through() {
         let fields = sealed_json(&sealed);
         assert_eq!(parse_sealed(fields.as_bytes()).unwrap_err().code(), "keys.encoding");
         let read = parse_sealed_snapshot(fields.as_bytes())?;
-        open_snapshot(&key(v(1)), &PLACE.log(), v(1), &head, &read)
+        open_snapshot(sealing(1), &PLACE.log(), v(1), &head, &read)
     };
     let opened = open(plaintext.as_bytes()).unwrap();
     assert_eq!(Snapshot::read(opened.plaintext()), Ok(snapshot));
@@ -1250,6 +1311,11 @@ fn a_cursor_message_that_waited_still_has_its_chain_compared() {
     assert_eq!(applied.due, [(Writer(5), presence.clone())]);
     assert!(!two.text.matched());
     assert_eq!(two.chain.compare(presence.at, &presence.chain), Err(KeysError::Forked));
+    two.text.forked(Writer(5));
+    assert_eq!(two.text.delivery(), Delivery::Split);
+    assert_eq!(two.text.snapshot_text(true), None);
+    let state = State::read(&two.text.state().write()).unwrap();
+    assert_eq!(Session::restore(state, sha256).unwrap().split_by(), Some(Writer(5)));
 }
 
 // The server holds each message back until its reader has passed a later mark. Neither side ever sees the difference.

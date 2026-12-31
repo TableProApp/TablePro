@@ -4,7 +4,8 @@ use std::fmt;
 use crate::error::TextError;
 use crate::shape::Shape;
 
-// In place of a query in what `Debug` prints, with its length. Logs and crash reports get that.
+// In place of a query or its hash in what `Debug` prints, with its length. Logs and crash reports get that, and the
+// hash of a short query is as good as the query.
 pub(crate) struct Hidden(pub usize);
 
 impl fmt::Debug for Hidden {
@@ -25,12 +26,6 @@ pub fn with_plain_line_ends(text: &str) -> Cow<'_, str> {
         Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
     } else {
         Cow::Borrowed(text)
-    }
-}
-
-impl fmt::Debug for Text {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        Hidden(self.units.len()).fmt(f)
     }
 }
 

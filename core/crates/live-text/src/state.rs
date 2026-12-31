@@ -55,6 +55,7 @@ impl fmt::Debug for State {
             .field("count", &self.count)
             .field("sent", &self.sent)
             .field("unsent", &self.unsent)
+            .field("split_by", &self.split_by)
             .finish_non_exhaustive()
     }
 }
