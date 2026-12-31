@@ -471,6 +471,7 @@ async fn a_vault_with_a_key_is_the_owner_s_to_delete_after_a_step_up() {
 async fn an_offline_start_knows_each_vaults_name_and_its_team() {
     let mut t = team_before_the_owner_has_keys().await;
     t.owner.genesis().await;
+    t.owner.pass().await;
     let dir = tempfile::tempdir().unwrap();
     let account = new_account();
     t.server.set_role(t.id, account, Some(Role::Member));
