@@ -25,17 +25,28 @@ pub struct Batch {
     /// The SHA-256 of the text the writer is about to save, or of one saved outside the log that this batch brings in.
     /// It says something only when the batch counts.
     pub saving: Option<[u8; 32]>,
-    /// No batch written on a text before this one counts after it. A mark carries nothing else.
+    /// No batch written on a text before this one counts after it. A mark carries nothing else. The server is told as
+    /// well, and `Incoming::mark` has to say the same.
     pub mark: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Presence {
+    /// Goes up by one with each cursor message of a session, over all its runs.
+    pub count: u64,
     pub at: u64,
     pub chain: [u8; 32],
     /// The SHA-256 of the numbered text at `at`.
     pub text: [u8; 32],
     pub selections: Vec<Selection>,
+    pub gone: bool,
+}
+
+/// "I have this open", which needs no log. A tab picks a new session id for it each time it opens the query, so `count`
+/// starts at 1 and nothing is stored. `Heard` tells an old one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HasOpen {
+    pub count: u64,
     pub gone: bool,
 }
 
@@ -107,7 +118,7 @@ impl Batch {
 
 impl Presence {
     pub fn write(&self) -> String {
-        let mut out = format!(r#"{{"v":1,"n":{},"chain":"#, self.at);
+        let mut out = format!(r#"{{"v":1,"count":{},"n":{},"chain":"#, self.count, self.at);
         write_hash(&mut out, &self.chain);
         out.push_str(r#","text":"#);
         write_hash(&mut out, &self.text);
@@ -123,7 +134,9 @@ impl Presence {
 
     pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
         let mut reader = Reader::new(bytes, MAX_PRESENCE_BYTES)?;
-        reader.expect(r#"{"v":1,"n":"#)?;
+        reader.expect(r#"{"v":1,"count":"#)?;
+        let count = reader.number(MAX_NUMBER)?;
+        reader.expect(r#","n":"#)?;
         let at = reader.number(MAX_NUMBER)?;
         reader.expect(r#","chain":"#)?;
         let chain = reader.hash()?;
@@ -138,12 +151,30 @@ impl Presence {
         reader.expect("}")?;
         reader.end()?;
         Ok(Self {
+            count,
             at,
             chain,
             text,
             selections,
             gone,
         })
+    }
+}
+
+impl HasOpen {
+    pub fn write(&self) -> String {
+        let gone = if self.gone { r#","gone":true"# } else { "" };
+        format!(r#"{{"v":1,"count":{}{gone}}}"#, self.count)
+    }
+
+    pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
+        let mut reader = Reader::new(bytes, MAX_PRESENCE_BYTES)?;
+        reader.expect(r#"{"v":1,"count":"#)?;
+        let count = reader.number(MAX_NUMBER)?;
+        let gone = reader.skip(r#","gone":true"#);
+        reader.expect("}")?;
+        reader.end()?;
+        Ok(Self { count, gone })
     }
 }
 

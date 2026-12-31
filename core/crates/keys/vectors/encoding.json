@@ -432,6 +432,76 @@
       "output": {
         "prefix_hex": "000000117461626c6570726f2f76312f737461746500000003747031"
       }
+    },
+    {
+      "name": "tablepro/v1/live-key",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/live-key"
+      },
+      "output": {
+        "prefix_hex": "000000147461626c6570726f2f76312f6c6976652d6b657900000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/live",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/live"
+      },
+      "output": {
+        "prefix_hex": "000000107461626c6570726f2f76312f6c69766500000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/live-snapshot",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/live-snapshot"
+      },
+      "output": {
+        "prefix_hex": "000000197461626c6570726f2f76312f6c6976652d736e617073686f7400000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/live-log",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/live-log"
+      },
+      "output": {
+        "prefix_hex": "000000147461626c6570726f2f76312f6c6976652d6c6f6700000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/live-chain",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/live-chain"
+      },
+      "output": {
+        "prefix_hex": "000000167461626c6570726f2f76312f6c6976652d636861696e00000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/presence-key",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/presence-key"
+      },
+      "output": {
+        "prefix_hex": "000000187461626c6570726f2f76312f70726573656e63652d6b657900000003747031"
+      }
+    },
+    {
+      "name": "tablepro/v1/presence",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/presence"
+      },
+      "output": {
+        "prefix_hex": "000000147461626c6570726f2f76312f70726573656e636500000003747031"
+      }
     }
   ],
   "origins": [

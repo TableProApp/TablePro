@@ -1,6 +1,7 @@
 use live_text::limits::{FORMAT, MAX_BATCH_BYTES, MAX_EDITS, MAX_SAVING, MAX_SELECTIONS};
 use live_text::{
-    Batch, Change, Edit, Incoming, Presence, ReadError, Selection, Session, Snapshot, State, StateError, Writer,
+    Batch, Change, Edit, HasOpen, Incoming, Presence, ReadError, Selection, Session, Snapshot, State, StateError,
+    Writer,
 };
 
 use crate::rng::Rng;
@@ -41,6 +42,7 @@ fn a_message_reads_back_as_it_was_written() {
     }
     let hash: [u8; 32] = std::array::from_fn(|index| (index * 37 + 5) as u8);
     let presence = Presence {
+        count: 9,
         at: 412,
         chain: hash,
         text: [3; 32],
@@ -70,14 +72,30 @@ fn the_format_is_this() {
     let written = r#"{"v":1,"c":[[3,2,"a\n\"\\\t\u0001é😀"],[2,1,""]],"sel":[[4,7]],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
     assert_eq!(batch.write(), written);
     let presence = Presence {
+        count: 3,
         at: 7,
         chain: [0; 32],
         text: [255; 32],
         selections: vec![Selection { anchor: 4, head: 7 }],
         gone: true,
     };
-    let written = r#"{"v":1,"n":7,"chain":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","text":"__________________________________________8","sel":[[4,7]],"gone":true}"#;
+    let written = r#"{"v":1,"count":3,"n":7,"chain":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","text":"__________________________________________8","sel":[[4,7]],"gone":true}"#;
     assert_eq!(presence.write(), written);
+    let open = [false, true].map(|gone| HasOpen { count: 3, gone });
+    let written = [r#"{"v":1,"count":3}"#, r#"{"v":1,"count":3,"gone":true}"#];
+    assert_eq!(open.each_ref().map(HasOpen::write), written);
+    assert_eq!(written.map(|text| HasOpen::read(text.as_bytes())), open.map(Ok));
+    for other in [
+        presence.write().as_str(),
+        r#"{"v":1}"#,
+        r#"{"v":1,"count":3,"gone":false}"#,
+        r#"{"v":1,"count":3} "#,
+    ] {
+        assert!(HasOpen::read(other.as_bytes()).is_err(), "{other}");
+    }
+    for text in written {
+        assert!(Presence::read(text.as_bytes()).is_err(), "{text}");
+    }
     let mark = Batch {
         mark: true,
         ..Batch::default()
@@ -193,6 +211,7 @@ fn damaged_messages_never_panic_and_what_reads_has_that_one_spelling() {
             read += 1;
         }
         let _ = Presence::read(&bytes);
+        let _ = HasOpen::read(&bytes);
         let _ = Snapshot::read(&bytes);
     }
     assert!(read > 1000, "only {read} of them read");
@@ -219,6 +238,8 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
                     ..Batch::default()
                 };
             }
+            // Now and then the server was told something else, or the mark does not open.
+            let mark = batch.mark != rng.chance(5);
             let batch = (!rng.chance(5)).then_some(batch);
             let from = Writer(rng.below(12) as u128);
             let after = if rng.chance(90) {
@@ -229,6 +250,7 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
             log.push(Logged {
                 from,
                 after,
+                mark,
                 batch: batch.clone(),
             });
             for session in &mut sessions {
@@ -236,6 +258,7 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
                     from,
                     count: 0,
                     after,
+                    mark,
                     batch: batch.clone(),
                 };
                 let applied = session.receive(number, incoming).expect("the next number");

@@ -3,6 +3,7 @@ use std::ops::RangeInclusive;
 
 use crate::change::{Change, Edit, Send};
 use crate::error::{EditError, JoinError, ReceiveError, SendError, StateError, TextError};
+use crate::heard::Heard;
 use crate::limits::{
     FORMAT, MAX_BATCH_BYTES, MAX_BEHIND, MAX_CURSORS, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_PLACING,
     MAX_SELECTIONS, MAX_TEXT_BYTES,
@@ -21,6 +22,10 @@ const ROOM_FOR_THE_REST: usize = 4096;
 const EDITS_TO_SEND: usize = MAX_EDITS / 2;
 
 const MOST_RETURNS: u32 = 2;
+
+// A state has the end of the block of counts its cursor messages are from, and a restored session starts the next one.
+// So the app stores it once each time it runs, not with every message. No key seals more messages than a block has.
+const COUNTS_IN_A_BLOCK: u64 = 1 << 32;
 
 /// The app's SHA-256. This crate has no encryption of its own.
 pub type Sha256 = fn(&[u8]) -> [u8; 32];
@@ -44,6 +49,19 @@ pub enum Purpose {
     Mark,
     /// Carries the hash of the text about to be saved. Text too long for one batch goes first, without the hash.
     Saving([u8; 32]),
+}
+
+/// Why the server gave a batch no number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// It can't take any batch now, such as while writes are paused, for a rate limit, when a mark came too soon or for a
+    /// 5xx. The batch stays on its way: wait, and send the same bytes again.
+    Later,
+    /// It was written before a mark or too far behind. `from` is the first position the server takes one from. The next
+    /// batch waits for that text and is built on it. If it names no newer position, it is `ThisBatch`.
+    Behind { from: u64 },
+    /// Any other reason in the batch itself. It counts as a batch that came back.
+    ThisBatch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +89,9 @@ pub struct Incoming {
     pub from: Writer,
     pub count: u64,
     pub after: u64,
+    /// What the server was told beside the batch. It moves the window even if the batch does not open, since the server
+    /// moves its own then and can't tell. A batch that says something else inside is empty.
+    pub mark: bool,
     /// `None` for one that does not open or does not read. It takes its number and changes nothing.
     pub batch: Option<Batch>,
 }
@@ -119,6 +140,9 @@ pub struct Session {
     steps: Steps,
     selections: Vec<Selection>,
     cursors: BTreeMap<Writer, Cursor>,
+    // The count of our last cursor message.
+    said: u64,
+    heard: Heard,
 }
 
 impl Session {
@@ -159,7 +183,7 @@ impl Session {
         if kept != Some(state.history.len() as u64)
             || !follows
             || length != numbered.len()
-            || state.position > MAX_NUMBER
+            || state.position.max(state.said) > MAX_NUMBER
         {
             return Err(StateError::Inconsistent);
         }
@@ -183,6 +207,7 @@ impl Session {
         session.send_from = state.send_from;
         session.longest = session.numbered.bytes().max(state.longest as usize);
         session.split_by = state.split_by;
+        session.said = state.said;
         Ok(session)
     }
 
@@ -202,6 +227,7 @@ impl Session {
             send_from: self.send_from,
             longest: self.longest as u64,
             split_by: self.split_by,
+            said: (self.said.div_ceil(COUNTS_IN_A_BLOCK) * COUNTS_IN_A_BLOCK).min(MAX_NUMBER),
         }
     }
 
@@ -372,13 +398,18 @@ impl Session {
         self.returns = 0;
     }
 
-    /// The server gave our batch `count` no number, because it was written before a mark or too far behind. `from` is
-    /// the first position it takes one from. The next batch waits for that text and is built on it. A refusal that names
-    /// no newer position has no such reason, and counts as a batch that came back. One for an earlier batch says nothing.
-    pub fn refused(&mut self, count: u64, from: u64) {
+    /// The server gave our batch `count` no number. One for an earlier batch says nothing.
+    pub fn refused(&mut self, count: u64, why: Refusal) {
+        if why == Refusal::Later {
+            return;
+        }
         if let Some(sent) = self.sent.take_if(|sent| sent.count == count) {
-            self.send_from = from;
-            self.returns += u32::from(from <= sent.after && !sent.change.is_empty());
+            let newer = match why {
+                Refusal::Behind { from } if from > sent.after => Some(from),
+                _ => None,
+            };
+            self.send_from = newer.unwrap_or(self.send_from);
+            self.returns += u32::from(newer.is_none() && !sent.change.is_empty());
             self.give_back(sent);
         }
     }
@@ -447,7 +478,7 @@ impl Session {
             }
         }
         let Some(batch) = placed else {
-            self.number(from, &Change::identity(self.numbered.len()), false);
+            self.number(from, &Change::identity(self.numbered.len()), incoming.mark);
             self.show_waiting_cursors();
             return Ok(Applied {
                 edits: Vec::new(),
@@ -472,10 +503,18 @@ impl Session {
     /// selections then. It is also how the devices notice that their texts differ, so send one right after joining, ahead
     /// of any typing, when the text has been quiet for a moment, and every 20 seconds. After a split it is there without
     /// selections: send it once, or the other one never finds out and stands in the way of whoever joins again.
+    ///
+    /// Store the state between the first one after `open`, `join` or `restore` and sending it. Otherwise the next run
+    /// counts from the same number again, and the others take its messages for old ones.
     pub fn presence(&mut self, chain: [u8; 32]) -> Option<Presence> {
         let numbered = self.unsent.is_empty() && self.sent.as_ref().is_none_or(|sent| sent.change.is_empty());
         let split = self.split_by.is_some();
-        (numbered || split).then(|| Presence {
+        if !(numbered || split) || self.said == MAX_NUMBER {
+            return None;
+        }
+        self.said += 1;
+        Some(Presence {
+            count: self.said,
             at: self.position,
             chain,
             text: self.text_hash(),
@@ -484,14 +523,19 @@ impl Session {
         })
     }
 
-    /// Takes someone's cursor message. One for a newer text waits for it.
-    pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<(), ReceiveError> {
+    /// Takes someone's cursor message, unless it is an old one or our own: then it says `false`. One for a newer text
+    /// waits for it.
+    pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<bool, ReceiveError> {
         if self.split_by.is_some() {
             return Err(ReceiveError::Split);
         }
-        if from == self.me {
-            return Ok(());
+        if from == self.me || !self.heard.is_new(from, presence.count) {
+            return Ok(false);
         }
+        self.take_presence(from, presence).map(|()| true)
+    }
+
+    fn take_presence(&mut self, from: Writer, presence: Presence) -> Result<(), ReceiveError> {
         if presence.gone {
             self.drop_cursor(from);
             return Ok(());
@@ -566,6 +610,8 @@ impl Session {
             steps: Steps::default(),
             selections: Vec::new(),
             cursors: BTreeMap::new(),
+            said: 0,
+            heard: Heard::default(),
         }
     }
 
@@ -629,6 +675,9 @@ impl Session {
     // before the history, so before the last mark or more than `MAX_BEHIND` back, is one of those.
     fn place(&self, incoming: &Incoming, mut batch: Batch) -> Option<Batch> {
         let start = self.start_of(incoming.after)?;
+        if batch.mark != incoming.mark {
+            return None;
+        }
         if batch.mark {
             batch.change = Change::identity(self.numbered.len());
             return Some(batch);
@@ -748,7 +797,7 @@ impl Session {
             })
             .collect();
         for (writer, presence) in due {
-            if self.meet(writer, presence).is_err() {
+            if self.take_presence(writer, presence).is_err() {
                 return;
             }
         }

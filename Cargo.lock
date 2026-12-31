@@ -9077,6 +9077,7 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "hex",
+ "live-text",
  "proptest",
  "qrcode",
  "rustls",

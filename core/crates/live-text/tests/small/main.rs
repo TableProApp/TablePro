@@ -31,6 +31,8 @@ mod change;
 mod diff;
 #[path = "../../src/error.rs"]
 mod error;
+#[path = "../../src/heard.rs"]
+mod heard;
 #[path = "../../src/selection.rs"]
 mod selection;
 #[path = "../../src/session.rs"]
@@ -49,12 +51,13 @@ mod wire;
 pub use change::{Change, Edit};
 pub use diff::merge_texts;
 pub use error::{EditError, JoinError, ReadError, ReceiveError, SendError, StateError, TextError};
+pub use heard::Heard;
 pub use selection::Selection;
-pub use session::{Applied, Delivery, Incoming, Outgoing, Purpose, Session, Sha256, UndoStep, Writer};
+pub use session::{Applied, Delivery, Incoming, Outgoing, Purpose, Refusal, Session, Sha256, UndoStep, Writer};
 pub use shape::{Op, Shape};
 pub use state::{Sent, State};
 pub use text::with_plain_line_ends;
-pub use wire::{Batch, Presence, Snapshot};
+pub use wire::{Batch, HasOpen, Presence, Snapshot};
 
 #[path = "../merge/convergence.rs"]
 mod convergence;

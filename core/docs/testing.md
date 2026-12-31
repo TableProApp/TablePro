@@ -10,6 +10,7 @@ Three layers, three tools. Each crate's test policy follows from its position in
 | `ssh` | OpenSSH transport | Unit tests, `testcontainers-rs` tests against an OpenSSH server | Yes |
 | `test-fixtures` | Containers for the other crates' tests | `testcontainers-rs` tests of the fixtures themselves | Yes |
 | `account` | Sign-in, tokens, device, entitlement, gate | Unit tests, among them tablepro-cloud's entitlement vectors and the loopback listener over real sockets, plus tests against a local tablepro-cloud through a headless browser | Yes, the unit tests |
+| `keys` | Encryption for sync and live editing | Unit tests, and vectors in `core/crates/keys/vectors` that other clients can read ([Key vectors](#key-vectors)) | Yes |
 | `live-text` | The merge of a shared query | A simulated server and network, and a second, slow version of the merge that has to agree ([The merge](#the-merge)) | Yes |
 | `session` | Sessions, connect, health | Unit tests over the fakes in `tablepro-test-support` and `tablepro_session::fakes`, plus `testcontainers-rs` tests | Yes |
 | `drivers/<engine>` | Real engines | Unit tests, the conformance suites, `testcontainers-rs` integration tests | Yes |
@@ -441,6 +442,18 @@ cd core/crates/live-text && ASAN_OPTIONS=quarantine_size_mb=16 cargo +nightly fu
 ```
 
 Without that option AddressSanitizer keeps up to 256 MB of freed memory, and the run stops with a false out-of-memory.
+
+## Key vectors
+
+`core/crates/keys/vectors/` has a JSON file for each part of the encryption. A case has a name, an `op`, its inputs, and either its outputs or the error a client gives. All random inputs are drawn from the case's name, so the files come out the same each time. After a change to `core/crates/keys/src/vectors/`, write them again:
+
+```bash
+core/crates/keys/scripts/update-vectors.sh
+```
+
+A case that changed in a file nobody meant to touch means that stored data no longer opens.
+
+`live.json` has the messages of live editing ([0164](decisions/0164-people-edit-a-vault-s-query-together-and-the-server-orders-the-edits.md#encryption)). The cases under `logs` give a list of numbered batches and what each one counts as. `core/crates/keys/fuzz/fuzz_targets/live.rs` plays logs with changed batches against a device that was there, one that is stored and read back, and some that joined later, and all have to agree. Run it as the ones of [the merge](#the-merge), from `core/crates/keys`.
 
 ## The script planner
 

@@ -6,6 +6,7 @@ mod fixtures;
 mod gen_basic;
 mod gen_bodies;
 mod gen_flows;
+mod gen_live;
 mod gen_objects;
 mod gen_records;
 mod gen_sas;
@@ -18,7 +19,7 @@ use std::path::PathBuf;
 
 use crate::json::JsonValue;
 
-const FILES: [&str; 17] = [
+const FILES: [&str; 18] = [
     "encoding.json",
     "recovery.json",
     "certificates.json",
@@ -36,6 +37,7 @@ const FILES: [&str; 17] = [
     "limits.json",
     "records.json",
     "team_records.json",
+    "live.json",
 ];
 
 fn dir() -> PathBuf {
@@ -75,6 +77,7 @@ fn generate() -> Vec<(&'static str, String)> {
         gen_sealed::limits(&cache),
         gen_records::records(),
         gen_records::team_records(),
+        gen_live::live(),
     ];
     FILES
         .iter()

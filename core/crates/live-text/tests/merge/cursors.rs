@@ -1,5 +1,5 @@
-use live_text::limits::{FORMAT, MAX_CURSORS};
-use live_text::{Edit, Incoming, Selection, Session, UndoStep, Writer};
+use live_text::limits::{FORMAT, MAX_CURSORS, MAX_NUMBER};
+use live_text::{Edit, Heard, Incoming, Selection, Session, State, UndoStep, Writer};
 
 use crate::rng::Rng;
 use crate::support::{deliver, hash, meet, post, replace, type_at};
@@ -84,6 +84,67 @@ fn a_caret_that_comes_with_typing_moves_past_what_was_numbered_before() {
     deliver(&mut [&mut mine, &mut theirs], 2, &second);
     assert_eq!(mine.text(), "--aXYb");
     assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
+}
+
+// The server can show one again as often as it likes, also after its writer left.
+#[test]
+fn an_old_cursor_message_is_left_out() {
+    let (mut mine, mut theirs) = (join(1, "abcd"), join(2, "abcd"));
+    theirs.select(&[span(1, 1)]);
+    let old = theirs.presence([0; 32]).expect("nothing waits");
+    theirs.select(&[span(3, 3)]);
+    let new = theirs.presence([0; 32]).expect("nothing waits");
+    assert_eq!((old.count, new.count), (1, 2));
+    assert_eq!(mine.meet(Writer(2), new.clone()), Ok(true));
+    for again in [&old, &new] {
+        assert_eq!(mine.meet(Writer(2), again.clone()), Ok(false));
+        assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(3, 3)][..])]);
+    }
+    mine.drop_cursor(Writer(2));
+    assert_eq!(mine.meet(Writer(2), new), Ok(false));
+    assert_eq!(mine.cursors().count(), 0);
+}
+
+#[test]
+fn a_session_that_starts_again_counts_on_above_all_it_said() {
+    let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
+    let mut last = 0;
+    for _ in 0..3 {
+        let first = theirs.presence([0; 32]).expect("nothing waits");
+        let stored = theirs.state().write();
+        let second = theirs.presence([0; 32]).expect("nothing waits");
+        assert!(first.count > last && second.count > first.count);
+        last = second.count;
+        for presence in [first, second] {
+            assert_eq!(mine.meet(Writer(2), presence), Ok(true));
+        }
+        assert_eq!(theirs.state().write(), stored);
+        theirs = Session::restore(State::read(&stored).expect("a state of ours"), hash).expect("a state of ours");
+        assert_eq!(theirs.state().write(), stored);
+    }
+}
+
+#[test]
+fn a_session_with_no_count_left_says_nothing_more() {
+    let mut state = join(1, "ab").state();
+    state.said = MAX_NUMBER;
+    let mut session = Session::restore(state.clone(), hash).expect("a state of ours");
+    assert_eq!(session.presence([0; 32]), None);
+    state.said += 1;
+    assert!(Session::restore(state, hash).is_err());
+}
+
+#[test]
+fn the_list_of_counts_does_not_grow_for_good() {
+    let mut heard = Heard::default();
+    assert!(!heard.is_new(Writer(0), 0));
+    let most = 16 * MAX_CURSORS as u128;
+    for id in 0..=most {
+        assert!(heard.is_new(Writer(id), 1));
+        assert!(!heard.is_new(Writer(id), 1));
+    }
+    assert!(!heard.is_new(Writer(most), 1));
+    assert!(heard.is_new(Writer(0), 1), "the first one had to make room");
 }
 
 // A message that comes late, for an old text, has to end where one that came in time was moved to.

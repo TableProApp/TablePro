@@ -25,6 +25,8 @@ pub struct State {
     pub send_from: u64,
     pub longest: u64,
     pub split_by: Option<Writer>,
+    /// No cursor message of this session has a higher count.
+    pub said: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +43,14 @@ impl State {
         let mut out = vec![STATE_FORMAT];
         number(&mut out, self.format.into());
         out.extend_from_slice(&self.me.0.to_be_bytes());
-        for value in [self.position, self.floor, self.count, self.send_from, self.longest] {
+        for value in [
+            self.position,
+            self.floor,
+            self.count,
+            self.send_from,
+            self.longest,
+            self.said,
+        ] {
             number(&mut out, value);
         }
         number(&mut out, self.returns.into());
@@ -78,7 +87,7 @@ impl State {
             return Err(StateError::UnknownFormat);
         }
         let me = reader.writer()?;
-        let [position, floor, count, send_from, longest] = [(); 5].map(|()| reader.number());
+        let [position, floor, count, send_from, longest, said] = [(); 6].map(|()| reader.number());
         let returns = reader.small()?;
         let split_by = if reader.flag()? { Some(reader.writer()?) } else { None };
         let text = reader.string()?;
@@ -114,6 +123,7 @@ impl State {
             send_from: send_from?,
             longest: longest?.min(MAX_MERGED_BYTES as u64),
             split_by,
+            said: said?,
         })
     }
 }

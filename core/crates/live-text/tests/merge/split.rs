@@ -18,6 +18,7 @@ fn mark(after: u64) -> Incoming {
         from: Writer(9),
         count: after + 1,
         after,
+        mark: true,
         batch: Some(Batch {
             mark: true,
             ..Batch::default()

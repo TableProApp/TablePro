@@ -1,4 +1,5 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use live_text::{Batch, Edit, Incoming, Presence, Purpose, Selection, Session, UndoStep, Writer};
 
@@ -15,14 +16,17 @@ pub fn hash(bytes: &[u8]) -> [u8; 32] {
 
 // Someone's cursor message, on a text that is ours too.
 pub fn meet(session: &mut Session, from: Writer, at: u64, selections: Vec<Selection>) {
+    static COUNT: AtomicU64 = AtomicU64::new(1);
     let presence = Presence {
+        count: COUNT.fetch_add(1, Ordering::Relaxed),
         at,
         chain: [0; 32],
         text: hash(session.state().text.as_bytes()),
         selections,
         gone: false,
     };
-    session.meet(from, presence).expect("one text");
+    let new = session.meet(from, presence).expect("one text");
+    assert_eq!(new, from != session.state().me);
 }
 
 // What an editor does with edits it gets.
@@ -60,6 +64,7 @@ pub fn post(session: &mut Session, from: Writer) -> Incoming {
         from,
         count: outgoing.count,
         after: outgoing.after,
+        mark: outgoing.batch.mark,
         batch: Some(Batch::read(bytes.as_bytes()).expect("its own batch")),
     }
 }
