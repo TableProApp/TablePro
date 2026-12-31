@@ -382,9 +382,16 @@ A fixture starts its engine's default release unless the engine's variable names
 | `TABLEPRO_TEST_SCYLLA` | 2025.1, 2026.1 | 2026.1 |
 | `TABLEPRO_TEST_REDIS` | 7.4, 8.10 | 8.10 |
 | `TABLEPRO_TEST_MONGO` | 7.0, 8.0 | 8.0 |
+| `TABLEPRO_TEST_ETCD` | 3.5, 3.6 | 3.6 |
+| `TABLEPRO_TEST_KAFKA` | 3.9, 4.0 | 4.0 |
+| `TABLEPRO_TEST_INFLUXDB` | 2.6, 2.7 | 2.7 |
+| `TABLEPRO_TEST_TRINO` | 476 | 476 |
+| `TABLEPRO_TEST_SURREALDB` | 2.0, 2.7 | 2.7 |
+| `TABLEPRO_TEST_QDRANT` | 1.11, 1.12 | 1.12 |
+| `TABLEPRO_TEST_MEMCACHED` | 1.6 | 1.6 |
 | `TABLEPRO_TEST_OPENSSH` | 9.9, 10.3 | 10.3 |
 
-`core/crates/test-fixtures/src/fixture_image.rs` pins each release's image, and each engine's version type (`PostgresVersion`, `CockroachVersion`, `MysqlVersion`, `MariadbVersion`, `MssqlVersion`, `OracleVersion`, `ClickHouseVersion`, `LibsqlVersion`, `CassandraVersion`, `ScyllaVersion`, `RedisVersion`, `MongoVersion`, `OpenSshVersion`) reads its variable through `ServerVersion::selected`. An empty value picks the default; a release the fixtures do not pin fails the fixture with the ones they do. PostgreSQL 10 to 13 are past end of life and stay for `every_read_and_a_save_work_before_14`, which starts each of them, and for the session's connect test on 12.
+`core/crates/test-fixtures/src/fixture_image.rs` pins each release's image, and each engine's version type (`PostgresVersion`, `CockroachVersion`, `MysqlVersion`, `MariadbVersion`, `MssqlVersion`, `OracleVersion`, `ClickHouseVersion`, `LibsqlVersion`, `CassandraVersion`, `ScyllaVersion`, `RedisVersion`, `MongoVersion`, `EtcdVersion`, `KafkaVersion`, `InfluxVersion`, `TrinoVersion`, `SurrealVersion`, `QdrantVersion`, `MemcachedVersion`, `OpenSshVersion`) reads its variable through `ServerVersion::selected`. An empty value picks the default; a release the fixtures do not pin fails the fixture with the ones they do. PostgreSQL 10 to 13 are past end of life and stay for `every_read_and_a_save_work_before_14`, which starts each of them, and for the session's connect test on 12.
 
 The `integration` job runs each driver's suite on the defaults on every Linux change. The nightly's `integration-releases` job runs it once more for each other release: PostgreSQL 14 with CockroachDB 25.4, PostgreSQL 15 and 18, MySQL 8.0 with MariaDB 10.11, MySQL 9.7 with MariaDB 12.3, SQL Server 2017, 2019 and 2025, Oracle 11.2, 18 and 21, ClickHouse 26.3, Cassandra 4.0 with ScyllaDB 2025.1, Redis 7.4, MongoDB 7.0, and OpenSSH 9.9 for `tablepro-ssh`. The README's [supported servers](../../linux/README.md#supported-servers) table says why those releases and not others. A test that checks the server's version reads it from the fixture (`PostgresFixture::version`, `CockroachFixture::version`, `MysqlFixture::server_version`, `MssqlFixture::version`, `OracleFixture::version`, `ClickHouseFixture::version`, `LibsqlFixture::version`, `CassandraFixture::server_version`, `RedisFixture::version`, `MongoFixture::version`, `OpenSshFixture::version`), never from a literal, so it holds on every release.
 

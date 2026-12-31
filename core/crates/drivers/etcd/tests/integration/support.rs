@@ -1,4 +1,4 @@
-//! What the etcd integration modules share: a target over the server's
+//! What the etcd integration modules share: a target over the fixture's
 //! address, one-line calls, and a sink that keeps what it gets.
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -13,19 +13,12 @@ use tablepro_core::{
 };
 use tablepro_driver_etcd::EtcdDriver;
 use tablepro_net::DirectTcpTransport;
+use tablepro_test_fixtures::EtcdFixture;
 use tablepro_test_support::conformance::test_liveness;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 pub const CALL: Duration = Duration::from_secs(30);
-
-/// The address of the etcd gateway to test against, or `None` when the
-/// test should be skipped.
-pub fn server() -> Option<(String, u16)> {
-    let address = std::env::var("TABLEPRO_ETCD_ADDR").unwrap_or_else(|_| "127.0.0.1:2379".to_owned());
-    let (host, port) = address.rsplit_once(':')?;
-    Some((host.to_owned(), port.parse().ok()?))
-}
 
 pub fn within(limit: Duration) -> CallOptions {
     CallOptions::new(Some(Instant::now() + limit), CancellationToken::new())
@@ -78,22 +71,26 @@ pub fn options_over(
     }
 }
 
-pub async fn connect() -> Option<Arc<dyn Connection>> {
-    let (host, port) = server()?;
+pub async fn start() -> EtcdFixture {
+    EtcdFixture::start().await.expect("an etcd container")
+}
+
+pub fn fixture_options(fixture: &EtcdFixture) -> ConnectOptions {
     let liveness = test_liveness();
-    let options = options_over(
-        direct(&host, port, &liveness),
+    options_over(
+        direct(fixture.host(), fixture.port(), &liveness),
         no_auth(),
         TlsConfig::disabled(),
         WorkspaceSettings::workspace(false),
         liveness,
-    );
-    Some(
-        EtcdDriver
-            .connect(options, CancellationToken::new())
-            .await
-            .expect("a connection"),
     )
+}
+
+pub async fn connect(fixture: &EtcdFixture) -> Arc<dyn Connection> {
+    EtcdDriver
+        .connect(fixture_options(fixture), CancellationToken::new())
+        .await
+        .expect("a connection")
 }
 
 pub async fn editor(connection: &dyn Connection) -> Arc<dyn EditorSession> {

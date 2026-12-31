@@ -6,11 +6,10 @@ use tablepro_core::keyspace::{KeyScan, KeyWindow};
 use crate::support::{self, CALL, editor, run, within};
 
 #[tokio::test]
-#[ignore = "requires etcd"]
+#[ignore = "requires docker"]
 async fn put_get_scan_read_and_delete_round_trip() {
-    let Some(connection) = support::connect().await else {
-        return;
-    };
+    let fixture = support::start().await;
+    let connection = support::connect(&fixture).await;
     let prefix = support::unique("round");
     let key = format!("{prefix}/a");
     let session = editor(connection.as_ref()).await;

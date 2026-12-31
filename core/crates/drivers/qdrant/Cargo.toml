@@ -21,5 +21,9 @@ tokio = { workspace = true, features = ["macros", "rt", "time"] }
 tokio-util.workspace = true
 uuid.workspace = true
 
+[dev-dependencies]
+tablepro-test-fixtures.workspace = true
+tablepro-test-support.workspace = true
+
 [lints]
 workspace = true
