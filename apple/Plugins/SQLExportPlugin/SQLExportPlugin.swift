@@ -120,13 +120,14 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             if !committed { writer.rollback() }
         }
 
-        let snapshot = options.consistentSnapshot
-            ? SQLExportSnapshot(dialect: SqlDialect.from(databaseTypeId: dataSource.databaseTypeId))
-            : nil
+        // Set only once the snapshot began: a COMMIT after a refused BEGIN would commit a transaction the session held.
+        var openSnapshot: SQLExportSnapshot?
 
         do {
-            if let snapshot {
+            if options.consistentSnapshot {
+                let snapshot = SQLExportSnapshot(dialect: SqlDialect.from(databaseTypeId: dataSource.databaseTypeId))
                 try await snapshot.begin(on: dataSource)
+                openSnapshot = snapshot
             }
             let rowObjects = tables.filter { $0.kind.carriesRows }
             let definitionObjects = tables.filter { !$0.kind.carriesRows }
@@ -189,9 +190,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             try await writeGrantPhase(
                 objects: definitionObjects, dataSource: dataSource, to: writer, run: run, finishing: finishing)
 
-            if let snapshot {
-                await snapshot.end(on: dataSource)
-            }
+            await openSnapshot?.end(on: dataSource)
+            openSnapshot = nil
             await readScope.close(on: dataSource)
             // The publication point: a Stop during any phase above, the grant phase included, must not replace the file.
             try progress.checkCancellation()
@@ -208,9 +208,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     last.lastPathComponent))
             }
         } catch {
-            if let snapshot {
-                await snapshot.end(on: dataSource)
-            }
+            await openSnapshot?.end(on: dataSource)
             await readScope.close(on: dataSource)
             throw error
         }

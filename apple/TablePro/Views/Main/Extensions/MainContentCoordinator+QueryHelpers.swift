@@ -189,14 +189,23 @@ extension MainContentCoordinator {
         )
     }
 
-    func phase1RowShape(tabId: UUID, tableName: String?, columns: [String], columnTypes: [ColumnType]) -> TableRows.RowShape {
-        queryExecutionCoordinator.phase1RowShape(tabId: tabId, tableName: tableName, columns: columns, columnTypes: columnTypes)
+    func phase1RowShape(
+        tabId: UUID,
+        tableName: String?,
+        sql: String,
+        columns: [String],
+        columnTypes: [ColumnType]
+    ) -> TableRows.RowShape {
+        queryExecutionCoordinator.phase1RowShape(
+            tabId: tabId, tableName: tableName, sql: sql, columns: columns, columnTypes: columnTypes
+        )
     }
 
     func preparedPhase1Rows(
         _ fetchResult: QueryFetchResult,
         tabId: UUID,
         tableName: String?,
+        sql: String,
         isTableTab: Bool
     ) async -> TableRows.PreparedRows {
         await TableRows.preparing(
@@ -207,7 +216,8 @@ extension MainContentCoordinator {
             unloadedCells: fetchResult.unloadedCells,
             valueTypes: fetchResult.valueTypes,
             shape: phase1RowShape(
-                tabId: tabId, tableName: tableName, columns: fetchResult.columns, columnTypes: fetchResult.columnTypes
+                tabId: tabId, tableName: tableName, sql: sql,
+                columns: fetchResult.columns, columnTypes: fetchResult.columnTypes
             ),
             store: fetchResult.store
         )
