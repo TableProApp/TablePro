@@ -177,7 +177,9 @@ public sealed partial class LocalizationTests
 
         foreach (var code in retried)
         {
-            var text = s_strings.Value.GetValueOrDefault(TeamProblems.WaitKey(code) ?? "Error_" + code.Replace('.', '_'));
+            var key = TeamProblems.WaitKey(code);
+            Assert.NotNull(key);
+            var text = s_strings.Value.GetValueOrDefault(key);
             Assert.False(string.IsNullOrEmpty(text));
             Assert.DoesNotContain("try again", text, StringComparison.OrdinalIgnoreCase);
         }
