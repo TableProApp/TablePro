@@ -10,7 +10,7 @@ use tablepro_sync::api::transport::RejectedCode;
 use tablepro_sync_testing::service::FakeServer;
 use uuid::Uuid;
 
-use super::flows::{new_team, team_pass, v};
+use super::flows::{new_team, team_pass, team_pass_read, v};
 use super::harness::{Device, new_account, origin};
 
 async fn said(device: &Device, team: TeamId, version: u32) -> &'static str {
@@ -151,7 +151,9 @@ async fn what_only_reads_or_is_due_a_rotation_opens_and_does_not_seal() {
     assert_eq!(said(&member, team, 1).await, "held");
 
     server.set_role(team, member_id, None);
-    team_pass(&owner, team).await;
+    // Its pass would run the rotation at once.
+    owner.transport.refuse_next_push(RejectedCode::TeamFull);
+    let _ = team_pass_read(&owner, team).await;
     let refused = owner.service.vault_sealing_key(team).await.unwrap_err();
     assert_eq!(
         refused,
