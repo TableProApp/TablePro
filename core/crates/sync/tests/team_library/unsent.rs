@@ -1,19 +1,21 @@
-use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
+use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
-use tablepro_sync::api::ids::RecordKey;
+use tablepro_sync::api::ids::{RecordKey, ScopeName};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamSecrets, UnsentState};
+use tablepro_sync::service::PassReport;
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
+use uuid::Uuid;
 
 use crate::harness::account;
-use crate::moves::plant;
+use crate::moves::{self, plant};
 use crate::support::{Mac, item, lower, owner, query, query_fields, scope, server_fields, team, team_server, uuid};
 
 #[tokio::test]
@@ -459,48 +461,168 @@ async fn a_discard_after_refusing_the_team_s_port_over_a_published_one_puts_back
     );
 }
 
-// The app died while a team the account lost went: its rows in the state file are gone, its items are not.
-async fn cut_off_while_a_lost_team_went(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+fn other_team() -> TeamId {
+    TeamId(Uuid::from_u128(0x0191_0000_0000_7000_8000_0000_0000_00AB))
+}
+
+struct CutOff {
+    server: Arc<FakeServer>,
+    mac: Mac,
+    // Fails the next purge once set.
+    fails: Arc<AtomicBool>,
+    _dir: tempfile::TempDir,
+}
+
+// The app died while the first of two teams the account lost went: its items and its rows are gone, its
+// mark isn't. A query of My Queries waits to go up.
+async fn cut_off_while_lost_teams_went() -> CutOff {
+    let server = team_server(Role::Editor);
+    server.add_team(other_team(), &[(account(), Role::Editor)]);
+    let dir = tempfile::tempdir().unwrap();
     for n in [3, 4] {
-        plant(server, team(), Kind::LibraryQuery, n, query_fields("Q", None));
+        plant(&server, team(), Kind::LibraryQuery, n, query_fields("Q", None));
     }
-    let (mac, dies) = Mac::dying_before_purge(server, "dev_mac", dir).await;
+    plant(
+        &server,
+        other_team(),
+        Kind::LibraryQuery,
+        5,
+        query_fields("Other", None),
+    );
+    let (mac, crash) = Mac::crashing(&server, "dev_mac", dir.path()).await;
+    let fails = Arc::clone(&crash.purges_nothing);
     mac.device.sync().await;
-    assert_eq!(mac.items(TeamLibraryKind::Query).len(), 2);
-    server.set_role(team(), account(), None);
-    dies.store(true, Ordering::SeqCst);
+    assert_eq!((held(&mac, team()), held(&mac, other_team())), (2, 1));
+    for lost in [team(), other_team()] {
+        server.set_role(lost, account(), None);
+    }
+    fails.store(true, Ordering::SeqCst);
     mac.device.sync().await;
     assert!(
-        !dies.load(Ordering::SeqCst),
+        !fails.load(Ordering::SeqCst),
         "the pass never came to the lost team's rows"
     );
-    assert_eq!(mac.items(TeamLibraryKind::Query).len(), 2);
-    mac.reopen(server, "dev_mac", dir).await
+    assert_eq!((held(&mac, team()), held(&mac, other_team())), (0, 1));
+    let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
+    moves::save(
+        &mac,
+        Vec::new(),
+        vec![moves::personal_query(9, "Mine", "select 9", None)],
+    )
+    .await;
+    CutOff {
+        server,
+        mac,
+        fails,
+        _dir: dir,
+    }
+}
+
+fn held(mac: &Mac, team: TeamId) -> usize {
+    let team = mac.store.team_blocking(&ScopeName::Team(team).wire()).unwrap();
+    team.map_or(0, |team| team.items.len())
+}
+
+fn back_without_the_fourth(server: &FakeServer) {
+    server.delete_as_user(ScopeOwner::Team(team()), "library_query", &lower(4));
+    server.set_role(team(), account(), Some(Role::Editor));
+}
+
+// The pass that couldn't finish the lost team sent My Queries and left the teams for the next one.
+async fn assert_only_the_teams_waited(cut: &CutOff, report: &PassReport) {
+    let waited: Vec<ScopeName> = report.skipped.iter().map(|(scope, _)| *scope).collect();
+    assert_eq!(waited, [ScopeName::Team(team())]);
+    assert_eq!(
+        (report.pushed, report.reached.contains(&ScopeName::Personal)),
+        (1, true)
+    );
+    assert_eq!(server_fields(&cut.server, "library_query", &lower(4)), None);
+
+    let next = cut.mac.device.sync().await;
+
+    assert_eq!((next.pushed, next.skipped.len()), (0, 0));
+    assert_eq!(
+        cut.mac.items(TeamLibraryKind::Query),
+        [(lower(3), query_fields("Q", None))]
+    );
+    assert_eq!(held(&cut.mac, other_team()), 0);
+    assert_eq!(server_fields(&cut.server, "library_query", &lower(4)), None);
 }
 
 #[tokio::test]
-async fn a_lost_team_cut_off_while_it_went_goes_in_the_next_pass() {
-    let server = team_server(Role::Editor);
-    let dir = tempfile::tempdir().unwrap();
-    let mac = cut_off_while_a_lost_team_went(&server, dir.path()).await;
+async fn lost_teams_cut_off_while_they_went_go_in_the_next_pass() {
+    let cut = cut_off_while_lost_teams_went().await;
 
-    mac.device.sync().await;
+    cut.mac.device.sync().await;
 
-    assert!(mac.items(TeamLibraryKind::Query).is_empty());
-    assert!(mac.device.sync.unsent_team_edits().await.unwrap().is_empty());
+    assert_eq!((held(&cut.mac, team()), held(&cut.mac, other_team())), (0, 0));
+    assert!(cut.mac.device.sync.unsent_team_edits().await.unwrap().is_empty());
 }
 
 #[tokio::test]
 async fn a_lost_team_cut_off_while_it_went_brings_back_nothing_a_teammate_deleted() {
+    let cut = cut_off_while_lost_teams_went().await;
+    back_without_the_fourth(&cut.server);
+
+    let report = cut.mac.device.sync().await;
+
+    assert_eq!(report.pushed, 1, "My Queries alone");
+    assert_eq!(
+        cut.mac.items(TeamLibraryKind::Query),
+        [(lower(3), query_fields("Q", None))]
+    );
+    assert_eq!(server_fields(&cut.server, "library_query", &lower(4)), None);
+}
+
+// As while a virus scanner holds the file.
+#[tokio::test]
+async fn a_library_file_that_does_not_read_once_keeps_only_the_teams_out_of_the_pass() {
+    let cut = cut_off_while_lost_teams_went().await;
+    back_without_the_fourth(&cut.server);
+    let file = cut.mac.store_file();
+    let whole = std::fs::read(&file).unwrap();
+    std::fs::write(&file, b"held").unwrap();
+    *cut.mac.device.wire.on_next_poll.lock().unwrap() = Some(Box::new(move || std::fs::write(&file, &whole).unwrap()));
+
+    let report = cut.mac.device.sync().await;
+
+    assert_only_the_teams_waited(&cut, &report).await;
+}
+
+#[tokio::test]
+async fn a_lost_team_whose_drop_fails_again_keeps_only_the_teams_out_of_the_pass() {
+    let cut = cut_off_while_lost_teams_went().await;
+    back_without_the_fourth(&cut.server);
+    cut.fails.store(true, Ordering::SeqCst);
+
+    let report = cut.mac.device.sync().await;
+
+    assert!(!cut.fails.load(Ordering::SeqCst));
+    assert_only_the_teams_waited(&cut, &report).await;
+}
+
+// A lost team's row that couldn't go yet still says this device may write there.
+#[tokio::test]
+async fn a_team_still_going_takes_no_edit() {
     let server = team_server(Role::Editor);
     let dir = tempfile::tempdir().unwrap();
-    let mac = cut_off_while_a_lost_team_went(&server, dir.path()).await;
-    server.delete_as_user(ScopeOwner::Team(team()), "library_query", &lower(4));
-    server.set_role(team(), account(), Some(Role::Editor));
+    let (mac, crash) = Mac::crashing(&server, "dev_mac", dir.path()).await;
+    mac.device.sync().await;
+    let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
+    mac.device.wire.offline.store(true, Ordering::SeqCst);
+    mac.store
+        .update_local_blocking(&scope().wire(), |local| local.leaving = true)
+        .unwrap();
+    crash.forgets_no_scope.store(true, Ordering::SeqCst);
 
-    let report = mac.device.sync().await;
+    let refused = mac
+        .device
+        .sync
+        .publish_team_saved_queries(team(), Vec::new(), vec![query(6, "Late", None)])
+        .await
+        .unwrap_err();
 
-    assert_eq!(report.pushed, 0);
-    assert_eq!(mac.items(TeamLibraryKind::Query), [(lower(3), query_fields("Q", None))]);
-    assert_eq!(server_fields(&server, "library_query", &lower(4)), None);
+    assert!(!crash.forgets_no_scope.load(Ordering::SeqCst));
+    assert_eq!(refused.code(), "sync.team_library.unknown_team");
+    assert!(mac.items(TeamLibraryKind::Query).is_empty());
 }

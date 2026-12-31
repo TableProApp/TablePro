@@ -375,6 +375,8 @@ pub struct Wire {
     proxy_body_bytes: AtomicUsize,
     // When the scopes body was asked for, which every pass does first.
     pub polls: Mutex<Vec<tokio::time::Instant>>,
+    // Runs once, as the next scopes body is asked for.
+    pub on_next_poll: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     // The team key versions reported as stopped, in order.
     pub stop_reports: Mutex<Vec<Version>>,
     // The `limit` of each pull asked for.
@@ -407,6 +409,7 @@ impl Wire {
             cut_next_pull: Mutex::default(),
             proxy_body_bytes: AtomicUsize::new(usize::MAX),
             polls: Mutex::default(),
+            on_next_poll: Mutex::default(),
             stop_reports: Mutex::default(),
             limits: Mutex::default(),
         })
@@ -568,6 +571,9 @@ impl Transport for Wire {
 impl ServiceTransport for Wire {
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
         lock(&self.polls).push(tokio::time::Instant::now());
+        if let Some(run) = lock(&self.on_next_poll).take() {
+            run();
+        }
         if self.offline.load(Ordering::SeqCst) {
             return Err(network());
         }
@@ -1040,7 +1046,7 @@ pub struct Crashing {
     pub armed: Arc<AtomicBool>,
     // While set, no commit that asks about a conflict lands.
     pub asks_nothing: Arc<AtomicBool>,
-    // The next purge fails, as a crash right after the rows it follows went.
+    // The next purge fails, as a crash or a full disk right after the rows it follows went.
     pub purges_nothing: Arc<AtomicBool>,
     // The next commit that forgets a scope fails.
     pub forgets_no_scope: Arc<AtomicBool>,
