@@ -12,7 +12,8 @@ internal struct FavoritesOutlineInput {
     internal let databaseGroups: [FavoriteDatabaseGroup]
     internal let databaseEntityName: String
     internal let databaseEntityNamePlural: String
-    internal let isNarrowingDatabases: Bool
+    // A filter opens every folder it keeps, and what is opened or closed meanwhile isn't saved.
+    internal let isFiltering: Bool
     internal let tables: [FavoriteTableRow]
     internal let queryNodes: [FavoriteNode]
     internal let teamSections: [TeamLibrarySection]
@@ -87,6 +88,10 @@ internal final class FavoritesNSOutlineView: SidebarOutlineView {
 
     override internal func insertNewline(_ sender: Any?) {
         favoritesCoordinator?.performPrimaryAction()
+    }
+
+    override internal func selectFirstMatch() -> Bool {
+        favoritesCoordinator?.selectFirstMatch() ?? false
     }
 
     override internal func deleteBackward(_ sender: Any?) {
@@ -182,11 +187,7 @@ internal protocol FavoritesOutlineKeyHandling: AnyObject {
     func performPrimaryAction()
     func performDelete()
     func performMenuCommand(_ command: FavoritesMenuCommand)
-    func focusFromSearch(hasQuery: Bool) -> Bool
+    func selectFirstMatch() -> Bool
     // The selected row's commands, for the sidebar's Actions button.
     func fillActionsMenu(_ menu: NSMenu)
-}
-
-extension FavoritesOutlineKeyHandling {
-    func focusFromSearch(hasQuery: Bool) -> Bool { false }
 }

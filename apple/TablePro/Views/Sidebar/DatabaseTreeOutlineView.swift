@@ -4,7 +4,6 @@
 //
 
 import AppKit
-import Combine
 import SwiftUI
 import TableProPluginKit
 
@@ -85,11 +84,6 @@ final class DatabaseTreeNSOutlineView: SidebarOutlineView {
         super.viewDidMoveToWindow()
         guard window != nil else { return }
         primaryActionTarget?.endSettledInteractionTraces()
-        // A pending selection publishes window state, so finish SwiftUI's mount before delivering it.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.window != nil else { return }
-            self.primaryActionTarget?.viewModel?.objectListMounted.send()
-        }
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -99,6 +93,10 @@ final class DatabaseTreeNSOutlineView: SidebarOutlineView {
 
     override func insertNewline(_ sender: Any?) {
         primaryActionTarget?.performPrimaryAction()
+    }
+
+    override func selectFirstMatch() -> Bool {
+        primaryActionTarget?.selectFirstMatch() ?? false
     }
 
     override func deleteBackward(_ sender: Any?) {

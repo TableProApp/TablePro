@@ -613,7 +613,7 @@ enum CommandRegistry {
         // Control added to Show Connections, as Focus Inspector adds it to Show Inspector.
         case .focusConnections:
             focus(action, String(localized: "Focus Connections"), "0")
-        // Command-J avoids the left-hand 4-key chord and accidental Ctrl-Cmd-F fullscreen.
+        // Not the Focus family's keys: with F they sit one finger from Full Screen.
         case .focusSidebarSearch:
             Command(
                 action, String(localized: "Focus Sidebar Filter"), .navigation,

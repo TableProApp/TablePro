@@ -49,9 +49,9 @@ struct FocusCommandMenuTests {
         }
     }
 
-    // Pane focus commands share Ctrl-Opt-Cmd; Sidebar Filter uses Cmd-J for frequent access and to stay off Ctrl-Cmd-F fullscreen.
-    @Test("Pane Focus commands share Ctrl-Opt-Cmd while Sidebar Filter uses Cmd-J")
-    func focusFamilyDefaultShortcuts() throws {
+    // Learn one and you have learned the rest. The filter is used far more often, so it has a shorter key.
+    @Test("The Focus family shares one modifier, except the sidebar filter")
+    func theFamilySharesOneModifier() throws {
         #expect(KeyboardSettings.defaultShortcuts[.focusSidebarSearch] == .character("j", command: true))
 
         let paneKeys: [ShortcutAction: Character] = [

@@ -858,23 +858,4 @@ struct SidebarViewModelSearchDebounceTests {
         clock.advance(by: .milliseconds(1))
         #expect(await debounced.first() == "users")
     }
-
-    @Test("flushFilterQuery applies waiting keystrokes immediately and cancels the debounce")
-    func flushFilterQueryAppliesWaitingKeystrokes() async throws {
-        let vm = makeDebouncingViewModel()
-        applyFirstKey("user", to: vm, costing: .milliseconds(400))
-        let debounced = DebouncedFilterQueries(of: vm)
-
-        vm.searchText = "users"
-        try await debounceStarted()
-        #expect(vm.filterQuery == "user")
-
-        vm.flushFilterQuery()
-        #expect(vm.filterQuery == "users")
-        #expect(clock.pendingSleeperCount == 0)
-
-        clock.advance(by: .milliseconds(200))
-        await deliverSharedStateChanges()
-        #expect(debounced.published == ["users"])
-    }
 }

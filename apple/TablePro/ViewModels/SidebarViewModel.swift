@@ -15,12 +15,6 @@ final class SidebarViewModel: ObservableObject {
     private static let logger = Logger(subsystem: "com.TablePro", category: "SidebarViewModel")
     private static var registry: [UUID: SidebarViewModel] = [:]
 
-    static func existing(for connectionId: UUID) -> SidebarViewModel? {
-        registry[connectionId]
-    }
-
-    let objectListMounted = PassthroughSubject<Void, Never>()
-
     static func shared(
         connectionId: UUID,
         databaseType: DatabaseType,
@@ -720,14 +714,8 @@ final class SidebarViewModel: ObservableObject {
         text.trimmingCharacters(in: .whitespaces)
     }
 
-    // Return can arrive while the pacer is still holding the latest keystrokes, so submit applies them now.
     func flushFilterQuery() {
-        let query = Self.appliedQuery(searchText)
-        guard filterQuery != query else {
-            filterDebounceTask?.cancel()
-            filterDebounceTask = nil
-            return
-        }
+        guard filterQuery != Self.appliedQuery(searchText) else { return }
         applyFilterQuery()
     }
 

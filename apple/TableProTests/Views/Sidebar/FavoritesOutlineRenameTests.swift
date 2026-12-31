@@ -39,7 +39,7 @@ private struct OutlineHarness: View {
                     databaseGroups: [],
                     databaseEntityName: "Database",
                     databaseEntityNamePlural: "Databases",
-                    isNarrowingDatabases: false,
+                    isFiltering: false,
                     tables: [],
                     queryNodes: FavoritesTreeBuilder.build(folders: model.folders, favorites: model.favorites),
                     teamSections: [],
