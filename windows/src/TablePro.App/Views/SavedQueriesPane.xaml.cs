@@ -164,7 +164,8 @@ public sealed partial class SavedQueriesPane : UserControl
         _restoring = new QueryTreeState(
             (QueryTree.SelectedItem as SavedQueryItem)?.Row.RowId,
             Selecting ? Picked().Select(row => row.RowId).ToHashSet(StringComparer.Ordinal) : [],
-            HasTreeFocus()).Over(_restoring);
+            HasTreeFocus(),
+            TreeScroll.Offset(QueryTree)).Over(_restoring);
         _rows = rows;
         var rebuild = ++_rebuild;
         _rebuilding = true;
@@ -209,6 +210,8 @@ public sealed partial class SavedQueriesPane : UserControl
         {
             FocusTree();
         }
+
+        TreeScroll.Restore(QueryTree, state.Offset);
     }
 
     private bool HasTreeFocus()

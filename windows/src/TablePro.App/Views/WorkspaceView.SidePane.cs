@@ -39,6 +39,14 @@ public sealed partial class WorkspaceView
         }
     }
 
+    private async void OnHistoryPulled(object? sender, EventArgs e)
+    {
+        if (HistoryVisible)
+        {
+            await SidePane.FollowHistoryAsync().ConfigureAwait(true);
+        }
+    }
+
     private async void OnScopeChanged(object? sender, EventArgs e) =>
         await SidePane.FollowScopeAsync().ConfigureAwait(true);
 

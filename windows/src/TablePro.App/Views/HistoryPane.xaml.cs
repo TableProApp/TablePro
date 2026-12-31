@@ -60,6 +60,8 @@ public sealed partial class HistoryPane : UserControl
 
     public Task RefreshAsync() => _list?.RefreshAsync() ?? Task.CompletedTask;
 
+    public Task FollowAsync() => _list?.FollowAsync() ?? Task.CompletedTask;
+
     public bool ListsEveryConnection => _list is { ConnectionId: null };
 
     // The list of every connection's runs reads again in the scope as it is now, which drops a page of the old one
