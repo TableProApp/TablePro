@@ -446,7 +446,8 @@ impl LiveChain {
         Ok(opened)
     }
 
-    // The text at `position`, which has to be a mark or the start of the log.
+    // The text at `position`, which has to be a mark or the start of the log. Seal it before the next batch goes in. It
+    // can be sent later.
     pub fn seal_snapshot(
         &self,
         key: &ScopeKey,

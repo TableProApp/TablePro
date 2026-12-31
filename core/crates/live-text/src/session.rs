@@ -245,7 +245,8 @@ impl Session {
         self.local.to_string()
     }
 
-    /// The text for a snapshot. Only at a mark, since a newcomer cannot place a batch written before it.
+    /// The text for a snapshot. Only at a mark, since a newcomer cannot place a batch written before it. Take it at
+    /// everyone's marks, right after `receive`: after the next batch it is gone.
     pub fn snapshot_text(&self) -> Option<String> {
         (self.position == self.floor && self.split_by.is_none()).then(|| self.numbered.to_string())
     }

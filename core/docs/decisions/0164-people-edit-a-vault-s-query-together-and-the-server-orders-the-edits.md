@@ -95,13 +95,16 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 2. It leaves, and joins as a new session from the newest snapshot and the batches after it. The server ends the old session before the new one may write. From then on it refuses the old one's batches and drops its cursor messages. A late batch would land on top of the text the person put back: `SELECT 1 FROM t FROM t`.
 3. If the log's text is not the one the person had, the app shows both. What the person picks goes in as an edit. The rest stays in a loose tab. Nothing is merged by itself here. The app keeps the old session's state until the person has picked.
 
-**The newest snapshot is the text of the log for everyone who joins, also when it is the wrong one.** Then the people who were right split as well, come back by the same snapshot, and have one text again. Their own text is still in their editor, so the mistake is an edit away from being put right. This needs three rules:
+**The newest snapshot is the text of the log for everyone who joins, also when it is the wrong one.** Then the people who were right split as well, come back by the same snapshot, and have one text again. Their own text is still in their editor, so the mistake is an edit away from being put right. This needs these rules:
 
 - The server takes one snapshot for each mark, the first one, and never replaces it.
-- The next one comes with the next mark. Any session whose role writes may send it, except one that has split. As a rule it is whoever sent the last batch.
+- The next one comes with the next mark. Any session whose role writes may send it, except one that has split.
+- **Every app is ready to send one at anyone's mark, not only at its own.** The server takes a mark every 10 seconds at most, so a member who sends one each time leaves no room for anyone else's, and may never send a snapshot. Whoever sent the mark sends it at once. The others wait 2 to 5 seconds, each a random time, and send theirs if the stream has not named one by then. The text and the chain have to be taken right at the mark, before the next batch goes in.
 - A session that joined compares its text with someone's before it writes a snapshot, unless it is alone.
 
 **A wrong snapshot can go unseen.** If everyone with the right text has left, the next person gets the wrong one, and no hash is there to differ. The app tells a person who joins alone from a snapshot that nobody has confirmed this text.
+
+**A snapshot that doesn't open or doesn't read keeps newcomers out.** It is the first one for its mark, so it stays. The people who are there go on and don't notice. A newcomer gets in when a good one follows at a later mark. If nobody is left who has the text, that never comes, and only the end of the log helps. A member who sends a mark and a bad snapshot every 10 seconds can keep newcomers out for as long as they go on, since they know first that their mark has its number. Saving still works. The app says that the query can't be joined, and offers an Owner or Admin of the vault to [start over](#when-a-log-ends).
 
 An app that keeps writing wrong snapshots, or wrong hashes, stops the others each time. We take that over a rule that hides a real difference. It could delete the whole draft as well, and here everyone who is there keeps the text in their editor. The owner can take the person out.
 
@@ -191,7 +194,16 @@ If it is a mark, the window moves in each case from 2 on, once it has its number
 
 A server restored from a backup would give out numbers again that some devices have already seen, under the same log id. So **every log ends at a new epoch** ([0051](0051-sync-protocol-and-record-rules.md), Epochs). The server deletes all logs, snapshots and cursor messages when it starts one, and a log made after that has a new id. The log id is in every key, so nothing from before opens in it.
 
-A log can also end without a new epoch, when the server had to give it up or cleaned it away. A device that was away longer than the server keeps the batches gets the same answer, since it can't be brought up to date. The rest is the same in each case.
+A log can also end without a new epoch:
+
+- The query was deleted.
+- It has 50,000 batches and no snapshot that covers them.
+- An Owner or Admin of the vault ended it to start over. That is in the audit log.
+- The server had to give it up, or nobody wrote in it for 7 days.
+
+So a member can end a log, by the first two. No text on a device goes away with it.
+
+A device that was away longer than the server keeps the batches gets the same answer, since it can't be brought up to date. The rest is the same in each case.
 
 **How a device notices.** Every answer about a log, and each of its events on the stream, names the epoch. The device stores the epoch its log is from beside its `State`. When it reads another one, its log has ended, whatever else the server says. It sends nothing more to that log and takes nothing more from it. A log has also ended when the server says so, or doesn't know it any more.
 
@@ -206,6 +218,7 @@ After a restore, what only the server had is gone. A draft is not promised to ou
 ### The format
 
 - **A log names its format once, when it is started,** and it never changes. This is format 1.
+- **The server starts no log in a format it doesn't know,** and answers with the newest one it takes. So a new version of the merge needs a server release first, and an app goes on writing the older format for a server that has not had it.
 - **An app that doesn't know the format does not join.** It shows the saved query without live editing, as an app from before this does. It never joins and reads the newer batches as empty: the others would read them in full, and the texts would split.
 - **Everyone in a log writes and reads that log's format,** a newer app too. A batch in any other is empty for all.
 - **A message has one spelling:** its members in a fixed order, no spaces, one escape for each character. An unknown member makes the batch empty, so a new member needs a new format. The limits are part of the format too.
@@ -266,7 +279,7 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 | Who | Can | Can't |
 |---|---|---|
 | The server, or whoever has its data | See who has which query open, when each person types and about how much, and who saves. Hold batches back or refuse them. Choose the numbers, which decide who stands first only where something was deleted. Show an old cursor message once to a device that has just joined or started again. Keep two people apart by holding back everything between them | Read or change text, cursors or selections. Make a moved, copied or repeated batch count. Show two people different histories without the next cursor message between them showing it |
-| A member with a broken or changed app | Write or delete any text in the draft, which their role allows. Put their text first at a place. Make each device spend 13 to 14 ms a message, 25 ms at worst, and 33 MB in all with the largest ones. Stop live editing for everyone by a wrong hash or snapshot, until they join again. Leave a wrong snapshot that nobody notices, if everyone with the right text has left | Crash an app, end the log, change the text of someone who is there without their editor showing it, or split the texts of people who are there without a cursor message showing it |
+| A member with a broken or changed app | Write or delete any text in the draft, which their role allows. Put their text first at a place. Make each device spend 13 to 14 ms a message, 25 ms at worst, and 33 MB in all with the largest ones. Stop live editing for everyone by a wrong hash or snapshot, until they join again. Keep newcomers out with a snapshot that doesn't open, until a good one follows at a later mark or the log ends. End the log, by deleting the query or with 50,000 batches and no snapshot. Leave a wrong snapshot that nobody notices, if everyone with the right text has left | Crash an app, take the text off anyone's device, stop a Save, change the text of someone who is there without their editor showing it, or split the texts of people who are there without a cursor message showing it |
 | A member together with the server | Write as another member. All hold one key and nothing is signed, as 0152 accepts for records. Show someone who joins alone a log that they made up | |
 | Someone taken out of the vault | Keep what they saw. With the server's help, write into a log until its first batch under the new key, or make up a log for someone who joins alone and doesn't have the new key yet | Read anything sealed under the new key, or write into a log after its first batch under it |
 | A Viewer | Open batches if the server hands them over, since they hold the key. With the server's help, write under anyone's name | Get or send a batch through an honest server |
