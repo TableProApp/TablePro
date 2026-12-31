@@ -99,8 +99,9 @@ internal static class VaultText
             failure.Person is { } person ? Name(person) : vault);
     }
 
-    // The codes a vault words in its own way; the rest read as everywhere.
-    public static string Failure(CoreError error, VaultPerson? person = null)
+    // The codes a vault words in its own way; the rest read as everywhere. Naming: the change sent a name, the one value
+    // the server can refuse there.
+    public static string Failure(CoreError error, VaultPerson? person = null, bool naming = false)
     {
         ArgumentNullException.ThrowIfNull(error);
         return error.Code switch
@@ -108,7 +109,7 @@ internal static class VaultText
             "sync.person_needs_seat" when person is not null => Strings.Format("VaultError_PersonNeedsSeat", Name(person)),
             "sync.first_vault" when person is not null => Strings.Format("VaultError_RoleChanged", Name(person)),
             "sync.feature_required" or "sync.license_expired" => Strings.Get("VaultError_NoChanges"),
-            "sync.validation_failed" => Strings.Get("VaultError_Name"),
+            "sync.validation_failed" when naming => Strings.Get("VaultError_Name"),
             "sync.not_found" => Strings.Get("VaultGone"),
             _ => Strings.Error(error),
         };

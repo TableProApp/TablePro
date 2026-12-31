@@ -20,13 +20,12 @@ public sealed partial class VaultView : UserControl
     private readonly Dictionary<string, Control> _places = new(StringComparer.Ordinal);
     private VaultPageModel? _model;
     private string? _session;
-    private bool _busy;
 
     internal VaultView(Workbench workbench, IShell shell)
     {
         _workbench = workbench;
         _shell = shell;
-        _cards = new TeamKeyCards(this, workbench, ActionButton);
+        _cards = new TeamKeyCards(this, workbench, KeyButton);
         InitializeComponent();
         Loaded += (_, _) =>
         {
@@ -80,10 +79,7 @@ public sealed partial class VaultView : UserControl
             return;
         }
 
-        if (!_busy && _model is { } model)
-        {
-            _ = model.LoadAsync();
-        }
+        _ = _model?.FollowChangeAsync();
     }
 
     // A plan that ended or came back changes what this page offers.
@@ -108,7 +104,7 @@ public sealed partial class VaultView : UserControl
 
     private void FocusPlace(string? place)
     {
-        if (place is null || _busy)
+        if (place is null || _model is { InFlow: true })
         {
             return;
         }
@@ -168,7 +164,7 @@ public sealed partial class VaultView : UserControl
                 "VaultFailure",
                 InfoBarSeverity.Error,
                 VaultText.FailureTitle(failure, model.Title),
-                VaultText.Failure(failure.Error, failure.Person)));
+                VaultText.Failure(failure.Error, failure.Person, failure.Work == VaultWork.Renaming)));
         }
 
         if (model.Keys?.Failure is { } keys)
@@ -365,7 +361,7 @@ public sealed partial class VaultView : UserControl
         {
             Content = VaultText.Role(member.Role),
             Flyout = menu,
-            IsEnabled = !_busy,
+            IsEnabled = !model.InFlow,
         };
         Place(button, place);
         AutomationProperties.SetAutomationId(button, "VaultPermission");
@@ -468,12 +464,23 @@ public sealed partial class VaultView : UserControl
 
     private Button ActionButton(string automationId, string text, Func<Task> run)
     {
-        var button = new Button { Content = Strings.Get(text), IsEnabled = !_busy };
+        var button = new Button { Content = Strings.Get(text), IsEnabled = _model is not { InFlow: true } };
         Place(button, automationId);
         AutomationProperties.SetAutomationId(button, automationId);
         button.Click += async (_, _) => await RunAsync(run).ConfigureAwait(true);
         return button;
     }
+
+    // What someone's key change comes to shows in the vault's own key too.
+    private Button KeyButton(string automationId, string text, Func<Task> run) =>
+        ActionButton(automationId, text, async () =>
+        {
+            await run().ConfigureAwait(true);
+            if (_model is { } model)
+            {
+                await model.LoadAsync().ConfigureAwait(true);
+            }
+        });
 
     private void Place(Control control, string place)
     {
@@ -481,25 +488,20 @@ public sealed partial class VaultView : UserControl
         _places[place] = control;
     }
 
-    // One flow at a time from this page.
     private async Task RunAsync(Func<Task> run)
     {
-        if (_busy)
+        if (_model is not { InFlow: false } model)
         {
             return;
         }
 
-        var model = _model;
         var focused = FocusedPlace();
-        _busy = true;
-        Render();
         try
         {
-            await run().ConfigureAwait(true);
+            await model.RunFlowAsync(run).ConfigureAwait(true);
         }
         finally
         {
-            _busy = false;
             Render();
             FocusPlace(focused);
         }

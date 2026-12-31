@@ -34,6 +34,7 @@ public sealed class VaultPageModel
     private readonly Func<KeysTeam, TeamKeysModel> _makeKeys;
     // A load still out when a newer one starts lands nowhere.
     private int _generation;
+    private bool _changedInFlow;
 
     public VaultPageModel(
         VaultTeam team,
@@ -85,6 +86,9 @@ public sealed class VaultPageModel
     // A refused change reads the vault again, and the same refusal is said once.
     public CoreError? ShownLoadFailure => (LoadFailure ?? KeysFailure) is { } load
         && load.Code != Failure?.Error.Code && load.Code != Keys?.Failure?.Code ? load : null;
+
+    // A flow is one action with its questions and dialogs, and the page runs one at a time.
+    public bool InFlow { get; private set; }
 
     public VaultWork? Work { get; private set; }
 
@@ -208,8 +212,41 @@ public sealed class VaultPageModel
             ? VaultPeople.Keys(member)
             : null);
 
+    // Sync news. A flow asks about what the page showed, so news that comes during one is read as it ends.
+    public Task FollowChangeAsync()
+    {
+        _changedInFlow |= InFlow;
+        return InFlow ? Task.CompletedTask : LoadAsync();
+    }
+
+    public async Task RunFlowAsync(Func<Task> flow)
+    {
+        ArgumentNullException.ThrowIfNull(flow);
+        if (InFlow)
+        {
+            return;
+        }
+
+        InFlow = true;
+        Raise();
+        try
+        {
+            await flow().ConfigureAwait(true);
+            if (_changedInFlow)
+            {
+                await LoadAsync().ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            InFlow = false;
+            Raise();
+        }
+    }
+
     public async Task LoadAsync()
     {
+        _changedInFlow = false;
         if (IsGone)
         {
             return;

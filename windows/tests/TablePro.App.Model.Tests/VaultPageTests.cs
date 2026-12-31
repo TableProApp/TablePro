@@ -130,6 +130,47 @@ public sealed class VaultPageTests
     }
 
     [Fact]
+    public async Task NewsThatComesDuringAFlowIsReadOnceItEnds()
+    {
+        _calls.VaultKey = new VaultKey.KeysChanged(Ben);
+        var page = await OpenAsync(Vault(more: Member(Ben, TeamRole.Editor)));
+        Assert.True(page.MustCompare("ben"));
+        var words = new TaskCompletionSource();
+
+        var flow = page.RunFlowAsync(() => words.Task);
+        _calls.VaultKey = new VaultKey.Held(null);
+        var before = _calls.Calls.Count;
+        await page.FollowChangeAsync();
+        await page.FollowChangeAsync();
+        Assert.True(page.InFlow);
+        Assert.Equal(before, _calls.Calls.Count);
+
+        words.SetResult();
+        await flow;
+
+        Assert.False(page.InFlow || page.MustCompare("ben"));
+        Assert.Single(_calls.Calls.Skip(before), call => call == $"vault-key {Shop}");
+    }
+
+    [Fact]
+    public async Task AFlowThatReadTheVaultAfterTheNewsReadsItNoSecondTime()
+    {
+        var page = await OpenAsync(Vault());
+        var before = _calls.Calls.Count;
+
+        await page.RunFlowAsync(async () =>
+        {
+            await page.FollowChangeAsync();
+            await page.LoadAsync();
+        });
+        Assert.Single(_calls.Calls.Skip(before), call => call == $"vault-key {Shop}");
+
+        before = _calls.Calls.Count;
+        await page.RunFlowAsync(() => Task.CompletedTask);
+        Assert.Equal(before, _calls.Calls.Count);
+    }
+
+    [Fact]
     public async Task ANameIsTrimmedAndHasItsLimit()
     {
         var page = await OpenAsync(Vault());
