@@ -16135,6 +16135,9 @@
         }
       }
     },
+    "%@ owns the team and can open this vault too. Until they or someone you add has its key, only you can open it. If you leave before that, everything in it is lost." : {
+
+    },
     "%@ picks up the change right away." : {
       "localizations" : {
         "fr" : {
@@ -20560,6 +20563,9 @@
           }
         }
       }
+    },
+    "%@'s devices drop the vault at their next sync. Until its key has changed, they may still read what's new in it. Change the passwords they could see: this page lists them next." : {
+
     },
     "%@'s Keys Changed" : {
       "localizations" : {
@@ -242707,6 +242713,9 @@
     "Its connections, queries and saved passwords are deleted for everyone in it, and go from their devices once those sync. Nobody can restore them. The databases stay, and so do the connections and queries in each person's own lists." : {
 
     },
+    "Its connections, queries and saved passwords leave your lists now and your other devices at their next sync." : {
+
+    },
     "Its definition is written in %1$@'s own SQL, which %2$@ does not parse." : {
       "localizations" : {
         "fr" : {
@@ -292955,6 +292964,9 @@
       }
     },
     "No seat in “%1$@”, so the vault is closed to them. With a seat they have “%2$@” again." : {
+
+    },
+    "No seat in “%1$@”, so the vault is closed to you. With a seat you have “%2$@” again." : {
 
     },
     "no seat in the team" : {
@@ -406503,6 +406515,9 @@
           }
         }
       }
+    },
+    "Someone with “Can manage” has to add you again." : {
+
     },
     "Someone's Mac sent the vault's key to your old keys, so TablePro shared your current keys with the vault again. The server may have kept your key change from that person." : {
 
@@ -548618,6 +548633,9 @@
     "You can't open “%1$@” yet. The page of “%2$@” in Settings > Account > Teams says what it needs." : {
 
     },
+    "You can't open it until someone confirms you" : {
+
+    },
     "You changed the same fields of this item on this Mac while sync was off and on your other devices. Choose the version to keep." : {
       "localizations" : {
         "fr" : {
@@ -549288,6 +549306,9 @@
           }
         }
       }
+    },
+    "You haven't set up your keys" : {
+
     },
     "You need a seat in the team for this. Ask the team's owner for one." : {
 
