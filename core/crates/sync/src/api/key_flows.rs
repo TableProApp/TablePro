@@ -1214,6 +1214,20 @@ pub enum VaultKey {
     Stopped,
 }
 
+// What the Owner does when nothing comes of the people an ending names. Those who used the key come first in it. A wrap
+// alone doesn't show that someone's app took the key, and the app on a new computer may refuse one it had before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultKeyElse {
+    // Adds this person, who may have the key, back as an Admin.
+    AddBack { account: AccountId },
+    // Nobody else may have it. One of the people named used it, or this account did, maybe on another computer. The
+    // Owner deletes the vault only once those apps refused the key too.
+    DeleteOnceRefused,
+    // Nobody else may have it, and nobody saw the people named use it. The Owner deletes the vault if their apps refuse it,
+    // and so do this account's other computers.
+    Delete,
+}
+
 // What comes next for a key this account can't take, or that someone new might not (0163), as far as this device can
 // tell: it reads who holds the key, and not what another device's own person still has to do.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1241,11 +1255,10 @@ pub enum VaultKeyEnd {
         account: AccountId,
         by: Vec<AccountId>,
     },
-    // Only people who may not confirm or sign hold the key: the Owner makes one of them an Admin. `or_add_back` as for
-    // `HolderSigns`.
+    // Only people who may not confirm or sign hold the key: the Owner makes one of them an Admin.
     MakeAdmin {
         people: Vec<AccountId>,
-        or_add_back: Option<AccountId>,
+        otherwise: VaultKeyElse,
     },
     // The Owner compares words with this person, who signed the key, and takes it. Then their app changes it for
     // everyone.
@@ -1253,11 +1266,10 @@ pub enum VaultKeyEnd {
         with: AccountId,
     },
     // Nobody in the vault signed the key. The app of one of these, who hold it, signs the next one in a later pass, and
-    // then the Owner compares words with them. When nobody saw them use the key, their app may refuse it as this one
-    // does: `or_add_back`, who has it, is then added back as an Admin.
+    // then the Owner compares words with them. This account alone means another computer of theirs.
     HolderSigns {
         people: Vec<AccountId>,
-        or_add_back: Option<AccountId>,
+        otherwise: VaultKeyElse,
     },
     // Nobody in the vault can go on. The Owner adds this person back as an Admin, or deletes the vault once that account
     // is gone.

@@ -752,6 +752,27 @@ pub(crate) fn roster_in_epoch(roster: &Roster, scope: &ScopeRow) -> bool {
 }
 
 impl KeyService {
+    // What a file with no anchor held of the keys (0054, A stale file). A vault whose version goes is joined again on an
+    // answer from after this only (0163).
+    pub(crate) async fn drop_unanchored(&self, txn: &mut dyn StateTxn) -> Result<(), SyncError> {
+        for table in [
+            Table::KeyPins,
+            Table::KeyVersions,
+            Table::KeyDevicePins,
+            Table::KeyEnvelopes,
+        ] {
+            for row in txn.scan(&RowRange::Table(table)).await? {
+                if let Row::KeyVersion(row) = &row
+                    && let ScopeName::Team(team) = row.scope
+                {
+                    self.rosters().forget_maker(team);
+                }
+                txn.delete(&row.key()).await?;
+            }
+        }
+        Ok(())
+    }
+
     // The team's roster when it speaks for the epoch the device is in.
     pub(crate) async fn current_roster(
         &self,

@@ -76,6 +76,13 @@ fn arrival_order(arrival: &KeyArrival) -> Vec<(&PulledRecord, Result<KeyObject, 
     parsed
 }
 
+fn brings_a_key(records: &[(&PulledRecord, Result<KeyObject, KeysError>)]) -> bool {
+    records
+        .iter()
+        .filter_map(|(_, object)| object.as_ref().ok())
+        .any(|object| matches!(object.id, KeyRecordId::Version(_) | KeyRecordId::Wrap(_)))
+}
+
 // The certificates at the head of `records`, up to the first object of another kind.
 fn certificates_from(records: &[(&PulledRecord, Result<KeyObject, KeysError>)]) -> Vec<AccountCertificate> {
     records
@@ -136,13 +143,7 @@ impl KeyService {
         let mut pending = false;
         let ordered = arrival_order(&arrival);
         // A pull that ends before its roster read leaves no older answer for an alert or an approval to join on.
-        if before.is_none()
-            && ordered.iter().any(|(_, object)| {
-                object
-                    .as_ref()
-                    .is_ok_and(|object| matches!(object.id, KeyRecordId::Version(_) | KeyRecordId::Wrap(_)))
-            })
-        {
+        if before.is_none() && brings_a_key(&ordered) {
             self.rosters().forget_maker(team);
         }
         let mut in_run = false;

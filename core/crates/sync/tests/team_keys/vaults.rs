@@ -1,18 +1,21 @@
 // A vault's first key (0163): the device that was asked starts it once its person compared the Owner's words, remembers
 // the request across a restart, and lets go of it when someone else may start the key. And what the row says meanwhile.
 
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use secrecy::SecretString;
 use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_keys::keys::Ed25519Seed;
 use tablepro_keys::trust::PinHow;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, Roster, TeamFlows, VaultKey, VaultKeyEnd, VaultKeyWait, VaultMaker};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, Roster, TeamFlows, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker,
+};
 use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow, TeamScopeRow, VaultRequestRow};
 use tablepro_sync::api::transport::{Proof, RejectedCode, ServiceTransport};
+use tablepro_sync_testing::key_flows::HookCall;
 use tablepro_sync_testing::service::FakeServer;
 
 use super::flows::{new_team, pull_team, v, wrapped_to};
@@ -69,19 +72,32 @@ pub(super) async fn pass(device: &Device, vault: TeamId) -> Result<(), SyncError
 }
 
 pub(super) async fn member(server: &Arc<FakeServer>, account: AccountId, row: &str) -> Device {
+    member_with_recovery(server, account, row).await.0
+}
+
+pub(super) async fn member_with_recovery(
+    server: &Arc<FakeServer>,
+    account: AccountId,
+    row: &str,
+) -> (Device, SecretString) {
     let device = Device::new(server, account, row).await;
-    device.genesis().await;
+    let recovery = device.genesis().await;
+    read_epoch(&device).await;
+    (device, recovery)
+}
+
+// The personal scope's row as the engine's first pass leaves it.
+pub(super) async fn read_epoch(device: &Device) {
     let personal = match device.get(RowKey::Scope(ScopeName::Personal)).await {
         Some(Row::Scope(row)) => row,
         _ => ScopeRow::new(ScopeName::Personal),
     };
     device
         .put(vec![Row::Scope(ScopeRow {
-            epoch: Some(server.epoch()),
+            epoch: Some(device.server.epoch()),
             ..personal
         })])
         .await;
-    device
 }
 
 // A vault an Admin made in the owner's team, with the others in it, and both their certificates.
@@ -156,7 +172,7 @@ async fn the_creator_s_device_starts_the_key_once_the_owner_s_words_are_compared
         said(&editor, t.vault).await,
         unconfirmed(VaultKeyEnd::Confirm {
             account: editor_id,
-            by: BTreeSet::from([owner, creator]).into_iter().collect()
+            by: vec![creator, owner]
         })
     );
     pass(&restarted, t.vault).await.unwrap();
@@ -192,6 +208,7 @@ async fn only_whoever_may_start_the_key_can_be_asked_to() {
         })
     );
     assert!(!requested(&t.owner, t.vault).await);
+    assert_eq!(t.owner.hooks.calls().last(), Some(&HookCall::PassSoon));
     // Once the creator's account is gone, it is the Owner's.
     t.server.set_vault(t.vault, t.team, None);
     pass(&t.owner, t.vault).await.unwrap();
@@ -498,7 +515,9 @@ async fn a_key_only_an_editor_has_goes_on_once_they_are_an_admin() {
         said(&t.owner, t.vault).await,
         refused(VaultKeyEnd::MakeAdmin {
             people: vec![editor_id],
-            or_add_back: Some(t.creator.account)
+            otherwise: VaultKeyElse::AddBack {
+                account: t.creator.account
+            }
         })
     );
 
@@ -542,7 +561,9 @@ async fn an_owner_who_never_took_the_key_takes_it_from_an_admin_they_compared() 
             said(&t.owner, t.vault).await,
             refused(VaultKeyEnd::HolderSigns {
                 people: vec![admin_id],
-                or_add_back: Some(t.creator.account)
+                otherwise: VaultKeyElse::AddBack {
+                    account: t.creator.account
+                }
             })
         );
 

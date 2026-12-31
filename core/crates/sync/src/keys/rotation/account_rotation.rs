@@ -14,7 +14,7 @@ use super::review::TeamSteps;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::state::{
-    KeyPendingRow, KeyVersionRow, KeyVersionState, KeysSettled, PendingFlow, Row, RowKey, RowRange, StateTxn, Table,
+    KeyPendingRow, KeyVersionRow, KeyVersionState, KeysSettled, PendingFlow, Row, RowKey, StateTxn,
 };
 use crate::api::transport::RejectedCode;
 
@@ -117,16 +117,7 @@ impl KeyService {
             // key (0054, A stale file; 0056, Pins). They go only now, so a recovery that never applies leaves the
             // rows that name the teams it held for the next try (0100).
             if self.is_unanchored() {
-                for table in [
-                    Table::KeyPins,
-                    Table::KeyVersions,
-                    Table::KeyDevicePins,
-                    Table::KeyEnvelopes,
-                ] {
-                    for row in txn.scan(&RowRange::Table(table)).await? {
-                        txn.delete(&row.key()).await?;
-                    }
-                }
+                self.drop_unanchored(txn.as_mut()).await?;
             }
         }
         let stopped = self.stopped_personal(txn.as_mut()).await?;

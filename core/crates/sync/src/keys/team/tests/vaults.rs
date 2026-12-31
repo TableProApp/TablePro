@@ -356,7 +356,7 @@ async fn whoever_reset_their_keys_no_longer_counts_as_a_holder() {
     t.compare(&admin);
     let (team, joining) = t.read(t.named(), &objects).await;
     assert!(team.row().is_some(), "{joining:?}");
-    let holders = team.newest_holders(&mut t.facts).await.unwrap().unwrap();
+    let holders = team.may_have_newest(&mut t.facts).await.unwrap().unwrap();
     assert_eq!(holders, BTreeSet::from([creator.id, admin.id, owner.id]));
 
     let mut reset = creator.clone();
@@ -365,6 +365,6 @@ async fn whoever_reset_their_keys_no_longer_counts_as_a_holder() {
 
     let (team, joining) = t.read(t.named(), &objects).await;
     assert!(team.row().is_some(), "{joining:?}");
-    let holders = team.newest_holders(&mut t.facts).await.unwrap().unwrap();
+    let holders = team.may_have_newest(&mut t.facts).await.unwrap().unwrap();
     assert_eq!(holders, BTreeSet::from([admin.id, owner.id]));
 }

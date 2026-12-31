@@ -6,6 +6,7 @@ use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey, VaultKeyWait};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::RowKey;
+use tablepro_sync::api::team_library::TeamLibraryControl;
 use tablepro_sync::api::transport::RejectedCode;
 use tablepro_sync_testing::FakeServer;
 

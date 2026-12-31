@@ -1121,9 +1121,11 @@ impl TeamBook {
             .map_or_else(no, |link| Check::Pass(link.held)))
     }
 
-    // Who holds the newest version under the key pinned for them now: someone who reset theirs holds it no more. An open
-    // alert changes nothing here. None while a certificate is missing.
-    pub(crate) async fn newest_holders(
+    // Everyone who may have the newest version under the key pinned for them now: whoever signed it, wrapped it or was
+    // given it, also by someone who replaced their key since. Someone who reset theirs has it no more, and an open alert
+    // changes nothing. No signature is checked, so this only says whom to ask, never who holds a key. None while a
+    // certificate is missing.
+    pub(crate) async fn may_have_newest(
         &self,
         facts: &mut dyn TeamFacts,
     ) -> Result<Option<BTreeSet<AccountId>>, SyncError> {
@@ -1131,44 +1133,50 @@ impl TeamBook {
         let Some((newest, item)) = self.versions.last_key_value() else {
             return Ok(Some(BTreeSet::new()));
         };
-        let Some(holders) = self.holder_set(*newest, &mut facts).await? else {
-            let signer = recipient_certificate(&mut facts, item.value.signer, item.value.signer_av).await?;
-            return Ok(match signer {
-                Check::Fail(_) => Some(self.named_holders(*newest, &mut facts).await?),
-                _ => None,
-            });
-        };
-        let holders: Vec<Holder> = holders.into_iter().collect();
+        let mut named = BTreeSet::from([(item.value.signer, item.value.signer_av)]);
+        for wrap in self.wraps.get(newest).into_iter().flatten() {
+            named.insert((wrap.value.wrapper.account, wrap.value.wrapper.av));
+            if let Recipient::Account(account) = wrap.value.target.recipient {
+                named.insert((account, wrap.value.target.recipient_version));
+            }
+        }
+        let mut holders = Vec::new();
+        for (account, av) in named {
+            match recipient_certificate(&mut facts, account, av).await? {
+                Check::Pass(certificate) => holders.push(Holder {
+                    account,
+                    ik: certificate.ik,
+                }),
+                Check::Wait => return Ok(None),
+                Check::Fail(_) => {}
+            }
+        }
         let mut accounts = BTreeSet::new();
         for holder in &holders {
-            if account_holds(&self.origin, &mut facts, &holders, holder.account).await? {
+            if self.may_hold(&mut facts, &holders, holder.account).await? {
                 accounts.insert(holder.account);
             }
         }
         Ok(Some(accounts))
     }
 
-    // Whom the wraps of `version` name, under the key pinned for them now, when this device can't check who signed it: an
-    // account that reset its keys has no way to its older ones. Only good for saying whom to ask.
-    async fn named_holders(
+    // `account_holds`, or the key an open alert offers is among `holders`: it may be theirs too.
+    async fn may_hold(
         &self,
-        version: Version,
-        facts: &mut dyn TeamFacts,
-    ) -> Result<BTreeSet<AccountId>, SyncError> {
-        let mut accounts = BTreeSet::new();
-        for wrap in self.wraps.get(&version).into_iter().flatten() {
-            let Recipient::Account(account) = wrap.value.target.recipient else {
-                continue;
-            };
-            let certificate = facts.certificate(account, wrap.value.target.recipient_version).await?;
-            let (Some(certificate), Some(pin)) = (certificate, facts.pin(account).await?) else {
-                continue;
-            };
-            if certificate.verifying().is_some_and(|known| known.ik == pin.ik) {
-                accounts.insert(account);
-            }
+        facts: &mut Settled<'_>,
+        holders: &[Holder],
+        account: AccountId,
+    ) -> Result<bool, SyncError> {
+        if account_holds(&self.origin, facts, holders, account).await? {
+            return Ok(true);
         }
-        Ok(accounts)
+        if !facts.alerts.contains(&account) {
+            return Ok(false);
+        }
+        let offered = facts.chain(account).await?.last().map(|certificate| certificate.ik);
+        Ok(holders
+            .iter()
+            .any(|holder| holder.account == account && Some(holder.ik) == offered))
     }
 
     // Whose signature the vault's Owner can check by comparing words: one of `among`, who signed the newest version, or
@@ -1192,12 +1200,11 @@ impl TeamBook {
         Ok(None)
     }
 
-    // Whether `account` signed a version or a wrap with the key pinned for it now. Its app had the key then. A wrap to it
-    // says less: its app may refuse that one.
+    // Whether `account` signed a version or a wrap with the key pinned for it now, or one that key replaced. Its app had
+    // the key then, and one on a new computer may refuse it since. A wrap to it says less: its app may never have taken
+    // that one.
     pub(crate) async fn has_used(&self, account: AccountId, facts: &mut dyn TeamFacts) -> Result<bool, SyncError> {
-        let Some(pin) = facts.pin(account).await? else {
-            return Ok(false);
-        };
+        let mut facts = Settled::all(facts);
         let signed = self
             .versions
             .values()
@@ -1212,17 +1219,16 @@ impl TeamBook {
             .filter(|(by, _)| *by == account)
             .map(|(_, av)| av)
             .collect();
+        let mut holders = Vec::new();
         for av in used {
-            let certificate = facts.certificate(account, av).await?;
-            if certificate
-                .as_ref()
-                .and_then(Certificate::verifying)
-                .is_some_and(|certificate| certificate.ik == pin.ik)
-            {
-                return Ok(true);
+            if let Check::Pass(certificate) = recipient_certificate(&mut facts, account, av).await? {
+                holders.push(Holder {
+                    account,
+                    ik: certificate.ik,
+                });
             }
         }
-        Ok(false)
+        self.may_hold(&mut facts, &holders, account).await
     }
 
     // Whether someone new to the vault could take the version in force, as far as this device can tell.

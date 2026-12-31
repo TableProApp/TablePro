@@ -16,7 +16,7 @@ use super::write::{holders_of, rejected, team_row};
 use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{Roster, VaultKey, VaultKeyEnd, VaultKeyWait, VaultMaker};
+use crate::api::key_flows::{Roster, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker};
 use crate::api::scopes::{Role, TeamMember};
 use crate::api::state::{KeyVersionState, Row, RowKey, StateTxn, VaultRequestRow};
 use crate::api::transport::RejectedCode;
@@ -165,6 +165,8 @@ impl KeyService {
                 });
             }
             if starter(&roster).is_some_and(|account| account != self.account()) {
+                // The creator may have left since, which makes it the Owner's to start.
+                self.hooks().pass_soon();
                 return Err(rejected(RejectedCode::Role));
             }
         }
@@ -407,7 +409,7 @@ enum ScopeIs {
     Unknown,
 }
 
-// The vault's people who hold its newest key as far as this device can tell, itself only once it holds the key here:
+// The vault's people who may have its newest key as far as this device can tell, itself only once it holds the key here:
 // until then its app can change nothing.
 struct Holding {
     everyone: BTreeSet<AccountId>,
@@ -415,25 +417,38 @@ struct Holding {
     managers: Vec<AccountId>,
     // The others among its people.
     rest: Vec<AccountId>,
+    // Those of `everyone` who used the key, who come first in the lists above.
+    used: BTreeSet<AccountId>,
 }
 
 impl Holding {
     // None while a certificate is missing.
     async fn read(book: &TeamBook, roster: &Roster, facts: &mut dyn TeamFacts) -> Result<Option<Self>, SyncError> {
-        let Some(everyone) = book.newest_holders(facts).await? else {
+        let Some(everyone) = book.may_have_newest(facts).await? else {
             return Ok(None);
         };
+        let mut used = BTreeSet::new();
+        for account in &everyone {
+            if *account == book.me() && book.row().is_some() || book.has_used(*account, facts).await? {
+                used.insert(*account);
+            }
+        }
         let (managers, rest): (Vec<_>, Vec<_>) = roster
             .members
             .iter()
             .filter(|member| everyone.contains(&member.account))
             .filter(|member| member.account != book.me() || book.row().is_some())
             .partition(|member| member.role.manages_keys());
-        let accounts = |members: Vec<&TeamMember>| members.into_iter().map(|member| member.account).collect();
+        let accounts = |members: Vec<&TeamMember>| {
+            let mut accounts: Vec<AccountId> = members.into_iter().map(|member| member.account).collect();
+            accounts.sort_by_key(|account| !used.contains(account));
+            accounts
+        };
         Ok(Some(Self {
-            everyone,
             managers: accounts(managers),
             rest: accounts(rest),
+            everyone,
+            used,
         }))
     }
 }
@@ -484,9 +499,7 @@ async fn how_it_ends(
     let mut people: Vec<AccountId> = Vec::new();
     for account in founders(roster) {
         // The Owner's own row says how they go on, and this device's app holds the key.
-        if holding.managers.contains(&account)
-            && (account == owner || account == me || book.has_used(account, facts).await?)
-        {
+        if holding.managers.contains(&account) && (account == owner || holding.used.contains(&account)) {
             people.push(account);
         }
     }
@@ -523,8 +536,8 @@ async fn how_it_ends(
     if people.is_empty() {
         return Ok(Some(nobody_can(book, roster, &holding, facts).await?));
     }
-    let or_add_back = unless_used(book, roster, &holding, &people, facts).await?;
-    Ok(Some(VaultKeyEnd::HolderSigns { people, or_add_back }))
+    let otherwise = otherwise(book, roster, &holding, &people, facts).await?;
+    Ok(Some(VaultKeyEnd::HolderSigns { people, otherwise }))
 }
 
 // Nobody in the vault who holds the key may confirm someone or sign the next one.
@@ -536,16 +549,26 @@ async fn nobody_can(
 ) -> Result<VaultKeyEnd, SyncError> {
     if !holding.rest.is_empty() {
         let people = holding.rest.clone();
-        let or_add_back = unless_used(book, roster, holding, &people, facts).await?;
-        return Ok(VaultKeyEnd::MakeAdmin { people, or_add_back });
+        let otherwise = otherwise(book, roster, holding, &people, facts).await?;
+        return Ok(VaultKeyEnd::MakeAdmin { people, otherwise });
     }
     Ok(match holds_outside(book, roster, holding, facts).await? {
         Some(account) => VaultKeyEnd::AddBack { account },
+        // Another computer of this account may have it.
+        None if holding.everyone.contains(&book.me()) => VaultKeyEnd::HolderSigns {
+            people: vec![book.me()],
+            otherwise: if holding.used.contains(&book.me()) {
+                VaultKeyElse::DeleteOnceRefused
+            } else {
+                VaultKeyElse::Delete
+            },
+        },
         None => VaultKeyEnd::KeyLost,
     })
 }
 
-// Someone out of the vault who has its key. Whoever signed it comes first, since they can be compared at once.
+// Someone out of the vault who may have its key. Whoever signed it comes first, since they can be compared at once, then
+// whoever used it.
 async fn holds_outside(
     book: &TeamBook,
     roster: &Roster,
@@ -554,27 +577,31 @@ async fn holds_outside(
 ) -> Result<Option<AccountId>, SyncError> {
     let inside = people_of(roster);
     let signed = book.comparable(|account| !inside.contains(account), facts).await?;
-    Ok(signed.filter(|account| holding.everyone.contains(account)).or_else(|| {
-        holding
-            .everyone
-            .iter()
-            .copied()
-            .find(|account| !inside.contains(account))
-    }))
+    let outside = |people: &BTreeSet<AccountId>| people.iter().copied().find(|account| !inside.contains(account));
+    Ok(signed
+        .filter(|account| holding.everyone.contains(account))
+        .or_else(|| outside(&holding.used))
+        .or_else(|| outside(&holding.everyone)))
 }
 
-// Whom to add back if the key was only given to `people` and their apps refuse it. None when one of them used it.
-async fn unless_used(
+// What the Owner does when nothing comes of `people`: their apps may refuse the key they were given, and so may one on a
+// new computer.
+async fn otherwise(
     book: &TeamBook,
     roster: &Roster,
     holding: &Holding,
     people: &[AccountId],
     facts: &mut dyn TeamFacts,
-) -> Result<Option<AccountId>, SyncError> {
-    for account in people {
-        if *account == book.me() || book.has_used(*account, facts).await? {
-            return Ok(None);
+) -> Result<VaultKeyElse, SyncError> {
+    Ok(match holds_outside(book, roster, holding, facts).await? {
+        Some(account) => VaultKeyElse::AddBack { account },
+        None if people
+            .iter()
+            .chain([&book.me()])
+            .any(|account| holding.used.contains(account)) =>
+        {
+            VaultKeyElse::DeleteOnceRefused
         }
-    }
-    holds_outside(book, roster, holding, facts).await
+        None => VaultKeyElse::Delete,
+    })
 }

@@ -13,7 +13,7 @@ use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
-    ReviewedMember, TeamFlows, TeamKeys, VaultKey, VaultKeyEnd, VaultKeyWait,
+    ReviewedMember, TeamFlows, TeamKeys, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
 };
 use tablepro_sync::keys::KeyService;
 use tablepro_sync_host::engines::ServiceEngine;
@@ -449,6 +449,19 @@ pub enum VaultKeyInfo {
     Stopped,
 }
 
+// What the Owner does when nothing comes of the people an ending names. Name those people first, and this second.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum VaultKeyElseInfo {
+    // Adds this person back as an Admin.
+    AddBack { person: VaultPersonInfo },
+    // One of the people used the key, or this account did, maybe on another computer. Deleting the vault is left only
+    // once those apps don't open it either, as after a change of computer.
+    DeleteOnceRefused,
+    // The people were only given the key. If none of their apps opens it, nor another computer of this account, deleting
+    // the vault is left.
+    Delete,
+}
+
 // What comes next for a key this account can't take, or that someone new might not (0163).
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum VaultKeyEndInfo {
@@ -476,21 +489,20 @@ pub enum VaultKeyEndInfo {
         person: VaultPersonInfo,
         by: Vec<VaultPersonInfo>,
     },
-    // Only these have the key and none of them may confirm anyone: the Owner makes one of them an Admin. With
-    // `or_add_back`, their app may refuse the key too. If nothing comes of it, the Owner adds that person back.
+    // Only these have the key and none of them may confirm anyone: the Owner makes one of them an Admin.
     MakeAdmin {
         people: Vec<VaultPersonInfo>,
-        or_add_back: Option<VaultPersonInfo>,
+        otherwise: VaultKeyElseInfo,
     },
     // The Owner compares words with this person: `words_compared`, or their code.
     Compare {
         with: VaultPersonInfo,
     },
-    // Once the app of one of these synced twice, the Owner has someone to compare words with. `or_add_back` as for
-    // `MakeAdmin`.
+    // Once the app of one of these synced twice, the Owner has someone to compare words with. When it names this account
+    // alone, another of their computers may have the key: they open TablePro there first.
     HolderSigns {
         people: Vec<VaultPersonInfo>,
-        or_add_back: Option<VaultPersonInfo>,
+        otherwise: VaultKeyElseInfo,
     },
     // The Owner adds `person` back as an Admin, or deletes the vault once that account is gone.
     AddBack {
@@ -571,6 +583,13 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
         }
     };
     let all = |people: Vec<AccountId>| people.into_iter().map(person).collect();
+    let other = |otherwise| match otherwise {
+        VaultKeyElse::AddBack { account } => VaultKeyElseInfo::AddBack {
+            person: person(account),
+        },
+        VaultKeyElse::DeleteOnceRefused => VaultKeyElseInfo::DeleteOnceRefused,
+        VaultKeyElse::Delete => VaultKeyElseInfo::Delete,
+    };
     let ends = |end| match end {
         VaultKeyEnd::Opens { people } => VaultKeyEndInfo::Opens { people: all(people) },
         VaultKeyEnd::SettleAlert { account } => VaultKeyEndInfo::SettleAlert {
@@ -585,14 +604,14 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
             person: person(account),
             by: all(by),
         },
-        VaultKeyEnd::MakeAdmin { people, or_add_back } => VaultKeyEndInfo::MakeAdmin {
+        VaultKeyEnd::MakeAdmin { people, otherwise } => VaultKeyEndInfo::MakeAdmin {
             people: all(people),
-            or_add_back: or_add_back.map(person),
+            otherwise: other(otherwise),
         },
         VaultKeyEnd::Compare { with } => VaultKeyEndInfo::Compare { with: person(with) },
-        VaultKeyEnd::HolderSigns { people, or_add_back } => VaultKeyEndInfo::HolderSigns {
+        VaultKeyEnd::HolderSigns { people, otherwise } => VaultKeyEndInfo::HolderSigns {
             people: all(people),
-            or_add_back: or_add_back.map(person),
+            otherwise: other(otherwise),
         },
         VaultKeyEnd::AddBack { account } => VaultKeyEndInfo::AddBack {
             person: person(account),

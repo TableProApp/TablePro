@@ -125,19 +125,31 @@ What comes next, as far as this device can tell. It reads who holds the key. It 
 | `ConfirmFirst { people }` | This device would change the key, and these may have it without a proof (0108) | This person confirms them |
 | `OwnerSetsUpKeys { owner, by }` | The Owner has no keys, and no creator has the vault's key | The Owner sets up their keys, and one of `by` confirms them |
 | `Confirm { person, by }` | `person` has keys and not the vault's | One of `by`, who have it, confirms them |
-| `MakeAdmin { people, or_add_back }` | Those who have the key may neither confirm nor sign the next one | The Owner makes one of `people` an Admin |
+| `MakeAdmin { people, otherwise }` | Those who have the key may neither confirm nor sign the next one | The Owner makes one of `people` an Admin |
 | `Compare { with }` | The Owner's device refuses the key, and `with` signed it | The Owner compares words with `with` |
-| `HolderSigns { people, or_add_back }` | Nobody in the vault signed the key | Nobody yet. The app of one of `people` signs the next version in a later pass |
+| `HolderSigns { people, otherwise }` | Nobody in the vault signed the key | Nobody yet. The app of one of `people` signs the next version in a later pass. When it names this account alone, that is their app on another computer |
 | `AddBack { person }` | Nobody in the vault has the key | The Owner adds `person` back as an Admin, or deletes the vault when that account is gone |
 | `KeyLost` | Nobody is known who still has it, as when its creator reset their keys | The Owner deletes the vault |
 
-- **`by` and `people` name only those who hold the key** under the key pinned for them now. Someone who reset their keys holds nothing, and adding them back brings nothing.
+- **`by` and `people` name everyone who may have the newest version** under the key they have now: whoever signed it, wrapped it or was given it. Whoever used the key comes first. Someone who reset their keys has nothing, and adding them back brings nothing.
+  - A wrap still counts here when the person who signed it replaced or reset their keys since: the app that took it kept what it opened. For a decision on a key such a wrap counts as 0056 says, and this list decides on none.
+  - While an alert is open, the new key it offers counts too.
 - **Being given the key isn't having it.** Whoever got a wrap may have an app that refuses it, and no other device can tell. Only a version or a wrap they signed shows that their app took it.
   - So the Owner's device never waits for a creator who only got the key: both could refuse it, and each would wait for the other.
   - A creator who signed nothing with the key they have now isn't in `Opens`.
-  - `or_add_back` names someone out of the vault who has the key, when none of `people` signed anything. If their apps do nothing, the Owner adds that person back as an Admin.
+  - Having used the key once isn't having it now either: an app on a new computer reads the vault anew and may refuse what the old one took.
+- **`otherwise` says what the Owner does when nothing comes of `people`.** The app names the people first, and this second.
+
+  | Value | When | What the Owner does |
+  |---|---|---|
+  | `AddBack { person }` | Someone out of the vault may have the key. Whoever signed it comes first, then whoever used it | Adds `person` back as an Admin |
+  | `DeleteOnceRefused` | Nobody else may have it, and one of `people` or this account used it | Deletes the vault once their apps refused the key too |
+  | `Delete` | Nobody else may have it, and nobody saw `people` use it | Deletes the vault if their apps refuse the key, and this account's other computers too |
+
+- **`KeyLost` comes only when no wrap and no use of the newest version names anyone** who could still have it. This account counts too when it was given the key, since another of its computers may have taken it. In doubt the row names the people first and deleting second.
 - **`Compare` and `HolderSigns` mostly show on the Owner's device.** The others read `Opens` with the Owner's name while the Owner has a wrap, since they can't tell that the Owner's app refuses the key. The Owner's own row then says how it goes on.
-- **A test holds the table to its word.** It takes honest people through random orders of signing, confirming, resetting, leaving and syncing, then has everyone do what their row says. It ends when everybody in the vault has a key someone new can check, or a row says `KeyLost`.
+- **A test holds the table to its word.** It takes honest people through random orders of signing, confirming, comparing, words that differ, resets, new recovery keys, new and second computers, leaving and syncing, then has everyone do what their row says. It ends when everybody in the vault has the same version with a key someone new can check, or when deleting is all that is left.
+  - After every step it checks that each key held goes back to a founder or to someone the Owner compared, that a newer one goes back there or follows from the one held, that nobody holds one unconfirmed or gets a newer one after they were taken out, and that no row calls a key lost that someone could still have.
 
 ### The Owner takes a key from someone they compared
 
@@ -145,7 +157,9 @@ A creator can leave, or reset their keys, before the Owner's app ever read the k
 
 - **Only the Owner,** and only while their app refuses the key otherwise. Their app then changes the key, so nobody else has to compare. A creator who was given the key doesn't stop it, since their app may refuse it as well.
 - **Whom:** one of the vault's people now, who signed the newest version or one it follows from, under the key pinned for them, with no alert open. The words prove whose key signed it, which is more than the server's word for who made the vault.
-- **An older comparison counts.** When the Owner compared that person before, in any team, their app takes the key with no new question, also while the creator is there. The Owner then trusts that person not to work with the server, as everywhere they confirmed them.
+- **An older comparison counts.** When the Owner compared that person before, in any team, their app takes the key with no new question, also while the creator is there. The Owner then trusts that person not to work with the server, as everywhere they confirmed them. It counts for the identity key they compared, and for no other.
+- **That they are in the vault now is the server's word.** Someone compared once and taken out since can be listed again by a server that lies. The Owner's app then takes a key they signed with no question.
+- **At first use the server can show an older version** and hold back the newer ones. The app takes what it was shown, and goes on once the newer ones come (0056).
 - **Someone who only received the key** signed nothing to compare. Their app signs the next version first: any holder's when the vault is `rotation_due`, as it is after someone left, and an Admin's in any case. A holder who isn't an Admin and finds no mark can't, so the Owner makes one of them an Admin.
 - **An Owner with no keys** sets them up first. Nothing of the vault can be wrapped to them before that. Then an Admin confirms them, and they compare as above.
 - **Nobody in the vault has the key:** the Owner adds someone who has it back, as an Admin, and compares words with them if they signed it. When that account is gone, or reset its keys, deleting the vault is the only way.
