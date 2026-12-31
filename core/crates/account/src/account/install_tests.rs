@@ -151,6 +151,15 @@ impl Cloud {
                     entitlement(Utc::now())
                 ),
             ),
+            ("GET", path) if path.starts_with("/v2/devices") => {
+                let rows: Vec<String> = self
+                    .state()
+                    .rows
+                    .iter()
+                    .map(|row| device(&row.id, &row.machine))
+                    .collect();
+                (200, format!(r#"{{"data":[{}]}}"#, rows.join(",")))
+            }
             _ => (404, String::new()),
         }
     }
@@ -197,10 +206,7 @@ impl Cloud {
                     .to_owned(),
             );
         };
-        let device = format!(
-            r#"{{"id":"{id}","machine_id":"{machine}","platform":"linux","name":"Ada's laptop","app_version":"0.1.0","os_version":"Fedora Linux 43 (Workstation Edition)","created_at":"2026-10-29T00:00:00Z","last_seen_at":"2026-10-29T00:00:00Z"}}"#
-        );
-        (if created { 201 } else { 200 }, device)
+        (if created { 201 } else { 200 }, device(&id, &machine))
     }
 
     // tablepro-cloud's rules (its api.md, Account and devices): a row per machine and install, the first install of a
@@ -252,6 +258,12 @@ impl Cloud {
     }
 }
 
+fn device(id: &str, machine: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","machine_id":"{machine}","platform":"linux","name":"Ada's laptop","app_version":"0.1.0","os_version":"Fedora Linux 43 (Workstation Edition)","created_at":"2026-10-29T00:00:00Z","last_seen_at":"2026-10-29T00:00:00Z"}}"#
+    )
+}
+
 // One OS user of the machine, by uid, with a folder and a keyring of its own, signed in under the sign-in `family`.
 struct User {
     dir: tempfile::TempDir,
@@ -288,7 +300,7 @@ async fn signed_in_file(dir: &Path, device_id: Option<&str>) {
 
 fn open(dir: &Path, cloud: &Cloud, uid: &[u8], keyring: Arc<Keyring>) -> Account {
     let settings = AccountSettings {
-        install_id: InstallId::derive(&machine(), uid),
+        install_id: InstallId::derive(&machine(), uid, None),
         ..stub_settings(dir, cloud.endpoints())
     };
     Account::new(
@@ -301,7 +313,7 @@ fn open(dir: &Path, cloud: &Cloud, uid: &[u8], keyring: Arc<Keyring>) -> Account
 }
 
 fn install(uid: &[u8]) -> Option<String> {
-    Some(InstallId::derive(&machine(), uid).as_str().to_owned())
+    Some(InstallId::derive(&machine(), uid, None).as_str().to_owned())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -353,6 +365,43 @@ async fn two_os_users_signing_in_on_one_machine_get_a_row_each() {
     assert_eq!(cloud.registered_installs(), vec![install(b"501"), install(b"502")]);
     assert_ne!(first.device_id().await, second.device_id().await);
     assert_eq!(cloud.state().rows.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_device_list_marks_only_this_sign_in_s_row_among_the_machine_s() {
+    let cloud = Cloud::start(Some(true));
+    let first = User::signed_in(&cloud, b"501", "a", None).await;
+    let second = User::signed_in(&cloud, b"502", "b", None).await;
+    let unbound = second
+        .account
+        .devices()
+        .await
+        .expect("the devices before it registered");
+    first
+        .account
+        .refresh_entitlement()
+        .await
+        .expect("the first user refreshed");
+    let before = second.account.devices().await.expect("the first user's device");
+    second
+        .account
+        .refresh_entitlement()
+        .await
+        .expect("the second user refreshed");
+
+    assert!(unbound.is_empty());
+    assert_eq!(
+        before.iter().map(|device| device.this_device).collect::<Vec<_>>(),
+        [true]
+    );
+    for user in [&first, &second] {
+        let own = user.device_id().await;
+        let devices = user.account.devices().await.expect("the devices");
+        assert_eq!(devices.len(), 2);
+        for device in devices {
+            assert_eq!(device.this_device, Some(&device.id) == own.as_ref(), "{device:?}");
+        }
+    }
 }
 
 // Two OS users signed in on builds from before share the machine's row. Once the server takes install IDs, the first to

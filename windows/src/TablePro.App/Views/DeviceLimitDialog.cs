@@ -218,7 +218,7 @@ internal static class DeviceLimitDialog
     public static string DeviceText(AccountDevice device)
     {
         ArgumentNullException.ThrowIfNull(device);
-        if (device.IsThisMachine)
+        if (device.IsThisDevice)
         {
             return Strings.Get("DeviceThisComputer");
         }

@@ -326,6 +326,7 @@ mod tests {
             licensed_at: Some(Utc::now()),
             offline_until: None,
             key_device: None,
+            this_device: false,
         };
         let limited = account_error_message(&AccountError::DeviceLimitReached {
             devices: vec![device.clone(), device],

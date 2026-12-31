@@ -192,17 +192,17 @@ public static class AccountDevices
         return status.Problem is EntitlementProblem.DeviceLimitReached;
     }
 
-    // This machine first, then the most recently seen.
+    // This device first, then the most recently seen.
     public static IReadOnlyList<AccountDevice> Ordered(IEnumerable<AccountDevice> devices)
     {
         ArgumentNullException.ThrowIfNull(devices);
-        return [.. devices.OrderByDescending(device => device.IsThisMachine).ThenByDescending(device => device.LastSeenAt)];
+        return [.. devices.OrderByDescending(device => device.IsThisDevice).ThenByDescending(device => device.LastSeenAt)];
     }
 
-    // The server refuses to remove a device while its offline file is good, and this machine signs out instead.
+    // The server refuses to remove a device while its offline file is good, and this device signs out instead.
     public static bool CanRemove(AccountDevice device, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(device);
-        return !device.IsThisMachine && (device.OfflineUntil is not { } until || until <= now);
+        return !device.IsThisDevice && (device.OfflineUntil is not { } until || until <= now);
     }
 }

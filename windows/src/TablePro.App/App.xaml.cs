@@ -37,7 +37,9 @@ public partial class App : Application
         FinishNotifications.TabRequested += (_, tab) => _window?.ShowTab(tab);
         var folder = AppStorage.DataFolder;
         Directory.CreateDirectory(folder);
-        var core = TableProCore.CreateWithSystemSecrets(new HostConfiguration(AppStorage.Version, folder));
+        var core = TableProCore.CreateWithSystemSecrets(
+            new HostConfiguration(AppStorage.Version, folder),
+            AppStorage.Install);
         var workbench = new Workbench(core, folder);
         _workbench = workbench;
         _presence = AppPresence.Hold(folder);
