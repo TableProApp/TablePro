@@ -1,5 +1,5 @@
 use tablepro_core::column::IntegerKind;
-use tablepro_core::edit::{EditParseError, ReadOnlyReason};
+use tablepro_core::edit::{ArrayForm, EditParseError, ReadOnlyReason};
 use tablepro_core::import::CsvRowError;
 use tablepro_core::value::JsonTextError;
 
@@ -58,7 +58,8 @@ pub fn edit_parse_message(error: &EditParseError) -> String {
             &[("n", &expected.to_string())],
         ),
         EditParseError::UnknownEnumLabel => gettext("Enter one of the values this column allows"),
-        EditParseError::InvalidArray => gettext("Enter an array, such as {a,\"b,c\",NULL}"),
+        EditParseError::InvalidArray(ArrayForm::Braces) => gettext("Enter an array, such as {a,\"b,c\",NULL}"),
+        EditParseError::InvalidArray(ArrayForm::Brackets) => gettext("Enter an array, such as ['a', 'b,c']"),
         EditParseError::NotEditable(reason) => not_editable_message(*reason),
     }
 }
@@ -116,7 +117,7 @@ mod tests {
     use std::collections::HashSet;
 
     use tablepro_core::column::{IntegerKind, IntegerWidth};
-    use tablepro_core::edit::{EditParseError, ReadOnlyReason};
+    use tablepro_core::edit::{ArrayForm, EditParseError, ReadOnlyReason};
     use tablepro_core::value::{DecimalParseError, JsonTextError};
 
     use tablepro_core::import::CsvRowError;
@@ -152,7 +153,8 @@ mod tests {
             EditParseError::InvalidBytes,
             EditParseError::BitLengthMismatch { expected: 8 },
             EditParseError::UnknownEnumLabel,
-            EditParseError::InvalidArray,
+            EditParseError::InvalidArray(ArrayForm::Braces),
+            EditParseError::InvalidArray(ArrayForm::Brackets),
             EditParseError::NotEditable(ReadOnlyReason::Bytes),
         ];
 

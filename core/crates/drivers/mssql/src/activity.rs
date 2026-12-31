@@ -24,11 +24,7 @@ impl ActivityDialect for MssqlDialect {
              s.program_name AS application, r.command AS command, \
              COALESCE(r.status, s.status) AS state, s.open_transaction_count AS open_transactions, \
              DATEDIFF(SECOND, a.since, GETDATE()) AS seconds, \
-             CASE WHEN r.sql_handle IS NULL THEN LEFT(t.text, {QUERY_TEXT_LIMIT}) \
-             ELSE LEFT(SUBSTRING(t.text, r.statement_start_offset / 2 + 1, \
-             CASE WHEN r.statement_end_offset > r.statement_start_offset \
-             THEN (r.statement_end_offset - r.statement_start_offset) / 2 + 1 \
-             ELSE {QUERY_TEXT_LIMIT} END), {QUERY_TEXT_LIMIT}) END AS query_text \
+             CASE WHEN r.sql_handle IS NULL THEN LEFT(t.text, {QUERY_TEXT_LIMIT}) ELSE {statement} END AS query_text \
              FROM sys.dm_exec_sessions AS s \
              OUTER APPLY (SELECT TOP (1) q.command, q.status, q.start_time, q.sql_handle, q.statement_start_offset, \
              q.statement_end_offset FROM sys.dm_exec_requests AS q WHERE q.session_id = s.session_id \
@@ -41,7 +37,8 @@ impl ActivityDialect for MssqlDialect {
              WHEN s.last_request_end_time >= s.login_time THEN s.last_request_end_time \
              ELSE s.login_time END AS since) AS a \
              WHERE s.is_user_process = 1 AND s.session_id <> @@SPID \
-             ORDER BY CASE WHEN a.since IS NULL THEN 1 ELSE 0 END, a.since, s.session_id"
+             ORDER BY CASE WHEN a.since IS NULL THEN 1 ELSE 0 END, a.since, s.session_id",
+            statement = running_statement()
         )
     }
 
@@ -72,6 +69,51 @@ impl ActivityDialect for MssqlDialect {
             _ => ProcessActivity::Other,
         }
     }
+
+    // A waiting task has a row for each session that blocks it, and -2 is a distributed transaction that lost its
+    // session. OBJECT_NAME waits for the lock of an uncommitted ALTER TABLE, so the names are read with NOLOCK.
+    fn lock_waits_sql(&self) -> Option<String> {
+        Some(format!(
+            "SELECT w.session_id, \
+             STUFF((SELECT ',' + CONVERT(varchar(11), CASE b.blocking_session_id WHEN -2 THEN 0 \
+             ELSE b.blocking_session_id END) FROM sys.dm_os_waiting_tasks AS b WHERE b.session_id = w.session_id \
+             AND b.wait_type LIKE N'LCK[_]%' AND (b.blocking_session_id > 0 OR b.blocking_session_id = -2) \
+             FOR XML PATH('')), 1, 1, ''), \
+             (SELECT n.name + N'.' + o.name FROM sys.objects AS o WITH (NOLOCK) \
+             JOIN sys.schemas AS n WITH (NOLOCK) ON n.schema_id = o.schema_id \
+             WHERE l.resource_database_id = DB_ID() AND o.object_id = CASE l.resource_type \
+             WHEN N'OBJECT' THEN l.resource_associated_entity_id \
+             ELSE (SELECT TOP (1) p.object_id FROM sys.partitions AS p WITH (NOLOCK) \
+             WHERE p.hobt_id = l.resource_associated_entity_id) END), \
+             l.resource_type, l.request_mode, w.wait_duration_ms / 1000, s.login_name, DB_NAME(s.database_id), \
+             {statement} \
+             FROM (SELECT a.session_id, a.resource_address, a.wait_duration_ms, \
+             ROW_NUMBER() OVER (PARTITION BY a.session_id ORDER BY a.wait_duration_ms DESC) AS place \
+             FROM sys.dm_os_waiting_tasks AS a WHERE a.wait_type LIKE N'LCK[_]%' AND a.session_id <> @@SPID) AS w \
+             LEFT JOIN sys.dm_exec_sessions AS s ON s.session_id = w.session_id \
+             LEFT JOIN sys.dm_tran_locks AS l ON l.lock_owner_address = w.resource_address \
+             OUTER APPLY (SELECT TOP (1) q.sql_handle, q.statement_start_offset, q.statement_end_offset \
+             FROM sys.dm_exec_requests AS q WHERE q.session_id = w.session_id ORDER BY q.start_time) AS r \
+             OUTER APPLY sys.dm_exec_sql_text(r.sql_handle) AS t \
+             WHERE w.place = 1 \
+             ORDER BY w.wait_duration_ms DESC, w.session_id",
+            statement = running_statement()
+        ))
+    }
+
+    fn uptime_sql(&self) -> Option<&'static str> {
+        Some("SELECT (ms_ticks - sqlserver_start_time_ms_ticks) / 1000 FROM sys.dm_os_sys_info")
+    }
+}
+
+// The statement of the batch `t` that the request `r` runs.
+fn running_statement() -> String {
+    format!(
+        "LEFT(SUBSTRING(t.text, r.statement_start_offset / 2 + 1, \
+         CASE WHEN r.statement_end_offset > r.statement_start_offset \
+         THEN (r.statement_end_offset - r.statement_start_offset) / 2 + 1 \
+         ELSE {QUERY_TEXT_LIMIT} END), {QUERY_TEXT_LIMIT})"
+    )
 }
 
 #[cfg(test)]

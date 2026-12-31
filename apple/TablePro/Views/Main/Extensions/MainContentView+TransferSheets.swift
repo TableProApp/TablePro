@@ -23,33 +23,12 @@ extension MainContentView {
                 initialFormatId: coordinator.exportFormatId,
                 sheetWork: coordinator.sheetWork
             )
-        case .exportQueryResults:
-            if let tab = coordinator.tabManager.selectedTab {
-                let fileName = tab.tableContext.tableName ?? "query_results"
-                if coordinator.exportsByRunningAgain(tab), let baseQuery = tab.pagination.baseQueryForMore {
-                    ExportDialog(
-                        isPresented: dismissBinding,
-                        mode: .streamingQuery(
-                            connection: connectionWithCurrentDatabase,
-                            query: baseQuery,
-                            suggestedFileName: fileName
-                        ),
-                        sheetWork: coordinator.sheetWork
-                    )
-                } else {
-                    ExportDialog(
-                        isPresented: dismissBinding,
-                        mode: .queryResults(
-                            connection: connectionWithCurrentDatabase,
-                            tableRows: coordinator.exportedRows(of: tab),
-                            suggestedFileName: fileName,
-                            fillUnloaded: coordinator.unloadedValueFill(for: tab),
-                            hasMoreRows: tab.pagination.hasMoreRows
-                        ),
-                        sheetWork: coordinator.sheetWork
-                    )
-                }
-            }
+        case .exportQueryResults(let request):
+            ExportDialog(
+                isPresented: dismissBinding,
+                mode: .queryResult(request),
+                sheetWork: coordinator.sheetWork
+            )
         case .exportDataSource(let request):
             ExportDialog(
                 isPresented: dismissBinding,

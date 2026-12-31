@@ -50,14 +50,6 @@ struct SQLExportOptionsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Structure, Drop, and Data options are configured per table in the table list.")
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Divider()
-                .padding(.vertical, 2)
-
             HStack {
                 Text("Rows per INSERT")
                     .font(.system(size: 13))
@@ -72,7 +64,7 @@ struct SQLExportOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 130, alignment: .trailing)
             }
             .help("Higher values create fewer INSERT statements, resulting in smaller files and faster imports")
 
@@ -92,7 +84,7 @@ struct SQLExportOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 130, alignment: .trailing)
             }
             .help(Self.statementSizeHelp)
 
@@ -109,7 +101,7 @@ struct SQLExportOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 160)
+                .frame(width: 160, alignment: .trailing)
             }
             .help(Self.insertModeHelp)
 
@@ -127,7 +119,7 @@ struct SQLExportOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 130, alignment: .trailing)
             }
             .help("Writes .part1, .part2 and so on once the file passes this size")
 

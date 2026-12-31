@@ -103,6 +103,10 @@ internal final class SessionTransactionTracker: ObservableObject {
         return driver
     }
 
+    internal func holdsTransaction(on driver: DatabaseDriver) -> Bool {
+        drivers.values.contains { $0.driver === driver }
+    }
+
     internal func isCurrent(_ hold: Hold) -> Bool {
         holds[hold.key] == hold
     }

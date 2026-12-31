@@ -207,7 +207,6 @@ struct CoordinatorRowImportTests {
         #expect(ActiveSheet.rowImport(formatId: "csv").carriesImportFile)
         #expect(ActiveSheet.importDialog(formatId: "sql").carriesImportFile)
         #expect(!ActiveSheet.exportDialog.carriesImportFile)
-        #expect(!ActiveSheet.exportQueryResults.carriesImportFile)
     }
 
     @Test("Discarding a borrowed handoff never deletes the file")

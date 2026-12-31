@@ -8,7 +8,6 @@ use libadwaita as adw;
 use tablepro_core::admin::ProcessActivity;
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::{DriverError, EditorSession, QueryResult, ResultBatch, ResultEvent, ServerInfo, Value};
-use tablepro_driver_mysql::{MySqlDialect, MySqlFlavour};
 use tablepro_driver_postgres::PgDialect;
 use tablepro_test_support::{CallCounters, ConnectionScript, FakeEditorSession, FakeReply, FakeRun, Replies};
 use tokio_util::sync::CancellationToken;
@@ -967,9 +966,9 @@ fn an_uptime_that_fails_is_left_out_without_a_word() {
 
 #[gtk4::test]
 fn an_engine_that_says_neither_shows_no_uptime_and_no_locks() {
-    let server = ServerInfo::new("MySQL", "8.4.0", 8, 4, 0);
+    let server = ServerInfo::new("CockroachDB", "CockroachDB CCL v26.4.3", 26, 4, 3);
     let mut script = ConnectionScript {
-        dialect: Arc::new(MySqlDialect::new(MySqlFlavour::MySql, &server)),
+        dialect: Arc::new(PgDialect::new(&server)),
         server_info: server,
         ..ConnectionScript::default()
     };
