@@ -232,7 +232,7 @@ async fn a_copy_for_its_own_new_keys_is_no_rotation() {
         insert_all(&mut team, &t.objects);
 
         assert!(
-            roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster, false)
+            roster::rotation_left_to_a_member(&team, &mut t.facts, &on_roster)
                 .await
                 .unwrap()
         );

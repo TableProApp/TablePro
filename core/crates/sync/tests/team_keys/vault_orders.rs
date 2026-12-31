@@ -27,7 +27,7 @@ use tablepro_sync_testing::service::{FakeServer, ScopeOwner};
 
 use super::flows::new_team;
 use super::harness::{Device, new_account, stored_certificate, typed_back};
-use super::vaults::{member_with_recovery, pass, read_epoch};
+use super::vaults::{member_with_recovery, pass, read_epoch, removes_a_device};
 
 const NAMES: [&str; 5] = ["owner", "creator", "admin", "second", "editor"];
 const OWNER: usize = 0;
@@ -207,6 +207,15 @@ impl World {
             let later = person.keys.iter().skip_while(|key| **key != ik);
             self.ever.extend(later.map(|key| key.0));
         }
+    }
+
+    fn has_second_certificate(&self, who: usize) -> bool {
+        let id = KeyRecordId::Member {
+            account: self.people[who].account,
+            av: Version::new(2).unwrap(),
+        };
+        let owner = ScopeOwner::Team(self.vault);
+        self.server.stored(owner, "key.member", &id.to_wire()).is_some()
     }
 
     fn who(&self, account: AccountId) -> usize {
@@ -1034,10 +1043,9 @@ async fn the_owner_changes_a_key_nobody_new_can_check_without_waiting_for_whoeve
     assert_eq!(stuck(true, &steps).await, None);
 }
 
-// As above, but the Admin who recovered confirmed the editor, and their app would ask whom to leave out (0108). It never
-// gets to: it refuses the key.
+// As above, but the Admin who recovered confirmed the editor. The Owner's app leaves the editor out, and someone confirms
+// them again.
 #[tokio::test]
-#[ignore = "the Owner's app waits for a rotation that the Admin's new device never makes, as it refuses the key"]
 async fn the_owner_leaves_out_whoever_the_admin_who_recovered_confirmed() {
     assert_eq!(stuck(true, &recovered_after_confirming()).await, None);
 }
@@ -1054,10 +1062,142 @@ async fn the_owner_hands_nothing_on_to_whoever_the_admin_who_recovered_confirmed
         }
         world.compare(OWNER, CREATOR).await;
     }
+    world.sync(OWNER).await;
 
     assert_eq!(world.broken, Vec::<String>::new());
-    let (versions, _) = world.on_server();
-    assert_eq!(versions.len(), 1, "{}", world.told(&world.says().await));
+    let (versions, given) = world.on_server();
+    assert_eq!(versions.len(), 2, "{}", world.told(&world.says().await));
+    let has = |who: usize| given.iter().any(|(account, _)| *account == world.people[who].account);
+    assert!(has(2) && !has(4), "{}", world.told(&world.says().await));
+}
+
+// Another Admin changed the key after the admin confirmed the editor, so the version in force says nothing of who did.
+#[tokio::test]
+async fn whoever_the_admin_confirmed_at_an_older_version_is_left_out_too() {
+    let (admin, second, editor) = (2, 3, 4);
+    let confirm = |by, who| Step::Confirm { by, who };
+    let steps = [
+        confirm(CREATOR, admin),
+        confirm(CREATOR, second),
+        Step::Sync(admin),
+        confirm(admin, editor),
+        Step::Sync(OWNER),
+        Step::Sync(second),
+        Step::Due,
+        Step::Sync(second),
+        Step::Sync(OWNER),
+        Step::NewComputer(admin),
+        Step::Reset(CREATOR),
+    ];
+    assert_eq!(stuck(true, &steps).await, None);
+
+    let mut world = World::new(true).await;
+    for step in steps {
+        world.take(step).await;
+    }
+    let account = world.people[editor].account;
+    let has = |world: &World| world.on_server().1.iter().any(|(who, _)| *who == account);
+    let signer = |world: &World| world.on_server().0.values().last().map(|signed| world.who(signed.by));
+    assert_eq!((signer(&world), has(&world)), (Some(second), true));
+    for _ in 0..2 {
+        for who in 0..NAMES.len() {
+            world.sync(who).await;
+        }
+        world.compare(OWNER, CREATOR).await;
+    }
+    world.sync(OWNER).await;
+    assert_eq!((signer(&world), has(&world)), (Some(OWNER), false));
+}
+
+// No founder signed the key any more, and the Owner took it on the admin's words. Changing it for the next person mustn't
+// cost the admin and the editor theirs.
+#[tokio::test]
+async fn whoever_the_owner_compared_to_take_the_key_keeps_it() {
+    let (admin, editor) = (2, 4);
+    let confirm = |by, who| Step::Confirm { by, who };
+    let steps = [
+        confirm(CREATOR, admin),
+        Step::Sync(admin),
+        confirm(admin, editor),
+        Step::Sync(CREATOR),
+        Step::NewComputer(CREATOR),
+        Step::Sync(CREATOR),
+        Step::Reset(OWNER),
+        Step::Sync(OWNER),
+        Step::Role(CREATOR, None),
+        Step::Sync(admin),
+        confirm(admin, OWNER),
+        Step::Sync(OWNER),
+    ];
+    let mut world = World::new(true).await;
+    for step in steps {
+        world.take(step).await;
+    }
+    assert!(world.has_second_certificate(CREATOR));
+    let signer = |world: &World| world.on_server().0.values().last().map(|signed| world.who(signed.by));
+    assert_eq!(signer(&world), Some(admin));
+
+    world.compare(OWNER, admin).await;
+    for _ in 0..2 {
+        world.sync(OWNER).await;
+    }
+
+    assert_eq!(signer(&world), Some(OWNER));
+    let given = world.on_server().1;
+    for who in [OWNER, admin, editor] {
+        let account = world.people[who].account;
+        assert!(given.iter().any(|(to, _)| *to == account), "{} lost it", NAMES[who]);
+    }
+    assert_eq!(world.broken, Vec::<String>::new());
+}
+
+// The Owner compared the admin's identity key, which removing a device leaves as it was. Whom the admin let in before may
+// be the lost device's doing. The creator's new computer changes no key: it waits for them to confirm the second admin
+// again (0108), and they are taken out meanwhile.
+#[tokio::test]
+async fn whoever_the_owner_compared_keeps_the_key_after_removing_a_device() {
+    let (admin, second, editor) = (2, 3, 4);
+    let confirm = |by, who| Step::Confirm { by, who };
+    let steps = [
+        confirm(CREATOR, admin),
+        Step::Sync(admin),
+        confirm(admin, editor),
+        Step::Due,
+        Step::Sync(admin),
+        Step::Sync(OWNER),
+        Step::Sync(CREATOR),
+        confirm(CREATOR, second),
+        Step::Sync(OWNER),
+        Step::Compare { by: OWNER, who: admin },
+        Step::NewComputer(CREATOR),
+        Step::Sync(CREATOR),
+        Step::Role(CREATOR, None),
+    ];
+    let state = |world: &World| {
+        let (versions, given) = world.on_server();
+        let (newest, signed) = versions.last_key_value().unwrap();
+        let mut has: Vec<(usize, u32)> = given.iter().map(|(to, av)| (world.who(*to), av.get())).collect();
+        has.sort_unstable();
+        (newest.get(), world.who(signed.by), has)
+    };
+    let mut world = World::new(true).await;
+    for step in steps {
+        world.take(step).await;
+    }
+    assert!(world.has_second_certificate(CREATOR));
+    let (newest, signer, has) = state(&world);
+    assert_eq!((newest, signer), (2, admin));
+    for who in [second, editor] {
+        assert!(has.contains(&(who, 1)), "{has:?}");
+    }
+
+    let person = &world.people[admin];
+    removes_a_device(&person.computers[0].device, person.recovery.clone(), world.vault).await;
+    world.current = None;
+    world.sync(OWNER).await;
+
+    assert_eq!(state(&world), (3, OWNER, vec![(OWNER, 1), (admin, 2)]));
+    assert_eq!(world.broken, Vec::<String>::new());
 }
 
 fn recovered_after_confirming() -> [Step; 6] {

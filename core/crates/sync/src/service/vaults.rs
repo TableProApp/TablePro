@@ -18,7 +18,17 @@ use crate::api::vaults::{TeamVaults, Vault, VaultAdded, VaultRemovalRisk};
 
 impl ServiceSync {
     pub async fn team_vaults(&self, team: TeamId) -> Result<TeamVaults, SyncError> {
-        Ok(self.transport.vaults(team).await?)
+        let listed = self.transport.vaults(team).await?;
+        let mut keyless = self.keyless_vaults.lock().unwrap_or_else(PoisonError::into_inner);
+        for vault in &listed.vaults {
+            if vault.has_key {
+                keyless.remove(&vault.id);
+            } else {
+                keyless.insert(vault.id);
+            }
+        }
+        drop(keyless);
+        Ok(listed)
     }
 
     // A server names a team's first vault only while it is open to the team.
@@ -142,7 +152,7 @@ impl ServiceSync {
                 // A team's first vault, which may have no key at all.
                 let keys = self.keys.team_keys(vault).await?;
                 let has_one = keys.version.is_some() || self.team_hidden(ScopeName::Team(vault)).await?;
-                if keys.holder || !has_one {
+                if keys.holder || !(has_one || self.may_have_unread_key(vault).await?) {
                     return Ok(None);
                 }
                 keys.members
@@ -153,6 +163,15 @@ impl ServiceSync {
             }
         };
         Ok(Some(VaultRemovalRisk { confirmers }))
+    }
+
+    // A vault no scopes answer listed yet, as one made or joined a moment ago: only the team's list says whether it has a
+    // key.
+    async fn may_have_unread_key(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let scopes = self.team_scopes().await?;
+        let read = scopes.iter().any(|row| row.scope == ScopeName::Team(vault));
+        let keyless = self.keyless_vaults.lock().unwrap_or_else(PoisonError::into_inner);
+        Ok(!read && !keyless.contains(&vault))
     }
 
     fn is_own(&self, account: AccountId) -> bool {
@@ -175,6 +194,11 @@ impl ServiceSync {
         // First, since the answer may not come.
         self.keys.confirm_no_more(vault, account).await;
         self.transport.remove_vault_person(vault, account, proof).await?;
+        if !self.is_own(account)
+            && let Err(error) = self.keys.rotate_without(vault, account).await
+        {
+            tracing::debug!(%error, "the key waits for the next pass after a removal");
+        }
         self.journal.pass_soon(PassReason::Person);
         Ok(())
     }

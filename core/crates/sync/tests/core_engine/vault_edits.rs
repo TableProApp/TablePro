@@ -122,10 +122,11 @@ async fn an_unsent_edit_stays_after_the_vault_is_deleted_or_left_and_after_a_res
     }
 }
 
-// Taken out by the owner, or gone by themselves. The maker's app changed the key meanwhile, or didn't.
+// Taken out by the owner, whose app changes the key at once, or gone by themselves. Then the maker's app changed it
+// meanwhile, or didn't.
 #[tokio::test]
 async fn an_unsent_edit_goes_up_once_its_author_is_back_in_the_vault() {
-    for (left, newer) in [(false, false), (false, true), (true, false), (true, true)] {
+    for (left, newer) in [(false, true), (true, false), (true, true)] {
         let case = format!("left {left}, newer key {newer}");
         let shared = shared().await;
         let (vault, editor) = (shared.vault, &shared.editor);
