@@ -54,20 +54,33 @@ generate() {
 # MPL-2.0's text has no holder to name, so its SPDX text is the license as
 # the crate ships it. progenitor-client packages no LICENSE, and cargo-about
 # 0.9.2 cannot fetch its repository's: the manifest's URL ends in .git.
+# neo4rs and neo4rs-macros declare MIT but ship no text, in the crate or
+# anywhere in neo4j-labs/neo4rs; attribute_licenses.py fills their holders in
+# below. Every other crate with no readable text is still an error here.
+attributed='^neo4rs(-macros)? '
 fallbacks="$(mktemp)"
 metadata="$(mktemp)"
 log="$(mktemp)"
 trap 'rm -f "$fallbacks" "$metadata" "$log"' EXIT
 generate "$root/build-aux/about/fallbacks.hbs" "$fallbacks"
-if grep -v ': MPL-2.0$' "$fallbacks" | grep -q '[^[:space:]]'; then
+if grep -v ': MPL-2.0$' "$fallbacks" | grep -vE "$attributed" | grep -q '[^[:space:]]'; then
     echo "update-third-party-licenses.sh: no license file read for these crates; add or fix their [<crate>.clarify] entry in about.toml:" >&2
-    grep -v ': MPL-2.0$' "$fallbacks" >&2
+    grep -v ': MPL-2.0$' "$fallbacks" | grep -vE "$attributed" >&2
     exit 1
 fi
+
+cargo metadata --locked --format-version 1 --manifest-path "$workspace/Cargo.toml" > "$metadata"
 
 for output in third-party.json THIRD-PARTY-NOTICE.md; do
     generate "$root/build-aux/about/$output.hbs" "$root/data/licenses/$output"
 done
+
+# cargo-about writes the SPDX template for a crate that ships no license file;
+# fill the copyright holder in from the crate's authors in cargo metadata.
+python3 "$root/build-aux/packaging/attribute_licenses.py" \
+    --licenses "$root/data/licenses/third-party.json" \
+    --notice "$root/data/licenses/THIRD-PARTY-NOTICE.md" \
+    --metadata "$metadata"
 
 # cargo-about cannot read the licenses of code a crate bundles in an
 # archive, such as DuckDB's third_party in libduckdb-sys.
@@ -78,7 +91,6 @@ python3 "$root/build-aux/packaging/bundled_licenses.py" \
 
 # The NOTICE files the Apache License 2.0 asks to ship, which cargo-about
 # does not read.
-cargo metadata --locked --format-version 1 --manifest-path "$workspace/Cargo.toml" > "$metadata"
 python3 "$root/build-aux/packaging/crate_notices.py" \
     --licenses "$root/data/licenses/third-party.json" \
     --metadata "$metadata" \
