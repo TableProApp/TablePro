@@ -3,7 +3,7 @@ use std::io;
 use tablepro_core::{DriverError, LossPhase, ServerDiagnostics, TimeoutPhase};
 
 use crate::command::{CommandError, CommandSyntaxError};
-use crate::protocol::{ProtocolError, ServerError, ServerErrorKind};
+use crate::protocol::{ProtocolError, ServerError};
 
 /// An error reply as a driver error. `CLIENT_ERROR unauthenticated` is
 /// the server refusing a login it has not had; every other reply keeps
@@ -77,6 +77,7 @@ mod tests {
     use tablepro_core::ErrorCategory;
 
     use super::*;
+    use crate::protocol::ServerErrorKind;
 
     #[test]
     fn an_unauthenticated_reply_is_an_authentication_failure() {
@@ -103,7 +104,10 @@ mod tests {
 
     #[test]
     fn a_bare_error_shows_its_code() {
-        let error = server_error(&ServerError { kind: ServerErrorKind::Error, message: String::new() });
+        let error = server_error(&ServerError {
+            kind: ServerErrorKind::Error,
+            message: String::new(),
+        });
 
         let DriverError::Server(diagnostics) = &error else {
             panic!("not a server error");

@@ -95,7 +95,10 @@ mod tests {
 
     #[test]
     fn a_refused_key_is_a_failed_login() {
-        let error = refused(StatusCode::UNAUTHORIZED, br#"{"error":[{"message":"invalid api key"}]}"#);
+        let error = refused(
+            StatusCode::UNAUTHORIZED,
+            br#"{"error":[{"message":"invalid api key"}]}"#,
+        );
 
         assert_eq!(error.category(), ErrorCategory::Authentication);
         assert_eq!(message(&error), "invalid api key");

@@ -68,11 +68,9 @@ impl SqlDialect for TypesenseDialect {
             Value::UInt(number) => Ok(number.to_string()),
             Value::Float32(number) => Ok(number.to_string()),
             Value::Float64(number) => Ok(number.to_string()),
-            Value::Text(text) => {
-                serde_json::to_string(text).map_err(|error| LiteralError::Undecodable {
-                    reason: error.to_string(),
-                })
-            }
+            Value::Text(text) => serde_json::to_string(text).map_err(|error| LiteralError::Undecodable {
+                reason: error.to_string(),
+            }),
             Value::Json(json) => Ok(json.as_str().to_owned()),
             other => Err(LiteralError::Unrepresentable {
                 found: other.variant_name(),

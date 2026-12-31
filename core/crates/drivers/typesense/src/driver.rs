@@ -45,11 +45,7 @@ impl DatabaseDriver for TypesenseDriver {
         target
             .options
             .validate(&CAPABILITIES, target.transport.kind().class())?;
-        let endpoint = Arc::new(TypesenseEndpoint::new(
-            target,
-            options.liveness,
-            &options.environment,
-        )?);
+        let endpoint = Arc::new(TypesenseEndpoint::new(target, options.liveness, &options.environment)?);
         // The login's first request runs here, so a refused key or a
         // failed handshake is the connect's error and a cancel abandons
         // the login.

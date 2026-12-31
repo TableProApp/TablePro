@@ -39,7 +39,9 @@ pub(crate) struct MemcachedConnection {
 }
 
 fn no_tables<T>() -> Result<T, DriverError> {
-    Err(DriverError::Unsupported { feature: UnsupportedFeature::Tables })
+    Err(DriverError::Unsupported {
+        feature: UnsupportedFeature::Tables,
+    })
 }
 
 impl MemcachedConnection {
@@ -64,7 +66,9 @@ impl MemcachedConnection {
 
     fn ensure_open(&self) -> Result<(), DriverError> {
         if self.closed.load(Ordering::SeqCst) {
-            return Err(DriverError::ConnectionLost { during: LossPhase::Idle });
+            return Err(DriverError::ConnectionLost {
+                during: LossPhase::Idle,
+            });
         }
         Ok(())
     }
@@ -85,7 +89,9 @@ impl MemcachedConnection {
         }
         self.link.mark_lost();
         Err(match error {
-            DriverError::Timeout { .. } => DriverError::ConnectionLost { during: LossPhase::Statement },
+            DriverError::Timeout { .. } => DriverError::ConnectionLost {
+                during: LossPhase::Statement,
+            },
             other => other,
         })
     }
@@ -99,7 +105,10 @@ impl MemcachedConnection {
         };
         match tokio::time::timeout(bound, ping).await {
             Ok(outcome) => outcome,
-            Err(_) => Err(DriverError::Timeout { phase: TimeoutPhase::Probe, server_cancelled: false }),
+            Err(_) => Err(DriverError::Timeout {
+                phase: TimeoutPhase::Probe,
+                server_cancelled: false,
+            }),
         }
     }
 }
@@ -233,10 +242,15 @@ impl Connection for MemcachedConnection {
         let endpoint = self.endpoint.clone();
         let outcome = self
             .calls
-            .run_read(options, OwnLink::new(endpoint), Arc::new(DroppedRequest), move |mut call, request| async move {
-                let result = stream_read::stream(&mut call, &read, sink.as_mut(), &request).await;
-                (call, result)
-            })
+            .run_read(
+                options,
+                OwnLink::new(endpoint),
+                Arc::new(DroppedRequest),
+                move |mut call, request| async move {
+                    let result = stream_read::stream(&mut call, &read, sink.as_mut(), &request).await;
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome).await
     }
@@ -262,7 +276,8 @@ impl Connection for MemcachedConnection {
         cancel: CancellationToken,
     ) -> Result<Arc<dyn EditorSession>, DriverError> {
         self.ensure_open()?;
-        let opened = MemcachedEditorSession::open(self.endpoint.clone(), self.settings.read_only, options, cancel).await;
+        let opened =
+            MemcachedEditorSession::open(self.endpoint.clone(), self.settings.read_only, options, cancel).await;
         match opened {
             Ok(session) => Ok(session),
             Err(error) => Err(self.endpoint.explain(error).await),
@@ -284,14 +299,19 @@ impl Connection for MemcachedConnection {
         let endpoint = self.endpoint.clone();
         let outcome = self
             .calls
-            .run_read(options, OwnLink::new(endpoint), Arc::new(DroppedRequest), move |mut call, request| async move {
-                let result = async {
-                    let link = call.link().await?;
-                    key_scan::scan_keys(link, &scan, &request).await
-                }
-                .await;
-                (call, result)
-            })
+            .run_read(
+                options,
+                OwnLink::new(endpoint),
+                Arc::new(DroppedRequest),
+                move |mut call, request| async move {
+                    let result = async {
+                        let link = call.link().await?;
+                        key_scan::scan_keys(link, &scan, &request).await
+                    }
+                    .await;
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome).await
     }
@@ -307,14 +327,19 @@ impl Connection for MemcachedConnection {
         let pool = self.pool.clone();
         let outcome = self
             .calls
-            .run_read(options, PooledCall::new(pool), Arc::new(DroppedRequest), move |mut call, request| async move {
-                let result = async {
-                    let link = call.link().await?;
-                    key_read::read_key(link, &key, &window, &request).await
-                }
-                .await;
-                (call, result)
-            })
+            .run_read(
+                options,
+                PooledCall::new(pool),
+                Arc::new(DroppedRequest),
+                move |mut call, request| async move {
+                    let result = async {
+                        let link = call.link().await?;
+                        key_read::read_key(link, &key, &window, &request).await
+                    }
+                    .await;
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome).await
     }
@@ -330,15 +355,26 @@ mod tests {
 
     #[test]
     fn only_route_failures_are_suspected() {
-        assert!(suspects(&DriverError::ConnectionLost { during: LossPhase::Statement }));
-        assert!(suspects(&DriverError::Timeout { phase: TimeoutPhase::Statement, server_cancelled: false }));
-        assert!(!suspects(&DriverError::Timeout { phase: TimeoutPhase::Statement, server_cancelled: true }));
+        assert!(suspects(&DriverError::ConnectionLost {
+            during: LossPhase::Statement
+        }));
+        assert!(suspects(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: false
+        }));
+        assert!(!suspects(&DriverError::Timeout {
+            phase: TimeoutPhase::Statement,
+            server_cancelled: true
+        }));
         assert!(!suspects(&DriverError::Cancelled));
         assert!(!suspects(&DriverError::server("refused")));
     }
 
     #[test]
     fn a_login_timeout_does_not_suspect_the_link() {
-        assert!(!suspects(&DriverError::Timeout { phase: TimeoutPhase::Login, server_cancelled: false }));
+        assert!(!suspects(&DriverError::Timeout {
+            phase: TimeoutPhase::Login,
+            server_cancelled: false
+        }));
     }
 }

@@ -103,7 +103,10 @@ impl MemcachedEndpoint {
     /// server would store as an ordinary item, so it is sent only after
     /// a refusal.
     async fn authenticate(&self, link: &mut Link) -> Result<(), DriverError> {
-        match self.within_login(link.exchange(&Command::Version, UNBOUNDED_LINES)).await? {
+        match self
+            .within_login(link.exchange(&Command::Version, UNBOUNDED_LINES))
+            .await?
+        {
             Ok(_) => return Ok(()),
             Err(error) if error.category() == ErrorCategory::Authentication => {}
             Err(error) => return Err(error),
@@ -127,20 +130,23 @@ impl MemcachedEndpoint {
 
     /// What the server is, asked on `link`.
     pub(crate) async fn server_info(&self, link: &mut Link) -> Result<ServerInfo, DriverError> {
-        match self.within_login(link.exchange(&Command::Version, UNBOUNDED_LINES)).await? {
+        match self
+            .within_login(link.exchange(&Command::Version, UNBOUNDED_LINES))
+            .await?
+        {
             Ok(Reply::Status(line)) => Ok(server_version::server_info(&line)),
             // A login that may not ask connects without a version.
             _ => Ok(server_version::unknown()),
         }
     }
 
-    async fn within_login<T>(
-        &self,
-        work: impl Future<Output = T>,
-    ) -> Result<T, DriverError> {
+    async fn within_login<T>(&self, work: impl Future<Output = T>) -> Result<T, DriverError> {
         tokio::time::timeout(self.liveness.login_timeout, work)
             .await
-            .map_err(|_| DriverError::Timeout { phase: TimeoutPhase::Login, server_cancelled: false })
+            .map_err(|_| DriverError::Timeout {
+                phase: TimeoutPhase::Login,
+                server_cancelled: false,
+            })
     }
 
     /// A stream that closed may be the transport's doing, such as an SSH
@@ -170,7 +176,12 @@ impl MemcachedEndpoint {
     async fn stream(&self, slot: &TlsFailureSlot) -> Result<Box<dyn TransportStream>, DriverError> {
         let bound = self.liveness.connect_timeout;
         let stream = match tokio::time::timeout(bound, self.transport.open()).await {
-            Err(_) => return Err(TransportError::Timeout { phase: TimeoutPhase::Connect }.into()),
+            Err(_) => {
+                return Err(TransportError::Timeout {
+                    phase: TimeoutPhase::Connect,
+                }
+                .into());
+            }
             Ok(opened) => opened?,
         };
         let Some(tls) = &self.tls else {
@@ -185,7 +196,10 @@ impl MemcachedEndpoint {
                     detail: "the server answered a plain version".to_owned(),
                 }
             } else {
-                DriverError::Timeout { phase: TimeoutPhase::Connect, server_cancelled: false }
+                DriverError::Timeout {
+                    phase: TimeoutPhase::Connect,
+                    server_cancelled: false,
+                }
             }),
             Ok(Err(error)) => Err(self.explain(handshake_error(&error)).await),
             Ok(Ok(stream)) => Ok(Box::new(TlsWatch::new(stream, slot.clone()))),
@@ -221,7 +235,9 @@ fn handshake_error(error: &io::Error) -> DriverError {
                 detail: error.to_string(),
             }
         }
-        None => DriverError::ConnectionLost { during: LossPhase::Connect },
+        None => DriverError::ConnectionLost {
+            during: LossPhase::Connect,
+        },
     }
 }
 
@@ -248,7 +264,13 @@ mod tests {
         let error = handshake_error(&io::Error::new(io::ErrorKind::UnexpectedEof, "eof"));
 
         assert!(
-            matches!(error, DriverError::Tls { failure: TlsFailure::ServerRefusedTls, .. }),
+            matches!(
+                error,
+                DriverError::Tls {
+                    failure: TlsFailure::ServerRefusedTls,
+                    ..
+                }
+            ),
             "{error:?}"
         );
     }

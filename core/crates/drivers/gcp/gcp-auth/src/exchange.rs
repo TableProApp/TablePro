@@ -97,7 +97,11 @@ impl TokenClient {
 /// not carry raw in these fields. The assertion is base64url and the
 /// grant type is a fixed URN, so nothing else needs escaping.
 fn encode(value: &str) -> String {
-    value.replace('%', "%25").replace('&', "%26").replace('=', "%3D").replace('+', "%2B")
+    value
+        .replace('%', "%25")
+        .replace('&', "%26")
+        .replace('=', "%3D")
+        .replace('+', "%2B")
 }
 
 /// Hide the token endpoint client from `Debug`, which could otherwise

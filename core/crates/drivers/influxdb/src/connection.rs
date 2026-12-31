@@ -11,10 +11,10 @@ use tablepro_core::meta::{
 };
 use tablepro_core::statement::Statement;
 use tablepro_core::{
-    CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions, EngineStop,
-    ForeignKeyInfo, LinkState, LinkWatch, LoginTimeout, LossPhase, OwnedCalls, QueryResult, ReadEmitter, ReadOnlyRefusal,
-    ReadStatement, ResultSink, RowLimit, ServerInfo, StopDelivery, StopReason, StreamSummary, TimeoutPhase,
-    UnsupportedFeature, WorkspaceSettings, WriteBatch, WriteReport, bridged_sink,
+    CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
+    EngineStop, ForeignKeyInfo, LinkState, LinkWatch, LoginTimeout, LossPhase, OwnedCalls, QueryResult, ReadEmitter,
+    ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, StopDelivery, StopReason, StreamSummary,
+    TimeoutPhase, UnsupportedFeature, WorkspaceSettings, WriteBatch, WriteReport, bridged_sink,
 };
 use tablepro_net::http::HttpCall;
 use tokio::time::Instant;
@@ -112,14 +112,19 @@ impl InfluxConnection {
         let endpoint = self.endpoint.clone();
         let outcome = self
             .calls
-            .run_read(options, HttpCall::new(), Arc::new(RequestStop), move |call, request| async move {
-                let result = tokio::select! {
-                    biased;
-                    result = work(endpoint) => result,
-                    () = request.requested() => Err(stop_cause(request.reason())),
-                };
-                (call, result)
-            })
+            .run_read(
+                options,
+                HttpCall::new(),
+                Arc::new(RequestStop),
+                move |call, request| async move {
+                    let result = tokio::select! {
+                        biased;
+                        result = work(endpoint) => result,
+                        () = request.requested() => Err(stop_cause(request.reason())),
+                    };
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome).await
     }
@@ -281,7 +286,10 @@ impl Connection for InfluxConnection {
         let table = table.clone();
         self.read(self.statement_bounded(options), move |endpoint| async move {
             let database = table.schema.clone().unwrap_or_default();
-            let tags = endpoint.run(&database, &influxql::show_tag_keys(&table.name)).await?.first()?;
+            let tags = endpoint
+                .run(&database, &influxql::show_tag_keys(&table.name))
+                .await?
+                .first()?;
             let fields = endpoint
                 .run(&database, &influxql::show_field_keys(&table.name))
                 .await?

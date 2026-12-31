@@ -107,6 +107,9 @@ mod tests {
         assert!(!MySqlFlavour::MySql.is_starrocks());
         // A StarRocks frontend answers VERSION() with a plain MySQL number.
         assert_eq!(MySqlFlavour::detect("5.1.0"), MySqlFlavour::MySql);
-        assert_eq!(MySqlFlavour::StarRocks.server_info("5.1.0").product.as_str(), "StarRocks");
+        assert_eq!(
+            MySqlFlavour::StarRocks.server_info("5.1.0").product.as_str(),
+            "StarRocks"
+        );
     }
 }

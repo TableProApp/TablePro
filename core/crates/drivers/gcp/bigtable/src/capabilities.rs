@@ -31,10 +31,7 @@ pub(crate) static CAPABILITIES: DriverCapabilities = DriverCapabilities {
     script_execution: ScriptExecution::SingleStatement,
     commit_resolution: CommitResolutionSupport::Unavailable,
     row_count_estimate: EstimateQuality::Unavailable,
-    object_kinds: &[
-        ObjectKind::Key(KeyKind::String),
-        ObjectKind::Key(KeyKind::Other),
-    ],
+    object_kinds: &[ObjectKind::Key(KeyKind::String), ObjectKind::Key(KeyKind::Other)],
     database_required: false,
     network_options: &[],
     // The gRPC call is dropped; the server runs the request to its own

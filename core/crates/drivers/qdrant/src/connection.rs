@@ -4,14 +4,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use tablepro_core::column::ColumnInfo;
-use tablepro_core::ddl::{ColumnAttributes, ColumnDefinition, InboundForeignKey, OutboundForeignKey, PrimaryKeyConstraint, TableDefinition};
+use tablepro_core::ddl::{
+    ColumnAttributes, ColumnDefinition, InboundForeignKey, OutboundForeignKey, PrimaryKeyConstraint, TableDefinition,
+};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableRef};
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, CommitResolution, CommitToken, Connection, DriverError, EditorSession, EditorSessionOptions,
-    ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit,
-    ServerInfo, StopRequest, StreamSummary, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteLedger, WriteReport,
+    ForeignKeyInfo, LinkState, LinkWatch, LossPhase, OwnedCalls, ReadStatement, ResultSink, RowLimit, ServerInfo,
+    StopRequest, StreamSummary, WorkspaceSettings, WriteAtomicity, WriteBatch, WriteLedger, WriteReport,
     send_query_result,
 };
 use tablepro_net::http::HttpCall;
@@ -97,7 +99,12 @@ impl QdrantConnection {
             return Err(error);
         }
         let grace = self.endpoint.liveness().cancel_grace;
-        if self.endpoint.check(grace).await.is_err_and(|failure| failure.means_link_lost()) {
+        if self
+            .endpoint
+            .check(grace)
+            .await
+            .is_err_and(|failure| failure.means_link_lost())
+        {
             self.link.mark_lost();
         }
         Err(error)
@@ -105,7 +112,9 @@ impl QdrantConnection {
 
     fn request(sql: &str) -> Result<Request, DriverError> {
         console::parse(sql).ok_or_else(|| {
-            DriverError::Protocol("expected a Qdrant REST request such as POST /collections/<c>/points/scroll".to_owned())
+            DriverError::Protocol(
+                "expected a Qdrant REST request such as POST /collections/<c>/points/scroll".to_owned(),
+            )
         })
     }
 
@@ -168,8 +177,10 @@ impl Connection for QdrantConnection {
     }
 
     async fn list_objects(&self, _scope: &ObjectScope, options: CallOptions) -> Result<Vec<ObjectInfo>, DriverError> {
-        self.read(options, |endpoint, stop| async move { catalog::collections(endpoint.http(), &stop).await })
-            .await
+        self.read(options, |endpoint, stop| async move {
+            catalog::collections(endpoint.http(), &stop).await
+        })
+        .await
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {
@@ -322,10 +333,16 @@ impl Connection for QdrantConnection {
         let work_ledger = ledger.clone();
         let outcome = self
             .calls
-            .run_write(options, HttpCall::new(), http_stop(), ledger, move |call, request| async move {
-                let result = write::run(endpoint.http(), &steps, &work_ledger, &request).await;
-                (call, result)
-            })
+            .run_write(
+                options,
+                HttpCall::new(),
+                http_stop(),
+                ledger,
+                move |call, request| async move {
+                    let result = write::run(endpoint.http(), &steps, &work_ledger, &request).await;
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome).await
     }
@@ -345,7 +362,8 @@ impl Connection for QdrantConnection {
         cancel: CancellationToken,
     ) -> Result<Arc<dyn EditorSession>, DriverError> {
         self.ensure_open()?;
-        let session = QdrantEditorSession::open(self.endpoint.clone(), self.settings.read_only, options, cancel).await?;
+        let session =
+            QdrantEditorSession::open(self.endpoint.clone(), self.settings.read_only, options, cancel).await?;
         Ok(session)
     }
 

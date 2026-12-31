@@ -4,8 +4,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use secrecy::ExposeSecret;
 use tablepro_core::{
-    APPLICATION_NAME, ConnectTarget, Connection, Credentials, DatabaseDriver, DriverCapabilities, DriverError,
-    EngineCategory, ConnectOptions, UnsupportedFeature,
+    APPLICATION_NAME, ConnectOptions, ConnectTarget, Connection, Credentials, DatabaseDriver, DriverCapabilities,
+    DriverError, EngineCategory, UnsupportedFeature,
 };
 use tablepro_gcp_auth::TokenProvider;
 use tokio_util::sync::CancellationToken;
@@ -68,7 +68,11 @@ impl DatabaseDriver for BigQueryDriver {
         };
         proven?;
         let grace = options.liveness.cancel_grace;
-        Ok(Arc::new(BigQueryConnection::new(api, options.workspace_settings, grace)))
+        Ok(Arc::new(BigQueryConnection::new(
+            api,
+            options.workspace_settings,
+            grace,
+        )))
     }
 }
 

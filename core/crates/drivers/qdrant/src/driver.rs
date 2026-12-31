@@ -55,7 +55,11 @@ impl DatabaseDriver for QdrantDriver {
             identified = endpoint.identify() => identified?,
         };
         let endpoint = Arc::new(endpoint);
-        Ok(Arc::new(QdrantConnection::new(endpoint, options.workspace_settings, server)))
+        Ok(Arc::new(QdrantConnection::new(
+            endpoint,
+            options.workspace_settings,
+            server,
+        )))
     }
 }
 

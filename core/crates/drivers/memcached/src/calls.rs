@@ -57,7 +57,11 @@ pub(crate) struct PooledCall {
 
 impl PooledCall {
     pub(crate) fn new(pool: Arc<LinkPool>) -> Self {
-        Self { pool, link: None, abandon: Arc::new(AtomicBool::new(false)) }
+        Self {
+            pool,
+            link: None,
+            abandon: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub(crate) async fn link(&mut self) -> Result<&mut Link, DriverError> {
@@ -105,7 +109,11 @@ pub(crate) struct OwnLink {
 
 impl OwnLink {
     pub(crate) fn new(endpoint: Arc<MemcachedEndpoint>) -> Self {
-        Self { endpoint, link: None, abandon: Arc::new(AtomicBool::new(false)) }
+        Self {
+            endpoint,
+            link: None,
+            abandon: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     pub(crate) async fn link(&mut self) -> Result<&mut Link, DriverError> {

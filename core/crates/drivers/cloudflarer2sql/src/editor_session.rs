@@ -57,7 +57,10 @@ impl Shared {
         sink: &mut dyn ResultSink,
     ) -> Result<RunEnd, DriverError> {
         let started = Instant::now();
-        let deadline = options.deadline.or(Some(self.statement_timeout)).map(|limit| started + limit);
+        let deadline = options
+            .deadline
+            .or(Some(self.statement_timeout))
+            .map(|limit| started + limit);
         let fetching = self.endpoint.run(RequestStage::Statement, sql.as_str());
         let body = tokio::select! {
             biased;

@@ -186,7 +186,9 @@ fn text(row: &[Value], index: usize) -> Result<String, DriverError> {
     match row.get(index) {
         Some(Value::Text(text)) => Ok(text.clone()),
         Some(Value::Null) | None => Ok(String::new()),
-        Some(other) => Err(DriverError::Protocol(format!("a catalogue column {index} held {other:?}"))),
+        Some(other) => Err(DriverError::Protocol(format!(
+            "a catalogue column {index} held {other:?}"
+        ))),
     }
 }
 
@@ -215,6 +217,9 @@ mod tests {
     #[test]
     fn a_relation_names_the_catalogs_information_schema() {
         let dialect = TrinoDialect::new(&tablepro_core::ServerInfo::new("Trino", "435", 435, 0, 0));
-        assert_eq!(relation(&dialect, "hive", "tables"), "\"hive\".information_schema.tables");
+        assert_eq!(
+            relation(&dialect, "hive", "tables"),
+            "\"hive\".information_schema.tables"
+        );
     }
 }

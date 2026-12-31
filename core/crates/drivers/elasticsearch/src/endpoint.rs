@@ -71,7 +71,9 @@ impl ElasticsearchEndpoint {
 
     /// A trivial `GET /` on a connection of its own, within `bound`.
     pub(crate) async fn check(&self, bound: Duration) -> Result<(), DriverError> {
-        let checking = self.client.json::<RootInfo>(RequestStage::Statement, Method::GET, "/", None);
+        let checking = self
+            .client
+            .json::<RootInfo>(RequestStage::Statement, Method::GET, "/", None);
         match tokio::time::timeout(bound, checking).await {
             Ok(outcome) => outcome.map(|_| ()),
             Err(_) => Err(DriverError::Timeout {

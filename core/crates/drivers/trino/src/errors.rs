@@ -71,7 +71,10 @@ mod tests {
     fn only_a_user_cancel_is_a_stop() {
         assert!(is_canceled(&error(USER_CANCELED, "Query was canceled")));
         assert!(!is_canceled(&error("TABLE_NOT_FOUND", "x")));
-        assert!(acknowledges_stop(&query_error(&error(USER_CANCELED, "Query 123 was canceled"))));
+        assert!(acknowledges_stop(&query_error(&error(
+            USER_CANCELED,
+            "Query 123 was canceled"
+        ))));
     }
 
     #[test]

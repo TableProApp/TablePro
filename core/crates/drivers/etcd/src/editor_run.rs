@@ -44,7 +44,10 @@ impl EtcdEditorRun {
             let command = match lexed {
                 Lexed::Command(command) => command,
                 Lexed::Invalid => {
-                    return Ok(summary(started, RunEnd::Failed(DriverError::server("Invalid argument(s)"))));
+                    return Ok(summary(
+                        started,
+                        RunEnd::Failed(DriverError::server("Invalid argument(s)")),
+                    ));
                 }
             };
             if command::is_streaming(&command) || self.unwired(&command) {
@@ -58,7 +61,10 @@ impl EtcdEditorRun {
                 ));
             }
             if self.read_only && !command::is_read(&command) {
-                return Ok(summary(started, RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))));
+                return Ok(summary(
+                    started,
+                    RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)),
+                ));
             }
             let deadline = match (run_deadline, self.statement_timeout) {
                 (Some(run), Some(statement)) => Some(run.min(Instant::now() + statement)),
@@ -89,7 +95,12 @@ impl EtcdEditorRun {
         !matches!(command.name.as_str(), "get" | "put" | "del" | "delete")
     }
 
-    async fn execute(&self, command: &Command, sink: &mut dyn ResultSink, row_limit: RowLimit) -> Result<Flow, DriverError> {
+    async fn execute(
+        &self,
+        command: &Command,
+        sink: &mut dyn ResultSink,
+        row_limit: RowLimit,
+    ) -> Result<Flow, DriverError> {
         match command.name.as_str() {
             "get" => self.get(command, sink, row_limit).await,
             "put" => self.put(command, sink).await,
@@ -97,7 +108,12 @@ impl EtcdEditorRun {
         }
     }
 
-    async fn get(&self, command: &Command, sink: &mut dyn ResultSink, row_limit: RowLimit) -> Result<Flow, DriverError> {
+    async fn get(
+        &self,
+        command: &Command,
+        sink: &mut dyn ResultSink,
+        row_limit: RowLimit,
+    ) -> Result<Flow, DriverError> {
         let Some(key) = command.tokens.get(1).and_then(|name| crate::key_name::key_bytes(name)) else {
             return Err(DriverError::server("get needs a key"));
         };
@@ -213,14 +229,20 @@ async fn emit_table(
             retained,
             total_rows: None,
             // etcd's own `limit` stopped the rest on the server.
-            truncation: if cut { Truncation::ServerStopped } else { Truncation::Complete },
+            truncation: if cut {
+                Truncation::ServerStopped
+            } else {
+                Truncation::Complete
+            },
         })
         .await;
     Ok(flow_of(flow))
 }
 
 async fn completed(sink: &mut dyn ResultSink, rows_affected: Option<u64>) -> Result<Flow, DriverError> {
-    Ok(flow_of(sink.accept(ResultEvent::CommandCompleted { rows_affected }).await))
+    Ok(flow_of(
+        sink.accept(ResultEvent::CommandCompleted { rows_affected }).await,
+    ))
 }
 
 fn flow_of(flow: SinkFlow) -> Flow {

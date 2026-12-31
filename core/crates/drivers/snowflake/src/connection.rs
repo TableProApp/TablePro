@@ -101,11 +101,16 @@ impl SnowflakeConnection {
         let endpoint = self.endpoint.clone();
         let outcome = self
             .calls
-            .run_read(options, HttpCall::new(), Arc::new(RequestStop), move |call, request| async move {
-                let body = endpoint.request(&sql, deadline);
-                let result = endpoint.run(stage, &body, row_cap, &request).await;
-                (call, result)
-            })
+            .run_read(
+                options,
+                HttpCall::new(),
+                Arc::new(RequestStop),
+                move |call, request| async move {
+                    let body = endpoint.request(&sql, deadline);
+                    let result = endpoint.run(stage, &body, row_cap, &request).await;
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome).await
     }
@@ -348,7 +353,12 @@ impl Connection for SnowflakeConnection {
     ) -> Result<(), DriverError> {
         // One more than the limit tells us the result was cut.
         let result = self
-            .run_sql(statement.sql().to_owned(), Some(limit.get() + 1), RequestStage::Statement, options)
+            .run_sql(
+                statement.sql().to_owned(),
+                Some(limit.get() + 1),
+                RequestStage::Statement,
+                options,
+            )
             .await?;
         send_query_result(query_result(result, Some(limit)), sink).await
     }
@@ -427,7 +437,8 @@ impl Connection for SnowflakeConnection {
         cancel: CancellationToken,
     ) -> Result<Arc<dyn EditorSession>, DriverError> {
         self.ensure_open()?;
-        let session = SnowflakeEditorSession::open(self.endpoint.clone(), options, self.settings.read_only, cancel).await?;
+        let session =
+            SnowflakeEditorSession::open(self.endpoint.clone(), options, self.settings.read_only, cancel).await?;
         Ok(Arc::new(session))
     }
 
@@ -493,7 +504,11 @@ mod tests {
                 kind: "fixed".to_owned(),
                 scale: Some(0),
             }],
-            rows: vec![vec![Some("1".to_owned())], vec![Some("2".to_owned())], vec![Some("3".to_owned())]],
+            rows: vec![
+                vec![Some("1".to_owned())],
+                vec![Some("2".to_owned())],
+                vec![Some("3".to_owned())],
+            ],
         };
 
         let query = query_result(result, Some(RowLimit::new(2).unwrap()));

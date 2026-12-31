@@ -31,21 +31,32 @@ pub(crate) fn table_of(reply: Reply, with_cas: bool) -> ReplyTable {
             let rows = items
                 .into_iter()
                 .map(|item| {
-                    let mut row = vec![Value::Text(item.key), bytes_cell(item.data), Value::Int(i64::from(item.flags))];
+                    let mut row = vec![
+                        Value::Text(item.key),
+                        bytes_cell(item.data),
+                        Value::Int(i64::from(item.flags)),
+                    ];
                     if with_cas {
                         row.push(item.unique.map_or(Value::Null, |unique| Value::Int(unique as i64)));
                     }
                     row
                 })
                 .collect();
-            ReplyTable { columns: Arc::from(columns.as_slice()), rows, server_cut: false }
+            ReplyTable {
+                columns: Arc::from(columns.as_slice()),
+                rows,
+                server_cut: false,
+            }
         }
         Reply::Lines { lines, truncated } => {
             let pairs = stat_pairs(&lines);
             match pairs {
                 Some(pairs) => ReplyTable {
                     columns: Arc::from([text_column("name"), text_column("value")]),
-                    rows: pairs.into_iter().map(|(name, value)| vec![Value::Text(name), Value::Text(value)]).collect(),
+                    rows: pairs
+                        .into_iter()
+                        .map(|(name, value)| vec![Value::Text(name), Value::Text(value)])
+                        .collect(),
                     server_cut: truncated,
                 },
                 None => ReplyTable {
@@ -89,7 +100,11 @@ pub(crate) fn bytes_cell(bytes: Vec<u8>) -> Value {
 /// reply is already whole in memory, so rows past the limit are counted
 /// and dropped.
 pub(crate) async fn emit(sink: &mut dyn ResultSink, table: ReplyTable, limit: Option<RowLimit>) -> SinkFlow {
-    let ReplyTable { columns, mut rows, server_cut } = table;
+    let ReplyTable {
+        columns,
+        mut rows,
+        server_cut,
+    } = table;
     let total = rows.len() as u64;
     let retained = limit.map_or(total, |limit| limit.get().min(total));
     rows.truncate(usize::try_from(retained).unwrap_or(usize::MAX));
@@ -112,7 +127,11 @@ pub(crate) async fn emit(sink: &mut dyn ResultSink, table: ReplyTable, limit: Op
     sink.accept(ResultEvent::ResultSetFinished {
         retained,
         total_rows: Some(total),
-        truncation: if cut { Truncation::ReadPastLimit } else { Truncation::Complete },
+        truncation: if cut {
+            Truncation::ReadPastLimit
+        } else {
+            Truncation::Complete
+        },
     })
     .await
 }
@@ -122,7 +141,9 @@ pub(crate) fn text_column(name: &str) -> ResultColumn {
         name,
         ColumnType {
             name: "string".to_owned(),
-            kind: ColumnKind::Text { length: TextLength::Unbounded },
+            kind: ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
             catalog: None,
             dynamic_storage: true,
             read_form: ReadForm::Native,
@@ -135,7 +156,10 @@ pub(crate) fn integer_column(name: &str) -> ResultColumn {
         name,
         ColumnType {
             name: "integer".to_owned(),
-            kind: ColumnKind::Integer(IntegerKind { width: IntegerWidth::W64, signed: true }),
+            kind: ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W64,
+                signed: true,
+            }),
             catalog: None,
             dynamic_storage: false,
             read_form: ReadForm::Native,
@@ -168,10 +192,18 @@ mod tests {
 
     #[test]
     fn values_carry_the_cas_only_when_asked() {
-        let items = vec![Item { key: "k".to_owned(), flags: 5, data: b"v".to_vec(), unique: Some(9) }];
+        let items = vec![Item {
+            key: "k".to_owned(),
+            flags: 5,
+            data: b"v".to_vec(),
+            unique: Some(9),
+        }];
         let plain = table_of(Reply::Values(items.clone()), false);
         assert_eq!(plain.columns.len(), 3);
-        assert_eq!(plain.rows[0], vec![Value::Text("k".to_owned()), Value::Text("v".to_owned()), Value::Int(5)]);
+        assert_eq!(
+            plain.rows[0],
+            vec![Value::Text("k".to_owned()), Value::Text("v".to_owned()), Value::Int(5)]
+        );
         let with_cas = table_of(Reply::Values(items), true);
         assert_eq!(with_cas.columns.len(), 4);
         assert_eq!(with_cas.rows[0][3], Value::Int(9));
@@ -179,16 +211,26 @@ mod tests {
 
     #[test]
     fn stats_lines_read_as_pairs() {
-        let reply = Reply::Lines { lines: vec!["STAT curr_items 3".to_owned(), "STAT bytes 1024".to_owned()], truncated: false };
+        let reply = Reply::Lines {
+            lines: vec!["STAT curr_items 3".to_owned(), "STAT bytes 1024".to_owned()],
+            truncated: false,
+        };
         let table = table_of(reply, false);
         assert_eq!(table.columns.len(), 2);
-        assert_eq!(table.rows[0], vec![Value::Text("curr_items".to_owned()), Value::Text("3".to_owned())]);
+        assert_eq!(
+            table.rows[0],
+            vec![Value::Text("curr_items".to_owned()), Value::Text("3".to_owned())]
+        );
     }
 
     #[tokio::test]
     async fn rows_past_the_limit_are_counted_and_dropped() {
         let rows = (0..5).map(|n| vec![Value::Int(n)]).collect();
-        let table = ReplyTable { columns: Arc::from([integer_column("n")]), rows, server_cut: false };
+        let table = ReplyTable {
+            columns: Arc::from([integer_column("n")]),
+            rows,
+            server_cut: false,
+        };
         let mut sink = Recorder(Vec::new());
 
         emit(&mut sink, table, RowLimit::new(3)).await;
@@ -196,7 +238,11 @@ mod tests {
         assert!(sink.0.contains(&ResultEvent::RowLimitReached { retained: 3 }));
         assert_eq!(
             sink.0.last(),
-            Some(&ResultEvent::ResultSetFinished { retained: 3, total_rows: Some(5), truncation: Truncation::ReadPastLimit })
+            Some(&ResultEvent::ResultSetFinished {
+                retained: 3,
+                total_rows: Some(5),
+                truncation: Truncation::ReadPastLimit
+            })
         );
     }
 }

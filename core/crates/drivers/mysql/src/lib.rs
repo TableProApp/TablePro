@@ -48,6 +48,6 @@ mod write_batch;
 pub use dialect::MySqlDialect;
 pub use driver::MysqlDriver;
 pub use flavour::MySqlFlavour;
-pub use starrocks::StarRocksDriver;
 pub use mysql_manager::WORKSPACE_POOL_MAX_SIZE;
 pub use pool_stall::POOL_STALL_TARGET;
+pub use starrocks::StarRocksDriver;

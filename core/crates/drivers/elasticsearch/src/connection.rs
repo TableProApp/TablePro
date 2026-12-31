@@ -59,11 +59,7 @@ pub(crate) struct ElasticsearchConnection {
 }
 
 impl ElasticsearchConnection {
-    pub(crate) fn new(
-        endpoint: Arc<ElasticsearchEndpoint>,
-        settings: WorkspaceSettings,
-        server: ServerInfo,
-    ) -> Self {
+    pub(crate) fn new(endpoint: Arc<ElasticsearchEndpoint>, settings: WorkspaceSettings, server: ServerInfo) -> Self {
         Self {
             calls: OwnedCalls::new(endpoint.liveness().cancel_grace),
             endpoint,
@@ -216,12 +212,17 @@ impl Connection for ElasticsearchConnection {
     /// Elasticsearch has one logical database.
     async fn list_schemas(&self, _options: CallOptions) -> Result<Vec<SchemaInfo>, DriverError> {
         self.ensure_open()?;
-        Ok(Catalog { endpoint: &self.endpoint }.schemas())
+        Ok(Catalog {
+            endpoint: &self.endpoint,
+        }
+        .schemas())
     }
 
     async fn list_objects(&self, _scope: &ObjectScope, options: CallOptions) -> Result<Vec<ObjectInfo>, DriverError> {
-        self.read(options, |endpoint| async move { Catalog { endpoint: &endpoint }.indices().await })
-            .await
+        self.read(options, |endpoint| async move {
+            Catalog { endpoint: &endpoint }.indices().await
+        })
+        .await
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {

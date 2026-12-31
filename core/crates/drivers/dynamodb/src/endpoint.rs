@@ -163,7 +163,10 @@ mod tests {
 
     #[test]
     fn a_url_splits_into_scheme_and_host() {
-        assert_eq!(split_url("https://user@host:443/path"), Some(("https".to_owned(), "host")));
+        assert_eq!(
+            split_url("https://user@host:443/path"),
+            Some(("https".to_owned(), "host"))
+        );
         assert_eq!(split_url("http://[::1]:8000/"), Some(("http".to_owned(), "::1")));
         assert_eq!(split_url("not-a-url"), None);
         assert_eq!(split_url("https://"), None);

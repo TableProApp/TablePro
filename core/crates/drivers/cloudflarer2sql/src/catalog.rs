@@ -14,7 +14,13 @@ use tablepro_core::{ColumnInfo, DriverError};
 use crate::value_map;
 use crate::wire::{self, Field, QueryBody, Scalar};
 
-const NAMESPACE_COLUMNS: &[&str] = &["namespace", "namespace_name", "database_name", "schema_name", "databaseName"];
+const NAMESPACE_COLUMNS: &[&str] = &[
+    "namespace",
+    "namespace_name",
+    "database_name",
+    "schema_name",
+    "databaseName",
+];
 const TABLE_COLUMNS: &[&str] = &["table_name", "tableName", "name"];
 
 /// The namespaces a `SHOW NAMESPACES` listed, as schemas.
@@ -110,7 +116,9 @@ fn unexpected(statement: &str, body: &QueryBody) -> DriverError {
         .map(|field: &Field| field.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    DriverError::Protocol(format!("{statement} returned columns TablePro does not recognize: {names}"))
+    DriverError::Protocol(format!(
+        "{statement} returned columns TablePro does not recognize: {names}"
+    ))
 }
 
 #[cfg(test)]

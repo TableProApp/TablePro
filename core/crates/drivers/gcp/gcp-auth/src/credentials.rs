@@ -52,8 +52,7 @@ struct Envelope {
 
 /// Parse one credentials JSON blob.
 pub fn parse(bytes: &[u8]) -> Result<CredentialSource, AuthError> {
-    let envelope: Envelope =
-        serde_json::from_slice(bytes).map_err(|error| AuthError::Parse(error.to_string()))?;
+    let envelope: Envelope = serde_json::from_slice(bytes).map_err(|error| AuthError::Parse(error.to_string()))?;
     match envelope.kind.as_str() {
         "service_account" => {
             let key: ServiceAccountKey =

@@ -13,7 +13,11 @@ use tablepro_sqlite_dialect::CatalogParam;
 
 /// A statement's bound parameters, in the order of its `?` placeholders.
 pub(crate) fn encode_params(statement: &Statement) -> Result<Vec<Json>, DriverError> {
-    statement.params().iter().map(|param| encode_param(param.value())).collect()
+    statement
+        .params()
+        .iter()
+        .map(|param| encode_param(param.value()))
+        .collect()
 }
 
 /// A bound parameter, as D1 reads it for a `?` placeholder.
@@ -150,9 +154,6 @@ mod tests {
             decode(Json::Array(vec![Json::from(300)])),
             Value::Undecodable(_)
         ));
-        assert!(matches!(
-            decode(serde_json::json!({"a": 1})),
-            Value::Undecodable(_)
-        ));
+        assert!(matches!(decode(serde_json::json!({"a": 1})), Value::Undecodable(_)));
     }
 }

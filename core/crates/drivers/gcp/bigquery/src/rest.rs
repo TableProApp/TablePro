@@ -153,7 +153,8 @@ impl BigQueryApi {
     }
 
     pub(crate) async fn list_datasets(&self) -> Result<DatasetList, DriverError> {
-        self.get(&format!("/projects/{}/datasets?maxResults=1000", self.project)).await
+        self.get(&format!("/projects/{}/datasets?maxResults=1000", self.project))
+            .await
     }
 
     pub(crate) async fn list_tables(&self, dataset: &str) -> Result<TableList, DriverError> {
@@ -184,7 +185,8 @@ impl BigQueryApi {
             .request(Method::POST, path)
             .await?
             .header(CONTENT_TYPE, "application/json");
-        self.send(builder.body(Full::new(Bytes::from(bytes))).map_err(protocol)?).await
+        self.send(builder.body(Full::new(Bytes::from(bytes))).map_err(protocol)?)
+            .await
     }
 
     async fn request(&self, method: Method, path: &str) -> Result<http::request::Builder, DriverError> {
@@ -216,6 +218,8 @@ impl BigQueryApi {
 
 impl std::fmt::Debug for BigQueryApi {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("BigQueryApi").field("project", &self.project).finish_non_exhaustive()
+        f.debug_struct("BigQueryApi")
+            .field("project", &self.project)
+            .finish_non_exhaustive()
     }
 }

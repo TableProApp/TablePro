@@ -43,7 +43,9 @@ pub(crate) async fn scan_keys(link: &mut Link, scan: &KeyScan, stop: &StopReques
 }
 
 async fn metadump(link: &mut Link, limit: usize, stop: &StopRequest) -> Result<(Vec<Vec<u8>>, bool), DriverError> {
-    let command = Command::Metadump { selector: "all".to_owned() };
+    let command = Command::Metadump {
+        selector: "all".to_owned(),
+    };
     let Reply::Lines { lines, truncated } = send_stoppable(link, &command, limit, stop).await? else {
         return Ok((Vec::new(), true));
     };
@@ -57,7 +59,9 @@ async fn metadump(link: &mut Link, limit: usize, stop: &StopRequest) -> Result<(
 }
 
 async fn cachedump(link: &mut Link, limit: usize, stop: &StopRequest) -> Result<(Vec<Vec<u8>>, bool), DriverError> {
-    let items = Command::Stats { arguments: vec!["items".to_owned()] };
+    let items = Command::Stats {
+        arguments: vec!["items".to_owned()],
+    };
     let Reply::Lines { lines, .. } = send_stoppable(link, &items, usize::MAX, stop).await? else {
         return Ok((Vec::new(), false));
     };
@@ -187,14 +191,20 @@ mod tests {
 
     #[test]
     fn a_metadump_line_decodes_its_key() {
-        assert_eq!(metadump_key("key=user%3A1 exp=-1 cls=1 size=5 flags=0").as_deref(), Some(&b"user:1"[..]));
+        assert_eq!(
+            metadump_key("key=user%3A1 exp=-1 cls=1 size=5 flags=0").as_deref(),
+            Some(&b"user:1"[..])
+        );
         assert_eq!(metadump_key("key=has%20space exp=-1"), None);
         assert_eq!(metadump_key("no key here"), None);
     }
 
     #[test]
     fn a_cachedump_line_takes_the_key_between_item_and_the_bracket() {
-        assert_eq!(cachedump_key("ITEM user:42 [5 b; 1793500167 s]").as_deref(), Some(&b"user:42"[..]));
+        assert_eq!(
+            cachedump_key("ITEM user:42 [5 b; 1793500167 s]").as_deref(),
+            Some(&b"user:42"[..])
+        );
         assert_eq!(cachedump_key("END"), None);
     }
 

@@ -38,7 +38,13 @@ pub(crate) async fn execute(
 ) -> Result<QueryResult, DriverError> {
     let body = body_bytes(bounded_body(request, limit));
     let answer = http
-        .send(request.method.clone(), &request.path, body, RequestStage::Statement, stop)
+        .send(
+            request.method.clone(),
+            &request.path,
+            body,
+            RequestStage::Statement,
+            stop,
+        )
         .await?;
     let result = answer.result(RequestStage::Statement)?;
     Ok(render(request, &result, limit))
@@ -47,9 +53,14 @@ pub(crate) async fn execute(
 /// Count the points of a collection, exactly.
 pub(crate) async fn count(http: &QdrantHttp, collection: &str, stop: &StopRequest) -> Result<u64, DriverError> {
     let path = format!("{}/points/count", crate::catalog::collection_path(collection));
-    #[expect(clippy::disallowed_types, reason = "outgoing count request body; key order is irrelevant")]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "outgoing count request body; key order is irrelevant"
+    )]
     let body = body_bytes(Some(json!({ "exact": true })));
-    let answer = http.send(Method::POST, &path, body, RequestStage::Statement, stop).await?;
+    let answer = http
+        .send(Method::POST, &path, body, RequestStage::Statement, stop)
+        .await?;
     let result = answer.result(RequestStage::Statement)?;
     Ok(result.get("count").and_then(Json::as_u64).unwrap_or(0))
 }
@@ -70,13 +81,22 @@ pub(crate) async fn export(
         if stop.is_requested() {
             return Err(stopped(stop));
         }
-        #[expect(clippy::disallowed_types, reason = "outgoing scroll request body; key order is irrelevant")]
+        #[expect(
+            clippy::disallowed_types,
+            reason = "outgoing scroll request body; key order is irrelevant"
+        )]
         let mut body = json!({ "limit": EXPORT_PAGE, "with_payload": true, "with_vector": false });
         if let Some(offset) = &offset {
             body["offset"] = offset.clone();
         }
         let answer = http
-            .send(Method::POST, &scroll_path(collection), body_bytes(Some(body)), RequestStage::Statement, stop)
+            .send(
+                Method::POST,
+                &scroll_path(collection),
+                body_bytes(Some(body)),
+                RequestStage::Statement,
+                stop,
+            )
             .await?;
         let result = answer.result(RequestStage::Statement)?;
         points.extend(point::points_of(&result));
@@ -100,7 +120,10 @@ fn bounded_body(request: &Request, limit: Option<RowLimit>) -> Option<Json> {
     if is_scroll(request)
         && let Some(limit) = limit
     {
-        #[expect(clippy::disallowed_types, reason = "empty fallback request body; key order is irrelevant")]
+        #[expect(
+            clippy::disallowed_types,
+            reason = "empty fallback request body; key order is irrelevant"
+        )]
         let mut body = request.body.clone().unwrap_or_else(|| json!({}));
         if let Json::Object(map) = &mut body {
             map.insert("limit".to_owned(), json!(limit.get()));

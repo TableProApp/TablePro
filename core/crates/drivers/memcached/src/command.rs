@@ -148,7 +148,10 @@ pub(crate) fn command_access(arguments: &[Vec<u8>]) -> StatementAccess {
 }
 
 fn stats_access(rest: &[Vec<u8>]) -> StatementAccess {
-    let words: Vec<String> = rest.iter().map(|word| String::from_utf8_lossy(word).into_owned()).collect();
+    let words: Vec<String> = rest
+        .iter()
+        .map(|word| String::from_utf8_lossy(word).into_owned())
+        .collect();
     if Command::stats_changes_server(&words) {
         return StatementAccess::Write;
     }
@@ -156,7 +159,9 @@ fn stats_access(rest: &[Vec<u8>]) -> StatementAccess {
 }
 
 fn second_is(arguments: &[Vec<u8>], word: &str) -> bool {
-    arguments.get(1).is_some_and(|value| value.eq_ignore_ascii_case(word.as_bytes()))
+    arguments
+        .get(1)
+        .is_some_and(|value| value.eq_ignore_ascii_case(word.as_bytes()))
 }
 
 /// Whether the editor may run the command, or why not. `watch` turns the
@@ -184,7 +189,10 @@ pub(crate) fn parse(arguments: &[Vec<u8>]) -> Result<Command, CommandError> {
             if rest.is_empty() {
                 return Err(usage(&format!("{name} <key> [<key>...]")));
             }
-            Ok(Command::Get { keys: keys(rest)?, with_cas: name == "gets" })
+            Ok(Command::Get {
+                keys: keys(rest)?,
+                with_cas: name == "gets",
+            })
         }
         "gat" | "gats" => {
             if rest.len() < 2 {
@@ -201,7 +209,10 @@ pub(crate) fn parse(arguments: &[Vec<u8>]) -> Result<Command, CommandError> {
             if rest.len() != 2 {
                 return Err(usage("touch <key> <exptime>"));
             }
-            Ok(Command::Touch { key: key(&rest[0])?, exptime: integer(&rest[1])? })
+            Ok(Command::Touch {
+                key: key(&rest[0])?,
+                exptime: integer(&rest[1])?,
+            })
         }
         "delete" => {
             if rest.len() != 1 {
@@ -225,7 +236,9 @@ pub(crate) fn parse(arguments: &[Vec<u8>]) -> Result<Command, CommandError> {
             if rest.len() > 1 {
                 return Err(usage("flush_all [<delay>]"));
             }
-            Ok(Command::FlushAll { delay: rest.first().map(|word| integer(word)).transpose()? })
+            Ok(Command::FlushAll {
+                delay: rest.first().map(|word| integer(word)).transpose()?,
+            })
         }
         "stats" => {
             let words = rest.iter().map(|word| plain_word(word)).collect::<Result<_, _>>()?;
@@ -241,7 +254,9 @@ pub(crate) fn parse(arguments: &[Vec<u8>]) -> Result<Command, CommandError> {
             if rest.len() != 2 || !rest[0].eq_ignore_ascii_case(b"metadump") {
                 return Err(usage("lru_crawler metadump <all|hash|slab ids>"));
             }
-            Ok(Command::Metadump { selector: plain_word(&rest[1])? })
+            Ok(Command::Metadump {
+                selector: plain_word(&rest[1])?,
+            })
         }
         _ => Err(CommandError::Unknown(name)),
     }
@@ -252,7 +267,9 @@ pub(crate) fn parse(arguments: &[Vec<u8>]) -> Result<Command, CommandError> {
 fn parse_storage(name: &str, rest: &[Vec<u8>]) -> Result<Command, CommandError> {
     if name == "cas" {
         if rest.len() != 5 {
-            return Err(CommandError::WrongArguments { usage: "cas <key> <flags> <exptime> <cas unique> <value>".to_owned() });
+            return Err(CommandError::WrongArguments {
+                usage: "cas <key> <flags> <exptime> <cas unique> <value>".to_owned(),
+            });
         }
         return Ok(Command::Cas {
             key: key(&rest[0])?,
@@ -266,7 +283,9 @@ fn parse_storage(name: &str, rest: &[Vec<u8>]) -> Result<Command, CommandError> 
         return Err(CommandError::Unknown(name.to_owned()));
     };
     if rest.len() != 4 {
-        return Err(CommandError::WrongArguments { usage: format!("{name} <key> <flags> <exptime> <value>") });
+        return Err(CommandError::WrongArguments {
+            usage: format!("{name} <key> <flags> <exptime> <value>"),
+        });
     }
     Ok(Command::Store {
         verb,
@@ -324,11 +343,23 @@ mod tests {
 
     #[test]
     fn a_line_splits_on_spaces_and_honours_quotes() {
-        assert_eq!(args("set k 0 0 hi"), [b"set".to_vec(), b"k".to_vec(), b"0".to_vec(), b"0".to_vec(), b"hi".to_vec()]);
+        assert_eq!(
+            args("set k 0 0 hi"),
+            [
+                b"set".to_vec(),
+                b"k".to_vec(),
+                b"0".to_vec(),
+                b"0".to_vec(),
+                b"hi".to_vec()
+            ]
+        );
         assert_eq!(args(r#"set k 0 0 "a b""#)[4], b"a b");
         assert_eq!(args(r#"set k 0 0 "line\nbreak""#)[4], b"line\nbreak");
         assert_eq!(args(r#"set k 0 0 "\xff\x00""#)[4], b"\xff\x00");
-        assert_eq!(tokenize(r#"set k 0 0 "open"#), Err(CommandSyntaxError::UnterminatedQuote));
+        assert_eq!(
+            tokenize(r#"set k 0 0 "open"#),
+            Err(CommandSyntaxError::UnterminatedQuote)
+        );
     }
 
     #[test]
@@ -364,17 +395,46 @@ mod tests {
     fn parsing_puts_the_value_last() {
         assert_eq!(
             parse(&args("set user:1 5 0 hello")).unwrap(),
-            Command::Store { verb: StorageVerb::Set, key: b"user:1".to_vec(), flags: 5, exptime: 0, value: b"hello".to_vec() }
+            Command::Store {
+                verb: StorageVerb::Set,
+                key: b"user:1".to_vec(),
+                flags: 5,
+                exptime: 0,
+                value: b"hello".to_vec()
+            }
         );
-        assert_eq!(parse(&args("delete k")).unwrap(), Command::Delete { key: b"k".to_vec() });
-        assert_eq!(parse(&args("incr k 3")).unwrap(), Command::Incr { key: b"k".to_vec(), delta: 3 });
+        assert_eq!(
+            parse(&args("delete k")).unwrap(),
+            Command::Delete { key: b"k".to_vec() }
+        );
+        assert_eq!(
+            parse(&args("incr k 3")).unwrap(),
+            Command::Incr {
+                key: b"k".to_vec(),
+                delta: 3
+            }
+        );
     }
 
     #[test]
     fn a_bad_line_names_what_is_wrong() {
-        assert_eq!(parse(&args("set k 0 v")), Err(CommandError::WrongArguments { usage: "set <key> <flags> <exptime> <value>".to_owned() }));
-        assert!(matches!(parse(&args(r#"set "" 0 0 v"#)), Ok(Command::Store { .. }) | Err(CommandError::InvalidKey(_))));
-        assert_eq!(parse(&args("incr k x")), Err(CommandError::InvalidNumber("x".to_owned())));
-        assert_eq!(parse(&args("nosuch a")), Err(CommandError::Unknown("nosuch".to_owned())));
+        assert_eq!(
+            parse(&args("set k 0 v")),
+            Err(CommandError::WrongArguments {
+                usage: "set <key> <flags> <exptime> <value>".to_owned()
+            })
+        );
+        assert!(matches!(
+            parse(&args(r#"set "" 0 0 v"#)),
+            Ok(Command::Store { .. }) | Err(CommandError::InvalidKey(_))
+        ));
+        assert_eq!(
+            parse(&args("incr k x")),
+            Err(CommandError::InvalidNumber("x".to_owned()))
+        );
+        assert_eq!(
+            parse(&args("nosuch a")),
+            Err(CommandError::Unknown("nosuch".to_owned()))
+        );
     }
 }

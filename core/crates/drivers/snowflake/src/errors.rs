@@ -88,7 +88,11 @@ mod tests {
             panic!("got {error:?}");
         };
         assert_eq!(diagnostics.code, None);
-        assert!(diagnostics.message.contains("Snowflake 000606"), "{}", diagnostics.message);
+        assert!(
+            diagnostics.message.contains("Snowflake 000606"),
+            "{}",
+            diagnostics.message
+        );
     }
 
     #[test]

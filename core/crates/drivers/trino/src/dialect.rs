@@ -1,8 +1,8 @@
 use tablepro_core::ServerInfo;
 use tablepro_core::column::{ColumnType, SqlExpression};
 use tablepro_core::dialect::{
-    BindError, BindTarget, DatabaseLayout, DialectCapabilities, InsertConflict, KeysetDirection, LikeForm, LiteralError,
-    Placeholder, SqlDialect,
+    BindError, BindTarget, DatabaseLayout, DialectCapabilities, InsertConflict, KeysetDirection, LikeForm,
+    LiteralError, Placeholder, SqlDialect,
 };
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
@@ -218,7 +218,12 @@ fn float_literal(value: f64) -> String {
         return "nan()".to_owned();
     }
     if value.is_infinite() {
-        return if value.is_sign_negative() { "-infinity()" } else { "infinity()" }.to_owned();
+        return if value.is_sign_negative() {
+            "-infinity()"
+        } else {
+            "infinity()"
+        }
+        .to_owned();
     }
     value.to_string()
 }
@@ -251,7 +256,10 @@ mod tests {
 
     #[test]
     fn a_page_window_offsets_then_limits() {
-        assert_eq!(dialect().row_window(Some("\"a\""), 50, 100), " ORDER BY \"a\" OFFSET 100 LIMIT 50");
+        assert_eq!(
+            dialect().row_window(Some("\"a\""), 50, 100),
+            " ORDER BY \"a\" OFFSET 100 LIMIT 50"
+        );
         assert_eq!(dialect().row_window(None, 50, 0), " OFFSET 0 LIMIT 50");
     }
 

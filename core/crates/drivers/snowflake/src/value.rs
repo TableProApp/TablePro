@@ -47,7 +47,10 @@ mod tests {
             decode(Some("1.5".to_owned()), &column("real", None)),
             Value::Float64(1.5)
         );
-        assert_eq!(decode(Some("true".to_owned()), &column("boolean", None)), Value::Bool(true));
+        assert_eq!(
+            decode(Some("true".to_owned()), &column("boolean", None)),
+            Value::Bool(true)
+        );
         assert_eq!(
             decode(Some("00ff".to_owned()), &column("binary", None)),
             Value::Bytes(vec![0, 255])

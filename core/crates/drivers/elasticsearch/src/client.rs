@@ -101,7 +101,11 @@ impl ElasticsearchClient {
     ) -> Result<RawResponse, DriverError> {
         let response = self.send(stage, method, path, body).await?;
         let status = response.status();
-        let limit = if status.is_success() { ANSWER_LIMIT } else { REFUSAL_LIMIT };
+        let limit = if status.is_success() {
+            ANSWER_LIMIT
+        } else {
+            REFUSAL_LIMIT
+        };
         Ok(RawResponse {
             status,
             body: collected(response, limit, stage).await?,

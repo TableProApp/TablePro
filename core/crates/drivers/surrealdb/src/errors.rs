@@ -105,7 +105,10 @@ mod tests {
 
     #[test]
     fn a_refused_login_is_an_authentication_failure() {
-        let error = refused(StatusCode::UNAUTHORIZED, br#"{"description":"There was a problem with authentication"}"#);
+        let error = refused(
+            StatusCode::UNAUTHORIZED,
+            br#"{"description":"There was a problem with authentication"}"#,
+        );
 
         assert_eq!(error.category(), ErrorCategory::Authentication);
     }

@@ -32,7 +32,10 @@ impl EditorRun {
     ) -> Result<RunSummary, DriverError> {
         let started = Instant::now();
         if self.read_only && writes(sql.as_str()) {
-            return Ok(summary(started, RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))));
+            return Ok(summary(
+                started,
+                RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard)),
+            ));
         }
         let deadline = match (options.deadline, self.statement_timeout) {
             (Some(run), Some(statement)) => Some(started + run.min(statement)),
@@ -120,7 +123,10 @@ fn summary(started: Instant, end: RunEnd) -> RunSummary {
 /// dropped: the run reports the first as a failed result and fails the
 /// session on the second.
 fn is_statement_failure(error: &DriverError) -> bool {
-    matches!(error, DriverError::Server(_) | DriverError::Auth { .. } | DriverError::ReadOnly(_))
+    matches!(
+        error,
+        DriverError::Server(_) | DriverError::Auth { .. } | DriverError::ReadOnly(_)
+    )
 }
 
 /// A first-pass read-only guard: refuse a script any of whose statements

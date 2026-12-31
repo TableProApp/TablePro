@@ -2,9 +2,9 @@
 //! `/v1/schema`. Weaviate has no databases, so the tree lists one group,
 //! `default`, of classes.
 
+use tablepro_core::DriverError;
 use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnType};
 use tablepro_core::meta::{ObjectInfo, ObjectKind, RowCountEstimate, SchemaInfo, TableEstimate};
-use tablepro_core::DriverError;
 
 use crate::client::WeaviateClient;
 use crate::object::{self, ID_COLUMN, VECTOR_COLUMN, WeaviateClass};

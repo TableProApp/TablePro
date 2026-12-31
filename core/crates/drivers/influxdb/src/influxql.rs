@@ -71,6 +71,9 @@ mod tests {
 
     #[test]
     fn a_page_reads_one_more_than_the_limit() {
-        assert_eq!(select_page("cpu", 50, 100), r#"SELECT * FROM "cpu" LIMIT 51 OFFSET 100"#);
+        assert_eq!(
+            select_page("cpu", 50, 100),
+            r#"SELECT * FROM "cpu" LIMIT 51 OFFSET 100"#
+        );
     }
 }

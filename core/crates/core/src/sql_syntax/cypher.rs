@@ -140,7 +140,10 @@ mod tests {
     #[test]
     fn reads_writes_and_removals_are_told_apart() {
         assert_eq!(script_access("MATCH (n:Person) RETURN n"), StatementAccess::Read);
-        assert_eq!(script_access("MATCH (n) WHERE n.k = 'DELETE' RETURN n"), StatementAccess::Read);
+        assert_eq!(
+            script_access("MATCH (n) WHERE n.k = 'DELETE' RETURN n"),
+            StatementAccess::Read
+        );
         assert_eq!(script_access("CREATE (n:Person {name: 'ann'})"), StatementAccess::Write);
         assert_eq!(script_access("MATCH (n) SET n.v = 1"), StatementAccess::Write);
         assert_eq!(script_access("CALL db.labels()"), StatementAccess::Write);

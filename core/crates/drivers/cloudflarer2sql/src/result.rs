@@ -29,7 +29,10 @@ impl Shape {
                 .iter()
                 .map(|field| ResultColumn::new(field.name.clone(), value_map::column_type(&field.type_name)))
                 .collect(),
-            read_kinds: schema.iter().map(|field| value_map::read_kind(&field.type_name)).collect(),
+            read_kinds: schema
+                .iter()
+                .map(|field| value_map::read_kind(&field.type_name))
+                .collect(),
         }
     }
 

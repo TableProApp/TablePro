@@ -36,7 +36,10 @@ pub(crate) struct QueryError {
     pub(crate) message: String,
     #[expect(dead_code, reason = "wire field, surfaced in a follow-up")]
     pub(crate) error_code: Option<i32>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by stop classification, wired in a follow-up"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "read by stop classification, wired in a follow-up")
+    )]
     pub(crate) error_name: Option<String>,
     #[cfg_attr(not(test), expect(dead_code, reason = "wire field, surfaced in a follow-up"))]
     pub(crate) error_type: Option<String>,

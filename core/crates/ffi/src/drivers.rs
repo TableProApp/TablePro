@@ -371,7 +371,15 @@ mod tests {
         for id in ["etcd", "kafka", "memcached", "redis"] {
             assert_eq!(category(id), Some(EngineCategoryTag::KeyValue), "{id}");
         }
-        for id in ["bigquery", "clickhouse", "duckdb", "influxdb", "snowflake", "starrocks", "trino"] {
+        for id in [
+            "bigquery",
+            "clickhouse",
+            "duckdb",
+            "influxdb",
+            "snowflake",
+            "starrocks",
+            "trino",
+        ] {
             assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
         }
         for id in ["bigtable", "cassandra"] {
@@ -402,7 +410,10 @@ mod tests {
 
         // Cloudflare R2 SQL carries the bucket and Spanner the database in the URL.
         needing.sort();
-        assert_eq!(needing, ["cloudflared1", "cloudflarer2sql", "mysql", "oracle", "spanner"]);
+        assert_eq!(
+            needing,
+            ["cloudflared1", "cloudflarer2sql", "mysql", "oracle", "spanner"]
+        );
     }
 
     #[test]

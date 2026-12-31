@@ -37,7 +37,9 @@ pub(crate) async fn run(
         ))));
     };
     if read_only && !request.is_read() {
-        return Ok(summary(RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))));
+        return Ok(summary(RunEnd::Failed(DriverError::ReadOnly(
+            ReadOnlyRefusal::ClientGuard,
+        ))));
     }
 
     let stop = StopRequest::new();
@@ -62,7 +64,9 @@ pub(crate) async fn run(
         Err(DriverError::Cancelled) => Ok(summary(RunEnd::Cancelled)),
         Err(DriverError::Timeout { server_cancelled, .. }) => Ok(summary(RunEnd::TimedOut { server_cancelled })),
         // The link itself is gone, so the session breaks and the tab reopens.
-        Err(error @ (DriverError::ConnectionLost { .. } | DriverError::Transport(_))) => Err(endpoint.explain(error).await),
+        Err(error @ (DriverError::ConnectionLost { .. } | DriverError::Transport(_))) => {
+            Err(endpoint.explain(error).await)
+        }
         Err(error) => Ok(summary(RunEnd::Failed(error))),
     }
 }

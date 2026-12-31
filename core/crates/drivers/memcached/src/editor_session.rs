@@ -73,7 +73,9 @@ impl EditorSession for MemcachedEditorSession {
         self.status.begin()?;
         let Some(mut link) = self.take_link() else {
             self.status.lose();
-            return Err(DriverError::ConnectionLost { during: LossPhase::Idle });
+            return Err(DriverError::ConnectionLost {
+                during: LossPhase::Idle,
+            });
         };
         let guard = options.cancel.clone().drop_guard();
         let run = EditorRun {
@@ -96,7 +98,9 @@ impl EditorSession for MemcachedEditorSession {
         let outcome = running.await.unwrap_or_else(|_| {
             self.take_link();
             self.status.lose();
-            Err(DriverError::ConnectionLost { during: LossPhase::Statement })
+            Err(DriverError::ConnectionLost {
+                during: LossPhase::Statement,
+            })
         });
         drop(guard.disarm());
         outcome
@@ -104,7 +108,9 @@ impl EditorSession for MemcachedEditorSession {
 
     async fn transaction_state(&self, _options: CallOptions) -> Result<TransactionState, DriverError> {
         match self.status.state() {
-            EditorSessionState::Lost => Err(DriverError::ConnectionLost { during: LossPhase::Idle }),
+            EditorSessionState::Lost => Err(DriverError::ConnectionLost {
+                during: LossPhase::Idle,
+            }),
             EditorSessionState::Ready | EditorSessionState::Running => Ok(TransactionState::Idle),
         }
     }
@@ -115,7 +121,9 @@ impl EditorSession for MemcachedEditorSession {
     }
 
     async fn use_database(&self, _database: &str, _options: CallOptions) -> Result<(), DriverError> {
-        Err(DriverError::Unsupported { feature: UnsupportedFeature::DatabaseSwitching })
+        Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::DatabaseSwitching,
+        })
     }
 
     /// A run still going is stopped, and dropping the link closes it.

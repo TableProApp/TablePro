@@ -25,9 +25,7 @@ pub(crate) fn precheck(batch: &WriteBatch, read_only_connection: bool) -> Result
 /// The error a document read or write returns until the core Typesense
 /// document path exists. See the module and `dialect.rs`.
 pub(crate) fn document_path_missing() -> DriverError {
-    DriverError::Protocol(
-        "the Typesense document read and write path is not wired in tablepro-core yet".to_owned(),
-    )
+    DriverError::Protocol("the Typesense document read and write path is not wired in tablepro-core yet".to_owned())
 }
 
 #[cfg(test)]
@@ -38,7 +36,12 @@ mod tests {
     use super::*;
 
     fn batch() -> WriteBatch {
-        WriteBatch::new(WriteKind::RowChanges, TableRef::new(None, "books"), Vec::new(), ForeignKeyMode::Enforced)
+        WriteBatch::new(
+            WriteKind::RowChanges,
+            TableRef::new(None, "books"),
+            Vec::new(),
+            ForeignKeyMode::Enforced,
+        )
     }
 
     #[test]

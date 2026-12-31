@@ -107,7 +107,9 @@ impl EditorRun {
     /// which Memcached itself cannot refuse.
     fn refusal(&self, arguments: &[Vec<u8>]) -> Option<DriverError> {
         if let EditorUse::Refused(command) = editor_use(arguments) {
-            return Some(DriverError::Unsupported { feature: UnsupportedFeature::EditorCommand { command } });
+            return Some(DriverError::Unsupported {
+                feature: UnsupportedFeature::EditorCommand { command },
+            });
         }
         (self.read_only && command_access(arguments) != StatementAccess::Read)
             .then_some(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard))

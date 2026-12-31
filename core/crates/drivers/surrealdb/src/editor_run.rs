@@ -44,9 +44,7 @@ impl EditorRun {
         // ClientGuard: SurrealDB over HTTP has no read-only session, so a
         // script that writes is refused before it is sent. `script_access`
         // is a core addition this driver depends on.
-        if self.read_only
-            && tablepro_core::sql_syntax::surreal::script_access(sql.as_str()) != StatementAccess::Read
-        {
+        if self.read_only && tablepro_core::sql_syntax::surreal::script_access(sql.as_str()) != StatementAccess::Read {
             let end = RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
             return (Ok(summary(started, end)), true);
         }
@@ -54,7 +52,10 @@ impl EditorRun {
             .deadline
             .map(|bound| started + bound)
             .or_else(|| self.statement_timeout.map(|bound| Instant::now() + bound));
-        #[expect(clippy::disallowed_types, reason = "empty bindings object; the query takes no parameters")]
+        #[expect(
+            clippy::disallowed_types,
+            reason = "empty bindings object; the query takes no parameters"
+        )]
         let sending = self
             .endpoint
             .client()
@@ -81,7 +82,9 @@ impl EditorRun {
             let keep = usize::try_from(options.row_limit.get()).unwrap_or(usize::MAX);
             let truncated = rows.len() > keep;
             rows.truncate(keep);
-            if let Err(error) = send_query_result(QueryResult::new(columns, rows).truncated(truncated), sink.as_mut()).await {
+            if let Err(error) =
+                send_query_result(QueryResult::new(columns, rows).truncated(truncated), sink.as_mut()).await
+            {
                 return match error {
                     DriverError::Cancelled => (Ok(summary(started, RunEnd::Cancelled)), true),
                     other => (Err(other), false),

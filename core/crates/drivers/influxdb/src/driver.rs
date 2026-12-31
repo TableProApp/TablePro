@@ -55,6 +55,10 @@ impl DatabaseDriver for InfluxDriver {
             () = cancel.cancelled() => return Err(DriverError::Cancelled),
             identified = endpoint.identify() => identified?,
         };
-        Ok(Arc::new(InfluxConnection::new(endpoint, options.workspace_settings, server)))
+        Ok(Arc::new(InfluxConnection::new(
+            endpoint,
+            options.workspace_settings,
+            server,
+        )))
     }
 }

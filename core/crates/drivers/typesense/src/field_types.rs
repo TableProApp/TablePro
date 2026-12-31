@@ -106,7 +106,11 @@ mod tests {
 
     #[test]
     fn the_key_leads_and_is_unique() {
-        let schema = [field("id", "string", false), field("title", "string", false), field("tags", "string[]", true)];
+        let schema = [
+            field("id", "string", false),
+            field("title", "string", false),
+            field("tags", "string[]", true),
+        ];
         let columns = columns(&schema);
 
         assert_eq!(columns.len(), 3);

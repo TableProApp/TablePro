@@ -26,12 +26,18 @@ mod tests {
 
     #[test]
     fn a_version_line_reads_its_numbers() {
-        assert_eq!(server_info("VERSION 1.6.45"), ServerInfo::new("Memcached", "1.6.45", 1, 6, 45));
+        assert_eq!(
+            server_info("VERSION 1.6.45"),
+            ServerInfo::new("Memcached", "1.6.45", 1, 6, 45)
+        );
     }
 
     #[test]
     fn a_build_suffix_is_ignored() {
-        assert_eq!(server_info("VERSION 1.6.9_42_gf8a1c3b"), ServerInfo::new("Memcached", "1.6.9_42_gf8a1c3b", 1, 6, 9));
+        assert_eq!(
+            server_info("VERSION 1.6.9_42_gf8a1c3b"),
+            ServerInfo::new("Memcached", "1.6.9_42_gf8a1c3b", 1, 6, 9)
+        );
     }
 
     #[test]

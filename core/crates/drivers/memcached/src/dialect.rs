@@ -55,7 +55,9 @@ impl SqlDialect for MemcachedDialect {
     }
 
     fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
-        Err(LiteralError::Unrepresentable { found: value.variant_name() })
+        Err(LiteralError::Unrepresentable {
+            found: value.variant_name(),
+        })
     }
 
     /// A key search matches a glob, whose wildcards and escape a

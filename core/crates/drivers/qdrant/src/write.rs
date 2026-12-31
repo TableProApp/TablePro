@@ -131,7 +131,12 @@ mod tests {
     }
 
     fn batch(steps: Vec<GuardedStatement>) -> WriteBatch {
-        WriteBatch::new(WriteKind::RowChanges, TableRef::unqualified("docs"), steps, ForeignKeyMode::Enforced)
+        WriteBatch::new(
+            WriteKind::RowChanges,
+            TableRef::unqualified("docs"),
+            steps,
+            ForeignKeyMode::Enforced,
+        )
     }
 
     #[test]

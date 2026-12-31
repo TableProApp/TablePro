@@ -158,7 +158,11 @@ mod tests {
 
     #[test]
     fn a_value_renders_as_surrealql() {
-        let literal = |value: Value| SurrealDialect.literal(&value, &ColumnType::unknown()).expect("a literal");
+        let literal = |value: Value| {
+            SurrealDialect
+                .literal(&value, &ColumnType::unknown())
+                .expect("a literal")
+        };
         assert_eq!(literal(Value::Int(7)), "7");
         assert_eq!(literal(Value::Text("it's".to_owned())), "'it''s'");
         assert_eq!(literal(Value::Null), "NULL");

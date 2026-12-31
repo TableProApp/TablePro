@@ -26,7 +26,13 @@ pub(crate) fn schemas() -> Vec<SchemaInfo> {
 pub(crate) fn objects(collections: &[Collection]) -> Vec<ObjectInfo> {
     collections
         .iter()
-        .map(|collection| ObjectInfo::new(Some(DEFAULT_SCHEMA.to_owned()), collection.name.clone(), ObjectKind::Table))
+        .map(|collection| {
+            ObjectInfo::new(
+                Some(DEFAULT_SCHEMA.to_owned()),
+                collection.name.clone(),
+                ObjectKind::Table,
+            )
+        })
         .collect()
 }
 
@@ -120,9 +126,6 @@ mod tests {
         let definition = table_definition(TableRef::new(Some(DEFAULT_SCHEMA.to_owned()), "books"), &collection());
 
         assert_eq!(definition.columns.len(), 2);
-        assert_eq!(
-            definition.primary_key.map(|key| key.columns),
-            Some(vec![ID.to_owned()])
-        );
+        assert_eq!(definition.primary_key.map(|key| key.columns), Some(vec![ID.to_owned()]));
     }
 }

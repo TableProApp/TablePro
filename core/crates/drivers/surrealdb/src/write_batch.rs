@@ -102,7 +102,10 @@ mod tests {
 
     #[test]
     fn affected_is_the_count_of_changed_records() {
-        assert_eq!(affected_count(&json!([{ "id": "person:ann" }, { "id": "person:bo" }])), 2);
+        assert_eq!(
+            affected_count(&json!([{ "id": "person:ann" }, { "id": "person:bo" }])),
+            2
+        );
         assert_eq!(affected_count(&json!(null)), 0);
         assert_eq!(affected_count(&json!("ok")), 1);
     }

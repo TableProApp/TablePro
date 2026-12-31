@@ -7,9 +7,9 @@
 //! handled in `errors`.
 
 use serde::Deserialize;
+use tablepro_core::DriverError;
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::value::Value;
-use tablepro_core::DriverError;
 
 use crate::errors::statement_error;
 
@@ -128,26 +128,29 @@ mod tests {
         let names: Vec<&str> = columns.iter().map(|column| column.name.as_str()).collect();
         assert_eq!(names, ["time", "host", "usage", "up"]);
         let rows = first.rows();
-        assert_eq!(rows[0], vec![
-            Value::Int(1700000000000000000),
-            Value::Text("a".to_owned()),
-            Value::Float64(0.5),
-            Value::Bool(true),
-        ]);
+        assert_eq!(
+            rows[0],
+            vec![
+                Value::Int(1700000000000000000),
+                Value::Text("a".to_owned()),
+                Value::Float64(0.5),
+                Value::Bool(true),
+            ]
+        );
         assert_eq!(rows[1][2], Value::Int(1));
     }
 
     #[test]
     fn a_failed_statement_is_an_error() {
-        let response = QueryResponse::parse(br#"{"results":[{"statement_id":0,"error":"database not found"}]}"#)
-            .expect("parsed");
+        let response =
+            QueryResponse::parse(br#"{"results":[{"statement_id":0,"error":"database not found"}]}"#).expect("parsed");
         assert!(response.first().is_err());
     }
 
     #[test]
     fn a_top_level_error_is_an_error() {
-        let response = QueryResponse::parse(br#"{"error":"unable to parse authentication credentials"}"#)
-            .expect("parsed");
+        let response =
+            QueryResponse::parse(br#"{"error":"unable to parse authentication credentials"}"#).expect("parsed");
         assert!(response.first().is_err());
     }
 }

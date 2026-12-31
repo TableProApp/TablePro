@@ -95,11 +95,7 @@ pub(crate) async fn stream_read(
     emit(result, None, sink).await.map(StreamSummary::new)
 }
 
-async fn emit(
-    result: D1Statement,
-    limit: Option<RowLimit>,
-    sink: &mut dyn ResultSink,
-) -> Result<u64, DriverError> {
+async fn emit(result: D1Statement, limit: Option<RowLimit>, sink: &mut dyn ResultSink) -> Result<u64, DriverError> {
     let mut columns = pending(result.columns);
     let mut emitter = ReadEmitter::new(sink);
     let total = result.rows.len();

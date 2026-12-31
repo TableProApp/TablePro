@@ -36,9 +36,10 @@ pub(crate) fn refused(status: StatusCode, body: &[u8]) -> DriverError {
 
 fn message(body: &[u8]) -> Option<String> {
     match serde_json::from_slice::<ErrorBody>(body) {
-        Ok(ErrorBody { error: Some(text), .. }) | Ok(ErrorBody { message: Some(text), .. }) if !text.is_empty() => {
-            Some(text)
-        }
+        Ok(ErrorBody { error: Some(text), .. })
+        | Ok(ErrorBody {
+            message: Some(text), ..
+        }) if !text.is_empty() => Some(text),
         _ => {
             let text = String::from_utf8_lossy(body).trim().to_owned();
             (!text.is_empty()).then_some(text)

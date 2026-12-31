@@ -36,9 +36,8 @@ impl SqlDialect for EtcdDialect {
     /// A key's name as one command argument: as it is where it reads back
     /// whole, quoted otherwise.
     fn quote_identifier(&self, name: &str) -> String {
-        let bare = !name.is_empty()
-            && !name.starts_with('"')
-            && !name.chars().any(|c| c.is_whitespace() || c.is_control());
+        let bare =
+            !name.is_empty() && !name.starts_with('"') && !name.chars().any(|c| c.is_whitespace() || c.is_control());
         if bare {
             return name.to_owned();
         }

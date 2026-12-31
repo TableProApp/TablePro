@@ -41,7 +41,9 @@ impl DatabaseDriver for SurrealDriver {
         if let Some(tls) = CAPABILITIES.tls.as_ref() {
             target.tls.validate(tls, target.transport.kind().class())?;
         }
-        target.options.validate(&CAPABILITIES, target.transport.kind().class())?;
+        target
+            .options
+            .validate(&CAPABILITIES, target.transport.kind().class())?;
         let endpoint = SurrealEndpoint::new(target, options.liveness, &options.environment)?;
         // HTTP has no login of its own, so the first request proves the
         // password and the scope, and a cancel abandons it.

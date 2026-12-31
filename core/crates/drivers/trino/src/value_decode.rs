@@ -24,10 +24,11 @@ pub(crate) fn decode_cell(type_name: &str, json: &serde_json::Value) -> Value {
     }
     match leading(type_name) {
         "boolean" => json.as_bool().map(Value::Bool).unwrap_or_else(|| text(json)),
-        "tinyint" | "smallint" | "integer" | "bigint" => {
-            json.as_i64().map(Value::Int).unwrap_or_else(|| text(json))
-        }
-        "real" => json.as_f64().map(|n| Value::Float32(n as f32)).unwrap_or_else(|| text(json)),
+        "tinyint" | "smallint" | "integer" | "bigint" => json.as_i64().map(Value::Int).unwrap_or_else(|| text(json)),
+        "real" => json
+            .as_f64()
+            .map(|n| Value::Float32(n as f32))
+            .unwrap_or_else(|| text(json)),
         "double" => json.as_f64().map(Value::Float64).unwrap_or_else(|| text(json)),
         "varbinary" => match json.as_str().map(|encoded| STANDARD.decode(encoded)) {
             Some(Ok(bytes)) => Value::Bytes(bytes),
@@ -68,13 +69,19 @@ mod tests {
         assert_eq!(decode_cell("integer", &json("42")), Value::Int(42));
         assert_eq!(decode_cell("bigint", &json("42")), Value::Int(42));
         assert_eq!(decode_cell("double", &json("1.5")), Value::Float64(1.5));
-        assert_eq!(decode_cell("varchar(10)", &json("\"hi\"")), Value::Text("hi".to_owned()));
+        assert_eq!(
+            decode_cell("varchar(10)", &json("\"hi\"")),
+            Value::Text("hi".to_owned())
+        );
         assert_eq!(decode_cell("integer", &serde_json::Value::Null), Value::Null);
     }
 
     #[test]
     fn varbinary_decodes_from_base64() {
-        assert_eq!(decode_cell("varbinary", &json("\"aGk=\"")), Value::Bytes(b"hi".to_vec()));
+        assert_eq!(
+            decode_cell("varbinary", &json("\"aGk=\"")),
+            Value::Bytes(b"hi".to_vec())
+        );
     }
 
     #[test]

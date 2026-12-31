@@ -27,7 +27,10 @@ pub(crate) fn flatten(result: Json) -> (Arc<[ResultColumn]>, Vec<Vec<Value>>) {
         return object_rows(records);
     }
     let columns: Arc<[ResultColumn]> = Arc::from([ResultColumn::new(SCALAR, ColumnType::unknown())]);
-    let rows = records.into_iter().map(|entry| vec![crate::value::decode(entry)]).collect();
+    let rows = records
+        .into_iter()
+        .map(|entry| vec![crate::value::decode(entry)])
+        .collect();
     (columns, rows)
 }
 
@@ -72,11 +75,7 @@ fn column_keys(records: &[Json]) -> Vec<String> {
 }
 
 /// Keep at most `limit` rows and say whether there were more.
-pub(crate) async fn emit(
-    result: Json,
-    limit: RowLimit,
-    sink: &mut dyn ResultSink,
-) -> Result<(), DriverError> {
+pub(crate) async fn emit(result: Json, limit: RowLimit, sink: &mut dyn ResultSink) -> Result<(), DriverError> {
     let (columns, mut rows) = flatten(result);
     let keep = usize::try_from(limit.get()).unwrap_or(usize::MAX);
     let truncated = rows.len() > keep;

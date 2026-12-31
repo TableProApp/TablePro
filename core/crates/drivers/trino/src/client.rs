@@ -143,8 +143,9 @@ impl TrinoClient {
             let status = response.status();
             if status == StatusCode::OK {
                 let body = collected(response, ANSWER_LIMIT, stage).await?;
-                return serde_json::from_slice(&body)
-                    .map_err(|error| DriverError::Protocol(format!("the coordinator's answer could not be read: {error}")));
+                return serde_json::from_slice(&body).map_err(|error| {
+                    DriverError::Protocol(format!("the coordinator's answer could not be read: {error}"))
+                });
             }
             if busy(status) && attempt < BUSY_RETRIES {
                 attempt += 1;
@@ -197,8 +198,11 @@ fn busy(status: StatusCode) -> bool {
 }
 
 fn parse_uri(uri: &str) -> Result<Uri, DriverError> {
-    uri.parse::<Uri>()
-        .map_err(|error| DriverError::Protocol(format!("the coordinator named a URL the driver could not read: {error}")))
+    uri.parse::<Uri>().map_err(|error| {
+        DriverError::Protocol(format!(
+            "the coordinator named a URL the driver could not read: {error}"
+        ))
+    })
 }
 
 async fn collected(response: Response<Incoming>, limit: usize, stage: RequestStage) -> Result<Bytes, DriverError> {

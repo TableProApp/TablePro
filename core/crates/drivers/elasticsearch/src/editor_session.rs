@@ -169,7 +169,9 @@ async fn emit(sink: &mut dyn ResultSink, body: &[u8]) -> SinkFlow {
 /// came.
 fn pretty(body: &[u8]) -> String {
     match serde_json::from_slice::<serde_json::Value>(body) {
-        Ok(value) => serde_json::to_string_pretty(&value).unwrap_or_else(|_| String::from_utf8_lossy(body).into_owned()),
+        Ok(value) => {
+            serde_json::to_string_pretty(&value).unwrap_or_else(|_| String::from_utf8_lossy(body).into_owned())
+        }
         Err(_) => String::from_utf8_lossy(body).trim().to_owned(),
     }
 }

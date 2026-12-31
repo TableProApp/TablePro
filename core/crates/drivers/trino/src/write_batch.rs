@@ -47,7 +47,15 @@ pub(crate) async fn perform(
             return Err(ledger.interrupted(stop.interrupted(request), SessionFate::Discarded));
         }
         ledger.statement_sending(index);
-        match drain(&plan.client, stop, &*plan.dialect, step.statement.sql(), RequestStage::Statement).await {
+        match drain(
+            &plan.client,
+            stop,
+            &*plan.dialect,
+            step.statement.sql(),
+            RequestStage::Statement,
+        )
+        .await
+        {
             Ok(written) => {
                 ledger.statement_confirmed(index);
                 report.push(written);
@@ -82,7 +90,12 @@ mod tests {
     }
 
     fn batch(steps: Vec<GuardedStatement>) -> WriteBatch {
-        WriteBatch::new(WriteKind::RowChanges, TableRef::unqualified("t"), steps, ForeignKeyMode::Enforced)
+        WriteBatch::new(
+            WriteKind::RowChanges,
+            TableRef::unqualified("t"),
+            steps,
+            ForeignKeyMode::Enforced,
+        )
     }
 
     #[test]

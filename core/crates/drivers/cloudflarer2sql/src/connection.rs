@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
+use tablepro_core::ddl::ColumnAttributes;
 use tablepro_core::ddl::{ColumnDefinition, InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{
@@ -15,7 +16,6 @@ use tablepro_core::{
     OwnedCalls, QueryResult, ReadOnlyRefusal, ReadStatement, ResultSink, RowLimit, ServerInfo, StopDelivery,
     StopReason, StreamSummary, TimeoutPhase, WorkspaceSettings, WriteBatch, WriteReport, bridged_sink,
 };
-use tablepro_core::ddl::ColumnAttributes;
 use tablepro_net::http::{HttpCall, RequestStage};
 use tokio::time::Instant;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
@@ -204,11 +204,10 @@ impl Connection for R2SqlConnection {
                 // R2 SQL has no default namespace, so the sidebar lists
                 // namespaces first and asks for each one's tables.
                 ObjectScope::DefaultSchema => Ok(Vec::new()),
-                ObjectScope::Schema(namespace) => {
-                    tables_in(&endpoint, &dialect, &namespace).await
-                }
+                ObjectScope::Schema(namespace) => tables_in(&endpoint, &dialect, &namespace).await,
                 ObjectScope::AllSchemas => {
-                    let namespaces = catalog::list_schemas(&endpoint.run(RequestStage::Statement, SHOW_NAMESPACES).await?)?;
+                    let namespaces =
+                        catalog::list_schemas(&endpoint.run(RequestStage::Statement, SHOW_NAMESPACES).await?)?;
                     let mut objects = Vec::new();
                     for namespace in namespaces {
                         objects.extend(tables_in(&endpoint, &dialect, &namespace.name).await?);
@@ -224,7 +223,9 @@ impl Connection for R2SqlConnection {
         let table = table.clone();
         let dialect = self.dialect.clone();
         self.read(self.statement_bounded(options), move |endpoint| async move {
-            let body = endpoint.run(RequestStage::Statement, &describe(&dialect, &table)).await?;
+            let body = endpoint
+                .run(RequestStage::Statement, &describe(&dialect, &table))
+                .await?;
             catalog::columns(&body)
         })
         .await
@@ -432,7 +433,10 @@ mod tests {
             name: "orders".to_owned(),
         };
 
-        assert_eq!(describe(&CloudflareR2SqlDialect, &table), "DESCRIBE \"sales\".\"orders\"");
+        assert_eq!(
+            describe(&CloudflareR2SqlDialect, &table),
+            "DESCRIBE \"sales\".\"orders\""
+        );
     }
 
     #[test]

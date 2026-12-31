@@ -178,7 +178,11 @@ impl EtcdClient {
         };
         let response = answered.map_err(|error| network_error(&error, stage))?;
         let status = response.status();
-        let limit = if status == StatusCode::OK { ANSWER_LIMIT } else { REFUSAL_LIMIT };
+        let limit = if status == StatusCode::OK {
+            ANSWER_LIMIT
+        } else {
+            REFUSAL_LIMIT
+        };
         Ok((status, collected(response, limit, stage).await?))
     }
 }

@@ -105,7 +105,9 @@ impl SnowflakeClient {
     /// never saw leaves the statement to its own timeout.
     pub(crate) async fn cancel(&self, handle: &str) -> Result<(), DriverError> {
         let path = format!("/api/v2/statements/{handle}/cancel");
-        let response = self.send(RequestStage::Statement, Method::POST, &path, None::<&()>).await?;
+        let response = self
+            .send(RequestStage::Statement, Method::POST, &path, None::<&()>)
+            .await?;
         // A cancel that is refused (the statement already ended) is not an
         // error the caller acts on.
         let _ = collected(response, REFUSAL_LIMIT, RequestStage::Statement).await;

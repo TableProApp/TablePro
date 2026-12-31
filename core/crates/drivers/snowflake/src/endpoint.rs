@@ -124,7 +124,9 @@ impl SnowflakeEndpoint {
         row_cap: Option<u64>,
         stop: &StopRequest,
     ) -> Result<Resultset, DriverError> {
-        let response = self.await_result(stage, self.client.submit(stage, request).await?, stop).await?;
+        let response = self
+            .await_result(stage, self.client.submit(stage, request).await?, stop)
+            .await?;
         let handle = response.statement_handle.clone();
         let columns = response.result_set_meta_data.row_type.clone();
         let partitions = response.result_set_meta_data.partition_info.len();
@@ -138,7 +140,11 @@ impl SnowflakeEndpoint {
                 break;
             };
             let more = self
-                .await_result(stage, self.client.fetch(stage, handle, Some(partition as u64)).await?, stop)
+                .await_result(
+                    stage,
+                    self.client.fetch(stage, handle, Some(partition as u64)).await?,
+                    stop,
+                )
                 .await?;
             rows.extend(more.data);
             partition += 1;
@@ -181,7 +187,12 @@ impl SnowflakeEndpoint {
         let request = self.request(sql, None);
         let stop = StopRequest::new();
         let result = self.run(stage, &request, Some(1), &stop).await?;
-        Ok(result.rows.into_iter().next().and_then(|row| row.into_iter().next()).flatten())
+        Ok(result
+            .rows
+            .into_iter()
+            .next()
+            .and_then(|row| row.into_iter().next())
+            .flatten())
     }
 }
 

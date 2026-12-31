@@ -43,7 +43,11 @@ impl Request {
         (segments.next()? == "collections")
             .then(|| segments.next())
             .flatten()
-            .map(|name| percent_encoding::percent_decode_str(name).decode_utf8_lossy().into_owned())
+            .map(|name| {
+                percent_encoding::percent_decode_str(name)
+                    .decode_utf8_lossy()
+                    .into_owned()
+            })
     }
 }
 

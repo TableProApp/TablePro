@@ -22,7 +22,10 @@
 //! reaches it through a local relay rather than a stream handed in. The
 //! design is in `endpoint.rs`.
 
-#![expect(dead_code, reason = "design scaffolding; wired once the core gains a graph model, see the crate doc")]
+#![expect(
+    dead_code,
+    reason = "design scaffolding; wired once the core gains a graph model, see the crate doc"
+)]
 
 mod capabilities;
 mod connection;

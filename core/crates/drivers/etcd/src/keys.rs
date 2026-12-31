@@ -26,7 +26,11 @@ const SCAN_STEP: i64 = 10_000;
 const VALUE_WINDOW_BYTES: usize = 1024 * 1024;
 
 /// The keys `scan` matches, each listed as a String key.
-pub(crate) async fn scan_keys(client: &EtcdClient, scan: &KeyScan, stage: RequestStage) -> Result<KeyListing, DriverError> {
+pub(crate) async fn scan_keys(
+    client: &EtcdClient,
+    scan: &KeyScan,
+    stage: RequestStage,
+) -> Result<KeyListing, DriverError> {
     let (names, complete) = walk(client, scan, stage).await?;
     let keys = names
         .into_iter()
@@ -123,7 +127,11 @@ pub(crate) async fn read_key(
         // etcd expires a key only through its lease, whose own time to
         // live a later call would read; a leased key's remaining time is
         // not known from the value alone.
-        ttl: if lease == "0" { KeyTtl::Persistent } else { KeyTtl::Unknown },
+        ttl: if lease == "0" {
+            KeyTtl::Persistent
+        } else {
+            KeyTtl::Unknown
+        },
         length: Some(length),
         rows,
         next: None,
@@ -218,7 +226,11 @@ fn glob_match(pattern: &[u8], text: &[u8]) -> bool {
                 },
             },
             Some(&byte) => {
-                let literal = if byte == b'\\' { *pattern.get(p + 1).unwrap_or(&b'\\') } else { byte };
+                let literal = if byte == b'\\' {
+                    *pattern.get(p + 1).unwrap_or(&b'\\')
+                } else {
+                    byte
+                };
                 let step = if byte == b'\\' { 2 } else { 1 };
                 if text[t] == literal {
                     p += step;

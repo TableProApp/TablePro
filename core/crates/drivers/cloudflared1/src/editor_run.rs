@@ -74,12 +74,7 @@ pub(crate) struct EditorRun {
 
 impl EditorRun {
     /// Run the text's statements in order, up to the first that fails.
-    pub(crate) async fn run(
-        &self,
-        sql: &UserSql,
-        options: &RunOptions,
-        sink: &mut dyn ResultSink,
-    ) -> Result<(), Halt> {
+    pub(crate) async fn run(&self, sql: &UserSql, options: &RunOptions, sink: &mut dyn ResultSink) -> Result<(), Halt> {
         let mut emitter = ReadEmitter::new(sink);
         for statement in split_statements(sql.as_str()) {
             let ran = self.run_one(statement, options.row_limit, &mut emitter).await;

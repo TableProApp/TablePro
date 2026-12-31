@@ -55,7 +55,10 @@ impl QdrantEndpoint {
             tls_requested: self.route.tls_requested(),
         };
         let attempt = self.certificate_requests.attempt();
-        let answered = self.http.send_within(Method::GET, "/collections", None, stage, bound).await;
+        let answered = self
+            .http
+            .send_within(Method::GET, "/collections", None, stage, bound)
+            .await;
         let collections = match answered {
             Ok(answer) => answer,
             Err(error) => {
@@ -91,7 +94,11 @@ impl QdrantEndpoint {
         if answered.ok() {
             return Ok(());
         }
-        Err(crate::errors::status_error(answered.status, &answered.body, RequestStage::Statement))
+        Err(crate::errors::status_error(
+            answered.status,
+            &answered.body,
+            RequestStage::Statement,
+        ))
     }
 
     /// A stream that closed may be the transport's doing, such as an SSH

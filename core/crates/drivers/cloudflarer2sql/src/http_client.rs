@@ -70,7 +70,8 @@ impl HttpClient {
         let query = format!("{}{path}", route.service_url())
             .parse::<Uri>()
             .map_err(|error| DriverError::Protocol(format!("the R2 SQL query URL is not valid: {error}")))?;
-        let mut authorization = HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| DriverError::auth(None))?;
+        let mut authorization =
+            HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| DriverError::auth(None))?;
         authorization.set_sensitive(true);
         let agent = format!("{APPLICATION_NAME}/{}", environment.client_version);
         let client = Self {
@@ -99,7 +100,11 @@ impl HttpClient {
         };
         let response = answered.map_err(|error| network_error(&error, stage))?;
         let status = response.status();
-        let limit = if status == StatusCode::OK { REPLY_LIMIT } else { REFUSAL_LIMIT };
+        let limit = if status == StatusCode::OK {
+            REPLY_LIMIT
+        } else {
+            REFUSAL_LIMIT
+        };
         Ok((status, collected(response, limit, stage).await?))
     }
 }

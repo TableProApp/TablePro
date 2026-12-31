@@ -8,7 +8,9 @@ pub(crate) const DEFAULT_PORT: u16 = 11_211;
 
 pub(crate) static CAPABILITIES: DriverCapabilities = DriverCapabilities {
     data_model: DataModel::KeyValue,
-    endpoint: EndpointKind::Network { default_port: DEFAULT_PORT },
+    endpoint: EndpointKind::Network {
+        default_port: DEFAULT_PORT,
+    },
     auth_modes: &[AuthMode::Password],
     // Default Memcached takes no login; a server started with `-Y` reads
     // the username and password from one `set`, so neither is required

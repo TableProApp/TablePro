@@ -66,8 +66,8 @@ impl GatewayFault {
 pub(crate) fn refused(status: StatusCode, body: &[u8]) -> DriverError {
     let fault = GatewayFault::decode(status, body);
     let diagnostics = ServerDiagnostics::new(None, fault.message.as_str());
-    let authentication = fault.grpc_code == Some(UNAUTHENTICATED)
-        || matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN);
+    let authentication =
+        fault.grpc_code == Some(UNAUTHENTICATED) || matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN);
     match authentication {
         true => DriverError::auth(Some(diagnostics)),
         false => DriverError::reported(diagnostics),

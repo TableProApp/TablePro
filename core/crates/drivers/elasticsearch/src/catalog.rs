@@ -64,7 +64,9 @@ impl Catalog<'_> {
     /// Every open index, each as a table. Indices whose name starts with a
     /// dot are Elasticsearch's own and are left out.
     pub(crate) async fn indices(&self) -> Result<Vec<ObjectInfo>, DriverError> {
-        let body = self.get("/_cat/indices?format=json&bytes=b&h=index,docs.count,store.size,status").await?;
+        let body = self
+            .get("/_cat/indices?format=json&bytes=b&h=index,docs.count,store.size,status")
+            .await?;
         let listed: Vec<CatIndex> = serde_json::from_slice(&body)
             .map_err(|error| DriverError::Protocol(format!("the index list could not be read: {error}")))?;
         let mut objects: Vec<ObjectInfo> = listed
@@ -112,7 +114,10 @@ impl Catalog<'_> {
     /// The index's store size, from `_cat/indices`.
     pub(crate) async fn table_info(&self, index: &str) -> Result<TableInfo, DriverError> {
         let body = self
-            .get(&format!("/_cat/indices/{}?format=json&bytes=b&h=index,store.size", encode(index)))
+            .get(&format!(
+                "/_cat/indices/{}?format=json&bytes=b&h=index,store.size",
+                encode(index)
+            ))
             .await?;
         let listed: Vec<CatIndex> = serde_json::from_slice(&body).unwrap_or_default();
         let total = listed
@@ -146,7 +151,10 @@ fn meta_column(name: &str, es_type: &str, primary_key: bool) -> ColumnInfo {
 /// The leaf fields of every mapping in a `_mapping` answer, flattened to
 /// dotted paths and sorted. A single value's type is each document's own,
 /// so the mapping's declared type is the column's user-facing name only.
-#[expect(clippy::disallowed_methods, reason = "reads named mapping fields; key order is irrelevant")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "reads named mapping fields; key order is irrelevant"
+)]
 fn mapping_columns(root: &Value) -> Vec<ColumnInfo> {
     let mut names: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
     if let Some(indices) = root.as_object() {

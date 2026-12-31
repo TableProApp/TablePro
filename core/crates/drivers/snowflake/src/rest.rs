@@ -138,10 +138,13 @@ mod tests {
         assert_eq!(response.result_set_meta_data.partition_info.len(), 1);
         assert_eq!(response.result_set_meta_data.row_type[0].kind, "fixed");
         assert_eq!(response.result_set_meta_data.row_type[0].scale, Some(0));
-        assert_eq!(response.data, vec![
-            vec![Some("1".to_owned()), Some("a".to_owned())],
-            vec![Some("2".to_owned()), None],
-        ]);
+        assert_eq!(
+            response.data,
+            vec![
+                vec![Some("1".to_owned()), Some("a".to_owned())],
+                vec![Some("2".to_owned()), None],
+            ]
+        );
         assert_eq!(response.statement_handle.as_deref(), Some("h"));
     }
 

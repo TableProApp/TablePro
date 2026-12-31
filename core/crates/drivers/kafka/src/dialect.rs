@@ -103,6 +103,9 @@ mod tests {
 
     #[test]
     fn a_browse_read_is_kept_in_the_history() {
-        assert_eq!(KafkaDialect.history_recording("topic messages"), HistoryRecording::Record);
+        assert_eq!(
+            KafkaDialect.history_recording("topic messages"),
+            HistoryRecording::Record
+        );
     }
 }

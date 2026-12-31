@@ -74,10 +74,12 @@ pub(crate) fn statement_results(result: Value) -> Vec<StatementResult> {
     match result {
         Value::Array(entries) => entries
             .into_iter()
-            .map(|entry| serde_json::from_value(entry).unwrap_or(StatementResult {
-                status: "OK".to_owned(),
-                result: Value::Null,
-            }))
+            .map(|entry| {
+                serde_json::from_value(entry).unwrap_or(StatementResult {
+                    status: "OK".to_owned(),
+                    result: Value::Null,
+                })
+            })
             .collect(),
         other => vec![StatementResult {
             status: "OK".to_owned(),

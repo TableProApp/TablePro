@@ -28,11 +28,7 @@ pub(crate) struct WeaviateEditorSession {
 }
 
 impl WeaviateEditorSession {
-    pub(crate) fn open(
-        endpoint: Arc<WeaviateEndpoint>,
-        read_only: bool,
-        options: EditorSessionOptions,
-    ) -> Arc<Self> {
+    pub(crate) fn open(endpoint: Arc<WeaviateEndpoint>, read_only: bool, options: EditorSessionOptions) -> Arc<Self> {
         Arc::new(Self {
             id: EditorSessionId::new(),
             endpoint,

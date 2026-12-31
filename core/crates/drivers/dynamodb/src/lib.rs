@@ -26,7 +26,10 @@
 //!   codes stable through `DriverError`. Until then the error mapping
 //!   classifies by category without a stable code.
 
-#![expect(dead_code, reason = "first-pass scope; wired once the core changes above land, see the crate doc")]
+#![expect(
+    dead_code,
+    reason = "first-pass scope; wired once the core changes above land, see the crate doc"
+)]
 
 mod capabilities;
 mod endpoint;

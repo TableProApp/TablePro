@@ -27,7 +27,10 @@ pub(crate) async fn run(
     if read_only && !reads_only(sql.as_str()) {
         return RunEnd::Failed(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
     }
-    let deadline = options.deadline.or(statement_timeout).map(|limit| Instant::now() + limit);
+    let deadline = options
+        .deadline
+        .or(statement_timeout)
+        .map(|limit| Instant::now() + limit);
     let request = StopRequest::new();
     let watcher = {
         let request = request.clone();
@@ -41,7 +44,12 @@ pub(crate) async fn run(
     };
     let body = endpoint.request(sql.as_str(), deadline);
     let outcome = endpoint
-        .run(RequestStage::Statement, &body, Some(options.row_limit.get() + 1), &request)
+        .run(
+            RequestStage::Statement,
+            &body,
+            Some(options.row_limit.get() + 1),
+            &request,
+        )
         .await;
     watcher.abort();
     match outcome {
@@ -73,7 +81,12 @@ mod tests {
         for read in ["SELECT 1", "WITH c AS (SELECT 1 AS a) SELECT a FROM c"] {
             assert!(reads_only(read), "{read}");
         }
-        for write in ["DELETE FROM t", "DROP TABLE t", "UPDATE t SET a = 1", "SELECT 1; DELETE FROM t"] {
+        for write in [
+            "DELETE FROM t",
+            "DROP TABLE t",
+            "UPDATE t SET a = 1",
+            "SELECT 1; DELETE FROM t",
+        ] {
             assert!(!reads_only(write), "{write}");
         }
     }

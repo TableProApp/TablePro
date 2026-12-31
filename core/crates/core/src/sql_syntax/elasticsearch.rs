@@ -64,7 +64,11 @@ fn access(block: &str) -> StatementAccess {
 
 /// The last `/`-separated segment of a path, without its query string.
 fn last_segment(path: &str) -> Option<&str> {
-    path.split('?').next().unwrap_or(path).rsplit('/').find(|segment| !segment.is_empty())
+    path.split('?')
+        .next()
+        .unwrap_or(path)
+        .rsplit('/')
+        .find(|segment| !segment.is_empty())
 }
 
 #[cfg(test)]

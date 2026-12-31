@@ -60,12 +60,13 @@ impl SqlDialect for CloudflareR2SqlDialect {
     fn placeholder(&self, _ordinal: usize, value: Value, target: BindTarget<'_>) -> Result<Placeholder, BindError> {
         let sql = match target {
             BindTarget::Pattern => string_literal(&text_of(&value)),
-            BindTarget::Column(column) => self
-                .literal(&value, &column.column_type)
-                .map_err(|_| BindError::Unrepresentable {
-                    expected: "a value with an R2 SQL literal form",
-                    found: value.variant_name(),
-                })?,
+            BindTarget::Column(column) => {
+                self.literal(&value, &column.column_type)
+                    .map_err(|_| BindError::Unrepresentable {
+                        expected: "a value with an R2 SQL literal form",
+                        found: value.variant_name(),
+                    })?
+            }
             BindTarget::EngineRowId(_) => {
                 return Err(BindError::Unrepresentable {
                     expected: "an R2 SQL value",

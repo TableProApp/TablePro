@@ -85,7 +85,9 @@ impl SurrealClient {
         variables: Json,
     ) -> Result<Vec<StatementResult>, DriverError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let result = self.call(stage, scope, QueryBody::new(id, statement, variables)).await?;
+        let result = self
+            .call(stage, scope, QueryBody::new(id, statement, variables))
+            .await?;
         Ok(crate::rpc::statement_results(result))
     }
 
@@ -102,7 +104,12 @@ impl SurrealClient {
 
     /// One RPC round trip. The scope headers go on every request so a
     /// query tab that moved namespace or database is honoured.
-    async fn call(&self, stage: RequestStage, scope: &Scope, body: QueryBody) -> Result<serde_json::Value, DriverError> {
+    async fn call(
+        &self,
+        stage: RequestStage,
+        scope: &Scope,
+        body: QueryBody,
+    ) -> Result<serde_json::Value, DriverError> {
         let body = serde_json::to_vec(&body)
             .map_err(|error| DriverError::Protocol(format!("a request could not be written: {error}")))?;
         let mut request = Request::builder()

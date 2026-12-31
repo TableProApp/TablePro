@@ -121,7 +121,12 @@ mod tests {
     use super::*;
 
     fn batch(foreign_keys: ForeignKeyMode) -> WriteBatch {
-        WriteBatch::new(WriteKind::RowChanges, TableRef::unqualified("t"), Vec::new(), foreign_keys)
+        WriteBatch::new(
+            WriteKind::RowChanges,
+            TableRef::unqualified("t"),
+            Vec::new(),
+            foreign_keys,
+        )
     }
 
     #[test]

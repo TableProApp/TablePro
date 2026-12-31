@@ -52,7 +52,11 @@ pub(crate) fn last_value(results: Vec<StatementResult>) -> Result<Json, DriverEr
     if let Some(failure) = results.iter().find(|result| result.is_failure()) {
         return Err(statement_error(failure));
     }
-    Ok(results.into_iter().next_back().map(|result| result.result).unwrap_or(Json::Null))
+    Ok(results
+        .into_iter()
+        .next_back()
+        .map(|result| result.result)
+        .unwrap_or(Json::Null))
 }
 
 #[cfg(test)]

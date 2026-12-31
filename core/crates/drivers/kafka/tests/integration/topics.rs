@@ -27,7 +27,10 @@ async fn the_sidebar_lists_topics_as_streams() {
     let listing = connection.scan_keys(&scan, within(CALL)).await.expect("a listing");
 
     assert!(
-        listing.keys.iter().all(|key| key.kind == ObjectKind::Key(KeyKind::Stream)),
+        listing
+            .keys
+            .iter()
+            .all(|key| key.kind == ObjectKind::Key(KeyKind::Stream)),
         "a topic was listed as something other than a stream"
     );
     connection.close().await.expect("closed");

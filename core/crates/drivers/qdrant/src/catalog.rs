@@ -51,7 +51,10 @@ pub(crate) async fn columns(
     collection: &str,
     stop: &StopRequest,
 ) -> Result<Vec<ColumnInfo>, DriverError> {
-    #[expect(clippy::disallowed_types, reason = "outgoing scroll request body; key order is irrelevant")]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "outgoing scroll request body; key order is irrelevant"
+    )]
     let body = json!({ "limit": SAMPLE_POINTS, "with_payload": true, "with_vector": true });
     let answer = http
         .send(
@@ -73,14 +76,23 @@ pub(crate) async fn estimate(
     stop: &StopRequest,
 ) -> Result<TableEstimate, DriverError> {
     let answer = http
-        .send(Method::GET, &collection_path(collection), None, RequestStage::Statement, stop)
+        .send(
+            Method::GET,
+            &collection_path(collection),
+            None,
+            RequestStage::Statement,
+            stop,
+        )
         .await?;
     let result = answer.result(RequestStage::Statement)?;
     let rows = result
         .get("points_count")
         .and_then(serde_json::Value::as_u64)
         .map_or(RowCountEstimate::Unknown, RowCountEstimate::Exact);
-    Ok(TableEstimate { rows, heap_blocks: None })
+    Ok(TableEstimate {
+        rows,
+        heap_blocks: None,
+    })
 }
 
 /// `/collections/<name>`, the name percent-encoded so a slash or space

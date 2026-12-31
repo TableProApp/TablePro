@@ -169,7 +169,8 @@ impl Connection for WeaviateConnection {
     }
 
     async fn list_objects(&self, _scope: &ObjectScope, options: CallOptions) -> Result<Vec<ObjectInfo>, DriverError> {
-        self.bounded(options, catalog::collections(self.endpoint.client())).await
+        self.bounded(options, catalog::collections(self.endpoint.client()))
+            .await
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {

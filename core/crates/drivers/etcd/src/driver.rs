@@ -49,6 +49,10 @@ impl DatabaseDriver for EtcdDriver {
             () = cancel.cancelled() => return Err(DriverError::Cancelled),
             identified = endpoint.identify() => identified?,
         };
-        Ok(Arc::new(EtcdConnection::new(endpoint, options.workspace_settings, server)))
+        Ok(Arc::new(EtcdConnection::new(
+            endpoint,
+            options.workspace_settings,
+            server,
+        )))
     }
 }

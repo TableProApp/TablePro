@@ -70,7 +70,12 @@ impl<'a> QueryCycle<'a> {
             self.had_result_set = true;
             let (names, types): (Vec<ResultColumn>, Vec<String>) = columns
                 .into_iter()
-                .map(|column| (result_column(self.dialect, &column.name, &column.type_name), column.type_name))
+                .map(|column| {
+                    (
+                        result_column(self.dialect, &column.name, &column.type_name),
+                        column.type_name,
+                    )
+                })
                 .unzip();
             self.columns_to_emit = Some(names.into());
             self.types = Some(types);
@@ -122,7 +127,9 @@ impl<'a> QueryCycle<'a> {
     }
 
     pub(crate) fn written_rows(&self) -> Option<u64> {
-        self.update_count.and_then(|count| u64::try_from(count).ok()).filter(|rows| *rows > 0)
+        self.update_count
+            .and_then(|count| u64::try_from(count).ok())
+            .filter(|rows| *rows > 0)
     }
 }
 

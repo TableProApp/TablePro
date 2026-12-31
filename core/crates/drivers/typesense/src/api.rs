@@ -118,14 +118,19 @@ impl TypesenseApi {
 
     /// The server's version, read from `/debug`.
     pub(crate) async fn version(&self) -> Result<String, DriverError> {
-        let body = self.get(RequestStage::Login { tls_requested: false }, "/debug", METADATA_LIMIT).await?;
-        let debug: Debug = serde_json::from_slice(&body)
-            .map_err(|error| DriverError::Protocol(format!("the server's `/debug` answer could not be read: {error}")))?;
+        let body = self
+            .get(RequestStage::Login { tls_requested: false }, "/debug", METADATA_LIMIT)
+            .await?;
+        let debug: Debug = serde_json::from_slice(&body).map_err(|error| {
+            DriverError::Protocol(format!("the server's `/debug` answer could not be read: {error}"))
+        })?;
         Ok(debug.version)
     }
 
     pub(crate) async fn collections(&self) -> Result<Vec<Collection>, DriverError> {
-        let body = self.get(RequestStage::Statement, "/collections", METADATA_LIMIT).await?;
+        let body = self
+            .get(RequestStage::Statement, "/collections", METADATA_LIMIT)
+            .await?;
         serde_json::from_slice(&body)
             .map_err(|error| DriverError::Protocol(format!("the collection list could not be read: {error}")))
     }

@@ -51,7 +51,10 @@ impl Operation {
     /// `BatchExecuteStatement` carry PartiQL, so they are classified from
     /// the statement, not here.
     pub fn is_read(self) -> bool {
-        matches!(self, Self::ListTables | Self::DescribeTable | Self::Scan | Self::Query | Self::GetItem)
+        matches!(
+            self,
+            Self::ListTables | Self::DescribeTable | Self::Scan | Self::Query | Self::GetItem
+        )
     }
 }
 
@@ -74,7 +77,9 @@ fn first_keyword(statement: &str) -> Option<&str> {
             break;
         }
     }
-    rest.split(|c: char| c.is_whitespace() || c == '(').next().filter(|word| !word.is_empty())
+    rest.split(|c: char| c.is_whitespace() || c == '(')
+        .next()
+        .filter(|word| !word.is_empty())
 }
 
 #[cfg(test)]
@@ -84,7 +89,10 @@ mod tests {
     #[test]
     fn a_target_header_names_the_operation() {
         assert_eq!(Operation::ListTables.target(), "DynamoDB_20120810.ListTables");
-        assert_eq!(Operation::ExecuteStatement.target(), "DynamoDB_20120810.ExecuteStatement");
+        assert_eq!(
+            Operation::ExecuteStatement.target(),
+            "DynamoDB_20120810.ExecuteStatement"
+        );
     }
 
     #[test]

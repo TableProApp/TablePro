@@ -87,7 +87,10 @@ mod tests {
         );
 
         assert_eq!(error.category(), ErrorCategory::Authentication);
-        assert_eq!(message(&error), "security_exception: missing authentication credentials");
+        assert_eq!(
+            message(&error),
+            "security_exception: missing authentication credentials"
+        );
     }
 
     #[test]

@@ -74,7 +74,10 @@ mod tests {
 
     #[test]
     fn a_rich_error_answer_keeps_its_text() {
-        let error = statement(400, r#"{"status":{"error":"Wrong input: Not existing vector name"},"time":0.0}"#);
+        let error = statement(
+            400,
+            r#"{"status":{"error":"Wrong input: Not existing vector name"},"time":0.0}"#,
+        );
 
         let DriverError::Server(diagnostics) = &error else {
             panic!("got {error:?}");

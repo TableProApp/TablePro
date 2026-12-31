@@ -51,13 +51,15 @@ impl SqlDialect for BigQueryDialect {
             BindTarget::Column(column) => Some(&column.column_type),
             BindTarget::Pattern | BindTarget::EngineRowId(_) => None,
         };
-        let sql = self.literal(&value, column.unwrap_or(&ColumnType::unknown())).map_err(|error| match error {
-            LiteralError::Unrepresentable { found } => BindError::Unrepresentable {
-                expected: "a GoogleSQL literal",
-                found,
-            },
-            LiteralError::Undecodable { reason } => BindError::Undecodable { reason },
-        })?;
+        let sql = self
+            .literal(&value, column.unwrap_or(&ColumnType::unknown()))
+            .map_err(|error| match error {
+                LiteralError::Unrepresentable { found } => BindError::Unrepresentable {
+                    expected: "a GoogleSQL literal",
+                    found,
+                },
+                LiteralError::Undecodable { reason } => BindError::Undecodable { reason },
+            })?;
         Ok(Placeholder::inline(sql))
     }
 
@@ -185,7 +187,12 @@ mod tests {
 
     #[test]
     fn a_string_literal_escapes_quotes_and_control_characters() {
-        assert_eq!(BigQueryDialect.literal(&Value::Text("a'b\n".to_owned()), &ColumnType::unknown()).unwrap(), "'a\\'b\\n'");
+        assert_eq!(
+            BigQueryDialect
+                .literal(&Value::Text("a'b\n".to_owned()), &ColumnType::unknown())
+                .unwrap(),
+            "'a\\'b\\n'"
+        );
     }
 
     #[test]
@@ -205,6 +212,11 @@ mod tests {
 
     #[test]
     fn bytes_become_a_hex_byte_string() {
-        assert_eq!(BigQueryDialect.literal(&Value::Bytes(vec![0, 255]), &ColumnType::unknown()).unwrap(), "b'\\x00\\xff'");
+        assert_eq!(
+            BigQueryDialect
+                .literal(&Value::Bytes(vec![0, 255]), &ColumnType::unknown())
+                .unwrap(),
+            "b'\\x00\\xff'"
+        );
     }
 }

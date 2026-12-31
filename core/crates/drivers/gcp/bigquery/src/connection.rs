@@ -4,9 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use tablepro_core::column::ColumnDefault;
-use tablepro_core::ddl::{
-    ColumnAttributes, ColumnDefinition, InboundForeignKey, OutboundForeignKey, TableDefinition,
-};
+use tablepro_core::ddl::{ColumnAttributes, ColumnDefinition, InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{
     IndexInfo, ObjectInfo, ObjectKind, ObjectScope, RowCountEstimate, RowIdentity, SchemaInfo, TableEstimate, TableRef,
@@ -122,14 +120,19 @@ impl BigQueryConnection {
         let api = self.api.clone();
         let outcome = self
             .calls
-            .run_read(options, HttpCall::new(), Arc::new(RequestStop), move |call, request| async move {
-                let result = tokio::select! {
-                    biased;
-                    result = work(api) => result,
-                    () = request.requested() => Err(stop_cause(request.reason())),
-                };
-                (call, result)
-            })
+            .run_read(
+                options,
+                HttpCall::new(),
+                Arc::new(RequestStop),
+                move |call, request| async move {
+                    let result = tokio::select! {
+                        biased;
+                        result = work(api) => result,
+                        () = request.requested() => Err(stop_cause(request.reason())),
+                    };
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome)
     }
@@ -169,7 +172,8 @@ impl Connection for BigQueryConnection {
     /// Listing datasets is a free metadata call, so it proves the token
     /// without charging for a query.
     async fn probe(&self, options: CallOptions) -> Result<(), DriverError> {
-        self.read(options, move |api| async move { api.list_datasets().await.map(|_| ()) }).await
+        self.read(options, move |api| async move { api.list_datasets().await.map(|_| ()) })
+            .await
     }
 
     async fn list_schemas(&self, options: CallOptions) -> Result<Vec<SchemaInfo>, DriverError> {
@@ -304,7 +308,10 @@ impl Connection for BigQueryConnection {
                 .num_rows
                 .and_then(|count| count.parse::<u64>().ok())
                 .map_or(RowCountEstimate::Unknown, RowCountEstimate::Exact);
-            Ok(TableEstimate { rows, heap_blocks: None })
+            Ok(TableEstimate {
+                rows,
+                heap_blocks: None,
+            })
         })
         .await
     }
@@ -366,7 +373,9 @@ impl Connection for BigQueryConnection {
             let response = run_query(&api, sql, None, timeout_ms).await?;
             let total = response.total_rows.as_ref().and_then(|count| count.parse::<u64>().ok());
             emit(response, None, sink.as_mut()).await?;
-            Ok(StreamSummary { rows: total.unwrap_or(0) })
+            Ok(StreamSummary {
+                rows: total.unwrap_or(0),
+            })
         })
         .await
     }
@@ -390,11 +399,7 @@ impl Connection for BigQueryConnection {
         _cancel: CancellationToken,
     ) -> Result<Arc<dyn EditorSession>, DriverError> {
         self.ensure_open()?;
-        Ok(BigQueryEditorSession::open(
-            self.api.clone(),
-            self.settings,
-            options,
-        ))
+        Ok(BigQueryEditorSession::open(self.api.clone(), self.settings, options))
     }
 
     async fn close(&self) -> Result<(), DriverError> {
@@ -460,7 +465,12 @@ pub(crate) async fn emit(
         _ => Truncation::Complete,
     };
     let retained = rows.len() as u64;
-    if retained > 0 && sink.accept(ResultEvent::Rows(ResultBatch::with_rows(width, rows))).await == SinkFlow::ConsumerGone {
+    if retained > 0
+        && sink
+            .accept(ResultEvent::Rows(ResultBatch::with_rows(width, rows)))
+            .await
+            == SinkFlow::ConsumerGone
+    {
         return Err(DriverError::Cancelled);
     }
     if truncation == Truncation::ReadPastLimit {

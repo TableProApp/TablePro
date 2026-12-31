@@ -15,7 +15,9 @@ impl Command {
     }
 
     fn has_flag(&self, flag: &str) -> bool {
-        self.tokens.iter().any(|token| token == flag || token.starts_with(&format!("{flag}=")))
+        self.tokens
+            .iter()
+            .any(|token| token == flag || token.starts_with(&format!("{flag}=")))
     }
 }
 
@@ -227,7 +229,10 @@ mod tests {
     #[test]
     fn a_line_splits_into_tokens_with_quotes_and_escapes() {
         assert_eq!(tokenize("get /a/b").unwrap(), vec!["get", "/a/b"]);
-        assert_eq!(tokenize(r#"put "a key" "a\nvalue""#).unwrap(), vec!["put", "a key", "a\nvalue"]);
+        assert_eq!(
+            tokenize(r#"put "a key" "a\nvalue""#).unwrap(),
+            vec!["put", "a key", "a\nvalue"]
+        );
         assert_eq!(tokenize("get 'raw \\n'").unwrap(), vec!["get", "raw \\n"]);
         assert_eq!(tokenize(r#"get "open"#), None);
     }

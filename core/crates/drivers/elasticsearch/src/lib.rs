@@ -20,7 +20,10 @@
 //! dispatches on and the `ServerCode::Elasticsearch` the errors carry are
 //! additions to `tablepro-core`; see `core/docs/drivers/elasticsearch.md`.
 
-#![expect(dead_code, reason = "first pass; error and wire fields are wired as the query layer lands")]
+#![expect(
+    dead_code,
+    reason = "first pass; error and wire fields are wired as the query layer lands"
+)]
 
 mod auth;
 mod capabilities;

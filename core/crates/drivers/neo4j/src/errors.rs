@@ -93,7 +93,11 @@ mod tests {
             panic!("a server error");
         };
 
-        assert!(diagnostics.message.starts_with("Neo.ClientError.Statement.SyntaxError: "));
+        assert!(
+            diagnostics
+                .message
+                .starts_with("Neo.ClientError.Statement.SyntaxError: ")
+        );
         assert!(diagnostics.code.is_none(), "no ServerCode::Neo4j yet");
     }
 

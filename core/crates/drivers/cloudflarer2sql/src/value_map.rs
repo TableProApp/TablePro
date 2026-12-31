@@ -66,11 +66,7 @@ fn mapping(type_name: &str) -> Option<Mapping> {
             },
             ReadKind::Text,
         ),
-        "bool" | "boolean" => entry(
-            "BOOLEAN",
-            ColumnKind::Bool(BoolStorage::Native),
-            ReadKind::Boolean,
-        ),
+        "bool" | "boolean" => entry("BOOLEAN", ColumnKind::Bool(BoolStorage::Native), ReadKind::Boolean),
         "utf8" | "largeutf8" | "utf8view" | "string" | "text" => entry("TEXT", text(), ReadKind::Text),
         "bytes" | "binary" | "largebinary" | "binaryview" | "fixedsizebinary" => entry(
             "BINARY",

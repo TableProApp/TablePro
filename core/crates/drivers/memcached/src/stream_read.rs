@@ -20,13 +20,17 @@ pub(crate) async fn stream(
     stop: &StopRequest,
 ) -> Result<StreamSummary, DriverError> {
     let ReadStatement::User(text) = read else {
-        return Err(DriverError::Unsupported { feature: UnsupportedFeature::Tables });
+        return Err(DriverError::Unsupported {
+            feature: UnsupportedFeature::Tables,
+        });
     };
     let mut commands = Vec::new();
     for lexed in split_commands(text.as_str()) {
         let arguments = lexed.values.map_err(invalid_arguments)?;
         if let EditorUse::Refused(command) = editor_use(&arguments) {
-            return Err(DriverError::Unsupported { feature: UnsupportedFeature::EditorCommand { command } });
+            return Err(DriverError::Unsupported {
+                feature: UnsupportedFeature::EditorCommand { command },
+            });
         }
         if command_access(&arguments) != StatementAccess::Read {
             return Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));

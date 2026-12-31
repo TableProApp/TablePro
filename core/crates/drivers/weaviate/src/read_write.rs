@@ -30,7 +30,10 @@ pub(crate) fn parse(text: &str) -> Option<Request> {
         return Some(Request::GraphQl(trimmed.to_owned()));
     }
     let (head, body) = match trimmed.split_once('\n') {
-        Some((head, rest)) => (head.trim(), Some(rest.trim().to_owned()).filter(|body| !body.is_empty())),
+        Some((head, rest)) => (
+            head.trim(),
+            Some(rest.trim().to_owned()).filter(|body| !body.is_empty()),
+        ),
         None => (trimmed, None),
     };
     let (method, path) = head.split_once(char::is_whitespace)?;

@@ -78,13 +78,19 @@ mod tests {
 
     #[test]
     fn a_repeated_field_names_an_array_type() {
-        assert_eq!(column_type(&field("tags", "STRING", Some("REPEATED"))).name, "ARRAY<STRING>");
+        assert_eq!(
+            column_type(&field("tags", "STRING", Some("REPEATED"))).name,
+            "ARRAY<STRING>"
+        );
     }
 
     #[test]
     fn a_row_pads_short_output_with_nulls() {
         let row: Row = serde_json::from_value(serde_json::json!({"f": [{"v": "7"}, {"v": null}]})).unwrap();
-        assert_eq!(decode_row(row, 3), vec![Value::Text("7".to_owned()), Value::Null, Value::Null]);
+        assert_eq!(
+            decode_row(row, 3),
+            vec![Value::Text("7".to_owned()), Value::Null, Value::Null]
+        );
     }
 
     #[test]

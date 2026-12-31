@@ -88,7 +88,12 @@ impl SqlDialect for SnowflakeDialect {
     }
 
     fn row_value_after(&self, keys: &[String], markers: &[String], direction: KeysetDirection) -> String {
-        format!("({}) {} ({})", keys.join(", "), direction.comparison(), markers.join(", "))
+        format!(
+            "({}) {} ({})",
+            keys.join(", "),
+            direction.comparison(),
+            markers.join(", ")
+        )
     }
 
     fn engine_row_id(&self, _id: tablepro_core::meta::EngineRowId) -> Option<String> {
@@ -126,7 +131,10 @@ pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
         Value::Text(text) => Ok(quote_text(text)),
         // Snowflake has no X'..' literal; a binary value is a hex string
         // cast to BINARY.
-        Value::Bytes(bytes) => Ok(format!("TO_BINARY('{}', 'HEX')", tablepro_core::hex::encode_lower(bytes))),
+        Value::Bytes(bytes) => Ok(format!(
+            "TO_BINARY('{}', 'HEX')",
+            tablepro_core::hex::encode_lower(bytes)
+        )),
         other => tablepro_core::export::value_to_text(other)
             .map(|text| quote_text(&text))
             .ok_or(LiteralError::Unrepresentable {

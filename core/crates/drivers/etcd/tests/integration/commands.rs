@@ -1,7 +1,7 @@
 //! A round trip of the editor and the keyspace against a real etcd.
 
-use tablepro_core::keyspace::{KeyScan, KeyWindow};
 use tablepro_core::Value;
+use tablepro_core::keyspace::{KeyScan, KeyWindow};
 
 use crate::support::{self, CALL, editor, run, within};
 
@@ -35,10 +35,17 @@ async fn put_get_scan_read_and_delete_round_trip() {
         .await
         .expect("a read")
         .expect("the key exists");
-    assert_eq!(page.rows.rows.first().and_then(|row| row.first()), Some(&Value::Text("hello".to_owned())));
+    assert_eq!(
+        page.rows.rows.first().and_then(|row| row.first()),
+        Some(&Value::Text("hello".to_owned()))
+    );
 
     let (deleted, _) = run(session.as_ref(), &format!("del {key}")).await;
-    assert!(matches!(deleted.end, tablepro_core::RunEnd::Completed), "{:?}", deleted.end);
+    assert!(
+        matches!(deleted.end, tablepro_core::RunEnd::Completed),
+        "{:?}",
+        deleted.end
+    );
 
     let gone = connection
         .read_key(&key, &KeyWindow::first(), within(CALL))

@@ -108,7 +108,10 @@ fn headers_cell(headers: &std::collections::BTreeMap<String, Vec<u8>>) -> Value 
     if headers.is_empty() {
         return Value::Null;
     }
-    #[expect(clippy::disallowed_types, reason = "builds a JSON object from headers, then normalizes through JsonText")]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "builds a JSON object from headers, then normalizes through JsonText"
+    )]
     let object: serde_json::Map<String, serde_json::Value> = headers
         .iter()
         .map(|(name, value)| {
@@ -126,13 +129,7 @@ fn headers_cell(headers: &std::collections::BTreeMap<String, Vec<u8>>) -> Value 
 
 /// Where the next window starts: the next offset in this partition while
 /// it has more, else the next partition's start, else the end.
-fn next_cursor(
-    partitions: &[i32],
-    index: usize,
-    partition: i32,
-    last: Option<i64>,
-    latest: i64,
-) -> Option<KeyCursor> {
+fn next_cursor(partitions: &[i32], index: usize, partition: i32, last: Option<i64>, latest: i64) -> Option<KeyCursor> {
     if let Some(last) = last
         && last + 1 < latest
     {

@@ -25,7 +25,10 @@ pub(crate) async fn read_key(
     let Some(key) = key_bytes(name).filter(|key| is_valid_key(key)) else {
         return Ok(None);
     };
-    let command = Command::Get { keys: vec![key], with_cas: true };
+    let command = Command::Get {
+        keys: vec![key],
+        with_cas: true,
+    };
     let reply = send_stoppable(link, &command, UNBOUNDED_LINES, stop).await?;
     let Reply::Values(mut items) = reply else {
         return Err(DriverError::Protocol("a get replied with no values block".to_owned()));

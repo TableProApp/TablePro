@@ -28,9 +28,7 @@ pub(crate) fn read_only() -> DriverError {
 
 fn message_of(status: StatusCode, body: &[u8]) -> String {
     match serde_json::from_slice::<Refusal>(body) {
-        Ok(Refusal {
-            message: Some(message),
-        }) if !message.trim().is_empty() => message.trim().to_owned(),
+        Ok(Refusal { message: Some(message) }) if !message.trim().is_empty() => message.trim().to_owned(),
         _ => match String::from_utf8_lossy(body).trim() {
             "" => status.to_string(),
             text => text.to_owned(),
@@ -46,7 +44,10 @@ mod tests {
 
     #[test]
     fn a_refused_key_is_an_authentication_failure() {
-        let error = refused(StatusCode::UNAUTHORIZED, br#"{"message": "Forbidden - a valid `x-typesense-api-key` header must be sent."}"#);
+        let error = refused(
+            StatusCode::UNAUTHORIZED,
+            br#"{"message": "Forbidden - a valid `x-typesense-api-key` header must be sent."}"#,
+        );
 
         assert_eq!(error.category(), ErrorCategory::Authentication);
     }

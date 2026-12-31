@@ -38,7 +38,9 @@ impl AccessToken {
 
 impl std::fmt::Debug for AccessToken {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AccessToken").field("expires_at", &self.expires_at).finish()
+        f.debug_struct("AccessToken")
+            .field("expires_at", &self.expires_at)
+            .finish()
     }
 }
 

@@ -72,11 +72,9 @@ impl EditorSession for QdrantEditorSession {
         let guard = options.cancel.clone().drop_guard();
         let endpoint = self.endpoint.clone();
         let status = self.status.clone();
-        let (read_only, statement_timeout, shutdown) =
-            (self.read_only, self.statement_timeout, self.shutdown.clone());
+        let (read_only, statement_timeout, shutdown) = (self.read_only, self.statement_timeout, self.shutdown.clone());
         let running = tokio::spawn(async move {
-            let outcome =
-                editor_run::run(&endpoint, read_only, statement_timeout, &shutdown, sql, options, sink).await;
+            let outcome = editor_run::run(&endpoint, read_only, statement_timeout, &shutdown, sql, options, sink).await;
             match &outcome {
                 Ok(_) => status.finish(),
                 Err(_) => status.lose(),

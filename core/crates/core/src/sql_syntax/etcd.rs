@@ -34,14 +34,18 @@ fn carries_credential(tokens: &[String]) -> bool {
     let name = tokens.first().map(String::as_str).unwrap_or_default();
     let sub = tokens.get(1).map(String::as_str);
     (name == "user" && matches!(sub, Some("add" | "passwd")))
-        || tokens.iter().any(|token| token.to_ascii_lowercase().contains("password"))
+        || tokens
+            .iter()
+            .any(|token| token.to_ascii_lowercase().contains("password"))
 }
 
 fn access(tokens: &[String]) -> StatementAccess {
     use StatementAccess::{Destructive, Read, Write};
     let name = tokens.first().map(String::as_str).unwrap_or_default();
     let sub = tokens.get(1).map(String::as_str);
-    let has_prefix = tokens.iter().any(|token| matches!(token.as_str(), "--prefix" | "--from-key"));
+    let has_prefix = tokens
+        .iter()
+        .any(|token| matches!(token.as_str(), "--prefix" | "--from-key"));
     match name {
         "get" | "watch" | "snapshot" => Read,
         "put" | "txn" | "move-leader" => Write,

@@ -51,7 +51,12 @@ mod tests {
         assert_eq!(CAPABILITIES.script_execution, ScriptExecution::SingleStatement);
         assert_eq!(CAPABILITIES.commit_resolution, CommitResolutionSupport::Unavailable);
         assert_eq!(CAPABILITIES.statement_stop, StatementStop::Abandon);
-        assert!(CAPABILITIES.object_kinds.iter().all(|kind| matches!(kind, ObjectKind::Table)));
+        assert!(
+            CAPABILITIES
+                .object_kinds
+                .iter()
+                .all(|kind| matches!(kind, ObjectKind::Table))
+        );
         assert!(!CAPABILITIES.database_required);
     }
 }

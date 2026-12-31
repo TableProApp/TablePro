@@ -72,7 +72,12 @@ pub(crate) fn columns(points: &[Point]) -> Vec<ColumnInfo> {
         }
     }
     let mut columns = vec![id_column()];
-    columns.extend(order.iter().zip(&shapes).map(|(name, shape)| payload_column(name, *shape)));
+    columns.extend(
+        order
+            .iter()
+            .zip(&shapes)
+            .map(|(name, shape)| payload_column(name, *shape)),
+    );
     if has_vector {
         columns.push(vector_column());
     }
@@ -305,7 +310,9 @@ mod tests {
 
     #[test]
     fn a_uuid_id_reads_as_a_uuid() {
-        let points = [point(r#"{"id": "550e8400-e29b-41d4-a716-446655440000", "payload": {}}"#)];
+        let points = [point(
+            r#"{"id": "550e8400-e29b-41d4-a716-446655440000", "payload": {}}"#,
+        )];
         let columns = columns(&points);
 
         assert!(matches!(row(&points[0], &columns)[0], Value::Uuid(_)));
@@ -317,6 +324,9 @@ mod tests {
 
         assert_eq!(points_of(&result).len(), 2);
         assert_eq!(next_page_offset(&result), Some(serde_json::json!(2)));
-        assert_eq!(next_page_offset(&serde_json::json!({ "points": [], "next_page_offset": null })), None);
+        assert_eq!(
+            next_page_offset(&serde_json::json!({ "points": [], "next_page_offset": null })),
+            None
+        );
     }
 }

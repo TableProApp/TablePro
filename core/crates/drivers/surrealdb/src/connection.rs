@@ -123,14 +123,19 @@ impl SurrealConnection {
         self.ensure_open()?;
         let outcome = self
             .calls
-            .run_read(options, HttpCall::new(), Arc::new(RequestStop), move |call, request| async move {
-                let result = tokio::select! {
-                    biased;
-                    result = work() => result,
-                    () = request.requested() => Err(stop_cause(request.reason())),
-                };
-                (call, result)
-            })
+            .run_read(
+                options,
+                HttpCall::new(),
+                Arc::new(RequestStop),
+                move |call, request| async move {
+                    let result = tokio::select! {
+                        biased;
+                        result = work() => result,
+                        () = request.requested() => Err(stop_cause(request.reason())),
+                    };
+                    (call, result)
+                },
+            )
             .await;
         self.settle(outcome).await
     }
@@ -472,7 +477,10 @@ mod tests {
 
     #[test]
     fn a_stop_maps_to_its_cause() {
-        assert!(matches!(stop_cause(Some(StopReason::Cancelled)), DriverError::Cancelled));
+        assert!(matches!(
+            stop_cause(Some(StopReason::Cancelled)),
+            DriverError::Cancelled
+        ));
         assert!(matches!(
             stop_cause(Some(StopReason::DeadlineElapsed)),
             DriverError::Timeout { .. }

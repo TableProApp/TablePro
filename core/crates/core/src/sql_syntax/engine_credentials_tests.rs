@@ -149,7 +149,11 @@ const CASES: &[(SqlGrammar, &[&str], &str)] = &[
         &["CREATE USER alice SET PASSWORD 'secret'"],
         "MATCH (n:Person) RETURN n",
     ),
-    (SqlGrammar::Etcd, &["user add bob --new-user-password=hunter2"], "get /a"),
+    (
+        SqlGrammar::Etcd,
+        &["user add bob --new-user-password=hunter2"],
+        "get /a",
+    ),
     (
         SqlGrammar::Elasticsearch,
         &["POST /_security/user/ann\n{\"password\": \"s3cret\"}"],
@@ -160,7 +164,11 @@ const CASES: &[(SqlGrammar, &[&str], &str)] = &[
         &["CREATE USER \"ada\" WITH PASSWORD 's3cret'"],
         "SELECT * FROM cpu",
     ),
-    (SqlGrammar::Typesense, &["POST /keys\n{\"actions\":[\"*\"]}"], "GET /collections"),
+    (
+        SqlGrammar::Typesense,
+        &["POST /keys\n{\"actions\":[\"*\"]}"],
+        "GET /collections",
+    ),
 ];
 
 #[test]

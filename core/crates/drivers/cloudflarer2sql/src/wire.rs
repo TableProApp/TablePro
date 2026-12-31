@@ -145,10 +145,9 @@ mod tests {
 
     #[test]
     fn a_field_reads_its_name_type_and_nullability() {
-        let field: Field = serde_json::from_str(
-            r#"{"name":"id","descriptor":{"type":{"name":"int64"},"nullable":false}}"#,
-        )
-        .expect("a field");
+        let field: Field =
+            serde_json::from_str(r#"{"name":"id","descriptor":{"type":{"name":"int64"},"nullable":false}}"#)
+                .expect("a field");
 
         assert_eq!(field.name, "id");
         assert_eq!(field.type_name, "int64");

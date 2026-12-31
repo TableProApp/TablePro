@@ -46,7 +46,11 @@ pub(crate) mod b64_opt {
 pub(crate) struct RangeRequest {
     #[serde(with = "b64")]
     pub key: Vec<u8>,
-    #[serde(rename = "range_end", skip_serializing_if = "Option::is_none", serialize_with = "b64_opt::serialize")]
+    #[serde(
+        rename = "range_end",
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "b64_opt::serialize"
+    )]
     pub range_end: Option<Vec<u8>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<i64>,
@@ -108,7 +112,11 @@ pub(crate) struct PutRequest {
 pub(crate) struct DeleteRequest {
     #[serde(with = "b64")]
     pub key: Vec<u8>,
-    #[serde(rename = "range_end", skip_serializing_if = "Option::is_none", serialize_with = "b64_opt::serialize")]
+    #[serde(
+        rename = "range_end",
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "b64_opt::serialize"
+    )]
     pub range_end: Option<Vec<u8>>,
 }
 

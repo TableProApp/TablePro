@@ -72,7 +72,10 @@ impl WeaviateEndpoint {
             Ok(Ok(answer)) => answer,
         };
         if !answer.status.is_success() {
-            let failed = self.route.refused_in_the_clear(refused(answer.status, &answer.body)).await;
+            let failed = self
+                .route
+                .refused_in_the_clear(refused(answer.status, &answer.body))
+                .await;
             return Err(failed);
         }
         let meta: Meta = serde_json::from_slice(&answer.body)

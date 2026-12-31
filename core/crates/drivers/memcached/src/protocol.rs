@@ -57,18 +57,54 @@ impl StorageVerb {
 /// statement stays one line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Command {
-    Get { keys: Vec<Vec<u8>>, with_cas: bool },
-    GetAndTouch { exptime: i64, keys: Vec<Vec<u8>>, with_cas: bool },
-    Store { verb: StorageVerb, key: Vec<u8>, flags: u32, exptime: i64, value: Vec<u8> },
-    Cas { key: Vec<u8>, flags: u32, exptime: i64, unique: u64, value: Vec<u8> },
-    Touch { key: Vec<u8>, exptime: i64 },
-    Delete { key: Vec<u8> },
-    Incr { key: Vec<u8>, delta: u64 },
-    Decr { key: Vec<u8>, delta: u64 },
-    FlushAll { delay: Option<i64> },
-    Stats { arguments: Vec<String> },
+    Get {
+        keys: Vec<Vec<u8>>,
+        with_cas: bool,
+    },
+    GetAndTouch {
+        exptime: i64,
+        keys: Vec<Vec<u8>>,
+        with_cas: bool,
+    },
+    Store {
+        verb: StorageVerb,
+        key: Vec<u8>,
+        flags: u32,
+        exptime: i64,
+        value: Vec<u8>,
+    },
+    Cas {
+        key: Vec<u8>,
+        flags: u32,
+        exptime: i64,
+        unique: u64,
+        value: Vec<u8>,
+    },
+    Touch {
+        key: Vec<u8>,
+        exptime: i64,
+    },
+    Delete {
+        key: Vec<u8>,
+    },
+    Incr {
+        key: Vec<u8>,
+        delta: u64,
+    },
+    Decr {
+        key: Vec<u8>,
+        delta: u64,
+    },
+    FlushAll {
+        delay: Option<i64>,
+    },
+    Stats {
+        arguments: Vec<String>,
+    },
     Version,
-    Metadump { selector: String },
+    Metadump {
+        selector: String,
+    },
 }
 
 /// What a command's reply looks like, so the reader knows when it is
@@ -114,18 +150,46 @@ impl Command {
             Self::Get { keys, with_cas } => {
                 line(&mut out, &[token(if *with_cas { "gets" } else { "get" })], keys);
             }
-            Self::GetAndTouch { exptime, keys, with_cas } => {
+            Self::GetAndTouch {
+                exptime,
+                keys,
+                with_cas,
+            } => {
                 line(
                     &mut out,
-                    &[token(if *with_cas { "gats" } else { "gat" }), token(&exptime.to_string())],
+                    &[
+                        token(if *with_cas { "gats" } else { "gat" }),
+                        token(&exptime.to_string()),
+                    ],
                     keys,
                 );
             }
-            Self::Store { verb, key, flags, exptime, value } => {
+            Self::Store {
+                verb,
+                key,
+                flags,
+                exptime,
+                value,
+            } => {
                 let (flags, exptime) = (flags.to_string(), exptime.to_string());
-                block(&mut out, &[verb.as_str().as_bytes(), key.as_slice(), flags.as_bytes(), exptime.as_bytes()], value);
+                block(
+                    &mut out,
+                    &[
+                        verb.as_str().as_bytes(),
+                        key.as_slice(),
+                        flags.as_bytes(),
+                        exptime.as_bytes(),
+                    ],
+                    value,
+                );
             }
-            Self::Cas { key, flags, exptime, unique, value } => {
+            Self::Cas {
+                key,
+                flags,
+                exptime,
+                unique,
+                value,
+            } => {
                 let (flags, exptime, unique) = (flags.to_string(), exptime.to_string(), unique.to_string());
                 block_with_tail(
                     &mut out,
@@ -135,14 +199,26 @@ impl Command {
                 );
             }
             Self::Touch { key, exptime } => {
-                line(&mut out, &[token("touch")], &[key.clone(), exptime.to_string().into_bytes()]);
+                line(
+                    &mut out,
+                    &[token("touch")],
+                    &[key.clone(), exptime.to_string().into_bytes()],
+                );
             }
             Self::Delete { key } => line(&mut out, &[token("delete")], std::slice::from_ref(key)),
             Self::Incr { key, delta } => {
-                line(&mut out, &[token("incr")], &[key.clone(), delta.to_string().into_bytes()]);
+                line(
+                    &mut out,
+                    &[token("incr")],
+                    &[key.clone(), delta.to_string().into_bytes()],
+                );
             }
             Self::Decr { key, delta } => {
-                line(&mut out, &[token("decr")], &[key.clone(), delta.to_string().into_bytes()]);
+                line(
+                    &mut out,
+                    &[token("decr")],
+                    &[key.clone(), delta.to_string().into_bytes()],
+                );
             }
             Self::FlushAll { delay } => match delay {
                 Some(delay) => line(&mut out, &[token("flush_all"), token(&delay.to_string())], &[]),
@@ -154,7 +230,11 @@ impl Command {
             }
             Self::Version => line(&mut out, &[token("version")], &[]),
             Self::Metadump { selector } => {
-                line(&mut out, &[token("lru_crawler"), token("metadump")], &[selector.clone().into_bytes()]);
+                line(
+                    &mut out,
+                    &[token("lru_crawler"), token("metadump")],
+                    &[selector.clone().into_bytes()],
+                );
             }
         }
         out
@@ -226,7 +306,10 @@ pub(crate) enum Reply {
     Values(Vec<Item>),
     /// `truncated` says the reader stopped at its line limit before
     /// `END`, so the rest is still on the wire.
-    Lines { lines: Vec<String>, truncated: bool },
+    Lines {
+        lines: Vec<String>,
+        truncated: bool,
+    },
     Status(String),
 }
 
@@ -327,7 +410,9 @@ impl ReplyReader {
                     return Ok(None);
                 }
                 let data = self.buffer[self.cursor..self.cursor + pending.length].to_vec();
-                if self.buffer[self.cursor + pending.length] != b'\r' || self.buffer[self.cursor + pending.length + 1] != b'\n' {
+                if self.buffer[self.cursor + pending.length] != b'\r'
+                    || self.buffer[self.cursor + pending.length + 1] != b'\n'
+                {
                     return Err(ProtocolError::MalformedLine(format!("VALUE {}", pending.key)));
                 }
                 self.cursor = end;
@@ -356,7 +441,10 @@ impl ReplyReader {
                     }
                     // A reset or detail form answers `OK` with no `END`.
                     if line == "OK" && self.lines.is_empty() {
-                        return Ok(Some(Reply::Lines { lines: Vec::new(), truncated: false }));
+                        return Ok(Some(Reply::Lines {
+                            lines: Vec::new(),
+                            truncated: false,
+                        }));
                     }
                     if self.lines.len() >= self.line_limit {
                         self.truncated = true;
@@ -386,7 +474,11 @@ impl ReplyReader {
             return Ok(None);
         };
         let end = self.cursor + newline;
-        let line_end = if end > self.cursor && self.buffer[end - 1] == b'\r' { end - 1 } else { end };
+        let line_end = if end > self.cursor && self.buffer[end - 1] == b'\r' {
+            end - 1
+        } else {
+            end
+        };
         let line = String::from_utf8_lossy(&self.buffer[self.cursor..line_end]).into_owned();
         self.cursor = end + 1;
         Ok(Some(line))
@@ -405,11 +497,7 @@ fn server_error(line: &str) -> Option<ServerError> {
     } else {
         return None;
     };
-    let message = line
-        .strip_prefix(kind.code())
-        .unwrap_or("")
-        .trim_start()
-        .to_owned();
+    let message = line.strip_prefix(kind.code()).unwrap_or("").trim_start().to_owned();
     Some(ServerError { kind, message })
 }
 
@@ -429,7 +517,12 @@ fn parse_value_header(line: &str) -> Result<PendingValue, ProtocolError> {
         Some(text) => Some(text.parse().map_err(|_| malformed())?),
         None => None,
     };
-    Ok(PendingValue { key, flags, length, unique })
+    Ok(PendingValue {
+        key,
+        flags,
+        length,
+        unique,
+    })
 }
 
 /// Whether `bytes` is a key the text protocol can carry: 1 to 250 bytes
@@ -562,7 +655,11 @@ mod tests {
     #[test]
     fn get_and_version_write_one_line() {
         assert_eq!(
-            Command::Get { keys: vec![b"a".to_vec(), b"b".to_vec()], with_cas: true }.wire_bytes(),
+            Command::Get {
+                keys: vec![b"a".to_vec(), b"b".to_vec()],
+                with_cas: true
+            }
+            .wire_bytes(),
             b"gets a b\r\n"
         );
         assert_eq!(Command::Version.wire_bytes(), b"version\r\n");
@@ -572,7 +669,9 @@ mod tests {
 
     #[test]
     fn a_value_reply_keeps_the_data_block_whole() {
-        let reply = read(ReplyShape::Values, b"VALUE k 5 2 7\r\nhi\r\nEND\r\n").unwrap().unwrap();
+        let reply = read(ReplyShape::Values, b"VALUE k 5 2 7\r\nhi\r\nEND\r\n")
+            .unwrap()
+            .unwrap();
 
         assert_eq!(
             reply,
@@ -587,19 +686,35 @@ mod tests {
 
     #[test]
     fn a_data_block_that_holds_a_newline_is_read_by_its_byte_count() {
-        let reply = read(ReplyShape::Values, b"VALUE k 0 4\r\na\r\nb\r\nEND\r\n").unwrap().unwrap();
+        let reply = read(ReplyShape::Values, b"VALUE k 0 4\r\na\r\nb\r\nEND\r\n")
+            .unwrap()
+            .unwrap();
 
-        assert_eq!(reply, Reply::Values(vec![Item { key: "k".to_owned(), flags: 0, data: b"a\r\nb".to_vec(), unique: None }]));
+        assert_eq!(
+            reply,
+            Reply::Values(vec![Item {
+                key: "k".to_owned(),
+                flags: 0,
+                data: b"a\r\nb".to_vec(),
+                unique: None
+            }])
+        );
     }
 
     #[test]
     fn a_missing_key_reads_as_no_values() {
-        assert_eq!(read(ReplyShape::Values, b"END\r\n").unwrap().unwrap(), Reply::Values(Vec::new()));
+        assert_eq!(
+            read(ReplyShape::Values, b"END\r\n").unwrap().unwrap(),
+            Reply::Values(Vec::new())
+        );
     }
 
     #[test]
     fn a_status_line_is_the_whole_reply() {
-        assert_eq!(read(ReplyShape::Status, b"STORED\r\n").unwrap().unwrap(), Reply::Status("STORED".to_owned()));
+        assert_eq!(
+            read(ReplyShape::Status, b"STORED\r\n").unwrap().unwrap(),
+            Reply::Status("STORED".to_owned())
+        );
     }
 
     #[test]
@@ -613,7 +728,10 @@ mod tests {
                 message: "bad command line format".to_owned(),
             })
         );
-        assert!(matches!(read(ReplyShape::Status, b"ERROR\r\n"), Err(ProtocolError::Server(_))));
+        assert!(matches!(
+            read(ReplyShape::Status, b"ERROR\r\n"),
+            Err(ProtocolError::Server(_))
+        ));
     }
 
     #[test]
@@ -624,7 +742,12 @@ mod tests {
         reader.append(b"llo\r\nEND\r\n");
         assert_eq!(
             reader.reply().unwrap(),
-            Some(Reply::Values(vec![Item { key: "k".to_owned(), flags: 0, data: b"hello".to_vec(), unique: None }]))
+            Some(Reply::Values(vec![Item {
+                key: "k".to_owned(),
+                flags: 0,
+                data: b"hello".to_vec(),
+                unique: None
+            }]))
         );
     }
 
@@ -635,15 +758,27 @@ mod tests {
 
         assert_eq!(
             reader.reply().unwrap(),
-            Some(Reply::Lines { lines: vec!["STAT a 1".to_owned(), "STAT b 2".to_owned()], truncated: true })
+            Some(Reply::Lines {
+                lines: vec!["STAT a 1".to_owned(), "STAT b 2".to_owned()],
+                truncated: true
+            })
         );
     }
 
     #[test]
     fn unauthenticated_is_told_apart() {
-        let error = ServerError { kind: ServerErrorKind::ClientError, message: "unauthenticated".to_owned() };
+        let error = ServerError {
+            kind: ServerErrorKind::ClientError,
+            message: "unauthenticated".to_owned(),
+        };
         assert!(error.needs_authentication());
-        assert!(!ServerError { kind: ServerErrorKind::Error, message: String::new() }.needs_authentication());
+        assert!(
+            !ServerError {
+                kind: ServerErrorKind::Error,
+                message: String::new()
+            }
+            .needs_authentication()
+        );
     }
 
     #[test]
@@ -667,7 +802,10 @@ mod tests {
     fn stats_that_changes_the_server_answers_one_status_line() {
         assert!(Command::stats_changes_server(&["reset".to_owned()]));
         assert!(Command::stats_changes_server(&["detail".to_owned(), "on".to_owned()]));
-        assert!(!Command::stats_changes_server(&["detail".to_owned(), "dump".to_owned()]));
+        assert!(!Command::stats_changes_server(&[
+            "detail".to_owned(),
+            "dump".to_owned()
+        ]));
         assert!(!Command::stats_changes_server(&["items".to_owned()]));
     }
 }

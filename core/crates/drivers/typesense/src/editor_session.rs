@@ -21,7 +21,7 @@ use tablepro_core::value::{JsonText, Value};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState,
     EditorSessionStatus, LossPhase, ResultBatch, ResultEvent, ResultSink, RunEnd, RunOptions, RunSummary, SinkFlow,
-    Truncation, TransactionState, UserSql, deadline_elapsed,
+    TransactionState, Truncation, UserSql, deadline_elapsed,
 };
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -109,7 +109,9 @@ impl EditorSession for TypesenseEditorSession {
             Ok(Ok(body)) => deliver(sink.as_mut(), &body).await,
             Ok(Err(error)) => RunEnd::Failed(error),
             Err(Interrupt::Cancelled) => RunEnd::Cancelled,
-            Err(Interrupt::TimedOut) => RunEnd::TimedOut { server_cancelled: false },
+            Err(Interrupt::TimedOut) => RunEnd::TimedOut {
+                server_cancelled: false,
+            },
         };
         self.status.finish();
         Ok(summary(end))

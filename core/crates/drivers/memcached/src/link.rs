@@ -25,7 +25,11 @@ pub(crate) struct Link {
 
 impl Link {
     pub(crate) fn new(stream: Box<dyn TransportStream>) -> Self {
-        Self { stream, poisoned: false, closed: false }
+        Self {
+            stream,
+            poisoned: false,
+            closed: false,
+        }
     }
 
     /// Whether the link may serve another call: it has no owed reply and
@@ -65,7 +69,11 @@ impl Link {
                 }
             }
             match self.stream.read(&mut chunk).await {
-                Ok(0) => return Err(self.broken(DriverError::ConnectionLost { during: LossPhase::Statement })),
+                Ok(0) => {
+                    return Err(self.broken(DriverError::ConnectionLost {
+                        during: LossPhase::Statement,
+                    }));
+                }
                 Ok(read) => reader.append(&chunk[..read]),
                 Err(error) => return Err(self.broken(io_error(&error, LossPhase::Statement))),
             }

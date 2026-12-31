@@ -29,8 +29,14 @@ pub fn history_recording(text: &str) -> HistoryRecording {
 }
 
 fn carries_secret(statement: &str) -> bool {
-    let words: Vec<String> = statement.split_whitespace().map(|word| word.to_ascii_uppercase()).collect();
-    if words.iter().any(|word| matches!(word.as_str(), "PASSWORD" | "PASSHASH")) {
+    let words: Vec<String> = statement
+        .split_whitespace()
+        .map(|word| word.to_ascii_uppercase())
+        .collect();
+    if words
+        .iter()
+        .any(|word| matches!(word.as_str(), "PASSWORD" | "PASSHASH"))
+    {
         return true;
     }
     matches!(
@@ -117,11 +123,20 @@ mod tests {
     fn a_script_is_as_strict_as_its_strictest_statement() {
         assert_eq!(script_access("SELECT * FROM person"), StatementAccess::Read);
         assert_eq!(script_access("INFO FOR DB;\nSELECT 1"), StatementAccess::Read);
-        assert_eq!(script_access("SELECT 1;\nCREATE person SET a = 1"), StatementAccess::Write);
-        assert_eq!(script_access("SELECT 1;\nREMOVE TABLE person"), StatementAccess::Destructive);
+        assert_eq!(
+            script_access("SELECT 1;\nCREATE person SET a = 1"),
+            StatementAccess::Write
+        );
+        assert_eq!(
+            script_access("SELECT 1;\nREMOVE TABLE person"),
+            StatementAccess::Destructive
+        );
         assert_eq!(script_access("DELETE person"), StatementAccess::Destructive);
         // A statement the module cannot read is a write.
         assert_eq!(script_access("FROBNICATE person"), StatementAccess::Write);
-        assert_eq!(script_access("SELECT * FROM t WHERE name = 'open"), StatementAccess::Write);
+        assert_eq!(
+            script_access("SELECT * FROM t WHERE name = 'open"),
+            StatementAccess::Write
+        );
     }
 }

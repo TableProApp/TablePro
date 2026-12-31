@@ -45,7 +45,8 @@ pub(crate) fn parse(text: &str) -> Result<ConsoleRequest, DriverError> {
     let mut lines = trimmed.lines();
     let header = lines.next().unwrap_or("").trim();
     let (method_word, rest) = header.split_once(char::is_whitespace).unwrap_or((header, ""));
-    let method = match_method(method_word).ok_or_else(|| syntax("a request starts with GET, POST, PUT, DELETE or HEAD"))?;
+    let method =
+        match_method(method_word).ok_or_else(|| syntax("a request starts with GET, POST, PUT, DELETE or HEAD"))?;
     let path = normalize(rest.trim());
     if path.is_empty() {
         return Err(syntax("a request names a path, such as /_search"));
@@ -113,7 +114,10 @@ mod tests {
 
         assert_eq!(request.method, Method::POST);
         assert_eq!(request.path, "/books/_search");
-        assert_eq!(request.body.as_deref(), Some("{\n  \"query\": { \"match_all\": {} }\n}"));
+        assert_eq!(
+            request.body.as_deref(),
+            Some("{\n  \"query\": { \"match_all\": {} }\n}")
+        );
     }
 
     #[test]

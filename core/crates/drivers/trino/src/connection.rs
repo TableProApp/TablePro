@@ -5,9 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use tablepro_core::ddl::{InboundForeignKey, OutboundForeignKey, TableDefinition};
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::meta::{
-    IndexInfo, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableRef,
-};
+use tablepro_core::meta::{IndexInfo, ObjectInfo, ObjectScope, RowIdentity, SchemaInfo, TableEstimate, TableRef};
 use tablepro_core::statement::Statement;
 use tablepro_core::{
     CallOptions, ColumnInfo, CommitResolution, CommitToken, Connection, DriverError, EditorSession,
@@ -182,9 +180,10 @@ impl Connection for TrinoConnection {
             self.ensure_open()?;
             return Ok(Vec::new());
         };
-        self.read(self.statement_bounded(options), move |client, stop, dialect| async move {
-            catalog::list_schemas(&client, &stop, &dialect, &catalog).await
-        })
+        self.read(
+            self.statement_bounded(options),
+            move |client, stop, dialect| async move { catalog::list_schemas(&client, &stop, &dialect, &catalog).await },
+        )
         .await
     }
 
@@ -194,18 +193,24 @@ impl Connection for TrinoConnection {
             return Ok(Vec::new());
         };
         let scope = scope.clone();
-        self.read(self.statement_bounded(options), move |client, stop, dialect| async move {
-            catalog::list_objects(&client, &stop, &dialect, &catalog, &scope).await
-        })
+        self.read(
+            self.statement_bounded(options),
+            move |client, stop, dialect| async move {
+                catalog::list_objects(&client, &stop, &dialect, &catalog, &scope).await
+            },
+        )
         .await
     }
 
     async fn fetch_columns(&self, table: &TableRef, options: CallOptions) -> Result<Vec<ColumnInfo>, DriverError> {
         let catalog = self.catalog().ok_or_else(missing_catalog)?;
         let table = table.clone();
-        self.read(self.statement_bounded(options), move |client, stop, dialect| async move {
-            catalog::fetch_columns(&client, &stop, &dialect, &catalog, &table).await
-        })
+        self.read(
+            self.statement_bounded(options),
+            move |client, stop, dialect| async move {
+                catalog::fetch_columns(&client, &stop, &dialect, &catalog, &table).await
+            },
+        )
         .await
     }
 
@@ -248,9 +253,12 @@ impl Connection for TrinoConnection {
     ) -> Result<TableDefinition, DriverError> {
         let catalog = self.catalog().ok_or_else(missing_catalog)?;
         let table = table.clone();
-        self.read(self.statement_bounded(options), move |client, stop, dialect| async move {
-            catalog::fetch_table_definition(&client, &stop, &dialect, &catalog, &table).await
-        })
+        self.read(
+            self.statement_bounded(options),
+            move |client, stop, dialect| async move {
+                catalog::fetch_table_definition(&client, &stop, &dialect, &catalog, &table).await
+            },
+        )
         .await
     }
 
