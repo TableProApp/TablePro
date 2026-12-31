@@ -2911,6 +2911,10 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -10063,6 +10067,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_request_vault_key(ulong @ptr,RustBuffer @vault
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_restart_team_key(ulong @ptr,RustBuffer @team,RustBuffer @confirm
     );
 
@@ -10141,6 +10156,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_syncservice_teams_only_this_account_confirms(ulong @ptr
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_vault_key(ulong @ptr,RustBuffer @vault
     );
 
     #if NET8_0_OR_GREATER
@@ -20216,6 +20242,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_request_vault_key(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_restart_team_key(
     );
 
@@ -20294,6 +20331,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_syncservice_vault_key(
     );
 
     #if NET8_0_OR_GREATER
@@ -25979,6 +26027,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_request_vault_key();
+            if (checksum != 65244) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_request_vault_key` checksum `65244`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_restart_team_key();
             if (checksum != 13314) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_restart_team_key` checksum `13314`, library returned `{checksum}`");
@@ -26024,6 +26078,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms();
             if (checksum != 2650) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_teams_only_this_account_confirms` checksum `2650`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_vault_key();
+            if (checksum != 24294) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_vault_key` checksum `24294`, library returned `{checksum}`");
             }
         }
         {
@@ -41279,6 +41339,8 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<string> RequestApproval();
     /// <exception cref="CoreException"></exception>
+    Task<VaultKeyInfo> RequestVaultKey(string @vault);
+    /// <exception cref="CoreException"></exception>
     Task RestartTeamKey(string @team, string[] @confirm);
     /// <exception cref="CoreException"></exception>
     Task ResumeReset(string @reset);
@@ -41294,6 +41356,8 @@ internal interface ISyncService {
     Task<TeamKeysInfo> TeamKeys(string @team);
     /// <exception cref="CoreException"></exception>
     Task<TeamNameInfo[]> TeamsOnlyThisAccountConfirms();
+    /// <exception cref="CoreException"></exception>
+    Task<VaultKeyInfo?> VaultKey(string @vault);
     /// <exception cref="CoreException"></exception>
     Task WordsCompared(string @account, string @ik);
     /// <exception cref="CoreException"></exception>
@@ -42235,6 +42299,28 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
+    public async Task<VaultKeyInfo> RequestVaultKey(string @vault) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_request_vault_key(thisPtr, FfiConverterString.INSTANCE.Lower(@vault));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterTypeVaultKeyInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
     public async Task RestartTeamKey(string @team, string[] @confirm) {await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
@@ -42389,6 +42475,28 @@ internal class SyncService : ISyncService, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterSequenceTypeTeamNameInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<VaultKeyInfo?> VaultKey(string @vault) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_vault_key(thisPtr, FfiConverterString.INSTANCE.Lower(@vault));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalTypeVaultKeyInfo.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -62731,6 +62839,44 @@ class FfiConverterTypeUnsyncedInfo: FfiConverterRustBuffer<UnsyncedInfo> {
             FfiConverterUInt32.INSTANCE.Write(value.Other, stream);
             FfiConverterUInt32.INSTANCE.Write(value.TooLarge, stream);
             FfiConverterUInt32.INSTANCE.Write(value.Refused, stream);
+    }
+}
+
+
+
+internal record VaultPersonInfo (
+    string Account, 
+    string? Name, 
+    string? Email, 
+    bool IsSelf
+) {
+}
+
+class FfiConverterTypeVaultPersonInfo: FfiConverterRustBuffer<VaultPersonInfo> {
+    public static FfiConverterTypeVaultPersonInfo INSTANCE = new FfiConverterTypeVaultPersonInfo();
+
+    public override VaultPersonInfo Read(BigEndianStream stream) {
+        return new VaultPersonInfo(
+            Account: FfiConverterString.INSTANCE.Read(stream),
+            Name: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Email: FfiConverterOptionalString.INSTANCE.Read(stream),
+            IsSelf: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(VaultPersonInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Account)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Email)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsSelf);
+    }
+
+    public override void Write(VaultPersonInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Account, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Name, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Email, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsSelf, stream);
     }
 }
 
@@ -83631,6 +83777,393 @@ class FfiConverterTypeVaultAuthRecord : FfiConverterRustBuffer<VaultAuthRecord>{
 
 
 
+internal record VaultKeyEndInfo {
+    
+    public record Opens (
+        VaultPersonInfo[] People
+    ) : VaultKeyEndInfo {}
+    
+    public record OwnerSetsUpKeys (
+        VaultPersonInfo Owner
+    ) : VaultKeyEndInfo {}
+    
+    public record OwnerConfirmed (
+        VaultPersonInfo Owner
+    ) : VaultKeyEndInfo {}
+    
+    public record Compare (
+        VaultPersonInfo With
+    ) : VaultKeyEndInfo {}
+    
+    public record HolderSigns (
+        VaultPersonInfo[] People
+    ) : VaultKeyEndInfo {}
+    
+    public record NobodyLeft (
+        VaultPersonInfo Signer
+    ) : VaultKeyEndInfo {}
+    
+
+    
+}
+
+class FfiConverterTypeVaultKeyEndInfo : FfiConverterRustBuffer<VaultKeyEndInfo>{
+    public static FfiConverterRustBuffer<VaultKeyEndInfo> INSTANCE = new FfiConverterTypeVaultKeyEndInfo();
+
+    public override VaultKeyEndInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new VaultKeyEndInfo.Opens(
+                    FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new VaultKeyEndInfo.OwnerSetsUpKeys(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new VaultKeyEndInfo.OwnerConfirmed(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 4:
+                return new VaultKeyEndInfo.Compare(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 5:
+                return new VaultKeyEndInfo.HolderSigns(
+                    FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 6:
+                return new VaultKeyEndInfo.NobodyLeft(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyEndInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(VaultKeyEndInfo value) {
+        switch (value) {
+            case VaultKeyEndInfo.Opens variant_value:
+                return 4
+                    + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.People);
+            case VaultKeyEndInfo.OwnerSetsUpKeys variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+            case VaultKeyEndInfo.OwnerConfirmed variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+            case VaultKeyEndInfo.Compare variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.With);
+            case VaultKeyEndInfo.HolderSigns variant_value:
+                return 4
+                    + FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.People);
+            case VaultKeyEndInfo.NobodyLeft variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Signer);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyEndInfo.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(VaultKeyEndInfo value, BigEndianStream stream) {
+        switch (value) {
+            case VaultKeyEndInfo.Opens variant_value:
+                stream.WriteInt(1);
+                FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.People, stream);
+                break;
+            case VaultKeyEndInfo.OwnerSetsUpKeys variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                break;
+            case VaultKeyEndInfo.OwnerConfirmed variant_value:
+                stream.WriteInt(3);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                break;
+            case VaultKeyEndInfo.Compare variant_value:
+                stream.WriteInt(4);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.With, stream);
+                break;
+            case VaultKeyEndInfo.HolderSigns variant_value:
+                stream.WriteInt(5);
+                FfiConverterSequenceTypeVaultPersonInfo.INSTANCE.Write(variant_value.People, stream);
+                break;
+            case VaultKeyEndInfo.NobodyLeft variant_value:
+                stream.WriteInt(6);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Signer, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyEndInfo.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record VaultKeyInfo {
+    
+    public record Reading: VaultKeyInfo {}
+    
+    
+    public record NoKey (
+        VaultPersonInfo By
+    ) : VaultKeyInfo {}
+    
+    public record Starting (
+        VaultKeyWaitInfo Wait
+    ) : VaultKeyInfo {}
+    
+    public record Unconfirmed: VaultKeyInfo {}
+    
+    
+    public record KeysChanged (
+        VaultPersonInfo Person
+    ) : VaultKeyInfo {}
+    
+    public record WordsDiffer (
+        VaultPersonInfo Person
+    ) : VaultKeyInfo {}
+    
+    public record Refused (
+        VaultKeyEndInfo Ends
+    ) : VaultKeyInfo {}
+    
+    public record Held (
+        VaultKeyEndInfo? NewcomersWait
+    ) : VaultKeyInfo {}
+    
+
+    
+}
+
+class FfiConverterTypeVaultKeyInfo : FfiConverterRustBuffer<VaultKeyInfo>{
+    public static FfiConverterRustBuffer<VaultKeyInfo> INSTANCE = new FfiConverterTypeVaultKeyInfo();
+
+    public override VaultKeyInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new VaultKeyInfo.Reading(
+                );
+            case 2:
+                return new VaultKeyInfo.NoKey(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new VaultKeyInfo.Starting(
+                    FfiConverterTypeVaultKeyWaitInfo.INSTANCE.Read(stream)
+                );
+            case 4:
+                return new VaultKeyInfo.Unconfirmed(
+                );
+            case 5:
+                return new VaultKeyInfo.KeysChanged(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 6:
+                return new VaultKeyInfo.WordsDiffer(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 7:
+                return new VaultKeyInfo.Refused(
+                    FfiConverterTypeVaultKeyEndInfo.INSTANCE.Read(stream)
+                );
+            case 8:
+                return new VaultKeyInfo.Held(
+                    FfiConverterOptionalTypeVaultKeyEndInfo.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(VaultKeyInfo value) {
+        switch (value) {
+            case VaultKeyInfo.Reading variant_value:
+                return 4;
+            case VaultKeyInfo.NoKey variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.By);
+            case VaultKeyInfo.Starting variant_value:
+                return 4
+                    + FfiConverterTypeVaultKeyWaitInfo.INSTANCE.AllocationSize(variant_value.Wait);
+            case VaultKeyInfo.Unconfirmed variant_value:
+                return 4;
+            case VaultKeyInfo.KeysChanged variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Person);
+            case VaultKeyInfo.WordsDiffer variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Person);
+            case VaultKeyInfo.Refused variant_value:
+                return 4
+                    + FfiConverterTypeVaultKeyEndInfo.INSTANCE.AllocationSize(variant_value.Ends);
+            case VaultKeyInfo.Held variant_value:
+                return 4
+                    + FfiConverterOptionalTypeVaultKeyEndInfo.INSTANCE.AllocationSize(variant_value.NewcomersWait);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyInfo.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(VaultKeyInfo value, BigEndianStream stream) {
+        switch (value) {
+            case VaultKeyInfo.Reading variant_value:
+                stream.WriteInt(1);
+                break;
+            case VaultKeyInfo.NoKey variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.By, stream);
+                break;
+            case VaultKeyInfo.Starting variant_value:
+                stream.WriteInt(3);
+                FfiConverterTypeVaultKeyWaitInfo.INSTANCE.Write(variant_value.Wait, stream);
+                break;
+            case VaultKeyInfo.Unconfirmed variant_value:
+                stream.WriteInt(4);
+                break;
+            case VaultKeyInfo.KeysChanged variant_value:
+                stream.WriteInt(5);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Person, stream);
+                break;
+            case VaultKeyInfo.WordsDiffer variant_value:
+                stream.WriteInt(6);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Person, stream);
+                break;
+            case VaultKeyInfo.Refused variant_value:
+                stream.WriteInt(7);
+                FfiConverterTypeVaultKeyEndInfo.INSTANCE.Write(variant_value.Ends, stream);
+                break;
+            case VaultKeyInfo.Held variant_value:
+                stream.WriteInt(8);
+                FfiConverterOptionalTypeVaultKeyEndInfo.INSTANCE.Write(variant_value.NewcomersWait, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyInfo.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record VaultKeyWaitInfo {
+    
+    public record Pass: VaultKeyWaitInfo {}
+    
+    
+    public record CompareOwner (
+        VaultPersonInfo Owner
+    ) : VaultKeyWaitInfo {}
+    
+    public record OwnerKeysChanged (
+        VaultPersonInfo Owner
+    ) : VaultKeyWaitInfo {}
+    
+    public record OwnerWordsDiffer (
+        VaultPersonInfo Owner
+    ) : VaultKeyWaitInfo {}
+    
+    public record OwnerKeys (
+        VaultPersonInfo Owner
+    ) : VaultKeyWaitInfo {}
+    
+
+    
+}
+
+class FfiConverterTypeVaultKeyWaitInfo : FfiConverterRustBuffer<VaultKeyWaitInfo>{
+    public static FfiConverterRustBuffer<VaultKeyWaitInfo> INSTANCE = new FfiConverterTypeVaultKeyWaitInfo();
+
+    public override VaultKeyWaitInfo Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new VaultKeyWaitInfo.Pass(
+                );
+            case 2:
+                return new VaultKeyWaitInfo.CompareOwner(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new VaultKeyWaitInfo.OwnerKeysChanged(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 4:
+                return new VaultKeyWaitInfo.OwnerWordsDiffer(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            case 5:
+                return new VaultKeyWaitInfo.OwnerKeys(
+                    FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyWaitInfo.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(VaultKeyWaitInfo value) {
+        switch (value) {
+            case VaultKeyWaitInfo.Pass variant_value:
+                return 4;
+            case VaultKeyWaitInfo.CompareOwner variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+            case VaultKeyWaitInfo.OwnerKeysChanged variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+            case VaultKeyWaitInfo.OwnerWordsDiffer variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+            case VaultKeyWaitInfo.OwnerKeys variant_value:
+                return 4
+                    + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyWaitInfo.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(VaultKeyWaitInfo value, BigEndianStream stream) {
+        switch (value) {
+            case VaultKeyWaitInfo.Pass variant_value:
+                stream.WriteInt(1);
+                break;
+            case VaultKeyWaitInfo.CompareOwner variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                break;
+            case VaultKeyWaitInfo.OwnerKeysChanged variant_value:
+                stream.WriteInt(3);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                break;
+            case VaultKeyWaitInfo.OwnerWordsDiffer variant_value:
+                stream.WriteInt(4);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                break;
+            case VaultKeyWaitInfo.OwnerKeys variant_value:
+                stream.WriteInt(5);
+                FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyWaitInfo.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 /// <summary>
 /// How one batch ended, for deciding whether the next ran.
 /// </summary>
@@ -90928,6 +91461,68 @@ class FfiConverterOptionalTypeTlsModeTag: FfiConverterRustBuffer<TlsModeTag?> {
         } else {
             stream.WriteByte(1);
             FfiConverterTypeTlsModeTag.INSTANCE.Write((TlsModeTag)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeVaultKeyEndInfo: FfiConverterRustBuffer<VaultKeyEndInfo?> {
+    public static FfiConverterOptionalTypeVaultKeyEndInfo INSTANCE = new FfiConverterOptionalTypeVaultKeyEndInfo();
+
+    public override VaultKeyEndInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeVaultKeyEndInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(VaultKeyEndInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeVaultKeyEndInfo.INSTANCE.AllocationSize((VaultKeyEndInfo)value);
+        }
+    }
+
+    public override void Write(VaultKeyEndInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeVaultKeyEndInfo.INSTANCE.Write((VaultKeyEndInfo)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeVaultKeyInfo: FfiConverterRustBuffer<VaultKeyInfo?> {
+    public static FfiConverterOptionalTypeVaultKeyInfo INSTANCE = new FfiConverterOptionalTypeVaultKeyInfo();
+
+    public override VaultKeyInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeVaultKeyInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(VaultKeyInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeVaultKeyInfo.INSTANCE.AllocationSize((VaultKeyInfo)value);
+        }
+    }
+
+    public override void Write(VaultKeyInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeVaultKeyInfo.INSTANCE.Write((VaultKeyInfo)value, stream);
         }
     }
 }
@@ -100653,6 +101248,52 @@ class FfiConverterSequenceTypeUnsentTeamEditInfo: FfiConverterRustBuffer<UnsentT
 
         stream.WriteInt(value.Length);
         var writerFn = FfiConverterTypeUnsentTeamEditInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypeVaultPersonInfo: FfiConverterRustBuffer<VaultPersonInfo[]> {
+    public static FfiConverterSequenceTypeVaultPersonInfo INSTANCE = new FfiConverterSequenceTypeVaultPersonInfo();
+
+    public override VaultPersonInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new VaultPersonInfo[length];
+        var readFn = FfiConverterTypeVaultPersonInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(VaultPersonInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(VaultPersonInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypeVaultPersonInfo.INSTANCE.Write;
         value.ForEach(item => writerFn(item, stream));
     }
 }
