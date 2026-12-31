@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using TablePro.App.Model;
+using TablePro.Interop;
 using Windows.ApplicationModel;
 
 namespace TablePro.App.Services;
@@ -19,7 +20,7 @@ internal static partial class AppStorage
 
     public static string DataFolder { get; } = Resolve();
 
-    public static string? Scope { get; } = InstallScope.Of(
+    public static WindowsInstall Install { get; } = InstallScope.Of(
         IsFromStore,
         IsPackaged ? Package.Current.Id.FamilyName : null,
         GivenFolder,

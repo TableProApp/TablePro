@@ -144,7 +144,7 @@ public sealed partial class ShellTests
     }
 
     private static string FileKeyTarget(AppSession app) =>
-        $"TablePro/connection/{ConnectionId(app.DataFolder)}/database-password";
+        Credentials.DatabasePassword(app.DataFolder, ConnectionId(app.DataFolder));
 
     // What the app wrote in its folder: the log, the history, the session and the library.
     private static IEnumerable<string> TextUnder(string folder) =>

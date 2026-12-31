@@ -78,7 +78,6 @@ async fn fixture(dir: &Path) -> (Arc<Core>, Arc<DatabaseSession>) {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: None,
-            install_scope: None,
         },
         Box::new(NoSecrets),
     )

@@ -1,3 +1,5 @@
+using TablePro.Interop;
+
 namespace TablePro.App.Model.Tests;
 
 public sealed class InstallScopeTests
@@ -6,21 +8,21 @@ public sealed class InstallScopeTests
     private const string Folder = @"C:\Users\Ada\AppData\Local\TablePro";
 
     [Fact]
-    public void TheStoreAppHasNone()
+    public void TheStoreAppSaysSo()
     {
-        Assert.Null(InstallScope.Of(fromStore: true, Family, givenFolder: null, Folder));
-        Assert.Null(InstallScope.Of(fromStore: true, Family, givenFolder: Folder, Folder));
+        Assert.Equal(new WindowsInstall.Store(), InstallScope.Of(fromStore: true, Family, givenFolder: null, Folder));
+        Assert.Equal(new WindowsInstall.Store(), InstallScope.Of(fromStore: true, Family, givenFolder: Folder, Folder));
     }
 
     [Fact]
     public void ADirectPackageGoesByItsFamily() =>
-        Assert.Equal(Family, InstallScope.Of(fromStore: false, Family, givenFolder: null, Folder));
+        Assert.Equal(new WindowsInstall.Other(Family), InstallScope.Of(fromStore: false, Family, givenFolder: null, Folder));
 
     [Fact]
     public void ABuildWithNoPackageGoesByItsFolder() =>
-        Assert.Equal(Folder, InstallScope.Of(fromStore: false, packageFamily: null, givenFolder: null, Folder));
+        Assert.Equal(new WindowsInstall.Other(Folder), InstallScope.Of(fromStore: false, packageFamily: null, givenFolder: null, Folder));
 
     [Fact]
     public void AFolderGivenToAPackageKeepsItApart() =>
-        Assert.Equal(Folder, InstallScope.Of(fromStore: false, Family, givenFolder: Folder, Folder));
+        Assert.Equal(new WindowsInstall.Other(Folder), InstallScope.Of(fromStore: false, Family, givenFolder: Folder, Folder));
 }

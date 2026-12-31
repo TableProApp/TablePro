@@ -119,7 +119,8 @@ pub struct DeviceInfo {
     pub licensed_at_secs: Option<i64>,
     // Until then, removing it is refused with offline_file_active.
     pub offline_until_secs: Option<i64>,
-    pub is_this_machine: bool,
+    // The device this sign-in is, and not another user or install of the same computer.
+    pub is_this_device: bool,
 }
 
 // Which app the account is for: its OAuth client, its device platform and how the sign-in comes back.
@@ -282,7 +283,7 @@ impl From<SignOutCause> for SignOutCauseTag {
 }
 
 impl AccountStatusInfo {
-    pub(crate) fn of(status: &AccountStatus, machine_id: &str, server: &tablepro_account::ServerInfo) -> Self {
+    pub(crate) fn of(status: &AccountStatus, server: &tablepro_account::ServerInfo) -> Self {
         let (state, signed_in) = match status {
             AccountStatus::SignedOut => (AccountStateTag::SignedOut, None),
             AccountStatus::SignedIn(signed_in) => (AccountStateTag::SignedIn, Some(signed_in)),
@@ -305,7 +306,7 @@ impl AccountStatusInfo {
             session_id: signed_in.and_then(|signed_in| signed_in.session_id.clone()),
             problem: signed_in
                 .and_then(|signed_in| signed_in.problem.as_ref())
-                .map(|problem| EntitlementProblemTag::of(problem, machine_id)),
+                .map(|problem| EntitlementProblemTag::of(problem)),
             remembered: signed_in.is_some_and(|signed_in| signed_in.remembered),
             has_paid: tablepro_account::support::has_paid(status, server),
             sign_in_method: signed_in
@@ -316,17 +317,14 @@ impl AccountStatusInfo {
 }
 
 impl EntitlementProblemTag {
-    fn of(problem: &EntitlementProblem, machine_id: &str) -> Self {
+    fn of(problem: &EntitlementProblem) -> Self {
         match problem {
             EntitlementProblem::Expired => Self::Expired,
             EntitlementProblem::RefreshFailed(error) => Self::RefreshFailed {
                 code: error.code().to_owned(),
             },
             EntitlementProblem::DeviceLimitReached(devices) => Self::DeviceLimitReached {
-                devices: devices
-                    .iter()
-                    .map(|device| DeviceInfo::of(device, machine_id))
-                    .collect(),
+                devices: devices.iter().map(DeviceInfo::from).collect(),
             },
         }
     }
@@ -391,8 +389,8 @@ impl From<&Membership> for MembershipInfo {
     }
 }
 
-impl DeviceInfo {
-    pub(crate) fn of(device: &Device, machine_id: &str) -> Self {
+impl From<&Device> for DeviceInfo {
+    fn from(device: &Device) -> Self {
         Self {
             id: device.id.clone(),
             platform: device.platform.clone(),
@@ -402,7 +400,7 @@ impl DeviceInfo {
             last_seen_at_secs: seconds(device.last_seen_at),
             licensed_at_secs: device.licensed_at.map(seconds),
             offline_until_secs: device.offline_until.map(seconds),
-            is_this_machine: device.machine_id == machine_id,
+            is_this_device: device.this_device,
         }
     }
 }
@@ -430,10 +428,10 @@ mod tests {
         }
     }
 
-    fn device(machine_id: &str) -> Device {
+    fn device(this_device: bool) -> Device {
         Device {
             id: "dev_01".to_owned(),
-            machine_id: machine_id.to_owned(),
+            machine_id: fakes::MACHINE.to_owned(),
             platform: "windows".to_owned(),
             name: "Lab".to_owned(),
             app_version: "1.0.0".to_owned(),
@@ -442,12 +440,13 @@ mod tests {
             licensed_at: None,
             offline_until: None,
             key_device: None,
+            this_device,
         }
     }
 
     #[test]
     fn signed_out_says_nothing_about_an_account() {
-        let info = AccountStatusInfo::of(&AccountStatus::SignedOut, fakes::MACHINE, &production());
+        let info = AccountStatusInfo::of(&AccountStatus::SignedOut, &production());
 
         assert_eq!(info.state, AccountStateTag::SignedOut);
         assert_eq!((info.email, info.problem), (None, None));
@@ -472,7 +471,7 @@ mod tests {
             method: None,
         }));
 
-        let info = AccountStatusInfo::of(&status, fakes::MACHINE, &production());
+        let info = AccountStatusInfo::of(&status, &production());
 
         assert_eq!(info.state, AccountStateTag::SignedIn);
         assert_eq!(info.account_id.as_deref(), Some(claims.sub.as_str()));
@@ -508,10 +507,10 @@ mod tests {
             (None, None),
         ];
         for (method, tag) in cases {
-            let info = AccountStatusInfo::of(&status(method), fakes::MACHINE, &production());
+            let info = AccountStatusInfo::of(&status(method), &production());
             assert_eq!(info.sign_in_method, tag, "{method:?}");
         }
-        let signed_out = AccountStatusInfo::of(&AccountStatus::SignedOut, fakes::MACHINE, &production());
+        let signed_out = AccountStatusInfo::of(&AccountStatus::SignedOut, &production());
         assert_eq!(signed_out.sign_in_method, None);
     }
 
@@ -527,7 +526,7 @@ mod tests {
             method: None,
         }));
 
-        let info = AccountStatusInfo::of(&status, fakes::MACHINE, &production());
+        let info = AccountStatusInfo::of(&status, &production());
 
         assert_eq!(info.state, AccountStateTag::SignedIn);
         assert!(info.offline_file);
@@ -538,15 +537,15 @@ mod tests {
         let status = AccountStatus::SignedIn(Box::new(SignedIn {
             entitlement: None,
             problem: Some(EntitlementProblem::DeviceLimitReached(vec![
-                device(fakes::MACHINE),
-                device("another machine"),
+                device(true),
+                device(false),
             ])),
             remembered: false,
             session_id: Some("0123456789abcdef0123456789abcdef".to_owned()),
             method: None,
         }));
 
-        let info = AccountStatusInfo::of(&status, fakes::MACHINE, &production());
+        let info = AccountStatusInfo::of(&status, &production());
 
         // The account holds a license the other devices use.
         assert!(info.has_paid);
@@ -554,7 +553,7 @@ mod tests {
             panic!("not the device limit: {:?}", info.problem);
         };
         assert_eq!(
-            devices.iter().map(|device| device.is_this_machine).collect::<Vec<_>>(),
+            devices.iter().map(|device| device.is_this_device).collect::<Vec<_>>(),
             [true, false]
         );
         assert_eq!(devices[0].last_seen_at_secs, 1_800_000_000);

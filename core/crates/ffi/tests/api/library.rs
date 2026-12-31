@@ -162,7 +162,6 @@ fn core(dir: &Path, secrets: impl HostSecrets + 'static) -> Arc<Core> {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: Some(dir.display().to_string()),
-            install_scope: None,
         },
         Box::new(secrets),
     )
@@ -1620,7 +1619,6 @@ fn a_core_without_a_storage_folder_has_no_library() {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: None,
-            install_scope: None,
         },
         Box::new(MemorySecrets::default()),
     )

@@ -446,7 +446,14 @@ internal static partial class Mapping
     };
 
     public static Native.HostConfig Host(HostConfiguration configuration) =>
-        new(configuration.ClientVersion, configuration.StorageDirectory, configuration.InstallScope);
+        new(configuration.ClientVersion, configuration.StorageDirectory);
+
+    public static Native.WindowsInstallTag Install(WindowsInstall install) => install switch
+    {
+        WindowsInstall.Store => new Native.WindowsInstallTag.Store(),
+        WindowsInstall.Other other => new Native.WindowsInstallTag.Other(other.Scope),
+        _ => throw new ArgumentOutOfRangeException(nameof(install), install, null),
+    };
 
     public static Native.ConnectionSecrets Secrets(ConnectionSecrets secrets) =>
         new(secrets.DatabasePassword, secrets.SshPassword, secrets.SshPassphrase);

@@ -170,10 +170,6 @@ impl AccountService {
             _running: running,
         }
     }
-
-    fn machine_id(&self) -> String {
-        self.account.machine_id().as_str().to_owned()
-    }
 }
 
 // An account no host backs, holding `values`, for the tests of what follows its policy.
@@ -255,11 +251,7 @@ impl AccountService {
 #[uniffi::export]
 impl AccountService {
     pub fn status(&self) -> AccountStatusInfo {
-        AccountStatusInfo::of(
-            &self.status.borrow(),
-            self.account.machine_id().as_str(),
-            &self.account.server(),
-        )
+        AccountStatusInfo::of(&self.status.borrow(), &self.account.server())
     }
 
     // From the entitlement's feature codes only: the app knows no plan or tier.
@@ -483,13 +475,9 @@ impl AccountService {
 
     pub async fn devices(&self) -> Result<Vec<DeviceInfo>, CoreError> {
         let account = self.account.clone();
-        let machine_id = self.machine_id();
         on_runtime(&self.tasks, async move {
             let devices = account.devices().await?;
-            Ok(devices
-                .iter()
-                .map(|device| DeviceInfo::of(device, &machine_id))
-                .collect())
+            Ok(devices.iter().map(DeviceInfo::from).collect())
         })
         .await
     }
@@ -705,7 +693,7 @@ mod tests {
     #[test]
     fn an_install_with_a_scope_is_another_device_of_the_same_machine() {
         let store = development(config()).unwrap();
-        let direct = settings(config(), &InstallScope::of(Some("TableProApp.TablePro_x")), true).unwrap();
+        let direct = settings(config(), &InstallScope::named("TableProApp.TablePro_x"), true).unwrap();
 
         assert_eq!(direct.machine_id, store.machine_id);
         assert_ne!(direct.install_id, store.install_id);

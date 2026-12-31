@@ -694,7 +694,7 @@ mod tests {
             av: Version::new(1).unwrap(),
         };
         let store = InstallScope::default().prefix("TablePro");
-        let direct = InstallScope::of(Some("TableProApp.TablePro_x")).prefix("TablePro");
+        let direct = InstallScope::named("TableProApp.TablePro_x").prefix("TablePro");
 
         for (own, other) in [(&store, &direct), (&direct, &store)] {
             let target = device_item_target(own, &item);

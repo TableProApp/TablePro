@@ -229,7 +229,6 @@ impl Mac {
             HostConfig {
                 client_version: "test".to_owned(),
                 storage_dir: Some(dir.path().join("store").display().to_string()),
-                install_scope: None,
             },
             Box::new(keychain.clone()),
         )

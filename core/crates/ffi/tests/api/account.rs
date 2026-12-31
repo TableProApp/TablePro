@@ -131,7 +131,6 @@ async fn open_as(base: &str, client: AppClientTag, web: Option<Box<dyn HostWebAu
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: None,
-            install_scope: None,
         },
         Box::new(MemorySecrets(items.clone())),
     )
@@ -495,7 +494,6 @@ mod shares {
             HostConfig {
                 client_version: "test".to_owned(),
                 storage_dir: None,
-                install_scope: None,
             },
             Box::new(MemorySecrets::default()),
         )

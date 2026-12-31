@@ -76,7 +76,6 @@ async fn open(dir: &Path, file: &str, driver: Option<&str>) -> (Arc<Core>, Arc<D
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: None,
-            install_scope: None,
         },
         Box::new(NoSecrets),
     )

@@ -25,6 +25,7 @@ fn a_key_device_takes_the_name_platform_and_row_of_the_row_that_holds_it() {
         licensed_at: None,
         offline_until: None,
         key_device: key_device.map(KeyDeviceId::to_wire),
+        this_device: false,
     };
     let rows = super::DeviceRows::of(vec![
         row("dev_a", "Lab (a)", None),
@@ -83,6 +84,7 @@ fn a_key_device_whose_row_was_removed_keeps_the_name_the_engine_read_before() {
         licensed_at: None,
         offline_until: None,
         key_device: Some(key_device.to_wire()),
+        this_device: false,
     };
     let key = |key_device, requested_by: Option<&str>| AccountDevice {
         key_device,
@@ -138,6 +140,7 @@ fn an_approval_request_takes_the_name_and_platform_of_the_row_that_wrote_it() {
         licensed_at: None,
         offline_until: None,
         key_device: None,
+        this_device: false,
     }]);
     let request = |device: Option<&str>| ApprovalRequest {
         request: RequestId(Uuid::from_u128(7)),

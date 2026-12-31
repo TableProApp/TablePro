@@ -518,7 +518,6 @@ impl AccountPage {
             status: &status,
             profile: &profile,
             devices: &devices,
-            machine_id: machine_id.as_deref(),
             now: Utc::now(),
         };
         let mode = account_view::mode(&status);
@@ -1508,6 +1507,7 @@ mod tests {
             licensed_at: Some(Utc::now()),
             offline_until: None,
             key_device: None,
+            this_device: id == "dev_here",
         }
     }
 

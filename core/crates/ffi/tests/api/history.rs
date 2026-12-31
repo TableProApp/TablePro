@@ -64,7 +64,6 @@ fn started(storage: Option<&Path>) -> Arc<Core> {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: storage.map(|dir| dir.display().to_string()),
-            install_scope: None,
         },
         Box::new(NoSecrets),
     )

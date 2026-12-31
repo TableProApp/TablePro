@@ -670,11 +670,11 @@ mod tests {
     use crate::runtime;
 
     fn manager() -> CredentialManager {
-        installed(&format!("TableProTest-{}", Uuid::new_v4()), None)
+        installed(&format!("TableProTest-{}", Uuid::new_v4()), InstallScope::default())
     }
 
-    fn installed(root: &str, scope: Option<&str>) -> CredentialManager {
-        CredentialManager::new(root, &InstallScope::of(scope), runtime::tasks().unwrap())
+    fn installed(root: &str, install: InstallScope) -> CredentialManager {
+        CredentialManager::new(root, &install, runtime::tasks().unwrap())
     }
 
     #[tokio::test]
@@ -790,8 +790,8 @@ mod tests {
     fn installs() -> (Arc<CredentialManager>, Arc<CredentialManager>) {
         let root = format!("TableProTest-{}", Uuid::new_v4());
         (
-            Arc::new(installed(&root, None)),
-            Arc::new(installed(&root, Some("TableProApp.TablePro_x"))),
+            Arc::new(installed(&root, InstallScope::default())),
+            Arc::new(installed(&root, InstallScope::named("TableProApp.TablePro_x"))),
         )
     }
 
