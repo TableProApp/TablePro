@@ -133,14 +133,7 @@ impl ServiceSync {
         if self.team_library.attached.get().is_none() || self.team_library_off() {
             return Ok(());
         }
-        let locals = match self.store_read(TeamLibraryStore::locals_blocking).await {
-            Ok(locals) => locals,
-            // It says nothing of the personal scope, which syncs on.
-            Err(error) => {
-                tracing::warn!(code = error.code(), "a lost team waits for a team library that reads");
-                return Ok(());
-            }
-        };
+        let locals = self.store_read(TeamLibraryStore::locals_blocking).await?;
         for local in locals.iter().filter(|local| local.leaving) {
             if let Ok(scope) = ScopeName::parse(&local.team_id) {
                 self.drop_team(scope).await?;

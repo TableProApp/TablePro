@@ -250,6 +250,8 @@ struct PassCtx {
     cut_off: Vec<(ScopeName, SyncError)>,
     // Scopes this pass pulled to the end with their records readable.
     read_to_end: HashSet<ScopeName>,
+    // Why no team is read or sent: what is left of one the account lost would read as new and go up.
+    teams_wait: Option<&'static str>,
     report: PassReport,
 }
 
@@ -644,13 +646,22 @@ impl ServiceSync {
     ) -> Result<PassReport, SyncError> {
         self.check_stop()?;
         self.refill_stale_file(session).await?;
-        self.finish_leaving().await?;
+        let teams_wait = self.finish_leaving().await.err();
+        self.check_stop()?;
+        if let Some(error) = &teams_wait {
+            tracing::warn!(
+                code = error.code(),
+                "a lost team is still here, so the teams wait for the next pass"
+            );
+        }
         self.finish_saves_before_pass().await?;
         self.count_recovery_wait().await?;
         self.owe_account_choice().await?;
         self.queue().settle_personal(Earlier::Drop).await?;
         self.queue().finish_decided().await?;
-        self.ask_kept_tunnels().await?;
+        if teams_wait.is_none() {
+            self.ask_kept_tunnels().await?;
+        }
         let body = self.poll_scopes(session).await?;
         if self.retrying.swap(false, Ordering::SeqCst) {
             self.set_phase(SyncPhase::Syncing);
@@ -688,6 +699,7 @@ impl ServiceSync {
             refused_plain: HashSet::new(),
             cut_off: Vec::new(),
             read_to_end: HashSet::new(),
+            teams_wait: teams_wait.map(|error| error.code()),
             report: PassReport::default(),
         };
         if let Err(error) = self.keys.settle_held().await {
@@ -702,6 +714,13 @@ impl ServiceSync {
         // scopes body and one pull whatever the teams (0051, Rate limits).
         if ctx.approval_poll {
             scopes.retain(|info| info.scope == ScopeName::Personal);
+        } else if let Some(code) = ctx.teams_wait {
+            let teams = ctx.body.scopes.iter().map(|info| info.scope);
+            ctx.report.skipped.extend(
+                teams
+                    .filter(|scope| matches!(scope, ScopeName::Team(_)))
+                    .map(|scope| (scope, code)),
+            );
         }
         self.read_stores(&mut ctx, &scopes).await?;
         // Each scope as the newest scopes body says, which a re-read after an expired cursor may have replaced.
@@ -915,7 +934,7 @@ impl ServiceSync {
             .scopes
             .iter()
             .filter(|info| match info.scope {
-                ScopeName::Team(_) => !self.team_library_off(),
+                ScopeName::Team(_) => !self.team_library_off() && ctx.teams_wait.is_none(),
                 ScopeName::Personal => ctx.keyed && (!locked || ctx.asking),
                 ScopeName::History => {
                     ctx.mode == ServiceMode::Personal && ctx.keyed && !locked && info.approved == Some(true)
