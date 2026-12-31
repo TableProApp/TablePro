@@ -17,6 +17,8 @@ mod same_place;
 #[cfg(test)]
 mod slow;
 #[cfg(test)]
+mod split;
+#[cfg(test)]
 mod stopping;
 #[cfg(test)]
 mod support;

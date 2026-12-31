@@ -2,7 +2,7 @@ use live_text::limits::FORMAT;
 use live_text::{Incoming, Session, Writer};
 
 use crate::rng::Rng;
-use crate::support::{post, type_at};
+use crate::support::{hash, post, type_at};
 
 const ORDERS: [[u128; 3]; 6] = [[1, 2, 3], [1, 3, 2], [2, 1, 3], [2, 3, 1], [3, 1, 2], [3, 2, 1]];
 
@@ -16,7 +16,7 @@ impl Typist {
     fn new(id: u128, words: &[&'static str]) -> Self {
         Self {
             me: Writer(id),
-            session: Session::join(Writer(id), FORMAT, 0, "").expect("an empty log"),
+            session: Session::join(Writer(id), hash, FORMAT, 0, "").expect("an empty log"),
             words: words.to_vec(),
         }
     }
@@ -132,7 +132,7 @@ fn typing_that_goes_on_after_a_crash_still_stays_whole() {
     first.post(&mut log);
     first.pull(&log);
     other.pull(&log);
-    first.session = Session::restore(first.session.state()).expect("a state of ours");
+    first.session = Session::restore(first.session.state(), hash).expect("a state of ours");
     type_at(&mut other.session, 3, "x");
     type_at(&mut first.session, 3, "ECT");
     other.post(&mut log);

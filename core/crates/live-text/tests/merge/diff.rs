@@ -1,6 +1,7 @@
 use live_text::{Change, Edit, Session, TextError, UndoStep, Writer, merge_texts};
 
 use crate::rng::Rng;
+use crate::support::hash;
 
 const LINES: [&str; 8] = [
     "SELECT id",
@@ -18,7 +19,7 @@ fn lines(rng: &mut Rng, most: usize) -> Vec<String> {
 }
 
 fn applied(old: &str, edits: &[Edit]) -> String {
-    let mut session = Session::open(Writer(1), old).expect("a text that opens");
+    let mut session = Session::open(Writer(1), hash, old).expect("a text that opens");
     let corrections = session.edited(edits, &[], UndoStep::New).expect("edits in the text");
     assert_eq!(corrections, [], "an edit cut a pair");
     session.text()

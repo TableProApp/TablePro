@@ -13,7 +13,12 @@ pub const MAX_MERGED_BYTES: usize = 512 * 1024;
 /// One batch as JSON. Sealed, padded and in base64url it stays under the server's 512 KiB.
 pub const MAX_BATCH_BYTES: usize = 256 * 1024;
 
+/// In a batch, both as it was written and after a device adjusted it. A delete splits around what others typed in it.
 pub const MAX_EDITS: usize = 4096;
+
+/// What placing a batch may cost: the batches it has to pass, times the edits in it and in all of them. Checked before
+/// the work, so a batch that costs too much costs nothing. An honest device is a few batches behind, not hundreds.
+pub const MAX_PLACING: usize = 1_000_000;
 
 pub const MAX_SELECTIONS: usize = 100;
 
@@ -24,6 +29,9 @@ pub const MAX_BEHIND: usize = 500;
 pub const MAX_CURSORS: usize = 64;
 
 pub const MAX_UNDO_STEPS: usize = 1000;
+
+/// Edits walked to move the undo steps past one batch. The oldest steps that would take more are dropped.
+pub const MAX_UNDO_WORK: usize = 1_000_000;
 
 /// Text the undo list holds, in UTF-16 units.
 pub const MAX_UNDO_UNITS: usize = 1024 * 1024;

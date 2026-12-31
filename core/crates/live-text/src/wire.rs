@@ -24,7 +24,10 @@ pub struct Batch {
     pub selections: Vec<Selection>,
     /// The SHA-256 of the text the writer is about to save.
     pub saving: Option<[u8; 32]>,
-    /// No batch written on a text before this one counts after it.
+    /// The SHA-256 of the text at the last mark. The first batch a session sends after one carries it, so whoever came in
+    /// by a wrong snapshot finds out, and so do the others.
+    pub base: Option<[u8; 32]>,
+    /// No batch written on a text before this one counts after it. A mark carries nothing else.
     pub mark: bool,
 }
 
@@ -32,6 +35,8 @@ pub struct Batch {
 pub struct Presence {
     pub at: u64,
     pub chain: [u8; 32],
+    /// The SHA-256 of the numbered text at `at`.
+    pub text: [u8; 32],
     pub selections: Vec<Selection>,
     pub gone: bool,
 }
@@ -61,6 +66,10 @@ impl Batch {
             out.push_str(r#","saving":"#);
             write_hash(&mut out, hash);
         }
+        if let Some(hash) = &self.base {
+            out.push_str(r#","base":"#);
+            write_hash(&mut out, hash);
+        }
         if self.mark {
             out.push_str(r#","mark":true"#);
         }
@@ -87,8 +96,9 @@ impl Batch {
             Vec::new()
         };
         let saving = reader.skip(r#","saving":"#).then(|| reader.hash()).transpose()?;
+        let base = reader.skip(r#","base":"#).then(|| reader.hash()).transpose()?;
         let mark = reader.skip(r#","mark":true"#);
-        if mark && !shape.is_empty() {
+        if mark && !(shape.is_empty() && selections.is_empty() && saving.is_none() && base.is_none()) {
             return Err(reader.malformed());
         }
         reader.expect("}")?;
@@ -97,6 +107,7 @@ impl Batch {
             change: Change { shape, inserted },
             selections,
             saving,
+            base,
             mark,
         })
     }
@@ -106,6 +117,8 @@ impl Presence {
     pub fn write(&self) -> String {
         let mut out = format!(r#"{{"v":1,"n":{},"chain":"#, self.at);
         write_hash(&mut out, &self.chain);
+        out.push_str(r#","text":"#);
+        write_hash(&mut out, &self.text);
         if !self.selections.is_empty() {
             write_selections(&mut out, &self.selections);
         }
@@ -122,6 +135,8 @@ impl Presence {
         let at = reader.number(MAX_NUMBER)?;
         reader.expect(r#","chain":"#)?;
         let chain = reader.hash()?;
+        reader.expect(r#","text":"#)?;
+        let text = reader.hash()?;
         let selections = if reader.skip(r#","sel":["#) {
             reader.selections()?
         } else {
@@ -133,6 +148,7 @@ impl Presence {
         Ok(Self {
             at,
             chain,
+            text,
             selections,
             gone,
         })
@@ -277,11 +293,28 @@ impl<'a> Reader<'a> {
                 return Ok(c);
             }
         }
-        let spelled = self.rest().get(..6).ok_or(self.malformed())?;
-        let c = (1..0x20u8)
-            .filter(|c| !matches!(c, b'\n' | b'\t' | b'\r'))
-            .find(|c| spelled == format!("\\u{c:04x}"))
-            .ok_or(self.malformed())?;
+        let c = match self.rest().as_bytes() {
+            [
+                b'\\',
+                b'u',
+                b'0',
+                b'0',
+                high @ (b'0' | b'1'),
+                low @ (b'0'..=b'9' | b'a'..=b'f'),
+                ..,
+            ] => {
+                let low = if low.is_ascii_digit() {
+                    low - b'0'
+                } else {
+                    low - b'a' + 10
+                };
+                16 * (high - b'0') + low
+            }
+            _ => return Err(self.malformed()),
+        };
+        if matches!(c, 0 | b'\n' | b'\t' | b'\r') {
+            return Err(self.malformed());
+        }
         self.at += 6;
         Ok(char::from(c))
     }

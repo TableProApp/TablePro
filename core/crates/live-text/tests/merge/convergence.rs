@@ -1,9 +1,12 @@
 use std::panic::catch_unwind;
 
+use live_text::limits::MAX_BEHIND;
+
 use crate::world::run;
 
 fn run_all(seeds: impl Iterator<Item = u64>) {
     let (mut runs, mut batches, mut empty, mut refused, mut crashes, mut marks) = (0, 0, 0, 0, 0, 0);
+    let (mut came_back, mut stopped, mut compared) = (0, 0, 0);
     for seed in seeds {
         let outcome = catch_unwind(|| run(seed))
             .unwrap_or_else(|_| panic!("seed {seed} failed. Run it alone with LIVE_TEXT_SEED={seed}"));
@@ -13,12 +16,21 @@ fn run_all(seeds: impl Iterator<Item = u64>) {
         refused += outcome.refused;
         crashes += outcome.crashes;
         marks += outcome.marks;
+        came_back += outcome.came_back;
+        stopped += outcome.stopped;
+        compared += outcome.compared;
     }
     println!("{runs} runs: {batches} batches, {empty} empty, {refused} refused, {marks} marks, {crashes} crashes");
+    println!("{compared} times two devices compared their texts, {came_back} own batches came back, {stopped} stops");
     if runs >= 100 {
         assert!(
-            empty > 0 && refused > 0 && crashes > 0 && marks > 0,
+            empty > 0 && refused > 0 && crashes > 0 && marks > 0 && compared > 0,
             "a case never came up"
+        );
+        assert_eq!(
+            (came_back > 0, stopped > 0),
+            (MAX_BEHIND < 500, MAX_BEHIND < 500),
+            "only the small limits make batches come back"
         );
     }
 }

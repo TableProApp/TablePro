@@ -21,6 +21,8 @@ pub enum SendError {
     TooLong,
     /// Our batches came back twice in a row. The text stays here (`Delivery::Stopped`).
     Stopped,
+    /// See `Delivery::Split`.
+    Split,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,8 +34,12 @@ pub enum JoinError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OutOfOrder {
-    pub expected: u64,
+pub enum ReceiveError {
+    OutOfOrder {
+        expected: u64,
+    },
+    /// See `Delivery::Split`.
+    Split,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +81,7 @@ impl SendError {
         match self {
             Self::TooLong => TextError::TooLong.code(),
             Self::Stopped => "live_text.stopped",
+            Self::Split => ReceiveError::Split.code(),
         }
     }
 }
@@ -89,9 +96,12 @@ impl JoinError {
     }
 }
 
-impl OutOfOrder {
+impl ReceiveError {
     pub fn code(self) -> &'static str {
-        "live_text.out_of_order"
+        match self {
+            Self::OutOfOrder { .. } => "live_text.out_of_order",
+            Self::Split => "live_text.split",
+        }
     }
 }
 
@@ -130,7 +140,13 @@ macro_rules! shown_by_code {
 }
 
 shown_by_code!(
-    TextError, EditError, SendError, JoinError, OutOfOrder, ReadError, StateError
+    TextError,
+    EditError,
+    SendError,
+    JoinError,
+    ReceiveError,
+    ReadError,
+    StateError
 );
 
 impl From<TextError> for EditError {

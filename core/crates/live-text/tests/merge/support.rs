@@ -1,4 +1,29 @@
-use live_text::{Batch, Edit, Incoming, Purpose, Selection, Session, UndoStep, Writer};
+use std::hash::{DefaultHasher, Hash, Hasher};
+
+use live_text::{Batch, Edit, Incoming, Presence, Purpose, Selection, Session, UndoStep, Writer};
+
+// Stands in for the app's SHA-256.
+pub fn hash(bytes: &[u8]) -> [u8; 32] {
+    let mut out = [0; 32];
+    for (index, part) in out.chunks_mut(8).enumerate() {
+        let mut hasher = DefaultHasher::new();
+        (index, bytes).hash(&mut hasher);
+        part.copy_from_slice(&hasher.finish().to_be_bytes());
+    }
+    out
+}
+
+// Someone's cursor message, on a text that is ours too.
+pub fn meet(session: &mut Session, from: Writer, at: u64, selections: Vec<Selection>) {
+    let presence = Presence {
+        at,
+        chain: [0; 32],
+        text: hash(session.state().text.as_bytes()),
+        selections,
+        gone: false,
+    };
+    session.meet(from, presence).expect("one text");
+}
 
 // What an editor does with edits it gets.
 pub fn apply(text: &mut Vec<u16>, edits: &[Edit]) {
@@ -33,6 +58,7 @@ pub fn post(session: &mut Session, from: Writer) -> Incoming {
     let bytes = outgoing.batch.write();
     Incoming {
         from,
+        count: outgoing.count,
         after: outgoing.after,
         batch: Some(Batch::read(bytes.as_bytes()).expect("its own batch")),
     }

@@ -1,21 +1,29 @@
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::RangeInclusive;
 
-use crate::change::{Change, Edit};
-use crate::error::{EditError, JoinError, OutOfOrder, SendError, StateError, TextError};
+use crate::change::{Change, Edit, Send};
+use crate::error::{EditError, JoinError, ReceiveError, SendError, StateError, TextError};
 use crate::limits::{
-    FORMAT, MAX_BATCH_BYTES, MAX_BEHIND, MAX_CURSORS, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_SELECTIONS,
-    MAX_TEXT_BYTES,
+    FORMAT, MAX_BATCH_BYTES, MAX_BEHIND, MAX_CURSORS, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_PLACING,
+    MAX_SELECTIONS, MAX_TEXT_BYTES,
 };
 use crate::selection::{Selection, move_all};
-use crate::shape::{First, Shape, Stick};
+use crate::shape::{First, Shape};
+use crate::state::{Sent, State};
 use crate::text::{Text, check, is_high, is_low};
 use crate::undo::Steps;
-use crate::wire::Batch;
+use crate::wire::{Batch, Presence};
 
 // What a batch holds beside its edits: selections, a hash and the names.
 const ROOM_FOR_THE_REST: usize = 4096;
 
+// Half of what a batch may hold, since what others type inside its deletes splits them.
+const EDITS_TO_SEND: usize = MAX_EDITS / 2;
+
 const MOST_RETURNS: u32 = 2;
+
+/// The app's SHA-256. This crate has no encryption of its own.
+pub type Sha256 = fn(&[u8]) -> [u8; 32];
 
 /// One open tab: its session's UUID as a big-endian number. Everyone sorts two inserts at one place by it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -43,12 +51,17 @@ pub enum Delivery {
     UpToDate,
     Waiting,
     OnItsWay,
-    /// Our batches came back twice in a row, so no more are sent. The text is only on this device.
+    /// Our batches came back twice in a row, so no more are sent until `resume`. The text is only on this device.
     Stopped,
+    /// Someone names another text for the same place in the log. Nothing goes out or comes in any more, and the editor
+    /// keeps its text. Say so, and join again from there.
+    Split,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Outgoing {
+    /// The how manieth batch of this session it is. The server and the seal get it too.
+    pub count: u64,
     pub after: u64,
     pub batch: Batch,
 }
@@ -56,6 +69,7 @@ pub struct Outgoing {
 #[derive(Clone, Debug)]
 pub struct Incoming {
     pub from: Writer,
+    pub count: u64,
     pub after: u64,
     /// `None` for one that does not open or does not read. It takes its number and changes nothing.
     pub batch: Option<Batch>,
@@ -68,46 +82,29 @@ pub struct Applied {
     pub counted: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Sent {
-    pub after: u64,
-    pub change: Change,
-    pub mark: bool,
-    pub run: Vec<(u32, u32)>,
-}
-
-/// What a device stores to go on after a crash. The undo list and the cursors are not in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct State {
-    pub format: u32,
-    pub me: Writer,
-    pub position: u64,
-    pub floor: u64,
-    pub text: String,
-    pub history: Vec<(Writer, Shape)>,
-    pub sent: Option<Sent>,
-    pub unsent: Change,
-    pub run: Vec<(u32, u32)>,
-}
-
 #[derive(Clone, Debug, Default)]
 struct Cursor {
     shown: Vec<Selection>,
     // For a text that has not arrived yet.
-    waiting: Option<(u64, Vec<Selection>)>,
+    waiting: Option<Presence>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Session {
     me: Writer,
+    sha256: Sha256,
     position: u64,
-    // The last mark, or where we joined.
+    // The last mark, or where we joined, and the hash of the text there.
     floor: u64,
+    floor_text: [u8; 32],
+    // The last text we hashed for a cursor message, ours or theirs.
+    hashed: Option<(u64, [u8; 32])>,
     // The text at `position`. `local` has our own edits on top: first `sent`, then `unsent`.
     numbered: Text,
     local: Text,
     // The batches since `floor`, `MAX_BEHIND` at most.
     history: VecDeque<(Writer, Shape)>,
+    count: u64,
     sent: Option<Sent>,
     unsent: Change,
     // Our last typing before `unsent`, as ranges of the text `unsent` starts from, sorted by their ends.
@@ -115,6 +112,11 @@ pub struct Session {
     returns: u32,
     // Where the server's last refusal said to go on from.
     send_from: u64,
+    // The longest the numbered text was since we began to type. A change that goes in parts may reach that again.
+    longest: usize,
+    // The mark whose text a numbered batch of ours has named.
+    vouched: u64,
+    split: bool,
     steps: Steps,
     selections: Vec<Selection>,
     cursors: BTreeMap<Writer, Cursor>,
@@ -122,22 +124,22 @@ pub struct Session {
 
 impl Session {
     /// Starts a log from a text.
-    pub fn open(me: Writer, text: &str) -> Result<Self, TextError> {
-        Text::new(text, MAX_TEXT_BYTES).map(|text| Self::at(me, 0, text))
+    pub fn open(me: Writer, sha256: Sha256, text: &str) -> Result<Self, TextError> {
+        Text::new(text, MAX_TEXT_BYTES).map(|text| Self::at(me, sha256, 0, text))
     }
 
     /// Joins a log at its base, or at a snapshot.
-    pub fn join(me: Writer, format: u32, position: u64, text: &str) -> Result<Self, JoinError> {
+    pub fn join(me: Writer, sha256: Sha256, format: u32, position: u64, text: &str) -> Result<Self, JoinError> {
         if format != FORMAT {
             return Err(JoinError::UnknownFormat);
         }
         if position > MAX_NUMBER {
             return Err(JoinError::BadPosition);
         }
-        Ok(Self::at(me, position, Text::new(text, MAX_MERGED_BYTES)?))
+        Ok(Self::at(me, sha256, position, Text::new(text, MAX_MERGED_BYTES)?))
     }
 
-    pub fn restore(state: State) -> Result<Self, StateError> {
+    pub fn restore(state: State, sha256: Sha256) -> Result<Self, StateError> {
         if state.format != FORMAT {
             return Err(StateError::UnknownFormat);
         }
@@ -158,25 +160,32 @@ impl Session {
         if kept != Some(state.history.len() as u64)
             || !follows
             || length != numbered.len()
-            || state.position > MAX_NUMBER
+            || state.position.max(state.count) > MAX_NUMBER
         {
             return Err(StateError::Inconsistent);
         }
-        let mut session = Self::at(state.me, state.position, numbered);
+        let mut session = Self::at(state.me, sha256, state.position, numbered);
         if let Some(sent) = &state.sent {
             session.put_back(&sent.change)?;
             check_run(&sent.run, session.numbered.len())?;
-            if sent.after > state.position || (sent.mark && !sent.change.is_empty()) {
+            if sent.after > state.position || sent.count > state.count || (sent.mark && !sent.change.is_empty()) {
                 return Err(StateError::Inconsistent);
             }
         }
         check_run(&state.run, session.local.len())?;
         session.put_back(&state.unsent)?;
         session.floor = state.floor;
+        session.floor_text = state.floor_text;
         session.history = state.history.into();
+        session.count = state.count;
         session.sent = state.sent;
         session.unsent = state.unsent;
         session.run = state.run;
+        session.returns = state.returns;
+        session.send_from = state.send_from;
+        session.longest = session.numbered.bytes().max(state.longest as usize);
+        session.vouched = state.vouched;
+        session.split = state.split;
         Ok(session)
     }
 
@@ -186,11 +195,18 @@ impl Session {
             me: self.me,
             position: self.position,
             floor: self.floor,
+            floor_text: self.floor_text,
             text: self.numbered.to_string(),
             history: self.history.iter().cloned().collect(),
+            count: self.count,
             sent: self.sent.clone(),
             unsent: self.unsent.clone(),
             run: self.run.clone(),
+            returns: self.returns,
+            send_from: self.send_from,
+            longest: self.longest as u64,
+            vouched: self.vouched,
+            split: self.split,
         }
     }
 
@@ -205,11 +221,13 @@ impl Session {
 
     /// The text for a snapshot. Only at a mark, since a newcomer cannot place a batch written before it.
     pub fn snapshot_text(&self) -> Option<String> {
-        (self.position == self.floor).then(|| self.numbered.to_string())
+        (self.position == self.floor && !self.split).then(|| self.numbered.to_string())
     }
 
     pub fn delivery(&self) -> Delivery {
-        if self.sent.as_ref().is_some_and(|sent| !sent.mark) {
+        if self.split {
+            Delivery::Split
+        } else if self.sent.as_ref().is_some_and(|sent| !sent.mark) {
             Delivery::OnItsWay
         } else if self.unsent.is_empty() {
             Delivery::UpToDate
@@ -277,6 +295,9 @@ impl Session {
     /// The next batch, or nothing when one is on its way or there is nothing to send. Store the state before it goes
     /// out, and send the same bytes again until the server answers.
     pub fn send(&mut self, purpose: Purpose) -> Result<Option<Outgoing>, SendError> {
+        if self.split {
+            return Err(SendError::Split);
+        }
         if self.sent.is_some() || self.position < self.send_from {
             return Ok(None);
         }
@@ -288,7 +309,7 @@ impl Session {
             if self.delivery() == Delivery::Stopped {
                 return Err(SendError::Stopped);
             }
-            if self.local.bytes() > MAX_TEXT_BYTES && self.local.bytes() > self.numbered.bytes() {
+            if self.local.bytes() > MAX_TEXT_BYTES.max(self.longest) {
                 return Err(SendError::TooLong);
             }
         }
@@ -297,13 +318,17 @@ impl Session {
             Change::identity(self.numbered.len())
         } else {
             let unsent = std::mem::take(&mut self.unsent);
-            let (mut now, later) = unsent.split(MAX_BATCH_BYTES - ROOM_FOR_THE_REST, MAX_EDITS);
+            let room = MAX_BATCH_BYTES - ROOM_FOR_THE_REST;
+            let (mut now, mut later) = unsent.clone().split(room, EDITS_TO_SEND, Send::All);
+            if self.numbered.bytes_after(&now.shape, &now.inserted) > MAX_MERGED_BYTES {
+                (now, later) = unsent.split(room, EDITS_TO_SEND, Send::Deletes);
+            }
             now.shape.mark_continued(&self.run);
             self.run = run_after(&self.run, &now.shape);
             self.unsent = later;
             now
         };
-        let whole = self.unsent.is_empty();
+        let whole = self.unsent.is_empty() && !mark;
         let batch = Batch {
             change: change.clone(),
             selections: if whole { self.selections.clone() } else { Vec::new() },
@@ -311,44 +336,103 @@ impl Session {
                 Purpose::Saving(hash) if whole => Some(hash),
                 _ => None,
             },
+            base: self.base_to_name().filter(|_| !mark),
             mark,
         };
-        self.sent = Some(Sent {
-            after: self.position,
-            change,
-            mark,
-            run,
-        });
-        Ok(Some(Outgoing {
-            after: self.position,
-            batch,
-        }))
+        Ok(Some(self.put_on_its_way(change, run, batch)))
     }
 
-    /// The server gave our batch no number, because it was written before a mark or too far behind. `from` is the first
-    /// position it takes one from. The next batch waits for that text and is built on it. A refusal that names no newer
-    /// position has no such reason, and counts as a batch that came back.
-    pub fn refused(&mut self, from: u64) {
-        if let Some(sent) = self.sent.take() {
+    /// Brings in a text that was saved outside this log. `change` goes from the numbered text to the merged one, and
+    /// `saved` is the hash of the text that was saved. It reaches our editor as everyone's: when it has its number.
+    /// If the server says that another device was first, `refused` drops it.
+    pub fn adopt(&mut self, change: &Change, saved: [u8; 32]) -> Result<Option<Outgoing>, SendError> {
+        if self.split {
+            return Err(SendError::Split);
+        }
+        if self.sent.is_some() || self.position < self.send_from || change.shape.before() != self.numbered.len() {
+            return Ok(None);
+        }
+        let batch = Batch {
+            change: change.clone(),
+            saving: Some(saved),
+            base: self.base_to_name(),
+            ..Batch::default()
+        };
+        if batch.write().len() > MAX_BATCH_BYTES || change.shape.ops().len() > EDITS_TO_SEND {
+            return Err(SendError::TooLong);
+        }
+        let nothing_of_ours = Change::identity(self.numbered.len());
+        Ok(Some(self.put_on_its_way(nothing_of_ours, self.run.clone(), batch)))
+    }
+
+    /// Tries again after `Delivery::Stopped`, when the person asks for it.
+    pub fn resume(&mut self) {
+        self.returns = 0;
+    }
+
+    /// The server gave our batch `count` no number, because it was written before a mark or too far behind. `from` is
+    /// the first position it takes one from. The next batch waits for that text and is built on it. A refusal that names
+    /// no newer position has no such reason, and counts as a batch that came back. One for an earlier batch says nothing.
+    pub fn refused(&mut self, count: u64, from: u64) {
+        if let Some(sent) = self.sent.take_if(|sent| sent.count == count) {
             self.send_from = from;
             self.returns += u32::from(from <= sent.after && !sent.change.is_empty());
             self.give_back(sent);
         }
     }
 
-    /// Takes batch `number`, our own ones too. They have to come in order, without a gap.
-    pub fn receive(&mut self, number: u64, incoming: Incoming) -> Result<Applied, OutOfOrder> {
-        let expected = self.position + 1;
-        if number != expected {
-            return Err(OutOfOrder { expected });
+    /// Whether a batch would change our text in `range` or right at its ends. An editor with a word open in an input
+    /// method asks before it takes the batch.
+    pub fn touches(&self, incoming: &Incoming, range: RangeInclusive<u32>) -> bool {
+        if self.is_ours(incoming) {
+            return false;
         }
+        let Some(batch) = incoming.batch.clone().and_then(|batch| self.place(incoming, batch)) else {
+            return false;
+        };
+        let first = sorted(incoming.from, self.me);
+        let mut shape = batch.change.shape;
+        if let Some(sent) = &self.sent {
+            shape = Shape::rebase(&shape, &sent.change.shape, first).0;
+        }
+        let mut unsent = self.unsent.shape.clone();
+        unsent.mark_continued(&self.run);
+        shape = Shape::rebase(&shape, &unsent, first).0;
+        let mut at = 0;
+        shape.ops().iter().any(|op| {
+            let start = at + op.keep;
+            at = start + op.delete;
+            start <= *range.end() && at >= *range.start()
+        })
+    }
+
+    /// Takes batch `number`, our own ones too. They have to come in order, without a gap. A cursor that waited for this
+    /// text can show that the texts differ, so look at `delivery` after it.
+    pub fn receive(&mut self, number: u64, incoming: Incoming) -> Result<Applied, ReceiveError> {
+        let expected = self.position + 1;
+        if self.split {
+            return Err(ReceiveError::Split);
+        }
+        if number != expected {
+            return Err(ReceiveError::OutOfOrder { expected });
+        }
+        let base = incoming.batch.as_ref().and_then(|batch| batch.base);
+        // Whoever wrote on a text after our last mark has seen that mark.
+        if base.is_some_and(|base| base != self.floor_text) && (self.floor..=self.position).contains(&incoming.after) {
+            self.split = true;
+            return Err(ReceiveError::Split);
+        }
+        let ours = self.is_ours(&incoming);
+        let mut incoming = incoming;
+        let placed = incoming.batch.take().and_then(|batch| self.place(&incoming, batch));
         let from = incoming.from;
-        let placed = incoming.batch.and_then(|batch| self.place(from, incoming.after, batch));
-        let ours = from == self.me && self.sent.as_ref().is_some_and(|sent| sent.after == incoming.after);
         if ours && let Some(sent) = self.sent.take() {
             match &placed {
                 Some(batch) if batch.change == sent.change && batch.mark == sent.mark => {
                     self.returns = 0;
+                    if base.is_some() {
+                        self.vouched = self.floor;
+                    }
                     self.number(from, &sent.change, sent.mark);
                     self.show_waiting_cursors();
                     return Ok(Applied {
@@ -379,26 +463,54 @@ impl Session {
         Ok(Applied { edits, counted: true })
     }
 
-    /// Our selections for the others, at a numbered text. Nothing while typing of ours is not numbered: the batch
-    /// brings them.
-    pub fn presence(&self) -> Option<(u64, &[Selection])> {
+    /// Our cursor message, at a numbered text. Nothing while typing of ours is not numbered: the batch brings the
+    /// selections then. Send one after joining and when the text has been quiet for a moment too, since it is also how
+    /// the devices notice that their texts differ.
+    pub fn presence(&mut self, chain: [u8; 32]) -> Option<Presence> {
         let numbered = self.unsent.is_empty() && self.sent.as_ref().is_none_or(|sent| sent.change.is_empty());
-        numbered.then_some((self.position, self.selections.as_slice()))
+        (numbered && !self.split).then(|| Presence {
+            at: self.position,
+            chain,
+            text: self.text_hash(),
+            selections: self.selections.clone(),
+            gone: false,
+        })
     }
 
-    /// Someone's selections in the text at `at`. A newer text's wait for it.
-    pub fn set_cursor(&mut self, from: Writer, at: u64, mut selections: Vec<Selection>) {
-        selections.truncate(MAX_SELECTIONS);
-        let Some(behind) = self.position.checked_sub(at) else {
+    /// Takes someone's cursor message. One for a newer text waits for it.
+    pub fn meet(&mut self, from: Writer, presence: Presence) -> Result<(), ReceiveError> {
+        if self.split {
+            return Err(ReceiveError::Split);
+        }
+        if from == self.me {
+            return Ok(());
+        }
+        if presence.gone {
+            self.drop_cursor(from);
+            return Ok(());
+        }
+        if presence.at > self.position {
             if let Some(cursor) = self.cursor(from) {
-                cursor.waiting = Some((at, selections));
+                cursor.waiting = Some(presence);
             }
-            return;
+            return Ok(());
+        }
+        let ours = if presence.at == self.position {
+            Some(self.text_hash())
+        } else {
+            self.hashed.filter(|(at, _)| *at == presence.at).map(|(_, hash)| hash)
         };
-        let Some(start) = usize::try_from(behind)
-            .ok()
-            .and_then(|behind| self.history.len().checked_sub(behind))
-        else {
+        if ours.is_some_and(|ours| ours != presence.text) {
+            self.split = true;
+            return Err(ReceiveError::Split);
+        }
+        self.set_cursor(from, presence.at, presence.selections);
+        Ok(())
+    }
+
+    fn set_cursor(&mut self, from: Writer, at: u64, mut selections: Vec<Selection>) {
+        selections.truncate(MAX_SELECTIONS);
+        let Some(start) = self.start_of(at) else {
             return;
         };
         let length = self.length_at(start);
@@ -426,19 +538,26 @@ impl Session {
         &self.selections
     }
 
-    fn at(me: Writer, position: u64, text: Text) -> Self {
+    fn at(me: Writer, sha256: Sha256, position: u64, text: Text) -> Self {
         Self {
             me,
+            sha256,
             position,
             floor: position,
+            floor_text: sha256(text.to_string().as_bytes()),
+            hashed: None,
+            longest: text.bytes(),
             local: text.clone(),
             unsent: Change::identity(text.len()),
             numbered: text,
             history: VecDeque::new(),
+            count: 0,
             sent: None,
             run: Vec::new(),
             returns: 0,
             send_from: 0,
+            vouched: 0,
+            split: false,
             steps: Steps::default(),
             selections: Vec::new(),
             cursors: BTreeMap::new(),
@@ -464,21 +583,80 @@ impl Session {
             .map_or(self.numbered.len(), |(_, shape)| shape.before())
     }
 
+    // Where in the history the batches after `at` start. Nothing for a text before it.
+    fn start_of(&self, at: u64) -> Option<usize> {
+        let behind = usize::try_from(self.position.checked_sub(at)?).ok()?;
+        self.history.len().checked_sub(behind)
+    }
+
+    fn is_ours(&self, incoming: &Incoming) -> bool {
+        incoming.from == self.me && self.sent.as_ref().is_some_and(|sent| sent.count == incoming.count)
+    }
+
+    fn text_hash(&mut self) -> [u8; 32] {
+        match self.hashed {
+            Some((at, hash)) if at == self.position => hash,
+            _ => {
+                let hash = (self.sha256)(self.numbered.to_string().as_bytes());
+                self.hashed = Some((self.position, hash));
+                hash
+            }
+        }
+    }
+
+    // The base of a log is in its chain, so only a mark's text needs a name.
+    fn base_to_name(&self) -> Option<[u8; 32]> {
+        (self.vouched != self.floor).then_some(self.floor_text)
+    }
+
+    fn put_on_its_way(&mut self, change: Change, run: Vec<(u32, u32)>, batch: Batch) -> Outgoing {
+        self.count += 1;
+        self.sent = Some(Sent {
+            count: self.count,
+            after: self.position,
+            change,
+            mark: batch.mark,
+            run,
+        });
+        Outgoing {
+            count: self.count,
+            after: self.position,
+            batch,
+        }
+    }
+
     // Every device gives the same answer here, from the log alone. `None` counts as empty. A batch written on a text
     // before the history, so before the last mark or more than `MAX_BEHIND` back, is one of those.
-    fn place(&self, from: Writer, after: u64, mut batch: Batch) -> Option<Batch> {
-        let behind = usize::try_from(self.position.checked_sub(after)?).ok()?;
-        let start = self.history.len().checked_sub(behind)?;
+    fn place(&self, incoming: &Incoming, mut batch: Batch) -> Option<Batch> {
+        let start = self.start_of(incoming.after)?;
+        if batch.mark {
+            batch.change = Change::identity(self.numbered.len());
+            return Some(batch);
+        }
+        // Checked first, since a session waits for its batch before it writes the next. So nobody can write many on one
+        // old text and make everyone walk the whole history for each.
+        let passed = self.history.len() - start;
+        let mut edits = batch.change.shape.ops().len();
+        for (writer, shape) in self.history.range(start..) {
+            if *writer == incoming.from {
+                return None;
+            }
+            edits += shape.ops().len();
+        }
+        if passed * edits > MAX_PLACING {
+            return None;
+        }
         let mut shape = batch.change.shape.fitted_to(self.length_at(start))?;
         if batch.selections.iter().any(|selection| !selection.fits(shape.after())) {
             batch.selections.clear();
         }
         for (writer, earlier) in self.history.range(start..) {
-            let (earlier, moved) = Shape::rebase(earlier, &shape, sorted(*writer, from));
+            let (earlier, moved) = Shape::rebase(earlier, &shape, sorted(*writer, incoming.from));
             move_all(&mut batch.selections, &earlier);
             shape = moved;
         }
-        let fits = self.numbered.keeps_pairs(&shape)
+        let fits = shape.ops().len() <= MAX_EDITS
+            && self.numbered.keeps_pairs(&shape)
             && self.numbered.bytes_after(&shape, &batch.change.inserted) <= MAX_MERGED_BYTES;
         batch.change.shape = shape;
         fits.then_some(batch)
@@ -487,9 +665,15 @@ impl Session {
     fn number(&mut self, from: Writer, change: &Change, mark: bool) {
         self.numbered.apply(&change.shape, &change.inserted);
         self.position += 1;
+        self.longest = if self.sent.is_none() && self.unsent.is_empty() {
+            self.numbered.bytes()
+        } else {
+            self.longest.max(self.numbered.bytes())
+        };
         self.history.push_back((from, change.shape.clone()));
         if mark {
             self.floor = self.position;
+            self.floor_text = self.text_hash();
             self.history.clear();
         }
         if self.history.len() > MAX_BEHIND {
@@ -519,6 +703,7 @@ impl Session {
         self.unsent = self.unsent.then(change);
         if self.unsent.is_empty() && self.sent.is_none() {
             self.returns = 0;
+            self.longest = self.numbered.bytes();
         }
         move_all(&mut self.selections, &change.shape);
         self.move_cursors(&change.shape);
@@ -527,6 +712,9 @@ impl Session {
     fn give_back(&mut self, sent: Sent) {
         self.unsent = sent.change.then(&self.unsent);
         self.run = sent.run;
+        if self.unsent.is_empty() {
+            self.returns = 0;
+        }
     }
 
     fn cursor(&mut self, from: Writer) -> Option<&mut Cursor> {
@@ -555,11 +743,15 @@ impl Session {
         let due: Vec<_> = self
             .cursors
             .iter_mut()
-            .filter(|(_, cursor)| cursor.waiting.as_ref().is_some_and(|(at, _)| *at <= position))
-            .filter_map(|(writer, cursor)| cursor.waiting.take().map(|(at, selections)| (*writer, at, selections)))
+            .filter_map(|(writer, cursor)| {
+                let presence = cursor.waiting.take_if(|presence| presence.at <= position)?;
+                Some((*writer, presence))
+            })
             .collect();
-        for (writer, at, selections) in due {
-            self.set_cursor(writer, at, selections);
+        for (writer, presence) in due {
+            if self.meet(writer, presence).is_err() {
+                return;
+            }
         }
     }
 
@@ -571,13 +763,22 @@ impl Session {
 }
 
 fn sorted(earlier: Writer, later: Writer) -> First {
-    if earlier <= later { First::Left } else { First::Right }
+    if earlier < later { First::Left } else { First::Right }
 }
 
 fn run_moved(run: &[(u32, u32)], shape: &Shape) -> Vec<(u32, u32)> {
-    run.iter()
-        .map(|(start, end)| (shape.moved(*start, Stick::After), shape.moved(*end, Stick::Before)))
-        .filter(|(start, end)| start < end)
+    let mut moved: Vec<Selection> = run
+        .iter()
+        .map(|(start, end)| Selection {
+            anchor: *start,
+            head: *end,
+        })
+        .collect();
+    move_all(&mut moved, shape);
+    moved
+        .iter()
+        .filter(|range| range.anchor < range.head)
+        .map(|range| (range.anchor, range.head))
         .collect()
 }
 

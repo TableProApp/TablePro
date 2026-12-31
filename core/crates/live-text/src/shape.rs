@@ -24,7 +24,7 @@ pub(crate) enum First {
     Right,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Stick {
     Before,
     After,
@@ -177,24 +177,41 @@ impl Shape {
         }
     }
 
-    pub(crate) fn moved(&self, position: u32, stick: Stick) -> u32 {
-        let (mut old, mut new) = (0, 0);
-        for op in &self.ops {
-            old += op.keep;
-            new += op.keep;
+    pub(crate) fn mover(&self) -> Mover<'_> {
+        Mover {
+            ops: &self.ops,
+            old: 0,
+            new: 0,
+        }
+    }
+}
+
+// Moves positions into the text after. They have to come in order, `Before` ahead of `After` at one place.
+pub(crate) struct Mover<'a> {
+    ops: &'a [Op],
+    // Where the first of `ops` starts, in the text before and after.
+    old: u32,
+    new: u32,
+}
+
+impl Mover<'_> {
+    pub fn moved(&mut self, position: u32, stick: Stick) -> u32 {
+        while let [op, rest @ ..] = self.ops {
+            let (old, new) = (self.old + op.keep, self.new + op.keep);
             if position < old {
                 return new - (old - position);
             }
             if position == old && stick == Stick::Before {
                 return new;
             }
-            new += op.insert;
             if position < old + op.delete {
-                return new;
+                return new + op.insert;
             }
-            old += op.delete;
+            self.old = old + op.delete;
+            self.new = new + op.insert;
+            self.ops = rest;
         }
-        new + position.saturating_sub(old)
+        self.new + (position - self.old)
     }
 }
 

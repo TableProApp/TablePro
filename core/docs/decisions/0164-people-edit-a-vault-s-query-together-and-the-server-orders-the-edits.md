@@ -23,7 +23,9 @@ This record covers the merge, which is the crate `core/crates/live-text`, and wh
 
 - **A log** is the numbered list of batches since a base text. **A batch** is one sealed edit, with `after`: the number of the last batch its writer had seen.
 - **The server numbers a batch and does not refuse it for being behind.** Each device adjusts it past the ones its writer had not seen, in the order of the numbers. All take the same steps, so all get the same text. In a simulation with a round trip of 200 ms, a server that refused made one batch in a hundred wait 23 seconds or more. This one took 0.6.
-- **A device has one batch on its way at a time,** and sends the same bytes again until it is answered.
+- **A device has one batch on its way at a time,** and sends the same bytes again until it is answered. It counts its batches, and the count is sealed in and goes to the server too.
+- **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone else. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
+- **The server looks for a repeat before anything else.** A batch it has numbered gets that number again, also after a mark. If it refused the second copy, the text would go in twice.
 - **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET. With no stream the app polls.
 
 ### Two inserts at one place
@@ -33,7 +35,8 @@ This record covers the merge, which is the crate `core/crates/live-text`, and wh
 1. **An insert that goes on right behind its writer's own text stands first.** The batch says so for each insert. Only one person wrote the letter before a place, so two such inserts meet only when the text between them was deleted meanwhile. Then the next rule decides.
 2. **Then the session with the smaller UUID,** as a big-endian number.
 
-- The order is total. It uses what is in the batches and never when one arrived, so the text is the same whatever the server numbers first.
+- For two inserts between the same two characters the order is total, and it uses only what is in the batches.
+- The numbers can still matter when something was deleted there. In `abc`, someone puts `x` before the `b`, someone else `y` after it, and a third person deletes the `b`. If the delete is numbered last, the text is `axyc`. If it is first, `x` and `y` meet at one place, and the ids may put `y` in front. Every device shows the same one.
 - One person's run stays whole while someone else types at the same place, after each has seen the other's text, and when a third person types right between them. Tests play each of these in 500 random orders for every order of the ids.
 - An app that lies about rule 1 puts its own text first. Nothing else follows from it.
 
@@ -43,21 +46,37 @@ A batch that does not fit takes its number and changes nothing. Every device dec
 
 - it does not open, or does not read;
 - its `after` is before the last mark, or more than 500 batches back;
+- it would have to pass a batch of its own session. A session waits for its number before it writes the next one, so no honest batch does;
+- it costs too much to place: the batches it has to pass, times the edits in it and in all of them, is over a million;
 - it reaches past the end of the text it was written on;
+- it is in more than 4,096 pieces after it was adjusted, since others typed inside what it deletes;
 - it would cut a surrogate pair, or take the text over 512 KiB.
 
-The server refuses the second kind before it gives a number. The core has the same rule, because one slip of the server would otherwise split the texts for good. So one broken app can't end a session.
+The server refuses the second kind before it gives a number. The core has the same rule, because one slip of the server would otherwise split the texts for good. A mark only has to pass the first two, as it does on the server.
+
+**What a batch costs is looked at before the work.** Without the two rules in the middle, 37 bytes that never count could take each device a second, and 437 of them could follow. Now that is under a microsecond, and the most any one message takes is about 10 ms on an M-series Mac, a cursor message with 100 selections included. An honest device is a few batches behind, and what comes back is built again on the newest text, where it passes almost nothing.
 
 ### A batch that comes back
 
 - **A person's own batch that counts as empty is not lost.** It joins the typing not sent yet and is built again on the text as it is now.
-- **After two in a row, sending stops.** The text stays on the device, others' edits still come in, and the app gets `Delivery::Stopped` to show. A batch that counts resets the count, and so does taking back everything not sent.
-- **A refusal names the first position the server takes a batch from.** The device waits for that text before it sends. Each such refusal needs a new mark, or 500 newer batches, so it can't go round by itself. A refusal that names nothing newer counts as one of the two.
+- **After two in a row, sending stops,** also after a restart. The text stays on the device, others' edits still come in, and the app gets `Delivery::Stopped` to show, with a button to try again. A batch that counts resets this, and so does taking back everything not sent.
+- **A refusal names the batch and the first position the server takes a batch from.** The device waits for that text before it sends. A refusal of an earlier batch, which can come late, says nothing. Each such refusal needs a new mark, or 500 newer batches, so it can't go round by itself. A refusal that names nothing newer counts as one of the two.
 
 ### Marks and snapshots
 
 - **A mark** is an empty batch with `mark` in it. No batch written before it counts after it. A snapshot is the text at a mark, so whoever joins there can place everything that follows.
 - **`mark` is inside the sealed batch.** The server gets it next to the batch as well, since it has to refuse. The devices go by the sealed one. Otherwise the server could tell two devices different things and split them.
+
+### When two texts differ
+
+A snapshot is written by a member's app, and nothing else says what the text at that place was. A wrong one, or a mistake in one version of the merge, would split the texts and nobody would notice. So the devices compare SHA-256 hashes of the numbered text, inside the seal:
+
+- **The first batch a session sends after a mark** has the hash of the text at that mark, in `base`. Everyone has that text or came in by it, so everyone can compare, at any time later.
+- **Each cursor message** has the hash of the text at its position. A device compares when it is there too. The app sends one after joining and when the text has been quiet for a moment, not only when the caret moves.
+
+**When they differ, live editing stops on the device that sees it.** Nothing more goes out or comes in, a restart does not change that, and no text is replaced: the editor keeps what it shows. The app says that the texts no longer match, and offers to join again. Then the person's own text and the one in the log become one by the merge of three texts, or the person picks. The core does not guess who is right, since two people have no majority.
+
+A member can stop a session on purpose by naming a wrong hash. We take that over a rule that hides a real difference. They can delete the whole draft as well, and here nobody loses text.
 
 ### The format
 
@@ -68,12 +87,15 @@ The server refuses the second kind before it gives a number. The core has the sa
 - **`chain(0)` covers the format,** beside the log id and the base text, so the server can't name two formats for one log.
 
 ```
-batch    {"v":1,"c":[[keep,delete,"insert"],[keep,delete,"insert",1]],"sel":[[anchor,head]],"saving":"<SHA-256>","mark":true}
-presence {"v":1,"n":412,"chain":"<SHA-256>","sel":[[anchor,head]],"gone":true}
+batch    {"v":1,"c":[[keep,delete,"insert"],[keep,delete,"insert",1]],"sel":[[anchor,head]],"saving":"<SHA-256>","base":"<SHA-256>"}
+mark     {"v":1,"c":[],"mark":true}
+presence {"v":1,"n":412,"chain":"<SHA-256>","text":"<SHA-256>","sel":[[anchor,head]],"gone":true}
 snapshot {"v":1,"n":400,"chain":"<SHA-256>","text":"...","saving":["<SHA-256>"]}
 ```
 
-The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts-at-one-place). `sel`, `saving`, `mark` and `gone` are left out when there is nothing to say. Hashes are base64url, as in [0056](0056-end-to-end-keys-per-account-and-device.md).
+The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts-at-one-place). `sel`, `saving`, `base` and `gone` are left out when there is nothing to say. A mark has nothing beside it. Hashes are base64url, as in [0056](0056-end-to-end-keys-per-account-and-device.md).
+
+**A text saved outside the log comes in without a member of its own.** An app without live editing can save the query while a session is open. One device then sends the difference as a batch, with the hash of the saved text in `saving`. Every device looks for that hash before it does the same, and it means one thing for both uses: this log has that text. The server takes one such batch for each saved version, by a tag beside the sealed batch, as `mark` is. If it was too late, the device drops the batch, because it never put the change in its own text.
 
 ### The text
 
@@ -82,15 +104,18 @@ The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts
 - **Line ends are `\n`.** The app converts a text before it opens and a paste before it goes in. A carriage return, NUL and half a pair are refused.
 - **Nothing is normalized.** Both ways to write `ế` stay as they were typed.
 - **A query over 256 KiB can't be edited together.** People who each stay under it can pass it together, so a merged text may reach 512 KiB. Over 256 KiB a device sends only what makes the text shorter.
-- **A paste that does not fit one batch goes in parts.**
+- **A change that does not fit one batch goes in parts.** If the first part would take the text over 512 KiB, what goes away goes first.
+- **A device puts 2,048 edits in a batch at most,** half of what may arrive, since others can split them on the way.
 
 ### Undo, cursors and storage
 
 - **Each person undoes their own edits only.** The core keeps the inverted steps and moves them past what others do. A step whose text someone deleted is skipped.
-- **What two people deleted comes back** when one of them undoes it.
+- **What two people deleted comes back** when one of them undoes it, and a second time when the other does too. The second person sees it and can undo that.
+- **The list holds 1,000 steps.** Fewer when someone else changes thousands of places in one batch, so that moving the steps past it stays fast.
 - **A caret stays before text that someone puts right at it,** and a selection keeps its text.
 - **A cursor message goes out only when nothing of ours waits for a number,** since its positions are for a numbered text. Typing brings its own caret.
-- **After a crash** a device needs the shape of up to 500 batches back, besides its position, text and typing. Otherwise it can't place a batch written before its own position. `Session::state` has it all.
+- **After a crash** a device needs the shape of up to 500 batches back, besides its position, text and typing. Otherwise it can't place a batch written before its own position. `State::write` has it all, with a version of its own. The app stores it before each batch goes out, and stores it sealed, since the query is in it.
+- **An open word of an input method** can make a batch wait: `Session::touches` says whether it would change text there, before it is taken.
 - **Two texts become an edit** by lines, then by words in the lines that changed. Three texts merge when nobody changed the same line. If they did, the person is asked, as today.
 
 ## Threat model
@@ -99,8 +124,8 @@ Everyone in a session holds the vault's key. The live key and the presence key c
 
 | Who | Can | Can't |
 |---|---|---|
-| The server, or whoever has its data | See who has which query open, when each person types and about how much, and who saves. Hold batches back or refuse them. Choose the numbers, but not who stands first at one place | Read or change text, cursors or selections. Move, copy or replay a batch. Show two people different histories without the next batch or cursor failing to match |
-| A member with a broken or changed app | Write or delete any text in the draft, which their role allows. Put their text first at a place. Make each device spend up to about 0.1 s a batch and 33 MB in all with the largest ones | Crash an app, split the texts or end the session |
+| The server, or whoever has its data | See who has which query open, when each person types and about how much, and who saves. Hold batches back or refuse them. Choose the numbers, which decide who stands first only where something was deleted | Read or change text, cursors or selections. Move, copy or replay a batch. Show two people different histories without the next batch or cursor failing to match |
+| A member with a broken or changed app | Write or delete any text in the draft, which their role allows. Put their text first at a place. Make each device spend up to about 10 ms a message and 33 MB in all with the largest ones. Stop live editing for everyone by naming a wrong hash | Crash an app, replace someone's text unseen, or split the texts without the next batch or cursor showing it |
 | A member together with the server | Write as another member. All hold one key and nothing is signed, as 0152 accepts for records | |
 | Someone taken out of the vault | Keep what they saw | Read or write anything sealed after the new key |
 | A Viewer | Open batches if the server hands them over, since they hold the key | Get them from an honest server |
@@ -116,14 +141,14 @@ Everyone in a session holds the vault's key. The live key and the presence key c
 |---|---|
 | 0044, Out of scope, "CRDTs, ... or a merge of SQL text" | SQL text is merged, in a live session and when three texts differ on different lines. CRDTs and clocks stay out |
 | 0044, Out of scope, "SSE, WebSocket, ..." | SSE is in, as 0159 has it. WebSocket, gRPC and push services stay out |
-| 0044, Conflict rules, library query | Unchanged for the record. A Save is one writer's ordinary write |
+| 0044, Conflict rules, library query | Unchanged. A Save is one writer's ordinary write, and two versions of the saved record that conflict are the person's to pick from. Three texts are merged only on the way into a live session, never into the record |
 
 ## Consequences
 
-- The crate has no dependencies, no `unsafe` and does no I/O. It is about 2,300 lines, and all of them are ours to keep right. Nobody would notice a wrong merge by looking.
-- So the tests hold two versions: the merge, and a slow one that never adjusts an edit and works out each place from every character that ever was. A simulated server with delays, losses, repeats, crashes and people who come late has to leave both with one text. `core/docs/testing.md` says how to run it for longer.
+- The crate has no dependencies, no `unsafe` and does no I/O. It is about 2,900 lines, and all of them are ours to keep right. Nobody would notice a wrong merge by looking.
+- So the tests hold two versions: the merge, and a slow one that never adjusts an edit and works out each place from every character that ever was. A simulated server with delays, losses, repeats, crashes and people who come late has to leave both with one text. The same runs are played with limits of 9 batches, 3 edits and 200 bytes, where batches come back all the time. `core/docs/testing.md` says how to run it for longer.
 - Someone who comes back after the log is gone gets the merge of three texts, or the conflict sheet.
-- When one side changed more than 1,000 lines or words, the difference is one edit of everything between the first and the last change.
+- The difference of two texts gives up after 1,000 lines or words that go or come. A changed line is one of each, so that is 500 changed lines. Then it is one edit of everything between the first and the last change.
 - The sealed form, the server's log, the session around it and the apps each come in their own change.
 
 ## Alternatives considered

@@ -36,6 +36,13 @@ pub struct Change {
     pub(crate) inserted: Vec<u16>,
 }
 
+// `Deletes` leaves the inserts for later batches, for a change that is too long only on the way.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Send {
+    All,
+    Deletes,
+}
+
 impl Change {
     pub fn identity(length: u32) -> Self {
         Self {
@@ -176,46 +183,52 @@ impl Change {
         other.shape = right;
     }
 
-    // The most that fits one batch, and what comes after it.
-    pub(crate) fn split(self, room: usize, most_edits: usize) -> (Self, Self) {
+    // The most that fits one batch, and what comes after it. `part` says whether the inserts may go now.
+    pub(crate) fn split(self, room: usize, most_edits: usize, part: Send) -> (Self, Self) {
         const NUMBERS: usize = 32;
         let mut first = Builder::default();
         let mut rest = Builder::default();
-        let (mut left, mut used, mut taken) = (room, 0usize, 0usize);
+        let (mut left, mut used, mut edits) = (room, 0usize, 0usize);
+        let mut taken = Vec::new();
+        let mut later = Vec::new();
         let mut full = false;
         let mut old = 0;
-        for (index, op) in self.shape.ops().iter().enumerate() {
+        for op in self.shape.ops() {
             old += op.keep + op.delete;
             let insert = &self.inserted[used..used + op.insert as usize];
             used += insert.len();
-            if !full && index < most_edits && left > NUMBERS {
-                let fits = wire::fitting(insert, left - NUMBERS);
-                if fits > 0 || insert.is_empty() {
-                    let (now, later) = (fits as u32, (insert.len() - fits) as u32);
-                    first.keep(op.keep);
-                    first.insert(now, false);
-                    first.delete(op.delete);
-                    rest.keep(op.keep + now);
-                    rest.insert(later, false);
-                    taken += fits;
-                    left -= NUMBERS + wire::json_len(&insert[..fits]);
-                    full = later > 0;
-                    continue;
-                }
+            full |= edits == most_edits || left <= NUMBERS;
+            let fits = match part {
+                _ if full => 0,
+                Send::Deletes => 0,
+                Send::All => wire::fitting(insert, left - NUMBERS),
+            };
+            let delete = if full || (part == Send::All && fits == 0 && !insert.is_empty()) {
+                0
+            } else {
+                op.delete
+            };
+            let (now, after) = insert.split_at(fits);
+            first.keep(op.keep);
+            first.insert(now.len() as u32, false);
+            first.delete(delete);
+            first.keep(op.delete - delete);
+            rest.keep(op.keep + now.len() as u32);
+            rest.insert(after.len() as u32, false);
+            rest.delete(op.delete - delete);
+            taken.extend_from_slice(now);
+            later.extend_from_slice(after);
+            if fits > 0 || delete > 0 {
+                edits += 1;
+                left -= NUMBERS + wire::json_len(now);
             }
-            full = true;
-            first.keep(op.keep + op.delete);
-            rest.keep(op.keep);
-            rest.insert(op.insert, false);
-            rest.delete(op.delete);
+            full |= part == Send::All && !after.is_empty();
         }
         first.keep(self.shape.before() - old);
         rest.keep(self.shape.before() - old);
-        let mut inserted = self.inserted;
-        let later = inserted.split_off(taken);
         let first = Self {
             shape: first.finish(),
-            inserted,
+            inserted: taken,
         };
         let rest = Self {
             shape: rest.finish(),

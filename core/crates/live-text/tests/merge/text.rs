@@ -4,14 +4,14 @@ use live_text::{
 };
 
 use crate::rng::Rng;
-use crate::support::{apply, deliver, post, replace, type_at, units};
+use crate::support::{apply, deliver, hash, post, replace, type_at, units};
 
 fn open(text: &str) -> Session {
-    Session::open(Writer(1), text).expect("a text that opens")
+    Session::open(Writer(1), hash, text).expect("a text that opens")
 }
 
 fn join(id: u128, text: &str) -> Session {
-    Session::join(Writer(id), FORMAT, 0, text).expect("a text that opens")
+    Session::join(Writer(id), hash, FORMAT, 0, text).expect("a text that opens")
 }
 
 fn half(at: u32, delete: u32, insert: &[u16]) -> Edit {
@@ -62,10 +62,10 @@ fn two_people_put_text_around_and_into_one_joined_letter() {
 fn line_ends_are_converted_before_a_text_opens() {
     assert_eq!(with_plain_line_ends("a\r\nb\rc\n\r\n"), "a\nb\nc\n\n");
     assert_eq!(
-        Session::open(Writer(1), "a\r\nb").err(),
+        Session::open(Writer(1), hash, "a\r\nb").err(),
         Some(TextError::CarriageReturn)
     );
-    assert_eq!(Session::open(Writer(1), "a\0b").err(), Some(TextError::Nul));
+    assert_eq!(Session::open(Writer(1), hash, "a\0b").err(), Some(TextError::Nul));
     let mut session = open("ab");
     for (insert, error) in [("\r\n", TextError::CarriageReturn), ("\0", TextError::Nul)] {
         let edited = session.edited(&[Edit::new(1, 0, insert)], &[], UndoStep::New);
@@ -158,7 +158,7 @@ fn edits_out_of_order_or_out_of_the_text_are_refused() {
 fn a_text_over_the_limit_does_not_open_and_does_not_go_out_until_it_shrinks() {
     let most = "é".repeat(MAX_TEXT_BYTES / 2);
     assert_eq!(
-        Session::open(Writer(1), &format!("{most}a")).err(),
+        Session::open(Writer(1), hash, &format!("{most}a")).err(),
         Some(TextError::TooLong)
     );
     let mut session = open(&most);

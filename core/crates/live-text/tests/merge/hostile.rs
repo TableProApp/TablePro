@@ -1,8 +1,11 @@
 use live_text::limits::{FORMAT, MAX_BATCH_BYTES, MAX_EDITS, MAX_SAVING, MAX_SELECTIONS};
-use live_text::{Batch, Change, Edit, Incoming, Presence, ReadError, Selection, Session, Snapshot, Writer};
+use live_text::{
+    Batch, Change, Edit, Incoming, Presence, ReadError, Selection, Session, Snapshot, State, StateError, Writer,
+};
 
 use crate::rng::Rng;
 use crate::slow::{Logged, rebuild};
+use crate::support::hash;
 
 fn a_batch(rng: &mut Rng) -> Batch {
     let mut at = 0;
@@ -25,6 +28,7 @@ fn a_batch(rng: &mut Rng) -> Batch {
         change: Change::from_edits(at, &edits).expect("edits in order"),
         selections: vec![Selection { anchor: 1, head: 2 }; rng.below(3)],
         saving: rng.chance(20).then_some([0xAB; 32]),
+        base: None,
         mark: false,
     }
 }
@@ -36,10 +40,11 @@ fn a_message_reads_back_as_it_was_written() {
         let batch = a_batch(&mut rng);
         assert_eq!(Batch::read(batch.write().as_bytes()), Ok(batch));
     }
-    let hash = std::array::from_fn(|index| (index * 37 + 5) as u8);
+    let hash: [u8; 32] = std::array::from_fn(|index| (index * 37 + 5) as u8);
     let presence = Presence {
         at: 412,
         chain: hash,
+        text: [3; 32],
         selections: vec![Selection { anchor: 3, head: 1 }],
         gone: false,
     };
@@ -61,10 +66,20 @@ fn the_format_is_this() {
             .expect("edits in order"),
         selections: vec![Selection { anchor: 4, head: 7 }],
         saving: Some([0; 32]),
+        base: Some([255; 32]),
         mark: false,
     };
-    let written = r#"{"v":1,"c":[[3,2,"a\n\"\\\t\u0001é😀"],[2,1,""]],"sel":[[4,7]],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
+    let written = r#"{"v":1,"c":[[3,2,"a\n\"\\\t\u0001é😀"],[2,1,""]],"sel":[[4,7]],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","base":"__________________________________________8"}"#;
     assert_eq!(batch.write(), written);
+    let presence = Presence {
+        at: 7,
+        chain: [0; 32],
+        text: [255; 32],
+        selections: vec![Selection { anchor: 4, head: 7 }],
+        gone: true,
+    };
+    let written = r#"{"v":1,"n":7,"chain":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","text":"__________________________________________8","sel":[[4,7]],"gone":true}"#;
+    assert_eq!(presence.write(), written);
     let mark = Batch {
         mark: true,
         ..Batch::default()
@@ -95,6 +110,9 @@ fn one_message_has_one_spelling() {
         r#"{"v":1,"c":[],"mark":false}"#,
         r#"{"v":1,"c":[],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB"}"#,
         r#"{"v":1,"c":[[0,0,"x"]],"mark":true}"#,
+        r#"{"v":1,"c":[],"sel":[[0,0]],"mark":true}"#,
+        r#"{"v":1,"c":[],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","mark":true}"#,
+        r#"{"v":1,"c":[],"base":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","mark":true}"#,
         r#"{"v":1,"c":[[0,0,""]]}"#,
         r#"{"v":1,"c":[[1,0,""]]}"#,
         r#"{"v":1,"c":[[0,1,"",1]]}"#,
@@ -114,6 +132,9 @@ fn one_message_has_one_spelling() {
         r#"{"v":1,"c":[[0,0,"\ud83d\ude00"]]}"#,
         r#"{"v":1,"c":[[0,0,"\u0041"]]}"#,
         r#"{"v":1,"c":[[0,0,"\u001F"]]}"#,
+        r#"{"v":1,"c":[[0,0,"\u0020"]]}"#,
+        r#"{"v":1,"c":[[0,0,"\u000a"]]}"#,
+        r#"{"v":1,"c":[[0,0,"\u0009"]]}"#,
         r#"{"v":1,"c":[[0,0,"\/"]]}"#,
         r#"{"v":1,"c":[[0,0,"é\"#,
         "{\"v\":1,\"c\":[[0,0,\"\n\"]]}",
@@ -186,7 +207,8 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
     for seed in 0..1500 {
         let mut rng = Rng(seed);
         let base = "a😀b😁\n🇻🇳";
-        let mut sessions = [7u128, 8].map(|id| Session::join(Writer(id), FORMAT, 0, base).expect("a text that opens"));
+        let mut sessions =
+            [7u128, 8].map(|id| Session::join(Writer(id), hash, FORMAT, 0, base).expect("a text that opens"));
         sessions[1]
             .edited(&[Edit::new(3, 0, "mine")], &[], live_text::UndoStep::New)
             .expect("an edit in the text");
@@ -200,7 +222,7 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
                 };
             }
             let batch = (!rng.chance(5)).then_some(batch);
-            let from = Writer(rng.below(4) as u128);
+            let from = Writer(rng.below(12) as u128);
             let after = if rng.chance(90) {
                 number - 1 - rng.below(5).min(number as usize - 1) as u64
             } else {
@@ -214,6 +236,7 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
             for session in &mut sessions {
                 let incoming = Incoming {
                     from,
+                    count: 0,
                     after,
                     batch: batch.clone(),
                 };
@@ -232,7 +255,7 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
 // Two pieces of one run can come to end at one place.
 #[test]
 fn a_state_with_all_kinds_of_typing_is_taken_back() {
-    let mut session = Session::join(Writer(1), FORMAT, 0, "").expect("a text that opens");
+    let mut session = Session::join(Writer(1), hash, FORMAT, 0, "").expect("a text that opens");
     let steps = [
         vec![Edit::new(0, 0, "abcdef")],
         vec![Edit::new(3, 0, "x"), Edit::new(6, 0, "y")],
@@ -245,12 +268,16 @@ fn a_state_with_all_kinds_of_typing_is_taken_back() {
             .expect("an edit in the text");
         let batch = crate::support::post(&mut session, Writer(1));
         assert_eq!(
-            Session::restore(session.state()).expect("a state of ours").state(),
+            Session::restore(session.state(), hash)
+                .expect("a state of ours")
+                .state(),
             session.state()
         );
         session.receive(number, batch).expect("the next number");
         assert_eq!(
-            Session::restore(session.state()).expect("a state of ours").state(),
+            Session::restore(session.state(), hash)
+                .expect("a state of ours")
+                .state(),
             session.state()
         );
     }
@@ -259,13 +286,13 @@ fn a_state_with_all_kinds_of_typing_is_taken_back() {
 
 #[test]
 fn a_damaged_state_is_refused() {
-    let mut session = Session::open(Writer(1), "a😀b").expect("a text that opens");
+    let mut session = Session::open(Writer(1), hash, "a😀b").expect("a text that opens");
     session
         .edited(&[Edit::new(1, 2, "x")], &[], live_text::UndoStep::New)
         .expect("an edit in the text");
     session.send(live_text::Purpose::Typing).expect("it may send");
     let good = session.state();
-    assert!(Session::restore(good.clone()).is_ok());
+    assert!(Session::restore(good.clone(), hash).is_ok());
     let mut bad = [(); 6].map(|()| good.clone());
     bad[0].text = "a".into();
     bad[1].position = 3;
@@ -274,6 +301,37 @@ fn a_damaged_state_is_refused() {
     bad[4].run = vec![(0, 99)];
     bad[5].unsent = Change::identity(99);
     for state in bad {
-        assert!(Session::restore(state.clone()).is_err(), "{state:?}");
+        assert!(Session::restore(state.clone(), hash).is_err(), "{state:?}");
     }
+}
+
+#[test]
+fn a_stored_state_that_was_damaged_never_panics() {
+    let mut session = Session::join(Writer(1), hash, FORMAT, 0, "a😀b").expect("a text that opens");
+    crate::support::type_at(&mut session, 0, "SELECT ");
+    let batch = crate::support::post(&mut session, Writer(1));
+    session.receive(1, batch).expect("the next number");
+    crate::support::type_at(&mut session, 7, "id, ế");
+    crate::support::post(&mut session, Writer(1));
+    crate::support::type_at(&mut session, 12, "\n");
+    let good = session.state();
+    let bytes = good.write();
+    assert_eq!(State::read(&bytes).as_ref(), Ok(&good));
+
+    let mut newer = bytes.clone();
+    newer[0] += 1;
+    assert_eq!(State::read(&newer), Err(StateError::UnknownFormat));
+    let mut rng = Rng(3);
+    let mut read = 0;
+    for _ in 0..100_000 {
+        let mut damaged = bytes.clone();
+        for _ in 0..rng.between(1, 3) {
+            damage(&mut damaged, &mut rng);
+        }
+        if let Ok(session) = State::read(&damaged).and_then(|state| Session::restore(state, hash)) {
+            assert!(session.text().len() < 200);
+            read += 1;
+        }
+    }
+    assert!(read > 0);
 }

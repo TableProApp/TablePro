@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use crate::change::Change;
-use crate::limits::{MAX_UNDO_STEPS, MAX_UNDO_UNITS};
+use crate::limits::{MAX_UNDO_STEPS, MAX_UNDO_UNITS, MAX_UNDO_WORK};
 use crate::shape::{First, Shape};
 
 // The person's own steps, inverted. The newest undo step and the newest redo step each fit the text as it is. Every
@@ -25,20 +25,28 @@ impl Steps {
     }
 
     pub fn pass(&mut self, change: &Shape) {
-        let last = self.undo.len();
         for steps in [&mut self.undo, &mut self.redo] {
             let mut change = change.clone();
-            for step in steps.iter_mut().rev() {
+            let mut left = MAX_UNDO_WORK;
+            let mut too_old = 0;
+            for (index, step) in steps.iter_mut().enumerate().rev() {
                 if change.is_empty() {
                     break;
                 }
+                let work = change.ops().len() + step.shape.ops().len();
+                if work > left {
+                    too_old = index + 1;
+                    break;
+                }
+                left -= work;
                 let (own, other) = Shape::rebase(&step.shape, &change, First::Left);
                 step.shape = own;
                 change = other;
             }
+            steps.drain(..too_old);
         }
         // Someone deleted all of the newest step, so the next key press starts a new one.
-        self.open &= self.undo.get(last.wrapping_sub(1)).is_some_and(|step| !step.is_empty());
+        self.open &= self.undo.back().is_some_and(|step| !step.is_empty());
         self.undo.retain(|step| !step.is_empty());
         self.redo.retain(|step| !step.is_empty());
     }

@@ -1,4 +1,4 @@
-use live_text::limits::{MAX_BEHIND, MAX_MERGED_BYTES};
+use live_text::limits::{MAX_BEHIND, MAX_EDITS, MAX_MERGED_BYTES, MAX_PLACING};
 use live_text::{Batch, Writer};
 
 // The same rules written the plain way. It never adjusts an edit. It keeps every character that ever was, with the
@@ -42,6 +42,8 @@ pub fn rebuild(base: &str, log: &[Logged]) -> Rebuilt {
         .collect();
     let mut floor = 0;
     let mut counted = Vec::new();
+    // How many edits each batch became.
+    let mut edits: Vec<usize> = Vec::new();
     for (index, logged) in log.iter().enumerate() {
         let number = index as u64 + 1;
         let placed = logged
@@ -49,8 +51,15 @@ pub fn rebuild(base: &str, log: &[Logged]) -> Rebuilt {
             .as_ref()
             .filter(|_| logged.after >= floor && logged.after < number)
             .filter(|_| number - 1 - logged.after <= MAX_BEHIND as u64)
-            .and_then(|batch| place(&chars, log, number, logged, batch));
+            .filter(|batch| batch.mark || is_cheap(log, &edits, logged, batch))
+            .and_then(|batch| place(&chars, log, number, logged, batch))
+            .filter(|(points, deleted)| pieces(&chars, number, points, deleted) <= MAX_EDITS);
         counted.push(placed.is_some());
+        edits.push(
+            placed
+                .as_ref()
+                .map_or(0, |(points, deleted)| pieces(&chars, number, points, deleted)),
+        );
         let Some((points, deleted)) = placed else { continue };
         for at in deleted {
             chars[at].died.get_or_insert(number);
@@ -75,6 +84,26 @@ pub fn rebuild(base: &str, log: &[Logged]) -> Rebuilt {
         text: String::from_utf16(&units).expect("whole characters"),
         counted,
     }
+}
+
+fn is_cheap(log: &[Logged], edits: &[usize], logged: &Logged, batch: &Batch) -> bool {
+    let passed = logged.after as usize..edits.len();
+    let all: usize = edits[passed.clone()].iter().sum();
+    log[passed.clone()].iter().all(|earlier| earlier.from != logged.from)
+        && passed.len() * (all + batch.change.edits().len()) <= MAX_PLACING
+}
+
+// Every place with an insert starts an edit, and so does every deleted run that has none in front of it.
+fn pieces(chars: &[Char], number: u64, points: &[Point], deleted: &[usize]) -> usize {
+    let now: Vec<usize> = visible(chars, number - 1).collect();
+    let mut places: Vec<Option<usize>> = points.iter().map(|point| point.right).collect();
+    places.dedup();
+    let dies = |at: &usize| deleted.contains(at);
+    let runs = (0..now.len()).filter(|index| {
+        let starts = *index == 0 || !dies(&now[index - 1]);
+        dies(&now[*index]) && starts && !places.contains(&Some(now[*index]))
+    });
+    places.len() + runs.count()
 }
 
 fn is_visible(c: &Char, at: u64) -> bool {
@@ -119,7 +148,7 @@ fn place(
                 let they_lead = match (chars[*first].continues, point.continues) {
                     (true, false) => true,
                     (false, true) => false,
-                    _ => writer <= logged.from,
+                    _ => writer < logged.from,
                 };
                 if they_lead {
                     point.left = Some(*last);

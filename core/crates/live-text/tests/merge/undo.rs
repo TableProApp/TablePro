@@ -4,7 +4,7 @@ use live_text::limits::{FORMAT, MAX_UNDO_STEPS};
 use live_text::{Delivery, Edit, Incoming, Selection, Session, UndoStep, Writer};
 
 use crate::rng::Rng;
-use crate::support::{apply, deliver, post, replace, type_at, units};
+use crate::support::{apply, deliver, hash, post, replace, type_at, units};
 
 struct Person {
     me: Writer,
@@ -98,7 +98,7 @@ fn undoing_all_of_one_person_s_edits_leaves_none_of_their_letters_and_all_of_the
             .map(|_| Writer(u128::from(rng.next())))
             .map(|me| Person {
                 me,
-                session: Session::join(me, FORMAT, 0, &text).expect("a text that opens"),
+                session: Session::join(me, hash, FORMAT, 0, &text).expect("a text that opens"),
                 editor: base.clone(),
                 typed: BTreeSet::new(),
                 deleted: BTreeSet::new(),
@@ -150,7 +150,7 @@ fn redoing_everything_brings_the_text_back() {
         let mut next = 0x4E00;
         let mut person = Person {
             me: Writer(1),
-            session: Session::open(Writer(1), "").expect("an empty text"),
+            session: Session::open(Writer(1), hash, "").expect("an empty text"),
             editor: Vec::new(),
             typed: BTreeSet::new(),
             deleted: BTreeSet::new(),
@@ -172,7 +172,7 @@ fn redoing_everything_brings_the_text_back() {
 }
 
 fn pair(text: &str) -> (Session, Session) {
-    let open = |id| Session::join(Writer(id), FORMAT, 0, text).expect("a text that opens");
+    let open = |id| Session::join(Writer(id), hash, FORMAT, 0, text).expect("a text that opens");
     (open(1), open(2))
 }
 
@@ -213,7 +213,7 @@ fn undo_skips_a_step_whose_text_someone_deleted() {
 
 #[test]
 fn a_run_of_typing_is_one_step_and_others_text_is_none() {
-    let mut session = Session::open(Writer(1), "").expect("an empty text");
+    let mut session = Session::open(Writer(1), hash, "").expect("an empty text");
     for (at, letter) in ["a", "b", "c"].iter().enumerate() {
         let edit = Edit::new(at as u32, 0, letter);
         session
@@ -236,7 +236,7 @@ fn a_run_of_typing_is_one_step_and_others_text_is_none() {
 
 #[test]
 fn the_oldest_steps_go_first() {
-    let mut session = Session::open(Writer(1), "").expect("an empty text");
+    let mut session = Session::open(Writer(1), hash, "").expect("an empty text");
     for _ in 0..MAX_UNDO_STEPS + 5 {
         type_at(&mut session, 0, "a");
     }

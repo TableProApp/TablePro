@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use crate::shape::{Shape, Stick};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -11,36 +13,30 @@ impl Selection {
         Self { anchor: at, head: at }
     }
 
-    // Text inserted right at a caret or at the edge of a selection stays outside it.
-    pub(crate) fn moved(self, shape: &Shape) -> Self {
-        if self.anchor == self.head {
-            return Self::caret(shape.moved(self.head, Stick::Before));
-        }
-        let start = shape.moved(self.anchor.min(self.head), Stick::After);
-        let end = shape.moved(self.anchor.max(self.head), Stick::Before);
-        if self.anchor < self.head {
-            Self {
-                anchor: start,
-                head: end,
-            }
-        } else {
-            Self {
-                anchor: end,
-                head: start,
-            }
-        }
-    }
-
     pub(crate) fn fits(self, length: u32) -> bool {
         self.anchor <= length && self.head <= length
     }
 }
 
+// Text inserted right at a caret or at the edge of a selection stays outside it. One walk moves them all: a message
+// holds up to 100 of them and may have to pass 500 batches.
 pub(crate) fn move_all(selections: &mut [Selection], shape: &Shape) {
-    if shape.is_empty() {
+    if shape.is_empty() || selections.is_empty() {
         return;
     }
-    for selection in selections {
-        *selection = selection.moved(shape);
+    let mut ends: Vec<(&mut u32, Stick)> = Vec::with_capacity(2 * selections.len());
+    for Selection { anchor, head } in selections {
+        let (first, second) = match (*anchor).cmp(head) {
+            Ordering::Less => (Stick::After, Stick::Before),
+            Ordering::Equal => (Stick::Before, Stick::Before),
+            Ordering::Greater => (Stick::Before, Stick::After),
+        };
+        ends.push((anchor, first));
+        ends.push((head, second));
+    }
+    ends.sort_unstable_by_key(|(at, stick)| (**at, *stick));
+    let mut mover = shape.mover();
+    for (at, stick) in ends {
+        *at = mover.moved(*at, stick);
     }
 }

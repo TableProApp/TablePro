@@ -2,10 +2,10 @@ use live_text::limits::{FORMAT, MAX_CURSORS};
 use live_text::{Edit, Incoming, Selection, Session, UndoStep, Writer};
 
 use crate::rng::Rng;
-use crate::support::{deliver, post, replace, type_at};
+use crate::support::{deliver, hash, meet, post, replace, type_at};
 
 fn join(id: u128, text: &str) -> Session {
-    Session::join(Writer(id), FORMAT, 0, text).expect("a text that opens")
+    Session::join(Writer(id), hash, FORMAT, 0, text).expect("a text that opens")
 }
 
 fn span(anchor: u32, head: u32) -> Selection {
@@ -40,7 +40,9 @@ fn a_cursor_for_a_newer_text_waits_for_it() {
     type_at(&mut theirs, 2, "cd");
     let batch = post(&mut theirs, Writer(2));
     theirs.receive(1, batch.clone()).expect("the next number");
-    mine.set_cursor(Writer(2), 1, vec![span(4, 4)]);
+    let cursor = theirs.presence([0; 32]).expect("nothing waits");
+    assert_eq!((cursor.at, &cursor.selections[..]), (1, &[span(4, 4)][..]));
+    mine.meet(Writer(2), cursor).expect("one text");
     assert_eq!(mine.cursors().count(), 0);
     let batch = Incoming {
         batch: batch.batch.map(|mut batch| {
@@ -60,12 +62,14 @@ fn a_cursor_for_a_newer_text_waits_for_it() {
 fn typing_brings_its_caret_and_presence_waits_for_the_typing() {
     let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
     type_at(&mut theirs, 1, "XY");
-    assert_eq!(theirs.presence(), None);
+    assert_eq!(theirs.presence([0; 32]), None);
     let batch = post(&mut theirs, Writer(2));
-    assert_eq!(theirs.presence(), None);
+    assert_eq!(theirs.presence([0; 32]), None);
     type_at(&mut mine, 0, "--");
     deliver(&mut [&mut mine, &mut theirs], 1, &batch);
-    assert_eq!(theirs.presence(), Some((1, &[span(3, 3)][..])));
+    let presence = theirs.presence([7; 32]).expect("nothing waits");
+    assert_eq!((presence.at, presence.chain), (1, [7; 32]));
+    assert_eq!(presence.selections, [span(3, 3)]);
     assert_eq!(mine.text(), "--aXYb");
     assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
 }
@@ -96,7 +100,7 @@ fn a_late_cursor_ends_where_an_early_one_was_moved_to() {
                 let length = writer.text().len();
                 let (anchor, head) = (rng.between(0, length) as u32, rng.between(0, length) as u32);
                 cursor = vec![span(anchor, head)];
-                early.set_cursor(Writer(9), at, cursor.clone());
+                meet(&mut early, Writer(9), at, cursor.clone());
             }
             let length = writer.text().len();
             let start = rng.between(0, length);
@@ -105,7 +109,7 @@ fn a_late_cursor_ends_where_an_early_one_was_moved_to() {
             let batch = post(&mut writer, Writer(3));
             deliver(&mut [&mut early, &mut late, &mut writer], number, &batch);
         }
-        late.set_cursor(Writer(9), at, cursor);
+        meet(&mut late, Writer(9), at, cursor);
         assert_eq!(
             early.cursors().collect::<Vec<_>>(),
             late.cursors().collect::<Vec<_>>(),
@@ -117,14 +121,60 @@ fn a_late_cursor_ends_where_an_early_one_was_moved_to() {
 #[test]
 fn cursors_nobody_can_place_are_left_out() {
     let mut mine = join(1, "😀");
-    mine.set_cursor(Writer(2), 0, vec![span(0, 99)]);
-    mine.set_cursor(Writer(1), 0, vec![span(0, 0)]);
+    meet(&mut mine, Writer(2), 0, vec![span(0, 99)]);
+    meet(&mut mine, Writer(1), 0, vec![span(0, 0)]);
     assert_eq!(mine.cursors().count(), 0);
-    mine.set_cursor(Writer(2), 0, vec![span(1, 1)]);
+    meet(&mut mine, Writer(2), 0, vec![span(1, 1)]);
     assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(0, 0)][..])]);
     for id in 0..2 * MAX_CURSORS as u128 {
-        mine.set_cursor(Writer(id + 10), 0, vec![span(0, 0)]);
-        mine.set_cursor(Writer(id + 1000), 5, vec![span(0, 0)]);
+        meet(&mut mine, Writer(id + 10), 0, vec![span(0, 0)]);
+        meet(&mut mine, Writer(id + 1000), 5, vec![span(0, 0)]);
     }
     assert!(mine.cursors().count() <= MAX_CURSORS);
+}
+
+// An editor with a word open in an input method asks first, and a batch can wait until the word is done.
+#[test]
+fn a_batch_can_be_asked_whether_it_touches_a_word() {
+    let (mut mine, mut theirs) = (join(1, "one two three"), join(2, "one two three"));
+    replace(&mut theirs, 4, 3, "2");
+    let batch = post(&mut theirs, Writer(2));
+    type_at(&mut mine, 0, "-- ");
+    let before = mine.state();
+    for (word, touches) in [
+        (7..=10, true),
+        (10..=12, true),
+        (0..=7, true),
+        (0..=6, false),
+        (11..=16, false),
+    ] {
+        assert_eq!(mine.touches(&batch, word.clone()), touches, "{word:?}");
+    }
+    assert_eq!(mine.state(), before);
+    let ours = post(&mut mine, Writer(1));
+    assert!(!mine.touches(&ours, 0..=16));
+}
+
+#[test]
+fn selections_in_one_message_move_as_each_would_alone() {
+    for seed in 0..500 {
+        let mut rng = Rng(seed);
+        let (mut mine, mut theirs) = (join(1, "abcdefgh"), join(2, "abcdefgh"));
+        let all: Vec<Selection> = (0..5).map(|_| span(rng.below(9) as u32, rng.below(9) as u32)).collect();
+        for (id, selection) in (10..).zip(&all) {
+            meet(&mut mine, Writer(id), 0, vec![*selection]);
+        }
+        meet(&mut mine, Writer(9), 0, all);
+        for number in 1..=4 {
+            let length = theirs.text().len();
+            let start = rng.between(0, length);
+            replace(&mut theirs, start as u32, rng.below(4).min(length - start) as u32, "xy");
+            let batch = post(&mut theirs, Writer(2));
+            deliver(&mut [&mut mine, &mut theirs], number, &batch);
+        }
+        let mut cursors = mine.cursors().filter(|(writer, _)| *writer != Writer(2));
+        let together = cursors.next().expect("the message with all of them").1;
+        let alone: Vec<Selection> = cursors.map(|(_, selections)| selections[0]).collect();
+        assert_eq!(together, alone, "seed {seed}");
+    }
 }

@@ -1,11 +1,18 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use live_text::limits::{FORMAT, MAX_BEHIND};
-use live_text::{Batch, Delivery, Edit, Incoming, Purpose, Selection, Session, State, UndoStep, Writer};
+use live_text::limits::{FORMAT, MAX_BEHIND, MAX_TEXT_BYTES};
+use live_text::{
+    Batch, Delivery, Edit, EditError, Incoming, Presence, Purpose, Selection, SendError, Session, State, TextError,
+    UndoStep, Writer,
+};
 
 use crate::rng::Rng;
 use crate::slow::{Logged, rebuild};
-use crate::support::{apply, units};
+use crate::support::{apply, hash, units};
+
+// With the small limits, batches come back and texts get too long. The server slips then too, and numbers a batch it
+// should refuse.
+const SMALL: bool = MAX_BEHIND < 500;
 
 const PIECES: [&str; 14] = [
     "a",
@@ -40,8 +47,7 @@ struct Server {
 }
 
 struct Stored {
-    state: State,
-    count: u64,
+    state: Vec<u8>,
     message: Option<Message>,
 }
 
@@ -49,7 +55,6 @@ struct Device {
     me: Writer,
     session: Session,
     editor: Vec<u16>,
-    count: u64,
     message: Option<Message>,
     stored: Stored,
     offline_until: usize,
@@ -62,10 +67,33 @@ struct World {
     devices: Vec<Device>,
     // Messages on their way to the server, with the moment each gets there.
     up: Vec<(usize, Message)>,
-    // The writer, the position it wrote on, and the one the server asks for.
+    // The writer, its count, and the position the server asks for.
     refusals: Vec<(usize, Writer, u64, u64)>,
+    cursors: Vec<(usize, Writer, Vec<u8>)>,
     now: usize,
     hostile: bool,
+    // In some runs every piece typed is a letter of its own, and nobody undoes. Then none may be there twice, and none
+    // may be gone that nobody deleted or lost in a crash.
+    letters: Option<Letters>,
+}
+
+#[derive(Default)]
+struct Letters {
+    next: u32,
+    typed: Vec<char>,
+    deleted: BTreeSet<char>,
+}
+
+impl Letters {
+    fn fresh(&mut self) -> String {
+        self.next += 1;
+        char::from_u32(0x4E00 + self.next).expect("few enough").into()
+    }
+
+    fn delete(&mut self, units: &[u16]) {
+        self.deleted
+            .extend(char::decode_utf16(units.iter().copied()).filter_map(Result::ok));
+    }
 }
 
 pub struct Outcome {
@@ -74,6 +102,9 @@ pub struct Outcome {
     pub refused: usize,
     pub crashes: usize,
     pub marks: usize,
+    pub came_back: usize,
+    pub stopped: usize,
+    pub compared: usize,
 }
 
 pub fn run(seed: u64) -> Outcome {
@@ -81,6 +112,7 @@ pub fn run(seed: u64) -> Outcome {
     let base: String = (0..rng.below(12)).map(|_| *rng.pick(&PIECES)).collect();
     let people = rng.between(2, 8);
     let hostile = rng.chance(30);
+    let letters = rng.chance(30);
     let steps = if rng.chance(5) { 2000 } else { rng.between(100, 500) };
     let mut world = World {
         server: Server {
@@ -94,8 +126,10 @@ pub fn run(seed: u64) -> Outcome {
         devices: Vec::new(),
         up: Vec::new(),
         refusals: Vec::new(),
+        cursors: Vec::new(),
         now: 0,
         hostile,
+        letters: letters.then(Letters::default),
     };
     for _ in 0..people {
         world.join();
@@ -106,6 +140,9 @@ pub fn run(seed: u64) -> Outcome {
         refused: 0,
         crashes: 0,
         marks: 0,
+        came_back: 0,
+        stopped: 0,
+        compared: 0,
     };
     for _ in 0..steps {
         world.now += 1;
@@ -114,6 +151,7 @@ pub fn run(seed: u64) -> Outcome {
         world.act(index, &mut outcome);
     }
     world.settle(&mut outcome);
+    world.compare();
     world.check(&mut outcome);
     outcome
 }
@@ -122,17 +160,15 @@ impl World {
     fn join(&mut self) {
         let me = Writer(u128::from(self.rng.next()) << 64 | u128::from(self.rng.next()));
         let (at, text) = self.server.snapshot.clone();
-        let session = Session::join(me, FORMAT, at, &text).expect("a snapshot of ours");
+        let session = Session::join(me, hash, FORMAT, at, &text).expect("a snapshot of ours");
         self.devices.push(Device {
             me,
             editor: units(&text),
             stored: Stored {
-                state: session.state(),
-                count: 0,
+                state: session.state().write(),
                 message: None,
             },
             session,
-            count: 0,
             message: None,
             offline_until: 0,
         });
@@ -142,15 +178,16 @@ impl World {
         let online = self.devices[index].offline_until <= self.now;
         match self.rng.below(100) {
             0..40 => self.edit(index),
-            40..46 => self.undo(index),
-            46..68 if online => self.post(index, false),
+            40..46 if self.letters.is_none() => self.undo(index),
+            46..64 if online => self.post(index, false, outcome),
+            64..68 if online => self.point(index),
             68..92 if online => {
                 let most = self.rng.between(1, 12);
                 self.pull(index, most, outcome);
             }
             92..94 => self.devices[index].offline_until = self.now + self.rng.between(5, 120),
-            94..96 => self.crash(index, outcome),
-            96 if online => self.post(index, true),
+            94..96 if self.letters.is_none() || self.base.len().is_multiple_of(2) => self.crash(index, outcome),
+            96 if online => self.post(index, true, outcome),
             97 if self.devices.len() < 8 => self.join(),
             98 if self.hostile => self.intrude(),
             99 => self.devices[index].store(),
@@ -158,8 +195,20 @@ impl World {
         }
     }
 
+    // A cursor message for everyone else, at once or late.
+    fn point(&mut self, index: usize) {
+        let device = &mut self.devices[index];
+        if let Some(presence) = device.session.presence([0; 32]) {
+            let due = self.now + self.rng.below(20);
+            self.cursors.push((due, device.me, presence.write().into_bytes()));
+        }
+    }
+
     fn edit(&mut self, index: usize) {
         let device = &mut self.devices[index];
+        if SMALL && device.editor.len() > MAX_TEXT_BYTES {
+            return;
+        }
         let length = device.editor.len();
         let rng = &mut self.rng;
         let mut edits = Vec::new();
@@ -176,16 +225,16 @@ impl World {
                 _ => rng.between(at, length),
             };
             let delete = if rng.chance(35) {
-                rng.below(6).min(length - start)
+                rng.below(if SMALL { 40 } else { 6 }).min(length - start)
             } else {
                 0
             };
-            let insert = if delete == 0 || rng.chance(30) {
-                *rng.pick(&PIECES)
-            } else {
-                ""
+            let insert = match &mut self.letters {
+                _ if delete > 0 && rng.chance(70) => String::new(),
+                Some(letters) => letters.fresh(),
+                None => (*rng.pick(&PIECES)).into(),
             };
-            edits.push(Edit::new(start as u32, delete as u32, insert));
+            edits.push(Edit::new(start as u32, delete as u32, &insert));
             at = start + delete;
         }
         let caret = edits
@@ -194,11 +243,18 @@ impl World {
             .map(|end| end - edits.iter().map(|edit| edit.delete as usize).sum::<usize>())
             .unwrap_or_default();
         let step = *rng.pick(&[UndoStep::New, UndoStep::Joined, UndoStep::Joined, UndoStep::None]);
+        let corrections = device.session.edited(&edits, &[Selection::caret(caret as u32)], step);
+        if SMALL && corrections == Err(EditError::Text(TextError::TooLong)) {
+            return;
+        }
+        let corrections = corrections.expect("an edit in the text");
+        if let Some(letters) = &mut self.letters {
+            for edit in &edits {
+                letters.delete(&device.editor[edit.at as usize..][..edit.delete as usize]);
+                letters.typed.extend(edit.text().chars());
+            }
+        }
         apply(&mut device.editor, &edits);
-        let corrections = device
-            .session
-            .edited(&edits, &[Selection::caret(caret as u32)], step)
-            .expect("an edit in the text");
         apply(&mut device.editor, &corrections);
         device.check();
     }
@@ -214,7 +270,7 @@ impl World {
         device.check();
     }
 
-    fn post(&mut self, index: usize, mark: bool) {
+    fn post(&mut self, index: usize, mark: bool, outcome: &mut Outcome) {
         let device = &mut self.devices[index];
         if device.message.is_none() {
             let purpose = if mark {
@@ -224,12 +280,34 @@ impl World {
             } else {
                 Purpose::Typing
             };
-            let Some(outgoing) = device.session.send(purpose).expect("sending is on") else {
-                return;
+            let outgoing = match device.session.send(purpose) {
+                Ok(Some(outgoing)) => outgoing,
+                Ok(None) => return,
+                Err(SendError::Stopped) => {
+                    outcome.stopped += 1;
+                    device.store();
+                    device.restart();
+                    assert_eq!(device.session.delivery(), Delivery::Stopped);
+                    device.session.resume();
+                    return;
+                }
+                Err(error) => {
+                    assert!(SMALL && error == SendError::TooLong, "{error}");
+                    let all = device.editor.len() as u32;
+                    if let Some(letters) = &mut self.letters {
+                        letters.delete(&device.editor);
+                    }
+                    device
+                        .session
+                        .edited(&[Edit::new(0, all, "")], &[], UndoStep::New)
+                        .expect("a delete");
+                    device.editor.clear();
+                    return;
+                }
             };
             device.message = Some(Message {
                 from: device.me,
-                count: device.count + 1,
+                count: outgoing.count,
                 after: outgoing.after,
                 bytes: outgoing.batch.write().into_bytes(),
             });
@@ -255,30 +333,38 @@ impl World {
                 continue;
             }
             let behind = self.server.log.len() as u64 - message.after;
-            if message.after < self.server.floor || behind > MAX_BEHIND as u64 {
+            let is_mark = Batch::read(&message.bytes).is_ok_and(|batch| batch.mark);
+            // The same answer for every copy of a batch, or it would be refused and numbered.
+            let slips = SMALL && !is_mark && Rng(message.from.0 as u64 ^ message.count).chance(25);
+            if !slips && (message.after < self.server.floor || behind > MAX_BEHIND as u64) {
                 outcome.refused += 1;
                 if self.rng.chance(80) {
                     let due = self.now + self.rng.below(20);
                     let least = self.server.log.len().saturating_sub(MAX_BEHIND) as u64;
                     let from = self.server.floor.max(least);
-                    self.refusals.push((due, message.from, message.after, from));
+                    self.refusals.push((due, message.from, message.count, from));
                 }
                 continue;
             }
             self.server.counts.insert(message.from, message.count);
-            if Batch::read(&message.bytes).is_ok_and(|batch| batch.mark) {
+            if is_mark {
                 self.server.floor = self.server.log.len() as u64 + 1;
                 outcome.marks += 1;
             }
             self.server.log.push(message);
         }
-        for (_, writer, after, from) in self.refusals.extract_if(.., |(due, ..)| *due <= now) {
+        for (_, writer, count, from) in self.refusals.extract_if(.., |(due, ..)| *due <= now) {
             for device in self.devices.iter_mut().filter(|device| device.me == writer) {
-                if device.message.as_ref().is_some_and(|message| message.after == after) {
-                    device.message = None;
-                    device.session.refused(from);
-                    device.store();
-                }
+                device.message.take_if(|message| message.count == count);
+                device.session.refused(count, from);
+                device.store();
+            }
+        }
+        for (_, writer, bytes) in self.cursors.extract_if(.., |(due, ..)| *due <= now) {
+            for device in self.devices.iter_mut().filter(|device| device.me != writer) {
+                let presence = Presence::read(&bytes).expect("its own message");
+                outcome.compared += usize::from(presence.at == device.session.position());
+                device.session.meet(writer, presence).expect("one text");
             }
         }
     }
@@ -314,17 +400,23 @@ impl World {
             let ours = message.from == device.me;
             let incoming = Incoming {
                 from: message.from,
+                count: message.count,
                 after: message.after,
                 batch: Batch::read(&message.bytes).ok(),
             };
             let mark = incoming.batch.as_ref().is_some_and(|batch| batch.mark);
+            let word = self.rng.below(device.editor.len() + 1) as u32;
+            let touches = device.session.touches(&incoming, word..=word + 2);
             let applied = device.session.receive(number, incoming).expect("the next number");
+            assert_ne!(device.session.delivery(), Delivery::Split);
+            let near = |edit: &Edit| edit.at <= word + 2 && edit.at + edit.delete >= word;
+            assert_eq!(touches, applied.edits.iter().any(near));
             apply(&mut device.editor, &applied.edits);
             if ours {
-                assert!(applied.counted, "our own batch {number} did not count");
+                assert!(SMALL || applied.counted, "our own batch {number} did not count");
                 assert_eq!(applied.edits, [], "our own batch {number} changed our text");
-                device.count = message.count;
-                device.message = None;
+                outcome.came_back += usize::from(!applied.counted);
+                device.message.take_if(|sent| sent.count == message.count);
                 if mark && self.server.snapshot.0 < number {
                     let text = device.session.snapshot_text().expect("the text at our mark");
                     self.server.snapshot = (number, text);
@@ -338,31 +430,39 @@ impl World {
     fn crash(&mut self, index: usize, outcome: &mut Outcome) {
         outcome.crashes += 1;
         let device = &mut self.devices[index];
-        device.session = Session::restore(device.stored.state.clone()).expect("a state of ours");
-        assert_eq!(device.session.state(), device.stored.state);
-        device.count = device.stored.count;
-        device.message = device.stored.message.clone();
-        device.editor = units(&device.session.text());
+        device.restart();
     }
 
     fn settle(&mut self, outcome: &mut Outcome) {
         for round in 0.. {
-            assert!(round < 200, "the devices never came to rest");
+            assert!(round < 2000, "the devices never came to rest");
             self.now += 100;
             self.arrive(outcome);
             for index in 0..self.devices.len() {
                 self.pull(index, usize::MAX, outcome);
-                self.post(index, false);
+                self.post(index, false, outcome);
             }
             let quiet = self.up.is_empty()
                 && self.refusals.is_empty()
+                && self.cursors.is_empty()
                 && self.devices.iter().all(|device| {
                     device.message.is_none()
                         && device.session.delivery() == Delivery::UpToDate
                         && device.session.position() == self.server.log.len() as u64
                 });
             if quiet {
-                return;
+                break;
+            }
+        }
+    }
+
+    fn compare(&mut self) {
+        for index in 0..self.devices.len() {
+            let device = &mut self.devices[index];
+            let presence = device.session.presence([0; 32]).expect("nothing waits");
+            let me = device.me;
+            for other in &mut self.devices {
+                other.session.meet(me, presence.clone()).expect("one text");
             }
         }
     }
@@ -391,6 +491,17 @@ impl World {
             // Someone who joined at the last mark has the same history as someone who was there before it.
             assert_eq!(state.history, first.history);
         }
+        if let Some(letters) = &self.letters {
+            let mut left = BTreeSet::new();
+            for c in slow.text.chars().filter(|c| ('\u{4E00}'..'\u{A000}').contains(c)) {
+                assert!(left.insert(c), "{c} is there twice");
+            }
+            if outcome.crashes == 0 && !self.hostile {
+                for c in &letters.typed {
+                    assert!(left.contains(c) || letters.deleted.contains(c), "{c} is lost");
+                }
+            }
+        }
         outcome.batches = log.len();
         outcome.empty = slow.counted.iter().filter(|counted| !**counted).count();
     }
@@ -398,12 +509,13 @@ impl World {
 
 impl World {
     fn find_first_difference(&self, log: &[Logged]) {
-        let mut follower = Session::join(Writer(0), FORMAT, 0, &self.base).expect("the base");
+        let mut follower = Session::join(Writer(0), hash, FORMAT, 0, &self.base).expect("the base");
         for (index, logged) in log.iter().enumerate() {
             let number = index as u64 + 1;
             let before = follower.text();
             let incoming = Incoming {
                 from: logged.from,
+                count: 0,
                 after: logged.after,
                 batch: logged.batch.clone(),
             };
@@ -424,10 +536,17 @@ impl World {
 impl Device {
     fn store(&mut self) {
         self.stored = Stored {
-            state: self.session.state(),
-            count: self.count,
+            state: self.session.state().write(),
             message: self.message.clone(),
         };
+    }
+
+    fn restart(&mut self) {
+        let state = State::read(&self.stored.state).expect("a state of ours");
+        self.session = Session::restore(state, hash).expect("a state of ours");
+        assert_eq!(self.session.state().write(), self.stored.state);
+        self.message = self.stored.message.clone();
+        self.editor = units(&self.session.text());
     }
 
     fn check(&self) {
