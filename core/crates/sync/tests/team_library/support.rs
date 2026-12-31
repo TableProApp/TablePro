@@ -290,6 +290,21 @@ impl Mac {
         (Self::open(server, row, dir, Some(state), None).await, dies)
     }
 
+    // A Mac whose app dies once its state file dropped a team's rows, while the flag is set.
+    pub async fn dying_before_purge(
+        server: &Arc<FakeServer>,
+        row: &str,
+        dir: &std::path::Path,
+    ) -> (Self, Arc<AtomicBool>) {
+        let state = MemoryStateFiles::new()
+            .open(crate::harness::identity(row))
+            .await
+            .unwrap();
+        let state = Crashing::new(state);
+        let dies = Arc::clone(&state.purges_nothing);
+        (Self::open(server, row, dir, Some(state), None).await, dies)
+    }
+
     // The same device after a quit: its state file and its store's file, a new engine over them.
     pub async fn reopen(self, server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> Self {
         let state = Arc::clone(&self.device.state);

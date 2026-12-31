@@ -1040,6 +1040,8 @@ pub struct Crashing {
     pub armed: Arc<AtomicBool>,
     // While set, no commit that asks about a conflict lands.
     pub asks_nothing: Arc<AtomicBool>,
+    // The next purge fails, as a crash right after the rows it follows went.
+    pub purges_nothing: Arc<AtomicBool>,
 }
 
 impl Crashing {
@@ -1048,6 +1050,7 @@ impl Crashing {
             inner,
             armed: Arc::new(AtomicBool::new(false)),
             asks_nothing: Arc::new(AtomicBool::new(false)),
+            purges_nothing: Arc::new(AtomicBool::new(false)),
         })
     }
 }
@@ -1072,6 +1075,11 @@ impl StateStore for Crashing {
     }
 
     async fn purge(&self) -> Result<(), StateError> {
+        if self.purges_nothing.swap(false, Ordering::SeqCst) {
+            return Err(StateError::Io {
+                detail: "the process ended before the purge".to_owned(),
+            });
+        }
         self.inner.purge().await
     }
 }

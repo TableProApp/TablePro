@@ -1,4 +1,6 @@
+use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 use tablepro_records::Kind;
@@ -8,7 +10,10 @@ use tablepro_sync::api::ids::RecordKey;
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamSecrets, UnsentState};
 use tablepro_sync_testing::FakeServer;
+use tablepro_sync_testing::service::ScopeOwner;
 
+use crate::harness::account;
+use crate::moves::plant;
 use crate::support::{Mac, item, lower, owner, query, query_fields, scope, server_fields, team, team_server, uuid};
 
 #[tokio::test]
@@ -452,4 +457,50 @@ async fn a_discard_after_refusing_the_team_s_port_over_a_published_one_puts_back
         port(server_fields(&server, "library_connection", &lower(7))),
         Some(json!(6000))
     );
+}
+
+// The app died while a team the account lost went: its rows in the state file are gone, its items are not.
+async fn cut_off_while_a_lost_team_went(server: &Arc<FakeServer>, dir: &Path) -> Mac {
+    for n in [3, 4] {
+        plant(server, team(), Kind::LibraryQuery, n, query_fields("Q", None));
+    }
+    let (mac, dies) = Mac::dying_before_purge(server, "dev_mac", dir).await;
+    mac.device.sync().await;
+    assert_eq!(mac.items(TeamLibraryKind::Query).len(), 2);
+    server.set_role(team(), account(), None);
+    dies.store(true, Ordering::SeqCst);
+    mac.device.sync().await;
+    assert!(
+        !dies.load(Ordering::SeqCst),
+        "the pass never came to the lost team's rows"
+    );
+    assert_eq!(mac.items(TeamLibraryKind::Query).len(), 2);
+    mac.reopen(server, "dev_mac", dir).await
+}
+
+#[tokio::test]
+async fn a_lost_team_cut_off_while_it_went_goes_in_the_next_pass() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = cut_off_while_a_lost_team_went(&server, dir.path()).await;
+
+    mac.device.sync().await;
+
+    assert!(mac.items(TeamLibraryKind::Query).is_empty());
+    assert!(mac.device.sync.unsent_team_edits().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_lost_team_cut_off_while_it_went_brings_back_nothing_a_teammate_deleted() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = cut_off_while_a_lost_team_went(&server, dir.path()).await;
+    server.delete_as_user(ScopeOwner::Team(team()), "library_query", &lower(4));
+    server.set_role(team(), account(), Some(Role::Editor));
+
+    let report = mac.device.sync().await;
+
+    assert_eq!(report.pushed, 0);
+    assert_eq!(mac.items(TeamLibraryKind::Query), [(lower(3), query_fields("Q", None))]);
+    assert_eq!(server_fields(&server, "library_query", &lower(4)), None);
 }
