@@ -63,6 +63,7 @@ pub struct Wire {
     items_refused: Mutex<Option<RejectedCode>>,
     envelopes_refused: Mutex<Option<RejectedCode>>,
     vaults_unanswered: AtomicBool,
+    next_vaults_unanswered: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -103,6 +104,7 @@ impl Wire {
             items_refused: Mutex::new(None),
             envelopes_refused: Mutex::new(None),
             vaults_unanswered: AtomicBool::new(false),
+            next_vaults_unanswered: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -171,6 +173,10 @@ impl Wire {
     // Every list of a team's vaults fails to load, until it is false again.
     pub fn fail_vault_lists(&self, fail: bool) {
         self.vaults_unanswered.store(fail, Ordering::SeqCst);
+    }
+
+    pub fn fail_next_vault_list(&self) {
+        self.next_vaults_unanswered.store(true, Ordering::SeqCst);
     }
 
     // The same of every envelope. Items land.
@@ -389,7 +395,7 @@ impl ServiceTransport for Wire {
     async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
         self.sent(Call::VaultMakers(team));
         self.link()?;
-        if self.vaults_unanswered.load(Ordering::SeqCst) {
+        if self.next_vaults_unanswered.swap(false, Ordering::SeqCst) || self.vaults_unanswered.load(Ordering::SeqCst) {
             return Err(TransportError::Network {
                 detail: "the list did not load".to_owned(),
             });

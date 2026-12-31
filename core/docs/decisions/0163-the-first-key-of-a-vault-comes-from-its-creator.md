@@ -70,6 +70,8 @@ This is for every vault but a team's first, where 0056 stays as it is.
 - **It is asked in each pass while the device holds no version of the vault,** and once after a start of the app for the vault's row.
   - A failed call isn't an answer, nor is a list that leaves this vault out or names a creator the app can't read. The device waits and asks in the next pass. One entry it can't read doesn't keep the other vaults waiting. A vault without a creator is an answer.
   - The key objects a pass brings are kept first and judged on the answer after them. The people and their roles are those of the pass's start. Someone who left between the two still counts in that pass.
+  - A pass that pulls the vault more than once asks after each pull, so each decision rests on one answer, the last. An answer read before the key came is never used for it, also when the pull was cut off before the next answer: settling an alert or an approval then takes no key, and the row says `Reading`.
+  - A vault that isn't listed any more is joined on no answer from before.
   - Once the device holds a version, an earlier answer stands in for a failed call. It then decides only what the row says and whether a founder's app changes the key.
 - **A device that holds a version follows 0056** (Verifying and advancing). Who made the vault changes nothing for it.
 - **An approval passes a version on without this check** (0056, Device approval). The approving device took it under the rule, or in an app from before it.

@@ -40,7 +40,7 @@ use crate::api::device_store::HostDeviceStore;
 use crate::api::error::SyncError;
 use crate::api::ids::{DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
 use crate::api::key_flows::{
-    DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster, SessionPhase,
+    DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster, SessionPhase, VaultMaker,
 };
 use crate::api::state::{
     KeyObjectRow, KeyTrust, KeysSettled, Row, RowKey, RowRange, ScopeRow, Served, StateStore, StateTxn, Table,
@@ -708,6 +708,12 @@ impl Rosters {
 
     pub fn put(&self, team: TeamId, roster: Roster) {
         lock(&self.0).insert(team, roster);
+    }
+
+    pub(crate) fn forget_maker(&self, team: TeamId) {
+        if let Some(roster) = lock(&self.0).get_mut(&team) {
+            *roster = roster.clone().made_by(VaultMaker::Unread);
+        }
     }
 
     pub fn all(&self) -> Vec<(TeamId, Roster)> {

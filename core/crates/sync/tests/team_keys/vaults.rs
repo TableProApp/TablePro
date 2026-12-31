@@ -452,6 +452,31 @@ async fn words_that_do_not_match_change_no_key_and_end_with_words_that_do() {
     settled(&[&t.owner, &admin, &t.creator], t.vault, 1).await;
 }
 
+// The pull was cut off after the key came and before the roster was read, so nothing says yet who made the vault now.
+// Settling an alert then takes no key on the answer of an earlier pass.
+#[tokio::test]
+async fn an_alert_settled_after_a_pull_was_cut_off_takes_no_key_on_an_older_list() {
+    let editor_id = new_account();
+    let t = made(&[(editor_id, Role::Editor)]).await;
+    let creator = t.creator.account;
+    compare(&t.creator, t.owner.account).await;
+    let editor = member(&t.server, editor_id, "editor-row").await;
+    pass(&editor, t.vault).await.unwrap();
+    let shown = editor.service.fingerprint(creator).await.unwrap();
+    editor.service.account_words_differ(creator, shown.ik).await.unwrap();
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    pass(&t.creator, t.vault).await.unwrap();
+    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+
+    pull_team(&editor, t.vault).await;
+    compare(&editor, creator).await;
+    assert!(!editor.service.team_keys(t.vault).await.unwrap().holder);
+    assert_eq!(said(&editor, t.vault).await, VaultKey::Reading);
+
+    pass(&editor, t.vault).await.unwrap();
+    assert!(editor.service.team_keys(t.vault).await.unwrap().holder);
+}
+
 // The Owner never read the key and only someone who may not confirm has it. Made an Admin, their app signs the next one.
 #[tokio::test]
 async fn a_key_only_an_editor_has_goes_on_once_they_are_an_admin() {

@@ -135,6 +135,16 @@ impl KeyService {
         // is judged only after what came before it.
         let mut pending = false;
         let ordered = arrival_order(&arrival);
+        // A pull that ends before its roster read leaves no older answer for an alert or an approval to join on.
+        if before.is_none()
+            && ordered.iter().any(|(_, object)| {
+                object
+                    .as_ref()
+                    .is_ok_and(|object| matches!(object.id, KeyRecordId::Version(_) | KeyRecordId::Wrap(_)))
+            })
+        {
+            self.rosters().forget_maker(team);
+        }
         let mut in_run = false;
         for (at, (record, object)) in ordered.iter().enumerate() {
             let object = match object {

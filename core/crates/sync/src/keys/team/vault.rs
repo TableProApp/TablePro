@@ -105,7 +105,12 @@ impl KeyService {
             ScopeIs::First => return Ok(Founders::Anyone),
             ScopeIs::Unknown => return Ok(Founders::Unread),
         }
-        let Some(roster) = self.current_roster(txn, vault).await? else {
+        // One no longer listed keeps the roster of when it was.
+        let left = matches!(
+            txn.get(&RowKey::Scope(ScopeName::Team(vault))).await?,
+            Some(Row::Scope(row)) if row.role.is_none()
+        );
+        let Some(roster) = self.current_roster(txn, vault).await?.filter(|_| !left) else {
             return Ok(Founders::Unread);
         };
         let (Some(VaultMaker::Gone | VaultMaker::Account(_)), Some(owner)) = (roster.vault(), roster.owner()) else {

@@ -6,10 +6,12 @@ use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey, VaultKeyWait};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::RowKey;
+use tablepro_sync::api::transport::RejectedCode;
 use tablepro_sync_testing::FakeServer;
 
 use super::device::{Call, Device};
 use super::harness::new_account;
+use super::team_library_sealed::{FIRST, query};
 
 async fn said(device: &Device, vault: TeamId) -> VaultKey {
     device.keys.vault_key(vault).await.unwrap().unwrap()
@@ -106,9 +108,9 @@ async fn a_key_waits_while_the_list_of_vaults_does_not_load() {
     let (owner_id, editor_id) = (new_account(), new_account());
     let (team, vault) = (TeamId(random_uuid().unwrap()), TeamId(random_uuid().unwrap()));
     server.add_team(team, &[(owner_id, Role::Owner), (editor_id, Role::Editor)]);
+    let owner = signed_in(&server, owner_id, "dev_owner").await;
     server.add_team(vault, &[(owner_id, Role::Owner)]);
     server.set_vault(vault, team, Some(owner_id));
-    let owner = signed_in(&server, owner_id, "dev_owner").await;
     owner.wire.fail_vault_lists(true);
     owner.keys.request_vault_key(vault).await.unwrap();
     owner.pass().await;
@@ -130,6 +132,39 @@ async fn a_key_waits_while_the_list_of_vaults_does_not_load() {
     assert_eq!(said(&editor, vault).await, VaultKey::Reading);
 
     editor.pass().await;
+    assert_eq!(said(&editor, vault).await, VaultKey::Held { newcomers_wait: None });
+}
+
+// A pass that pulls the vault twice reads the list after each pull. The failed read decides nothing, and the key is taken
+// on the list that loaded after it.
+#[tokio::test]
+async fn a_key_is_taken_on_the_list_that_loads_after_a_failed_one_in_the_same_pass() {
+    let server = FakeServer::new();
+    let (owner_id, editor_id) = (new_account(), new_account());
+    let (team, vault) = (TeamId(random_uuid().unwrap()), TeamId(random_uuid().unwrap()));
+    server.add_team(vault, &[(owner_id, Role::Owner), (editor_id, Role::Editor)]);
+    server.set_vault(vault, team, Some(owner_id));
+    let owner = signed_in(&server, owner_id, "dev_owner").await;
+    let editor = signed_in(&server, editor_id, "dev_editor").await;
+    owner.keys.request_vault_key(vault).await.unwrap();
+    owner.pass().await;
+    owner.keys.confirm_member(vault, editor_id).await.unwrap();
+
+    // The server refuses the query as if the vault were encrypted, so the pass asks for the scopes and pulls again.
+    editor.wire.set_offline(true);
+    let users = vec![query(FIRST, "Users", "select 1")];
+    editor
+        .sync
+        .publish_team_saved_queries(vault, Vec::new(), users)
+        .await
+        .unwrap();
+    editor.wire.set_offline(false);
+    editor.wire.refuse_items(Some(RejectedCode::SealedRequired));
+    editor.wire.fail_next_vault_list();
+    let lists = lists_read(&editor, team);
+    editor.pass().await;
+
+    assert_eq!(lists_read(&editor, team), lists + 2);
     assert_eq!(said(&editor, vault).await, VaultKey::Held { newcomers_wait: None });
 }
 
@@ -230,7 +265,7 @@ async fn a_first_vault_is_joined_by_the_pass_that_reads_what_it_is() {
 // one, also when the server lists it again with no team.
 #[tokio::test]
 async fn a_vault_stays_one_while_it_is_not_listed_and_when_it_comes_back_without_its_team() {
-    for relisted in [false, true] {
+    for (relisted, restart) in [(false, false), (false, true), (true, false), (true, true)] {
         let j = waiting_on_the_owner(Some(TeamId(random_uuid().unwrap()))).await;
         if relisted {
             j.server.set_scope_owner(j.scope, None, None);
@@ -238,12 +273,12 @@ async fn a_vault_stays_one_while_it_is_not_listed_and_when_it_comes_back_without
             j.server.set_listed(j.scope, false);
         }
         j.editor.pass().await;
-        let editor = j.editor.restarted().await;
+        let editor = if restart { j.editor.restarted().await } else { j.editor };
 
         match_words(&editor, j.owner_id).await;
 
         let keys = editor.keys.team_keys(j.scope).await.unwrap();
-        assert!(!keys.holder, "relisted {relisted}");
+        assert!(!keys.holder, "relisted {relisted}, restart {restart}");
         if relisted {
             assert_eq!(said(&editor, j.scope).await, VaultKey::Reading);
         }
