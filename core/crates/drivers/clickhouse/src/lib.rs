@@ -7,6 +7,7 @@
 //! under a query id of its own, so one whose answer never arrived can
 //! be looked up in the server's query log afterwards.
 
+mod array_text;
 mod call_client;
 mod cancel;
 mod capabilities;

@@ -454,6 +454,7 @@ mod tests {
         ColumnDefault, ColumnKind, ColumnType, IntegerKind, IntegerWidth, ReadForm, SqlExpression, TextLength,
     };
     use crate::dialect::TestDialect;
+    use crate::edit::ArrayForm;
     use crate::export::{CellsEncoder, RowEncoder, render_tsv};
 
     fn column(name: &str, kind: ColumnKind) -> ColumnInfo {
@@ -726,7 +727,10 @@ mod tests {
 
         assert!(matches!(&written.rows[0][1], CellInput::Value(Value::Other(other)) if other.text == "{a,b}"));
         assert_eq!(written.skipped, 0);
-        assert_eq!((refused.line, refused.reason), (1, EditParseError::InvalidArray));
+        assert_eq!(
+            (refused.line, refused.reason),
+            (1, EditParseError::InvalidArray(ArrayForm::Braces))
+        );
         assert_eq!((&left_out.rows[0][1], left_out.skipped), (&null(), 1));
     }
 
