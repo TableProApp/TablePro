@@ -749,6 +749,7 @@ mod tests {
                 ),
                 ..config()
             },
+            &InstallScope::default(),
             false,
         )
         .unwrap();
@@ -757,6 +758,7 @@ mod tests {
                 machine_id: Some("abc".to_owned()),
                 ..config()
             },
+            &InstallScope::default(),
             false,
         );
 
@@ -790,6 +792,7 @@ mod tests {
                 os_version: "iOS 26.1".to_owned(),
                 ..config()
             },
+            &InstallScope::default(),
             false,
         )
         .unwrap();
