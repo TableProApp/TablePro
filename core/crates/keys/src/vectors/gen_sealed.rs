@@ -1037,6 +1037,60 @@ pub(super) fn trust() -> JsonValue {
         vec![("record_len", n(record_len(&long) as u64)), ("fits", b(false))],
         Some("too_large"),
     ));
+    // Pins a held version rests on, where they would go first, and enough of them that a wrap without them fits.
+    let rests_on = TrustPlaintext {
+        pins: (1..=17)
+            .map(|at| match at {
+                1 => TrustPin {
+                    alert: true,
+                    ..droppable(&person(at))
+                },
+                _ => droppable(&person(at)),
+            })
+            .collect(),
+        versions: Vec::new(),
+    };
+    let but = |others: usize| {
+        let mut left = rests_on.clone();
+        left.pins.drain(1 + others..9);
+        left
+    };
+    let resting_input = |limit: usize| {
+        vec![
+            ("text", s(&rests_on.encode())),
+            ("record_limit", n(limit as u64)),
+            ("wrapper_av", n(2)),
+            ("kept", arr((10..=17).map(|at| s(&person(at))).collect::<Vec<_>>())),
+            ("gone", arr((14..=17).map(|at| s(&person(at))).collect::<Vec<_>>())),
+        ]
+    };
+    let limit = record_len(&but(0));
+    let most = (0..=8).rev().find(|others| record_len(&but(*others)) <= limit).unwrap();
+    assert!(most < 8);
+    fit.push(case(
+        "whoever a held version rests on stays where they would go first",
+        "trust_fit",
+        resting_input(limit),
+        vec![
+            ("record_len", n(record_len(&rests_on) as u64)),
+            ("fits", b(true)),
+            ("text", s(&but(most).encode())),
+        ],
+    ));
+    assert!(
+        record_len(&TrustPlaintext {
+            pins: vec![rests_on.pins[0].clone()],
+            versions: Vec::new(),
+        }) < limit
+    );
+    fit.push(case_row(
+        "and the approval fails where leaving them out would make it fit",
+        "trust_fit",
+        TOO_LARGE_ROW,
+        resting_input(limit - 1),
+        vec![("record_len", n(record_len(&rests_on) as u64)), ("fits", b(false))],
+        Some("too_large"),
+    ));
     // At the record limit itself: compared pins, which are never left out, up to 1 MiB.
     let at_limit = pins_at_the_limit(av);
     for (name, count, fits) in [

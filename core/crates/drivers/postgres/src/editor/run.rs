@@ -266,7 +266,7 @@ impl<'a> Run<'a> {
         };
         self.watch.settle().await;
         let (opening, name) = match self.core.product {
-            ServerProduct::PostgreSql => (self.queue(open).await?, None),
+            ServerProduct::PostgreSql | ServerProduct::KingbaseEs => (self.queue(open).await?, None),
             ServerProduct::CockroachDb => {
                 let (name, session) = CursorSession::unnamed();
                 self.core.cursor_session = Some(session);

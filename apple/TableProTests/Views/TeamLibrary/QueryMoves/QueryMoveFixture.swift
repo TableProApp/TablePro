@@ -81,13 +81,18 @@ enum QueryMoveFixture {
         )
     }
 
-    static func differs(keepsBoth: Bool = false, newerFields: Bool = false) -> QueryMoveStateTag {
+    static func differs(
+        sourceChanged: Bool = true,
+        targetChanged: Bool = false,
+        keepsBoth: Bool = false,
+        newerFields: Bool = false
+    ) -> QueryMoveStateTag {
         .differs(
             source: QueryCopyInfo(digest: "s", name: "Orders", query: "select 1", keyword: nil, connectionId: nil),
             target: QueryCopyInfo(digest: "t", name: "Orders", query: "select 2", keyword: nil, connectionId: nil),
             fields: ["query"],
-            sourceChanged: true,
-            targetChanged: false,
+            sourceChanged: sourceChanged,
+            targetChanged: targetChanged,
             keepsBoth: keepsBoth,
             newerFields: newerFields
         )

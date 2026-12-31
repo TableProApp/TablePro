@@ -591,6 +591,26 @@ internal sealed class AppSession : IDisposable
         throw Failure($"Clicking {element.Properties.AutomationId.ValueOrDefault} did nothing.", screen: true);
     }
 
+    // Below the fold an element has no point to click and reports an empty rectangle.
+    public AutomationElement FindInView(string automationId, Window? window = null)
+    {
+        AutomationElement? element = null;
+        if (!Retry.WhileFalse(
+                () => Holds(() =>
+                {
+                    element = TryFind(automationId, window);
+                    element?.Patterns.ScrollItem.Pattern.ScrollIntoView();
+                    return element is { IsOffscreen: false };
+                }),
+                Wait,
+                throwOnTimeout: false).Success)
+        {
+            throw Failure($"{automationId} stayed out of view.", screen: true);
+        }
+
+        return element!;
+    }
+
     // An option near the end of a connection form's Options. A second click folds the expander, and its cards open past the
     // fold, realized only in view.
     public AutomationElement OpenOption(Window form, string automationId)

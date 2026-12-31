@@ -350,7 +350,7 @@ struct QueryMoveFlowTests {
         #expect(asked.notes.map(\.title) == [answer.waiting > 0 ? "Not Moved Yet" : "Kept in Both Places"])
     }
 
-    @Test("A copy says it shows with its own connection when that isn't the window's, also inside a folder", arguments: [
+    @Test("A copy says it shows with its own connection when this Mac lists that one, also inside a folder", arguments: [
         TeamLibraryItemRef(kind: .query, id: "q1"), TeamLibraryItemRef(kind: .folder, id: "f1")
     ])
     func copyOfAnotherConnection(item: TeamLibraryItemRef) async throws {
@@ -366,13 +366,21 @@ struct QueryMoveFlowTests {
         ])])
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
-        let flow = QueryMoveFlow(library: fixture.library, presenter: asked.presenter)
+        var listed: Set<UUID> = [connection]
+        let flow = QueryMoveFlow(
+            library: fixture.library, presenter: asked.presenter, listedConnectionIDs: { listed }
+        )
 
         await flow.copyToMyQueries(
             [QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: connection, window: nil
         )
         #expect(asked.notes.isEmpty)
 
+        listed = []
+        await flow.copyToMyQueries([QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: UUID(), window: nil)
+        #expect(asked.notes.isEmpty)
+
+        listed = [connection]
         await flow.copyToMyQueries([QueryItemKey(item)], teamID: TeamLibraryFixture.team, shownConnectionID: UUID(), window: nil)
         #expect(asked.notes == [QueryMoveText.copiedToOtherConnectionNotice])
     }
@@ -488,6 +496,31 @@ struct QueryMoveFlowTests {
         #expect(owner == "This team has no keys yet. Create them on the team's page.")
         #expect(editor == "Ask the owner of this team to create its keys.")
         #expect(QueryMoveText.reason(code: "sync.seat_required", isOwner: true) == "You need a seat on this team to change its library.")
+    }
+
+    @Test("The question says where the item changed, or only that the copies differ", arguments: [
+        (true, false, "It was changed in one place while it moved."),
+        (false, true, "It was changed in one place while it moved."),
+        (true, true, "It was changed in both places while it moved."),
+        (false, false, "The two copies aren't the same.")
+    ])
+    func questionLead(sourceChanged: Bool, targetChanged: Bool, lead: String) throws {
+        let state = QueryMoveFixture.differs(sourceChanged: sourceChanged, targetChanged: targetChanged)
+        let question = QueryMoveQuestion(QueryMoveFixture.entry("q1", state), names: QueryMoveText.Names { _ in "Acme" })
+
+        #expect(try #require(question).lead == lead)
+    }
+
+    @Test("While the server can't be reached or is busy, a move says it goes on by itself, and nothing to try again", arguments: [
+        ("sync.network", "TablePro couldn't reach the server. It finishes the move by itself once it can."),
+        ("sync.rate_limited", "The team library is busy right now. TablePro finishes the move by itself after that."),
+        ("sync.server", "The team library had a problem on its side. TablePro finishes the move by itself after that.")
+    ])
+    func noticeWithoutServer(problem: String, text: String) throws {
+        let key = QueryMoveFixture.entry("q1", .waiting).item
+        let notice = try #require(QueryMoveText.waitingNotice(for: [key], problem: problem, isOwner: true))
+
+        #expect(notice.text == text)
     }
 
     @Test("Keeping one says when the other place keeps its copy too")

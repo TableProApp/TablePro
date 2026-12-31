@@ -42,11 +42,85 @@ public sealed partial class ShellTests
             app.FindByName(family, grid);
         }
 
+        var cassandra = app.FindInView("Engine_cassandra", form);
         var wide = app.FindByName("Wide-column", grid);
-        var cassandra = app.Find("Engine_cassandra", form);
+        Assert.False(wide.IsOffscreen);
         Assert.True(cassandra.BoundingRectangle.Top > wide.BoundingRectangle.Top);
         Assert.Null(grid.FindFirstDescendant(condition => condition.ByName("Files")));
         app.Screenshot("13-engine-families", form);
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheWheelAndTheArrowKeysReachTheLastEngines(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        var grid = app.Find("EngineGrid", form);
+        app.Find("Engine_cassandra", form);
+
+        app.Front(form);
+        var bounds = grid.BoundingRectangle;
+        Mouse.MoveTo(bounds.X + (bounds.Width / 2), bounds.Y + (bounds.Height / 2));
+        Assert.True(Turned(-1, "Engine_cassandra"), "The wheel did not reach Cassandra.");
+        app.Screenshot("13-engine-wheel", form);
+        Assert.True(Turned(1, "Engine_mysql"), "The wheel did not come back to MySQL.");
+
+        app.Find("EngineSearch", form).Focus();
+        app.Chord(form, () => app.Find("FromUrlButton", form).Properties.HasKeyboardFocus.ValueOrDefault, VirtualKeyShort.TAB);
+        app.Chord(form, () => FocusedId().StartsWith("Engine_", StringComparison.Ordinal), VirtualKeyShort.TAB);
+        // WinUI's grouped lists stop the arrow keys at each heading, where Enter does nothing.
+        Assert.True(Downs(OnHeading), "The Down key met no heading.");
+        var heading = FocusedName();
+        Keyboard.Type(VirtualKeyShort.ENTER);
+        Thread.Sleep(1_000);
+        Assert.True(OnHeading());
+        Assert.Equal(heading, FocusedName());
+        Assert.True(InView("EngineGrid"));
+        Assert.Null(app.TryFind("NameBox", form));
+
+        Assert.True(
+            Downs(() => FocusedId() is "Engine_bigtable" or "Engine_cassandra"),
+            $"The Down key stopped at {app.Window.Automation.FocusedElement()}.");
+        Assert.True(InView("Engine_cassandra"));
+        app.Screenshot("13-engine-keys", form);
+
+        bool InView(string id) => app.TryFind(id, form) is { IsOffscreen: false };
+
+        bool Downs(Func<bool> landed) => Retry.WhileFalse(
+            () =>
+            {
+                Keyboard.Type(VirtualKeyShort.DOWN);
+                FlaUI.Core.Input.Wait.UntilInputIsProcessed();
+                return landed();
+            },
+            AppSession.Wait,
+            throwOnTimeout: false).Success;
+
+        bool OnHeading() => AppSession.Holds(() =>
+            app.Window.Automation.FocusedElement()?.Properties.ControlType.ValueOrDefault == ControlType.Group);
+
+        string FocusedId() => Focused(element => element.Properties.AutomationId.ValueOrDefault);
+
+        string FocusedName() => Focused(element => element.Properties.Name.ValueOrDefault);
+
+        string Focused(Func<AutomationElement, string?> read)
+        {
+            var text = string.Empty;
+            AppSession.Holds(() =>
+                (text = app.Window.Automation.FocusedElement() is { } element ? read(element) ?? string.Empty : string.Empty).Length > 0);
+            return text;
+        }
+
+        bool Turned(double lines, string id) => Retry.WhileFalse(
+            () =>
+            {
+                Mouse.Scroll(lines);
+                return InView(id);
+            },
+            AppSession.Wait,
+            throwOnTimeout: false).Success;
     }
 
     [Theory]

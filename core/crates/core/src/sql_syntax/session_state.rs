@@ -55,7 +55,15 @@ pub fn session_state_after(sql: &str, grammar: SqlGrammar, held: &Held, complete
                 SqlGrammar::Sqlite => temporary(statement, |schema| schema.eq_ignore_ascii_case("temp"), &mut held),
                 SqlGrammar::DuckDb => duckdb(statement, &mut held),
                 SqlGrammar::ClickHouse => clickhouse(statement, &mut held),
-                SqlGrammar::Cql | SqlGrammar::Redis | SqlGrammar::Mongo => {}
+                SqlGrammar::Cql
+                | SqlGrammar::Redis
+                | SqlGrammar::Mongo
+                | SqlGrammar::Surreal
+                | SqlGrammar::Cypher
+                | SqlGrammar::Etcd
+                | SqlGrammar::Elasticsearch
+                | SqlGrammar::Influx
+                | SqlGrammar::Typesense => {}
             }
         }
         held

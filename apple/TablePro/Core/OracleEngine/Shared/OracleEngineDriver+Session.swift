@@ -84,8 +84,8 @@ nonisolated extension OracleEngineDriver {
 
     // A statement can move it, so the session is asked first. It knows nothing before its first statement.
     var currentSchema: String? {
-        let (session, signedIn) = state.withLockUnchecked { ($0.session, $0.schema) }
-        return session?.currentSchema() ?? signedIn
+        let signedIn = state.withLockUnchecked { $0.schema }
+        return engine?.currentSchema() ?? signedIn
     }
 
     func switchSchema(to schema: String) async throws {

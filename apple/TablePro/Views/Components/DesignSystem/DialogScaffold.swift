@@ -212,4 +212,11 @@ extension View {
             framed
         }
     }
+
+    // For a sheet whose content changes while it is open. A fitted one keeps the height it opened at and cuts off the
+    // rest, its title and buttons first. A list inside needs a height of its own to stop at.
+    func resizingSheet(width: CGFloat) -> some View {
+        frame(width: width)
+            .fixedSize(horizontal: false, vertical: true)
+    }
 }

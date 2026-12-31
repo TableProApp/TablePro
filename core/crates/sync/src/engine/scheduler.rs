@@ -159,13 +159,56 @@ impl Wake {
         self.0.network.notified().await;
     }
 
-    async fn next(&self) -> PassReason {
+    // The key flows that asked before `rest` wait it out, and anything asked since ends it. An open approval sheet asks
+    // every second or two, so its poll ends no rest: it runs alone and leaves the key flows waiting.
+    async fn next_after(&self, rest: Option<Rest>) -> PassReason {
+        if let Some(rest) = rest {
+            let waited = tokio::time::sleep_until(rest.until);
+            tokio::pin!(waited);
+            while tokio::time::Instant::now() < rest.until && !self.asked_since(rest) {
+                if self.take_approval_poll() {
+                    return PassReason::ApprovalPoll;
+                }
+                tokio::select! {
+                    () = &mut waited => break,
+                    () = self.0.notify.notified() => {}
+                }
+            }
+        }
         loop {
             if let Some(why) = self.take() {
                 return why;
             }
             self.0.notify.notified().await;
         }
+    }
+
+    // How many key flows asked since the last take, when nothing but an approval poll did beside them.
+    fn asked_by_key_flows_alone(&self) -> Option<usize> {
+        let (key_flows, others) = self.asked_beside_approval_polls();
+        (key_flows > 0 && others == 0).then_some(key_flows)
+    }
+
+    fn asked_since(&self, rest: Rest) -> bool {
+        let (key_flows, others) = self.asked_beside_approval_polls();
+        key_flows > rest.asked || others > 0
+    }
+
+    // The key flows that asked, then everything else.
+    fn asked_beside_approval_polls(&self) -> (usize, usize) {
+        let reasons = self.reasons();
+        let count = |of: fn(&PassReason) -> bool| reasons.iter().filter(|why| of(why)).count();
+        (
+            count(|why| *why == PassReason::KeyFlow),
+            count(|why| !matches!(why, PassReason::KeyFlow | PassReason::ApprovalPoll)),
+        )
+    }
+
+    fn take_approval_poll(&self) -> bool {
+        let mut reasons = self.reasons();
+        let asked = reasons.len();
+        reasons.retain(|why| *why != PassReason::ApprovalPoll);
+        reasons.len() < asked
     }
 
     // One pass covers every reason asked for since the last take. A journal pass or a signal's, which pulls every
@@ -220,6 +263,48 @@ pub fn spawn(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, backoff: Backoff
     EngineTask::run(run(pass, wake, stop, backoff))
 }
 
+#[derive(Clone, Copy)]
+struct Rest {
+    until: tokio::time::Instant,
+    asked: usize,
+}
+
+// Passes in a row whose own key flows asked for the next one. A few run at once, since each may bring what the next one
+// needs. After that each waits longer, up to a poll, so one that never settles cannot keep the server busy.
+struct Chain {
+    passes: u32,
+    backoff: Backoff,
+}
+
+impl Chain {
+    const AT_ONCE: u32 = 8;
+
+    const fn new() -> Self {
+        Self {
+            passes: 0,
+            backoff: Backoff::new(2_000, 60_000),
+        }
+    }
+
+    // `asked`: how many key flows asked while the pass that just ended ran, None when something else did too.
+    fn rest(&mut self, asked: Option<usize>) -> Option<Rest> {
+        let Some(asked) = asked else {
+            *self = Self::new();
+            return None;
+        };
+        self.passes = self.passes.saturating_add(1);
+        if self.passes <= Self::AT_ONCE {
+            return None;
+        }
+        let wait_ms = self.backoff.failed(None);
+        tracing::debug!(wait_ms, "key flows keep asking for a pass");
+        Some(Rest {
+            until: tokio::time::Instant::now() + Duration::from_millis(wait_ms),
+            asked,
+        })
+    }
+}
+
 // The poll falls due a poll interval after the last full pass, so journal passes, which diff only what they were told
 // of, signals' passes, which diff no more, and approval polls, which read only the personal scope, never put it off.
 async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Backoff) {
@@ -228,6 +313,8 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
     let mut poll_at = full_at + pace;
     // The code of the failure the passes are in, so a device offline for hours warns once, not on every retry.
     let mut failing: Option<&'static str> = None;
+    let mut chain = Chain::new();
+    let mut rest = None;
     loop {
         // A due poll goes first so journal wakes never hold it off, and its full pass covers the wakes waiting.
         let why = tokio::select! {
@@ -248,8 +335,13 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
                 };
                 continue;
             }
-            why = wake.next() => why,
+            why = wake.next_after(rest) => why,
         };
+        // An approval poll resumes no key flow, so it neither ends a rest nor counts as a pass of the chain.
+        let polls_approval = why == PassReason::ApprovalPoll;
+        if !polls_approval {
+            rest = None;
+        }
         if why.covers_all() {
             full_at = tokio::time::Instant::now();
             pace = pass.poll_interval();
@@ -259,6 +351,9 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
             continue;
         }
         let passed = pass.pass(why).await;
+        if !polls_approval {
+            rest = chain.rest(wake.asked_by_key_flows_alone());
+        }
         if let Err(error) = &passed {
             let code = error.code();
             // A stop ends the pass in flight, which is no failure.

@@ -14,31 +14,73 @@ crate-type = ["cdylib", "lib"]
 default = ["engines"]
 # Every engine the core has. The Apple build leaves them out until a slice moves one (docs/decisions/0010-macos-on-the-core.md).
 engines = [
+    "bigquery",
+    "bigtable",
     "cassandra",
     "clickhouse",
+    "cloudflared1",
+    "cloudflarer2sql",
     "duckdb",
+    "elasticsearch",
+    "etcd",
+    "firestore",
     "hana",
+    "influxdb",
+    "kafka",
+    "kingbasees",
     "libsql",
+    "memcached",
     "mongodb",
     "mssql",
     "mysql",
+    "neo4j",
     "oracle",
     "postgres",
+    "qdrant",
     "redis",
+    "snowflake",
+    "spanner",
     "sqlite",
+    "starrocks",
+    "surrealdb",
+    "trino",
+    "typesense",
+    "weaviate",
 ]
 # One feature per engine, for an app that links only some, as Android does.
+bigquery = ["dep:tablepro-driver-bigquery"]
+bigtable = ["dep:tablepro-driver-bigtable"]
 cassandra = ["dep:tablepro-driver-cassandra"]
 clickhouse = ["dep:tablepro-driver-clickhouse"]
+cloudflared1 = ["dep:tablepro-driver-cloudflared1"]
+cloudflarer2sql = ["dep:tablepro-driver-cloudflarer2sql"]
 duckdb = ["dep:tablepro-driver-duckdb"]
+elasticsearch = ["dep:tablepro-driver-elasticsearch"]
+etcd = ["dep:tablepro-driver-etcd"]
+firestore = ["dep:tablepro-driver-firestore"]
 hana = ["dep:tablepro-driver-hana"]
+influxdb = ["dep:tablepro-driver-influxdb"]
+kafka = ["dep:tablepro-driver-kafka"]
+# KingbaseES ships inside the PostgreSQL crate, so its engine comes with postgres.
+kingbasees = ["postgres"]
 libsql = ["dep:tablepro-driver-libsql"]
+memcached = ["dep:tablepro-driver-memcached"]
 mongodb = ["dep:tablepro-driver-mongodb"]
 mssql = ["dep:tablepro-driver-mssql"]
 mysql = ["dep:tablepro-driver-mysql"]
+neo4j = ["dep:tablepro-driver-neo4j"]
 postgres = ["dep:tablepro-driver-postgres"]
+qdrant = ["dep:tablepro-driver-qdrant"]
 redis = ["dep:tablepro-driver-redis"]
+snowflake = ["dep:tablepro-driver-snowflake"]
+spanner = ["dep:tablepro-driver-spanner"]
 sqlite = ["dep:tablepro-driver-sqlite"]
+# StarRocks ships inside the MySQL crate, so its engine comes with mysql.
+starrocks = ["mysql"]
+surrealdb = ["dep:tablepro-driver-surrealdb"]
+trino = ["dep:tablepro-driver-trino"]
+typesense = ["dep:tablepro-driver-typesense"]
+weaviate = ["dep:tablepro-driver-weaviate"]
 # The one engine the Apple apps run on the core (docs/decisions/0010-macos-on-the-core.md).
 oracle = ["dep:tablepro-driver-oracle"]
 # Debugging a routine, for macOS alone: it opens a listener. Without it the same API says no routine can be debugged.
@@ -61,18 +103,36 @@ tablepro-account.workspace = true
 tablepro-ai.workspace = true
 tablepro-cli.workspace = true
 tablepro-core.workspace = true
+tablepro-driver-bigquery = { workspace = true, optional = true }
+tablepro-driver-bigtable = { workspace = true, optional = true }
 tablepro-driver-cassandra = { workspace = true, optional = true }
 tablepro-driver-clickhouse = { workspace = true, optional = true }
+tablepro-driver-cloudflared1 = { workspace = true, optional = true }
+tablepro-driver-cloudflarer2sql = { workspace = true, optional = true }
 tablepro-driver-duckdb = { workspace = true, optional = true }
+tablepro-driver-elasticsearch = { workspace = true, optional = true }
+tablepro-driver-etcd = { workspace = true, optional = true }
+tablepro-driver-firestore = { workspace = true, optional = true }
 tablepro-driver-hana = { workspace = true, optional = true }
+tablepro-driver-influxdb = { workspace = true, optional = true }
+tablepro-driver-kafka = { workspace = true, optional = true }
 tablepro-driver-libsql = { workspace = true, optional = true }
+tablepro-driver-memcached = { workspace = true, optional = true }
 tablepro-driver-mongodb = { workspace = true, optional = true }
 tablepro-driver-mssql = { workspace = true, optional = true }
 tablepro-driver-mysql = { workspace = true, optional = true }
+tablepro-driver-neo4j = { workspace = true, optional = true }
 tablepro-driver-oracle = { workspace = true, optional = true }
 tablepro-driver-postgres = { workspace = true, optional = true }
+tablepro-driver-qdrant = { workspace = true, optional = true }
+tablepro-driver-snowflake = { workspace = true, optional = true }
+tablepro-driver-spanner = { workspace = true, optional = true }
+tablepro-driver-trino = { workspace = true, optional = true }
 tablepro-driver-redis = { workspace = true, optional = true }
 tablepro-driver-sqlite = { workspace = true, optional = true }
+tablepro-driver-surrealdb = { workspace = true, optional = true }
+tablepro-driver-typesense = { workspace = true, optional = true }
+tablepro-driver-weaviate = { workspace = true, optional = true }
 tablepro-foreign-import.workspace = true
 tablepro-keys.workspace = true
 tablepro-mcp.workspace = true

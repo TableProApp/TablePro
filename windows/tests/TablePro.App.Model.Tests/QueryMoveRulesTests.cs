@@ -81,6 +81,32 @@ public sealed class QueryMoveRulesTests
         Assert.Equal(QueryMoveMark.Paused, Assert.Single(blocked[1].Children).Mark);
     }
 
+    [Fact]
+    public async Task AFolderOnItsWayOutStaysWhileAQueryInItDoes()
+    {
+        _teams.Calls.Teams =
+        [
+            QueryMoveFixture.Team(
+                QueryMoveFixture.Acme,
+                [QueryMoveFixture.Folder("F-1", "Reports"), QueryMoveFixture.Query("Q-1", "Revenue", "x", "F-1")]),
+        ];
+        var folder = QueryMoveFixture.Move(new QueryMoveState.Waiting()) with
+        {
+            Item = new TeamItemRef(TeamItemKind.Folder, "F-1"),
+        };
+        _teams.Calls.Moves.Add(folder);
+        _teams.Calls.Moves.Add(QueryMoveFixture.Move(new QueryMoveState.Blocked("sync.locked"), "Q-1"));
+        await _teams.Library.RefreshAsync();
+        var paused = _teams.Rows()[1].Children;
+        _teams.Calls.Moves[1] = QueryMoveFixture.Move(new QueryMoveState.Waiting(), "Q-1");
+        await _teams.Library.RefreshAsync();
+
+        var held = Assert.Single(paused);
+        Assert.Equal(("F-1", QueryMoveMark.Moving), (held.Id, held.Mark!.Value));
+        Assert.Equal(QueryMoveMark.Paused, Assert.Single(held.Children).Mark);
+        Assert.Empty(_teams.Rows()[1].Children);
+    }
+
     [Theory]
     [InlineData("waiting", false, true, QueryMoveMark.Moving)]
     [InlineData("blocked", false, true, QueryMoveMark.Paused)]

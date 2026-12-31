@@ -16,7 +16,7 @@ use tablepro_sync_testing::{FakeDeviceStore, FakeServer, MemoryStateFiles};
 
 use super::harness::{
     ACCOUNT, Crashing, Device, DeviceBuilder, MemoryAdapter, StoreFile, account, connection, id, identity,
-    open_on_disk, stored_personal, write,
+    open_on_disk, refusals, stored_personal, write,
 };
 
 fn stored(server: &FakeServer, record: &str) -> Option<Value> {
@@ -737,4 +737,38 @@ async fn a_refill_cut_short_after_its_snapshot_keeps_the_edits_made_since() {
 
     assert_eq!(stored(&server, &id(1)), Some(connection("Edited after the refill")));
     assert_eq!(stored(&server, &id(2)), Some(connection("Only in the backup")));
+}
+
+#[tokio::test]
+async fn what_a_pass_pulled_is_in_the_store_when_its_push_is_refused() {
+    for refusal in refusals() {
+        let server = FakeServer::new();
+        let mac = Device::new(&server, "dev_mac").await;
+        let mini = Device::new(&server, "dev_mini").await;
+        mac.connections.put(&id(1), connection("Prod"));
+        mac.sync().await;
+        mini.sync().await;
+
+        mac.connections.put(&id(1), named("Prod 2", "db.example.com"));
+        mac.connections.put(&id(2), connection("New"));
+        mac.sync().await;
+        mini.connections.put(&id(3), connection("Mine"));
+        *mini.wire.refuse_pushes.lock().unwrap() = Some(refusal.clone());
+        mini.clock.advance(5_000);
+        let failed = mini.pass().await.unwrap_err();
+        let pulled = (mini.connections.get(&id(1)), mini.connections.get(&id(2)));
+        let status = mini.sync.status();
+        *mini.wire.refuse_pushes.lock().unwrap() = None;
+        mini.sync().await;
+
+        assert_eq!(failed, SyncError::Transport(refusal.clone()));
+        assert_eq!(
+            pulled,
+            (Some(named("Prod 2", "db.example.com")), Some(connection("New"))),
+            "{refusal}"
+        );
+        assert_eq!(status.problem, Some(failed.code()));
+        assert_eq!(status.last_pass_ms, Some(5_000));
+        assert_eq!(stored(&server, &id(3)), Some(connection("Mine")), "{refusal}");
+    }
 }

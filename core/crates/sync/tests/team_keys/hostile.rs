@@ -20,14 +20,14 @@ use tablepro_sync::api::transport::{PulledRecord, ServiceMeta};
 use super::flows::{Team, created, team_pass, v};
 use super::harness::{Device, new_account, record_of, refused_codes, stored, typed_back};
 
-struct Signer {
+pub(super) struct Signer {
     account: AccountId,
     av: Version,
     keys: AccountKeys,
     key_device: tablepro_keys::encoding::KeyDeviceId,
 }
 
-async fn signer(device: &Device) -> Signer {
+pub(super) async fn signer(device: &Device) -> Signer {
     let mut txn = device.txn().await;
     let own = device.service.own_account(txn.as_mut()).await.unwrap().unwrap();
     Signer {
@@ -35,6 +35,14 @@ async fn signer(device: &Device) -> Signer {
         av: own.av,
         keys: own.keys,
         key_device: own.device.key_device,
+    }
+}
+
+// Who a server says signed something: their account and certificate, over keys it made up.
+pub(super) async fn impostor(device: &Device) -> Signer {
+    Signer {
+        keys: AccountKeys::generate().unwrap(),
+        ..signer(device).await
     }
 }
 
@@ -46,7 +54,7 @@ fn team_key(team: TeamId, version: u32) -> KeyRef {
     }
 }
 
-fn certificate(by: &Signer, at: u32, ik: &Ed25519Seed) -> KeyObject {
+pub(super) fn certificate(by: &Signer, at: u32, ik: &Ed25519Seed) -> KeyObject {
     let public = by.keys.public().unwrap();
     let origin = super::harness::origin();
     let certificate = AccountCertificate::sign(
@@ -68,7 +76,7 @@ fn certificate(by: &Signer, at: u32, ik: &Ed25519Seed) -> KeyObject {
     }
 }
 
-fn version_object(team: TeamId, number: u32, key: &ScopeKey, by: &Signer) -> KeyObject {
+pub(super) fn version_object(team: TeamId, number: u32, key: &ScopeKey, by: &Signer) -> KeyObject {
     let record = VersionRecord::sign(
         &super::harness::origin(),
         team_key(team, number),
@@ -124,7 +132,7 @@ fn pulled(object: &KeyObject) -> PulledRecord {
     }
 }
 
-async fn served(device: &Device, team: TeamId, objects: &[KeyObject]) -> KeyApplied {
+pub(super) async fn served(device: &Device, team: TeamId, objects: &[KeyObject]) -> KeyApplied {
     device
         .service
         .apply_team_objects(KeyArrival {

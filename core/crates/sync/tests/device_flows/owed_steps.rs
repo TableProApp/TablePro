@@ -354,7 +354,6 @@ async fn an_unanchored_recovery_rotates_the_teams_it_held_once_they_are_pulled_a
 
     d.service.recover(r).await.unwrap();
     d.server_approves().await;
-    d.join_team(team, &[(account, Role::Owner)]).await;
     d.service.resume_rotation(v(2)).await.unwrap();
     let waited = d.get(flow(2)).await.is_some() && !stored_in_team(&server, team, "key.version", &version_id(team, 2));
     team_pass(&d, team).await;

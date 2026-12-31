@@ -360,19 +360,22 @@ public sealed class QueryMoveFlowTests
     }
 
     [Fact]
-    public async Task ACopyOfAnotherConnectionsQuerySaysWhereItWent()
+    public async Task ACopySaysWhereItWentOnlyWhenItKeptAnotherConnection()
     {
         await _teams.Library.RefreshAsync();
-        await _flow.CopyToMyQueriesAsync(_teams.Selection("Q-1"));
-        Assert.Null(_view.Notice);
+        var copy = Guid.NewGuid();
+        _teams.Calls.Copies = [new TeamItemRef(TeamItemKind.Query, copy.ToString())];
+        SavedQueryContents Of(Guid? connection) =>
+            new([new StoredSavedQuery(copy, "Other", "x", null, connection, null, 0)], []);
 
-        _teams.Calls.Teams =
-        [
-            QueryMoveFixture.Team(
-                QueryMoveFixture.Acme,
-                [QueryMoveFixture.Query("Q-1", "Other", "x", connection: Guid.NewGuid().ToString())]),
-        ];
-        await _teams.Library.RefreshAsync();
+        foreach (var connection in new Guid?[] { QueryMoveFixture.Connection, null })
+        {
+            _mine = Of(connection);
+            await _flow.CopyToMyQueriesAsync(_teams.Selection("Q-1"));
+            Assert.Null(_view.Notice);
+        }
+
+        _mine = Of(Guid.NewGuid());
         await _flow.CopyToMyQueriesAsync(_teams.Selection("Q-1"));
 
         Assert.Equal(QueryMoveNoticeKind.CopiedElsewhere, _view.Notice?.Kind);

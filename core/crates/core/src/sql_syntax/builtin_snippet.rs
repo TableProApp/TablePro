@@ -189,7 +189,14 @@ pub fn builtin_snippets(grammar: SqlGrammar) -> &'static [BuiltinSnippet] {
         SqlGrammar::DuckDb => &DUCKDB,
         SqlGrammar::Cql => &CQL,
         SqlGrammar::Oracle => &ORACLE,
-        SqlGrammar::Redis | SqlGrammar::Mongo => &[],
+        SqlGrammar::Redis
+        | SqlGrammar::Mongo
+        | SqlGrammar::Surreal
+        | SqlGrammar::Cypher
+        | SqlGrammar::Etcd
+        | SqlGrammar::Elasticsearch
+        | SqlGrammar::Influx
+        | SqlGrammar::Typesense => &[],
     }
 }
 

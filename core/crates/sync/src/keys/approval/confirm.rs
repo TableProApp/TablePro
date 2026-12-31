@@ -632,6 +632,10 @@ impl KeyService {
                     .any(|kept| kept.scope == row.scope && kept.purpose == row.purpose)
             {
                 txn.delete(&RowKey::KeyVersion(row.scope, row.purpose)).await?;
+                // The vault is judged again below, and not on an answer from before (0163).
+                if let ScopeName::Team(team) = row.scope {
+                    self.rosters().forget_maker(team);
+                }
             }
         }
         for version in &merged.versions {
