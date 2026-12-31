@@ -6770,7 +6770,6 @@ dependencies = [
  "aws-lc-rs",
  "log",
  "once_cell",
- "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
@@ -8314,8 +8313,6 @@ dependencies = [
  "tablepro-core",
  "tablepro-gcp-auth",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
  "tracing",
@@ -8329,10 +8326,7 @@ dependencies = [
  "secrecy",
  "tablepro-core",
  "tablepro-gcp-auth",
- "tablepro-net",
- "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8418,11 +8412,8 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8447,15 +8438,7 @@ dependencies = [
 name = "tablepro-driver-dynamodb"
 version = "0.0.0"
 dependencies = [
- "async-trait",
- "secrecy",
  "tablepro-core",
- "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
- "tokio",
- "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8474,11 +8457,8 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8497,11 +8477,9 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
  "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8512,10 +8490,7 @@ dependencies = [
  "secrecy",
  "tablepro-core",
  "tablepro-gcp-auth",
- "tablepro-net",
- "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8549,11 +8524,8 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8567,8 +8539,6 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-rustls",
  "tokio-util",
@@ -8687,15 +8657,9 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "neo4rs",
- "secrecy",
- "serde_json",
  "tablepro-core",
- "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8762,7 +8726,6 @@ dependencies = [
  "bytes",
  "http",
  "http-body-util",
- "hyper",
  "hyper-rustls",
  "hyper-util",
  "percent-encoding",
@@ -8822,10 +8785,7 @@ dependencies = [
  "secrecy",
  "tablepro-core",
  "tablepro-gcp-auth",
- "tablepro-net",
- "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8865,11 +8825,8 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8883,18 +8840,14 @@ dependencies = [
  "hyper",
  "hyper-rustls",
  "hyper-util",
- "rustls",
  "secrecy",
  "serde",
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
  "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -8912,11 +8865,8 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]
@@ -8935,11 +8885,8 @@ dependencies = [
  "serde_json",
  "tablepro-core",
  "tablepro-net",
- "tablepro-test-fixtures",
- "tablepro-test-support",
  "tokio",
  "tokio-util",
- "tracing",
 ]
 
 [[package]]

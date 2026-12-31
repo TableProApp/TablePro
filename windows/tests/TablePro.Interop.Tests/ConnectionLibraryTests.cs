@@ -33,8 +33,9 @@ public sealed class ConnectionLibraryTests : IDisposable
         Assert.Contains(TlsMode.Prefer, postgres.SupportedTlsModes);
         var clickHouse = Assert.Single(_core.Engines, engine => engine.Id == "clickhouse");
         Assert.Equal(TlsMode.VerifyFull, clickHouse.NewConnectionTls(8443));
+        // Cloudflare D1, R2 SQL and Spanner are gated off the shipped build (core ADR 0165).
         Assert.Equal(
-            ["cloudflared1", "cloudflarer2sql", "mysql", "oracle", "spanner"],
+            ["mysql", "oracle"],
             _core.Engines.Where(engine => engine.DatabaseRequired).Select(engine => engine.Id));
         Assert.Equal(["oracle"], _core.Engines.Where(engine => engine.OffersOracleLogin).Select(engine => engine.Id));
         Assert.Contains(AuthMode.EntraToken, sqlServer.AuthModes);
@@ -44,6 +45,21 @@ public sealed class ConnectionLibraryTests : IDisposable
         {
             Assert.Equal([AuthMode.Password, AuthMode.Integrated, AuthMode.EntraToken], sqlServer.AuthModes);
         }
+    }
+
+    [Fact]
+    public async Task TheDigestChangesWithTheLibraryAndNotWithARead()
+    {
+        var library = _core.Library;
+        var saved = await library.SaveAsync(Network("shop"), ConnectionSecrets.None);
+        var first = await library.GetDigestAsync();
+        await library.GetSnapshotAsync();
+        var read = await library.GetDigestAsync();
+        await library.RenameAsync(saved.Id!.Value, "orders");
+
+        Assert.NotNull(first);
+        Assert.Equal(first, read);
+        Assert.NotEqual(first, await library.GetDigestAsync());
     }
 
     [Fact]

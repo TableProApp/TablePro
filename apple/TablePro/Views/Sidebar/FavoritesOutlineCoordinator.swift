@@ -57,7 +57,7 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
     // Rebuilding on every SwiftUI pass would drop the hosted views on each keystroke, so the outline reloads only when
     // its rows or their nesting changed. Moving a query into a folder can leave the ids in the same order, hence the depth.
     private static func fingerprint(of input: FavoritesOutlineInput) -> String {
-        var parts: [String] = [input.activeDatabase ?? "", input.isNarrowingDatabases ? "filtering" : ""]
+        var parts: [String] = [input.activeDatabase ?? "", input.isFiltering ? "filtering" : ""]
         parts += input.databaseGroups.flatMap { group in
             ["environment|\(group.environment.rawValue)"]
                 + group.entries.map { "\(group.environment.rawValue)|\($0.id)" }
@@ -200,8 +200,10 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
         for node in nodes where node.isExpandable {
             let shouldExpand: Bool
             switch node.kind {
+            case _ where owner.input.isFiltering:
+                shouldExpand = true
             case .databaseEnvironment(let group):
-                shouldExpand = owner.input.isNarrowingDatabases || FavoritesExpansion
+                shouldExpand = FavoritesExpansion
                     .isDatabaseEnvironmentExpanded(group.environment, connectionId: owner.input.connectionId)
             case .query(let favoriteNode):
                 shouldExpand = FavoritesExpansion.isExpanded(
@@ -231,11 +233,10 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
     }
 
     private func recordExpansion(from notification: Notification, expanded: Bool) {
-        guard !isApplyingExpansion,
+        guard !isApplyingExpansion, !owner.input.isFiltering,
               let node = notification.userInfo?["NSObject"] as? FavoritesOutlineNode else { return }
         switch node.kind {
         case .databaseEnvironment(let group):
-            guard !owner.input.isNarrowingDatabases else { return }
             FavoritesExpansion.setDatabaseEnvironmentExpanded(
                 group.environment,
                 expanded: expanded,
@@ -308,6 +309,24 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
     internal func performPrimaryAction() {
         guard let node = selectedNode() else { return }
         commitPrimaryAction(for: node)
+    }
+
+    // The first query, or the first folder when only folders match.
+    internal func selectFirstMatch() -> Bool {
+        guard let outlineView, let window = outlineView.window else { return false }
+        applyExpansion()
+        let rows = (0..<outlineView.numberOfRows).filter { row in
+            node(atRow: row).map { FavoritesOutlineSelection.isSelectable($0.kind) } ?? false
+        }
+        guard let row = rows.first(where: { node(atRow: $0)?.isExpandable == false }) ?? rows.first,
+              window.makeFirstResponder(outlineView) else { return false }
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        outlineView.scrollRowToVisible(row)
+        return true
+    }
+
+    private func node(atRow row: Int) -> FavoritesOutlineNode? {
+        outlineView?.item(atRow: row) as? FavoritesOutlineNode
     }
 
     private func commitPrimaryAction(for node: FavoritesOutlineNode) {

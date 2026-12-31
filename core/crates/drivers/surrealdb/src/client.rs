@@ -11,6 +11,7 @@ use hyper_util::client::legacy::Client as HyperClient;
 use hyper_util::rt::TokioExecutor;
 use secrecy::ExposeSecret;
 use serde_json::Value as Json;
+use serde_json::value::RawValue;
 use tablepro_core::{
     APPLICATION_NAME, ConfigError, ConnectEnvironment, Credentials, DriverError, LivenessPolicy, NetworkTarget,
 };
@@ -18,7 +19,7 @@ use tablepro_net::http::{HttpRoute, RequestStage, TransportConnector, network_er
 use tablepro_net::tls::{CertificateRequests, build_client_config};
 
 use crate::errors::{call_error, refused};
-use crate::rpc::{Envelope, QueryBody, StatementResult};
+use crate::rpc::{Envelope, QueryBody, StatementResult, Variables, null_raw};
 use crate::scope::Scope;
 
 /// SurrealDB holds one RPC reply in memory, so its size is bounded here.
@@ -82,7 +83,7 @@ impl SurrealClient {
         stage: RequestStage,
         scope: &Scope,
         statement: &str,
-        variables: Json,
+        variables: Variables,
     ) -> Result<Vec<StatementResult>, DriverError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let result = self
@@ -96,20 +97,13 @@ impl SurrealClient {
     pub(crate) async fn version(&self, stage: RequestStage, scope: &Scope) -> Result<String, DriverError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let result = self.call(stage, scope, QueryBody::method(id, "version")).await?;
-        match result {
-            serde_json::Value::String(text) => Ok(text),
-            other => Ok(other.as_str().unwrap_or_default().to_owned()),
-        }
+        let value: Json = serde_json::from_str(result.get()).unwrap_or(Json::Null);
+        Ok(value.as_str().unwrap_or_default().to_owned())
     }
 
     /// One RPC round trip. The scope headers go on every request so a
     /// query tab that moved namespace or database is honoured.
-    async fn call(
-        &self,
-        stage: RequestStage,
-        scope: &Scope,
-        body: QueryBody,
-    ) -> Result<serde_json::Value, DriverError> {
+    async fn call(&self, stage: RequestStage, scope: &Scope, body: QueryBody) -> Result<Box<RawValue>, DriverError> {
         let body = serde_json::to_vec(&body)
             .map_err(|error| DriverError::Protocol(format!("a request could not be written: {error}")))?;
         let mut request = Request::builder()
@@ -142,7 +136,7 @@ impl SurrealClient {
         if let Some(error) = envelope.error {
             return Err(call_error(error));
         }
-        Ok(envelope.result.unwrap_or(serde_json::Value::Null))
+        Ok(envelope.result.unwrap_or_else(null_raw))
     }
 }
 

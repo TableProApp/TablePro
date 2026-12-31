@@ -23,8 +23,6 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-tablepro-test-fixtures.workspace = true
-tablepro-test-support.workspace = true
 tokio = { workspace = true, features = ["test-util", "macros"] }
 
 [lints]

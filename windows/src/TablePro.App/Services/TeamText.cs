@@ -32,7 +32,7 @@ internal static class TeamText
         TeamPublishOutcome.PublishedWithoutPasswords left => SyncText.Code(left.Reason),
         TeamPublishOutcome.Conflicts conflicts => Strings.Plural("TeamPublishConflicts", conflicts.Count, conflicts.Count),
         TeamPublishOutcome.Queued queued => Strings.Sentences(
-            queued.Code is { } code ? SyncText.Code(code) : null,
+            queued.Code is { } code ? Waits(code) : null,
             Strings.Get("TeamPublishQueued")),
         TeamPublishOutcome.Waiting waiting => Strings.Sentences(
             Problem(waiting.Code),
@@ -53,7 +53,7 @@ internal static class TeamText
             TeamPublishOutcome.Published or TeamPublishOutcome.PublishedWithoutPasswords or TeamPublishOutcome.Unchanged
                 or TeamPublishOutcome.Conflicts or TeamPublishOutcome.Cancelled => null,
             TeamPublishOutcome.Queued queued => (Strings.Sentences(
-                queued.Code is { } code ? SyncText.Code(code) : null,
+                queued.Code is { } code ? Waits(code) : null,
                 Strings.Get("TeamDeleteQueued")), false),
             TeamPublishOutcome.Waiting => (Outcome(outcome), false),
             TeamPublishOutcome.NotWritable => (Strings.Get("TeamDeleteNotWritable"), true),
@@ -65,6 +65,9 @@ internal static class TeamText
     // A code as a team's problem, which some codes word differently elsewhere.
     public static string Problem(string code) =>
         TeamProblems.TextKey(code) is { } key ? Strings.Get(key) : SyncText.Code(code);
+
+    // A code as why something waits that nobody has to try again.
+    public static string Waits(string code) => TeamProblems.WaitKey(code) is { } key ? Strings.Get(key) : Problem(code);
 
     // An encryption call's failure, whose codes say what a team waits for and not what a publish left out.
     public static string Failure(CoreError error) =>

@@ -257,6 +257,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
         _workbench.ScopeReadFailed += OnScopeReadFailed;
         _workbench.SettingsChanged += OnSettingsChanged;
         _workbench.LibraryChanged += OnLibraryChanged;
+        _workbench.LibraryPulled += OnLibraryChanged;
         Root.KeyDown += OnRootKeyDown;
         Root.GotFocus += OnRootGotFocus;
         _workbench.TeamLibraryChanged += OnTeamLibraryChanged;

@@ -28,6 +28,12 @@ internal sealed partial class Workbench
     // Raised on the UI thread after the team library's teams, edits or conflicts changed.
     public event EventHandler? TeamLibraryChanged;
 
+    // Raised on the UI thread after a sync pass changed the connection library.
+    public event EventHandler? LibraryPulled;
+
+    // Raised on the UI thread after a sync pass, which may have brought runs of another computer.
+    public event EventHandler? HistoryPulled;
+
     // The team library of the sign-in in front (docs/decisions/0031-team-library-and-team-keys.md).
     public TeamLibraryModel TeamLibrary => _teamLibrary ??= OpenTeamLibrary();
 
@@ -123,7 +129,20 @@ internal sealed partial class Workbench
             new SettingsKeptFile(Path.Combine(Folder, "sync-settings-kept.json")),
             AppStorage.Version);
         var host = new SyncHost(new SyncApp(this));
-        host.Changed += (_, _) => SyncChanged?.Invoke(this, EventArgs.Empty);
+        var follower = new SyncPassFollower(
+            () => host.Status?.LastPass,
+            Library.GetDigestAsync,
+            () =>
+            {
+                LibraryPulled?.Invoke(this, EventArgs.Empty);
+                _ = ReadScopeAsync();
+            },
+            () => HistoryPulled?.Invoke(this, EventArgs.Empty));
+        host.Changed += (_, _) =>
+        {
+            follower.Follow();
+            SyncChanged?.Invoke(this, EventArgs.Empty);
+        };
         host.KeysChanged += (_, _) => SyncKeysChanged?.Invoke(this, EventArgs.Empty);
         _syncContext = SynchronizationContext.Current;
         NetworkChange.NetworkAvailabilityChanged += OnNetworkAvailabilityChanged;

@@ -13,7 +13,7 @@ use tablepro_core::meta::{IndexInfo, IndexKey, ObjectInfo, ObjectKind, SchemaInf
 use tablepro_net::http::RequestStage;
 
 use crate::endpoint::SurrealEndpoint;
-use crate::execute::run_sql;
+use crate::execute::{as_value, run_sql};
 use crate::rows::ID;
 use crate::scope::Scope;
 
@@ -27,7 +27,7 @@ pub(crate) async fn list_databases(
     scope: &Scope,
     current: Option<&str>,
 ) -> Result<Vec<SchemaInfo>, DriverError> {
-    let info = run_sql(endpoint, scope, "INFO FOR NS;", RequestStage::Statement).await?;
+    let info = as_value(&run_sql(endpoint, scope, "INFO FOR NS;", RequestStage::Statement).await?);
     Ok(named(&info, "databases")
         .into_iter()
         .map(|name| SchemaInfo {
@@ -40,7 +40,7 @@ pub(crate) async fn list_databases(
 
 /// The tables of a database.
 pub(crate) async fn list_tables(endpoint: &SurrealEndpoint, scope: &Scope) -> Result<Vec<ObjectInfo>, DriverError> {
-    let info = run_sql(endpoint, scope, "INFO FOR DB;", RequestStage::Statement).await?;
+    let info = as_value(&run_sql(endpoint, scope, "INFO FOR DB;", RequestStage::Statement).await?);
     Ok(named(&info, "tables")
         .into_iter()
         .map(|name| ObjectInfo::new(scope.database.clone(), name, ObjectKind::Table))
@@ -56,13 +56,15 @@ pub(crate) async fn fetch_columns(
 ) -> Result<Vec<ColumnInfo>, DriverError> {
     let declared = table_info(endpoint, scope, table).await?;
     let declared_fields = named(&declared, "fields");
-    let sample = run_sql(
-        endpoint,
-        scope,
-        &format!("SELECT * FROM {} LIMIT {SAMPLE};", quote(table)),
-        RequestStage::Statement,
-    )
-    .await?;
+    let sample = as_value(
+        &run_sql(
+            endpoint,
+            scope,
+            &format!("SELECT * FROM {} LIMIT {SAMPLE};", quote(table)),
+            RequestStage::Statement,
+        )
+        .await?,
+    );
     let mut names = vec![ID.to_owned()];
     for name in declared_fields.into_iter().chain(sampled_fields(&sample)) {
         if name != ID && !names.contains(&name) {
@@ -98,13 +100,15 @@ pub(crate) async fn fetch_indexes(
 }
 
 async fn table_info(endpoint: &SurrealEndpoint, scope: &Scope, table: &str) -> Result<Json, DriverError> {
-    run_sql(
-        endpoint,
-        scope,
-        &format!("INFO FOR TABLE {};", quote(table)),
-        RequestStage::Statement,
-    )
-    .await
+    Ok(as_value(
+        &run_sql(
+            endpoint,
+            scope,
+            &format!("INFO FOR TABLE {};", quote(table)),
+            RequestStage::Statement,
+        )
+        .await?,
+    ))
 }
 
 /// The keys of an `INFO FOR` sub-object, such as `tables` or `fields`.

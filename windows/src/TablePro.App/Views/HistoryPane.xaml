@@ -74,31 +74,31 @@
                         </Grid.RowDefinitions>
                         <FontIcon
                             FontSize="12"
-                            Glyph="{x:Bind Glyph}"
-                            ToolTipService.ToolTip="{x:Bind MarkName}"
+                            Glyph="{x:Bind Glyph, Mode=OneWay}"
+                            ToolTipService.ToolTip="{x:Bind MarkName, Mode=OneWay}"
                             VerticalAlignment="Center"
-                            Visibility="{x:Bind MarkVisibility}" />
+                            Visibility="{x:Bind MarkVisibility, Mode=OneWay}" />
                         <TextBlock
                             Grid.Column="1"
                             FontFamily="Cascadia Mono, Consolas, Courier New"
-                            Text="{x:Bind FirstLine}"
+                            Text="{x:Bind FirstLine, Mode=OneWay}"
                             TextTrimming="CharacterEllipsis"
                             TextWrapping="NoWrap" />
                         <FontIcon
                             Grid.Column="2"
-                            AutomationProperties.Name="{x:Bind PinName}"
+                            AutomationProperties.Name="{x:Bind PinName, Mode=OneWay}"
                             FontSize="12"
                             Glyph="&#xE718;"
-                            ToolTipService.ToolTip="{x:Bind PinName}"
+                            ToolTipService.ToolTip="{x:Bind PinName, Mode=OneWay}"
                             VerticalAlignment="Center"
-                            Visibility="{x:Bind PinVisibility}" />
+                            Visibility="{x:Bind PinVisibility, Mode=OneWay}" />
                         <TextBlock
                             Grid.Row="1"
                             Grid.Column="1"
                             Grid.ColumnSpan="2"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="{x:Bind Detail}"
+                            Text="{x:Bind Detail, Mode=OneWay}"
                             TextTrimming="CharacterEllipsis"
                             TextWrapping="NoWrap" />
                     </Grid>

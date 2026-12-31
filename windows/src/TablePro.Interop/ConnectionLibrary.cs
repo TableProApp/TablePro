@@ -44,6 +44,10 @@ public sealed class ConnectionLibrary : IDisposable
         return saved is null ? null : Mapping.Connection(saved);
     }
 
+    // Another one for each change of the library's file, whoever wrote it; null before it has one.
+    public async Task<string?> GetDigestAsync() =>
+        (await CoreCall.RunAsync(() => _library.LibraryContents()).ConfigureAwait(false)).Digest;
+
     // The library's records of these connections, as a Team Library publish sends them; one the library no longer
     // holds is left out.
     internal async Task<Native.LibraryConnectionRecord[]> RecordsAsync(IReadOnlyCollection<Guid> ids)
