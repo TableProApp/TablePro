@@ -5,6 +5,7 @@
 
 import Combine
 import Foundation
+import os
 @testable import TablePro
 import TableProFFI
 import TableProTestSupport
@@ -321,20 +322,39 @@ struct TeamLibraryTests {
         #expect(fixture.library.status == .idle)
     }
 
-    @Test("Too long without the server a covered plan shows nothing, since the team may have removed this person, and an ended one shows on")
-    func tooLongOffline() async throws {
+    @Test("14 days without an answer hide the library, whatever the last one said, and the next answer shows it again", arguments: [
+        [String](), ["team_library"]
+    ])
+    func tooLongOffline(lastAnswer: [String]) async throws {
+        let start = Date()
+        let clock = OSAllocatedUnfairLock(initialState: start)
         let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
-        let fixture = try await TeamLibraryFixture(engine: engine)
+        let fixture = try await TeamLibraryFixture(engine: engine, now: { clock.withLock { $0 } })
         try await fixture.start()
+        await fixture.account.server.set { $0.features = lastAnswer }
+        _ = await fixture.account.services.refreshEntitlement()
+        await fixture.account.server.set { $0.isOffline = true }
 
-        await fixture.account.server.set { $0.entitlementLifetime = -1 }
+        clock.withLock { $0 = start.addingTimeInterval(13 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        fixture.relaunch()
+        fixture.library.start()
+        try await waitUntil { !fixture.library.content.connections.isEmpty }
+        #expect(fixture.library.editableTeamIDs.isEmpty == lastAnswer.isEmpty)
+
+        clock.withLock { $0 = start.addingTimeInterval(15 * 24 * 60 * 60) }
         _ = await fixture.account.services.refreshEntitlement()
         try await waitUntil { fixture.library.content == .empty }
+        fixture.relaunch()
+        fixture.library.start()
+        await fixture.library.refresh()
+        #expect(fixture.library.content == .empty)
+        #expect(engine.deletes == 0)
 
-        await fixture.account.server.set { $0.features = [] }
+        await fixture.account.server.set { $0.isOffline = false }
         _ = await fixture.account.services.refreshEntitlement()
         try await waitUntil { !fixture.library.content.connections.isEmpty }
-        #expect(fixture.library.editableTeamIDs.isEmpty)
+        #expect(fixture.library.editableTeamIDs.isEmpty == lastAnswer.isEmpty)
     }
 
     @Test("After the plan ended a team this account left shows nothing, though its unsent edit is kept and listed")

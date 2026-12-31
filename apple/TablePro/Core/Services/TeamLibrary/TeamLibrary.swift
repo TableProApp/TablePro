@@ -65,7 +65,8 @@ internal struct TeamLibraryDestination: Sendable {
 // - An involuntary sign-out keeps the data with its owner (server and account) for that owner's next sign-in. A sign-in
 //   by another owner deletes it and names the edits that went.
 // - Once the server said team_library is gone, as when the plan ended, what this Mac holds shows and takes no change.
-//   A plan only too long unread shows nothing: who was removed from the team and stays offline keeps no library.
+//   Too long without an answer it shows nothing, whatever the last one said: who was removed from the team and stays
+//   offline keeps no library.
 // - Nothing of a sign-in shows once it ends, and a publish is bound to the sign-in shown when its team was picked.
 // - Quitting asks nothing: the edits wait on disk.
 @MainActor
@@ -758,9 +759,8 @@ internal final class TeamLibrary: ObservableObject {
         switch access {
         case .available: true
         // A Mac over the device limit reads as one without the feature, though no plan ended.
-        case .notIncluded: !state.isPastDeviceLimit
-        case .expired, .refreshFailed: state.entitlement.map { !$0.features.contains(ProFeature.teamLibrary.rawValue) } ?? false
-        case .signedOut, .interactiveSignInRequired: false
+        case .notIncluded: state.entitlement != nil && !state.isPastDeviceLimit
+        case .expired, .refreshFailed, .signedOut, .interactiveSignInRequired: false
         }
     }
 
