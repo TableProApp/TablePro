@@ -115,6 +115,19 @@ mod tests {
             (422, "epoch_changed", TransportError::EpochChanged),
             (422, "idempotency_mismatch", TransportError::IdempotencyMismatch),
             (412, "key_device_changed", TransportError::KeyDeviceChanged),
+            (409, "too_many_vaults", TransportError::Vault(VaultRefusal::TooMany)),
+            (403, "vault_role_required", TransportError::Vault(VaultRefusal::Role)),
+            (
+                409,
+                "person_needs_seat",
+                TransportError::Vault(VaultRefusal::PersonNeedsSeat),
+            ),
+            (
+                409,
+                "vault_owner_fixed",
+                TransportError::Vault(VaultRefusal::OwnerFixed),
+            ),
+            (409, "first_vault", TransportError::Vault(VaultRefusal::First)),
         ];
         for (status, code, expected) in cases {
             let status = StatusCode::from_u16(status).unwrap();

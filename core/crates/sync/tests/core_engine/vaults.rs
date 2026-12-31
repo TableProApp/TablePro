@@ -240,3 +240,32 @@ async fn a_vault_with_a_key_is_the_owner_s_to_delete_after_a_step_up() {
     t.owner.sync.delete_vault(vault).await.unwrap();
     assert_eq!(vaults(&t.owner, t.id).await.len(), 1);
 }
+
+// A renamed first vault shows its new name, and an offline start still knows which team a vault is in.
+#[tokio::test]
+async fn an_offline_start_knows_each_vaults_name_and_its_team() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.owner.sync.rename_vault(t.id, "Everyone".to_owned()).await.unwrap();
+    t.maker.pass().await;
+
+    t.maker.wire.set_offline(true);
+    let maker = t.maker.restarted().await;
+    let mut scopes: Vec<_> = maker
+        .sync
+        .team_library()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|scope| (scope.vault_name, scope.team, scope.vault_of))
+        .collect();
+    scopes.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        scopes,
+        [
+            (Some("Everyone".to_owned()), t.id, None),
+            (Some("Payments".to_owned()), vault, Some(t.id)),
+        ]
+    );
+}
