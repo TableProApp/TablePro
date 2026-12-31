@@ -464,7 +464,12 @@ async fn an_item_s_versions_are_read_and_cleared_where_the_server_keeps_them() {
               "updated_by_name":"Ana","updated_device":"dev_1","fields":{{"kv":1}}}},
             {{"version":4,"updated_at":"2026-12-28T10:00:00Z","updated_by":"someone","fields":{{}}}}]}}"#
     );
-    let answers = [answer, String::new(), r#"{"versions":[{"version":-1}]}"#.to_owned()];
+    let answers = [
+        answer,
+        String::new(),
+        r#"{"versions":[{"version":-1}]}"#.to_owned(),
+        String::new(),
+    ];
     let (api, log) = server(move |index, _| ok(answers[index].clone()));
     let (transport, _) = transport(&api).await;
 
@@ -479,6 +484,7 @@ async fn an_item_s_versions_are_read_and_cleared_where_the_server_keeps_them() {
     let malformed = transport
         .record_versions(vault, Kind::LibraryQuery, "Q1".to_owned())
         .await;
+    transport.clear_vault_versions(vault, key()).await.unwrap();
 
     assert_eq!((copies[0].version, copies[0].written_at_ms), (9, 1_798_538_400_500));
     assert_eq!(copies[0].writer, wire::account(ACCOUNT_TYPEID));
@@ -497,6 +503,12 @@ async fn an_item_s_versions_are_read_and_cleared_where_the_server_keeps_them() {
     assert_eq!(log[1].method, "DELETE");
     assert_eq!(log[1].target, format!("{records}/library_folder/F1/versions"));
     assert!(log[1].header("dpop").is_some());
+    assert_eq!(log[3].method, "DELETE");
+    assert_eq!(
+        log[3].target,
+        format!("/v2/sync/scopes/{}/versions", ScopeName::Team(vault).wire())
+    );
+    assert!(log[3].header("dpop").is_some());
 }
 
 // 0152, Turning it on.

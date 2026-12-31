@@ -9,8 +9,8 @@ use serde_json::Value;
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{
-    TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryMove, TeamLibraryQuestion, TeamLibraryRef,
-    TeamLibrarySave, TeamLibraryStore,
+    TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove, TeamLibraryQuestion,
+    TeamLibraryRef, TeamLibrarySave, TeamLibraryStore,
 };
 
 use super::super::library_seal::{CAPABILITY, pinned};
@@ -27,7 +27,7 @@ use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::scopes::{LibraryState, Role, ScopePolicies};
-use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
+use crate::api::state::{ApprovalDecision, ApprovalRow, ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
 use crate::engine::retryable;
 
@@ -92,14 +92,17 @@ impl ServiceSync {
         let rows = self.live_rows().await?;
         view.published = before.published;
         view.held_back = self.held_back(scope).await?;
+        view.review = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         view.elsewhere = self.placed_outside(scope).await?;
         view.moving = moving.into_iter().chain(rows.iter().cloned()).collect();
         let targets = secret_targets(&view, &shown, secrets);
         let Plan {
             writes: planned,
             left_out,
+            restored,
         } = plan(&view)?;
         let ledger = Ledger {
+            restored,
             changed: edited_on_the_way(scope, &rows, &view, &planned),
             ..Ledger::default()
         };
@@ -115,7 +118,8 @@ impl ServiceSync {
             .collect();
         // Sealed before the policy read is taken: the keys answer from the state file alone.
         let mut envelopes = self.envelope_writes(scope, &writer, targets, &removed).await?;
-        self.leave_behind(scope, &planned, &mut envelopes).await?;
+        self.leave_behind(scope, &planned, &ledger.restored, &mut envelopes)
+            .await?;
         let read = self.policy_read().await?;
         self.write_planned(scope, &planned, &envelopes, ledger, &read).await?;
         drop(read);
@@ -223,7 +227,7 @@ impl ServiceSync {
         scope: ScopeName,
         planned: &[Planned],
         envelopes: &EnvelopeWrites,
-        moves: Ledger,
+        mut moves: Ledger,
         read: &Arc<tablepro_account::PolicyRead>,
     ) -> Result<(), SyncError> {
         // This save's questions take the place of an earlier save's, whose answers may be nowhere else yet.
@@ -276,6 +280,7 @@ impl ServiceSync {
             removed_envelopes: envelopes.removes.clone(),
         };
         let claims = claims_of(planned);
+        let restored = std::mem::take(&mut moves.restored);
         let left = envelopes.left.clone();
         let mut settled = envelopes.back.clone();
         settled.extend(envelopes.puts.iter().map(|put| put.id.clone()));
@@ -313,6 +318,7 @@ impl ServiceSync {
                     local.claims.extend(claim);
                 }
                 local.questions = questions;
+                local.restored = restored;
             })
         })
         .await?;
@@ -326,11 +332,29 @@ impl ServiceSync {
         scope: ScopeName,
         read: Option<&Arc<tablepro_account::PolicyRead>>,
     ) -> Result<(), SyncError> {
-        let questions = self.team_local(scope).await?.questions;
-        if questions.is_empty() {
+        let TeamLibraryLocal {
+            questions, restored, ..
+        } = self.team_local(scope).await?;
+        if questions.is_empty() && restored.is_empty() {
             return Ok(());
         }
         let mut txn = begin(&self.state).await?;
+        for restored in restored {
+            let key = RecordKey::new(scope, KindName::of(kind_of(restored.kind)), restored.id);
+            let Some(Row::Approval(row)) = txn.get(&RowKey::Approval(key, restored.field)).await? else {
+                continue;
+            };
+            let kept = restored.kept;
+            txn.put(Row::Approval(ApprovalRow {
+                decision: if restored.answers {
+                    ApprovalDecision::Restored { kept }
+                } else {
+                    ApprovalDecision::Waiting { kept: Some(kept) }
+                },
+                ..row
+            }))
+            .await?;
+        }
         for question in questions {
             let key = RecordKey::new(scope, KindName::of(kind_of(question.kind)), question.id);
             if question.mine.is_none() && question.theirs.is_none() {
@@ -355,8 +379,11 @@ impl ServiceSync {
         self.team_commit_check()?;
         txn.commit_holding(Box::new(read.cloned())).await?;
         self.team_commit_check()?;
-        self.update_local_holding(scope, read, |local| local.questions.clear())
-            .await?;
+        self.update_local_holding(scope, read, |local| {
+            local.questions.clear();
+            local.restored.clear();
+        })
+        .await?;
         self.refresh_counts().await;
         Ok(())
     }
@@ -386,7 +413,9 @@ impl ServiceSync {
             return Ok(Vec::new());
         }
         let locals = self.store_read(TeamLibraryStore::locals_blocking).await?;
-        let asking = locals.iter().filter(|local| !local.questions.is_empty());
+        let asking = locals
+            .iter()
+            .filter(|local| !(local.questions.is_empty() && local.restored.is_empty()));
         Ok(asking
             .filter_map(|local| ScopeName::parse(&local.team_id).ok())
             .collect())

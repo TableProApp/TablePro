@@ -2161,6 +2161,7 @@ fn a_version_names_its_writer_and_this_account_s_device() {
         writer,
         writer_name: Some("Bo".to_owned()),
         device: Some(DeviceRowId(device.to_owned())),
+        asks_password: false,
         content,
     };
     let readable = VersionContent::Readable {
@@ -2192,4 +2193,33 @@ fn a_version_names_its_writer_and_this_account_s_device() {
         (ItemVersionStateTag::Unreadable, None, None)
     );
     assert_eq!((gone.written_by, gone.state), (None, ItemVersionStateTag::Deleted));
+}
+
+// What a restore shows before it asks.
+#[test]
+fn a_version_of_a_connection_says_where_it_goes() {
+    use tablepro_sync::adapters::library::DriverNames;
+
+    use super::history::item_of;
+    use super::team_library::{TeamLibraryItemRef, TeamLibraryKindTag};
+
+    let item = TeamLibraryItemRef {
+        kind: TeamLibraryKindTag::Connection,
+        id: Uuid::from_u128(9).to_string(),
+    };
+    let fields = serde_json::from_str(
+        r#"{"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432, "database": "shop",
+            "username": "app", "sshConfig": {"enabled": true, "host": "bastion.internal", "port": 2222,
+            "username": "ops", "authMethod": "Password"}}"#,
+    )
+    .unwrap();
+
+    let shown = item_of(&item, fields, DriverNames::Core).connection.unwrap();
+
+    assert_eq!(shown.connection.host, "db.internal");
+    assert_eq!(shown.connection.port, 5432);
+    assert_eq!(shown.connection.username, "app");
+    let tunnel = shown.connection.ssh.unwrap();
+    assert_eq!((tunnel.host.as_str(), tunnel.port), ("bastion.internal", Some(2222)));
+    assert_eq!(tunnel.username.as_deref(), Some("ops"));
 }

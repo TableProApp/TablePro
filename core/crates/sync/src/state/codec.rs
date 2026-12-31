@@ -670,6 +670,7 @@ fn approval_columns(out: &mut Writer, row: &ApprovalRow) {
         ApprovalDecision::Waiting { kept } => out.text("waiting").maybe(kept.as_ref(), Writer::json),
         ApprovalDecision::Approved => out.text("approved").null(),
         ApprovalDecision::Rejected { local } => out.text("rejected").json(local),
+        ApprovalDecision::Restored { kept } => out.text("restored").json(kept),
     };
 }
 
@@ -950,6 +951,7 @@ fn approval_row(key: RecordKey, field: String, read: &mut Reader<'_>) -> Result<
         ("waiting", kept) => ApprovalDecision::Waiting { kept },
         ("approved", None) => ApprovalDecision::Approved,
         ("rejected", Some(local)) => ApprovalDecision::Rejected { local },
+        ("restored", Some(kept)) => ApprovalDecision::Restored { kept },
         _ => return Err(malformed("approval decision")),
     };
     Ok(ApprovalRow {

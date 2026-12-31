@@ -1,5 +1,5 @@
 // The earlier copies of a vault's items, which the server keeps as a write replaces them (0161). Who wrote one, on which
-// device and when are the server's word. What it says is sealed, so the server can't make it up without the vault's key.
+// device and when are the server's word. What it says is sealed, so it takes someone who holds or once held the vault's key to make it up.
 
 use serde_json::Value;
 use tablepro_keys::encoding::AccountId;
@@ -8,6 +8,7 @@ use super::ids::DeviceRowId;
 use super::team_library::TeamItemRef;
 
 pub const CAPABILITY: &str = "record_versions";
+pub const CLEAR_VAULT: &str = "clear_vault_versions";
 
 // A copy as the server gives it, still sealed.
 #[derive(Debug, Clone, PartialEq)]
@@ -29,7 +30,20 @@ pub enum HistoryAccess {
     Unavailable,
     // No server answered since the app started, as with no network.
     Unknown,
-    Available { restores: bool, clears: bool },
+    // `clears_vault`: in one call, which a later server has.
+    Available {
+        restores: bool,
+        clears: bool,
+        clears_vault: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemHistory {
+    // The item as the vault has it, which this device can hold another value of while one waits for approval or was
+    // refused. None once it is deleted.
+    pub current: Option<Value>,
+    pub versions: Vec<ItemVersion>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -39,6 +53,8 @@ pub struct ItemVersion {
     pub writer: Option<AccountId>,
     pub writer_name: Option<String>,
     pub device: Option<DeviceRowId>,
+    // A connection's password doesn't come back with it.
+    pub asks_password: bool,
     pub content: VersionContent,
 }
 

@@ -1,24 +1,32 @@
 // A vault item's earlier copies (0161), read from the server each time and kept nowhere here. They open with the vault's
 // ring and touch no floor, base or store. A restore is an ordinary edit, under the rules of any other.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{MutexGuard, PoisonError};
 
 use serde_json::Value;
 use tablepro_keys::encoding::{TeamId, Version};
+use tablepro_records::Kind;
+use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::library_ids_match;
 use tablepro_records::schema::readable;
-use tablepro_storage::TeamLibraryKind;
+use tablepro_storage::{TeamLibraryKind, TeamLibraryRestored};
 
 use super::super::sealed::{self, store_fields};
 use super::super::{ServiceSync, begin};
 use super::plan::{Plan, Planned, TeamView, kind_of, same_item, with_unknown_members};
+use super::secrets::{applies, connection_of};
 use super::{LIBRARY_KINDS, writes};
+use crate::adapters::approval;
+use crate::adapters::fields::{get, set, with_members_of};
 use crate::api::error::SyncError;
-use crate::api::history::{CAPABILITY, DeletedItem, HistoryAccess, ItemVersion, KeptCopy, VersionContent};
+use crate::api::history::{
+    CAPABILITY, CLEAR_VAULT, DeletedItem, HistoryAccess, ItemHistory, ItemVersion, KeptCopy, VersionContent,
+};
 use crate::api::ids::{KindName, RecordKey, ScopeName};
 use crate::api::key_flows::{OpenedRecord, RecordBody, RecordToOpen};
 use crate::api::scopes::{LibraryState, Role, ScopesBody};
+use crate::api::state::{ApprovalDecision, BaseRow};
 use crate::api::team_library::{TeamItemRef, TeamLibraryError, TeamPublish};
 use crate::api::transport::TransportError;
 use crate::engine::{Pending, PendingOp};
@@ -42,6 +50,7 @@ impl ServiceSync {
             info.map_or(HistoryAccess::Unavailable, |info| HistoryAccess::Available {
                 restores: writes(info.role),
                 clears: info.role.is_some_and(Role::manages_keys),
+                clears_vault: info.role.is_some_and(Role::manages_keys) && body.lists(CLEAR_VAULT),
             }),
         )
     }
@@ -54,10 +63,30 @@ impl ServiceSync {
         }
     }
 
-    pub async fn item_versions(&self, vault: TeamId, item: &TeamItemRef) -> Result<Vec<ItemVersion>, SyncError> {
+    pub async fn item_versions(&self, vault: TeamId, item: &TeamItemRef) -> Result<ItemHistory, SyncError> {
         self.keeps_history(vault).await?;
         let item = self.stored_item(vault, item).await?;
-        self.versions_of(vault, &item).await
+        let mut versions = self.versions_of(vault, &item).await?;
+        let scope = ScopeName::Team(vault);
+        let bases = self.bases_in(scope, kind_of(item.kind)).await?;
+        let current = team_copy(bases.iter().find(|base| base.key.record_id == item.id)).cloned();
+        if item.kind == TeamLibraryKind::Connection {
+            let envelopes = self.bases_in(scope, Kind::SecretEnvelope).await?;
+            let envelopes: Vec<(SecretKind, bool)> = envelopes
+                .iter()
+                .filter_map(|base| {
+                    let (connection, kind) = connection_of(&base.key.record_id)?;
+                    library_ids_match(connection, &item.id).then_some((kind, base.deleted.is_none()))
+                })
+                .collect();
+            for version in &mut versions {
+                if let VersionContent::Readable { fields, .. } = &version.content {
+                    version.asks_password = asks_password(&envelopes, current.as_ref(), fields);
+                }
+            }
+        }
+        self.signed_in()?;
+        Ok(ItemHistory { current, versions })
     }
 
     // The server finds a record by the id exactly as it is stored.
@@ -122,14 +151,15 @@ impl ServiceSync {
         let marked = key.clone();
         // Marked only once it is planned, so an edit the first pass sends is not taken for it.
         let plan = move |view: &TeamView<'_>| {
-            let planned = restored(view, &item, fields)?;
-            if planned.is_some() {
+            let plan = restored(view, ScopeName::Team(vault), &item, fields)?;
+            if !plan.writes.is_empty() {
                 self.restoring().insert(marked);
             }
-            Ok(Plan::from(planned.into_iter().collect::<Vec<_>>()))
+            Ok(plan)
         };
         let published = self.publish(vault, plan, &[]).await;
-        if published.is_err() {
+        // A publish can fail after its write, which then goes up later and is still a restore.
+        if published.is_err() && self.nothing_unsent(&key).await {
             self.restoring().remove(&key);
         }
         published
@@ -143,6 +173,18 @@ impl ServiceSync {
         self.transport
             .clear_record_versions(vault, kind, item.id, proof)
             .await?;
+        Ok(())
+    }
+
+    pub async fn clear_vault_history(&self, vault: TeamId) -> Result<(), SyncError> {
+        self.keeps_history(vault).await?;
+        let session = self.session.lock().await;
+        if session.body.as_ref().is_some_and(|body| !body.lists(CLEAR_VAULT)) {
+            return Err(TransportError::NotFound.into());
+        }
+        drop(session);
+        let proof = self.vault_proof().await?;
+        self.transport.clear_vault_versions(vault, proof).await?;
         Ok(())
     }
 
@@ -190,6 +232,21 @@ impl ServiceSync {
         body.lists(CAPABILITY) && (pending.op == PendingOp::Delete || self.restoring().contains(&pending.key))
     }
 
+    async fn nothing_unsent(&self, key: &RecordKey) -> bool {
+        let unsent = self.team_diff(key.scope).await;
+        unsent.is_ok_and(|unsent| !unsent.iter().any(|unsent| unsent.key == *key))
+    }
+
+    // A dropped restore answers nothing, so what it answered is in review again.
+    pub(super) async fn drop_restores(&self, scope: ScopeName) -> Result<(), SyncError> {
+        self.restoring().retain(|key| key.scope != scope);
+        self.check_stop()?;
+        let mut txn = begin(&self.state).await?;
+        approval::ask_restored(txn.as_mut(), scope).await?;
+        txn.commit().await?;
+        Ok(())
+    }
+
     pub(in crate::service) fn restore_landed(&self, key: &RecordKey) {
         self.restoring().remove(key);
     }
@@ -234,6 +291,7 @@ fn versions(item: &TeamItemRef, copies: Vec<KeptCopy>, opened: Vec<Option<Opened
             writer: copy.writer,
             writer_name: copy.writer_name,
             device: copy.device,
+            asks_password: false,
             content: match opened.filter(|_| fits(at)) {
                 Some(OpenedRecord {
                     body: RecordBody::Deleted,
@@ -254,8 +312,14 @@ fn versions(item: &TeamItemRef, copies: Vec<KeptCopy>, opened: Vec<Option<Opened
 }
 
 // The old fields over the copy the vault has now, or over its deletion, which this person knows of: so it asks nothing.
-// None when they are what the vault has.
-fn restored(view: &TeamView<'_>, item: &TeamItemRef, mut fields: Value) -> Result<Option<Planned>, TeamLibraryError> {
+// Judged by the team's copy, as this device may hold an older value of one in review. A value in review that the restore
+// changes for everyone is answered by it. One it leaves as the team has it stays in review, at this device's value.
+fn restored(
+    view: &TeamView<'_>,
+    scope: ScopeName,
+    item: &TeamItemRef,
+    mut fields: Value,
+) -> Result<Plan, TeamLibraryError> {
     let kind = item.kind;
     if view
         .contested
@@ -265,6 +329,7 @@ fn restored(view: &TeamView<'_>, item: &TeamItemRef, mut fields: Value) -> Resul
         return Err(TeamLibraryError::InConflict);
     }
     let held = view.held(kind, &item.id);
+    let team = team_copy(view.base(kind, &item.id));
     let published = view.publishes(kind, &item.id);
     // One id in two places is how a move looks, and the next pass would take one of them away again.
     if held.is_none() && view.elsewhere.took(published, kind, &item.id) {
@@ -279,21 +344,68 @@ fn restored(view: &TeamView<'_>, item: &TeamItemRef, mut fields: Value) -> Resul
         && let Some(folder) = fields.get(member).and_then(Value::as_str)
         && !takes_in(view, folder, item)
     {
-        crate::adapters::fields::set(&mut fields, &format!("/{member}"), None);
+        set(&mut fields, &format!("/{member}"), None);
     }
     if view.tangled(kind, &item.id, &fields) {
         return Err(TeamLibraryError::IdCaseCollision);
     }
-    let fields = with_unknown_members(kind, held.map(|held| &held.fields), fields);
-    if held.is_some_and(|held| same_item(kind, &held.fields, &fields)) {
-        return Ok(None);
+    let here = held.map(|held| &held.fields);
+    let fields = with_unknown_members(kind, here, with_unknown_members(kind, team, fields));
+    let in_vault = team.is_some_and(|team| same_item(kind, team, &fields));
+    // A member a vault never carries stays as it is here, whatever the version says of it.
+    let mut fields = with_members_of(kind_of(kind), scope, &fields, here, &BTreeSet::new());
+    let mut reviewed = Vec::new();
+    for row in view.review.rows(&KindName::of(kind_of(kind)), &item.id) {
+        let wanted = get(Some(&fields), &row.field).cloned();
+        let answers = wanted.as_ref() != get(team, &row.field);
+        // A connection held whole has no value here to go back to.
+        let kept = match held {
+            Some(held) => match row.decision.held_back() {
+                Some(kept) => kept.clone(),
+                None => get(Some(&held.fields), &row.field).cloned().unwrap_or(Value::Null),
+            },
+            None => wanted.unwrap_or(Value::Null),
+        };
+        if !answers && held.is_some() {
+            set(&mut fields, &row.field, (!kept.is_null()).then(|| kept.clone()));
+        }
+        if answers != matches!(row.decision, ApprovalDecision::Restored { .. }) {
+            reviewed.push(TeamLibraryRestored {
+                kind,
+                id: row.key.record_id.clone(),
+                field: row.field.clone(),
+                kept,
+                answers,
+            });
+        }
     }
-    Ok(Some(Planned::Put {
-        kind,
-        id: item.id.clone(),
-        fields,
-        own: held.is_none() && view.deleted(kind, &item.id) && view.elsewhere.shares(published, kind, &item.id),
-    }))
+    if in_vault && reviewed.is_empty() && held.is_some_and(|held| same_item(kind, &held.fields, &fields)) {
+        return Ok(Plan::default());
+    }
+    Ok(Plan {
+        writes: vec![Planned::Put {
+            kind,
+            id: item.id.clone(),
+            fields,
+            own: held.is_none() && view.deleted(kind, &item.id) && view.elsewhere.shares(published, kind, &item.id),
+        }],
+        restored: reviewed,
+        ..Plan::default()
+    })
+}
+
+fn team_copy(base: Option<&BaseRow>) -> Option<&Value> {
+    base.filter(|base| base.deleted.is_none())
+        .and_then(|base| base.fields.as_ref())
+}
+
+// The team's passwords of a connection, and whether each is still there. One is sealed for the address the team has now,
+// so a version with another address asks for it again.
+fn asks_password(envelopes: &[(SecretKind, bool)], now: Option<&Value>, then: &Value) -> bool {
+    let place = |fields: &Value, kind: &SecretKind| destination(Kind::LibraryConnection, kind, fields);
+    envelopes
+        .iter()
+        .any(|(kind, live)| applies(kind, then) && now.is_none_or(|now| *live && place(now, kind) != place(then, kind)))
 }
 
 // Whether the folder is still there, and not inside the one that comes back.

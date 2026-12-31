@@ -1,12 +1,13 @@
 // The earlier versions of a vault's items (core ADR 0161). Nothing of them is kept on this computer, so each call needs
 // the network and answers `sync.network` without it.
 
+use serde_json::Value;
 use tablepro_keys::encoding::{AccountId, TeamId};
 use tablepro_storage::TeamLibraryItem;
 use tablepro_sync::adapters::library::DriverNames;
 use tablepro_sync::api::DeviceRowId;
 use tablepro_sync::api::history::{HistoryAccess, ItemVersion, VersionContent};
-use tablepro_sync::api::team_library::TeamItem;
+use tablepro_sync::api::team_library::{TeamItem, TeamItemRef};
 use tablepro_sync_host::names::{DeviceRows, Names};
 
 use super::SyncService;
@@ -25,7 +26,12 @@ pub enum ItemHistoryAccessTag {
     Unavailable,
     // The server wasn't reached since the app started. Ask again after the next pass.
     Unknown,
-    Available { can_restore: bool, can_clear: bool },
+    // `can_clear_vault`: the whole vault's in one call, which an older server doesn't have.
+    Available {
+        can_restore: bool,
+        can_clear: bool,
+        can_clear_vault: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -37,7 +43,9 @@ pub enum ItemVersionStateTag {
     Unreadable,
 }
 
-// Who, which device and when are the server's word. What the version says is not.
+// Who, which device and when are the server's word, and nothing here can check it: show them, and build no warning and no
+// permission on them. What the version says is sealed. It takes someone who holds or once held the vault's key to forge
+// it, so an app shows the address a restore puts back, and asks first.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ItemVersionInfo {
     pub version: u64,
@@ -51,6 +59,20 @@ pub struct ItemVersionInfo {
     // The item as it was, and what `restore_item_version` takes. Both None unless it is readable.
     pub item: Option<TeamLibraryItemInfo>,
     pub digest: Option<String>,
+    // The vault's password is for another address than this version's, or gone, so it has to be typed again after a
+    // restore. It can still be here when this computer has it for that address.
+    pub asks_password: bool,
+}
+
+// What a restore changes is a version's `item` against `current`: `connection` of each has the host, port, user and
+// tunnel.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ItemHistoryInfo {
+    // The item as the vault has it. `team_library` has this computer's copy, which keeps the old value of one that waits
+    // for approval or was refused here. None once the item is deleted.
+    pub current: Option<TeamLibraryItemInfo>,
+    // Newest first. `current` isn't one of them.
+    pub versions: Vec<ItemVersionInfo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -70,15 +92,14 @@ pub(super) struct Naming<'a> {
     pub(super) drivers: DriverNames,
 }
 
-fn shown(item: TeamLibraryItem, drivers: DriverNames) -> TeamLibraryItemInfo {
-    item_info(
-        TeamItem {
-            item,
-            updated_by: None,
-            updated_at_ms: None,
-        },
-        drivers,
-    )
+pub(super) fn item_of(item: &TeamLibraryItemRef, fields: Value, drivers: DriverNames) -> TeamLibraryItemInfo {
+    let TeamItemRef { kind, id } = item_ref(item.clone());
+    let item = TeamItem {
+        item: TeamLibraryItem { kind, id, fields },
+        updated_by: None,
+        updated_at_ms: None,
+    };
+    item_info(item, drivers)
 }
 
 pub(super) fn version_info(version: ItemVersion, item: &TeamLibraryItemRef, naming: &Naming<'_>) -> ItemVersionInfo {
@@ -96,7 +117,6 @@ pub(super) fn version_info(version: ItemVersion, item: &TeamLibraryItemRef, nami
         VersionContent::Unreadable => (ItemVersionStateTag::Unreadable, None),
     };
     let (digest, fields) = content.unzip();
-    let own = item_ref(item.clone());
     ItemVersionInfo {
         version: version.version,
         written_at_ms: version.written_at_ms,
@@ -104,15 +124,9 @@ pub(super) fn version_info(version: ItemVersion, item: &TeamLibraryItemRef, nami
         device_name: version.device.as_ref().and_then(|row| naming.rows.row_name(row)),
         this_device: version.device.is_some() && version.device.as_ref() == naming.this_row,
         state,
-        item: fields.map(|fields| {
-            let item = TeamLibraryItem {
-                kind: own.kind,
-                id: own.id,
-                fields,
-            };
-            shown(item, naming.drivers)
-        }),
+        item: fields.map(|fields| item_of(item, fields, naming.drivers)),
         digest: digest.map(hex::encode),
+        asks_password: version.asks_password,
     }
 }
 
@@ -124,30 +138,27 @@ impl SyncService {
             Ok(match engine.sync.history_access(vault).await? {
                 HistoryAccess::Unavailable => ItemHistoryAccessTag::Unavailable,
                 HistoryAccess::Unknown => ItemHistoryAccessTag::Unknown,
-                HistoryAccess::Available { restores, clears } => ItemHistoryAccessTag::Available {
+                HistoryAccess::Available {
+                    restores,
+                    clears,
+                    clears_vault,
+                } => ItemHistoryAccessTag::Available {
                     can_restore: restores,
                     can_clear: clears,
+                    can_clear_vault: clears_vault,
                 },
             })
         })
         .await
     }
 
-    // The item's earlier versions, newest first, each with what it says. The copy the vault has now isn't one of them.
-    // `sync.not_found` where there is no history.
-    pub async fn item_versions(
-        &self,
-        vault: String,
-        item: TeamLibraryItemRef,
-    ) -> Result<Vec<ItemVersionInfo>, CoreError> {
+    // The item's earlier versions, each with what it says. `sync.not_found` where there is no history.
+    pub async fn item_versions(&self, vault: String, item: TeamLibraryItemRef) -> Result<ItemHistoryInfo, CoreError> {
         let vault = team_arg(&vault)?;
         let account = self.names_account();
         let drivers = self.driver_names();
         self.on_engine(move |engine| async move {
-            let versions = engine.sync.item_versions(vault, &item_ref(item.clone())).await?;
-            if versions.is_empty() {
-                return Ok(Vec::new());
-            }
+            let history = engine.sync.item_versions(vault, &item_ref(item.clone())).await?;
             let naming = Naming {
                 vault,
                 names: &engine.names(account.as_ref(), &[vault]).await,
@@ -156,10 +167,14 @@ impl SyncService {
                 this_row: engine.binding.as_ref().map(|binding| &binding.device_row),
                 drivers,
             };
-            Ok(versions
-                .into_iter()
-                .map(|version| version_info(version, &item, &naming))
-                .collect())
+            Ok(ItemHistoryInfo {
+                current: history.current.map(|fields| item_of(&item, fields, drivers)),
+                versions: history
+                    .versions
+                    .into_iter()
+                    .map(|version| version_info(version, &item, &naming))
+                    .collect(),
+            })
         })
         .await
     }
@@ -188,6 +203,13 @@ impl SyncService {
             .await
     }
 
+    // The same for every item of the vault, deleted ones too, where `can_clear_vault` says so.
+    pub async fn clear_vault_history(&self, vault: String) -> Result<(), CoreError> {
+        let vault = team_arg(&vault)?;
+        self.on_engine(move |engine| async move { engine.sync.clear_vault_history(vault).await })
+            .await
+    }
+
     // What was deleted from the vault, from what this computer knows, so it answers offline too. `item_versions` of one
     // tells whether it can still come back. Empty where there is no history.
     pub async fn deleted_vault_items(&self, vault: String) -> Result<Vec<DeletedVaultItemInfo>, CoreError> {
@@ -197,16 +219,12 @@ impl SyncService {
             let deleted = engine.sync.deleted_items(vault).await?;
             Ok(deleted
                 .into_iter()
-                .map(|deleted| DeletedVaultItemInfo {
-                    last: deleted.fields.map(|fields| {
-                        let item = TeamLibraryItem {
-                            kind: deleted.item.kind,
-                            id: deleted.item.id.clone(),
-                            fields,
-                        };
-                        shown(item, drivers)
-                    }),
-                    item: item_ref_info(deleted.item),
+                .map(|deleted| {
+                    let item = item_ref_info(deleted.item);
+                    DeletedVaultItemInfo {
+                        last: deleted.fields.map(|fields| item_of(&item, fields, drivers)),
+                        item,
+                    }
                 })
                 .collect())
         })

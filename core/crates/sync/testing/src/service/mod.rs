@@ -222,6 +222,7 @@ pub(crate) struct State {
     pub(crate) sealed_library: bool,
     // It lists `record_versions` (0161), and each item's by vault, kind and id.
     pub(crate) record_versions: bool,
+    pub(crate) clear_vault_versions: bool,
     pub(crate) versions: BTreeMap<(TeamId, String, String), history::Kept>,
     // The current personal key version of an account whose scope holds no `key.version` record, as a test sets it.
     pub(crate) personal_versions: HashMap<AccountId, u32>,
@@ -385,6 +386,7 @@ impl FakeServer {
             sealed_records: true,
             sealed_library: false,
             record_versions: false,
+            clear_vault_versions: false,
             versions: BTreeMap::new(),
             personal_versions: HashMap::new(),
         };

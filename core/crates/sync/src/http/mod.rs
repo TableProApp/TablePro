@@ -777,6 +777,12 @@ impl ServiceTransport for HttpTransport {
         self.answered(&call, ANSWER_BYTES).await.map(|_| ())
     }
 
+    async fn clear_vault_versions(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        let path = format!("/sync/scopes/{}/versions", ScopeName::Team(vault).wire());
+        let call = vault_call(Method::DELETE, path, None, Some(&proof));
+        self.answered(&call, ANSWER_BYTES).await.map(|_| ())
+    }
+
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
         let call = Call {
             method: Method::GET,

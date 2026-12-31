@@ -66,6 +66,7 @@ impl FakeClient {
                 (state.sealed_records, "sealed_records"),
                 (state.sealed_library, "sealed_library"),
                 (state.record_versions, history::CAPABILITY),
+                (state.clear_vault_versions, history::CLEAR_VAULT),
                 (self.server.lists_events(), EVENTS),
             ]
             .into_iter()
@@ -688,7 +689,11 @@ impl ServiceTransport for FakeClient {
         id: String,
         proof: DpopKey,
     ) -> Result<(), TransportError> {
-        self.clear_versions(vault, kind, &id, proof)
+        self.clear_versions(vault, Some((kind, &id)), proof)
+    }
+
+    async fn clear_vault_versions(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.clear_versions(vault, None, proof)
     }
 
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {

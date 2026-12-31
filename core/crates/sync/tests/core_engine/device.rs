@@ -499,6 +499,11 @@ impl ServiceTransport for Wire {
         self.client.clear_record_versions(vault, kind, id, proof).await
     }
 
+    async fn clear_vault_versions(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.link()?;
+        self.client.clear_vault_versions(vault, proof).await
+    }
+
     async fn remove_device_row(
         &self,
         device: DeviceRowId,

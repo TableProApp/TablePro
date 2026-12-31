@@ -5,9 +5,9 @@ use serde_json::{Value, json};
 use tablepro_keys::encoding::AccountId;
 use tablepro_records::Kind;
 use tablepro_storage::TeamLibraryKind;
-use tablepro_sync::api::error::SyncError;
-use tablepro_sync::api::history::{HistoryAccess, ItemVersion, KeptCopy, VersionContent};
 use tablepro_sync::api::control::SyncControl;
+use tablepro_sync::api::error::SyncError;
+use tablepro_sync::api::history::{HistoryAccess, ItemHistory, ItemVersion, KeptCopy, VersionContent};
 use tablepro_sync::api::ids::{DeviceRowId, KindName};
 use tablepro_sync::api::key_flows::{RecordBody, RecordToOpen, TeamFlows};
 use tablepro_sync::api::team_library::{
@@ -64,7 +64,7 @@ async fn delete(device: &Device, world: &World) {
 }
 
 async fn versions(device: &Device, world: &World) -> Vec<ItemVersion> {
-    device.sync.item_versions(world.team, &users()).await.unwrap()
+    device.sync.item_versions(world.team, &users()).await.unwrap().versions
 }
 
 fn text(version: &ItemVersion) -> &str {
@@ -127,7 +127,11 @@ async fn each_role_may_do_its_part() {
     let world = world().await;
     edit(&world.editor, &world, "select 2").await;
     let first = digest(&versions(&world.viewer, &world).await[0]);
-    let access = |restores, clears| HistoryAccess::Available { restores, clears };
+    let access = |restores, clears| HistoryAccess::Available {
+        restores,
+        clears,
+        clears_vault: false,
+    };
 
     for (device, expected) in [
         (&world.owner, access(true, true)),
@@ -269,7 +273,13 @@ async fn a_query_whose_folder_is_gone_comes_back_at_the_top() {
     let both = vec![orders.clone(), reports];
     world.editor.sync.remove_team_items(world.team, both).await.unwrap();
 
-    let kept = world.editor.sync.item_versions(world.team, &orders).await.unwrap();
+    let kept = world
+        .editor
+        .sync
+        .item_versions(world.team, &orders)
+        .await
+        .unwrap()
+        .versions;
     let VersionContent::Readable { digest, fields } = &kept[0].content else {
         panic!("{kept:?}")
     };
@@ -313,7 +323,8 @@ async fn a_connection_back_at_its_old_address_doesn_t_take_the_new_one_s_passwor
         .sync
         .item_versions(world.team, &connection_ref)
         .await
-        .unwrap();
+        .unwrap()
+        .versions;
     let VersionContent::Readable { digest, fields } = &kept[0].content else {
         panic!("{kept:?}")
     };
@@ -645,9 +656,17 @@ async fn not_taken(world: &World, refused: bool) {
 }
 
 async fn restore_shop(world: &World, name: &str, port: u16) -> TeamPublish {
-    let listed = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    let listed = world
+        .editor
+        .sync
+        .item_versions(world.team, &shop())
+        .await
+        .unwrap()
+        .versions;
     let chosen = listed.iter().find_map(|version| match &version.content {
-        VersionContent::Readable { digest, fields } if fields["name"] == name && fields["port"] == port => Some(*digest),
+        VersionContent::Readable { digest, fields } if fields["name"] == name && fields["port"] == port => {
+            Some(*digest)
+        }
         _ => None,
     });
     world
@@ -703,8 +722,16 @@ async fn a_restore_leaves_open_what_it_doesn_t_change() {
         world.editor.pass().await;
 
         assert_eq!((restored.unsent, restored.problem), (0, None), "refused {refused}");
-        assert_eq!(vault_has(&world).await, (json!("Shop"), json!(MOVED)), "refused {refused}");
-        assert_eq!(here(&world.editor, &world), (json!("Shop"), json!(PORT)), "refused {refused}");
+        assert_eq!(
+            vault_has(&world).await,
+            (json!("Shop"), json!(MOVED)),
+            "refused {refused}"
+        );
+        assert_eq!(
+            here(&world.editor, &world),
+            (json!("Shop"), json!(PORT)),
+            "refused {refused}"
+        );
         assert_eq!(asks(&world.editor).await, usize::from(!refused), "refused {refused}");
     }
 }
@@ -758,8 +785,16 @@ async fn a_restore_over_a_connection_this_device_never_took_goes_up() {
         let restored = restore_shop(&world, "Shop", PORT).await;
 
         assert_eq!((restored.unsent, restored.problem), (0, None), "refused {refused}");
-        assert_eq!(vault_has(&world).await, (json!("Shop"), json!(PORT)), "refused {refused}");
-        assert_eq!(here(&world.editor, &world), (json!("Shop"), json!(PORT)), "refused {refused}");
+        assert_eq!(
+            vault_has(&world).await,
+            (json!("Shop"), json!(PORT)),
+            "refused {refused}"
+        );
+        assert_eq!(
+            here(&world.editor, &world),
+            (json!("Shop"), json!(PORT)),
+            "refused {refused}"
+        );
         assert_eq!(asks(&world.editor).await, 0, "refused {refused}");
     }
 }
@@ -778,7 +813,11 @@ async fn a_restored_address_takes_no_password_typed_for_the_one_it_replaces() {
         assert_eq!(vault_has(&world).await.1, json!(PORT), "refused {refused}");
         assert_eq!(passwords(&world.editor, &world).await, ["s3cret"], "refused {refused}");
         for device in [&world.owner, &world.viewer] {
-            assert!(passwords(device, &world).await.is_empty(), "refused {refused}, {:?}", device.row);
+            assert!(
+                passwords(device, &world).await.is_empty(),
+                "refused {refused}, {:?}",
+                device.row
+            );
         }
     }
 }
@@ -799,4 +838,65 @@ async fn a_password_that_waited_with_the_old_port_goes_up_with_its_restore() {
 
         everyone_has(&world, "Shop", PORT, "typed", &format!("refused {refused}")).await;
     }
+}
+
+// The vault's address is the one the restore replaces, whatever this device still has.
+#[tokio::test]
+async fn the_history_says_what_the_vault_has_now_and_which_versions_ask_for_the_password() {
+    let world = shop_world().await;
+    owner_saves(&world, connection("Shop 2", PORT, untouched())).await;
+    owner_saves(&world, connection("Shop 2", MOVED, untouched())).await;
+    owner_saves(&world, connection("Shop 3", MOVED, untouched())).await;
+    not_taken(&world, false).await;
+    let asks = |history: &ItemHistory| -> Vec<(Value, bool)> {
+        let versions = history.versions.iter();
+        versions
+            .map(|version| match &version.content {
+                VersionContent::Readable { fields, .. } => (fields["port"].clone(), version.asks_password),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+
+    let history = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    let now = history.current.as_ref().unwrap();
+    assert_eq!((&now["name"], &now["port"]), (&json!("Shop 3"), &json!(MOVED)));
+    assert_eq!(
+        asks(&history),
+        [(json!(MOVED), false), (json!(PORT), true), (json!(PORT), true)]
+    );
+
+    world
+        .owner
+        .sync
+        .remove_team_items(world.team, vec![shop()])
+        .await
+        .unwrap();
+    world.editor.pass().await;
+    let history = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    assert_eq!(history.current, None);
+    assert!(asks(&history).iter().all(|(_, asks)| *asks));
+}
+
+#[tokio::test]
+async fn a_whole_vault_s_history_goes_in_one_call_where_the_server_has_it() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    delete(&world.editor, &world).await;
+    let refused = world.owner.sync.clear_vault_history(world.team).await.unwrap_err();
+    assert_eq!(refused.code(), "sync.not_found");
+    world.server.set_clear_vault_versions(true);
+    for device in [&world.owner, &world.editor] {
+        device.pass().await;
+    }
+
+    let clears = |access| matches!(access, HistoryAccess::Available { clears_vault: true, .. });
+    assert!(clears(world.owner.sync.history_access(world.team).await.unwrap()));
+    assert!(!clears(world.editor.sync.history_access(world.team).await.unwrap()));
+    let refused = world.editor.sync.clear_vault_history(world.team).await.unwrap_err();
+    assert_eq!(refused.code(), "sync.vault_role_required");
+    assert!(!served(&world).is_empty());
+
+    world.owner.sync.clear_vault_history(world.team).await.unwrap();
+    assert!(served(&world).is_empty());
 }

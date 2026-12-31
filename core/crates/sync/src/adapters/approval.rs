@@ -57,7 +57,7 @@ fn asks(key: &RecordKey) -> bool {
 // member the store keeps at the value the row held back. One a build before 0085 wrote holds whatever the store holds.
 pub fn holds_back(row: &ApprovalRow, copy: Option<&Value>) -> bool {
     match &row.decision {
-        ApprovalDecision::Approved => false,
+        ApprovalDecision::Approved | ApprovalDecision::Restored { .. } => false,
         decision => decision
             .held_back()
             .is_none_or(|kept| *kept == pulled_value(get(copy, &row.field))),
@@ -70,6 +70,7 @@ fn holding(row: &ApprovalRow, held: Value) -> ApprovalRow {
         ApprovalDecision::Rejected { .. } => ApprovalDecision::Rejected { local: held },
         ApprovalDecision::Waiting { .. } => ApprovalDecision::Waiting { kept: Some(held) },
         ApprovalDecision::Approved => ApprovalDecision::Approved,
+        ApprovalDecision::Restored { .. } => ApprovalDecision::Restored { kept: held },
     };
     ApprovalRow {
         decision,
@@ -175,7 +176,8 @@ pub fn split_under(
             // Still asked about the store's value as it is now, which the row then holds back, as a row a build before
             // 0085 wrote learns it.
             Some(row) if asked_for(row) => {
-                if row.decision.held_back() != Some(&pulled_value(old)) {
+                let restored = matches!(row.decision, ApprovalDecision::Restored { .. });
+                if !restored && row.decision.held_back() != Some(&pulled_value(old)) {
                     out.put.push(holding(row, pulled_value(old)));
                 }
             }
@@ -412,7 +414,7 @@ impl Held {
         self.0.keys()
     }
 
-    fn rows(&self, kind: &KindName, record_id: &str) -> impl Iterator<Item = &ApprovalRow> {
+    pub fn rows(&self, kind: &KindName, record_id: &str) -> impl Iterator<Item = &ApprovalRow> {
         self.0.get(&(kind.clone(), record_id.to_owned())).into_iter().flatten()
     }
 }
@@ -442,6 +444,27 @@ pub async fn answered(
     for row in rows_of(txn, key).await? {
         if row.decision != ApprovalDecision::Approved && get(Some(sent), &row.field) != get(base, &row.field) {
             txn.delete(&RowKey::Approval(row.key, row.field)).await?;
+        }
+    }
+    Ok(())
+}
+
+// The restores of a scope that did not go up are dropped, so each value they answered asks again.
+pub async fn ask_restored(txn: &mut dyn StateTxn, scope: ScopeName) -> Result<(), SyncError> {
+    for row in txn.scan(&RowRange::Scope(Table::Approvals, scope)).await? {
+        if let Row::Approval(
+            row @ ApprovalRow {
+                decision: ApprovalDecision::Restored { .. },
+                ..
+            },
+        ) = row
+        {
+            let kept = row.decision.held_back().cloned();
+            txn.put(Row::Approval(ApprovalRow {
+                decision: ApprovalDecision::Waiting { kept },
+                ..row
+            }))
+            .await?;
         }
     }
     Ok(())
@@ -787,7 +810,8 @@ impl Queue<'_> {
             // A refusal keeps the value the row held back, so one the person set since still goes up as their edit,
             // and a discard of that edit puts the kept value back rather than the pulled one.
             (Some(fields), Some(_)) => {
-                for mut row in rows {
+                let open = |row: &ApprovalRow| !matches!(row.decision, ApprovalDecision::Restored { .. });
+                for mut row in rows.into_iter().filter(open) {
                     let local = row
                         .decision
                         .held_back()

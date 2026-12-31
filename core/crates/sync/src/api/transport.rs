@@ -136,6 +136,11 @@ pub trait ServiceTransport: Transport {
         Err(TransportError::NotFound)
     }
 
+    async fn clear_vault_versions(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        let _ = (vault, proof);
+        Err(TransportError::NotFound)
+    }
+
     // `GET /v2/sync/scopes/{team}/library`, for the team's owner (0152, Turning it on).
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
         let _ = (team, proof);

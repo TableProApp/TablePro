@@ -77,6 +77,10 @@ impl FakeServer {
         self.lock().record_versions = listed;
     }
 
+    pub fn set_clear_vault_versions(&self, listed: bool) {
+        self.lock().clear_vault_versions = listed;
+    }
+
     pub fn versions(&self, vault: TeamId, kind: Kind, id: &str) -> Vec<KeptCopy> {
         let state = self.lock();
         let kept = state.versions.get(&slot(vault, kind, id));
@@ -106,15 +110,18 @@ impl FakeClient {
         Ok(self.server.versions(vault, kind, id))
     }
 
+    // One item's, or every one of the vault without `item`.
     pub(crate) fn clear_versions(
         &self,
         vault: TeamId,
-        kind: Kind,
-        id: &str,
+        item: Option<(Kind, &str)>,
         proof: DpopKey,
     ) -> Result<(), TransportError> {
         let mut state = self.server.lock();
         self.history_gate(&mut state, vault)?;
+        if item.is_none() && !state.clear_vault_versions {
+            return Err(TransportError::NotFound);
+        }
         if state.license_key_rows.contains(&self.device_row) {
             return Err(TransportError::InteractiveSignInRequired);
         }
@@ -127,7 +134,12 @@ impl FakeClient {
         {
             return Err(TransportError::Vault(VaultRefusal::Role));
         }
-        state.versions.remove(&slot(vault, kind, id));
+        match item {
+            Some((kind, id)) => {
+                state.versions.remove(&slot(vault, kind, id));
+            }
+            None => state.versions.retain(|(held, ..), _| *held != vault),
+        }
         Ok(())
     }
 }
