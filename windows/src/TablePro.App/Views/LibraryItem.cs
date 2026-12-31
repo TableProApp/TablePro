@@ -18,7 +18,7 @@ public sealed partial class TagChip(string name, Brush? fill)
     public Visibility PlainDotVisibility => Fill is null ? Visibility.Visible : Visibility.Collapsed;
 }
 
-public sealed partial class LibraryItem : INotifyPropertyChanged
+public sealed partial class LibraryItem : INotifyPropertyChanged, IMergedRow<LibraryItem>
 {
     private readonly Symbol _symbol;
     private bool _isRenaming;
@@ -35,17 +35,40 @@ public sealed partial class LibraryItem : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public LibraryNode Node { get; }
+    public LibraryNode Node { get; private set; }
 
-    public string Title { get; }
+    public string RowKey => Node.Key;
 
-    public string Detail { get; }
+    public string Title { get; private set; }
 
-    public bool StartsExpanded { get; }
+    public string Detail { get; private set; }
 
-    public IReadOnlyList<TagChip> Tags { get; }
+    public bool StartsExpanded { get; internal set; }
+
+    public IReadOnlyList<TagChip> Tags { get; private set; }
 
     public ObservableCollection<LibraryItem> Children { get; } = [];
+
+    public void Take(LibraryItem newer)
+    {
+        ArgumentNullException.ThrowIfNull(newer);
+        var changed = Title != newer.Title || Detail != newer.Detail || Look(Node) != Look(newer.Node)
+            || !Node.Tags.SequenceEqual(newer.Node.Tags);
+        Node = newer.Node;
+        StartsExpanded = newer.StartsExpanded;
+        if (changed)
+        {
+            (Title, Detail, Tags) = (newer.Title, newer.Detail, newer.Tags);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
+    }
+
+    // What the icon and the Local only mark draw.
+    private static (string? Engine, string? Color, bool LocalOnly) Look(LibraryNode node)
+    {
+        var connection = node.Connection ?? node.TeamConnection?.Connection;
+        return (connection?.EngineId, connection?.Color ?? node.Group?.Color, node.Connection?.LocalOnly == true);
+    }
 
     // A recycled container binds again and needs an icon of its own.
     public IconElement Glyph => (Node.Connection ?? Node.TeamConnection?.Connection) is { } connection
