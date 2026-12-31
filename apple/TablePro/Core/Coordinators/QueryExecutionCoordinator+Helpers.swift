@@ -191,13 +191,22 @@ extension QueryExecutionCoordinator {
     }
 
     // Read before and inside `applyPhase1Result`, so rows built off the main actor install as built. A Reveal stays only on its table.
-    func phase1RowShape(tabId: UUID, tableName: String?, columns: [String], columnTypes: [ColumnType]) -> TableRows.RowShape {
+    func phase1RowShape(
+        tabId: UUID,
+        tableName: String?,
+        sql: String,
+        columns: [String],
+        columnTypes: [ColumnType]
+    ) -> TableRows.RowShape {
         let tab = parent.tabManager.tabs.first { $0.id == tabId }
         let keepsReveal = tab?.revealsMaskedValues == true && tab?.tableContext.tableName == tableName
         let policy = keepsReveal ? MaskingPolicy.none : parent.maskingPolicy
+        let maskingTables = tab?.tabType == .table
+            ? [tableName]
+            : parent.tableNameReading.maskingTables(in: sql, reading: tableName, by: policy)
         return TableRows.RowShape(
             columns: columns,
-            masks: policy.columnMasks(table: tableName, columns: columns, columnTypes: columnTypes),
+            masks: policy.columnMasks(tables: maskingTables, columns: columns, columnTypes: columnTypes),
             exportPolicy: policy,
             exportTable: tableName
         )
@@ -275,7 +284,7 @@ extension QueryExecutionCoordinator {
         if parent.tabManager.tabs[idx].revealsMaskedValues, parent.tabManager.tabs[idx].tableContext.tableName != tableName {
             parent.tabManager.mutate(at: idx) { $0.revealsMaskedValues = false }
         }
-        let shape = phase1RowShape(tabId: tabId, tableName: tableName, columns: columns, columnTypes: columnTypes)
+        let shape = phase1RowShape(tabId: tabId, tableName: tableName, sql: sql, columns: columns, columnTypes: columnTypes)
         let builtRows = prepared.flatMap { $0.fits(shape) ? $0 : nil } ?? TableRows.prepare(
             rows,
             rowLocators: rowLocators,

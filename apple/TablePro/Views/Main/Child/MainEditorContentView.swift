@@ -1026,7 +1026,8 @@ struct MainEditorContentView: View {
             selectionSummary: coordinator.selectionSummary,
             isRefreshingSchema: catalogSnapshot.isRefreshing,
             resultSetMenu: resultSetMenuModel(for: tab, placedIn: .statusBar),
-            resultSetActions: resultSetActions(for: tab)
+            resultSetActions: resultSetActions(for: tab),
+            onExport: { coordinator.commandActions?.exportQueryResults() }
         )
         .historyTipAnchor(isEnabled: tab.tabType == .query && showsHistoryTip)
     }

@@ -182,18 +182,36 @@ struct ExportModelsTests {
         #expect(reset[0].objects.allSatisfy { $0.optionValues == [true, true, true] })
     }
 
-    @Test("An export that leaves out rows the server still has says so")
-    func partialResultIsAnnounced() {
-        func mode(hasMoreRows: Bool) -> ExportMode {
-            .queryResults(
-                connection: TestFixtures.makeConnection(), tableRows: TableRows(), suggestedFileName: "r",
-                hasMoreRows: hasMoreRows
-            )
-        }
-        #expect(mode(hasMoreRows: true).partialRowsNotice != nil)
-        #expect(mode(hasMoreRows: false).partialRowsNotice == nil)
-        #expect(ExportMode.streamingQuery(
-            connection: TestFixtures.makeConnection(), query: "SELECT 1", suggestedFileName: "r"
-        ).partialRowsNotice == nil)
+    @MainActor @Test("Export configuration derives effective SQL table name from custom name or file name")
+    func effectiveTableNameFallsBackToFileName() {
+        var config = ExportConfiguration()
+        config.formatId = "sql"
+        config.fileName = "active_users"
+        #expect(config.effectiveTableName == "active_users")
+        config.tableName = "   "
+        #expect(config.effectiveTableName == "active_users")
+        config.tableName = " users_snapshot "
+        #expect(config.effectiveTableName == "users_snapshot")
+
+        config.formatId = "json"
+        #expect(config.effectiveTableName == "active_users")
+        config.formatId = "csv"
+        #expect(config.effectiveTableName == "active_users")
+    }
+
+    @Test("TransferDialogStorage keeps table export and results export format preferences separate")
+    func separateExportFormatPreferences() throws {
+        let suiteName = "com.TablePro.tests.TransferDialogStorage.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let storage = TransferDialogStorage(userDefaults: defaults)
+
+        storage.saveLastExportFormatId("sql", forResults: false)
+        #expect(storage.loadLastExportFormatId(forResults: false) == "sql")
+        #expect(storage.loadLastExportFormatId(forResults: true) == nil)
+
+        storage.saveLastExportFormatId("csv", forResults: true)
+        #expect(storage.loadLastExportFormatId(forResults: false) == "sql")
+        #expect(storage.loadLastExportFormatId(forResults: true) == "csv")
     }
 }

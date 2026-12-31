@@ -86,9 +86,12 @@ extension GlobalStateSuites {
             let (actions, coordinator) = makeSUT()
             let adapter = try gridHoldingRows(actions, coordinator)
 
-            adapter.gridExportResults()
+            adapter.gridExportResults([])
 
-            #expect(coordinator.activeSheet?.id == ActiveSheet.exportQueryResults.id)
+            guard case .exportQueryResults? = coordinator.activeSheet else {
+                Issue.record("The export sheet did not open")
+                return
+            }
         }
 
         @Test("A grid whose tab is not in front does not export the front tab's rows")
@@ -97,7 +100,7 @@ extension GlobalStateSuites {
             let adapter = try gridHoldingRows(actions, coordinator)
             coordinator.tabManager.addTab(initialQuery: "SELECT 2", databaseName: "testdb")
 
-            adapter.gridExportResults()
+            adapter.gridExportResults([])
 
             #expect(coordinator.activeSheet == nil)
         }
@@ -209,6 +212,26 @@ extension GlobalStateSuites {
             actions.deleteSelectedRows()
 
             #expect(session.changeManager.workingColumns.isEmpty)
+        }
+
+        // A structure row and a data row are both `.existing(n)`, so the selected column named a data row.
+        @Test("Export Results from Structure doesn't offer the selected column as a selected row")
+        func exportResults_structureMode_ignoresTheStructureSelection() throws {
+            let (actions, coordinator) = makeSUT()
+            _ = try showStructure(of: coordinator)
+            let tab = try #require(coordinator.tabManager.selectedTab)
+            coordinator.setActiveTableRows(
+                TableRows.from(queryRows: [["1"], ["2"]], columns: ["id"], columnTypes: [.integer(rawType: "INTEGER")]),
+                for: tab.id
+            )
+            // New rows bring a tab with no table back to Data.
+            coordinator.tabManager.mutate(tabId: tab.id) { $0.display.resultsViewMode = .structure }
+            actions.addNewRow()
+            try #require(coordinator.activeGridModel?.selectedRowIDs == [.existing(0)])
+
+            let request = coordinator.resultExportRequest(for: tab)
+
+            #expect(request.scopes.map(\.choice.id) == [QueryResultExportScopeID.loaded])
         }
 
         @Test("A Structure view with no session takes no row commands")

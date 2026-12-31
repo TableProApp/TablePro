@@ -263,7 +263,7 @@ extension GlobalStateSuites {
             await fixture.coordinator.revealMaskedValues(tabId: tab.id, authenticator: StubAuthenticating(answer: true))
             #expect(fixture.tabManager.tabs.first { $0.id == tab.id }?.revealsMaskedValues == true)
             let masks = fixture.coordinator.columnMasks(
-                forTabId: tab.id, table: "users", columns: ["email"], columnTypes: [.text(rawType: nil)]
+                forTabId: tab.id, tables: ["users"], columns: ["email"], columnTypes: [.text(rawType: nil)]
             )
             #expect(masks.isEmpty)
         }
@@ -277,7 +277,7 @@ extension GlobalStateSuites {
             await fixture.coordinator.revealMaskedValues(tabId: revealed.id, authenticator: StubAuthenticating(answer: true))
 
             let masks = fixture.coordinator.columnMasks(
-                forTabId: other.id, table: nil, columns: ["email"], columnTypes: [.text(rawType: nil)]
+                forTabId: other.id, tables: [nil], columns: ["email"], columnTypes: [.text(rawType: nil)]
             )
             #expect(masks.isMasked(0))
         }

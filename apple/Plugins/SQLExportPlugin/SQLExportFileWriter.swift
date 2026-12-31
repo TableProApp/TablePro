@@ -15,11 +15,8 @@ import TableProPluginKit
 /// leaves nothing at the destination.
 ///
 /// `commit()` publishes one part per rename and nothing renames several paths at once, so a split
-/// publish is not atomic as a whole. A failure partway through names the parts that landed instead
-/// of unwinding them: `replaceItemAt` keeps no backup of what stood at the path, so taking a
-/// published part back would leave neither the file the user had nor the one just written. This
-/// used to claim it prevented half a dump, while `rollback()` removed temps only and left every
-/// already-renamed part in place unmentioned (#2533).
+/// publish is not atomic as a whole. The app has it write into a temporary folder, and moves the
+/// parts to where the user wants them only once all of them are there.
 nonisolated internal final class SQLExportFileWriter {
     /// The name a part takes: `dump.sql` becomes `dump.part1.sql`, and a compound extension like
     /// `dump.sql.gz` becomes `dump.part1.sql.gz`.
@@ -133,8 +130,6 @@ nonisolated internal final class SQLExportFileWriter {
 
     /// Publishes every part and returns where they landed. An unsplit export keeps the name the
     /// user chose; a split one numbers all of its parts, so no part silently claims that name.
-    /// Parts go out in order, so a publish that fails partway leaves the dump's first parts rather
-    /// than a hole in the middle of it, and the failure names them.
     ///
     /// `beforePublish` runs once every part is closed, after a gzip part's queued compression has
     /// drained, so a Stop that lands during that wait still leaves the destination as it was.
@@ -151,8 +146,7 @@ nonisolated internal final class SQLExportFileWriter {
                 try publish(entry.temp, entry.final)
             } catch {
                 discardUnpublishedTemps()
-                throw SQLExportPublishFailure(
-                    published: published, failed: entry.final, underlying: error)
+                throw SQLExportPublishFailure(failed: entry.final, underlying: error)
             }
             published.append(entry.final)
         }
@@ -244,26 +238,14 @@ nonisolated internal final class SQLExportFileWriter {
     }
 }
 
-/// A split dump is published one rename at a time, so a failure partway through has already put
-/// the earlier parts on disk. Naming them is the whole point of this error: the alert that reports
-/// the failure is the only place the user hears which files the export did write, and they cannot
-/// be taken back, because `replaceItemAt` keeps no backup of what stood at the path.
+// The app publishes the folder these parts are in only when the whole export worked, so none of them is left behind.
 nonisolated internal struct SQLExportPublishFailure: LocalizedError {
-    internal let published: [URL]
     internal let failed: URL
     internal let underlying: any Error
 
     internal var errorDescription: String? {
-        let name = failed.lastPathComponent
-        let reason = underlying.localizedDescription
-        guard !published.isEmpty else {
-            return String(format: String(localized: "Could not write %1$@. %2$@"), name, reason)
-        }
-        return String(
-            format: String(localized:
-                "Could not write %1$@. %2$@ These parts were written and are still on disk: %3$@"),
-            name,
-            reason,
-            published.map(\.lastPathComponent).joined(separator: ", "))
+        String(
+            format: String(localized: "Could not write %1$@. %2$@"),
+            failed.lastPathComponent, underlying.localizedDescription)
     }
 }
