@@ -418,4 +418,21 @@ struct LibraryOutlineBuilderTests {
         ))
         #expect(outline.sections.map(\.kind) == [.favorites, .recent, .connections, .teamLibrary])
     }
+
+    @Test("Each vault has a section of its own, and an empty one keeps its header until a search")
+    func vaultSections() {
+        let entry = LibraryExternalEntry(id: UUID(), name: "prod", host: "", database: "", username: "", typeName: "")
+        let sections = [
+            LibraryExternalSection(kind: .vault("a"), entries: [entry], showsWhenEmpty: true),
+            LibraryExternalSection(kind: .vault("b"), entries: [], showsWhenEmpty: true),
+            LibraryExternalSection(kind: .linkedFolders, entries: []),
+        ]
+        let plain = LibraryOutlineBuilder.build(request(connections: [], externalSections: sections))
+        let search = LibraryOutlineBuilder.build(request(connections: [], query: LibraryQuery(text: "prod"), externalSections: sections))
+
+        #expect(plain.sections.map(\.kind) == [.vault("a"), .vault("b")])
+        #expect(search.sections.map(\.kind) == [.vault("a")])
+        #expect(!LibrarySectionKind.vault("a").acceptsSavedConnections)
+        #expect(LibrarySectionKind.vault("a").isTeamLibrary)
+    }
 }

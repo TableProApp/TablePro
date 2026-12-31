@@ -138,7 +138,7 @@ extension WelcomeViewModel {
                 return .group(groupId)
             }
             return resolved.savedConnectionIds.isEmpty ? nil : .connections(resolved.savedConnectionIds)
-        case .teamLibrary:
+        case .teamLibrary, .vault:
             return .team(resolved.sharedConnectionIds, editable: editableTeamConnectionIds)
         case .linkedFolders:
             return nil
@@ -463,7 +463,9 @@ extension WelcomeViewModel {
             teamLibraryTeams: services.featureAccess.isAvailable(.teamLibrary) ? TeamLibrary.shared.writableTeams : [],
             hasTeamLibraryConflicts: !TeamLibrary.shared.conflicts.conflicts.isEmpty,
             projects: projects,
-            editableTeamConnectionIds: editableTeamConnectionIds
+            editableTeamConnectionIds: editableTeamConnectionIds,
+            vaults: vaults,
+            canMakeVault: !TeamVaults.shared.teamsToMakeIn.isEmpty
         )
     }
 
@@ -557,6 +559,11 @@ extension WelcomeViewModel {
             importConnectionsFromAWS()
         case .openProjectFolder:
             openProjectFolder()
+        case .vaultSettings(let id):
+            guard let vault = vaults.first(where: { $0.id == id }) else { return }
+            VaultSettings.open(vault: vault.id, name: vault.name, teamID: vault.teamID)
+        case .newVault(let teamID):
+            VaultSettings.requestNewVault(in: teamID)
         case .moveToProject(let connectionIds, let groupIds, let projectId):
             moveToProject(
                 connectionIds: connectionIds,

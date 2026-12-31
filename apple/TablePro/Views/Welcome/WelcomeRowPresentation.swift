@@ -10,6 +10,8 @@ import TableProImport
 internal enum WelcomeRowModel: Equatable {
     case section(title: String)
     case teamLibrarySection(title: String)
+    // The library's sync status sits on one header, the first vault's.
+    case vaultSection(title: String, isEmpty: Bool, showsStatus: Bool)
     case group(WelcomeGroupRowModel)
     case connection(WelcomeConnectionRowModel)
     case empty
@@ -116,7 +118,7 @@ internal enum WelcomeRowPresentation {
         case .recent: return String(localized: "Recent")
         case .connections: return String(localized: "Connections")
         case .linkedFolders: return String(localized: "Linked Folders")
-        case .teamLibrary: return String(localized: "Team Library")
+        case .teamLibrary, .vault: return String(localized: "Team Library")
         }
     }
 

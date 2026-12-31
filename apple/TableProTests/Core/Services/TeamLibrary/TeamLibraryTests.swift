@@ -164,6 +164,52 @@ struct TeamLibraryTests {
         #expect(replacement.reads == 0)
     }
 
+    @Test("Edits to a vault this account lost stay listed under its name until they are discarded, and then a pass runs")
+    func keepsWhatALostVaultNeverTook() async throws {
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [])])
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        try await waitUntil { fixture.library.notUploadedCount == 1 }
+        #expect(fixture.library.keptEdits.isEmpty)
+        #expect(fixture.library.unsentCount(in: TeamLibraryFixture.team) == 1)
+
+        let lost = UnsentTeamEditTag.refused(code: "sync.team_library.unknown_team")
+        engine.hold(teams: [], unsent: [TeamLibraryFixture.unsent("Orders", state: lost)])
+        await fixture.library.refresh()
+        await fixture.library.refresh()
+        let kept = try #require(fixture.library.keptEdits.first)
+        #expect(kept.name == "Acme")
+        #expect(kept.changes.map(\.name) == ["Orders"])
+        #expect(engine.discards.isEmpty)
+
+        try await fixture.library.copyKept(kept)
+        try await fixture.library.copyKept(kept)
+        #expect(engine.moveBook.copied == [TeamLibraryItemRef(kind: .query, id: "orders")])
+        #expect(fixture.library.copiedKeptEdits == [kept.id])
+        #expect(fixture.library.keptEdits == [kept])
+
+        let passes = engine.passes
+        try await fixture.library.discardKept(kept.id)
+        #expect(fixture.library.keptEdits.isEmpty)
+        #expect(engine.passes == passes + 1)
+    }
+
+    @Test("Only queries and folders that are still there can be copied out of kept edits")
+    func copyableKeptEdits() throws {
+        func edit(_ kind: TeamLibraryKindTag, _ id: String, deletion: Bool = false) -> UnsentTeamEditInfo {
+            UnsentTeamEditInfo(
+                teamId: "v", item: TeamLibraryItemRef(kind: kind, id: id), name: nil, deletion: deletion,
+                state: .refused(code: "sync.team_library.unknown_team")
+            )
+        }
+        let edits = [edit(.query, "q"), edit(.folder, "f"), edit(.connection, "c"), edit(.query, "gone", deletion: true)]
+        let kept = try #require(TeamLibraryKeptEdits.list(of: edits, names: [:]).first)
+        #expect(kept.name == nil)
+        #expect(kept.changes.count == 4)
+        #expect(kept.copyable == [QueryItemKey(kind: .query, id: "q"), QueryItemKey(kind: .folder, id: "f")])
+    }
+
     // MARK: - Sign-ins
 
     @Test("An involuntary sign-out hides the library and its conflicts at once and keeps the data for the same account")

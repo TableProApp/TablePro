@@ -9,6 +9,7 @@ internal enum WelcomeListState: Equatable {
     case unreadable
     case firstRun
     case emptyProject(String)
+    case emptyVault(String, canWrite: Bool)
     case noSearchMatch(String)
     case noProjectSearchMatch(String, project: String)
     case noFilterMatch
@@ -22,6 +23,7 @@ internal enum WelcomeListState: Equatable {
         internal let isTagFiltered: Bool
         // Nil in All Connections.
         internal let activeProjectName: String?
+        internal let activeVault: TeamLibraryVault?
 
         internal init(
             libraryUnreadable: Bool = false,
@@ -29,7 +31,8 @@ internal enum WelcomeListState: Equatable {
             hasVisibleContent: Bool,
             searchText: String,
             isTagFiltered: Bool,
-            activeProjectName: String? = nil
+            activeProjectName: String? = nil,
+            activeVault: TeamLibraryVault? = nil
         ) {
             self.libraryUnreadable = libraryUnreadable
             self.hasAnyConnection = hasAnyConnection
@@ -37,6 +40,7 @@ internal enum WelcomeListState: Equatable {
             self.searchText = searchText
             self.isTagFiltered = isTagFiltered
             self.activeProjectName = activeProjectName
+            self.activeVault = activeVault
         }
     }
 
@@ -44,6 +48,11 @@ internal enum WelcomeListState: Equatable {
         // Linked and team rows would hide that the person's own connections did not load.
         if input.libraryUnreadable { return .unreadable }
         if input.hasVisibleContent { return .content }
+        if let vault = input.activeVault {
+            if !input.searchText.isEmpty { return .noProjectSearchMatch(input.searchText, project: vault.title) }
+            if input.isTagFiltered { return .noFilterMatch }
+            return .emptyVault(vault.title, canWrite: vault.canWrite)
+        }
         guard let project = input.activeProjectName else {
             if !input.hasAnyConnection { return .firstRun }
             if !input.searchText.isEmpty { return .noSearchMatch(input.searchText) }

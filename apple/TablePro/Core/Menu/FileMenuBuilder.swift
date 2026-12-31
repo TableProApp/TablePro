@@ -13,6 +13,7 @@ enum FileMenuBuilder {
     private static let revertToDelegate = QueryTabRevertMenuDelegate()
     private static let projectDelegate = ProjectMenuDelegate()
     private static let teamPublishDelegate = TeamPublishMenuDelegate()
+    private static let vaultDelegate = VaultMenuDelegate()
 
     static let newTerminalTabIdentifier = NSUserInterfaceItemIdentifier("menu.file.newTerminalTab")
 
@@ -53,6 +54,7 @@ enum FileMenuBuilder {
                 keyboard: keyboard
             ),
             projectSubmenu(),
+            vaultSubmenu(),
             MenuItemFactory.separator,
             MenuItemFactory.item(.openFile, action: #selector(AppDelegate.openFile(_:)), keyboard: keyboard),
             MenuItemFactory.item(
@@ -158,6 +160,14 @@ enum FileMenuBuilder {
     private static func projectSubmenu() -> NSMenuItem {
         let container = MenuItemFactory.submenu(String(localized: "Project"), items: [])
         container.submenu?.delegate = projectDelegate
+        return container
+    }
+
+    private static func vaultSubmenu() -> NSMenuItem {
+        let container = MenuItemFactory.submenu(String(localized: "Vault"), items: [])
+        container.identifier = VaultMenuGroup.identifier
+        container.submenu?.delegate = vaultDelegate
+        container.isHidden = true
         return container
     }
 

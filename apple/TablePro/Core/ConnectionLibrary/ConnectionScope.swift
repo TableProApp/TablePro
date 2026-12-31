@@ -32,6 +32,8 @@ internal final class ConnectionScope {
     // A surface listening to anything else for scope goes stale on one of them.
     internal let scopedSetChanged: AnyPublisher<Void, Never>
     private let scopedSetSubject: PassthroughSubject<Void, Never>
+    // Each pick of a project or of All Connections, the one in force included: Welcome's list then leaves a vault.
+    internal let projectPicked = PassthroughSubject<Void, Never>()
     private var announced: ConnectionScopeSnapshot?
     private var librarySubscription: AnyCancellable?
 
@@ -75,6 +77,7 @@ internal final class ConnectionScope {
     }
 
     internal func setActiveProject(_ projectId: UUID?) {
+        defer { projectPicked.send() }
         guard projectId != storedActiveProjectId else { return }
         if let projectId {
             defaults.set(projectId.uuidString, forKey: Self.activeProjectKey)

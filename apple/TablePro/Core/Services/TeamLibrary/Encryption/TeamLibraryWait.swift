@@ -20,19 +20,23 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case serverTooOld
         case encryptionRequired(after: Date)
         case keyStopped(TeamKeyStop)
+        case compareWords
         case keyEnded
         case updateNeeded
         case rotationBlocked
         case itemsWaiting(Int)
         case itemsInTheClear(Int)
+        // What the core says of the key of a vault that isn't the team's first, in place of the reasons that name the
+        // team's owner and admins or don't say whom to compare.
+        case vaultKey(VaultKeyInfo)
 
         // The team still syncs, so this hides no other notice and no failed sync.
         var yieldsToOthers: Bool {
             switch self {
             case .itemsWaiting, .itemsInTheClear: true
             case .notConfirmed, .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld,
-                 .undone, .serverTooOld, .encryptionRequired, .keyStopped, .keyEnded,
-                 .updateNeeded, .rotationBlocked: false
+                 .undone, .serverTooOld, .encryptionRequired, .keyStopped, .compareWords, .keyEnded,
+                 .updateNeeded, .rotationBlocked, .vaultKey: false
             }
         }
 
@@ -47,8 +51,31 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
     let teamName: String
     let role: TeamRoleTag?
     let reason: Reason
+    var vaultOf: String?
 
     var id: String { teamID }
+
+    static func reason(
+        status: TeamEncryptionStatus,
+        role: TeamRoleTag?,
+        problem: String?,
+        vaultKey: VaultKeyInfo?
+    ) -> Reason? {
+        let found = reason(status: status, role: role, problem: problem)
+        guard let vaultKey else { return found }
+        switch (found, vaultKey) {
+        case (.notConfirmed, .held), (.notConfirmed, .stopped), (.noTeamKey, .held), (.noTeamKey, .stopped):
+            return found
+        case (.notConfirmed, _), (.noTeamKey, _):
+            return .vaultKey(vaultKey)
+        // A newer key waits for this person to compare someone, which the team's texts don't name.
+        case (.compareWords, .keysChanged), (.compareWords, .wordsDiffer), (.keyStopped, .keysChanged), (.keyStopped, .wordsDiffer),
+             (.restartHeld, .keysChanged), (.restartHeld, .wordsDiffer):
+            return .vaultKey(vaultKey)
+        default:
+            return found
+        }
+    }
 
     // `problem` is the last pass's code, which says the same until the core has read the team's state this run.
     static func reason(status: TeamEncryptionStatus, role: TeamRoleTag?, problem: String?) -> Reason? {
@@ -77,7 +104,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .approvalNeeded: return .approvalNeeded
         case .waitingForConfirmation: return .notConfirmed
         case .updateNeeded: return .updateNeeded
-        case .ready, .noTeamKey, .rotationDue, .rotationBlocked, .restartHeld, .keyStopped, .keyEnded, nil: break
+        case .ready, .noTeamKey, .rotationDue, .rotationBlocked, .restartHeld, .keyStopped, .compareWords, .keyEnded, nil: break
         }
         if status.state == .undone { return .undone }
         if status.state == .serverTooOld { return .serverTooOld }
@@ -87,6 +114,7 @@ internal struct TeamLibraryWait: Equatable, Identifiable, Sendable {
         case .rotationBlocked: return .rotationBlocked
         case .restartHeld: return .restartHeld
         case .keyStopped(let stop): return .keyStopped(stop)
+        case .compareWords: return .compareWords
         case .keyEnded: return .keyEnded
         case .ready, .signInNeeded, .noAccountKeys, .approvalNeeded, .waitingForConfirmation, .updateNeeded, nil: return nil
         }

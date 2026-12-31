@@ -29,6 +29,11 @@ internal struct AccountSettingsPageEntry: View {
             AccountOfflinePage(model: context.models.account)
         case .team(let id, let name):
             teamKeysPage(id: id, name: name)
+        case .vault(let id, _, let team):
+            VaultPage(vaultID: id, team: team) { [context, route] in
+                context.navigation.removeRoute(route)
+            }
+            .id(id)
         default:
             EmptyView()
         }
@@ -62,6 +67,7 @@ private struct AccountPresentations: ViewModifier {
 
     @ObservedObject var model: AccountSettingsModel
     @ObservedObject var visit: SettingsPaneVisit
+    @ObservedObject private var newVaults = NewVaultRequests.shared
     let context: SettingsPaneContext
 
     func body(content: Content) -> some View {
@@ -77,6 +83,17 @@ private struct AccountPresentations: ViewModifier {
             }
             .sheet(item: $model.signInRequest) { request in
                 SignInSheet(services: model.services, entersCompanyServer: request.entersCompanyServer)
+            }
+            .background {
+                Color.clear
+                    .sheet(item: $newVaults.request) { request in
+                        NewVaultSheet(model: NewVaultModel(teams: request.teams, teamID: request.teamID)) { [context] id, name, team in
+                            context.navigation.open(
+                                VaultSettings.location(vault: id, name: name, team: team),
+                                recordsHistory: true
+                            )
+                        }
+                    }
             }
             .sheet(isPresented: $model.presentsDeviceLimit) {
                 DeviceLimitView(model: DeviceLimitModel(services: model.services, keys: AccountKeysModel(environment: .live)))
@@ -121,7 +138,9 @@ private struct AccountPresentations: ViewModifier {
     }
 
     private static func needsSignIn(_ route: SettingsRoute) -> Bool {
-        if case .team = route { return true }
-        return signedInPages.contains(route)
+        switch route {
+        case .team, .vault: true
+        default: signedInPages.contains(route)
+        }
     }
 }

@@ -194,11 +194,14 @@ internal enum TeamKeysPresentation {
             case .teamKeyRestarted(let scope) where scope == team.id:
                 return TeamKeyNotice(
                     id: notice.id,
-                    text: String(localized: "The team key was started over."),
+                    text: team.vaultOf == nil
+                        ? String(localized: "The team key was started over.")
+                        : String(localized: "The vault's key was started over."),
                     severity: .info,
                     action: nil
                 )
-            case .restartHeld(let scope, let signer) where scope == team.id:
+            // A vault's page says these two in its key's own note.
+            case .restartHeld(let scope, let signer) where scope == team.id && team.vaultOf == nil:
                 return TeamKeyNotice(
                     id: notice.id,
                     text: restartHeldText(signer: snapshot?.member(signer)),
@@ -208,16 +211,23 @@ internal enum TeamKeysPresentation {
             case .supersededWrap(let scope) where scope == team.id:
                 return TeamKeyNotice(
                     id: notice.id,
-                    text: String(
-                        localized: """
-                            A teammate's Mac sent the team key to your old keys, so TablePro shared your current keys with the team again. \
-                            The server may have kept your key change from that teammate.
-                            """
-                    ),
+                    text: team.vaultOf == nil
+                        ? String(
+                            localized: """
+                                A teammate's Mac sent the team key to your old keys, so TablePro shared your current keys with the team again. \
+                                The server may have kept your key change from that teammate.
+                                """
+                        )
+                        : String(
+                            localized: """
+                                Someone's Mac sent the vault's key to your old keys, so TablePro shared your current keys with the vault again. \
+                                The server may have kept your key change from that person.
+                                """
+                        ),
                     severity: .warning,
                     action: nil
                 )
-            case .conflict(let scope) where scope == team.id:
+            case .conflict(let scope) where scope == team.id && team.vaultOf == nil:
                 return TeamKeyNotice(
                     id: notice.id,
                     text: String(

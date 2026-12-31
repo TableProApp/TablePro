@@ -72,6 +72,7 @@ struct TeamLibraryEncryptionTests {
         (.restartHeld, .restartHeld),
         (.keyStopped(.restored), .keyStopped(.restored)),
         (.keyStopped(.needsConfirmation), .keyStopped(.needsConfirmation)),
+        (.compareWords, .compareWords),
         (.keyEnded, .keyEnded),
         (.updateNeeded, .updateNeeded),
         (.rotationBlocked, .rotationBlocked),
@@ -195,7 +196,7 @@ struct TeamLibraryEncryptionTests {
         #expect(notice(.undone, .owner).detail != notice(.undone).detail)
         let named: [TeamLibraryWait.Reason] = [
             .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue, .restartHeld, .undone, .serverTooOld,
-            .itemsWaiting(3), .itemsInTheClear(3), .keyStopped(.restored), .keyEnded,
+            .itemsWaiting(3), .itemsInTheClear(3), .keyStopped(.restored), .compareWords, .keyEnded,
             .updateNeeded, .rotationBlocked,
         ]
         #expect(notice(.updateNeeded).action == .openTeam(id: "t1", name: "Acme"))

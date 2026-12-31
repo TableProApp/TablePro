@@ -30,6 +30,7 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
     private(set) weak var projectButton: NSPopUpButton?
     private(set) lazy var projectSwitcher = ProjectPopUpController(actions: ProjectPopUpActions(
         select: { [weak self] in self?.viewModel.selectProject($0) },
+        selectVault: { [weak self] in self?.viewModel.selectVault($0) },
         newProject: { [weak self] in self?.viewModel.requestNewProject() },
         manageProjects: { [weak self] in self?.viewModel.requestManageProjects() }
     ))
@@ -73,9 +74,9 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
             .store(in: &cancellables)
 
         viewModel.$projects
-            .combineLatest(viewModel.$activeProjectId)
-            .sink { [weak self] projects, activeProjectId in
-                self?.showProjects(projects, activeProjectId: activeProjectId)
+            .combineLatest(viewModel.$activeProjectId, viewModel.$vaults, viewModel.$activeVaultID)
+            .sink { [weak self] projects, activeProjectId, vaults, activeVaultID in
+                self?.showProjects(projects, activeProjectId: activeProjectId, vaults: vaults, activeVaultID: activeVaultID)
             }
             .store(in: &cancellables)
 
@@ -181,14 +182,29 @@ internal final class WelcomeToolbarController: NSObject, NSToolbarDelegate, NSSe
         let button = ProjectPopUpController.makeButton()
         item.view = button
         projectButton = button
-        showProjects(viewModel.projects, activeProjectId: viewModel.activeProjectId)
+        showProjects(
+            viewModel.projects,
+            activeProjectId: viewModel.activeProjectId,
+            vaults: viewModel.vaults,
+            activeVaultID: viewModel.activeVaultID
+        )
         return item
     }
 
-    private func showProjects(_ projects: [ConnectionProject], activeProjectId: UUID?) {
+    private func showProjects(
+        _ projects: [ConnectionProject],
+        activeProjectId: UUID?,
+        vaults: [TeamLibraryVault],
+        activeVaultID: String?
+    ) {
         guard let projectButton else { return }
         projectSwitcher.apply(
-            ProjectMenuModel.entries(projects: projects, activeProjectId: activeProjectId),
+            ProjectMenuModel.entries(
+                projects: projects,
+                activeProjectId: activeProjectId,
+                vaults: vaults,
+                activeVaultID: activeVaultID
+            ),
             to: projectButton
         )
     }

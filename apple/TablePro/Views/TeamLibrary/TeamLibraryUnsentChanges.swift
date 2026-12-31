@@ -31,7 +31,7 @@ internal enum TeamLibraryUnsentChanges {
         case .writeForbidden:
             why = String(localized: "only the team's owner, admins and editors publish")
         case .unreadable:
-            why = String(localized: "no seat in the team")
+            why = String(localized: "you no longer have access")
         case .offline, .rateLimited, .server:
             why = String(localized: "the upload did not go through")
         case .stateUnreadable:

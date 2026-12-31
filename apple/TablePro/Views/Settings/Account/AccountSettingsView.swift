@@ -645,6 +645,7 @@ internal struct AccountDeviceRow: View {
 
 internal struct AccountTeamsPage: View {
     @ObservedObject var model: AccountSettingsModel
+    @StateObject private var keptEdits = KeptEditsModel(library: .shared)
 
     var body: some View {
         let teams = model.content.teams
@@ -669,10 +670,12 @@ internal struct AccountTeamsPage: View {
                     }
                 }
             }
+            KeptEditsSection(model: keptEdits, library: keptEdits.library)
         }
         .formStyle(.grouped)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(SettingsPage.accountTeams.pageIdentifier)
+        .modifier(KeptEditsPresentations(model: keptEdits))
     }
 }
 

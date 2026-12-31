@@ -61,7 +61,10 @@ struct ProjectMenuTests {
         let manage = try #require(titles.firstIndex(of: "Manage Connections"))
 
         #expect(project == manage + 1)
-        #expect(file.items[project + 1].isSeparatorItem)
+        // Hidden while no team offers vaults, so the separator still follows Project.
+        #expect(file.items[project + 1].identifier == VaultMenuGroup.identifier)
+        #expect(file.items[project + 1].isHidden)
+        #expect(file.items[project + 2].isSeparatorItem)
         #expect(file.items[project].submenu?.delegate is ProjectMenuDelegate)
         #expect(file.items[project].submenu?.items.isEmpty == true)
         #expect(!titles.contains("Open Project Folder…"))
@@ -149,5 +152,33 @@ struct ProjectMenuTests {
         try fixture.projects.deleteProject(id: stored.id)
         #expect(checked() == ["All Connections"])
         #expect(menu.items.map(\.title).contains("Acme") == false)
+    }
+
+    @Test("Vaults follow the projects under their own title, and the one shown takes the check from any project")
+    func vaults() {
+        let production = TeamLibraryVault(id: "v1", teamID: "t1", name: "Production", title: "Production", canWrite: true)
+        let entries = ProjectMenuModel.entries(
+            projects: [acme], activeProjectId: acme.id, vaults: [production], activeVaultID: "v1"
+        )
+        #expect(entries == [
+            .scope(id: nil, title: "All Connections", isActive: false),
+            .scope(id: acme.id, title: "Acme", isActive: false),
+            .separator,
+            .vaultsHeader,
+            .vault(id: "v1", title: "Production", isActive: true),
+            .separator,
+            .newProject,
+            .manageProjects,
+        ])
+
+        var picked: [String] = []
+        let popUp = ProjectPopUpController(actions: ProjectPopUpActions(
+            select: { _ in }, selectVault: { picked.append($0) }, newProject: {}, manageProjects: {}
+        ))
+        let button = ProjectPopUpController.makeButton()
+        popUp.apply(entries, to: button)
+        #expect(button.titleOfSelectedItem == "Production")
+        button.menu?.items.first { $0.title == "Production" }.map(popUp.selectVault)
+        #expect(picked == ["v1"])
     }
 }

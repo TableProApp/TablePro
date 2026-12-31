@@ -492,7 +492,7 @@ internal final class ExtensionsPaneModel: ObservableObject {
                 return .plugin(entry, isStaged: stagedPluginIds.contains(entry.id))
             }
             return .unavailable
-        case .page, .aiProvider, .team:
+        case .page, .aiProvider, .team, .vault:
             return .unavailable
         }
     }

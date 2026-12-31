@@ -102,6 +102,11 @@ final class WelcomeViewModel: ObservableObject {
     )
     @Published private(set) var projects: [ConnectionProject] = []
     @Published private(set) var activeProjectId: UUID?
+    // Empty while the team has one vault, whose rows are the Team Library's.
+    @Published private(set) var vaults: [TeamLibraryVault] = []
+    // The vault the list is narrowed to, until a project is picked, the vault goes or the window closes.
+    @Published private(set) var activeVaultID: String?
+    private var vaultIDs: [UUID: String] = [:]
     @Published var linkedConnections: [LinkedConnection] = [] {
         didSet { rebuildOutline() }
     }
@@ -168,6 +173,7 @@ final class WelcomeViewModel: ObservableObject {
     private var connectionUpdatedCancellable: AnyCancellable?
     private var listStateCancellable: AnyCancellable?
     private var scopeCancellable: AnyCancellable?
+    private var projectPickedCancellable: AnyCancellable?
     private var showsRecentCancellable: AnyCancellable?
     private var linkedFoldersCancellable: AnyCancellable?
     private var teamLibraryCancellable: AnyCancellable?
@@ -226,6 +232,17 @@ final class WelcomeViewModel: ObservableObject {
 
     var activeProject: ConnectionProject? {
         activeProjectId.flatMap { id in projects.first { $0.id == id } }
+    }
+
+    var activeVault: TeamLibraryVault? {
+        activeVaultID.flatMap { id in vaults.first { $0.id == id } }
+    }
+
+    func selectVault(_ id: String?) {
+        guard activeVaultID != id else { return }
+        activeVaultID = id
+        tagFilterIds = []
+        rebuildOutline()
     }
 
     func tagSuggestions(matching text: String) -> [ConnectionTag] {
@@ -299,7 +316,8 @@ final class WelcomeViewModel: ObservableObject {
             hasVisibleContent: !outline.isEmpty,
             searchText: query.trimmedText,
             isTagFiltered: !tagFilterIds.isEmpty,
-            activeProjectName: activeProject?.name
+            activeProjectName: activeProject?.name,
+            activeVault: activeVault
         ))
     }
 
@@ -342,19 +360,33 @@ final class WelcomeViewModel: ObservableObject {
 
     func outlineRequest(query: LibraryQuery) -> LibraryOutlineRequest<DatabaseConnection, ConnectionGroup, ConnectionTag> {
         LibraryOutlineRequest(
-            connections: scopedLibrary.connections,
-            groups: scopedLibrary.groups,
+            connections: activeVault == nil ? scopedLibrary.connections : [],
+            groups: activeVault == nil ? scopedLibrary.groups : [],
             tags: tags,
             sortMode: sortMode,
             query: query,
             favoritesOrder: listPreferences.favoritesOrder,
             lastConnected: recentConnections.lastConnected,
             includesRecent: showsRecent,
-            externalSections: [
-                LibraryExternalSection(kind: .linkedFolders, entries: presentableLinkedConnections.map(\.libraryEntry)),
-                LibraryExternalSection(kind: .teamLibrary, entries: presentableTeamLibraryConnections.map(\.libraryExternalEntry)),
-            ]
+            externalSections: externalSections
         )
+    }
+
+    private var externalSections: [LibraryExternalSection] {
+        let linked = LibraryExternalSection(kind: .linkedFolders, entries: presentableLinkedConnections.map(\.libraryEntry))
+        let team = presentableTeamLibraryConnections
+        guard !vaults.isEmpty else {
+            return [linked, LibraryExternalSection(kind: .teamLibrary, entries: team.map(\.libraryExternalEntry))]
+        }
+        let shown = activeVault.map { [$0] } ?? vaults
+        let sections = shown.map { vault in
+            LibraryExternalSection(
+                kind: .vault(vault.id),
+                entries: team.filter { vaultIDs[$0.id] == vault.id }.map(\.libraryExternalEntry),
+                showsWhenEmpty: true
+            )
+        }
+        return activeVault == nil ? [linked] + sections : sections
     }
 
     func visibleRowIds() -> Set<LibraryRowID> {
@@ -445,6 +477,9 @@ final class WelcomeViewModel: ObservableObject {
         if activeProjectId != scopedLibrary.projectId {
             activeProjectId = scopedLibrary.projectId
         }
+        if activeVaultID != nil, activeVault == nil {
+            activeVaultID = nil
+        }
     }
 
     func setSortMode(_ mode: LibrarySortMode) {
@@ -514,6 +549,11 @@ final class WelcomeViewModel: ObservableObject {
                 self?.loadConnections()
             }
 
+        projectPickedCancellable = scope.projectPicked
+            .sink { [weak self] in
+                self?.selectVault(nil)
+            }
+
         showsRecentCancellable = listPreferences.$showsRecent
             .dropFirst()
             .sink { [weak self] showsRecent in
@@ -530,13 +570,13 @@ final class WelcomeViewModel: ObservableObject {
         teamLibraryCancellable = services.appEvents.teamLibraryDidUpdate
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.teamLibraryConnections = Self.buildTeamLibraryConnections()
+                self?.readTeamLibrary()
             }
 
         licenseCancellable = services.appEvents.licenseStatusDidChange
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.teamLibraryConnections = Self.buildTeamLibraryConnections()
+                self?.readTeamLibrary()
             }
 
         // The row's mark reads the session and the window phase, neither observable, so the revision moves on both.
@@ -551,7 +591,7 @@ final class WelcomeViewModel: ObservableObject {
 
         loadConnections()
         linkedConnections = services.linkedFolderWatcher.linkedConnections
-        teamLibraryConnections = Self.buildTeamLibraryConnections()
+        readTeamLibrary()
 
         consumePendingRouterActions()
         startWelcomeRouterObservation()
@@ -711,9 +751,17 @@ final class WelcomeViewModel: ObservableObject {
         return row.sharedCopy(from: .teamLibrary, holdsPassword: secrets[.password] != nil)
     }
 
-    private static func buildTeamLibraryConnections() -> [DatabaseConnection] {
-        guard FeatureAccess.shared.isAvailable(.teamLibrary) else { return [] }
-        return TeamLibrary.shared.content.connections.map(\.connection)
+    private func readTeamLibrary() {
+        guard FeatureAccess.shared.isAvailable(.teamLibrary) else { return showTeamLibrary([], vaults: []) }
+        showTeamLibrary(TeamLibrary.shared.content.connections, vaults: TeamLibrary.shared.vaults)
+    }
+
+    func showTeamLibrary(_ connections: [TeamLibraryConnection], vaults: [TeamLibraryVault]) {
+        if vaults != self.vaults {
+            self.vaults = vaults
+        }
+        vaultIDs = Dictionary(connections.map { ($0.connection.id, $0.teamID) }, uniquingKeysWith: { first, _ in first })
+        teamLibraryConnections = connections.map(\.connection)
     }
 
     // MARK: - Import / Export

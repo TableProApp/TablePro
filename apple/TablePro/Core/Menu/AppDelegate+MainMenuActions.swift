@@ -112,6 +112,15 @@ extension AppDelegate: NSMenuItemValidation {
         WelcomeRouter.shared.route(.manageProjects)
     }
 
+    @objc func newVault(_ sender: Any?) {
+        VaultSettings.requestNewVault()
+    }
+
+    @objc func openVaultSettings(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? VaultMenuTarget else { return }
+        VaultSettings.open(vault: target.id, name: target.name, teamID: target.teamID)
+    }
+
     @objc func openSampleDatabase(_ sender: Any?) {
         SampleDatabaseLauncher.open()
     }

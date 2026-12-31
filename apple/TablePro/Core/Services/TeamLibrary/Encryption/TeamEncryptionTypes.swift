@@ -39,6 +39,8 @@ internal enum TeamLibraryAccess: Equatable, Sendable {
     case restartHeld
     // The items show and edits wait, until this Mac can use the team's current key.
     case keyStopped(TeamKeyStop)
+    // The items show and edits wait, until this person compares the words of someone the team's next key hangs on.
+    case compareWords
     // The items show, and this Mac takes no new key of the team.
     case keyEnded
     // The items this Mac opens show and edits wait, until an update reads the team's newer key.

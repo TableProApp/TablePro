@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import TableProFFI
 
 // Answers the navigation model's two questions about routes whose subject lives outside Settings:
 // does it still exist, and what is it called. It also feeds those names to the sidebar search.
@@ -14,6 +15,7 @@ internal final class SettingsTitleResolver {
         internal var isMCPEnabled: @MainActor () -> Bool
         internal var changes: @MainActor () -> [AnyPublisher<Void, Never>]
         internal var offersAppleIntelligence: @MainActor () -> Bool = { true }
+        internal var vaultName: @MainActor (_ vault: String, _ team: String) -> String? = { _, _ in nil }
 
         internal static var live: Sources {
             Sources(
@@ -29,6 +31,7 @@ internal final class SettingsTitleResolver {
                         AppSettingsManager.shared.aiSlice.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
                         AppSettingsManager.shared.mcpSlice.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
                         FeatureAccess.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+                        TeamVaults.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
                     ]
                 },
                 offersAppleIntelligence: {
@@ -36,7 +39,8 @@ internal final class SettingsTitleResolver {
                         SystemOnDeviceLanguageModel().availability,
                         inUse: AppSettingsManager.shared.ai.useAppleIntelligence
                     )
-                }
+                },
+                vaultName: { TeamVaults.shared.vault($0, of: $1)?.name }
             )
         }
     }
@@ -51,7 +55,7 @@ internal final class SettingsTitleResolver {
     // A page the pane root hides is unavailable, so Back, Forward and links never land on it.
     internal func isAvailable(_ route: SettingsRoute) -> Bool {
         switch route {
-        case .page(.accountDevices), .page(.accountTeams), .page(.accountEncryption), .team:
+        case .page(.accountDevices), .page(.accountTeams), .page(.accountEncryption), .team, .vault:
             sources.isSignedIn()
         case .page(.slashCommands):
             sources.isAIEnabled()
@@ -80,6 +84,8 @@ internal final class SettingsTitleResolver {
             sources.providers().first { $0.id == id }?.displayName
         case .team(_, let name):
             name
+        case .vault(let id, let name, let team):
+            sources.vaultName(id, team.id) ?? name
         }
     }
 

@@ -123,7 +123,7 @@ struct TeamEncryptionModelTests {
         #expect(message(.ready) == String(localized: "The owner is encrypting this library. You can keep working."))
         for access in [
             TeamLibraryAccess.waitingForConfirmation, .noTeamKey, .noAccountKeys, .signInNeeded, .approvalNeeded, .rotationDue,
-            .restartHeld, .keyStopped(.unknown), .keyEnded, .updateNeeded, .rotationBlocked, nil,
+            .restartHeld, .keyStopped(.unknown), .compareWords, .keyEnded, .updateNeeded, .rotationBlocked, nil,
         ] as [TeamLibraryAccess?] {
             #expect(message(access) == String(localized: "The owner is encrypting this library."))
         }

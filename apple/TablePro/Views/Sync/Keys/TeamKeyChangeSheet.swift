@@ -13,6 +13,8 @@ internal struct TeamKeyChangeSheet: View {
     let member: TeamMemberKeys
     // The team key opens the team's library, not only its passwords.
     let opensLibrary: Bool
+    // Off where a vault's key hangs on the new keys: a server can make those up (core ADR 0163).
+    var allowsUncompared = true
 
     // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
     internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
@@ -42,7 +44,7 @@ internal struct TeamKeyChangeSheet: View {
                 content
             }
         } auxiliary: {
-            if case .loaded(let info) = change {
+            if allowsUncompared, case .loaded(let info) = change {
                 Button(String(localized: "Accept Without Comparing…")) { uncompared = Uncompared(info: info) }
                     .disabled(model.work != nil)
                     .accessibilityIdentifier("team-key-change-accept-uncompared")
@@ -112,13 +114,23 @@ internal struct TeamKeyChangeSheet: View {
             }
 
             if model.canWrapCurrentVersion {
-                Text(verbatim: opensLibrary
-                    ? String(localized: "Accepting also shares the team key with their new keys, and that key opens the whole library.")
-                    : String(localized: "Accepting also shares the team key with their new keys."))
+                Text(verbatim: sharesKeyNote)
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private var sharesKeyNote: String {
+        if model.team.vaultOf != nil {
+            return String(
+                format: String(localized: "Accepting also shares the key of “%@” with their new keys, and that key opens everything in it."),
+                model.team.name
+            )
+        }
+        return opensLibrary
+            ? String(localized: "Accepting also shares the team key with their new keys, and that key opens the whole library.")
+            : String(localized: "Accepting also shares the team key with their new keys.")
     }
 
     private func load() async {
