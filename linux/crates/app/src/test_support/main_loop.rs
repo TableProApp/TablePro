@@ -8,6 +8,8 @@ use gtk4::{gdk, glib};
 
 use crate::test_support::WaitTimedOut;
 
+const WAKE_EVERY: Duration = Duration::from_millis(10);
+
 pub(crate) fn drain_main_context() {
     let context = glib::MainContext::default();
     while context.iteration(false) {}
@@ -28,14 +30,25 @@ pub(crate) fn after_next_frame(widget: &impl IsA<gtk4::Widget>) {
 
 pub(crate) fn wait_until(timeout: Duration, mut condition: impl FnMut() -> bool) -> Result<(), WaitTimedOut> {
     let context = glib::MainContext::default();
-    let wake = glib::timeout_add_local(Duration::from_millis(10), || glib::ControlFlow::Continue);
+    // Below every other source. At the default priority, which is above GTK's drawing, a condition slower than the
+    // interval left the timer always due, and no frame ran until the time was up.
+    let wake = glib::timeout_add_local_full(WAKE_EVERY, glib::Priority::LOW, || glib::ControlFlow::Continue);
     let deadline = Instant::now() + timeout;
+    // A slow condition waits as long as it took before it runs again, so what it waits for gets half the time.
+    let mut next_check = Instant::now();
     let outcome = loop {
-        if condition() {
-            break Ok(());
-        }
-        if Instant::now() >= deadline {
-            break Err(WaitTimedOut { timeout });
+        let now = Instant::now();
+        if now >= next_check || now >= deadline {
+            if condition() {
+                break Ok(());
+            }
+            if now >= deadline {
+                break Err(WaitTimedOut { timeout });
+            }
+            let took = now.elapsed();
+            if took >= WAKE_EVERY {
+                next_check = Instant::now() + took;
+            }
         }
         context.iteration(true);
     };

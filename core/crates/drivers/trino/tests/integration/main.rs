@@ -2,11 +2,6 @@
 //! `TrinoFixture` that starts a container are added with the shared
 //! test-fixtures crate, which this first pass leaves to the lead.
 
-#![expect(
-    clippy::expect_used,
-    reason = "a setup helper fails a test the way the test functions themselves do"
-)]
-
 use tablepro_core::DatabaseDriver;
 use tablepro_driver_trino::TrinoDriver;
 

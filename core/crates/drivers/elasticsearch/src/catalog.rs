@@ -217,6 +217,11 @@ fn encode(segment: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "fixtures build mappings with json!; key order is irrelevant to the assertions"
+    )]
+
     use super::*;
 
     #[test]
