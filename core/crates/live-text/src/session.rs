@@ -56,12 +56,16 @@ pub enum Purpose {
 pub enum Refusal {
     /// It can't take any batch now, such as while writes are paused, for a rate limit or for a 5xx. The batch stays on
     /// its way: wait, and send the same bytes again.
+    ///
+    /// Also when the session, the log or the person was refused. A copy on its way may still get a number, so this
+    /// session sends nothing else. Let it read to where the server ended it, and give the difference between
+    /// `State::text` and `text` to a new session.
     Later,
     /// It was written before a mark or too far behind. `from` is the first position the server takes one from. The next
     /// batch waits for that text and is built on it. If it names no newer position, it is `ThisBatch`.
     Behind { from: u64 },
-    /// Any other reason in the batch itself. It counts as a batch that came back, unless it is a mark, such as one that
-    /// came too soon: that is dropped, so typing doesn't wait for it.
+    /// Another reason in the batch itself, after which the server never gives it a number. It counts as a batch that
+    /// came back, unless it is a mark, such as one that came too soon: that is dropped, so typing doesn't wait for it.
     ThisBatch,
 }
 
@@ -501,9 +505,9 @@ impl Session {
     }
 
     /// Our cursor message, at a numbered text. Nothing while typing of ours is not numbered: the batch brings the
-    /// selections then. It is also how the devices notice that their texts differ, so send one right after joining, ahead
-    /// of any typing, when the text has been quiet for a moment, and every 20 seconds. After a split it is there without
-    /// selections: send it once, or the other one never finds out and stands in the way of whoever joins again.
+    /// selections then. It is also how the devices notice that their texts differ, so send one right after joining,
+    /// ahead of any typing, when the text has been quiet for a moment, and every 20 seconds. After a split it is there
+    /// without selections: send it once, or the other one never finds out and stands in the way of whoever joins again.
     ///
     /// Store the state between the first one after `open`, `join` or `restore` and sending it. Otherwise the next run
     /// counts from the same number again, and the others take its messages for old ones.

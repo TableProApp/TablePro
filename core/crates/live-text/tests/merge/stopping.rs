@@ -257,8 +257,40 @@ fn a_server_that_says_later_never_stops_the_sending() {
     }
 }
 
-// It came too soon, and typing goes on without it. Then it comes in all the same: the server had lost its own answer, or
-// lied.
+// The person lost their role with a batch on its way. Whether it got a number shows once the old session has read to
+// where the server ended it, so a new one can send what is left without sending anything twice.
+#[test]
+fn a_new_session_takes_over_what_the_ended_one_did_not_get_in() {
+    for numbered in [true, false] {
+        let (mut old, mut theirs) = (session(ME, "ab"), session(OTHER, "ab"));
+        deliver(&mut [&mut old, &mut theirs], 1, &mark(0));
+        type_at(&mut old, 2, "!");
+        let batch = post(&mut old, ME);
+        type_at(&mut old, 3, "?");
+        old.refused(batch.count, Refusal::Later);
+        assert_eq!(old.send(Purpose::Typing), Ok(None));
+
+        type_at(&mut theirs, 0, "x");
+        let mut log = vec![post(&mut theirs, OTHER)];
+        log.extend(numbered.then_some(batch));
+        let mut new = Session::join(Writer(3), hash, FORMAT, 1, "ab").expect("a text that opens");
+        for (number, incoming) in (2..).zip(&log) {
+            deliver(&mut [&mut old, &mut theirs, &mut new], number, incoming);
+        }
+        assert_eq!(old.text(), "xab!?");
+        assert_eq!(old.delivery() == Delivery::OnItsWay, !numbered);
+        assert_eq!(new.text(), old.state().text);
+        let left = Change::between(&old.state().text, &old.text()).expect("texts of ours");
+        new.edited(&left.edits(), &[], UndoStep::New)
+            .expect("an edit in the text");
+        let batch = post(&mut new, Writer(3));
+        deliver(&mut [&mut new, &mut theirs], 2 + log.len() as u64, &batch);
+        assert_eq!((new.text().as_str(), theirs.text().as_str()), ("xab!?", "xab!?"));
+    }
+}
+
+// It came too soon, and typing goes on without it. Then it comes in all the same: the server had lost its own answer,
+// or lied.
 #[test]
 fn a_refused_mark_that_got_a_number_after_all_does_no_harm() {
     let (mut mine, mut theirs) = (session(ME, "ab"), session(OTHER, "ab"));
@@ -283,7 +315,8 @@ fn a_refused_mark_that_got_a_number_after_all_does_no_harm() {
     assert_eq!((mine.text().as_str(), theirs.text().as_str()), ("ab!", "ab!"));
 }
 
-// The server only sees that it is a mark, and refuses what was written before it. So the devices have to go by the same.
+// The server only sees that it is a mark, and refuses what was written before it. So the devices have to go by the
+// same.
 #[test]
 fn a_mark_that_is_noise_moves_the_window_too() {
     let (mut mine, mut theirs) = (session(ME, "ab"), session(OTHER, "ab"));

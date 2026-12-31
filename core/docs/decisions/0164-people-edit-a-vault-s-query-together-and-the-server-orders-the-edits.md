@@ -63,6 +63,12 @@ The server refuses the second kind before it gives a number. The core has the sa
 - **A refusal names the batch and the first position the server takes a batch from.** The device waits for that text before it sends. A refusal of an earlier batch, which can come late, says nothing. Each such refusal needs a new mark, or 500 newer batches, so it can't go round by itself. A refusal that names nothing newer, or has another reason in the batch itself, counts as one of the two.
 - **A refusal about the batch is final.** The server never numbers that session and count afterwards. One that does it anyway can put a piece of text in twice, which people see and can undo. Nothing is lost.
 - **"Later" is no refusal of the batch.** The server says it when it can take nothing now: writes are paused, a rate limit, too little storage, or any 5xx. The device waits as long as `retry_after` says and sends the same bytes under the same count, as if the server were out of reach. It does that as often as it takes and never stops sending for it. The app tells the core which kind it was (`Refusal`).
+- **A refusal of the session, the log or the person is not about the batch either.** Someone lost their role, say. A copy still on its way could get a number once they have it back, so this session sends no other batch and its text stays on its way. It goes out again only from a new session:
+  1. The new session names the old one, and the server ends that first. The answer says how far the log goes.
+  2. The old session reads up to there, without sending. If its batch got a number after all, it takes it as its own. If not, it never will.
+  3. The new session joins at the newest snapshot and reads as far. What the old one still has as typing goes in as an edit.
+
+  If the old session can't read that far, or the log has ended, it is as in [When a log ends](#when-a-log-ends).
 - **A mark that came too soon is dropped,** and never counts as one of the two. Otherwise no typing could go out until the server takes the mark, up to 10 seconds. The next mark is a new one. If the server had numbered it after all, it comes in under this session with a count the device no longer waits for. It moves the window as anyone's mark does, and has no text that could be there twice. A batch written before it comes back and is built again.
 
 ### Marks and snapshots
