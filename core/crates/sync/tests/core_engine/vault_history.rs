@@ -80,7 +80,7 @@ fn digest(version: &ItemVersion) -> [u8; 32] {
         VersionContent::Readable { digest, .. } => Some(*digest),
         _ => None,
     };
-    digest.expect("a version to restore")
+    digest.unwrap()
 }
 
 async fn restore(device: &Device, world: &World, digest: [u8; 32]) -> Result<TeamPublish, SyncError> {

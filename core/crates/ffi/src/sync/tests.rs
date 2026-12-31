@@ -2132,7 +2132,6 @@ async fn a_closed_service_runs_no_pass_and_lets_go_of_its_state_files() {
 // A device of someone else has no name, and an account the team's list doesn't have keeps the one the server gives it.
 #[test]
 fn a_version_names_its_writer_and_this_account_s_device() {
-    use serde_json::json;
     use tablepro_sync::adapters::library::DriverNames;
     use tablepro_sync::api::DeviceRowId;
     use tablepro_sync::api::history::{ItemVersion, VersionContent};
@@ -2166,7 +2165,7 @@ fn a_version_names_its_writer_and_this_account_s_device() {
     };
     let readable = VersionContent::Readable {
         digest: [0xab; 32],
-        fields: json!({"name": "Users", "query": "select 1"}),
+        fields: serde_json::from_str(r#"{"name": "Users", "query": "select 1"}"#).unwrap(),
     };
 
     let own = version_info(version(Some(ana), "dev_here", readable), &item, &naming);
