@@ -7,7 +7,7 @@ use tablepro_core::edit::{ArrayForm, EditParseError, parse_literal_text};
 
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
-use crate::dialect::{is_raw, literal};
+use crate::dialect::{float_literal, is_raw, literal};
 use crate::nested_text::server_text;
 
 const MALFORMED: EditParseError = EditParseError::InvalidArray(ArrayForm::Brackets);
@@ -24,6 +24,22 @@ pub(crate) fn array_text(elements: &[Value]) -> Result<String, &'static str> {
                 server_text(&other.type_name, &other.text).ok_or(element.variant_name())
             }
             _ => literal(element).map_err(|_| element.variant_name()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("[{}]", texts.join(", ")))
+}
+
+// `{:?}` keeps the point or the exponent. As a whole number, -0 reads as 0 and 1e23 as an empty array.
+pub(crate) fn float_json(elements: &[Value]) -> Result<String, &'static str> {
+    let word = |float: f64, text: String| float_literal(float).map_or(text, |word| format!("\"{word}\""));
+    let texts = elements
+        .iter()
+        .map(|element| match element {
+            Value::Array(inner) => float_json(inner),
+            Value::Null => Ok("null".to_owned()),
+            Value::Float32(float) => Ok(word(f64::from(*float), format!("{float:?}"))),
+            Value::Float64(float) => Ok(word(*float, format!("{float:?}"))),
+            _ => Err(element.variant_name()),
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(format!("[{}]", texts.join(", ")))

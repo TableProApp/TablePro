@@ -18,7 +18,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
-use crate::array_text::{array_text, read_array};
+use crate::array_text::{array_text, float_json, read_array};
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
 use crate::instant_key::{InstantKey, reads_as};
@@ -311,8 +311,15 @@ fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Op
     let marker = format!("{{{}:String}}", param_name(ordinal));
     let other = match value {
         Value::Array(elements) => {
-            let sql = format!("CAST({marker}, {})", quoted(&bind_type(column)?));
-            let text = array_text(elements).map_err(|found| BindError::Unrepresentable {
+            let type_sql = bind_type(column)?;
+            // Up to 26.3 the cast rounds some very large and very small floats. JSONExtract reads all but a BFloat16.
+            let as_json = holds_floats(&column.column_type.kind) && !type_sql.contains("BFloat16");
+            let (function, text) = match as_json {
+                true => ("JSONExtract", float_json(elements)),
+                false => ("CAST", array_text(elements)),
+            };
+            let sql = format!("{function}({marker}, {})", quoted(&type_sql));
+            let text = text.map_err(|found| BindError::Unrepresentable {
                 expected: "an array element with a text form",
                 found,
             })?;
@@ -337,6 +344,13 @@ fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Op
         expected: "a value whose text names its type",
         found: value.variant_name(),
     })
+}
+
+fn holds_floats(array: &ColumnKind) -> bool {
+    match array {
+        ColumnKind::Array { element } => holds_floats(element),
+        element => matches!(element, ColumnKind::Float(_)),
+    }
 }
 
 /// A string cast to one value of a type. The server casts no string to a
@@ -481,7 +495,7 @@ fn unhex(bytes: &[u8]) -> String {
 }
 
 /// The words ClickHouse uses for the non-finite floats.
-fn float_literal(value: f64) -> Option<String> {
+pub(crate) fn float_literal(value: f64) -> Option<String> {
     if value.is_nan() {
         return Some("nan".to_owned());
     }
@@ -689,6 +703,22 @@ mod tests {
                 "{type_name}"
             );
         }
+    }
+
+    #[test]
+    fn an_array_of_floats_binds_as_json() {
+        let floats = [f64::NAN, f64::NEG_INFINITY, -0.0, 1e23].map(Value::Float64);
+        let nested = Value::Array(vec![Value::Array(floats.to_vec()), Value::Array(vec![Value::Null])]);
+        let bound = bind(1, nested, "Array(Array(Nullable(Float64)))").expect("an array");
+
+        assert_eq!(bound.sql, "JSONExtract({p1:String}, 'Array(Array(Nullable(Float64)))')");
+        assert_eq!(
+            bound.param.map(|param| param.value().clone()),
+            Some(Value::Text(r#"[["nan", "-inf", -0.0, 1e23], [null]]"#.to_owned()))
+        );
+
+        let short = bind(1, Value::Array(vec![Value::Float32(0.5)]), "Array(BFloat16)").expect("an array");
+        assert_eq!(short.sql, "CAST({p1:String}, 'Array(BFloat16)')");
     }
 
     #[test]

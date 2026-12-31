@@ -117,7 +117,7 @@ mod tests {
     use std::collections::HashSet;
 
     use tablepro_core::column::{IntegerKind, IntegerWidth};
-    use tablepro_core::edit::{EditParseError, ReadOnlyReason};
+    use tablepro_core::edit::{ArrayForm, EditParseError, ReadOnlyReason};
     use tablepro_core::value::{DecimalParseError, JsonTextError};
 
     use tablepro_core::import::CsvRowError;
