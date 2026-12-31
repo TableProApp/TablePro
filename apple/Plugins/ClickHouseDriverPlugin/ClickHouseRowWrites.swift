@@ -48,10 +48,10 @@ nonisolated enum ClickHouseRowWrites {
             case .insert:
                 guard insertedRowIndices.contains(change.rowIndex),
                       let values = insertedRowData[change.rowIndex] else { continue }
-                writes.append(insert(
+                writes.append(try insert(
                     into: target, columns: columns, values: values, expressions: change.expressionColumns ?? [],
                     defaults: change.defaultColumns ?? [], serverOwned: context.serverOwnedColumns,
-                    rowIndex: change.rowIndex
+                    rowIndex: change.rowIndex, bind: { try matcher.typed($0, for: $1, rowIndex: change.rowIndex) }
                 ))
             case .update:
                 guard !change.cellChanges.isEmpty else { continue }
@@ -79,8 +79,9 @@ nonisolated enum ClickHouseRowWrites {
         expressions: Set<Int>,
         defaults: Set<Int> = [],
         serverOwned: Set<String> = [],
-        rowIndex: Int
-    ) -> PluginRowWrite {
+        rowIndex: Int,
+        bind: (_ value: PluginCellValue, _ column: String) throws -> BoundCell
+    ) rethrows -> PluginRowWrite {
         var names: [String] = []
         var placeholders: [String] = []
         var parameters: [PluginCellValue] = []
@@ -89,8 +90,9 @@ nonisolated enum ClickHouseRowWrites {
             if expressions.contains(index), case .text(let sql) = value {
                 placeholders.append(sql)
             } else {
-                placeholders.append("?")
-                parameters.append(value)
+                let bound = try bind(value, columns[index])
+                placeholders.append(bound.sql)
+                parameters.append(bound.parameter)
             }
         }
         // ClickHouse refuses a MATERIALIZED or ALIAS column in an INSERT, even given DEFAULT.
@@ -124,13 +126,14 @@ nonisolated enum ClickHouseRowWrites {
                 landed.append("\(column) = \(sql)")
                 continue
             }
-            assignments.append("\(column) = ?")
-            assigned.append(cell.newValue)
+            let bound = try matcher.typed(cell.newValue, for: cell.columnName, rowIndex: change.rowIndex)
+            assignments.append("\(column) = \(bound.sql)")
+            assigned.append(bound.parameter)
             if cell.newValue.isNull {
                 landed.append("\(column) IS NULL")
             } else {
-                landed.append(matcher.storedMatch(of: cell.columnName))
-                landedParameters.append(cell.newValue)
+                landed.append(matcher.storedMatch(of: cell.columnName, bound))
+                landedParameters.append(bound.parameter)
             }
         }
 
@@ -176,6 +179,16 @@ nonisolated enum ClickHouseRowWrites {
         )
     }
 
+    struct BoundCell {
+        let sql: String
+        let parameter: PluginCellValue
+
+        init(_ parameter: PluginCellValue, sql: String = "?") {
+            self.sql = sql
+            self.parameter = parameter
+        }
+    }
+
     // Swift's String equality is canonical, so "é" and "e\u{301}" are equal here and different rows to ClickHouse.
     enum ExactCell: Equatable {
         case null
@@ -210,6 +223,29 @@ nonisolated extension ClickHouseRowWrites {
                 )
             }
             return row
+        }
+
+        func typed(_ value: PluginCellValue, for column: String, rowIndex: Int) throws -> BoundCell {
+            let type = ClickHouseCellType(declaredType(of: column))
+            guard case .text(let text) = value, let item = ClickHouseCellValue.item(text, of: type) else {
+                return BoundCell(value)
+            }
+            if let misfit = ClickHouseCellValue.misfit(in: item, of: type) {
+                throw PluginRowWriteRefusal(
+                    rowIndex: rowIndex,
+                    reason: String(
+                        format: String(
+                            localized: "%1$@ does not fit the type %2$@ in the column %3$@. ClickHouse would store another value."
+                        ),
+                        String(misfit.value.prefix(100)), misfit.typeName, column
+                    )
+                )
+            }
+            // Up to 26.3 a cast rounds some very large and very small floats.
+            guard type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) else {
+                return BoundCell(value)
+            }
+            return BoundCell(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")
         }
 
         func predicate(for row: [PluginCellValue], rowIndex: Int) throws -> (sql: String, parameters: [PluginCellValue]) {
@@ -278,8 +314,9 @@ nonisolated extension ClickHouseRowWrites {
         // The value typed is compared as the column stores it, read by the server: 1.50 is the 1.5 a float holds, NaN
         // the nan it holds, and JSON key order and spacing do not count. A String does not cast to a Map, which
         // compares as typed (measured on 25.8).
-        func storedMatch(of column: String) -> String {
+        func storedMatch(of column: String, _ bound: BoundCell) -> String {
             let quoted = clickHouseQuotedIdentifier(column)
+            guard bound.sql == "?" else { return "toString(\(quoted)) = toString(\(bound.sql))" }
             let declared = declaredType(of: column)
             guard !declared.isEmpty, !ClickHousePluginDriver.unwrapTypeWrappers(declared).hasPrefix("Map(") else {
                 return "\(quoted) = ?"
@@ -302,7 +339,7 @@ nonisolated extension ClickHouseRowWrites {
         }
 
         static func matchesAsText(_ type: String) -> Bool {
-            isDocument(type) || ["Float32", "Float64", "BFloat16"].contains(type)
+            isDocument(type) || type == "BFloat16" || ClickHouseCellType(type).holdsFloats
         }
 
         static func isDocument(_ type: String) -> Bool {

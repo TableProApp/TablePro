@@ -529,10 +529,28 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         primaryKeyColumns: [String],
         rows: [[PluginCellValue]]
     ) -> [(statement: String, parameters: [PluginCellValue])]? {
+        generateIdentityPreservingInsert(
+            table: table, schema: schema, columns: columns, primaryKeyColumns: primaryKeyColumns, rows: rows,
+            absentCells: [:], context: PluginRowWriteContext()
+        )
+    }
+
+    func generateIdentityPreservingInsert(
+        table: String,
+        schema: String?,
+        columns: [String],
+        primaryKeyColumns: [String],
+        rows: [[PluginCellValue]],
+        absentCells: [Int: Set<Int>],
+        context: PluginRowWriteContext
+    ) -> [(statement: String, parameters: [PluginCellValue])]? {
         let target = ClickHouseRowWrites.qualified(table: table, schema: schema)
+        let matcher = ClickHouseRowWrites.RowMatcher(columns: columns, context: context)
         return rows.enumerated().map { index, row in
+            // The server held each of these values, so one that seems not to fit goes back as it was read.
             let write = ClickHouseRowWrites.insert(
-                into: target, columns: columns, values: row, expressions: [], rowIndex: index
+                into: target, columns: columns, values: row, expressions: [], rowIndex: index,
+                bind: { (try? matcher.typed($0, for: $1, rowIndex: index)) ?? ClickHouseRowWrites.BoundCell($0) }
             )
             return (write.statement, write.parameters)
         }

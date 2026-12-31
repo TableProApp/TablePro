@@ -506,6 +506,7 @@ struct RowChangeStatementFactory {
     // A rewind keys the row it puts back as `.existing(index)` of `rows`.
     private func restoreContext(rowCount: Int) -> PluginRowWriteContext {
         var context = PluginRowWriteContext()
+        context.columnTypeNames = columnTypeNames
         context.database = database
         for index in 0..<rowCount {
             context.rowLocators[index] = rowLocators[.existing(index)]

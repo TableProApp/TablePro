@@ -167,8 +167,85 @@ struct ClickHouseDMLStatementTests {
         #expect(write.lookup?.query
             == "SELECT _part FROM `users` WHERE `id` = ? AND toString(`doc`) = ? AND toString(`score`) = ? LIMIT 2")
         #expect(write.lookup?.check?.hasSuffix(
-            "AND NOT ifNull(toString(`score`) = toString(CAST(? AS Nullable(Float64))), 0) LIMIT 1"
+            "AND NOT ifNull(toString(`score`) = toString(JSONExtract(?, 'Float64')), 0) LIMIT 1"
         ) == true)
+    }
+
+    private func write(_ text: PluginCellValue, to type: String, inserting: Bool = false) throws -> PluginRowWrite {
+        let types = ["id": "UInt64", "c": type]
+        if inserting {
+            let change = PluginRowChange(rowIndex: 3, type: .insert, cellChanges: [], originalRow: nil)
+            return try #require(try writes([change], columns: ["id", "c"], inserted: [3: ["1", text]], types: types)?.first)
+        }
+        let change = PluginRowChange(
+            rowIndex: 3,
+            type: .update,
+            cellChanges: [(columnIndex: 1, columnName: "c", oldValue: .null, newValue: text)],
+            originalRow: ["1", .null]
+        )
+        return try #require(try writes([change], columns: ["id", "c"], types: types)?.first)
+    }
+
+    // Measured on 26.3 and 26.8: each of these is stored as another value, with no error.
+    @Test("A value the server would store as another one is refused and named", arguments: [
+        ("300", "UInt8", "300", "UInt8"),
+        ("[1,300]", "Array(UInt8)", "300", "UInt8"),
+        ("(1,['2024-02-30'])", "Tuple(a UInt8, b Array(Nullable(Date)))", "2024-02-30", "Date"),
+        ("1.239", "Nullable(Decimal(10, 2))", "1.239", "Decimal(10, 2)"),
+        ("['a',NULL]", "Array(LowCardinality(String))", "NULL", "String")
+    ])
+    func misfitIsRefused(text: String, type: String, value: String, named: String) throws {
+        for inserting in [true, false] {
+            let refusal = try #require(throws: PluginRowWriteRefusal.self) {
+                _ = try write(.text(text), to: type, inserting: inserting)
+            }
+            #expect(refusal.rowIndex == 3)
+            for part in [value, named, "column c"] {
+                #expect(refusal.reason.contains(part), "\(refusal.reason)")
+            }
+        }
+    }
+
+    // Measured on 26.3: a String cast to Float64 stores 1e23 as the float next to it.
+    @Test("A float goes out as JSON, in float notation", arguments: [
+        ("1e23", "Nullable(Float64)", "Float64", "1e+23"),
+        ("-0", "Float64", "Float64", "-0.0"),
+        ("0.1", "Float32", "Float32", "0.1"),
+        ("-inf", "Float32", "Float32", "\"-inf\""),
+        ("[[1, nan],[NULL]]", "Array(Array(Nullable(Float64)))", "Array(Array(Nullable(Float64)))", "[[1.0,\"nan\"],[null]]")
+    ])
+    func floatIsJSON(text: String, type: String, read: String, json: String) throws {
+        let insert = try write(.text(text), to: type, inserting: true)
+        #expect(insert.statement == "INSERT INTO `users` (`id`, `c`) VALUES (?, JSONExtract(?, '\(read)'))")
+        #expect(insert.parameters == ["1", .text(json)])
+
+        let update = try write(.text(text), to: type)
+        #expect(update.statement.hasPrefix("ALTER TABLE `users` UPDATE `c` = JSONExtract(?, '\(read)') WHERE"))
+        #expect(update.parameters.first == .text(json))
+        #expect(update.lookup?.checkParameters.last == .text(json))
+    }
+
+    @Test("A restored row's floats go out the same way, and a value the server held is never refused")
+    func restoreWritesFloatsAsJSON() throws {
+        var context = PluginRowWriteContext()
+        context.columnTypeNames = ["f": "Float64", "n": "UInt8"]
+        let restored = try #require(driver.generateIdentityPreservingInsert(
+            table: table, schema: nil, columns: ["f", "n"], primaryKeyColumns: [], rows: [["1e23", "300"]],
+            absentCells: [:], context: context
+        )?.first)
+
+        #expect(restored.statement == "INSERT INTO `users` (`f`, `n`) VALUES (JSONExtract(?, 'Float64'), ?)")
+        #expect(restored.parameters == ["1e+23", "300"])
+    }
+
+    // `[nan] = [nan]` is false.
+    @Test("A row holding an array of floats is found by the array's text")
+    func floatArrayIsMatchedAsText() throws {
+        let write = try #require(try writes(
+            [delete(row: 0, original: ["1", "[nan]"])], deleted: [0], types: ["name": "Array(Float64)"]
+        )?.first)
+
+        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE `id` = ? AND toString(`name`) = ? LIMIT 2")
     }
 
     // Measured on 25.8: toString of a column equals toString(CAST(text AS its type)) whatever spelling the text has,
