@@ -1079,7 +1079,9 @@ async fn whoever_the_admin_confirmed_at_an_older_version_is_left_out_too() {
     let has = |world: &World| world.on_server().1.iter().any(|(who, _)| *who == account);
     assert!(world.on_server().0.len() == 2 && has(&world));
     for _ in 0..2 {
-        world.sync(OWNER).await;
+        for who in 0..NAMES.len() {
+            world.sync(who).await;
+        }
         world.compare(OWNER, CREATOR).await;
     }
     world.sync(OWNER).await;
