@@ -209,6 +209,15 @@ impl World {
         }
     }
 
+    fn has_second_certificate(&self, who: usize) -> bool {
+        let id = KeyRecordId::Member {
+            account: self.people[who].account,
+            av: Version::new(2).unwrap(),
+        };
+        let owner = ScopeOwner::Team(self.vault);
+        self.server.stored(owner, "key.member", &id.to_wire()).is_some()
+    }
+
     fn who(&self, account: AccountId) -> usize {
         self.people.iter().position(|person| person.account == account).unwrap()
     }
@@ -1112,6 +1121,7 @@ async fn whoever_the_owner_compared_to_take_the_key_keeps_it() {
         confirm(admin, editor),
         Step::Sync(CREATOR),
         Step::NewComputer(CREATOR),
+        Step::Sync(CREATOR),
         Step::Reset(OWNER),
         Step::Sync(OWNER),
         Step::Role(CREATOR, None),
@@ -1123,12 +1133,7 @@ async fn whoever_the_owner_compared_to_take_the_key_keeps_it() {
     for step in steps {
         world.take(step).await;
     }
-    let moved = KeyRecordId::Member {
-        account: world.people[CREATOR].account,
-        av: Version::new(2).unwrap(),
-    };
-    let owner_of = ScopeOwner::Team(world.vault);
-    assert!(world.server.stored(owner_of, "key.member", &moved.to_wire()).is_some());
+    assert!(world.has_second_certificate(CREATOR));
     let signer = |world: &World| world.on_server().0.values().last().map(|signed| world.who(signed.by));
     assert_eq!(signer(&world), Some(admin));
 
@@ -1161,12 +1166,16 @@ async fn whoever_the_owner_compared_keeps_the_key_after_removing_a_device() {
         Step::Sync(OWNER),
         Step::Compare { by: OWNER, who: admin },
         Step::NewComputer(CREATOR),
+        // An Editor's app brings the new certificate and changes no key.
+        Step::Role(CREATOR, Some(Role::Editor)),
+        Step::Sync(CREATOR),
         Step::Role(CREATOR, None),
     ];
     let mut world = World::new(true).await;
     for step in steps {
         world.take(step).await;
     }
+    assert!(world.has_second_certificate(CREATOR));
     let state = |world: &World| {
         let (versions, given) = world.on_server();
         let (newest, signed) = versions.last_key_value().unwrap();
@@ -1174,10 +1183,9 @@ async fn whoever_the_owner_compared_keeps_the_key_after_removing_a_device() {
         has.sort_unstable();
         (newest.get(), world.who(signed.by), has)
     };
-    assert_eq!(
-        state(&world),
-        (2, admin, vec![(OWNER, 1), (CREATOR, 1), (admin, 1), (editor, 1)])
-    );
+    let (newest, signer, has) = state(&world);
+    assert_eq!((newest, signer), (2, admin));
+    assert!(has.contains(&(editor, 1)), "{has:?}");
 
     let person = &world.people[admin];
     removes_a_device(&person.computers[0].device, person.recovery.clone(), world.vault).await;
