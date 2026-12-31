@@ -7,8 +7,8 @@ import TableProPluginKit
 //
 // The transfer pauses only once the reader is far behind, so a slow writer downstream stops the download. URLSession
 // can lose the end of a transfer that is paused as its last bytes arrive: the task stays running, no resume wakes it,
-// and the read fails at its timeout. Pausing at every chunk hit that once in about 7,000 reads of three rows, never
-// pausing not once in 160,000 (macOS 27.0, ClickHouse 26.8).
+// and the read fails at its timeout. Pausing at every chunk hit that in 5 of 40,000 reads of three rows, never
+// pausing in 0 of 160,000 (macOS 27.0, ClickHouse 26.8).
 nonisolated internal final class ClickHouseHTTPChunks: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     // An error body is text the user reads, not a result. Its last bytes are kept, because a failure on 25.10 and later
     // can arrive as HTTP 500 with the rows written so far ahead of the text.
