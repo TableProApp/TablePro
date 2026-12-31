@@ -22,6 +22,8 @@ struct Vault {
     x: Account,
     y: Account,
     objects: Vec<KeyObject>,
+    compared: Vec<AccountId>,
+    alerts: Vec<AccountId>,
 }
 
 impl Vault {
@@ -34,6 +36,8 @@ impl Vault {
             x: Account::generated(5, 1),
             y: Account::generated(6, 1),
             objects: Vec::new(),
+            compared: Vec::new(),
+            alerts: Vec::new(),
         }
     }
 
@@ -53,6 +57,9 @@ impl Vault {
         let mut facts = TestFacts::default();
         for account in everyone {
             facts.know(account, *account.certificates.keys().last().unwrap());
+            let pin = facts.pins.get_mut(&account.id).unwrap();
+            pin.compared = self.compared.contains(&account.id);
+            pin.alert = self.alerts.contains(&account.id);
         }
         let given = self.objects.iter().filter_map(|object| match object.id {
             KeyRecordId::Wrap(target) if target.version == super::v(newest) => match target.recipient {
@@ -228,4 +235,64 @@ async fn whoever_started_the_key_counts_only_with_the_keys_they_have() {
 async fn a_holder_whose_wrap_is_missing_is_left_out() {
     let v = Vault::new().started();
     assert_eq!(v.left_out_with(1, &[&v.x]).await, [v.x.id]);
+}
+
+// C started the key, let M in and lost a computer since. M let X in and signed version 2, and the Owner took it on M's
+// words.
+fn taken_on_the_words_of_m() -> Vault {
+    let mut v = Vault::new();
+    v.objects = version(1, Start::Over, &key(), None, (&v.c, 1), &[(&v.c, 1), (&v.m, 1)]);
+    v.objects.push(wrap(1, &key(), (&v.m, 1), (&v.x, 1)));
+    let second = version(2, Start::Next, &key(), Some(&key()), (&v.m, 1), &[(&v.m, 1), (&v.x, 1)]);
+    v.objects.extend(second);
+    v.objects.push(wrap(2, &key(), (&v.m, 1), (&v.owner, 1)));
+    moved(&mut v.c);
+    v
+}
+
+#[tokio::test]
+async fn whoever_signed_a_version_and_was_compared_stays_with_those_they_let_in() {
+    let mut v = taken_on_the_words_of_m();
+    assert_eq!(v.left_out(2).await, [v.m.id, v.x.id]);
+
+    v.compared = vec![v.m.id];
+    assert!(v.left_out(2).await.is_empty());
+
+    v.alerts = vec![v.m.id];
+    assert_eq!(v.left_out(2).await, [v.m.id, v.x.id]);
+}
+
+// X signed nothing, so comparing X says who they are and not that they were let in.
+#[tokio::test]
+async fn whoever_was_compared_and_signed_no_version_does_not_count() {
+    let mut v = taken_on_the_words_of_m();
+    v.compared = vec![v.x.id];
+
+    assert_eq!(v.left_out(2).await, [v.m.id, v.x.id]);
+}
+
+#[tokio::test]
+async fn a_comparison_counts_only_for_the_keys_a_version_was_signed_with() {
+    let mut lost = taken_on_the_words_of_m();
+    lost.compared = vec![lost.m.id];
+    moved(&mut lost.m);
+    assert_eq!(lost.left_out(2).await, [lost.m.id, lost.x.id]);
+
+    for endorsed in [true, false] {
+        let mut other = taken_on_the_words_of_m();
+        other.compared = vec![other.m.id];
+        other.m.change_ik(2, endorsed);
+        assert_eq!(other.left_out(2).await, [other.m.id, other.x.id], "endorsed {endorsed}");
+    }
+}
+
+// C lost every computer and the recovery key. That is no rotation, and whoever they let in stays.
+#[tokio::test]
+async fn a_reset_leaves_nobody_out() {
+    let mut v = Vault::new().started();
+    v.objects.push(wrap(1, &key(), (&v.m, 1), (&v.x, 1)));
+    v.c.change_ik(2, false);
+    v.m.change_ik(2, false);
+
+    assert!(v.left_out(1).await.is_empty());
 }

@@ -1100,6 +1100,52 @@ async fn whoever_the_admin_confirmed_at_an_older_version_is_left_out_too() {
     assert_eq!((signer(&world), has(&world)), (Some(OWNER), false));
 }
 
+// No founder signed the key any more, and the Owner took it on the admin's words. Changing it for the next person mustn't
+// cost the admin and the editor theirs.
+#[tokio::test]
+async fn whoever_the_owner_compared_to_take_the_key_keeps_it() {
+    let (admin, editor) = (2, 4);
+    let confirm = |by, who| Step::Confirm { by, who };
+    let steps = [
+        confirm(CREATOR, admin),
+        Step::Sync(admin),
+        confirm(admin, editor),
+        Step::Sync(CREATOR),
+        Step::NewComputer(CREATOR),
+        Step::Reset(OWNER),
+        Step::Sync(OWNER),
+        Step::Role(CREATOR, None),
+        Step::Sync(admin),
+        confirm(admin, OWNER),
+        Step::Sync(OWNER),
+    ];
+    let mut world = World::new(true).await;
+    for step in steps {
+        world.take(step).await;
+    }
+    let moved = KeyRecordId::Member {
+        account: world.people[CREATOR].account,
+        av: Version::new(2).unwrap(),
+    };
+    let owner_of = ScopeOwner::Team(world.vault);
+    assert!(world.server.stored(owner_of, "key.member", &moved.to_wire()).is_some());
+    let signer = |world: &World| world.on_server().0.values().last().map(|signed| world.who(signed.by));
+    assert_eq!(signer(&world), Some(admin));
+
+    world.compare(OWNER, admin).await;
+    for _ in 0..2 {
+        world.sync(OWNER).await;
+    }
+
+    assert_eq!(signer(&world), Some(OWNER));
+    let given = world.on_server().1;
+    for who in [OWNER, admin, editor] {
+        let account = world.people[who].account;
+        assert!(given.iter().any(|(to, _)| *to == account), "{} lost it", NAMES[who]);
+    }
+    assert_eq!(world.broken, Vec::<String>::new());
+}
+
 fn recovered_after_confirming() -> [Step; 6] {
     let (admin, editor) = (2, 4);
     [

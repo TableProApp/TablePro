@@ -34,9 +34,17 @@ struct Vouch {
     stay: Option<usize>,
 }
 
+// A version `by` signed at `av`, in this stay of theirs.
+struct Signed {
+    by: AccountId,
+    av: Version,
+    stay: usize,
+}
+
 #[derive(Default)]
 struct Stays {
     stays: Vec<Stay>,
+    signed: Vec<Signed>,
 }
 
 impl Stays {
@@ -98,6 +106,13 @@ impl Stays {
             }
 
             let signer = now.get(&record.signer).copied();
+            if let Some(stay) = signer {
+                self.signed.push(Signed {
+                    by: record.signer,
+                    av: record.signer_av,
+                    stay,
+                });
+            }
             let own = |stay| Vouch {
                 by: record.signer,
                 av: record.signer_av,
@@ -131,8 +146,8 @@ impl Stays {
 }
 
 // The members on the roster with the version in force whom nothing this device holds vouches for any more. It works
-// outward from this account and from whoever started the key, so two people let in by a lost computer can't vouch for
-// each other.
+// outward from this account, whoever started the key, and whoever signed a version and was compared here, so two people
+// let in by a lost computer can't vouch for each other.
 pub(crate) async fn no_longer_vouched(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,
@@ -148,6 +163,11 @@ pub(crate) async fn no_longer_vouched(
     }
 
     let mut next: Vec<usize> = Vec::new();
+    for signed in &stays.signed {
+        if signed_as_compared(facts, signed).await? && !keys_changed_after(facts, signed.by, signed.av).await? {
+            next.push(signed.stay);
+        }
+    }
     let mut let_in: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (at, stay) in stays.stays.iter().enumerate() {
         if stay.account == book.me() {
@@ -183,7 +203,20 @@ pub(crate) async fn no_longer_vouched(
         .collect())
 }
 
-// Whether the account removed a computer or recovered after `av`. One under a recovery key it replaced since counts too.
+// Whether this person compared the key the version was signed under. One that key replaced doesn't count, endorsed or not:
+// a server can make up what came before a key (0163).
+async fn signed_as_compared(facts: &mut dyn TeamFacts, signed: &Signed) -> Result<bool, SyncError> {
+    let Some(pin) = facts.pin(signed.by).await?.filter(|pin| pin.compared && !pin.alert) else {
+        return Ok(false);
+    };
+    Ok(matches!(
+        facts.certificate(signed.by, signed.av).await?,
+        Some(Certificate::Usable(certificate)) if certificate.ik == pin.ik
+    ))
+}
+
+// Whether the account removed a computer or recovered after `av`. A reset is neither: most vaults would lose everyone
+// with their creator's (0163). One under a recovery key it replaced since counts too.
 async fn keys_changed_after(facts: &mut dyn TeamFacts, account: AccountId, av: Version) -> Result<bool, SyncError> {
     let later: Vec<Version> = facts
         .chain(account)

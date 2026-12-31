@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
+use tablepro_keys::encoding::{AccountId, TeamId, random_uuid, uuid_to_wire};
 use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::TeamLibraryControl;
@@ -385,6 +385,54 @@ async fn the_key_changes_right_after_someone_is_taken_out() {
     put().await.unwrap();
     t.other.pass().await;
     assert!(!holds(&t.other, vault).await);
+}
+
+// Another Admin took someone out a moment before, so the server refuses this device's change of the key: it still wraps it
+// to them. The next pass changes it without either.
+#[tokio::test]
+async fn two_people_taken_out_at_once_both_lose_the_key() {
+    let t = team().await;
+    t.server.check_recipients();
+    let fourth = new_account();
+    t.server.set_role(t.id, fourth, Some(Role::Member));
+    let fourth = signed_in(&t.server, fourth, "dev_fourth").await;
+    t.maker.pass().await;
+    for one in [&t.owner, &t.other, &fourth] {
+        compare(&t.maker, one.account).await;
+    }
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    for one in [&t.other, &fourth] {
+        let put = t.maker.sync.put_vault_person(vault, one.account, Role::Editor);
+        put.await.unwrap();
+    }
+    for device in [&t.maker, &t.maker, &t.other, &fourth] {
+        device.pass().await;
+    }
+    assert!(holds(&t.other, vault).await && holds(&fourth, vault).await);
+    let version = || async { t.maker.keys.team_keys(vault).await.unwrap().version.unwrap().get() };
+    let before = version().await;
+
+    t.server.set_role(vault, fourth.account, None);
+    t.maker
+        .sync
+        .remove_vault_person(vault, t.other.account, false)
+        .await
+        .unwrap();
+    assert_eq!(version().await, before);
+
+    t.maker.pass().await;
+    assert_eq!(version().await, before + 1);
+    let keys = t.maker.keys.team_keys(vault).await.unwrap();
+    for gone in [t.other.account, fourth.account] {
+        assert!(!keys.members.iter().any(|member| member.account == gone));
+        let to = format!(
+            "{}/team/{}/account/{}/1",
+            uuid_to_wire(vault.0),
+            before + 1,
+            gone.to_wire()
+        );
+        assert!(t.server.stored(ScopeOwner::Team(vault), "key.wrap", &to).is_none());
+    }
 }
 
 // Nobody else has the key yet, and leaving says so too.

@@ -460,15 +460,20 @@ async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
 
         pass(&t.owner, t.vault).await.unwrap();
 
+        let given = |version: u32| {
+            let vault = uuid_to_wire(t.vault.0);
+            let to = format!("{vault}/team/{version}/account/{}/1", other_id.to_wire());
+            t.server.stored(ScopeOwner::Team(t.vault), "key.wrap", &to).is_some()
+        };
+        assert_eq!(given(1), confirms);
         assert_eq!(version(&t.owner, t.vault).await, 2);
-        let to = format!("{}/team/2/account/{}/1", uuid_to_wire(t.vault.0), other_id.to_wire());
-        let given = t.server.stored(ScopeOwner::Team(t.vault), "key.wrap", &to);
-        assert!(given.is_none(), "confirms {confirms}");
+        assert!(!given(2), "confirms {confirms}");
         assert!(owes_a_rotation(&device).await);
         pass(&device, t.vault).await.unwrap();
         device.service.resume_rotation(v(2)).await.unwrap();
         assert!(!owes_a_rotation(&device).await, "confirms {confirms}");
         settled(&[&t.owner, &device], t.vault, if confirms { 3 } else { 2 }).await;
+        assert!(!given(3), "confirms {confirms}");
     }
 }
 
