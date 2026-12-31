@@ -1,0 +1,439 @@
+use std::collections::BTreeMap;
+
+use live_text::limits::{FORMAT, MAX_BEHIND};
+use live_text::{Batch, Delivery, Edit, Incoming, Purpose, Selection, Session, State, UndoStep, Writer};
+
+use crate::rng::Rng;
+use crate::slow::{Logged, rebuild};
+use crate::support::{apply, units};
+
+const PIECES: [&str; 14] = [
+    "a",
+    "b",
+    " ",
+    "\n",
+    "SELECT ",
+    "id = 1",
+    "😀",
+    "🇻🇳",
+    "👩‍👩‍👧",
+    "e\u{301}",
+    "ế",
+    "tiếng Việt",
+    "tie\u{302}\u{301}ng",
+    "\"\\\t",
+];
+
+#[derive(Clone)]
+struct Message {
+    from: Writer,
+    count: u64,
+    after: u64,
+    bytes: Vec<u8>,
+}
+
+struct Server {
+    log: Vec<Message>,
+    counts: BTreeMap<Writer, u64>,
+    floor: u64,
+    snapshot: (u64, String),
+}
+
+struct Stored {
+    state: State,
+    count: u64,
+    message: Option<Message>,
+}
+
+struct Device {
+    me: Writer,
+    session: Session,
+    editor: Vec<u16>,
+    count: u64,
+    message: Option<Message>,
+    stored: Stored,
+    offline_until: usize,
+}
+
+struct World {
+    rng: Rng,
+    base: String,
+    server: Server,
+    devices: Vec<Device>,
+    // Messages on their way to the server, with the moment each gets there.
+    up: Vec<(usize, Message)>,
+    // The writer, the position it wrote on, and the one the server asks for.
+    refusals: Vec<(usize, Writer, u64, u64)>,
+    now: usize,
+    hostile: bool,
+}
+
+pub struct Outcome {
+    pub batches: usize,
+    pub empty: usize,
+    pub refused: usize,
+    pub crashes: usize,
+    pub marks: usize,
+}
+
+pub fn run(seed: u64) -> Outcome {
+    let mut rng = Rng(seed);
+    let base: String = (0..rng.below(12)).map(|_| *rng.pick(&PIECES)).collect();
+    let people = rng.between(2, 8);
+    let hostile = rng.chance(30);
+    let steps = if rng.chance(5) { 2000 } else { rng.between(100, 500) };
+    let mut world = World {
+        server: Server {
+            log: Vec::new(),
+            counts: BTreeMap::new(),
+            floor: 0,
+            snapshot: (0, base.clone()),
+        },
+        rng,
+        base,
+        devices: Vec::new(),
+        up: Vec::new(),
+        refusals: Vec::new(),
+        now: 0,
+        hostile,
+    };
+    for _ in 0..people {
+        world.join();
+    }
+    let mut outcome = Outcome {
+        batches: 0,
+        empty: 0,
+        refused: 0,
+        crashes: 0,
+        marks: 0,
+    };
+    for _ in 0..steps {
+        world.now += 1;
+        world.arrive(&mut outcome);
+        let index = world.rng.below(world.devices.len());
+        world.act(index, &mut outcome);
+    }
+    world.settle(&mut outcome);
+    world.check(&mut outcome);
+    outcome
+}
+
+impl World {
+    fn join(&mut self) {
+        let me = Writer(u128::from(self.rng.next()) << 64 | u128::from(self.rng.next()));
+        let (at, text) = self.server.snapshot.clone();
+        let session = Session::join(me, FORMAT, at, &text).expect("a snapshot of ours");
+        self.devices.push(Device {
+            me,
+            editor: units(&text),
+            stored: Stored {
+                state: session.state(),
+                count: 0,
+                message: None,
+            },
+            session,
+            count: 0,
+            message: None,
+            offline_until: 0,
+        });
+    }
+
+    fn act(&mut self, index: usize, outcome: &mut Outcome) {
+        let online = self.devices[index].offline_until <= self.now;
+        match self.rng.below(100) {
+            0..40 => self.edit(index),
+            40..46 => self.undo(index),
+            46..68 if online => self.post(index, false),
+            68..92 if online => {
+                let most = self.rng.between(1, 12);
+                self.pull(index, most, outcome);
+            }
+            92..94 => self.devices[index].offline_until = self.now + self.rng.between(5, 120),
+            94..96 => self.crash(index, outcome),
+            96 if online => self.post(index, true),
+            97 if self.devices.len() < 8 => self.join(),
+            98 if self.hostile => self.intrude(),
+            99 => self.devices[index].store(),
+            _ => {}
+        }
+    }
+
+    fn edit(&mut self, index: usize) {
+        let device = &mut self.devices[index];
+        let length = device.editor.len();
+        let rng = &mut self.rng;
+        let mut edits = Vec::new();
+        let mut at = 0;
+        let wanted = if rng.chance(10) { rng.between(2, 5) } else { 1 };
+        for _ in 0..wanted {
+            let caret = device
+                .session
+                .selections()
+                .first()
+                .map(|selection| selection.head as usize);
+            let start = match caret {
+                Some(caret) if wanted == 1 && rng.chance(60) => caret,
+                _ => rng.between(at, length),
+            };
+            let delete = if rng.chance(35) {
+                rng.below(6).min(length - start)
+            } else {
+                0
+            };
+            let insert = if delete == 0 || rng.chance(30) {
+                *rng.pick(&PIECES)
+            } else {
+                ""
+            };
+            edits.push(Edit::new(start as u32, delete as u32, insert));
+            at = start + delete;
+        }
+        let caret = edits
+            .last()
+            .map(|edit| edits.iter().map(|edit| edit.insert.len()).sum::<usize>() + (edit.at + edit.delete) as usize)
+            .map(|end| end - edits.iter().map(|edit| edit.delete as usize).sum::<usize>())
+            .unwrap_or_default();
+        let step = *rng.pick(&[UndoStep::New, UndoStep::Joined, UndoStep::Joined, UndoStep::None]);
+        apply(&mut device.editor, &edits);
+        let corrections = device
+            .session
+            .edited(&edits, &[Selection::caret(caret as u32)], step)
+            .expect("an edit in the text");
+        apply(&mut device.editor, &corrections);
+        device.check();
+    }
+
+    fn undo(&mut self, index: usize) {
+        let device = &mut self.devices[index];
+        let edits = if self.rng.chance(70) {
+            device.session.undo()
+        } else {
+            device.session.redo()
+        };
+        apply(&mut device.editor, &edits.unwrap_or_default());
+        device.check();
+    }
+
+    fn post(&mut self, index: usize, mark: bool) {
+        let device = &mut self.devices[index];
+        if device.message.is_none() {
+            let purpose = if mark {
+                Purpose::Mark
+            } else if self.rng.chance(5) {
+                Purpose::Saving([7; 32])
+            } else {
+                Purpose::Typing
+            };
+            let Some(outgoing) = device.session.send(purpose).expect("sending is on") else {
+                return;
+            };
+            device.message = Some(Message {
+                from: device.me,
+                count: device.count + 1,
+                after: outgoing.after,
+                bytes: outgoing.batch.write().into_bytes(),
+            });
+            device.store();
+        }
+        // Lost, on its way, or there twice.
+        let copies = *self.rng.pick(&[0, 1, 1, 1, 1, 2]);
+        for _ in 0..copies {
+            let due = self.now + self.rng.below(30);
+            self.up.extend(device.message.clone().map(|message| (due, message)));
+        }
+    }
+
+    fn arrive(&mut self, outcome: &mut Outcome) {
+        let now = self.now;
+        for (_, message) in self.up.extract_if(.., |(due, _)| *due <= now).collect::<Vec<_>>() {
+            if self
+                .server
+                .counts
+                .get(&message.from)
+                .is_some_and(|count| *count >= message.count)
+            {
+                continue;
+            }
+            let behind = self.server.log.len() as u64 - message.after;
+            if message.after < self.server.floor || behind > MAX_BEHIND as u64 {
+                outcome.refused += 1;
+                if self.rng.chance(80) {
+                    let due = self.now + self.rng.below(20);
+                    let least = self.server.log.len().saturating_sub(MAX_BEHIND) as u64;
+                    let from = self.server.floor.max(least);
+                    self.refusals.push((due, message.from, message.after, from));
+                }
+                continue;
+            }
+            self.server.counts.insert(message.from, message.count);
+            if Batch::read(&message.bytes).is_ok_and(|batch| batch.mark) {
+                self.server.floor = self.server.log.len() as u64 + 1;
+                outcome.marks += 1;
+            }
+            self.server.log.push(message);
+        }
+        for (_, writer, after, from) in self.refusals.extract_if(.., |(due, ..)| *due <= now) {
+            for device in self.devices.iter_mut().filter(|device| device.me == writer) {
+                if device.message.as_ref().is_some_and(|message| message.after == after) {
+                    device.message = None;
+                    device.session.refused(from);
+                    device.store();
+                }
+            }
+        }
+    }
+
+    // A member's broken app, let through by a server that checks nothing.
+    fn intrude(&mut self) {
+        let length = self.server.log.len() as u64;
+        let rng = &mut self.rng;
+        let edits = [Edit::new(rng.below(40) as u32, rng.below(4) as u32, rng.pick(&PIECES))];
+        let batch = Batch {
+            change: live_text::Change::from_edits(64, &edits).expect("a change of 64 units"),
+            ..Batch::default()
+        };
+        let bytes = match rng.below(4) {
+            0 => b"{\"v\":1,\"c\":[[0,0,\"x\"]],\"extra\":1}".to_vec(),
+            _ => batch.write().into_bytes(),
+        };
+        self.server.log.push(Message {
+            from: Writer(u128::from(rng.next())),
+            count: 0,
+            after: rng.below(length as usize + 3) as u64,
+            bytes,
+        });
+    }
+
+    fn pull(&mut self, index: usize, most: usize, outcome: &mut Outcome) {
+        let device = &mut self.devices[index];
+        for _ in 0..most {
+            let number = device.session.position() + 1;
+            let Some(message) = self.server.log.get(number as usize - 1) else {
+                return;
+            };
+            let ours = message.from == device.me;
+            let incoming = Incoming {
+                from: message.from,
+                after: message.after,
+                batch: Batch::read(&message.bytes).ok(),
+            };
+            let mark = incoming.batch.as_ref().is_some_and(|batch| batch.mark);
+            let applied = device.session.receive(number, incoming).expect("the next number");
+            apply(&mut device.editor, &applied.edits);
+            if ours {
+                assert!(applied.counted, "our own batch {number} did not count");
+                assert_eq!(applied.edits, [], "our own batch {number} changed our text");
+                device.count = message.count;
+                device.message = None;
+                if mark && self.server.snapshot.0 < number {
+                    let text = device.session.snapshot_text().expect("the text at our mark");
+                    self.server.snapshot = (number, text);
+                }
+            }
+            outcome.empty += usize::from(!applied.counted);
+            device.check();
+        }
+    }
+
+    fn crash(&mut self, index: usize, outcome: &mut Outcome) {
+        outcome.crashes += 1;
+        let device = &mut self.devices[index];
+        device.session = Session::restore(device.stored.state.clone()).expect("a state of ours");
+        assert_eq!(device.session.state(), device.stored.state);
+        device.count = device.stored.count;
+        device.message = device.stored.message.clone();
+        device.editor = units(&device.session.text());
+    }
+
+    fn settle(&mut self, outcome: &mut Outcome) {
+        for round in 0.. {
+            assert!(round < 200, "the devices never came to rest");
+            self.now += 100;
+            self.arrive(outcome);
+            for index in 0..self.devices.len() {
+                self.pull(index, usize::MAX, outcome);
+                self.post(index, false);
+            }
+            let quiet = self.up.is_empty()
+                && self.refusals.is_empty()
+                && self.devices.iter().all(|device| {
+                    device.message.is_none()
+                        && device.session.delivery() == Delivery::UpToDate
+                        && device.session.position() == self.server.log.len() as u64
+                });
+            if quiet {
+                return;
+            }
+        }
+    }
+
+    fn check(&self, outcome: &mut Outcome) {
+        let log: Vec<Logged> = self
+            .server
+            .log
+            .iter()
+            .map(|message| Logged {
+                from: message.from,
+                after: message.after,
+                batch: Batch::read(&message.bytes).ok(),
+            })
+            .collect();
+        let slow = rebuild(&self.base, &log);
+        if self.devices.iter().any(|device| device.session.text() != slow.text) {
+            self.find_first_difference(&log);
+        }
+        let first = self.devices[0].session.state();
+        for device in &self.devices {
+            let state = device.session.state();
+            assert_eq!(device.session.text(), slow.text, "a device against the slow version");
+            assert_eq!(state.text, slow.text);
+            assert_eq!((state.position, state.floor), (first.position, first.floor));
+            // Someone who joined at the last mark has the same history as someone who was there before it.
+            assert_eq!(state.history, first.history);
+        }
+        outcome.batches = log.len();
+        outcome.empty = slow.counted.iter().filter(|counted| !**counted).count();
+    }
+}
+
+impl World {
+    fn find_first_difference(&self, log: &[Logged]) {
+        let mut follower = Session::join(Writer(0), FORMAT, 0, &self.base).expect("the base");
+        for (index, logged) in log.iter().enumerate() {
+            let number = index as u64 + 1;
+            let before = follower.text();
+            let incoming = Incoming {
+                from: logged.from,
+                after: logged.after,
+                batch: logged.batch.clone(),
+            };
+            let applied = follower.receive(number, incoming).expect("the next number");
+            let slow = rebuild(&self.base, &log[..=index]);
+            assert_eq!(
+                (follower.text(), applied.counted),
+                (slow.text, slow.counted[index]),
+                "batch {number} on {before:?}, written after {}: {:?}",
+                logged.after,
+                logged.batch,
+            );
+        }
+        println!("A follower agrees with the slow version, so a device went wrong with its own typing.");
+    }
+}
+
+impl Device {
+    fn store(&mut self) {
+        self.stored = Stored {
+            state: self.session.state(),
+            count: self.count,
+            message: self.message.clone(),
+        };
+    }
+
+    fn check(&self) {
+        assert_eq!(
+            self.session.text(),
+            String::from_utf16(&self.editor).expect("whole characters")
+        );
+    }
+}

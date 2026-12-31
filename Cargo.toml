@@ -11,6 +11,7 @@ members = [
     "core/crates/foreign-import",
     "core/crates/ghostty-vt-sys",
     "core/crates/keys",
+    "core/crates/live-text",
     "core/crates/mcp",
     "core/crates/net",
     "core/crates/process",

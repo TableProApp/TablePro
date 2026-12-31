@@ -1,0 +1,130 @@
+use live_text::limits::{FORMAT, MAX_CURSORS};
+use live_text::{Edit, Incoming, Selection, Session, UndoStep, Writer};
+
+use crate::rng::Rng;
+use crate::support::{deliver, post, replace, type_at};
+
+fn join(id: u128, text: &str) -> Session {
+    Session::join(Writer(id), FORMAT, 0, text).expect("a text that opens")
+}
+
+fn span(anchor: u32, head: u32) -> Selection {
+    Selection { anchor, head }
+}
+
+fn after_remote(text: &str, selection: Selection, at: u32, delete: u32, insert: &str) -> Selection {
+    let (mut mine, mut theirs) = (join(1, text), join(2, text));
+    mine.select(&[selection]);
+    replace(&mut theirs, at, delete, insert);
+    let batch = post(&mut theirs, Writer(2));
+    mine.receive(1, batch).expect("the next number");
+    mine.selections()[0]
+}
+
+#[test]
+fn a_selection_keeps_its_text_and_a_caret_stays_before_what_is_put_at_it() {
+    let text = "SELECT 1\nSELECT x";
+    assert_eq!(after_remote(text, span(9, 15), 0, 0, "-- a\n"), span(14, 20));
+    assert_eq!(after_remote(text, span(15, 9), 0, 0, "-- a\n"), span(20, 14));
+    assert_eq!(after_remote(text, span(9, 15), 9, 0, "ab"), span(11, 17));
+    assert_eq!(after_remote(text, span(9, 15), 15, 0, "ab"), span(9, 15));
+    assert_eq!(after_remote(text, span(9, 9), 9, 0, "ab"), span(9, 9));
+    assert_eq!(after_remote(text, span(9, 15), 11, 2, "ab"), span(9, 15));
+    assert_eq!(after_remote(text, span(9, 15), 7, 10, "ab"), span(9, 9));
+    assert_eq!(after_remote(text, span(17, 17), 0, 17, ""), span(0, 0));
+}
+
+#[test]
+fn a_cursor_for_a_newer_text_waits_for_it() {
+    let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
+    type_at(&mut theirs, 2, "cd");
+    let batch = post(&mut theirs, Writer(2));
+    theirs.receive(1, batch.clone()).expect("the next number");
+    mine.set_cursor(Writer(2), 1, vec![span(4, 4)]);
+    assert_eq!(mine.cursors().count(), 0);
+    let batch = Incoming {
+        batch: batch.batch.map(|mut batch| {
+            batch.selections.clear();
+            batch
+        }),
+        ..batch
+    };
+    type_at(&mut mine, 0, "x");
+    mine.receive(1, batch).expect("the next number");
+    assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
+    mine.drop_cursor(Writer(2));
+    assert_eq!(mine.cursors().count(), 0);
+}
+
+#[test]
+fn typing_brings_its_caret_and_presence_waits_for_the_typing() {
+    let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
+    type_at(&mut theirs, 1, "XY");
+    assert_eq!(theirs.presence(), None);
+    let batch = post(&mut theirs, Writer(2));
+    assert_eq!(theirs.presence(), None);
+    type_at(&mut mine, 0, "--");
+    deliver(&mut [&mut mine, &mut theirs], 1, &batch);
+    assert_eq!(theirs.presence(), Some((1, &[span(3, 3)][..])));
+    assert_eq!(mine.text(), "--aXYb");
+    assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
+}
+
+#[test]
+fn a_caret_that_comes_with_typing_moves_past_what_was_numbered_before() {
+    let (mut mine, mut theirs) = (join(1, "ab"), join(2, "ab"));
+    type_at(&mut mine, 0, "--");
+    type_at(&mut theirs, 1, "XY");
+    let (first, second) = (post(&mut mine, Writer(1)), post(&mut theirs, Writer(2)));
+    deliver(&mut [&mut mine, &mut theirs], 1, &first);
+    deliver(&mut [&mut mine, &mut theirs], 2, &second);
+    assert_eq!(mine.text(), "--aXYb");
+    assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(5, 5)][..])]);
+}
+
+// A message that comes late, for an old text, has to end where one that came in time was moved to.
+#[test]
+fn a_late_cursor_ends_where_an_early_one_was_moved_to() {
+    for seed in 0..500 {
+        let mut rng = Rng(seed);
+        let base = "SELECT id FROM people";
+        let (mut early, mut late, mut writer) = (join(1, base), join(2, base), join(3, base));
+        let at = rng.below(10) as u64;
+        let mut cursor = Vec::new();
+        for number in 1..=20 {
+            if number == at + 1 {
+                let length = writer.text().len();
+                let (anchor, head) = (rng.between(0, length) as u32, rng.between(0, length) as u32);
+                cursor = vec![span(anchor, head)];
+                early.set_cursor(Writer(9), at, cursor.clone());
+            }
+            let length = writer.text().len();
+            let start = rng.between(0, length);
+            let edit = Edit::new(start as u32, rng.below(4).min(length - start) as u32, "xy");
+            writer.edited(&[edit], &[], UndoStep::New).expect("an edit in the text");
+            let batch = post(&mut writer, Writer(3));
+            deliver(&mut [&mut early, &mut late, &mut writer], number, &batch);
+        }
+        late.set_cursor(Writer(9), at, cursor);
+        assert_eq!(
+            early.cursors().collect::<Vec<_>>(),
+            late.cursors().collect::<Vec<_>>(),
+            "seed {seed}"
+        );
+    }
+}
+
+#[test]
+fn cursors_nobody_can_place_are_left_out() {
+    let mut mine = join(1, "😀");
+    mine.set_cursor(Writer(2), 0, vec![span(0, 99)]);
+    mine.set_cursor(Writer(1), 0, vec![span(0, 0)]);
+    assert_eq!(mine.cursors().count(), 0);
+    mine.set_cursor(Writer(2), 0, vec![span(1, 1)]);
+    assert_eq!(mine.cursors().collect::<Vec<_>>(), [(Writer(2), &[span(0, 0)][..])]);
+    for id in 0..2 * MAX_CURSORS as u128 {
+        mine.set_cursor(Writer(id + 10), 0, vec![span(0, 0)]);
+        mine.set_cursor(Writer(id + 1000), 5, vec![span(0, 0)]);
+    }
+    assert!(mine.cursors().count() <= MAX_CURSORS);
+}

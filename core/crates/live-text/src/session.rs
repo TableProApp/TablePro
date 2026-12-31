@@ -1,0 +1,669 @@
+use std::collections::{BTreeMap, VecDeque};
+
+use crate::change::{Change, Edit};
+use crate::error::{EditError, JoinError, OutOfOrder, SendError, StateError, TextError};
+use crate::limits::{
+    FORMAT, MAX_BATCH_BYTES, MAX_BEHIND, MAX_CURSORS, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_SELECTIONS,
+    MAX_TEXT_BYTES,
+};
+use crate::selection::{Selection, move_all};
+use crate::shape::{First, Shape, Stick};
+use crate::text::{Text, check, is_high, is_low};
+use crate::undo::Steps;
+use crate::wire::Batch;
+
+// What a batch holds beside its edits: selections, a hash and the names.
+const ROOM_FOR_THE_REST: usize = 4096;
+
+const MOST_RETURNS: u32 = 2;
+
+/// One open tab: its session's UUID as a big-endian number. Everyone sorts two inserts at one place by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Writer(pub u128);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UndoStep {
+    New,
+    /// Goes on with the step before, as one run of typing.
+    Joined,
+    /// Not the person's own edit, such as text another app saved.
+    None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    Typing,
+    Mark,
+    /// Carries the hash of the text about to be saved. Text too long for one batch goes first, without the hash.
+    Saving([u8; 32]),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    UpToDate,
+    Waiting,
+    OnItsWay,
+    /// Our batches came back twice in a row, so no more are sent. The text is only on this device.
+    Stopped,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outgoing {
+    pub after: u64,
+    pub batch: Batch,
+}
+
+#[derive(Clone, Debug)]
+pub struct Incoming {
+    pub from: Writer,
+    pub after: u64,
+    /// `None` for one that does not open or does not read. It takes its number and changes nothing.
+    pub batch: Option<Batch>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Applied {
+    /// What the editor has to change. Empty for our own batch.
+    pub edits: Vec<Edit>,
+    pub counted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub after: u64,
+    pub change: Change,
+    pub mark: bool,
+    pub run: Vec<(u32, u32)>,
+}
+
+/// What a device stores to go on after a crash. The undo list and the cursors are not in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct State {
+    pub format: u32,
+    pub me: Writer,
+    pub position: u64,
+    pub floor: u64,
+    pub text: String,
+    pub history: Vec<(Writer, Shape)>,
+    pub sent: Option<Sent>,
+    pub unsent: Change,
+    pub run: Vec<(u32, u32)>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Cursor {
+    shown: Vec<Selection>,
+    // For a text that has not arrived yet.
+    waiting: Option<(u64, Vec<Selection>)>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Session {
+    me: Writer,
+    position: u64,
+    // The last mark, or where we joined.
+    floor: u64,
+    // The text at `position`. `local` has our own edits on top: first `sent`, then `unsent`.
+    numbered: Text,
+    local: Text,
+    // The batches since `floor`, `MAX_BEHIND` at most.
+    history: VecDeque<(Writer, Shape)>,
+    sent: Option<Sent>,
+    unsent: Change,
+    // Our last typing before `unsent`, as ranges of the text `unsent` starts from, sorted by their ends.
+    run: Vec<(u32, u32)>,
+    returns: u32,
+    // Where the server's last refusal said to go on from.
+    send_from: u64,
+    steps: Steps,
+    selections: Vec<Selection>,
+    cursors: BTreeMap<Writer, Cursor>,
+}
+
+impl Session {
+    /// Starts a log from a text.
+    pub fn open(me: Writer, text: &str) -> Result<Self, TextError> {
+        Text::new(text, MAX_TEXT_BYTES).map(|text| Self::at(me, 0, text))
+    }
+
+    /// Joins a log at its base, or at a snapshot.
+    pub fn join(me: Writer, format: u32, position: u64, text: &str) -> Result<Self, JoinError> {
+        if format != FORMAT {
+            return Err(JoinError::UnknownFormat);
+        }
+        if position > MAX_NUMBER {
+            return Err(JoinError::BadPosition);
+        }
+        Ok(Self::at(me, position, Text::new(text, MAX_MERGED_BYTES)?))
+    }
+
+    pub fn restore(state: State) -> Result<Self, StateError> {
+        if state.format != FORMAT {
+            return Err(StateError::UnknownFormat);
+        }
+        let numbered = Text::new(&state.text, MAX_MERGED_BYTES)?;
+        let kept = state
+            .position
+            .checked_sub(state.floor)
+            .map(|n| n.min(MAX_BEHIND as u64));
+        let mut length = state
+            .history
+            .first()
+            .map_or(numbered.len(), |(_, shape)| shape.before());
+        let follows = state.history.iter().all(|(_, shape)| {
+            let fits = shape.before() == length;
+            length = shape.after();
+            fits
+        });
+        if kept != Some(state.history.len() as u64)
+            || !follows
+            || length != numbered.len()
+            || state.position > MAX_NUMBER
+        {
+            return Err(StateError::Inconsistent);
+        }
+        let mut session = Self::at(state.me, state.position, numbered);
+        if let Some(sent) = &state.sent {
+            session.put_back(&sent.change)?;
+            check_run(&sent.run, session.numbered.len())?;
+            if sent.after > state.position || (sent.mark && !sent.change.is_empty()) {
+                return Err(StateError::Inconsistent);
+            }
+        }
+        check_run(&state.run, session.local.len())?;
+        session.put_back(&state.unsent)?;
+        session.floor = state.floor;
+        session.history = state.history.into();
+        session.sent = state.sent;
+        session.unsent = state.unsent;
+        session.run = state.run;
+        Ok(session)
+    }
+
+    pub fn state(&self) -> State {
+        State {
+            format: FORMAT,
+            me: self.me,
+            position: self.position,
+            floor: self.floor,
+            text: self.numbered.to_string(),
+            history: self.history.iter().cloned().collect(),
+            sent: self.sent.clone(),
+            unsent: self.unsent.clone(),
+            run: self.run.clone(),
+        }
+    }
+
+    pub fn position(&self) -> u64 {
+        self.position
+    }
+
+    /// The text in the editor.
+    pub fn text(&self) -> String {
+        self.local.to_string()
+    }
+
+    /// The text for a snapshot. Only at a mark, since a newcomer cannot place a batch written before it.
+    pub fn snapshot_text(&self) -> Option<String> {
+        (self.position == self.floor).then(|| self.numbered.to_string())
+    }
+
+    pub fn delivery(&self) -> Delivery {
+        if self.sent.as_ref().is_some_and(|sent| !sent.mark) {
+            Delivery::OnItsWay
+        } else if self.unsent.is_empty() {
+            Delivery::UpToDate
+        } else if self.returns >= MOST_RETURNS {
+            Delivery::Stopped
+        } else {
+            Delivery::Waiting
+        }
+    }
+
+    /// Takes a change the person made in the editor. Returns what the editor has to correct when the change cut a
+    /// surrogate pair, which is almost never. After an error the session has not taken the change: put the editor back
+    /// or leave.
+    pub fn edited(&mut self, edits: &[Edit], selections: &[Selection], step: UndoStep) -> Result<Vec<Edit>, EditError> {
+        let (edits, corrections) = with_whole_pairs(&self.local, edits)?;
+        let change = Change::from_edits(self.local.len(), &edits)?;
+        let bytes = self.local.bytes_after(&change.shape, &change.inserted);
+        if bytes > MAX_MERGED_BYTES && bytes > self.local.bytes() {
+            return Err(TextError::TooLong.into());
+        }
+        if !change.is_empty() {
+            match step {
+                UndoStep::None => self.steps.pass(&change.shape),
+                _ => self.steps.record(change.inverse(&self.local), step == UndoStep::Joined),
+            }
+            self.apply_own(&change);
+        }
+        self.select(selections);
+        Ok(corrections)
+    }
+
+    pub fn select(&mut self, selections: &[Selection]) {
+        let length = self.local.len();
+        self.selections = selections
+            .iter()
+            .filter(|selection| selection.fits(length))
+            .take(MAX_SELECTIONS)
+            .copied()
+            .collect();
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.steps.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.steps.can_redo()
+    }
+
+    /// Returns what the editor has to change, or nothing when there is no step left.
+    pub fn undo(&mut self) -> Option<Vec<Edit>> {
+        let step = self.steps.take_undo()?;
+        self.steps.put_redo(step.inverse(&self.local));
+        self.apply_own(&step);
+        Some(step.edits())
+    }
+
+    pub fn redo(&mut self) -> Option<Vec<Edit>> {
+        let step = self.steps.take_redo()?;
+        self.steps.put_undo(step.inverse(&self.local));
+        self.apply_own(&step);
+        Some(step.edits())
+    }
+
+    /// The next batch, or nothing when one is on its way or there is nothing to send. Store the state before it goes
+    /// out, and send the same bytes again until the server answers.
+    pub fn send(&mut self, purpose: Purpose) -> Result<Option<Outgoing>, SendError> {
+        if self.sent.is_some() || self.position < self.send_from {
+            return Ok(None);
+        }
+        let mark = purpose == Purpose::Mark;
+        if !mark {
+            if self.unsent.is_empty() && purpose == Purpose::Typing {
+                return Ok(None);
+            }
+            if self.delivery() == Delivery::Stopped {
+                return Err(SendError::Stopped);
+            }
+            if self.local.bytes() > MAX_TEXT_BYTES && self.local.bytes() > self.numbered.bytes() {
+                return Err(SendError::TooLong);
+            }
+        }
+        let run = self.run.clone();
+        let change = if mark {
+            Change::identity(self.numbered.len())
+        } else {
+            let unsent = std::mem::take(&mut self.unsent);
+            let (mut now, later) = unsent.split(MAX_BATCH_BYTES - ROOM_FOR_THE_REST, MAX_EDITS);
+            now.shape.mark_continued(&self.run);
+            self.run = run_after(&self.run, &now.shape);
+            self.unsent = later;
+            now
+        };
+        let whole = self.unsent.is_empty();
+        let batch = Batch {
+            change: change.clone(),
+            selections: if whole { self.selections.clone() } else { Vec::new() },
+            saving: match purpose {
+                Purpose::Saving(hash) if whole => Some(hash),
+                _ => None,
+            },
+            mark,
+        };
+        self.sent = Some(Sent {
+            after: self.position,
+            change,
+            mark,
+            run,
+        });
+        Ok(Some(Outgoing {
+            after: self.position,
+            batch,
+        }))
+    }
+
+    /// The server gave our batch no number, because it was written before a mark or too far behind. `from` is the first
+    /// position it takes one from. The next batch waits for that text and is built on it. A refusal that names no newer
+    /// position has no such reason, and counts as a batch that came back.
+    pub fn refused(&mut self, from: u64) {
+        if let Some(sent) = self.sent.take() {
+            self.send_from = from;
+            self.returns += u32::from(from <= sent.after && !sent.change.is_empty());
+            self.give_back(sent);
+        }
+    }
+
+    /// Takes batch `number`, our own ones too. They have to come in order, without a gap.
+    pub fn receive(&mut self, number: u64, incoming: Incoming) -> Result<Applied, OutOfOrder> {
+        let expected = self.position + 1;
+        if number != expected {
+            return Err(OutOfOrder { expected });
+        }
+        let from = incoming.from;
+        let placed = incoming.batch.and_then(|batch| self.place(from, incoming.after, batch));
+        let ours = from == self.me && self.sent.as_ref().is_some_and(|sent| sent.after == incoming.after);
+        if ours && let Some(sent) = self.sent.take() {
+            match &placed {
+                Some(batch) if batch.change == sent.change && batch.mark == sent.mark => {
+                    self.returns = 0;
+                    self.number(from, &sent.change, sent.mark);
+                    self.show_waiting_cursors();
+                    return Ok(Applied {
+                        edits: Vec::new(),
+                        counted: true,
+                    });
+                }
+                _ => {
+                    self.returns += u32::from(!sent.change.is_empty());
+                    self.give_back(sent);
+                }
+            }
+        }
+        let Some(batch) = placed else {
+            self.number(from, &Change::identity(self.numbered.len()), false);
+            self.show_waiting_cursors();
+            return Ok(Applied {
+                edits: Vec::new(),
+                counted: false,
+            });
+        };
+        let edits = self.pass_ours(from, batch.change.clone());
+        self.number(from, &batch.change, batch.mark);
+        self.show_waiting_cursors();
+        if !batch.selections.is_empty() {
+            self.show_cursor(from, batch.selections);
+        }
+        Ok(Applied { edits, counted: true })
+    }
+
+    /// Our selections for the others, at a numbered text. Nothing while typing of ours is not numbered: the batch
+    /// brings them.
+    pub fn presence(&self) -> Option<(u64, &[Selection])> {
+        let numbered = self.unsent.is_empty() && self.sent.as_ref().is_none_or(|sent| sent.change.is_empty());
+        numbered.then_some((self.position, self.selections.as_slice()))
+    }
+
+    /// Someone's selections in the text at `at`. A newer text's wait for it.
+    pub fn set_cursor(&mut self, from: Writer, at: u64, mut selections: Vec<Selection>) {
+        selections.truncate(MAX_SELECTIONS);
+        let Some(behind) = self.position.checked_sub(at) else {
+            if let Some(cursor) = self.cursor(from) {
+                cursor.waiting = Some((at, selections));
+            }
+            return;
+        };
+        let Some(start) = usize::try_from(behind)
+            .ok()
+            .and_then(|behind| self.history.len().checked_sub(behind))
+        else {
+            return;
+        };
+        let length = self.length_at(start);
+        if selections.iter().any(|selection| !selection.fits(length)) {
+            return;
+        }
+        for (_, shape) in self.history.range(start..) {
+            move_all(&mut selections, shape);
+        }
+        self.show_cursor(from, selections);
+    }
+
+    pub fn drop_cursor(&mut self, from: Writer) {
+        self.cursors.remove(&from);
+    }
+
+    pub fn cursors(&self) -> impl Iterator<Item = (Writer, &[Selection])> {
+        self.cursors
+            .iter()
+            .filter(|(_, cursor)| !cursor.shown.is_empty())
+            .map(|(writer, cursor)| (*writer, cursor.shown.as_slice()))
+    }
+
+    pub fn selections(&self) -> &[Selection] {
+        &self.selections
+    }
+
+    fn at(me: Writer, position: u64, text: Text) -> Self {
+        Self {
+            me,
+            position,
+            floor: position,
+            local: text.clone(),
+            unsent: Change::identity(text.len()),
+            numbered: text,
+            history: VecDeque::new(),
+            sent: None,
+            run: Vec::new(),
+            returns: 0,
+            send_from: 0,
+            steps: Steps::default(),
+            selections: Vec::new(),
+            cursors: BTreeMap::new(),
+        }
+    }
+
+    fn put_back(&mut self, change: &Change) -> Result<(), StateError> {
+        let inserted: u32 = change.shape.ops().iter().map(|op| op.insert).sum();
+        if change.shape.before() != self.local.len()
+            || inserted as usize != change.inserted.len()
+            || !self.local.keeps_pairs(&change.shape)
+        {
+            return Err(StateError::Inconsistent);
+        }
+        check(&change.inserted)?;
+        self.local.apply(&change.shape, &change.inserted);
+        Ok(())
+    }
+
+    fn length_at(&self, start: usize) -> u32 {
+        self.history
+            .get(start)
+            .map_or(self.numbered.len(), |(_, shape)| shape.before())
+    }
+
+    // Every device gives the same answer here, from the log alone. `None` counts as empty. A batch written on a text
+    // before the history, so before the last mark or more than `MAX_BEHIND` back, is one of those.
+    fn place(&self, from: Writer, after: u64, mut batch: Batch) -> Option<Batch> {
+        let behind = usize::try_from(self.position.checked_sub(after)?).ok()?;
+        let start = self.history.len().checked_sub(behind)?;
+        let mut shape = batch.change.shape.fitted_to(self.length_at(start))?;
+        if batch.selections.iter().any(|selection| !selection.fits(shape.after())) {
+            batch.selections.clear();
+        }
+        for (writer, earlier) in self.history.range(start..) {
+            let (earlier, moved) = Shape::rebase(earlier, &shape, sorted(*writer, from));
+            move_all(&mut batch.selections, &earlier);
+            shape = moved;
+        }
+        let fits = self.numbered.keeps_pairs(&shape)
+            && self.numbered.bytes_after(&shape, &batch.change.inserted) <= MAX_MERGED_BYTES;
+        batch.change.shape = shape;
+        fits.then_some(batch)
+    }
+
+    fn number(&mut self, from: Writer, change: &Change, mark: bool) {
+        self.numbered.apply(&change.shape, &change.inserted);
+        self.position += 1;
+        self.history.push_back((from, change.shape.clone()));
+        if mark {
+            self.floor = self.position;
+            self.history.clear();
+        }
+        if self.history.len() > MAX_BEHIND {
+            self.history.pop_front();
+        }
+    }
+
+    // Takes a change of the numbered text past our own edits and into the editor's text.
+    fn pass_ours(&mut self, from: Writer, mut change: Change) -> Vec<Edit> {
+        let first = sorted(from, self.me);
+        if let Some(sent) = &mut self.sent {
+            sent.run = run_moved(&sent.run, &change.shape);
+            change.pass(&mut sent.change, first);
+        }
+        self.unsent.shape.mark_continued(&self.run);
+        self.run = run_moved(&self.run, &change.shape);
+        change.pass(&mut self.unsent, first);
+        self.local.apply(&change.shape, &change.inserted);
+        self.steps.pass(&change.shape);
+        move_all(&mut self.selections, &change.shape);
+        self.move_cursors(&change.shape);
+        change.edits()
+    }
+
+    fn apply_own(&mut self, change: &Change) {
+        self.local.apply(&change.shape, &change.inserted);
+        self.unsent = self.unsent.then(change);
+        if self.unsent.is_empty() && self.sent.is_none() {
+            self.returns = 0;
+        }
+        move_all(&mut self.selections, &change.shape);
+        self.move_cursors(&change.shape);
+    }
+
+    fn give_back(&mut self, sent: Sent) {
+        self.unsent = sent.change.then(&self.unsent);
+        self.run = sent.run;
+    }
+
+    fn cursor(&mut self, from: Writer) -> Option<&mut Cursor> {
+        let full = self.cursors.len() >= MAX_CURSORS && !self.cursors.contains_key(&from);
+        (from != self.me && !full).then(|| self.cursors.entry(from).or_default())
+    }
+
+    // `selections` are in the numbered text.
+    fn show_cursor(&mut self, from: Writer, mut selections: Vec<Selection>) {
+        if let Some(sent) = &self.sent {
+            move_all(&mut selections, &sent.change.shape);
+        }
+        move_all(&mut selections, &self.unsent.shape);
+        for selection in &mut selections {
+            for end in [&mut selection.anchor, &mut selection.head] {
+                *end -= u32::from(self.local.splits_a_pair(*end));
+            }
+        }
+        if let Some(cursor) = self.cursor(from) {
+            cursor.shown = selections;
+        }
+    }
+
+    fn show_waiting_cursors(&mut self) {
+        let position = self.position;
+        let due: Vec<_> = self
+            .cursors
+            .iter_mut()
+            .filter(|(_, cursor)| cursor.waiting.as_ref().is_some_and(|(at, _)| *at <= position))
+            .filter_map(|(writer, cursor)| cursor.waiting.take().map(|(at, selections)| (*writer, at, selections)))
+            .collect();
+        for (writer, at, selections) in due {
+            self.set_cursor(writer, at, selections);
+        }
+    }
+
+    fn move_cursors(&mut self, shape: &Shape) {
+        for cursor in self.cursors.values_mut() {
+            move_all(&mut cursor.shown, shape);
+        }
+    }
+}
+
+fn sorted(earlier: Writer, later: Writer) -> First {
+    if earlier <= later { First::Left } else { First::Right }
+}
+
+fn run_moved(run: &[(u32, u32)], shape: &Shape) -> Vec<(u32, u32)> {
+    run.iter()
+        .map(|(start, end)| (shape.moved(*start, Stick::After), shape.moved(*end, Stick::Before)))
+        .filter(|(start, end)| start < end)
+        .collect()
+}
+
+fn run_after(run: &[(u32, u32)], shape: &Shape) -> Vec<(u32, u32)> {
+    let moved = run_moved(run, shape);
+    let typed: Vec<_> = shape
+        .inserted()
+        .map(|(start, end)| {
+            let whole = moved.binary_search_by_key(&start, |(_, end)| *end);
+            (whole.map_or(start, |index| moved[index].0), end)
+        })
+        .collect();
+    if typed.is_empty() { moved } else { typed }
+}
+
+fn check_run(run: &[(u32, u32)], length: u32) -> Result<(), StateError> {
+    let mut last = 0;
+    for (start, end) in run {
+        if start >= end || *end < last || *end > length {
+            return Err(StateError::Inconsistent);
+        }
+        last = *end;
+    }
+    Ok(())
+}
+
+// Widens edits that cut a surrogate pair. The second list takes the editor from the text it made to ours.
+fn with_whole_pairs(text: &Text, edits: &[Edit]) -> Result<(Vec<Edit>, Vec<Edit>), EditError> {
+    let mut joined: Vec<Edit> = Vec::with_capacity(edits.len());
+    let mut at = 0;
+    for edit in edits {
+        let end = edit.at.checked_add(edit.delete).ok_or(EditError::BadPosition)?;
+        if edit.at < at || end > text.len() {
+            return Err(EditError::BadPosition);
+        }
+        match joined.last_mut() {
+            Some(last) if at == edit.at && text.splits_a_pair(at) => {
+                last.delete += edit.delete;
+                last.insert.extend_from_slice(&edit.insert);
+            }
+            _ => joined.push(edit.clone()),
+        }
+        at = end;
+    }
+    let mut corrections = Vec::new();
+    let mut moved = 0i64;
+    for edit in &mut joined {
+        let (left, right) = (text.splits_a_pair(edit.at), text.splits_a_pair(edit.at + edit.delete));
+        if left || right {
+            let pure = edit.delete == 0;
+            edit.at -= u32::from(left);
+            edit.delete += u32::from(left) + u32::from(right);
+            let old = text.slice(edit.at, edit.delete);
+            let mut theirs = Vec::with_capacity(edit.insert.len() + 2);
+            theirs.extend(old.first().filter(|_| left));
+            theirs.extend_from_slice(&edit.insert);
+            theirs.extend(old.last().filter(|_| right));
+            edit.insert = if check(&theirs).is_ok() {
+                theirs.clone()
+            } else if pure {
+                [old, &edit.insert].concat()
+            } else {
+                without_halves(&theirs, left, right)
+            };
+            if edit.insert != theirs {
+                corrections.push(Edit {
+                    at: u32::try_from(i64::from(edit.at) + moved).map_err(|_| EditError::BadPosition)?,
+                    delete: theirs.len() as u32,
+                    insert: edit.insert.clone(),
+                });
+            }
+            moved += theirs.len() as i64 - i64::from(edit.delete);
+        } else {
+            moved += edit.insert.len() as i64 - i64::from(edit.delete);
+        }
+    }
+    Ok((joined, corrections))
+}
+
+fn without_halves(units: &[u16], left: bool, right: bool) -> Vec<u16> {
+    let mut units = units.to_vec();
+    if right && !units.iter().rev().nth(1).is_some_and(|unit| is_high(*unit)) {
+        units.pop();
+    }
+    if left && !units.get(1).is_some_and(|unit| is_low(*unit)) {
+        units.remove(0);
+    }
+    units
+}
