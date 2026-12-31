@@ -423,7 +423,7 @@ impl KeyService {
             if row.holders.is_empty() {
                 return Ok(Some(VaultKey::Reading));
             }
-            // The next version is there, and nothing is written under this one any more.
+            // The next version is there, and an honest server takes nothing under this one any more.
             if let Some((account, _)) = book.held_behind_key_change(&mut facts).await? {
                 return Ok(Some(self.on_alert(&mut *facts.txn, account).await?));
             }
