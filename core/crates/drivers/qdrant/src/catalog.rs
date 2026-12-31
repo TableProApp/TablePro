@@ -65,8 +65,8 @@ pub(crate) async fn columns(
             stop,
         )
         .await?;
-    let result = answer.result(RequestStage::Statement)?;
-    Ok(point::columns(&point::points_of(&result)))
+    let raw = answer.result_raw(RequestStage::Statement)?;
+    Ok(point::columns(&point::points_of(&raw)))
 }
 
 /// The count the collection's metadata keeps.

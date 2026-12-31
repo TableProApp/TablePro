@@ -6,6 +6,7 @@ use tablepro_net::http::{HttpRoute, RequestStage};
 use tablepro_net::tls::CertificateRequests;
 
 use crate::client::SurrealClient;
+use crate::rpc::Variables;
 use crate::scope::Scope;
 use crate::server_version;
 
@@ -85,13 +86,9 @@ impl SurrealEndpoint {
 
     /// A trivial query on a request of its own, for the health probe.
     pub(crate) async fn check(&self, bound: Duration) -> Result<(), DriverError> {
-        #[expect(
-            clippy::disallowed_types,
-            reason = "empty bindings object; the probe takes no parameters"
-        )]
         let checking = self
             .client
-            .query(RequestStage::Statement, &self.scope, "RETURN 1;", serde_json::json!({}));
+            .query(RequestStage::Statement, &self.scope, "RETURN 1;", Variables::new());
         match tokio::time::timeout(bound, checking).await {
             Ok(outcome) => outcome.map(|_| ()),
             Err(_) => Err(DriverError::Timeout {

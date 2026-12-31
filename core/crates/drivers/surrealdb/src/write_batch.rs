@@ -11,7 +11,7 @@ use tablepro_core::{DriverError, SessionFate, StopRequest, WriteBatch, WriteLedg
 use tablepro_net::http::RequestStage;
 
 use crate::endpoint::SurrealEndpoint;
-use crate::execute::run_statement;
+use crate::execute::{as_value, run_statement};
 use crate::scope::Scope;
 
 pub(crate) async fn run(
@@ -29,7 +29,7 @@ pub(crate) async fn run(
         prove(&endpoint, &scope, ledger, index, step).await?;
         ledger.statement_sending(index);
         let affected = match run_statement(&endpoint, &scope, &step.statement, RequestStage::Statement).await {
-            Ok(result) => affected_count(&result),
+            Ok(result) => affected_count(&as_value(&result)),
             Err(error) => return Err(failure(ledger, index, error)),
         };
         if let Some(expected) = expected_rows(&step.guard)
@@ -56,7 +56,7 @@ async fn prove(
     };
     match run_statement(endpoint, scope, probe, RequestStage::Statement).await {
         Ok(result) => {
-            let actual = affected_count(&result);
+            let actual = affected_count(&as_value(&result));
             match actual == expected {
                 true => Ok(()),
                 false => Err(ledger.guard_failed(index, expected, actual, SessionFate::RolledBack)),
