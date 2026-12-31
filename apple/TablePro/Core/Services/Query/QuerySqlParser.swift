@@ -163,9 +163,10 @@ struct TableNameReading: Equatable, Sendable {
         QuerySqlParser.extractTableName(from: sql, dialect: dialect, readings: readings, browseSchema: browseSchema)
     }
 
-    // A subquery can put another table's values in a column, so then no one table is named and rules match by column.
-    func maskingTable(in sql: String, reading tableName: String?, by policy: MaskingPolicy) -> String? {
-        guard !policy.isEmpty, let tableName else { return tableName }
-        return SelectSourceTableParser.hasSubquery(in: sql, dialect: dialect, readings: readings) ? nil : tableName
+    // The tables a result's columns are matched against. A subquery can put another table's values in a column, so
+    // then the rules also match by column name alone.
+    func maskingTables(in sql: String, reading tableName: String?, by policy: MaskingPolicy) -> [String?] {
+        guard !policy.isEmpty, let tableName else { return [tableName] }
+        return SelectSourceTableParser.hasSubquery(in: sql, dialect: dialect, readings: readings) ? [tableName, nil] : [tableName]
     }
 }

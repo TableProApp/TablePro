@@ -1,5 +1,6 @@
 import Foundation
 @testable import TablePro
+import TableProPluginKit
 import Testing
 
 @MainActor
@@ -80,6 +81,43 @@ struct ExportStagingTests {
 
             #expect(files.map(\.lastPathComponent) == ["orders.csv"])
             #expect(try contents(of: folder) == ["orders.csv": "new"])
+        }
+    }
+
+    @Test("A link is written through, and stays a link")
+    func linkedFileIsReplacedWhereItIs() async throws {
+        try await withFolder { folder in
+            let elsewhere = folder.appendingPathComponent("elsewhere")
+            try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+            let real = elsewhere.appendingPathComponent("real.csv")
+            try Data("old".utf8).write(to: real)
+            let link = folder.appendingPathComponent("orders.csv")
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+
+            let files = try await ExportStaging.write(to: link, confirmingReplacementOf: { _ in false }) { url in
+                try write("new", named: "orders.csv", beside: url)
+            }
+
+            #expect(files.map(\.lastPathComponent) == ["orders.csv"])
+            #expect(try contents(of: elsewhere) == ["real.csv": "new"])
+            #expect((try? FileManager.default.destinationOfSymbolicLink(atPath: link.path)) != nil)
+        }
+    }
+
+    @Test("A write error names the file the person chose, not the temporary one")
+    func writeErrorNamesTheChosenFile() async throws {
+        try await withFolder { folder in
+            let destination = folder.appendingPathComponent("orders.csv")
+            let error = await #expect(throws: PluginExportError.self) {
+                _ = try await ExportStaging.write(to: destination, confirmingReplacementOf: { _ in true }) { url in
+                    throw PluginExportError.fileWriteFailed(url.path)
+                }
+            }
+            guard case .fileWriteFailed(let path)? = error else {
+                Issue.record("The error changed kind")
+                return
+            }
+            #expect(path == destination.path)
         }
     }
 

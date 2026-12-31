@@ -201,14 +201,14 @@ extension QueryExecutionCoordinator {
         let tab = parent.tabManager.tabs.first { $0.id == tabId }
         let keepsReveal = tab?.revealsMaskedValues == true && tab?.tableContext.tableName == tableName
         let policy = keepsReveal ? MaskingPolicy.none : parent.maskingPolicy
-        let maskingTable = tab?.tabType == .table
-            ? tableName
-            : parent.tableNameReading.maskingTable(in: sql, reading: tableName, by: policy)
+        let maskingTables = tab?.tabType == .table
+            ? [tableName]
+            : parent.tableNameReading.maskingTables(in: sql, reading: tableName, by: policy)
         return TableRows.RowShape(
             columns: columns,
-            masks: policy.columnMasks(table: maskingTable, columns: columns, columnTypes: columnTypes),
+            masks: policy.columnMasks(tables: maskingTables, columns: columns, columnTypes: columnTypes),
             exportPolicy: policy,
-            exportTable: maskingTable
+            exportTable: tableName
         )
     }
 

@@ -25,7 +25,7 @@ struct ExportDataSourceAdapterTransactionTests {
     private func statementsSent(
         whileSessionIs state: PluginSessionTransactionState,
         lastSeenOpen: Bool = false
-    ) async throws -> [String] {
+    ) async throws -> (statements: [String], warnings: Int) {
         let driver = SessionDriver(state: state)
         let source = ExportDataSourceAdapter(
             driver: PluginDriverAdapter(connection: TestFixtures.makeConnection(type: .mysql), pluginDriver: driver),
@@ -35,7 +35,7 @@ struct ExportDataSourceAdapterTransactionTests {
         for statement in Self.snapshot {
             _ = try await source.execute(query: statement)
         }
-        return driver.statements
+        return (driver.statements, source.snapshotWarnings.count)
     }
 
     @Test(
@@ -43,17 +43,17 @@ struct ExportDataSourceAdapterTransactionTests {
         arguments: [PluginSessionTransactionState.inTransaction, .abortedTransaction, .holdsSessionLocks]
     )
     func leavesTheUserTransactionOpen(_ state: PluginSessionTransactionState) async throws {
-        #expect(try await statementsSent(whileSessionIs: state) == ["SELECT 1"])
+        #expect(try await statementsSent(whileSessionIs: state) == (["SELECT 1"], 1))
     }
 
     @Test("A session that doesn't answer is left alone while the app last saw a transaction on it")
     func unansweredStateFallsBackToTheLastOneSeen() async throws {
-        #expect(try await statementsSent(whileSessionIs: .unknown, lastSeenOpen: true) == ["SELECT 1"])
-        #expect(try await statementsSent(whileSessionIs: .idle, lastSeenOpen: true) == Self.snapshot)
+        #expect(try await statementsSent(whileSessionIs: .unknown, lastSeenOpen: true) == (["SELECT 1"], 1))
+        #expect(try await statementsSent(whileSessionIs: .idle, lastSeenOpen: true) == (Self.snapshot, 0))
     }
 
     @Test("An idle session holds the export's snapshot", arguments: [PluginSessionTransactionState.idle, .unknown])
     func opensItsOwnSnapshot(_ state: PluginSessionTransactionState) async throws {
-        #expect(try await statementsSent(whileSessionIs: state) == Self.snapshot)
+        #expect(try await statementsSent(whileSessionIs: state) == (Self.snapshot, 0))
     }
 }

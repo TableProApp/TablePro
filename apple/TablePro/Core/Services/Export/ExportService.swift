@@ -287,7 +287,8 @@ final class ExportService: ObservableObject {
 
         state.processedRows = progress.processedRows
 
-        state.warnings = result.warnings + dataSource.cappedTableWarnings + dataSource.unreadableTextWarnings
+        state.warnings = result.warnings + dataSource.snapshotWarnings + dataSource.cappedTableWarnings
+            + dataSource.unreadableTextWarnings
         state.notes = result.notes
     }
 

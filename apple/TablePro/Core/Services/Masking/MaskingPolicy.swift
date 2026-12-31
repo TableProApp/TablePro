@@ -54,6 +54,10 @@ struct MaskingPolicy: Equatable, Sendable {
         }
     }
 
+    func columnMasks(tables: [String?], columns: [String], columnTypes: [ColumnType]) -> ColumnMasks {
+        columnMasks(tables: tables, columns: columns, typeNames: columnTypes.map(\.rawType))
+    }
+
     // An external caller can rename a column or compute one from it, so an origin only ever adds masking. A column
     // nobody traced is masked whole, whatever rule its name matches, since the caller chose that name. The exception
     // is `table`: the app selected that one table's own columns by name and the driver reported nothing against it.

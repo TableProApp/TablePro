@@ -35,6 +35,7 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     private let columnNamesForStar = OSAllocatedUnfairLock<[String: [String]]>(initialState: [:])
     // Set from a snapshot's opening statement to its COMMIT while the session holds a transaction or locks of the user's.
     private let leavesSessionTransactionAlone = OSAllocatedUnfairLock(initialState: false)
+    private let skippedSnapshot = OSAllocatedUnfairLock(initialState: false)
     private let heldTransaction: @MainActor @Sendable (DatabaseDriver) -> Bool
 
     init(
@@ -88,6 +89,14 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     // One line per table whose rows stopped at a ceiling, so a partial copy is never reported as the whole table.
     var cappedTableWarnings: [String] {
         cappedTables.withLock { $0 }.map { StreamRowCutWarning.text(table: $0.table, limit: $0.limit) }
+    }
+
+    var snapshotWarnings: [String] {
+        guard skippedSnapshot.withLock({ $0 }) else { return [] }
+        return [String(localized: """
+            The tables weren’t read at one snapshot, because the connection is read-only or has a transaction open. \
+            Changes made during the export can be in some tables and not in others.
+            """)]
     }
 
     // One line per table whose rows held text the server sent unreadable, so the U+FFFD in their place is never silent.
@@ -322,11 +331,16 @@ final class ExportDataSourceAdapter: PluginExportDataSource, @unchecked Sendable
     func execute(query: String) async throws -> PluginQueryResult {
         let isTransactionStatement = ExportSnapshotStatements.isTransactionStatement(query)
         guard let context = driver.readOnlyRunContext(safeModeIsReadOnly: safeModeIsReadOnly) else {
-            if isTransactionStatement, await belongsToUserTransaction(query) { return ExportSnapshotStatements.noResult }
+            if isTransactionStatement, await belongsToUserTransaction(query) { return skipSnapshotStatement(query) }
             return mapToPluginResult(try await driver.execute(query: query))
         }
-        guard !isTransactionStatement else { return ExportSnapshotStatements.noResult }
+        guard !isTransactionStatement else { return skipSnapshotStatement(query) }
         return mapToPluginResult(try await driver.execute(query: query, context: context))
+    }
+
+    private func skipSnapshotStatement(_ statement: String) -> PluginQueryResult {
+        if ExportSnapshotStatements.opensTransaction(statement) { skippedSnapshot.withLock { $0 = true } }
+        return ExportSnapshotStatements.noResult
     }
 
     // MySQL's START TRANSACTION commits the transaction already open, and the snapshot's COMMIT ends one on any engine.

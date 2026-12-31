@@ -33,8 +33,7 @@ internal enum QueryResultExportSource {
         func masked(_ rows: TableRows) -> TableRows {
             guard !policy.isEmpty, rows.rowShape.exportPolicy != policy else { return rows }
             var rows = rows
-            let masks = policy.columnMasks(table: table, columns: rows.columns, columnTypes: rows.columnTypes)
-            rows.addMasks(masks, policy: policy, table: table)
+            rows.addMasks(of: policy, table: table)
             return rows
         }
         switch self {
@@ -60,7 +59,7 @@ internal struct QueryResultExportRequest {
     internal let suggestedFileName: String
     internal let scopes: [QueryResultExportScope]
     internal let initialScopeId: String
-    // The one table a table tab shows. Nil for a query, whose rules match by column name.
+    // The one table a table tab shows. Nil for a query, whose rules also match by column name.
     internal var table: String?
     internal var revealsMaskedValues = false
 

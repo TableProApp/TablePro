@@ -25524,6 +25524,9 @@
         }
       }
     },
+    "%1$@ These older files could not be put back. Each may be in the same folder under the hidden name after it: %2$@" : {
+
+    },
     "%1$@ through the SSH server %2$@" : {
       "localizations" : {
         "fr" : {
@@ -481346,6 +481349,9 @@
           }
         }
       }
+    },
+    "The tables weren’t read at one snapshot, because the connection is read-only or has a transaction open. Changes made during the export can be in some tables and not in others." : {
+
     },
     "The tables you starred here no longer exist." : {
       "localizations" : {

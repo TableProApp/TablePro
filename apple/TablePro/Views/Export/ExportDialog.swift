@@ -994,21 +994,20 @@ struct ExportDialog: View {
         phase = .running
     }
 
-    // The save panel asked about the chosen name only. A stop while the question is up answers it too.
+    // The save panel asked about the chosen name only.
     private func confirmsReplacing(_ names: [String]) async -> Bool {
         var listed = Array(names.prefix(10))
         if names.count > listed.count {
             listed.append(String.localizedStringWithFormat(String(localized: "%lld more"), Int64(names.count - listed.count)))
         }
-        let confirmed = await AlertHelper.confirmLoss(
+        let question = AlertContent(
             title: names.count == 1
                 ? String(format: String(localized: "“%@” already exists. Do you want to replace it?"), names[0])
                 : String(format: String(localized: "%@ files already exist. Do you want to replace them?"), names.count.formatted()),
             message: names.count == 1 ? "" : ListFormatter.localizedString(byJoining: listed),
-            confirmButton: String(localized: "Replace"),
-            window: hostWindow
+            kind: .loss(String(localized: "Replace"))
         )
-        return confirmed && !run.isStopRequested
+        return await run.confirms(question, in: hostWindow)
     }
 
     private func endRunningWork() {

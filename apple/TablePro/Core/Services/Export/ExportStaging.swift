@@ -1,11 +1,12 @@
 import Foundation
+import TableProPluginKit
 
 // A format writes into a folder of its own first, and may write several files. So a failed export leaves the person's
 // files as they were, and every file an export would replace is known before one is.
 nonisolated struct ExportStaging {
     let url: URL
     private let directory: URL
-    private let destination: URL
+    private let folder: URL
 
     @MainActor
     static func write(
@@ -15,7 +16,12 @@ nonisolated struct ExportStaging {
     ) async throws -> [URL] {
         let staging = try ExportStaging(for: destination)
         defer { try? FileManager.default.removeItem(at: staging.directory) }
-        try await export(staging.url)
+        do {
+            try await export(staging.url)
+        } catch PluginExportError.fileWriteFailed(let path) {
+            let name = URL(fileURLWithPath: path).lastPathComponent
+            throw PluginExportError.fileWriteFailed(staging.folder.appendingPathComponent(name).path)
+        }
         let files = try staging.files()
         let replaced = staging.unconfirmedReplacements(by: files)
         if !replaced.isEmpty {
@@ -25,16 +31,20 @@ nonisolated struct ExportStaging {
     }
 
     private init(for destination: URL) throws {
-        self.destination = destination
-        // On the volume the export goes to, so publishing is a rename.
+        folder = destination.deletingLastPathComponent()
+        // On the volume the export goes to, so publishing is a rename. A link counts as the volume it is on.
         directory = try FileManager.default.url(
-            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true
+            for: .itemReplacementDirectory,
+            in: .userDomainMask,
+            appropriateFor: destination.resolvingSymlinksInPath().deletingLastPathComponent(),
+            create: true
         )
         url = directory.appendingPathComponent(destination.lastPathComponent)
     }
 
+    // Through a link, as `replaceItemAt` refuses to replace one.
     private func target(of file: URL) -> URL {
-        destination.deletingLastPathComponent().appendingPathComponent(file.lastPathComponent)
+        folder.appendingPathComponent(file.lastPathComponent).resolvingSymlinksInPath()
     }
 
     private func files() throws -> [URL] {
@@ -54,34 +64,55 @@ nonisolated struct ExportStaging {
     // All of the files or none: a file that can't be put in place puts back what the ones before it replaced.
     private func publish(_ files: [URL]) throws -> [URL] {
         let manager = FileManager.default
-        var published: [(target: URL, backup: URL?)] = []
+        var added: [URL] = []
+        var replaced: [(target: URL, backup: URL)] = []
         do {
             for file in files {
                 let target = target(of: file)
                 guard manager.fileExists(atPath: target.path) else {
                     try manager.moveItem(at: file, to: target)
-                    published.append((target, nil))
+                    added.append(target)
                     continue
                 }
                 let backup = target.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).backup")
+                // Noted first, as a replacement that fails halfway can leave the older file as its backup.
+                replaced.append((target, backup))
                 _ = try manager.replaceItemAt(
                     target, withItemAt: file, backupItemName: backup.lastPathComponent, options: .withoutDeletingBackupItem
                 )
-                published.append((target, backup))
             }
         } catch {
-            for entry in published.reversed() {
-                if let backup = entry.backup {
-                    _ = try? manager.replaceItemAt(entry.target, withItemAt: backup)
-                } else {
-                    try? manager.removeItem(at: entry.target)
-                }
-            }
+            for target in added { try? manager.removeItem(at: target) }
+            let stranded = replaced.filter { !putBack($0.backup, to: $0.target) }
+            guard stranded.isEmpty else { throw ExportRestoreFailure(files: stranded, underlying: error) }
             throw error
         }
-        for case let backup? in published.map(\.backup) {
-            try? manager.removeItem(at: backup)
+        for entry in replaced { try? manager.removeItem(at: entry.backup) }
+        return files.map { folder.appendingPathComponent($0.lastPathComponent) }
+    }
+
+    private func putBack(_ backup: URL, to target: URL) -> Bool {
+        // With no backup the older file never moved, unless the drive is gone and nothing is there either.
+        guard FileManager.default.fileExists(atPath: backup.path) else {
+            return FileManager.default.fileExists(atPath: target.path)
         }
-        return published.map(\.target)
+        return (try? FileManager.default.replaceItemAt(target, withItemAt: backup)) != nil
+    }
+}
+
+nonisolated struct ExportRestoreFailure: LocalizedError {
+    let files: [(target: URL, backup: URL)]
+    let underlying: any Error
+
+    var errorDescription: String? {
+        let names = files.map { "\($0.target.lastPathComponent) (\($0.backup.lastPathComponent))" }
+        return String(
+            format: String(localized: """
+                %1$@ These older files could not be put back. Each may be in the same folder under the hidden name \
+                after it: %2$@
+                """),
+            underlying.localizedDescription,
+            names.joined(separator: ", ")
+        )
     }
 }
