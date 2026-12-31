@@ -7,6 +7,7 @@ use tablepro_account::TeamMember;
 use tablepro_keys::encoding::{AccountId, Origin, TeamId, Version};
 use tablepro_session::runtime::Tasks;
 use tablepro_sync::SyncError;
+use tablepro_sync::api::ids::typeid;
 use tablepro_sync::api::key_flows::{
     MemberKeyStatus, MemberKeys, ReviewedMember, TeamKeys, VaultKey, VaultKeyEnd, VaultKeyWait,
 };
@@ -925,7 +926,7 @@ fn a_team_s_people_come_with_their_team_role_and_seat_and_an_unread_list_is_none
     let team = TeamId(Uuid::from_u128(7));
     let (ana, bo) = (AccountId(Uuid::from_u128(1)), AccountId(Uuid::from_u128(2)));
     let member = |account: AccountId, name: Option<&str>, role: &str, has_seat| TeamMember {
-        account_id: account.to_wire(),
+        account_id: typeid("acct_", account.0),
         email: "someone@example.com".to_owned(),
         name: name.map(str::to_owned),
         role: role.to_owned(),
