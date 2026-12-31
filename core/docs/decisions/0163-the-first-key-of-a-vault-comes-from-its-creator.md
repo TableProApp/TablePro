@@ -109,12 +109,14 @@ The core answers one of these for each vault but the first (`vault_key`), and th
 | `Starting { OwnerWordsDiffer }` | The Owner's words or keys didn't match on one of this person's devices | This person compares them again |
 | `Starting { OwnerKeys }` | The vault lacks the Owner's certificate | The server, or the Owner's app |
 | `Unconfirmed { ends }` | There is a key, and none of it is for the keys this account has now. A wrap to a key from before a reset doesn't count, nor does one of an older version this device can't check when a newer version left this account out | As `ends` says |
-| `KeysChanged { person }` | The key hangs on a person whose key changed | This person accepts the change |
+| `KeysChanged { person }` | The key hangs on a person whose key changed. Also when this device has a version and that person signed the next one | This person accepts the change |
 | `WordsDiffer { person }` | The key hangs on a person whose words or keys didn't match on one of this person's devices | This person compares them again |
 | `Refused { ends }` | The key goes back to nobody this device can check | As `ends` says |
 | `Held` | This device has the key, and knows of nothing that would keep someone new out | |
 | `Held { newcomers_wait }` | This device has it, and someone new may be refused | As `newcomers_wait` says |
 | `Stopped` | This device's key of the vault stopped or ended | The team's row says why (0056) |
+
+A device that has a version and an open alert on whoever signed the next one stays on the version it has (0056). The server refuses what it writes under that one (`key_version_stale`), so the change stays on the device and goes up, under the new version, once the alert is settled. Until then it can't read what the others write. The row names the person, since nothing else ends that.
 
 What comes next, as far as this device can tell. It reads who holds the key. It can't read what another device still has to ask its own person.
 

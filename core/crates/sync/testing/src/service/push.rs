@@ -467,6 +467,14 @@ impl FakeClient {
         if change.kind.as_str() == "key.reset" {
             return self.reset_bound(state, patch, bind);
         }
+        if state.current_recipients
+            && matches!(owner, ScopeOwner::Team(_))
+            && let Ok(KeyRecordId::Wrap(target)) = KeyRecordId::parse(KeyKind::Wrap, &change.record_id)
+            && let Recipient::Account(account) = target.recipient
+            && state.current_av.get(&account) != Some(&target.recipient_version.get())
+        {
+            return Err(RejectedCode::BadStatement);
+        }
         let me = self.account.to_wire();
         let bound = match (change.kind.as_str(), owner) {
             ("key.request", _) => bind.proof.is_some() && key_field(patch, "dsk") == bind.proof.copied(),

@@ -437,7 +437,8 @@ pub enum VaultKeyInfo {
     Starting { wait: VaultKeyWaitInfo },
     // There is a key, and none of it is for the keys this account has now.
     Unconfirmed { ends: VaultKeyEndInfo },
-    // This person accepts the new key of `person` first.
+    // This person accepts the new key of `person` first. The vault may have opened here before: `person` changed its key
+    // since, and what's written here waits until then.
     KeysChanged { person: VaultPersonInfo },
     // The words or keys of `person` didn't match on one of this account's devices. They are compared again: `words_compared`.
     WordsDiffer { person: VaultPersonInfo },

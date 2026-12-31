@@ -225,6 +225,16 @@ impl TeamBook {
         self.versions.get(&version).map(|item| &item.value)
     }
 
+    // Whose open alert keeps this device from the version after the one it has.
+    pub(crate) async fn next_waits_on(&self, facts: &mut dyn TeamFacts) -> Result<Option<AccountId>, SyncError> {
+        let next = self.row.as_ref().and_then(|row| row.version.next().ok());
+        let Some(record) = next.and_then(|next| self.version_record(next)) else {
+            return Ok(None);
+        };
+        let alert = facts.pin(record.signer).await?.is_some_and(|pin| pin.alert);
+        Ok(alert.then_some(record.signer))
+    }
+
     pub(crate) fn ring(&self, version: Version) -> Option<&Ring> {
         self.rings.get(&version)
     }

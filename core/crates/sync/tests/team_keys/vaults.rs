@@ -469,6 +469,31 @@ async fn words_that_do_not_match_change_no_key_and_end_with_words_that_do() {
     settled(&[&t.owner, &admin, &t.creator], t.vault, 1).await;
 }
 
+// Their app stays on the version it has until then, and the server takes nothing under that one.
+#[tokio::test]
+async fn a_holder_who_doubts_whoever_changed_the_key_is_told_to_settle_that() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    compare(&t.creator, owner).await;
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    settled(&[&t.creator, &t.owner], t.vault, 1).await;
+    let shown = t.creator.service.fingerprint(owner).await.unwrap();
+    t.creator.service.account_words_differ(owner, shown.ik).await.unwrap();
+    assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
+
+    t.server.set_rotation_due(t.vault, true);
+    pass(&t.owner, t.vault).await.unwrap();
+    pass(&t.creator, t.vault).await.unwrap();
+
+    assert_eq!(version(&t.creator, t.vault).await, 1);
+    assert_eq!(
+        said(&t.creator, t.vault).await,
+        VaultKey::WordsDiffer { account: owner }
+    );
+    compare(&t.creator, owner).await;
+    settled(&[&t.owner, &t.creator], t.vault, 2).await;
+}
+
 // The pull was cut off after the key came and before the roster was read, so nothing says yet who made the vault now.
 // Settling an alert then takes no key on the answer of an earlier pass.
 #[tokio::test]

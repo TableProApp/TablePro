@@ -14,6 +14,7 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::Start;
 use tablepro_keys::trust::PinHow;
 use tablepro_keys::wrap::Recipient;
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, DeviceFlows, KeyState, ResetFlows, ResetKind, StopAction, StopFlows, TeamFlows, VaultKey,
@@ -31,7 +32,8 @@ use super::vaults::{member_with_recovery, pass, read_epoch};
 const NAMES: [&str; 5] = ["owner", "creator", "admin", "second", "editor"];
 const OWNER: usize = 0;
 const CREATOR: usize = 1;
-const RESET_WAIT_US: i64 = 7 * 24 * 3600 * 1_000_000;
+const HOUR_US: i64 = 3600 * 1_000_000;
+const RESET_WAIT_US: i64 = 7 * 24 * HOUR_US;
 const ROUNDS: usize = 16;
 
 #[derive(Debug, Clone, Copy)]
@@ -158,6 +160,7 @@ impl World {
         let accounts: Vec<AccountId> = NAMES.iter().map(|_| new_account()).collect();
         let members: Vec<(AccountId, Role)> = accounts.iter().copied().zip(roles).collect();
         server.add_team(vault, &members);
+        server.check_recipients();
         server.set_vault(vault, new_team(), Some(accounts[CREATOR]));
         let mut people = Vec::new();
         for ((account, role), name) in members.into_iter().zip(NAMES) {
@@ -225,7 +228,15 @@ impl World {
         let (vault, inside) = (self.vault, self.people[who].role.is_some());
         let used = &mut self.people[who].computers[computer];
         if inside {
-            pass(&used.device, vault).await.unwrap();
+            match pass(&used.device, vault).await {
+                Ok(()) => {}
+                // The app tries again later: here it's opened again an hour from now.
+                Err(SyncError::Rejected { .. }) => {
+                    self.server.advance_clock(HOUR_US);
+                    used.device = used.device.restarted();
+                }
+                Err(error) => panic!("{error:?}"),
+            }
             flows(&used.device).await;
         } else if let Some(Row::Scope(mut row)) = used.device.get(RowKey::Scope(ScopeName::Team(vault))).await {
             row.role = None;

@@ -347,6 +347,10 @@ impl KeyService {
             if row.holders.is_empty() {
                 return Ok(Some(VaultKey::Reading));
             }
+            // The next version is there, and nothing is written under this one any more.
+            if let Some(account) = book.next_waits_on(&mut facts).await? {
+                return Ok(Some(self.on_alert(&mut *facts.txn, account).await?));
+            }
             let holds = book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?;
             let Some(roster) = roster else {
                 return Ok(Some(if holds {
@@ -386,19 +390,22 @@ impl KeyService {
         }
         let status = match book.joining(&mut facts).await? {
             Joining::Unwrapped => unconfirmed(&book, &roster, &mut facts).await?,
-            Joining::Alert(account) => VaultKey::KeysChanged { account },
+            Joining::Alert(account) => self.on_alert(&mut *facts.txn, account).await?,
             Joining::Unfounded => match how_it_ends(&book, &roster, &mut facts).await? {
                 Some(ends) => VaultKey::Refused { ends },
                 None => VaultKey::Reading,
             },
             Joining::Waits | Joining::Takes(..) => VaultKey::Reading,
         };
-        Ok(Some(match status {
-            VaultKey::KeysChanged { account } if self.words_differed(&mut *facts.txn, account).await? => {
-                VaultKey::WordsDiffer { account }
-            }
-            status => status,
-        }))
+        Ok(Some(status))
+    }
+
+    async fn on_alert(&self, txn: &mut dyn StateTxn, account: AccountId) -> Result<VaultKey, SyncError> {
+        Ok(if self.words_differed(txn, account).await? {
+            VaultKey::WordsDiffer { account }
+        } else {
+            VaultKey::KeysChanged { account }
+        })
     }
 }
 

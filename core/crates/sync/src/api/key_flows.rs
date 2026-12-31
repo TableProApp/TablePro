@@ -1201,7 +1201,8 @@ pub enum VaultKey {
     Starting { wait: VaultKeyWait },
     // There is a key, and none of it is for the keys this account has now.
     Unconfirmed { ends: VaultKeyEnd },
-    // This person accepts the new key of `account`, who started the vault's key or confirmed this account.
+    // This person accepts the new key of `account`, who started the vault's key, confirmed this account, or signed the
+    // version after the one this device has. In that last case what this device writes waits here until then.
     KeysChanged { account: AccountId },
     // The same person, whose words or keys didn't match on one of this account's devices.
     WordsDiffer { account: AccountId },
