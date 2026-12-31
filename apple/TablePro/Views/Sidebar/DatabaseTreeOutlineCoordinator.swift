@@ -5,6 +5,7 @@ import os
 import SwiftUI
 import TableProPluginKit
 import TableProSQLGrammar
+import TableProUtilities
 
 @MainActor
 final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
@@ -818,6 +819,68 @@ final class DatabaseTreeOutlineCoordinator: NSObject, NSTextFieldDelegate {
         perform(DatabaseTreeDoubleClickResolver.resolve(node: node, clickAction: clickAction), on: node, in: outlineView)
     }
 
+    internal func selectFirstMatch() -> Bool {
+        guard let outlineView, let window = outlineView.window else { return false }
+        // Return can come while the last keystrokes still wait for their turn.
+        if let viewModel {
+            viewModel.flushFilterQuery()
+            if searchText != viewModel.filterQuery {
+                searchText = viewModel.filterQuery
+                viewModel.noteSearchRebuild(for: searchText)
+                refresh()
+            }
+        }
+        // Opens again what was closed by hand since the last keystroke.
+        outlineView.beginUpdates()
+        applyDesiredExpansion()
+        outlineView.endUpdates()
+        guard let row = firstMatch(in: outlineView), window.makeFirstResponder(outlineView) else { return false }
+        isSyncingSelection = true
+        outlineView.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+        isSyncingSelection = false
+        outlineView.scrollRowToVisible(row)
+        // Not left to the delegate: AppKit skips it for a row already selected, and it ignores a turn that closed a row.
+        if let target = recordSelection(openedRefs: []) { open(target) }
+        return true
+    }
+
+    // The first object, or the first container whose own name matches when no object does.
+    private func firstMatch(in outlineView: NSOutlineView) -> Int? {
+        let search = SidebarSearch(searchText)
+        var container: Int?
+        var row = 0
+        while row < outlineView.numberOfRows {
+            defer { row += 1 }
+            guard let node = outlineView.item(atRow: row) as? DatabaseTreeNode else { continue }
+            if DatabaseTreeSelection.isObject(node.kind) { return row }
+            // A search leaves Redis namespaces closed. Opening the first one puts its rows next in this walk.
+            if case .redisNode(.namespace) = node.kind, !outlineView.isItemExpanded(node) {
+                isApplyingExpansion = true
+                outlineView.expandItem(node)
+                isApplyingExpansion = false
+            } else if container == nil, matchesContainer(node.kind, search: search) {
+                container = row
+            }
+        }
+        return container
+    }
+
+    // Ancestors and unread schemas stay visible even when their own names do not match.
+    private func matchesContainer(_ kind: DatabaseTreeNode.Kind, search: SidebarSearch) -> Bool {
+        switch kind {
+        case .database(let database):
+            return search.qualified == nil && search.matchesName(database.name)
+        case .schema(let database, let schema):
+            return search.matchesContainer(database: database, schema: schema)
+        case .hierarchicalSchemaSection(let schema):
+            return search.matchesContainer(database: browsingDatabase, schema: schema)
+        case .tableFolder(let ref):
+            return search.qualified == nil && search.matchesName(ref.folder.name)
+        default:
+            return false
+        }
+    }
+
     private func perform(
         _ intent: DatabaseTreeDoubleClickIntent,
         on node: DatabaseTreeNode,
@@ -1012,22 +1075,27 @@ extension DatabaseTreeOutlineCoordinator: NSOutlineViewDelegate {
     // Commands act on the highlighted rows, so the selection is published at once, whether or not the click also opens.
     func outlineViewSelectionDidChange(_ notification: Notification) {
         guard !isSyncingSelection, !isReloading, !isCollapsingItem else { return }
-        let nodes = selectedNodes()
-        let previousRefs = lastSelection
-        lastSelectedNodeIds = nodes.map(\.id)
-        lastSelection = Set(DatabaseTreeSelection.openableRefs(of: nodes))
-        cancelPendingOpen()
-        publishSelection()
-        guard clickAction.opensTable,
-              let target = DatabaseTreeSelection.clickTarget(selectedNodes: nodes, previousRefs: previousRefs)
-        else { return }
+        guard let target = recordSelection(openedRefs: lastSelection) else { return }
         // Only a repeating key is a burst to wait out; a discrete press opens now.
         if isAutorepeatingSelection {
             scheduleOpen(target, after: NSEvent.keyRepeatInterval)
         } else {
             open(target)
-            if case .redis = target { lastRedisClick = (nodes[0].id, NSApp.currentEvent?.timestamp ?? 0) }
+            if case .redis = target {
+                lastRedisClick = (lastSelectedNodeIds[0], NSApp.currentEvent?.timestamp ?? 0)
+            }
         }
+    }
+
+    // Returns what the setting for a click opens for it.
+    private func recordSelection(openedRefs: Set<DatabaseTreeTableRef>) -> DatabaseTreeClickTarget? {
+        let nodes = selectedNodes()
+        lastSelectedNodeIds = nodes.map(\.id)
+        lastSelection = Set(DatabaseTreeSelection.openableRefs(of: nodes))
+        cancelPendingOpen()
+        publishSelection()
+        guard clickAction.opensTable else { return nil }
+        return DatabaseTreeSelection.clickTarget(selectedNodes: nodes, previousRefs: openedRefs)
     }
 
     private var clickAction: TableClickAction {

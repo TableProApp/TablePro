@@ -56,6 +56,11 @@ internal class SidebarOutlineView: NSOutlineView {
         return showHideControls.allObjects.first { $0.superview === rowView }
     }
 
+    // Moves the keyboard here from the filter field. False when nothing matches, and the field keeps it.
+    internal func selectFirstMatch() -> Bool {
+        false
+    }
+
     // NSTableView's own promotion on click intermittently left the filter field holding the keyboard.
     override internal func mouseDown(with event: NSEvent) {
         claimFirstResponder()
