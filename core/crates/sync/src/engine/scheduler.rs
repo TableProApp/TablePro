@@ -159,12 +159,16 @@ impl Wake {
         self.0.network.notified().await;
     }
 
-    // What asked before `rest` waits it out; anything asked since ends it.
+    // The key flows that asked before `rest` wait it out, and anything asked since ends it. An open approval sheet asks
+    // every second or two, so its poll ends no rest: it runs alone and leaves the key flows waiting.
     async fn next_after(&self, rest: Option<Rest>) -> PassReason {
         if let Some(rest) = rest {
             let waited = tokio::time::sleep_until(rest.until);
             tokio::pin!(waited);
-            while self.reasons().len() <= rest.asked {
+            while tokio::time::Instant::now() < rest.until && !self.asked_since(rest) {
+                if self.take_approval_poll() {
+                    return PassReason::ApprovalPoll;
+                }
                 tokio::select! {
                     () = &mut waited => break,
                     () = self.0.notify.notified() => {}
@@ -179,10 +183,32 @@ impl Wake {
         }
     }
 
-    // How many key flows asked since the last take, when nothing else did.
+    // How many key flows asked since the last take, when nothing but an approval poll did beside them.
     fn asked_by_key_flows_alone(&self) -> Option<usize> {
+        let (key_flows, others) = self.asked_beside_approval_polls();
+        (key_flows > 0 && others == 0).then_some(key_flows)
+    }
+
+    fn asked_since(&self, rest: Rest) -> bool {
+        let (key_flows, others) = self.asked_beside_approval_polls();
+        key_flows > rest.asked || others > 0
+    }
+
+    // The key flows that asked, then everything else.
+    fn asked_beside_approval_polls(&self) -> (usize, usize) {
         let reasons = self.reasons();
-        (!reasons.is_empty() && reasons.iter().all(|why| *why == PassReason::KeyFlow)).then_some(reasons.len())
+        let count = |of: fn(&PassReason) -> bool| reasons.iter().filter(|why| of(why)).count();
+        (
+            count(|why| *why == PassReason::KeyFlow),
+            count(|why| !matches!(why, PassReason::KeyFlow | PassReason::ApprovalPoll)),
+        )
+    }
+
+    fn take_approval_poll(&self) -> bool {
+        let mut reasons = self.reasons();
+        let asked = reasons.len();
+        reasons.retain(|why| *why != PassReason::ApprovalPoll);
+        reasons.len() < asked
     }
 
     // One pass covers every reason asked for since the last take. A journal pass or a signal's, which pulls every
@@ -260,7 +286,7 @@ impl Chain {
         }
     }
 
-    // `asked`: how many key flows asked while the pass that just ended ran, when nothing else did.
+    // `asked`: how many key flows asked while the pass that just ended ran, None when something else did too.
     fn rest(&mut self, asked: Option<usize>) -> Option<Rest> {
         let Some(asked) = asked else {
             *self = Self::new();
@@ -311,7 +337,11 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
             }
             why = wake.next_after(rest) => why,
         };
-        rest = None;
+        // An approval poll resumes no key flow, so it neither ends a rest nor counts as a pass of the chain.
+        let polls_approval = why == PassReason::ApprovalPoll;
+        if !polls_approval {
+            rest = None;
+        }
         if why.covers_all() {
             full_at = tokio::time::Instant::now();
             pace = pass.poll_interval();
@@ -321,7 +351,9 @@ async fn run(pass: Arc<dyn Pass>, wake: Wake, stop: StopSignal, mut backoff: Bac
             continue;
         }
         let passed = pass.pass(why).await;
-        rest = chain.rest(wake.asked_by_key_flows_alone());
+        if !polls_approval {
+            rest = chain.rest(wake.asked_by_key_flows_alone());
+        }
         if let Err(error) = &passed {
             let code = error.code();
             // A stop ends the pass in flight, which is no failure.

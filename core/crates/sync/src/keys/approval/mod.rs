@@ -152,18 +152,16 @@ impl ApprovalFlows for KeyService {
         let comparison = record.choose(self.origin(), self.account(), own.ik, sas_of(&own.device)?)?;
         self.keep_comparison(request, comparison);
         self.save_session(&record).await?;
-        self.send_opening(&mut record).await?;
+        let sent = self.send_opening(&mut record).await;
+        still_running(sent, &record)?;
         self.session_view(&mut record).await
     }
 
     async fn approval_session(&self, request: RequestId) -> Result<ApprovalSession, SyncError> {
         let _serial = self.serialized().await;
         let mut record = self.require_session(request).await?;
-        match self.drive(&mut record).await {
-            // The server named a wait, and the step goes up at the first read after it: the session still runs.
-            Err(SyncError::Transport(TransportError::RateLimited { .. })) if record.live() => {}
-            driven => driven?,
-        }
+        let driven = self.drive(&mut record).await;
+        still_running(driven, &record)?;
         if record.live() {
             self.hooks().approval_poll_soon();
         }
@@ -176,7 +174,8 @@ impl ApprovalFlows for KeyService {
         if record.confirm()? {
             self.save_session(&record).await?;
         }
-        self.drive(&mut record).await?;
+        let driven = self.drive(&mut record).await;
+        still_running(driven, &record)?;
         self.session_view(&mut record).await
     }
 
@@ -251,6 +250,15 @@ pub(crate) const fn transient(error: &TransportError) -> bool {
             | TransportError::IdempotencyInProgress
             | TransportError::UseDpopNonce
     )
+}
+
+// A step the server's limit holds back is saved and goes up at the first read of the session after the wait, so the
+// session still runs and nothing failed.
+fn still_running(sent: Result<(), SyncError>, record: &SessionRecord) -> Result<(), SyncError> {
+    match sent {
+        Err(SyncError::Transport(TransportError::RateLimited { .. })) if record.live() => Ok(()),
+        sent => sent,
+    }
 }
 
 impl KeyService {

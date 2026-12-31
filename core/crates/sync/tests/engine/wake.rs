@@ -21,7 +21,7 @@ struct Recorder {
     poll: Duration,
     takes: Duration,
     gate: Option<Arc<Notify>>,
-    // How many more passes have a key flow ask for the next one, and the wake it asks.
+    // How many more passes have a key flow ask for the next one, and the wake it asks. An approval poll resumes none.
     asks: Mutex<Option<(usize, Wake)>>,
     running: AtomicUsize,
     overlapped: AtomicBool,
@@ -63,7 +63,9 @@ impl Pass for Recorder {
             gate.notified().await;
         }
         tokio::time::sleep(self.takes).await;
-        if let Some((left @ 1.., wake)) = self.asks.lock().unwrap().as_mut() {
+        if why != PassReason::ApprovalPoll
+            && let Some((left @ 1.., wake)) = self.asks.lock().unwrap().as_mut()
+        {
             *left -= 1;
             wake.pass_soon(PassReason::KeyFlow);
         }
@@ -303,6 +305,15 @@ fn asking(times: usize, wake: &Wake) -> Arc<Recorder> {
     pass
 }
 
+// Runs until a pass just ended at the longest wait, so the next rest is 30 seconds at least.
+async fn rests_longest(pass: &Recorder) {
+    tokio::time::sleep(Duration::from_secs(600)).await;
+    let ran = pass.passes().len();
+    while pass.passes().len() == ran {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn key_flows_that_settle_run_their_passes_at_once() {
     let wake = Wake::new();
@@ -341,7 +352,7 @@ async fn anything_asked_while_key_flows_wait_runs_at_once() {
     let pass = asking(usize::MAX, &wake);
     let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
     wake.pass_soon(PassReason::KeyFlow);
-    tokio::time::sleep(Duration::from_secs(600)).await;
+    rests_longest(&pass).await;
 
     for why in [PassReason::Person, PassReason::KeyFlow, PassReason::Journal] {
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -353,4 +364,52 @@ async fn anything_asked_while_key_flows_wait_runs_at_once() {
         assert_eq!(passes.len(), before + 1, "{why:?}");
         assert!(passes[before].1 - asked < Duration::from_millis(100), "{why:?}");
     }
+}
+
+// An open approval sheet asks every second or two. Its polls run as polls and leave the key flow waiting, during its
+// first passes and while it rests.
+#[tokio::test(start_paused = true)]
+async fn an_open_approval_sheet_does_not_speed_up_a_key_flow_that_never_settles() {
+    let wake = Wake::new();
+    let mut pass = asking(usize::MAX, &wake);
+    Arc::get_mut(&mut pass).unwrap().takes = Duration::from_millis(200);
+    let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
+    let poll_for_ten_minutes = async || {
+        let before = pass.passes().len();
+        for _ in 0..300 {
+            wake.pass_soon(PassReason::ApprovalPoll);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+        let ran = pass.reasons().split_off(before);
+        let of = |reason| ran.iter().filter(|why| **why == reason).count();
+        (of(PassReason::KeyFlow), of(PassReason::ApprovalPoll))
+    };
+
+    wake.pass_soon(PassReason::KeyFlow);
+    let (key_flows, _) = poll_for_ten_minutes().await;
+    let (later_key_flows, polls) = poll_for_ten_minutes().await;
+
+    assert!(key_flows < 40, "{key_flows}");
+    assert!((9..=21).contains(&later_key_flows), "{later_key_flows}");
+    assert!(polls >= 270, "{polls}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_key_flow_an_approval_poll_brings_runs_at_once_while_others_wait() {
+    let wake = Wake::new();
+    let pass = asking(usize::MAX, &wake);
+    let _scheduler = spawn(pass.clone(), wake.clone(), StopSignal::new(), Backoff::STANDARD);
+    wake.pass_soon(PassReason::KeyFlow);
+    rests_longest(&pass).await;
+    let before = pass.passes().len();
+
+    wake.pass_soon(PassReason::ApprovalPoll);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    wake.pass_soon(PassReason::KeyFlow);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    assert_eq!(
+        pass.reasons().split_off(before),
+        [PassReason::ApprovalPoll, PassReason::KeyFlow]
+    );
 }
