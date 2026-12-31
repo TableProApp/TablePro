@@ -284,7 +284,7 @@ async fn a_publish_while_the_port_conflict_waits_keeps_this_mac_s_port_in_the_st
     );
 }
 
-async fn waiting_fields(mac: &Mac) -> Vec<String> {
+pub async fn waiting_fields(mac: &Mac) -> Vec<String> {
     mac.device
         .sync
         .approvals()
@@ -316,7 +316,7 @@ async fn a_discard_of_the_conflicted_edit_leaves_the_team_s_destination_to_the_r
 }
 
 // The other Mac moved the port, which waits in this Mac's review while its store keeps 5432.
-async fn port_waiting(server: &Arc<FakeServer>, dir: &std::path::Path) -> Mac {
+pub async fn port_waiting(server: &Arc<FakeServer>, dir: &std::path::Path) -> Mac {
     let mac = Mac::new(server, "dev_mac", dir).await;
     let mini = Mac::new(server, "dev_mini", dir).await;
     mac.device

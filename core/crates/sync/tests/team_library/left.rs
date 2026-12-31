@@ -16,6 +16,7 @@ use tablepro_sync_testing::service::ScopeOwner;
 use crate::harness::account;
 use crate::moves::{mine, plant};
 use crate::support::{Mac, lower, query, query_fields, scope, server_fields, team, team_server};
+use crate::unsent::{port_waiting, waiting_fields};
 
 const QUERY: TeamLibraryKind = TeamLibraryKind::Query;
 
@@ -192,6 +193,36 @@ async fn edits_left_and_discarded_leave_nothing_of_the_team() {
 
     assert_eq!(unsent(&mac).await, []);
     assert!(mac.store.locals_blocking().unwrap().is_empty());
+}
+
+// A teammate's change waiting for this person, or refused by them, is the team's. It goes though an edit stays, and
+// the team's own version isn't touched.
+#[tokio::test]
+async fn a_teammate_s_change_waiting_or_refused_goes_with_the_team() {
+    for refused in [false, true] {
+        let server = team_server(Role::Editor);
+        let dir = tempfile::tempdir().unwrap();
+        let mac = port_waiting(&server, dir.path()).await;
+        edit(&mac, &server).await;
+        assert_eq!(waiting_fields(&mac).await, ["/port"], "refused {refused}");
+        if refused {
+            mac.device.decide_record(&lower(7), false).await;
+        }
+
+        server.set_role(team(), account(), None);
+        mac.device.sync().await;
+
+        assert_eq!(waiting_fields(&mac).await, [""; 0], "refused {refused}");
+        let left: Vec<String> = unsent(&mac).await.into_iter().map(|(id, _, _)| id).collect();
+        assert_eq!(left, [lower(3), lower(6)], "refused {refused}");
+
+        back(&server);
+        for _ in 0..2 {
+            mac.device.sync().await;
+        }
+        let port = server_fields(&server, "library_connection", &lower(7)).unwrap()["port"].clone();
+        assert_eq!(port, 6000, "refused {refused}");
+    }
 }
 
 // The library file is written and the app dies before, or right after, the team's rows go.
