@@ -7,11 +7,6 @@
 //! `document_conformance_suite!` against `MongoFixture`. See
 //! `core/docs/drivers/elasticsearch.md`.
 
-#![expect(
-    clippy::expect_used,
-    reason = "the setup helpers fail a test the way the test functions themselves do"
-)]
-
 use tablepro_core::DatabaseDriver;
 use tablepro_driver_elasticsearch::ElasticsearchDriver;
 

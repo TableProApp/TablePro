@@ -21,6 +21,7 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, TeamId, Version};
 
 use crate::api::events::{EventStream, NoStream};
 use crate::api::ids::{Cursor, DeviceRowId, ScopeName};
+use crate::api::key_flows::VaultMaker;
 use crate::api::scopes::{ScopesAnswer, SignInMethod};
 use crate::api::transport::{
     ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
@@ -662,6 +663,20 @@ impl ServiceTransport for HttpTransport {
         }
         // A list cut short could leave out a row that holds a key device, which the review would take for removed.
         Err(errors::malformed(StatusCode::OK))
+    }
+
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
+        let call = Call {
+            method: Method::GET,
+            path: format!("/sync/teams/{}/vaults", ScopeName::Team(team).wire()),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: None,
+            proof: None,
+            transfer: None,
+        };
+        let body = self.answered(&call, ANSWER_BYTES).await?;
+        wire::vault_makers(&body).map_err(|_| errors::malformed(StatusCode::OK))
     }
 
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {

@@ -11,6 +11,7 @@ use tablepro_cloud_api::v2::types;
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 
 use crate::api::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, KindName, ScopeName, parse_typeid, typeid};
+use crate::api::key_flows::VaultMaker;
 use crate::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesBody, ServerLimits, StopReport,
     TeamMember,
@@ -296,6 +297,35 @@ pub(super) fn extras(body: &mut serde_json::Value) -> Result<HashMap<String, Sco
             Ok((scope.id, extras))
         })
         .collect()
+}
+
+#[derive(Deserialize)]
+struct Vaults {
+    vaults: Vec<Value>,
+}
+
+// A creator this build can't read leaves that vault unread, and is never nobody: that would let the Owner's version in
+// alone (0163). An entry that names no vault says nothing of any, and neither one keeps the others from being read.
+pub(super) fn vault_makers(body: &[u8]) -> Result<Vec<(TeamId, VaultMaker)>, Malformed> {
+    let answer: Vaults = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    Ok(answer
+        .vaults
+        .into_iter()
+        .filter_map(|vault| {
+            let id = vault.get("id").and_then(Value::as_str)?;
+            let Ok(ScopeName::Team(id)) = ScopeName::parse(id) else {
+                return None;
+            };
+            let maker = match vault.get("creator") {
+                None | Some(Value::Null) => VaultMaker::Gone,
+                Some(creator) => creator
+                    .as_str()
+                    .and_then(account)
+                    .map_or(VaultMaker::Unread, VaultMaker::Account),
+            };
+            Some((id, maker))
+        })
+        .collect())
 }
 
 #[derive(Deserialize)]
