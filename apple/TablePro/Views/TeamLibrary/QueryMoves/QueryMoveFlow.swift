@@ -45,12 +45,21 @@ internal final class QueryMoveFlow {
     private let library: TeamLibrary
     private let presenter: Presenter
     private let names: QueryMoveText.Names
+    private let listedConnectionIDs: @MainActor () -> Set<UUID>
     // Moves the person cancelled that the core still can't take back.
     private var takenBack: Set<QueryMoveEntry.ID> = []
 
-    init(library: TeamLibrary, presenter: Presenter = .live, names: QueryMoveText.Names? = nil) {
+    init(
+        library: TeamLibrary,
+        presenter: Presenter = .live,
+        names: QueryMoveText.Names? = nil,
+        listedConnectionIDs: @escaping @MainActor () -> Set<UUID> = {
+            Set(ConnectionStorage.shared.loadConnections().map(\.id))
+        }
+    ) {
         self.library = library
         self.presenter = presenter
+        self.listedConnectionIDs = listedConnectionIDs
         self.names = names ?? QueryMoveText.Names { [weak library] in
             library?.teamName(of: $0) ?? String(localized: "Team Library")
         }
@@ -307,7 +316,9 @@ internal final class QueryMoveFlow {
         let copied = library.content.request(for: items, from: teamID)
         do throws(SavedQueryFailure) {
             let copies = try await library.copyToMyQueries(items, from: library.destination(teamID))
-            if copies > 0, Self.leavesList(copied, shownConnectionID: shownConnectionID) {
+            // The core drops a link to a connection this Mac doesn't list, and the copy then shows in every window.
+            let elsewhere = listedConnectionIDs().filter { $0 != shownConnectionID }.map { TeamLibraryID.of($0) }
+            if copies > 0, copied.items.contains(where: { !$0.connectionIDs.isDisjoint(with: elsewhere) }) {
                 presenter.note(QueryMoveText.copiedToOtherConnectionNotice)
             }
         } catch {

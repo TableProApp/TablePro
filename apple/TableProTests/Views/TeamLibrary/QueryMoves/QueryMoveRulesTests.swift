@@ -263,13 +263,33 @@ struct TeamLibraryTreeTests {
         #expect(nodes.allSatisfy { $0.mark == .paused })
     }
 
-    @Test("A folder on its way out of My Queries leaves what stays in it at its level")
+    @Test("A folder on its way out of a team stays while a query in it does, and goes with the last one")
+    func teamFolderOnItsWay() throws {
+        let content = TeamLibraryContent(
+            connections: [], queries: [Fixture.teamQuery("q1", folder: "f1")], folders: [Fixture.teamFolder("f1")]
+        )
+        func nodes(_ state: QueryMoveStateTag) -> [TeamLibraryNode] {
+            Self.sections(content, moves: QueryMoveList(entries: [
+                Fixture.entry("f1", .waiting, kind: .folder, from: .team(Fixture.acme), to: .myQueries),
+                Fixture.entry("q1", state, from: .team(Fixture.acme), to: .myQueries)
+            ])).flatMap(\.nodes)
+        }
+
+        let folder = try #require(nodes(.blocked(code: "sync.locked")).first)
+        #expect(folder.key.id == "f1")
+        #expect(folder.mark == .moving)
+        #expect(folder.children.map(\.mark) == [.paused])
+        #expect(nodes(.waiting).isEmpty)
+    }
+
+    @Test("A folder on its way out of My Queries stays while anything in it does")
     func ownFolderOnItsWay() {
         let folder = SQLFavoriteFolder(name: "Reports")
         let stays = FavoriteNode.favorite(SQLFavorite(name: "Orders", query: "select 1"))
         let moves = QueryMoveList(entries: [Fixture.entry(folder.id.uuidString, .waiting, kind: .folder)])
 
-        #expect(moves.visible([.folder(folder, children: [stays])]).map(\.id) == [stays.id])
+        #expect(moves.visible([.folder(folder, children: [stays])]).first?.children?.map(\.id) == [stays.id])
+        #expect(moves.visible([.folder(folder, children: [])]).isEmpty)
         #expect(QueryMoveList().visible([.folder(folder, children: [stays])]).count == 1)
     }
 }

@@ -184,7 +184,7 @@ internal struct TeamLibraryPublishNoticeBar: View {
                 severity: .info,
                 message: message.title,
                 detail: message.text,
-                detailLineLimit: 4,
+                detailLineLimit: 10,
                 onDismiss: { notice.message = nil }
             )
             .accessibilityIdentifier("team-library-publish-notice")

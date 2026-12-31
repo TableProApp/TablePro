@@ -4613,6 +4613,12 @@ New fingerprint: {2}</value>
   <data name="QueryMoveKeepLeadBoth" xml:space="preserve">
     <value>It was changed in both places while it moved.</value>
   </data>
+  <data name="QueryMoveKeepLeadNeither" xml:space="preserve">
+    <value>The two copies aren't the same.</value>
+  </data>
+  <data name="QueryMoveNoKeyword" xml:space="preserve">
+    <value>No keyword</value>
+  </data>
   <data name="QueryMoveKeepAgain" xml:space="preserve">
     <value>One of them just changed. Check them again.</value>
   </data>
