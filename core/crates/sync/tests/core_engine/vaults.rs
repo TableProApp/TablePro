@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
 use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey};
 use tablepro_sync::api::scopes::Role;
+use tablepro_sync::api::team_library::TeamLibraryControl;
 use tablepro_sync::api::transport::TransportError;
 use tablepro_sync::api::vaults::{VaultAdded, VaultRemovalRisk};
 use tablepro_sync_testing::FakeServer;
