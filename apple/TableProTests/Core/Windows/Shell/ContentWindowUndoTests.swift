@@ -38,9 +38,7 @@ struct ContentWindowUndoTests {
 
     @Test("A connection window's sidebar registers undo on its connection's history")
     func connectionWindow() throws {
-        let fixture = try OffscreenConnectionWindow(
-            size: CGSize(width: 1_100, height: 700), connectedTo: TestFixtures.makeConnection(name: "Undo")
-        )
+        let fixture = try OffscreenConnectionWindow(size: CGSize(width: 1_100, height: 700))
         defer { fixture.tearDown() }
 
         #expect(fixture.window.undoManager === fixture.workspace.undoManager)

@@ -139,10 +139,7 @@ internal enum TeamLibraryPublishing {
         case .writeForbidden:
             return String(localized: "Only the team's owner, admins and editors publish to its library.")
         case .licenseExpired:
-            // Only a server someone runs themselves has a license; elsewhere it is the plan that ended.
-            return FeatureAccess.shared.state.serverLicense == nil
-                ? String(localized: "Your plan no longer includes TablePro Sync. This Mac still downloads changes and keeps its own until you renew.")
-                : String(localized: "The server's TablePro license has expired, so it takes no changes. They stay on this Mac until your administrator renews the license.")
+            return String(localized: "TablePro Sync takes no changes, because your plan or the server's license no longer covers it. They stay on this Mac until it's renewed.")
         case .refused:
             return String(localized: "The team library refused the change. It may be too large or hold a field the library never stores.")
         case .deletePending:
