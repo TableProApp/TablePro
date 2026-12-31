@@ -3,7 +3,7 @@
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
     <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
     <!-- The app's PrunePackageReference reads it too, so a bump cannot bring the metapackage back. -->
-    <WindowsAppSdkVersion>2.6.4</WindowsAppSdkVersion>
+    <WindowsAppSdkVersion>2.6.5</WindowsAppSdkVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
