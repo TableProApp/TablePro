@@ -151,7 +151,7 @@ struct VaultTextTests {
 
         let last = VaultText.leaving(vault: "Production", team: "Acme", unsent: 2, isOnlyHolder: true)
         #expect(last.message.contains("nobody can ever open"))
-        #expect(last.message.contains("2 changes you made here weren't sent. They stay on this Mac with its copy of the vault"))
+        #expect(last.message.contains("2 changes you made here weren't sent. They stay on this Mac until you discard them"))
         #expect(last.message.contains("Settings > Account > Teams"))
         #expect(!last.message.contains("lost"))
         #expect(!last.message.contains("Everyone else keeps the vault"))
