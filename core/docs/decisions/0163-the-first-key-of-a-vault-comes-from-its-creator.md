@@ -88,9 +88,13 @@ Replacing a recovery key is ordinary, and so is leaving. Neither should make the
   - When the words never match, an Owner or Admin takes that person out, and the next pass changes the key.
   - The Owner can't be taken out. They replace their recovery key, and this person compares the new words. When those don't match either, the server shows this person another key as the Owner's, and nothing in this vault is safe to add.
 - **Who:** the app of the Owner, or of the creator while they are an Admin, in its next sync, if it holds the key. It is the rotation of a `rotation_due` vault (0056, Teams), with the same recipients and back-off. Someone confirmed meanwhile gets a wrap of the new version.
-- **It doesn't wait for a member who recovered and gave the key to nobody.** 0056 leaves a rotation to them, since their app asks whom to leave out. Here their new device refuses the version too, so theirs never comes, and they have nobody to leave out.
+- **It doesn't wait for a member who recovered and gave the key to nobody.** 0056 leaves a rotation to them, since their app asks whom to leave out. Here a recovered member's new device refuses the version too, so theirs never comes, and they have nobody to leave out. After a removal the device that stays has the version and could rotate, but nothing is lost when the Owner's app is first: it wraps the new version to the keys they have now.
   - A member who signed the version, or a wrap of it to someone still in the vault, keeps it waiting. The Owner's app would hand the new key to whoever the lost computer confirmed (0108).
   - **Open:** when that member recovered, their device never changes the key either, and the vault waits. The way out is a rotation without the people only they vouch for.
+  - **Open:** only the version in force counts. An Admin confirms someone at version 5, the Owner rotates to 6, and the Admin removes a computer and leaves that person out. The Owner's app doesn't wait, so the person gets version 7.
+    - Still an Admin, their own app writes version 8 without that person.
+    - An Editor by then, their rotation is refused until the next one is due, and the person keeps the key.
+    - Counting every version is no way out: a recovered Admin who rotated once would hold the vault back for good.
 - **Once.** The new version carries the founder's own newest key, so nothing is left to change, however many people are added. When two apps go at the same time, the server takes one, and the other reads it and stops.
 - **The server's rules allow it already:** an Owner or Admin who holds the version in force writes the next one, marked or not.
 - **It isn't a new way to keep apps busy.** One of these rotations needs a founder's key change that the person accepted, a founder who left or got another role, or a server that lies about who the founders are and hides versions from their devices. Such a server can set `rotation_due` after each rotation today, and gets the same.

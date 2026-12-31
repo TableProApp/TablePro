@@ -444,6 +444,38 @@ impl TeamBook {
         )))
     }
 
+    // Whether a holder wrapped `version` to `recipient` below `av`: whoever has the keys it left opens that version. The
+    // wrapper may have changed keys since.
+    pub(crate) async fn wrapped_before(
+        &self,
+        version: Version,
+        recipient: AccountId,
+        av: Version,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<bool, SyncError> {
+        let Some(holders) = self.holder_set(version, facts).await? else {
+            return Ok(false);
+        };
+        for wrap in self
+            .wraps_of(version)
+            .filter(|wrap| wrap.target.recipient == Recipient::Account(recipient) && wrap.target.recipient_version < av)
+        {
+            let Check::Pass(to) = recipient_certificate(facts, recipient, wrap.target.recipient_version).await? else {
+                continue;
+            };
+            let Check::Pass((wrapper, _)) = signer_check(facts, wrap.wrapper.account, wrap.wrapper.av, true).await?
+            else {
+                continue;
+            };
+            if wrap.verify(&self.origin, &to.aek, &wrapper.ask).is_ok()
+                && holds_set(&self.origin, facts, &holders, &wrapper).await?
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn holder_set(
         &self,
         version: Version,

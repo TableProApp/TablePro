@@ -291,7 +291,8 @@ impl KeyService {
 
     // Due unless a holder of the version in force wrapped it to this account at `av` or later, by a wrap that verifies,
     // and no member the review marked holds it. The server's `rotation_due` alone decides nothing: a version wrapped
-    // to the old account key is one the lost device can open, and a server can serve a wrap with any target.
+    // to the old account key is one the lost device can open, also when it was wrapped to the new one since, and a server
+    // can serve a wrap with any target.
     async fn rotation_still_due(
         &self,
         team: TeamId,

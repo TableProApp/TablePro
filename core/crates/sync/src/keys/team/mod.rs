@@ -299,7 +299,8 @@ impl KeyService {
     }
 
     // The accounts that held a team's `version`, and whether a holder wrapped it to this account at `av` or later, by
-    // a wrap that verifies and opens to the key the version's record names; None while the holders cannot be decided.
+    // a wrap that verifies and opens to the key the version's record names, and none before `av`; None while the holders
+    // cannot be decided.
     pub(crate) async fn team_holders_since(
         &self,
         txn: &mut dyn StateTxn,
@@ -321,6 +322,9 @@ impl KeyService {
         else {
             return Ok(None);
         };
+        if book.wrapped_before(version, self.account(), av, &mut facts).await? {
+            return Ok(Some((holders, false)));
+        }
         let mut wrapped = false;
         for wrap in &signed {
             if secrets::own_wrap_opens(self, &book, &mut facts, version, wrap).await? {

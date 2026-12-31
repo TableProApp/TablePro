@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use secrecy::SecretString;
-use tablepro_keys::encoding::{AccountId, TeamId};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, uuid_to_wire};
 use tablepro_keys::keys::{Ed25519Seed, ScopeKey};
 use tablepro_keys::trust::PinHow;
 use tablepro_sync::api::error::SyncError;
@@ -16,7 +16,7 @@ use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, RowRange, ScopeRow, Table, TeamScopeRow, VaultRequestRow};
 use tablepro_sync::api::transport::{Proof, RejectedCode, ServiceTransport};
 use tablepro_sync_testing::key_flows::HookCall;
-use tablepro_sync_testing::service::FakeServer;
+use tablepro_sync_testing::service::{FakeServer, ScopeOwner};
 
 use super::flows::{new_team, pull_team, v, wrapped_to};
 use super::harness::{Device, new_account};
@@ -467,6 +467,49 @@ async fn the_owner_s_change_waits_for_a_member_who_removed_a_device_only_if_they
         let at = if confirms { 3 } else { 2 };
         settled(&[&t.owner, &device], t.vault, at).await;
     }
+}
+
+// A server hid the editor's old wrap from the creator, who confirmed them again, and says nothing is due. The lost device
+// still opens the version, so the editor's app keeps asking for a new one.
+#[tokio::test]
+async fn a_version_the_removed_device_still_opens_does_not_end_the_rotation_owed_for_it() {
+    let editor_id = new_account();
+    let t = made(&[(editor_id, Role::Editor)]).await;
+    compare(&t.creator, t.owner.account).await;
+    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    let (editor, recovery) = member_with_recovery(&t.server, editor_id, "editor-row").await;
+    for one in [&t.owner, &editor, &t.creator] {
+        pass(one, t.vault).await.unwrap();
+    }
+    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    pass(&editor, t.vault).await.unwrap();
+    removes_a_device(&editor, recovery, t.vault).await;
+    t.server.set_rotation_due(t.vault, false);
+    pass(&t.creator, t.vault).await.unwrap();
+    let key = RowKey::KeyVersion(ScopeName::Team(t.vault), KeyPurpose::Team);
+    let Some(Row::KeyVersion(mut row)) = t.creator.get(key).await else {
+        panic!("no version");
+    };
+    row.holders.retain(|holder| holder.account != editor_id);
+    t.creator.put(vec![Row::KeyVersion(row)]).await;
+    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    pass(&editor, t.vault).await.unwrap();
+
+    editor.service.resume_rotation(v(2)).await.unwrap();
+
+    let to = format!("{}/team/1/account/{}", uuid_to_wire(t.vault.0), editor_id.to_wire());
+    for av in [1, 2] {
+        let wrap = t
+            .server
+            .stored(ScopeOwner::Team(t.vault), "key.wrap", &format!("{to}/{av}"));
+        assert!(wrap.is_some(), "no wrap at {av}");
+    }
+    assert!(owes_a_rotation(&editor).await);
+    t.server.set_rotation_due(t.vault, true);
+    pass(&editor, t.vault).await.unwrap();
+    editor.service.resume_rotation(v(2)).await.unwrap();
+    assert_eq!(version(&editor, t.vault).await, 2);
+    assert!(!owes_a_rotation(&editor).await);
 }
 
 async fn settled(devices: &[&Device], vault: TeamId, at: u32) {
