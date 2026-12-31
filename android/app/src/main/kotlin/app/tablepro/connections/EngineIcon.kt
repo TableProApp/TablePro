@@ -49,17 +49,35 @@ fun EngineIcon(
 @DrawableRes
 private fun engineIcon(engineId: String): Int =
     when (engineId) {
+        "bigquery" -> R.drawable.ic_engine_bigquery
+        "bigtable" -> R.drawable.ic_engine_bigtable
         "cassandra" -> R.drawable.ic_engine_cassandra
         "clickhouse" -> R.drawable.ic_engine_clickhouse
+        "cloudflared1" -> R.drawable.ic_engine_cloudflared1
+        "cloudflarer2sql" -> R.drawable.ic_engine_cloudflarer2sql
         "duckdb" -> R.drawable.ic_engine_duckdb
+        "elasticsearch" -> R.drawable.ic_engine_elasticsearch
+        "etcd" -> R.drawable.ic_engine_etcd
+        "firestore" -> R.drawable.ic_engine_firestore
+        "influxdb" -> R.drawable.ic_engine_influxdb
+        "kafka" -> R.drawable.ic_engine_kafka
         "libsql" -> R.drawable.ic_engine_libsql
         "mongodb" -> R.drawable.ic_engine_mongodb
         "mssql" -> R.drawable.ic_engine_mssql
         "mysql" -> R.drawable.ic_engine_mysql
+        "neo4j" -> R.drawable.ic_engine_neo4j
         "oracle" -> R.drawable.ic_engine_oracle
         "postgres" -> R.drawable.ic_engine_postgres
+        "qdrant" -> R.drawable.ic_engine_qdrant
         "redis" -> R.drawable.ic_engine_redis
+        "snowflake" -> R.drawable.ic_engine_snowflake
+        "spanner" -> R.drawable.ic_engine_spanner
         "sqlite" -> R.drawable.ic_engine_sqlite
+        "starrocks" -> R.drawable.ic_engine_starrocks
+        "surrealdb" -> R.drawable.ic_engine_surrealdb
+        "trino" -> R.drawable.ic_engine_trino
+        "typesense" -> R.drawable.ic_engine_typesense
+        "weaviate" -> R.drawable.ic_engine_weaviate
         else -> R.drawable.ic_database
     }
 
