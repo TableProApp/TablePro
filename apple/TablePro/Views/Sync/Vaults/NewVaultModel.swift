@@ -72,7 +72,7 @@ internal final class NewVaultModel: ObservableObject {
                 vault = try await vaults.service.makeVault(team: teamID, name: trimmedName)
                 madeVault = (vault, trimmedName)
             } catch {
-                failure = VaultText.failure(error)
+                failure = VaultText.failure(error, naming: true)
                 return false
             }
         }

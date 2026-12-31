@@ -245,7 +245,11 @@ internal final class VaultPageModel: ObservableObject {
     func rename() async {
         guard canRename, vault != nil else { return }
         let typed = trimmedName
-        let renamed = await perform(.renaming, failureTitle: String(format: String(localized: "Couldn't Rename “%@”"), title)) { [service, vaultID] in
+        let renamed = await perform(
+            .renaming,
+            failureTitle: String(format: String(localized: "Couldn't Rename “%@”"), title),
+            naming: true
+        ) { [service, vaultID] in
             try await service.renameVault(vault: vaultID, name: typed)
         }
         // The server drops what a name can't hold, so the list's own spelling shows.
@@ -384,6 +388,7 @@ internal final class VaultPageModel: ObservableObject {
         _ work: Work,
         failureTitle: String,
         person: String? = nil,
+        naming: Bool = false,
         _ call: () async throws -> Void
     ) async -> Bool {
         guard self.work == nil else { return false }
@@ -394,14 +399,14 @@ internal final class VaultPageModel: ObservableObject {
             try await call()
             succeeded = true
         } catch {
-            show(error, title: failureTitle, person: person)
+            show(error, title: failureTitle, person: person, naming: naming)
         }
         await load()
         return succeeded
     }
 
-    private func show(_ error: any Error, title: String, person: String? = nil) {
-        guard let message = VaultText.failure(error, person: person) else { return }
+    private func show(_ error: any Error, title: String, person: String? = nil, naming: Bool = false) {
+        guard let message = VaultText.failure(error, person: person, naming: naming) else { return }
         failure = AccountActionFailure(title: title, message: message)
     }
 }

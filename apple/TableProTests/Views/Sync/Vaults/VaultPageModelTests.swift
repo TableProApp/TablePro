@@ -402,6 +402,35 @@ struct VaultPageModelTests {
         #expect(!fixture.model.canRename)
     }
 
+    @Test("A change the server refuses as it stands blames the name only when a name was sent")
+    func refusedAsItStands() async throws {
+        let fixture = Fixture()
+        await fixture.model.load()
+        fixture.service.update { state in
+            for call in ["renameVault", "putVaultPerson", "makeVault"] {
+                state.failures[call] = TeamKeysFixtures.failure("sync.validation_failed")
+            }
+        }
+        let general = "The server refused this change as it stands."
+
+        await fixture.model.setRole(.member, of: try fixture.member(TeamKeysFixtures.ana))
+        #expect(fixture.model.failure?.message == general)
+
+        let draft = VaultDraft()
+        draft.add([TeamVaultFixtures.teamPerson(TeamVaultFixtures.bo, .member)])
+        #expect(await fixture.model.add(draft) == false)
+        #expect(draft.entries.first?.refusal == general)
+
+        fixture.model.name = "Prod EU"
+        await fixture.model.rename()
+        #expect(fixture.model.failure?.message == "A name has 1 to 100 characters.")
+
+        let new = NewVaultModel(teams: [TeamVaultFixtures.team], teamID: TeamVaultFixtures.team.id, vaults: fixture.vaults)
+        new.name = "Staging"
+        #expect(await new.create() == false)
+        #expect(new.failure == "A name has 1 to 100 characters.")
+    }
+
     @Test("Creating the key asks the core once, and the page then says what it waits for")
     func startsTheKey() async {
         let fixture = Fixture()

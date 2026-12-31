@@ -828,9 +828,9 @@ internal enum VaultText {
 
     // MARK: - Failures
 
-    // Nil for a cancel, which shows nothing.
+    // Nil for a cancel, which shows nothing. `naming` is a call that sends a name.
     @MainActor
-    static func failure(_ error: any Error, person: String? = nil) -> String? {
+    static func failure(_ error: any Error, person: String? = nil, naming: Bool = false) -> String? {
         guard case .Failed(let info)? = error as? CoreError else { return TeamKeysFailureText.message(error) }
         switch info.code {
         case "sync.too_many_vaults":
@@ -852,6 +852,7 @@ internal enum VaultText {
             }
             return String(localized: "This is the team's first vault. Roles in it are the ones in the team, and it can't be deleted.")
         case "sync.validation_failed":
+            guard naming else { return String(localized: "The server refused this change as it stands.") }
             return String(localized: "A name has 1 to 100 characters.")
         case "sync.not_found":
             return String(localized: "This vault isn't there anymore, or you're no longer in it.")
