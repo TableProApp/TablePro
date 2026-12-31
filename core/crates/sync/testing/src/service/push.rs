@@ -468,10 +468,14 @@ impl FakeClient {
             return self.reset_bound(state, patch, bind);
         }
         if state.current_recipients
-            && matches!(owner, ScopeOwner::Team(_))
+            && let ScopeOwner::Team(team) = owner
             && let Ok(KeyRecordId::Wrap(target)) = KeyRecordId::parse(KeyKind::Wrap, &change.record_id)
             && let Recipient::Account(account) = target.recipient
-            && state.current_av.get(&account) != Some(&target.recipient_version.get())
+            && (state.current_av.get(&account) != Some(&target.recipient_version.get())
+                || !state
+                    .teams
+                    .get(&team)
+                    .is_some_and(|data| data.members.contains_key(&account)))
         {
             return Err(RejectedCode::BadStatement);
         }

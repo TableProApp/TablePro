@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 
 namespace TablePro.App.Views;
 
@@ -9,7 +8,7 @@ internal static class RowBoxes
 {
     public static void Show(TreeView tree, bool shows)
     {
-        var rows = Rows(tree);
+        var rows = RowList.Rows(tree);
         if (rows is not null)
         {
             rows.ContainerContentChanging -= OnRow;
@@ -34,19 +33,5 @@ internal static class RowBoxes
         {
             VisualStateManager.GoToState(args.ItemContainer, "TreeViewMultiSelectDisabled", useTransitions: false);
         }
-    }
-
-    private static TreeViewList? Rows(DependencyObject root)
-    {
-        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
-        {
-            var child = VisualTreeHelper.GetChild(root, index);
-            if ((child as TreeViewList ?? Rows(child)) is { } found)
-            {
-                return found;
-            }
-        }
-
-        return null;
     }
 }

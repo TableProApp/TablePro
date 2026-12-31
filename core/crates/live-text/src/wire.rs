@@ -1,11 +1,13 @@
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 
 use crate::change::Change;
 use crate::error::ReadError;
-use crate::limits::{MAX_BATCH_BYTES, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_SAVING, MAX_SELECTIONS};
+use crate::limits::{
+    MAX_BATCH_BYTES, MAX_EDITS, MAX_MERGED_BYTES, MAX_NUMBER, MAX_SAVING, MAX_SELECTIONS, MAX_SNAPSHOT_BYTES,
+};
 use crate::selection::Selection;
 use crate::shape::{Op, Shape};
-use crate::text;
+use crate::text::{self, Hidden};
 
 // Every message has one spelling: its members in this order, no spaces, one escape per character. So two versions of
 // the app cannot read one batch differently, and a batch with anything else in it counts as empty for all of them.
@@ -14,10 +16,7 @@ const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx
 
 const MAX_PRESENCE_BYTES: usize = 4096;
 
-// Every character may need six bytes.
-const MAX_SNAPSHOT_BYTES: usize = 6 * MAX_MERGED_BYTES + 4096;
-
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Batch {
     pub change: Change,
     /// The writer's selections in the text after the change. Empty when they were in text that is not in the batch.
@@ -25,12 +24,15 @@ pub struct Batch {
     /// The SHA-256 of the text the writer is about to save, or of one saved outside the log that this batch brings in.
     /// It says something only when the batch counts.
     pub saving: Option<[u8; 32]>,
-    /// No batch written on a text before this one counts after it. A mark carries nothing else.
+    /// No batch written on a text before this one counts after it. A mark carries nothing else. The server is told as
+    /// well, and `Incoming::mark` has to say the same.
     pub mark: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Presence {
+    /// Goes up by one with each cursor message of a session, over all its runs.
+    pub count: u64,
     pub at: u64,
     pub chain: [u8; 32],
     /// The SHA-256 of the numbered text at `at`.
@@ -39,7 +41,15 @@ pub struct Presence {
     pub gone: bool,
 }
 
+/// "I have this open", which needs no log. A tab picks a new session id for it each time it opens the query, so `count`
+/// starts at 1 and nothing is stored. `Heard` tells an old one.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HasOpen {
+    pub count: u64,
+    pub gone: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub at: u64,
     pub chain: [u8; 32],
@@ -107,7 +117,7 @@ impl Batch {
 
 impl Presence {
     pub fn write(&self) -> String {
-        let mut out = format!(r#"{{"v":1,"n":{},"chain":"#, self.at);
+        let mut out = format!(r#"{{"v":1,"count":{},"n":{},"chain":"#, self.count, self.at);
         write_hash(&mut out, &self.chain);
         out.push_str(r#","text":"#);
         write_hash(&mut out, &self.text);
@@ -123,7 +133,9 @@ impl Presence {
 
     pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
         let mut reader = Reader::new(bytes, MAX_PRESENCE_BYTES)?;
-        reader.expect(r#"{"v":1,"n":"#)?;
+        reader.expect(r#"{"v":1,"count":"#)?;
+        let count = reader.number(MAX_NUMBER)?;
+        reader.expect(r#","n":"#)?;
         let at = reader.number(MAX_NUMBER)?;
         reader.expect(r#","chain":"#)?;
         let chain = reader.hash()?;
@@ -138,12 +150,63 @@ impl Presence {
         reader.expect("}")?;
         reader.end()?;
         Ok(Self {
+            count,
             at,
             chain,
             text,
             selections,
             gone,
         })
+    }
+}
+
+impl HasOpen {
+    pub fn write(&self) -> String {
+        let gone = if self.gone { r#","gone":true"# } else { "" };
+        format!(r#"{{"v":1,"count":{}{gone}}}"#, self.count)
+    }
+
+    pub fn read(bytes: &[u8]) -> Result<Self, ReadError> {
+        let mut reader = Reader::new(bytes, MAX_PRESENCE_BYTES)?;
+        reader.expect(r#"{"v":1,"count":"#)?;
+        let count = reader.number(MAX_NUMBER)?;
+        let gone = reader.skip(r#","gone":true"#);
+        reader.expect("}")?;
+        reader.end()?;
+        Ok(Self { count, gone })
+    }
+}
+
+impl fmt::Debug for Batch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Batch")
+            .field("change", &self.change)
+            .field("selections", &self.selections)
+            .field("saving", &self.saving.map(|hash| Hidden(hash.len())))
+            .field("mark", &self.mark)
+            .finish()
+    }
+}
+
+impl fmt::Debug for Presence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Presence")
+            .field("count", &self.count)
+            .field("at", &self.at)
+            .field("chain", &Hidden(self.chain.len()))
+            .field("text", &Hidden(self.text.len()))
+            .field("selections", &self.selections)
+            .field("gone", &self.gone)
+            .finish()
+    }
+}
+
+impl fmt::Debug for Snapshot {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Snapshot")
+            .field("at", &self.at)
+            .field("text", &Hidden(self.text.len()))
+            .finish_non_exhaustive()
     }
 }
 

@@ -2,13 +2,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use live_text::limits::{FORMAT, MAX_BEHIND, MAX_TEXT_BYTES};
 use live_text::{
-    Batch, Change, Delivery, Edit, EditError, Incoming, Presence, Purpose, Selection, SendError, Session, State,
-    TextError, UndoStep, Writer,
+    Batch, Change, Delivery, Edit, EditError, Incoming, Met, Presence, Purpose, Refusal, Selection, SendError, Session,
+    State, TextError, UndoStep, Writer,
 };
 
 use crate::rng::Rng;
 use crate::slow::{Logged, rebuild};
-use crate::support::{apply, hash, units};
+use crate::support::{apply, hash, meet_due, units};
 
 // With the small limits, batches come back and texts get too long. The server slips then too, and numbers a batch it
 // should refuse.
@@ -36,6 +36,7 @@ struct Message {
     from: Writer,
     count: u64,
     after: u64,
+    mark: bool,
     bytes: Vec<u8>,
     adopts: bool,
 }
@@ -59,6 +60,8 @@ struct Device {
     message: Option<Message>,
     stored: Stored,
     offline_until: usize,
+    // It has stored its state since its first cursor message.
+    spoke: bool,
 }
 
 struct World {
@@ -182,6 +185,7 @@ impl World {
             session,
             message: None,
             offline_until: 0,
+            spoke: false,
         });
     }
 
@@ -212,6 +216,10 @@ impl World {
         if let Some(presence) = device.session.presence([0; 32]) {
             let due = self.now + self.rng.below(20);
             self.cursors.push((due, device.me, presence.write().into_bytes()));
+            if !device.spoke {
+                device.store();
+                device.spoke = true;
+            }
         }
     }
 
@@ -296,7 +304,7 @@ impl World {
                 let edit = adopted(&device.session.state().text, &mut self.rng, &mut self.letters);
                 let length = units(&device.session.state().text).len() as u32;
                 let change = Change::from_edits(length, &[edit]).expect("an edit in the text");
-                match device.session.adopt(&change, [9; 32]) {
+                match device.session.adopt(&change, [9; 32], 0) {
                     Err(SendError::TooLong) if SMALL => return,
                     sent => sent,
                 }
@@ -332,6 +340,7 @@ impl World {
                 from: device.me,
                 count: outgoing.count,
                 after: outgoing.after,
+                mark: outgoing.batch.mark,
                 bytes: outgoing.batch.write().into_bytes(),
                 adopts,
             });
@@ -357,7 +366,7 @@ impl World {
                 continue;
             }
             let behind = self.server.log.len() as u64 - message.after;
-            let is_mark = Batch::read(&message.bytes).is_ok_and(|batch| batch.mark);
+            let is_mark = message.mark;
             // The same answer for every copy of a batch, or it would be refused and numbered.
             let slips = SMALL && !is_mark && Rng(message.from.0 as u64 ^ message.count).chance(25);
             if !slips && (message.after < self.server.floor || behind > MAX_BEHIND as u64) {
@@ -380,7 +389,7 @@ impl World {
         for (_, writer, count, from) in self.refusals.extract_if(.., |(due, ..)| *due <= now) {
             for device in self.devices.iter_mut().filter(|device| device.me == writer) {
                 device.message.take_if(|message| message.count == count);
-                device.session.refused(count, from);
+                device.session.refused(count, Refusal::Behind { from });
                 device.store();
             }
         }
@@ -388,7 +397,8 @@ impl World {
             for device in self.devices.iter_mut().filter(|device| device.me != writer) {
                 let presence = Presence::read(&bytes).expect("its own message");
                 outcome.compared += usize::from(presence.at == device.session.position());
-                device.session.meet(writer, presence).expect("one text");
+                assert_ne!(device.session.meet(writer, presence), Ok(Met::Different));
+                assert_ne!(device.session.delivery(), Delivery::Split);
             }
         }
     }
@@ -402,14 +412,21 @@ impl World {
             change: Change::from_edits(64, &edits).expect("a change of 64 units"),
             ..Batch::default()
         };
-        let bytes = match rng.below(4) {
+        let bytes = match rng.below(5) {
             0 => b"{\"v\":1,\"c\":[[0,0,\"x\"]],\"extra\":1}".to_vec(),
+            1 => b"{\"v\":1,\"c\":[],\"mark\":true}".to_vec(),
             _ => batch.write().into_bytes(),
         };
+        // Of these, most are noise or an edit that the server was told is a mark.
+        let mark = rng.chance(25);
+        if mark {
+            self.server.floor = length + 1;
+        }
         self.server.log.push(Message {
             from: Writer(u128::from(rng.next())),
             count: 0,
             after: rng.below(length as usize + 3) as u64,
+            mark,
             bytes,
             adopts: false,
         });
@@ -427,9 +444,9 @@ impl World {
                 from: message.from,
                 count: message.count,
                 after: message.after,
+                mark: message.mark,
                 batch: Batch::read(&message.bytes).ok(),
             };
-            let mark = incoming.batch.as_ref().is_some_and(|batch| batch.mark);
             let saving = incoming.batch.as_ref().and_then(|batch| batch.saving);
             let brought: String = incoming
                 .batch
@@ -457,12 +474,14 @@ impl World {
                 }
                 outcome.came_back += usize::from(!applied.counted);
                 device.message.take_if(|sent| sent.count == message.count);
-                if mark && self.server.snapshot.0 < number {
-                    let text = device.session.snapshot_text().expect("the text at our mark");
-                    self.server.snapshot = (number, text);
-                }
+            }
+            if message.mark && self.server.snapshot.0 < number {
+                let text = device.session.snapshot_text(true).expect("the text at a mark");
+                self.server.snapshot = (number, text);
             }
             outcome.empty += usize::from(!applied.counted);
+            meet_due(&mut device.session, applied);
+            assert_ne!(device.session.delivery(), Delivery::Split);
             device.check();
         }
     }
@@ -502,7 +521,12 @@ impl World {
             let presence = device.session.presence([0; 32]).expect("nothing waits");
             let me = device.me;
             for other in &mut self.devices {
-                other.session.meet(me, presence.clone()).expect("one text");
+                let met = other.session.meet(me, presence.clone()).expect("one text");
+                assert_eq!(
+                    met == Met::Same,
+                    other.me != me,
+                    "a new message was taken for an old one"
+                );
             }
         }
     }
@@ -515,6 +539,7 @@ impl World {
             .map(|message| Logged {
                 from: message.from,
                 after: message.after,
+                mark: message.mark,
                 batch: Batch::read(&message.bytes).ok(),
             })
             .collect();
@@ -557,6 +582,7 @@ impl World {
                 from: logged.from,
                 count: 0,
                 after: logged.after,
+                mark: logged.mark,
                 batch: logged.batch.clone(),
             };
             let applied = follower.receive(number, incoming).expect("the next number");
@@ -586,6 +612,7 @@ impl Device {
         self.session = Session::restore(state, hash).expect("a state of ours");
         assert_eq!(self.session.state().write(), self.stored.state);
         self.message = self.stored.message.clone();
+        self.spoke = false;
         self.editor = units(&self.session.text());
     }
 

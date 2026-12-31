@@ -408,7 +408,7 @@ async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
 }
 
 // The account part of a removal goes through, and the vault's rotation waits for the next sync.
-async fn removes_a_device(device: &Device, recovery: SecretString, vault: TeamId) {
+pub(super) async fn removes_a_device(device: &Device, recovery: SecretString, vault: TeamId) {
     let scope = RowKey::Scope(ScopeName::Team(vault));
     let Some(Row::Scope(row)) = device.get(scope).await else {
         unreachable!("no scope row");
@@ -434,10 +434,11 @@ async fn owes_a_rotation(device: &Device) -> bool {
     !rows.unwrap().is_empty()
 }
 
-// The creator left, so the Owner's app changes the key. An editor who just removed a device confirmed nobody, and is
-// done once that change is in. An Admin who confirmed the editor changes it first, less whoever they leave out.
+// The creator is no Admin any more, so the Owner's app changes the key, also while a member who just removed a device
+// still owes a rotation. It leaves out whom that member confirmed before (0163). An Admin's app then changes the key once
+// more, since only its own version meets the rotation it owes.
 #[tokio::test]
-async fn the_owner_s_change_waits_for_a_member_who_removed_a_device_only_if_they_confirmed_someone() {
+async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
     for confirms in [false, true] {
         let (member_id, other_id) = (new_account(), new_account());
         let role = if confirms { Role::Admin } else { Role::Editor };
@@ -459,13 +460,20 @@ async fn the_owner_s_change_waits_for_a_member_who_removed_a_device_only_if_they
 
         pass(&t.owner, t.vault).await.unwrap();
 
-        assert_eq!(version(&t.owner, t.vault).await, if confirms { 1 } else { 2 });
+        let given = |version: u32| {
+            let vault = uuid_to_wire(t.vault.0);
+            let to = format!("{vault}/team/{version}/account/{}/1", other_id.to_wire());
+            t.server.stored(ScopeOwner::Team(t.vault), "key.wrap", &to).is_some()
+        };
+        assert_eq!(given(1), confirms);
+        assert_eq!(version(&t.owner, t.vault).await, 2);
+        assert!(!given(2), "confirms {confirms}");
         assert!(owes_a_rotation(&device).await);
         pass(&device, t.vault).await.unwrap();
         device.service.resume_rotation(v(2)).await.unwrap();
         assert!(!owes_a_rotation(&device).await, "confirms {confirms}");
-        let at = if confirms { 3 } else { 2 };
-        settled(&[&t.owner, &device], t.vault, at).await;
+        settled(&[&t.owner, &device], t.vault, if confirms { 3 } else { 2 }).await;
+        assert!(!given(3), "confirms {confirms}");
     }
 }
 

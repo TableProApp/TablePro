@@ -185,6 +185,7 @@ struct SidebarNavigatorBarTests {
         func command(for action: SavedQueryAction) -> FavoritesMenuCommand? { nil }
         func performPrimaryAction() {}
         func performDelete() {}
+        func selectFirstMatch() -> Bool { false }
         func performMenuCommand(_ command: FavoritesMenuCommand) {}
         func fillActionsMenu(_ menu: NSMenu) {
             menu.addItem(NSMenuItem(title: "Selected Query", action: nil, keyEquivalent: ""))

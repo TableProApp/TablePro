@@ -102,6 +102,8 @@ pub struct ServiceSync {
     reported: Mutex<BTreeMap<TeamId, Version>>,
     // The vaults asked for whose answer hasn't come, by team and name.
     making_vaults: Mutex<HashMap<(TeamId, String), IdempotencyKey>>,
+    // Those the last list of their team said have no key.
+    keyless_vaults: Mutex<HashSet<TeamId>>,
     events: Option<Arc<dyn EngineEvents>>,
     // Changed only under the session lock, so one pass and one decision each see one mode.
     mode: Mutex<ServiceMode>,
@@ -351,6 +353,7 @@ impl ServiceSync {
             signal: ChangeSignal::new(parts.journal.wake().clone()),
             reported: Mutex::default(),
             making_vaults: Mutex::default(),
+            keyless_vaults: Mutex::default(),
             journal: parts.journal,
             events: parts.events,
             mode: Mutex::new(parts.mode),

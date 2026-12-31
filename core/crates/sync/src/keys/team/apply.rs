@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::AccountCertificate;
-use tablepro_keys::encoding::{KeyPurpose, TeamId, Version, WrapPurpose};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::{Recipient, device_target};
 
@@ -659,7 +659,12 @@ impl KeyService {
             let written = if self.awaits_proof(team, &[]).await? {
                 self.copy_to_new_keys(team).await
             } else {
-                self.rotate(team, &[]).await
+                let left_out = if anew {
+                    self.left_out_anew(team, &roster).await?
+                } else {
+                    Vec::new()
+                };
+                self.rotate(team, &left_out).await
             };
             match written {
                 // Another holder's rotation landed first and met the mark.
@@ -677,6 +682,29 @@ impl KeyService {
             }
         }
         Ok(())
+    }
+
+    // One try: after a failure the next pass changes the key once the server says it is due.
+    pub(super) async fn rotate_after_removal(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
+        let mut roster = {
+            let mut txn = self.begin().await?;
+            match self.current_roster(&mut *txn, team).await? {
+                Some(roster) => roster,
+                None => return Ok(()),
+            }
+        };
+        roster.members.retain(|member| member.account != account);
+        let anew = self.founds_anew(team, &roster).await?;
+        if !self.may_rotate_unprompted(team, &roster, anew).await? || self.awaits_proof(team, &[account]).await? {
+            return Ok(());
+        }
+        let mut left_out = if anew {
+            self.left_out_anew(team, &roster).await?
+        } else {
+            Vec::new()
+        };
+        left_out.push(account);
+        self.rotate(team, &left_out).await
     }
 
     // A version whose holders were never read, as an approval left one before its merge judged the teams (E2E W12), is
@@ -801,6 +829,8 @@ impl KeyService {
     // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates. So
     // does one that waited for the person at this version, whom only they could tell that nobody is left (0108). One
     // that cannot open the version in force leaves the team to an owner or admin, who reads its report (0100).
+    // `anew` is for a version nobody new can check (0163): the new device of a member who recovered refuses it too, so
+    // their rotation never comes. It waits for nobody, and leaves out whom nothing vouches for any more.
     async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster, anew: bool) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let pending = txn.scan(&RowRange::Table(Table::KeyPending)).await?;
@@ -829,7 +859,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, &others, anew).await? {
+        if !anew && roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
             return Ok(false);
         }
         Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)

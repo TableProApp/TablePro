@@ -1,9 +1,20 @@
 use std::borrow::Cow;
+use std::fmt;
 
 use crate::error::TextError;
 use crate::shape::Shape;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+// In place of a query or its hash in what `Debug` prints, with its length. Logs and crash reports get that, and the
+// hash of a short query is as good as the query.
+pub(crate) struct Hidden(pub usize);
+
+impl fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "<{} hidden>", self.0)
+    }
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) struct Text {
     units: Vec<u16>,
     bytes: usize,

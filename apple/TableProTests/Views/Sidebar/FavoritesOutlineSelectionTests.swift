@@ -3,7 +3,9 @@
 //  TableProTests
 //
 
+import AppKit
 import Foundation
+import SwiftUI
 import TableProPluginKit
 import Testing
 
@@ -150,5 +152,97 @@ struct FavoritesOutlineSelectionTests {
         #expect(databaseGroup.isExpandable)
         #expect(FavoritesOutlineNode(id: "e", kind: .team(QueryMoveFixture.folder("f1"))).isExpandable)
         #expect(!FavoritesOutlineNode(id: "f", kind: .team(QueryMoveFixture.query("q1"))).isExpandable)
+    }
+
+    @Test("Filtering queries opens the folder of a match without saving that, and Return picks the query, then runs it")
+    func filterReachesAQueryInAClosedFolder() throws {
+        let connectionId = UUID()
+        let state = SharedSidebarState.forConnection(connectionId)
+        let folder = SQLFavoriteFolder(name: "Reports")
+        FavoritesExpansionState.shared.setFolderExpanded(folder.id, expanded: false, for: connectionId)
+        defer {
+            SharedSidebarState.removeConnection(connectionId)
+            FavoritesExpansionState.shared.removeConnection(connectionId)
+        }
+        let query = FavoriteNode.favorite(SQLFavorite(name: "Daily", query: "SELECT 1", folderId: folder.id))
+        var selected: FavoriteSelection?
+        var opened: [String] = []
+        func list(isFiltering: Bool) -> FavoritesOutlineView<Text> {
+            FavoritesOutlineView(
+                input: FavoritesOutlineInput(
+                    connectionId: connectionId,
+                    activeDatabase: nil,
+                    databaseGroups: [],
+                    databaseEntityName: "",
+                    databaseEntityNamePlural: "",
+                    isFiltering: isFiltering,
+                    tables: [],
+                    queryNodes: [.folder(folder, children: [query])],
+                    teamSections: [],
+                    renamingFolderId: nil,
+                    allFolders: [folder],
+                    teamLibraryTeams: [],
+                    hasTeamLibraryConflicts: false
+                ),
+                selection: Binding(get: { selected }, set: { selected = $0 }),
+                rowSizePreference: .matchSystem,
+                actions: FavoritesOutlineActions(
+                    primaryAction: { kind in
+                        if case .query(let node) = kind { opened.append(node.id) }
+                    },
+                    deleteSelection: { _ in },
+                    commitRename: { _, _ in },
+                    cancelRename: { _ in },
+                    performMenuCommand: { _ in }
+                ),
+                row: { Text($0.id) }
+            )
+        }
+        let coordinator = list(isFiltering: false).makeCoordinator()
+        let outlineView = FavoritesNSOutlineView()
+        let pane = NSViewController()
+        pane.view = SidebarOutlineScaffold.makeScrollView(
+            outlineView: outlineView,
+            configuration: SidebarOutlineScaffold.Configuration(
+                columnIdentifier: "FavoritesColumn", allowsMultipleSelection: true, rowSizePreference: .medium
+            )
+        )
+        outlineView.dataSource = coordinator
+        outlineView.delegate = coordinator
+        outlineView.favoritesCoordinator = coordinator
+        coordinator.attach(outlineView: outlineView)
+        #expect(!coordinator.visibleNodeIds().contains(query.id))
+
+        state.selectedNavigator = .queries
+        state.queriesSearchText = "daily"
+        let container = SidebarContainerViewController()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 280, height: 600),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = container.view
+        container.updateSidebarState(state)
+        container.show(pane)
+        defer {
+            container.updateSidebarState(nil)
+            window.contentView = nil
+        }
+        coordinator.update(owner: list(isFiltering: true))
+        #expect(coordinator.visibleNodeIds().contains(query.id))
+
+        let field = try #require(container.view.firstDescendant(of: NSSearchField.self))
+        #expect(container.control(field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        #expect(window.firstResponder === outlineView)
+        #expect(selected == .node(id: query.id))
+        #expect(opened.isEmpty)
+
+        outlineView.insertNewline(nil)
+        #expect(opened == [query.id])
+
+        coordinator.update(owner: list(isFiltering: false))
+        #expect(!coordinator.visibleNodeIds().contains(query.id))
     }
 }

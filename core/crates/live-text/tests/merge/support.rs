@@ -1,6 +1,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use live_text::{Batch, Edit, Incoming, Presence, Purpose, Selection, Session, UndoStep, Writer};
+use live_text::{Applied, Batch, Edit, Incoming, Met, Presence, Purpose, Selection, Session, UndoStep, Writer};
 
 // Stands in for the app's SHA-256.
 pub fn hash(bytes: &[u8]) -> [u8; 32] {
@@ -15,14 +16,18 @@ pub fn hash(bytes: &[u8]) -> [u8; 32] {
 
 // Someone's cursor message, on a text that is ours too.
 pub fn meet(session: &mut Session, from: Writer, at: u64, selections: Vec<Selection>) {
+    static COUNT: AtomicU64 = AtomicU64::new(1);
     let presence = Presence {
+        count: COUNT.fetch_add(1, Ordering::Relaxed),
         at,
         chain: [0; 32],
         text: hash(session.state().text.as_bytes()),
         selections,
         gone: false,
     };
-    session.meet(from, presence).expect("one text");
+    let same = from != session.state().me && at == session.position();
+    let met = session.meet(from, presence).expect("one text");
+    assert!(met == Met::Same || (met == Met::NotCompared && !same), "{met:?}");
 }
 
 // What an editor does with edits it gets.
@@ -49,6 +54,13 @@ pub fn replace(session: &mut Session, at: u32, delete: u32, text: &str) {
     assert_eq!(corrections, []);
 }
 
+// The cursor messages that waited for the text just reached, all of them on one history.
+pub fn meet_due(session: &mut Session, applied: Applied) {
+    for (from, presence) in applied.due {
+        assert_eq!(session.meet(from, presence), Ok(Met::Same));
+    }
+}
+
 // Sends as the wire would carry it.
 pub fn post(session: &mut Session, from: Writer) -> Incoming {
     let outgoing = session
@@ -60,12 +72,14 @@ pub fn post(session: &mut Session, from: Writer) -> Incoming {
         from,
         count: outgoing.count,
         after: outgoing.after,
+        mark: outgoing.batch.mark,
         batch: Some(Batch::read(bytes.as_bytes()).expect("its own batch")),
     }
 }
 
 pub fn deliver(sessions: &mut [&mut Session], number: u64, incoming: &Incoming) {
     for session in sessions {
-        session.receive(number, incoming.clone()).expect("the next number");
+        let applied = session.receive(number, incoming.clone()).expect("the next number");
+        meet_due(session, applied);
     }
 }

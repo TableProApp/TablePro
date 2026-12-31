@@ -474,6 +474,13 @@ pub trait TeamFlows: Send + Sync {
         let _ = (vault, account);
     }
 
+    // The server took `account` out. The key changes without them now, when this device may change it, whatever the server
+    // says is due and whomever it still lists.
+    async fn rotate_without(&self, vault: TeamId, account: AccountId) -> Result<(), SyncError> {
+        let _ = (vault, account);
+        Ok(())
+    }
+
     // None for a team's first vault, whose key 0056 covers.
     async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
         let _ = vault;

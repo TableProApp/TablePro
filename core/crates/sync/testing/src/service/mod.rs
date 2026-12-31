@@ -721,7 +721,7 @@ impl FakeServer {
         self.lock().fail_next.push(error);
     }
 
-    // Refuses a team wrap to keys its recipient replaced, as the server does (0056, What the server stores and checks).
+    // Refuses a team wrap to keys its recipient replaced, or to someone taken out, as the server does (0056, What the server stores and checks).
     pub fn check_recipients(&self) {
         self.lock().current_recipients = true;
     }

@@ -122,10 +122,10 @@ impl<'a> Settled<'a> {
         }
     }
 
-    pub(crate) fn offered(facts: &'a mut dyn TeamFacts, which: Alerts) -> Self {
+    pub(crate) fn only(facts: &'a mut dyn TeamFacts, which: Alerts, offered: bool) -> Self {
         Self {
             which,
-            offered: true,
+            offered,
             ..Self::all(facts)
         }
     }

@@ -300,7 +300,7 @@ struct MainMenuShortcutCoverageTests {
         #expect(KeyboardSettings.defaultShortcuts[.toggleFilters] == .character("f", command: true, shift: true))
         #expect(
             KeyboardSettings.defaultShortcuts[.focusSidebarSearch]
-                == .character("f", command: true, option: true, control: true)
+                == .character("j", command: true)
         )
     }
 

@@ -103,7 +103,7 @@ impl<'a> In<'a> {
     }
 }
 
-type Outputs = Vec<(&'static str, JsonValue)>;
+pub(super) type Outputs = Vec<(&'static str, JsonValue)>;
 
 fn record_object(value: &JsonValue) -> Result<KeyObject, KeysError> {
     let mut record = In::of(value);
@@ -1251,6 +1251,7 @@ pub(super) fn run(op: &str, input: &JsonValue) -> Result<Outputs, KeysError> {
                 ("proof", s(&proof)),
             ]
         }
+        live if live.contains("live_") => super::gen_live::run(live, &mut input)?,
         other => panic!("no verifier for op {other}"),
     };
     Ok(outputs)

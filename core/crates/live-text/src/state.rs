@@ -1,15 +1,21 @@
+use std::fmt;
+
 use crate::change::Change;
 use crate::error::StateError;
 use crate::limits::{FORMAT, MAX_MERGED_BYTES};
 use crate::session::Writer;
 use crate::shape::{Op, Shape};
+use crate::text::Hidden;
 
 // The layout below, apart from the log's own format: a newer app may store more and still know old logs.
 const STATE_FORMAT: u8 = 1;
 
 /// What a device stores to go on after a crash, before each batch goes out. It holds the query in clear, so it is
 /// stored sealed. The undo list and the cursors are not in it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+///
+/// Store the sealed bytes of the batch that goes out in the same write. They are not in here and can't be made again:
+/// `send` gives nothing while `sent` is there, and the seal needs the history as it was at `Sent::after`.
+#[derive(Clone, PartialEq, Eq)]
 pub struct State {
     pub format: u32,
     pub me: Writer,
@@ -25,6 +31,9 @@ pub struct State {
     pub send_from: u64,
     pub longest: u64,
     pub split_by: Option<Writer>,
+    pub matched: bool,
+    /// No cursor message of this session has a higher count.
+    pub said: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,12 +45,34 @@ pub struct Sent {
     pub run: Vec<(u32, u32)>,
 }
 
+impl fmt::Debug for State {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("State")
+            .field("me", &self.me)
+            .field("position", &self.position)
+            .field("floor", &self.floor)
+            .field("text", &Hidden(self.text.len()))
+            .field("count", &self.count)
+            .field("sent", &self.sent)
+            .field("unsent", &self.unsent)
+            .field("split_by", &self.split_by)
+            .finish_non_exhaustive()
+    }
+}
+
 impl State {
     pub fn write(&self) -> Vec<u8> {
         let mut out = vec![STATE_FORMAT];
         number(&mut out, self.format.into());
         out.extend_from_slice(&self.me.0.to_be_bytes());
-        for value in [self.position, self.floor, self.count, self.send_from, self.longest] {
+        for value in [
+            self.position,
+            self.floor,
+            self.count,
+            self.send_from,
+            self.longest,
+            self.said,
+        ] {
             number(&mut out, value);
         }
         number(&mut out, self.returns.into());
@@ -49,6 +80,7 @@ impl State {
         if let Some(writer) = self.split_by {
             out.extend_from_slice(&writer.0.to_be_bytes());
         }
+        out.push(self.matched.into());
         string(&mut out, &self.text);
         number(&mut out, self.history.len() as u64);
         for (writer, shape) in &self.history {
@@ -78,9 +110,10 @@ impl State {
             return Err(StateError::UnknownFormat);
         }
         let me = reader.writer()?;
-        let [position, floor, count, send_from, longest] = [(); 5].map(|()| reader.number());
+        let [position, floor, count, send_from, longest, said] = [(); 6].map(|()| reader.number());
         let returns = reader.small()?;
         let split_by = if reader.flag()? { Some(reader.writer()?) } else { None };
+        let matched = reader.flag()?;
         let text = reader.string()?;
         let history = reader.list(|reader| Ok((reader.writer()?, reader.shape()?)))?;
         let unsent = reader.change()?;
@@ -114,6 +147,8 @@ impl State {
             send_from: send_from?,
             longest: longest?.min(MAX_MERGED_BYTES as u64),
             split_by,
+            matched,
+            said: said?,
         })
     }
 }

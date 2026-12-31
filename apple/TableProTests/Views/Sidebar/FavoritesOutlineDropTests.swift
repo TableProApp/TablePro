@@ -112,7 +112,7 @@ struct FavoritesOutlineDropTests {
             databaseGroups: [],
             databaseEntityName: "",
             databaseEntityNamePlural: "",
-            isNarrowingDatabases: false,
+            isFiltering: false,
             tables: [],
             queryNodes: [.folder(ownFolder, children: []), .favorite(own)],
             teamSections: [

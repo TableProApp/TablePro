@@ -714,6 +714,11 @@ final class SidebarViewModel: ObservableObject {
         text.trimmingCharacters(in: .whitespaces)
     }
 
+    func flushFilterQuery() {
+        guard filterQuery != Self.appliedQuery(searchText) else { return }
+        applyFilterQuery()
+    }
+
     private func applyFilterQuery() {
         filterDebounceTask?.cancel()
         filterDebounceTask = nil

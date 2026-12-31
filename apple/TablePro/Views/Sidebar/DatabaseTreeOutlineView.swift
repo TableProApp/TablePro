@@ -95,6 +95,10 @@ final class DatabaseTreeNSOutlineView: SidebarOutlineView {
         primaryActionTarget?.performPrimaryAction()
     }
 
+    override func selectFirstMatch() -> Bool {
+        primaryActionTarget?.selectFirstMatch() ?? false
+    }
+
     override func deleteBackward(_ sender: Any?) {
         removeFocusedRow(sender)
     }
