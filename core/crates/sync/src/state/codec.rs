@@ -855,13 +855,7 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
             local_id: read.text("local id")?,
             root: version(read.int("id root")?)?,
         }),
-        Table::ComparedNames => Row::ComparedName(ComparedNameRow {
-            account: AccountId(uuid(keys.present("account")?)?),
-            shown: ShownAs {
-                name: read.maybe(text)?,
-                email: read.maybe(text)?,
-            },
-        }),
+        Table::ComparedNames => Row::ComparedName(compared_name_row(&mut keys, &mut read)?),
         Table::VaultRequests => Row::VaultRequest(VaultRequestRow {
             vault: team_scope(&mut keys, "requested vault")?,
             epoch: EpochId(uuid(read.present("request epoch")?)?),
@@ -894,6 +888,16 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
     keys.end()?;
     read.end()?;
     Ok(row)
+}
+
+fn compared_name_row(keys: &mut Reader<'_>, read: &mut Reader<'_>) -> Result<ComparedNameRow, StateError> {
+    Ok(ComparedNameRow {
+        account: AccountId(uuid(keys.present("account")?)?),
+        shown: ShownAs {
+            name: read.maybe(text)?,
+            email: read.maybe(text)?,
+        },
+    })
 }
 
 fn team_scope(keys: &mut Reader<'_>, what: &'static str) -> Result<TeamId, StateError> {
