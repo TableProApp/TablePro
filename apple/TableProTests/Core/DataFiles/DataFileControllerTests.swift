@@ -572,6 +572,22 @@ struct DataFileControllerTests {
         #expect(rows == [["C", "Paris"], ["A", "Paris"]])
     }
 
+    @Test("A file export uses the menu target without moving the selection")
+    func exportMenuTarget() async throws {
+        let (controller, _) = try await loaded("name,city\nA,Paris\nB,London\n")
+        select([(0, 0)], in: controller)
+        let key = try #require(controller.key(forPageRow: 1))
+        let request = try #require(controller.exportRequest(title: "people", suggestedFileName: "people", selectedKeys: [key]))
+        let scope = try #require(request.scope(withId: DataFileExportScopeID.selected))
+        let source = try #require(scope.makeDataSource() as? DataFileExportDataSource)
+        let (_, rows) = try await streamedRows(source)
+        #expect(rows == [["B", "London"]])
+        let selected = try #require(controller.key(forPageRow: 0))
+        #expect(controller.selectedRowKeys() == [selected])
+        let empty = controller.exportRequest(title: "people", suggestedFileName: "people", selectedKeys: [])
+        #expect(empty?.scope(withId: DataFileExportScopeID.selected) == nil)
+    }
+
     @Test("Export of all rows includes unsaved edits and spans batches")
     func exportAllRowsAcrossBatches() async throws {
         let count = DataFileExportDataSource.batchSize + 5

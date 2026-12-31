@@ -299,7 +299,7 @@ extension DataGridViewController {
     }
 
     @objc func exportResultsFromMenu(_ sender: Any?) {
-        model.actions?.gridExportResults()
+        model.actions?.gridExportResults(gridCommands.rowIDs(commandScope(for: sender)))
     }
 
     @objc func shareResultFromMenu(_ sender: Any?) {

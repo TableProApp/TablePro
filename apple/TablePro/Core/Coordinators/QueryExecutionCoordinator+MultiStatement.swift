@@ -128,9 +128,14 @@ extension QueryExecutionCoordinator {
         built: StatementRows? = nil
     ) -> ResultSet {
         let tableName = if let built { built.tableName } else { parent.extractTableName(from: sql) }
+        let maskingTables = parent.tableNameReading.maskingTables(
+            in: sql, reading: tableName, by: parent.exportMaskingPolicy(forTabId: tabId)
+        )
         let resultSet = ResultSet(
             label: ResultSet.label(tableName: tableName, anchor: anchor, index: index),
-            tableRows: statementTableRows(result, tableName: tableName, tabId: tabId, built: built?.prepared)
+            tableRows: statementTableRows(
+                result, tableName: tableName, maskingTables: maskingTables, tabId: tabId, built: built?.prepared
+            )
         )
         resultSet.statementAnchor = anchor
         resultSet.executionTime = result.executionTime
@@ -148,11 +153,17 @@ extension QueryExecutionCoordinator {
     }
 
     // The rows built off the main actor when the masks they were built with still apply, else built here.
-    func statementTableRows(_ result: QueryResult, tableName: String?, tabId: UUID, built: TableRows.PreparedRows?) -> TableRows {
+    func statementTableRows(
+        _ result: QueryResult,
+        tableName: String?,
+        maskingTables: [String?],
+        tabId: UUID,
+        built: TableRows.PreparedRows?
+    ) -> TableRows {
         let columns = result.columns.map { String($0) }
         let shape = TableRows.RowShape(
             columns: columns,
-            masks: parent.columnMasks(forTabId: tabId, table: tableName, columns: columns, columnTypes: result.columnTypes),
+            masks: parent.columnMasks(forTabId: tabId, tables: maskingTables, columns: columns, columnTypes: result.columnTypes),
             exportPolicy: parent.exportMaskingPolicy(forTabId: tabId),
             exportTable: tableName
         )
@@ -192,9 +203,10 @@ extension QueryExecutionCoordinator {
             guard let entry else { return nil }
             let (sql, result) = entry
             let tableName = sql.flatMap(reading.tableName(in:))
+            let maskingTables = sql.map { reading.maskingTables(in: $0, reading: tableName, by: policy) } ?? [nil]
             let shape = TableRows.RowShape(
                 columns: result.columns,
-                masks: policy.columnMasks(table: tableName, columns: result.columns, columnTypes: result.columnTypes),
+                masks: policy.columnMasks(tables: maskingTables, columns: result.columns, columnTypes: result.columnTypes),
                 exportPolicy: policy,
                 exportTable: tableName
             )

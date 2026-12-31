@@ -48,7 +48,8 @@ struct ResultStatusBarLayoutTests {
             selectionSummary: selectionSummary ?? SelectionSummaryState(),
             isRefreshingSchema: false,
             resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
-            resultSetActions: .none
+            resultSetActions: .none,
+            onExport: nil
         )
     }
 
@@ -239,7 +240,8 @@ struct ResultStatusBarLayoutTests {
             selectionSummary: SelectionSummaryState(),
             isRefreshingSchema: false,
             resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
-            resultSetActions: .none
+            resultSetActions: .none,
+            onExport: nil
         )
     }
 
@@ -541,6 +543,58 @@ struct ResultStatusBarLayoutTests {
         for mode in [ResultsViewMode.data, .json, .chart, .structure] where mode.showsFindBar {
             #expect(mode.showsRowFilters, "a mode that finds must also filter")
         }
+    }
+
+    @Test("The bar with Export stays inside its host and keeps its height", arguments: statusBarHostWidths)
+    func barWithExportFitsWithinHost(width: CGFloat) {
+        let snapshot = StatusBarSnapshot(
+            tabId: UUID(),
+            tabType: .table,
+            hasRows: true,
+            hasColumns: true,
+            rowCount: 1_000,
+            hasTableName: true,
+            pagination: PaginationState(totalRowCount: 5_000, pageSize: 1_000),
+            statusMessage: nil
+        )
+        let baseline = ResultStatusBar(
+            model: ResultStatusModel(snapshot: snapshot, viewMode: .data, selectedRowCount: 0),
+            snapshot: snapshot,
+            paginationCallbacks: Self.paginationCallbacks,
+            readoutCallbacks: Self.readoutCallbacks,
+            execution: ExecutionReadout(
+                tabId: UUID(),
+                execution: TabExecutionRegistry(),
+                lastTiming: PluginQueryTiming(total: 0.42),
+                onCancel: {}
+            ),
+            selectionSummary: SelectionSummaryState(),
+            isRefreshingSchema: false,
+            resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
+            resultSetActions: .none,
+            onExport: nil
+        )
+        let bar = ResultStatusBar(
+            model: ResultStatusModel(snapshot: snapshot, viewMode: .data, selectedRowCount: 0),
+            snapshot: snapshot,
+            paginationCallbacks: Self.paginationCallbacks,
+            readoutCallbacks: Self.readoutCallbacks,
+            execution: ExecutionReadout(
+                tabId: UUID(),
+                execution: TabExecutionRegistry(),
+                lastTiming: PluginQueryTiming(total: 0.42),
+                onCancel: {}
+            ),
+            selectionSummary: SelectionSummaryState(),
+            isRefreshingSchema: false,
+            resultSetMenu: ResultSetMenuModel(entries: [], activeOrdinal: 0, total: 0),
+            resultSetActions: .none,
+            onExport: {}
+        )
+        expectFills(bar, at: width)
+        let withExportHeight = measuredHeight(of: bar)
+        #expect(withExportHeight == measuredHeight(of: baseline))
+        #expect(withExportHeight >= StatusBarChrome.height)
     }
 }
 

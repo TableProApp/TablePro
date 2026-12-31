@@ -123,6 +123,18 @@ struct TransferResultsTests {
         #expect(warned.message == "Wrote 3 files.\n\nColumn x was cut.")
     }
 
+    @Test("An export names its row count and its file, and says neither when it wrote no rows or several files")
+    func exportSummary() {
+        #expect(TransferResults.exportSucceeded(rowCount: 6, fileName: "album.csv", warnings: []).message
+            == "6 rows written to album.csv.")
+        #expect(TransferResults.exportSucceeded(rowCount: 1, fileName: "album.csv", warnings: []).message
+            == "1 row written to album.csv.")
+        #expect(TransferResults.exportSucceeded(rowCount: 0, fileName: "schema.sql", warnings: []).message.isEmpty)
+        #expect(TransferResults.exportSucceeded(rowCount: 6, warnings: []).message.isEmpty)
+        #expect(TransferResults.rowsCopied(1) == "1 row copied")
+        #expect(TransferResults.rowsCopied(4) == "4 rows copied")
+    }
+
     @Test("A transfer reports its rows, tables and destination")
     func transferSucceeded() {
         let result = TransferResults.transferSucceeded(
