@@ -7,11 +7,11 @@ use std::sync::Arc;
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::{AccountCertificate, CertKind, DeviceCertificate, IkChange};
-use tablepro_keys::encoding::{AccountId, KeyPurpose, Origin, TeamId, Version, WrapPurpose};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, Origin, Version, WrapPurpose};
 use tablepro_keys::keys::{DeviceKeys, Ed25519Public};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::scope_key::VersionRecord;
-use tablepro_keys::trust::{TrustPin, TrustPlaintext, TrustVersion};
+use tablepro_keys::trust::{RECORD_LIMIT, Standing, TrustPin, TrustPlaintext, TrustVersion};
 use tablepro_keys::wrap::{Recipient, Wrap, device_target};
 
 use super::change_set::{self, Arrived};
@@ -225,66 +225,42 @@ impl KeyService {
         self.approval_answered(record, &own, objects, answer).await
     }
 
-    // The people whose pins the new device can do without: on no roster of this account's teams, and neither a holder nor
-    // a signer of anything this device holds there. Rosters live only as long as the app runs, so while one is unread
-    // nobody counts as gone (0163).
-    async fn gone_from_every_team(
-        &self,
-        txn: &mut dyn StateTxn,
-        held: &HeldTables,
-    ) -> Result<HashSet<AccountId>, SyncError> {
-        let mut known = HashSet::from([self.account()]);
-        let mut teams: HashSet<TeamId> = key_teams(txn).await?.into_iter().collect();
-        for row in scan_rows(txn, Table::Scopes).await? {
-            if let Row::Scope(row) = row
-                && let ScopeName::Team(team) = row.scope
-            {
-                teams.insert(team);
-            }
-        }
+    // Whom the new device can't do without, and who left every team. Someone this device can't name may have signed a
+    // version it holds, and then everyone is kept. Rosters live only as long as the app runs, so while one is unread
+    // nobody counts as gone. A team this account left keeps its versions and has no roster any more (0163).
+    async fn standing(&self, txn: &mut dyn StateTxn, held: &HeldTables) -> Result<Standing, SyncError> {
+        let pinned = || held.pins.iter().map(|pin| pin.account);
+        let mut standing = Standing {
+            kept: HashSet::from([self.account()]),
+            gone: HashSet::new(),
+        };
+        let mut left = HashSet::new();
         for row in &held.versions {
-            known.extend(row.holders.iter().map(|holder| holder.account));
-            // A team this account left has no roster, and its holders are all it still needs.
-            if row.state == KeyVersionState::Ended
-                && let ScopeName::Team(team) = row.scope
-            {
-                teams.remove(&team);
+            let ScopeName::Team(team) = row.scope else { continue };
+            if row.state == KeyVersionState::Ended {
+                left.insert(team);
+            }
+            match self.team_vouchers(txn, team).await? {
+                Some(accounts) => standing.kept.extend(accounts),
+                None => standing.kept.extend(pinned()),
             }
         }
-        for team in teams {
-            let Some(roster) = self.current_roster(txn, team).await? else {
-                return Ok(HashSet::new());
-            };
-            known.extend(roster.members.iter().map(|member| member.account));
-        }
-        for row in scan_rows(txn, Table::KeyObjects).await? {
-            let Row::KeyObject(row) = row else { continue };
-            if !matches!(row.scope, ScopeName::Team(_)) || !matches!(row.kind.as_str(), "key.version" | "key.wrap") {
+        let mut rostered = HashSet::new();
+        for row in scan_rows(txn, Table::Scopes).await? {
+            let Row::Scope(row) = row else { continue };
+            let ScopeName::Team(team) = row.scope else { continue };
+            if left.contains(&team) {
                 continue;
             }
-            // One this build can't read may name anyone.
-            let Ok(object) = KeyObject::parse(row.kind.as_str(), &row.record_id, row.fields.as_bytes()) else {
-                return Ok(HashSet::new());
+            let Some(roster) = self.current_roster(txn, team).await? else {
+                return Ok(standing);
             };
-            match (&object.id, &object.body) {
-                (_, KeyBody::Version(version)) => {
-                    known.insert(version.signer);
-                }
-                (KeyRecordId::Wrap(target), KeyBody::Wrap(wrap)) => {
-                    known.insert(wrap.wrapper.account);
-                    if let Recipient::Account(account) = target.recipient {
-                        known.insert(account);
-                    }
-                }
-                _ => {}
-            }
+            rostered.extend(roster.members.iter().map(|member| member.account));
         }
-        Ok(held
-            .pins
-            .iter()
-            .map(|pin| pin.account)
-            .filter(|account| !known.contains(account))
-            .collect())
+        standing.gone = pinned()
+            .filter(|account| !rostered.contains(account) && !standing.kept.contains(account))
+            .collect();
+        Ok(standing)
     }
 
     // What A has to push, read and sealed in one transaction that ends before the push. An approval already applied
@@ -313,9 +289,13 @@ impl KeyService {
             Held::Foreign => return Ok(ToSend::Cancel(KeysError::Conflict)),
             Held::None => {
                 let held = held_tables(txn.as_mut()).await?;
-                let gone = self.gone_from_every_team(txn.as_mut(), &held).await?;
                 let trust = trust_of(&held, self.account());
-                let objects = change_set::build(self.origin(), self.account(), &own, &record.n, &trust, &gone)?;
+                let standing = if trust.fits_whole(RECORD_LIMIT, own.av)? {
+                    Standing::default()
+                } else {
+                    self.standing(txn.as_mut(), &held).await?
+                };
+                let objects = change_set::build(self.origin(), self.account(), &own, &record.n, &trust, &standing)?;
                 for object in &objects {
                     self.hold_object(txn.as_mut(), ScopeName::Personal, object, false)
                         .await?;

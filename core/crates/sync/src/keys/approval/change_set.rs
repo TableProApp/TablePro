@@ -2,8 +2,6 @@
 // account's current `av` and wraps the account keys and its trust plaintext to N's DEK, both wraps signed by its DSK.
 // N takes them only under the DSK and the IK its comparison covered.
 
-use std::collections::HashSet;
-
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{DeviceBody, KeyBody, KeyObject, WrapBody};
 use tablepro_keys::cert::{AccountCertificate, DeviceCertificate};
@@ -11,7 +9,7 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, Origin, Version, WrapPurpo
 use tablepro_keys::keys::{AccountKeys, DeviceKeys, Ed25519Public};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::sas::SasDevice;
-use tablepro_keys::trust::{RECORD_LIMIT, TrustPlaintext};
+use tablepro_keys::trust::{RECORD_LIMIT, Standing, TrustPlaintext};
 use tablepro_keys::wrap::{Wrap, Wrapper, device_target};
 
 use crate::api::error::SyncError;
@@ -36,18 +34,18 @@ pub(crate) fn wrap_object(wrap: &Wrap) -> KeyObject {
     }
 }
 
-// A, at its own current `av`. `gone` names the accounts whose pins may stay behind when nothing else makes the trust
-// plaintext fit; one that still doesn't fails the approval with `too_large` (0163).
+// A, at its own current `av`. A trust plaintext that doesn't fit whatever `standing` lets it leave out fails the approval
+// with `too_large` (0163).
 pub(crate) fn build(
     origin: &Origin,
     account: AccountId,
     own: &OwnAccount,
     n: &SasDevice,
     trust: &TrustPlaintext,
-    gone: &HashSet<AccountId>,
+    standing: &Standing,
 ) -> Result<Vec<KeyObject>, SyncError> {
     let fitted = trust
-        .fit_record(RECORD_LIMIT, own.av, gone)?
+        .fit_record(RECORD_LIMIT, own.av, standing)?
         .ok_or(SyncError::Rejected {
             code: RejectedCode::TooLarge,
         })?;
@@ -181,8 +179,6 @@ fn check_wrap(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
-
     use tablepro_keys::cert::CertKind;
     use tablepro_keys::encoding::KeyPurpose;
     use tablepro_keys::keys::Ed25519Seed;
@@ -301,7 +297,7 @@ mod tests {
             &world.own,
             &sas(&world.n),
             &trust(&world),
-            &HashSet::new(),
+            &Standing::default(),
         )
         .unwrap();
 
@@ -321,7 +317,7 @@ mod tests {
             &world.own,
             &sas(&world.n),
             &trust(&world),
-            &HashSet::new(),
+            &Standing::default(),
         )
         .unwrap();
         let mut other = sas(&world.own.device);
@@ -343,7 +339,7 @@ mod tests {
             &own,
             &sas(&world.n),
             &trust(&world),
-            &HashSet::new(),
+            &Standing::default(),
         )
         .unwrap();
 
@@ -361,7 +357,7 @@ mod tests {
             &world.own,
             &sas(&world.n),
             &trust(&world),
-            &HashSet::new(),
+            &Standing::default(),
         )
         .unwrap();
         let other_ik = Ed25519Seed::generate().unwrap();
@@ -396,7 +392,7 @@ mod tests {
             &world.own,
             &sas(&world.n),
             &trust(&world),
-            &HashSet::new(),
+            &Standing::default(),
         )
         .unwrap();
         let wrap = Wrap::seal_account(
@@ -431,7 +427,7 @@ mod tests {
             &world.own,
             &n,
             &trust(&world),
-            &HashSet::new(),
+            &Standing::default(),
         )
         .unwrap();
 
@@ -462,7 +458,7 @@ mod tests {
             &world.own,
             &sas(&world.n),
             &trust,
-            &HashSet::new(),
+            &Standing::default(),
         )
         .unwrap_err();
 

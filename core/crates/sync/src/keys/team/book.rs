@@ -369,6 +369,36 @@ impl TeamBook {
             .map(|holders| holders.into_iter().map(|holder| holder.account).collect()))
     }
 
+    // The signer of the version held, its holders, whoever they gave it to, and the unproven. What the server only placed
+    // here names nobody: the record counts when it is the one the row anchors, a wrap when a holder signed it. None when
+    // a version an approval brought has no record yet, so nobody knows who signed it.
+    pub(crate) async fn vouchers(&self, facts: &mut dyn TeamFacts) -> Result<Option<BTreeSet<AccountId>>, SyncError> {
+        let Some(row) = &self.row else {
+            return Ok(Some(BTreeSet::new()));
+        };
+        let mut holders: BTreeSet<Holder> = row.holders.iter().copied().collect();
+        let mut accounts = BTreeSet::new();
+        if let Some(record) = self.version_record(row.version)
+            && record.digest(&self.origin)? == row.record
+        {
+            accounts.insert(record.signer);
+            if holders.is_empty()
+                && let Check::Pass(signer) = recipient_certificate(facts, record.signer, record.signer_av).await?
+            {
+                holders.insert(Holder {
+                    account: signer.account,
+                    ik: signer.ik,
+                });
+            }
+        }
+        if accounts.is_empty() && holders.is_empty() {
+            return Ok(None);
+        }
+        let (holders, _) = self.wrapped(row.version, holders, facts).await?;
+        accounts.extend(holders.iter().chain(&self.unproven).map(|holder| holder.account));
+        Ok(Some(accounts))
+    }
+
     // The holders of `version`, and the wraps of it to `recipient` at `av` or later that a holder signed. Each such
     // wrap is checked in full: a recipient already counted under an older `av` lets its other wraps count unchecked,
     // so the fields of a wrap the server made up would pass.

@@ -263,6 +263,23 @@ impl KeyService {
         Ok(book)
     }
 
+    // The accounts whose word the version held of a team rests on; None while its signer can't be named.
+    pub(crate) async fn team_vouchers(
+        &self,
+        txn: &mut dyn StateTxn,
+        team: TeamId,
+    ) -> Result<Option<std::collections::BTreeSet<AccountId>>, SyncError> {
+        let book = self.load_team(txn, team).await?;
+        let mut cache = service_facts::FactsCache::default();
+        let mut facts = service_facts::ServiceFacts {
+            service: self,
+            txn,
+            scope: ScopeName::Team(team),
+            cache: &mut cache,
+        };
+        book.vouchers(&mut facts).await
+    }
+
     // The accounts that held a team's `version`, by the holder rules; None while that cannot be decided.
     pub(crate) async fn team_holders_at(
         &self,

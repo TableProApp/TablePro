@@ -212,7 +212,7 @@ A client keeps, per account it meets, its own included, a pin: the IK, the newes
 
 - `pins` holds one entry per account the approver pinned, its own included, and `versions` one per scope key it holds: the owner is the account for `personal` and `history` and the team for `team`, and `record` is the SHA-256 of that version record's signed bytes (Rollback). UUIDs are upper-case text as 0052 writes them.
 - Of each pin's replaced IKs the wrap carries the 16 newest ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)).
-- When the encoded `trust` wrap would still pass 0051's record limit, the approver gives up only what it must, in this order ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)): pins with `how` `first_use`, no alert and no replaced IK, then replaced IKs, then pins of people who left every team. The new device pins those people on first use again. If it still does not fit, the approval fails with `too_large`; no alert or comparison is dropped.
+- When the encoded `trust` wrap would still pass 0051's record limit, the approver gives up only what it must, in this order ([0163](0163-the-first-key-of-a-vault-comes-from-its-creator.md)): pins with `how` `first_use`, no alert and no replaced IK of people who left every team, then replaced IKs, then other pins of people who left every team, then such `first_use` pins of anyone else. The new device pins those people on first use again. If it still does not fit, the approval fails with `too_large`; no alert, no comparison and no pin of someone who signed or holds a held version is dropped.
 
 Bitwarden's fingerprint phrase is five EFF words over the public key. The sixth word here adds margin, since a teammate's pin lasts and the words are compared remotely.
 
@@ -516,7 +516,7 @@ JSON in `core/crates/keys/vectors/`, one file per area, with every random input 
 | A device approved again: its own-device pins become the approver alone, and its next rotation can keep no other | as stated | none |
 | A device approved again after a lock or a lost anchor | new key device id; old keys kept until it applies | `applied` |
 | A recovery from a fresh row, then a call that needs approval | succeeds | `applied`, then approved |
-| A trust record whose alerts and comparisons alone pass the record limit | the approval fails, nothing dropped | `too_large` |
+| A trust record that is too large with only its alerts, its comparisons and whoever signed or holds a held version | the approval fails, nothing dropped | `too_large` |
 | A sealed destination that differs from the record's | `keys.destination` | none |
 | An Ed25519 A of small order, a non-canonical A or R, S at or above L | `keys.signature` | `bad_statement` |
 | A rotation or a trust record at the record limit | succeeds | `applied`; over it `too_large` |
