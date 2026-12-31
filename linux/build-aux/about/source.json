@@ -216,6 +216,36 @@
       ]
     },
     {
+      "crate": "chrono-tz",
+      "version": "0.8.6",
+      "paragraphs": [
+        {
+          "files": [
+            "tz/*"
+          ],
+          "license": "public-domain",
+          "copyright": [
+            "the IANA Time Zone Database contributors"
+          ],
+          "texts": [
+            "tz/LICENSE"
+          ]
+        },
+        {
+          "files": [
+            "tz/date.c",
+            "tz/newstrftime.3",
+            "tz/strftime.c"
+          ],
+          "license": "BSD-3-Clause",
+          "copyright": [
+            "1985, 1987, 1988 The Regents of the University of California",
+            "1989 The Regents of the University of California"
+          ]
+        }
+      ]
+    },
+    {
       "crate": "crossbeam-channel",
       "version": "0.5.17",
       "paragraphs": [
@@ -569,6 +599,39 @@
       ]
     },
     {
+      "crate": "lz4-sys",
+      "version": "1.11.1+lz4-1.10.0",
+      "paragraphs": [
+        {
+          "files": [
+            "liblz4/*"
+          ],
+          "license": "GPL-2.0-or-later",
+          "copyright": [
+            "2011-2020 Yann Collet"
+          ]
+        },
+        {
+          "files": [
+            "liblz4/lib/*"
+          ],
+          "license": "BSD-2-Clause",
+          "texts": [
+            "liblz4/lib/LICENSE"
+          ]
+        },
+        {
+          "files": [
+            "liblz4/contrib/djgpp/*"
+          ],
+          "license": "BSD-2-Clause",
+          "texts": [
+            "liblz4/contrib/djgpp/LICENSE"
+          ]
+        }
+      ]
+    },
+    {
       "crate": "minimal-lexical",
       "version": "0.2.1",
       "paragraphs": [
@@ -912,6 +975,21 @@
           "copyright": [
             "2013 Michael Stapelberg",
             "2002 Keith Packard"
+          ]
+        }
+      ]
+    },
+    {
+      "crate": "zstd-sys",
+      "version": "2.2.1+zstd.1.6.0",
+      "paragraphs": [
+        {
+          "files": [
+            "zstd/*"
+          ],
+          "license": "BSD-3-Clause OR GPL-2.0-only",
+          "copyright": [
+            "Meta Platforms, Inc. and affiliates"
           ]
         }
       ]
