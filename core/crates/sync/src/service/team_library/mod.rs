@@ -701,10 +701,11 @@ impl TeamLibraryControl for ServiceSync {
             } else {
                 met
             };
+            let local = self.team_local(scope).await?;
             status.push(TeamScopeStatus {
                 team,
-                last_synced_ms: self.team_local(scope).await?.synced_at_ms,
-                pull_only: writable == Some(false),
+                last_synced_ms: local.synced_at_ms,
+                pull_only: writable.map_or(local.pull_only, |writable| !writable),
                 write_forbidden: role.is_some() && !writes(role),
                 problem,
             });
