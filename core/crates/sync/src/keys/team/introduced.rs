@@ -2,6 +2,7 @@
 // account or to whoever started the key, through signatures none of whose keys changed since. A lost computer may have
 // signed the rest, and someone confirms those again.
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use tablepro_keys::cert::CertKind;
@@ -83,17 +84,17 @@ impl Stays {
                     wraps.push((wrap.wrapper.account, wrap.wrapper.av, to));
                 }
             }
+            // Whoever the signer left out and someone else added again starts over.
+            let given = wraps
+                .iter()
+                .filter(|(by, ..)| *by == record.signer)
+                .map(|(_, _, to)| *to);
+            let kept: BTreeSet<AccountId> = given.chain([record.signer]).collect();
             for account in wraps.iter().map(|(_, _, to)| *to).chain([record.signer]) {
-                if !now.contains_key(&account) {
-                    // Whoever the signer left out and someone else added again starts over.
-                    let kept = account == record.signer
-                        || wraps.iter().any(|(by, _, to)| *by == record.signer && *to == account);
-                    let stay = match before.get(&account).filter(|_| kept) {
-                        Some(stay) => *stay,
-                        None => self.start(account),
-                    };
-                    now.insert(account, stay);
-                }
+                now.entry(account).or_insert_with(|| {
+                    let held = before.get(&account).filter(|_| kept.contains(&account));
+                    held.copied().unwrap_or_else(|| self.start(account))
+                });
             }
 
             let signer = now.get(&record.signer).copied();
@@ -140,9 +141,8 @@ pub(crate) async fn no_longer_vouched(
     let now = stays.read(book, facts).await?;
     let mut moved: BTreeMap<(AccountId, Version), bool> = BTreeMap::new();
     for vouch in stays.stays.iter().flat_map(|stay| &stay.vouched) {
-        if !moved.contains_key(&(vouch.by, vouch.av)) {
-            let since = keys_changed_after(facts, vouch.by, vouch.av).await?;
-            moved.insert((vouch.by, vouch.av), since);
+        if let Entry::Vacant(entry) = moved.entry((vouch.by, vouch.av)) {
+            entry.insert(keys_changed_after(facts, vouch.by, vouch.av).await?);
         }
     }
 
