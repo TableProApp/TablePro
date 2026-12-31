@@ -201,6 +201,21 @@ public sealed class VaultPageTests
     }
 
     [Fact]
+    public async Task TheTitleTellsTwoVaultsOfOneNameApart()
+    {
+        var page = await OpenAsync(Vault(TeamRole.Owner, canDelete: true));
+        Assert.Equal("Shop", page.Title);
+
+        _calls.Vaults = List(Vault(id: "team_a"), Vault(TeamRole.Owner, canDelete: true));
+        await page.LoadAsync();
+        Assert.Equal("Shop (2)", page.Title);
+
+        _calls.Vaults = List(Vault(TeamRole.Owner, canDelete: true));
+        await page.LoadAsync();
+        Assert.Equal("Shop", page.Title);
+    }
+
+    [Fact]
     public async Task DeletingStepsUpOnceAndARefusalKeepsThePage()
     {
         var steps = 0;

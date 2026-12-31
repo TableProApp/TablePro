@@ -13,6 +13,7 @@ namespace TablePro.App.Views;
 public sealed partial class SettingsView
 {
     private bool _syncChoosing;
+    private object? _teamKeysDescription;
     private bool _syncingNow;
 
     // The dialogs close while a choice is saved, so a second Resolve would show the conflict being settled.
@@ -69,9 +70,15 @@ public sealed partial class SettingsView
         SyncKeysCard.Visibility = _workbench.SignInSession is null ? Visibility.Collapsed : Visibility.Visible;
         SyncKeysCard.Description = KeysSummary(host.Keys);
         // Every team member compares words here, not only those who manage the team's keys.
-        SyncTeamKeysCard.Visibility = _workbench.TeamLibraryAvailable && _workbench.TeamLibrary.Teams.Count > 0
+        SyncTeamKeysCard.Visibility = _workbench.TeamLibraryAvailable
+            && (_workbench.TeamLibrary.Teams.Count > 0 || _workbench.TeamVaults.Offered.Count > 0)
             ? Visibility.Visible
             : Visibility.Collapsed;
+        _teamKeysDescription ??= SyncTeamKeysCard.Description;
+        SyncTeamKeysCard.Description = _workbench.TeamVaults.Offered.Count > 0
+            ? Strings.Get("SyncTeamKeysWithVaults")
+            : _teamKeysDescription;
+
         SyncPasswordsCard.IsEnabled = sync.Connections && !pane.PasswordsOffOnServer;
         SyncPasswordsCard.Description = Strings.Get(pane.PasswordsOffOnServer
             ? "SyncPasswordsOffOnServer"
