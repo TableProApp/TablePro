@@ -192,7 +192,7 @@ If it is a mark, the window moves in each case from 2 on, once it has its number
 - **A save goes before the live calls that come after it.** Each live call shares a lock on the vault's scope with the others, and a save takes it alone. With Postgres's row lock only, new live calls passed a save that waited. With four callers that each held it for 20 ms without a pause, a save waited up to 2.8 s, and nothing set an upper bound. So both take an advisory lock first, which queues. The longest wait in the same test was then 63 ms.
 - **A live call's transaction lasts 900 ms at most, and a wait for a lock in it 600 ms.** Past either, the server answers "later" and has changed nothing. If the server's process hangs in the middle of a live call, a save goes on after 0.94 s.
 - **While live editing is on for any team, every scope takes that lock,** personal ones too. It adds about 0.1 ms to a push of 5.7 ms. When the server's setting for it names no team, the lock is not taken.
-- **Whoever locks several scopes takes them in the order of their ids,** as before.
+- **Whoever locks several scopes takes them in the order of their ids,** as before. A test runs removals, key changes, saves and live calls at once, and none may end in a deadlock.
 
 ### When a log ends
 
