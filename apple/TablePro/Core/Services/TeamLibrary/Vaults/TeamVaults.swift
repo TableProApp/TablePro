@@ -108,6 +108,10 @@ internal final class TeamVaults: ObservableObject {
         lists[teamID] == nil && teamsWithVaults.contains(teamID) ? failures[teamID] : nil
     }
 
+    func titles(of teamID: String) -> [String: String] {
+        VaultTitles.of(lists[teamID]?.vaults ?? [])
+    }
+
     func vault(_ id: String, of teamID: String) -> VaultInfo? {
         lists[teamID]?.vaults.first { $0.id == id }
     }

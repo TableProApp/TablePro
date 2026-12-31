@@ -35,7 +35,7 @@ internal enum VaultSettings {
     static func open(vault id: String, name: String, teamID: String) {
         let team = TeamVaults.shared.teams.first { $0.id == teamID }
             ?? VaultTeam(id: teamID, name: String(localized: "Unnamed team"))
-        let current = TeamVaults.shared.vault(id, of: teamID)?.name ?? name
+        let current = TeamVaults.shared.titles(of: teamID)[id] ?? name
         WindowOpener.shared.openSettings(location(vault: id, name: current, team: team))
     }
 
@@ -70,11 +70,13 @@ internal struct TeamVaultsSection: View {
 
     var body: some View {
         if vaults.offersVaults(team.id), let list = vaults.lists[team.id] {
+            let titles = vaults.titles(of: team.id)
             Section {
                 ForEach(list.vaults, id: \.id) { vault in
+                    let title = titles[vault.id] ?? vault.name
                     SettingsDrillRow(
-                        route: SettingsRoute.vault(id: vault.id, name: vault.name, team: team),
-                        name: vault.name,
+                        route: SettingsRoute.vault(id: vault.id, name: title, team: team),
+                        name: title,
                         detail: Self.detail(of: vault)
                     )
                 }

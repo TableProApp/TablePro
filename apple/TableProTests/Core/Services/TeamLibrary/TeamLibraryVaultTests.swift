@@ -48,6 +48,23 @@ struct TeamLibraryVaultTests {
         #expect(three.map(\.title) == ["Everyone, Acme", "Globex", "Production, Acme"])
     }
 
+    @Test("Vaults that share a name are numbered by id, after the team's first, and never with a name another one has")
+    func sharedNames() {
+        func titles(_ vaults: [(String, String, Bool)]) -> [String: String] {
+            VaultTitles.of(vaults.map { (id: $0.0, name: $0.1, isFirst: $0.2) })
+        }
+        #expect(titles([("b", "Production", false), ("a", "Production", false)]) == ["a": "Production", "b": "Production (2)"])
+        #expect(titles([("a", "production", false), ("t", "Production", true)]) == ["t": "Production", "a": "production (2)"])
+        #expect(titles([("a", "Prod", false), ("b", "Prod", false), ("c", "Prod (2)", false)])
+            == ["a": "Prod", "b": "Prod (3)", "c": "Prod (2)"])
+        #expect(titles([("a", "Prod", false), ("b", "Staging", false)]) == ["a": "Prod", "b": "Staging"])
+
+        var twin = Self.production()
+        twin.teamId = "team_01jbvh7pn9e3sv4bzq4rqk4kzy"
+        #expect(TeamLibraryVault.list(of: [Self.production(), twin, Self.first()]).map(\.title) == ["Everyone", "Production", "Production (2)"])
+        #expect(TeamLibraryScope.list(of: [Self.production(), twin]).map(\.name) == ["Production (2)", "Production"])
+    }
+
     @Test("A vault whose plan ended takes no connection, whatever the role")
     func endedPlanTakesNothing() {
         let vaults = TeamLibraryVault.list(of: [Self.production(), Self.first()], paused: [Self.vault])

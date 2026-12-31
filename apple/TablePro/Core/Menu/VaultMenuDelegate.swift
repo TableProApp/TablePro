@@ -47,16 +47,18 @@ internal final class VaultMenuDelegate: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(.sectionHeaderCompat(title: String(localized: "Vault Settings")))
         for team in offered {
+            let titles = vaults.titles(of: team.id)
             for vault in vaults.lists[team.id]?.vaults ?? [] {
+                let name = titles[vault.id] ?? vault.name
                 let title = offered.count > 1
-                    ? String(format: String(localized: "%1$@, %2$@", comment: "A vault, then its team"), vault.name, team.name)
-                    : vault.name
+                    ? String(format: String(localized: "%1$@, %2$@", comment: "A vault, then its team"), name, team.name)
+                    : name
                 let item = NSMenuItem(
                     title: String(format: String(localized: "%@…"), title),
                     action: #selector(AppDelegate.openVaultSettings(_:)),
                     keyEquivalent: ""
                 )
-                item.representedObject = VaultMenuTarget(id: vault.id, name: vault.name, teamID: team.id)
+                item.representedObject = VaultMenuTarget(id: vault.id, name: name, teamID: team.id)
                 menu.addItem(item)
             }
         }

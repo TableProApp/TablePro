@@ -256,7 +256,7 @@ private struct VaultContent: View {
                 Button(String(localized: "Remove…")) { Task { await model.askToRemove(member) } }
                     .fixedSize()
                     .disabled(isBusy)
-                    .accessibilityLabel(Text(String(format: String(localized: "Remove %1$@ from %2$@"), name, vault.name)))
+                    .accessibilityLabel(Text(String(format: String(localized: "Remove %1$@ from %2$@"), name, model.title)))
             }
         }
     }
@@ -444,15 +444,15 @@ private struct VaultPresentations: ViewModifier {
                 let person = VaultText.name(removal.member.person)
                 let remove: @MainActor () -> Void = { Task { await model.remove(removal) } }
                 if let risk = removal.risk {
-                    let question = VaultText.riskyRemoval(of: removal.member.person, from: vault.name, risk)
+                    let question = VaultText.riskyRemoval(of: removal.member.person, from: model.title, risk)
                     return .loss(question.title, message: question.message, verb: String(localized: "Remove from Vault"), onConfirm: remove)
                 }
-                let question = VaultText.removal(of: person, from: vault.name)
+                let question = VaultText.removal(of: person, from: model.title)
                 return .loss(question.title, message: question.message, verb: String(localized: "Remove"), onConfirm: remove)
             }
             .messageAlert($model.pendingLeave) { [model] leaving in
                 let question = VaultText.leaving(
-                    vault: vault.name,
+                    vault: model.title,
                     unsent: leaving.unsent,
                     isOnlyHolder: leaving.isOnlyHolder
                 )

@@ -120,7 +120,7 @@ internal struct AddVaultPeopleSheet: View {
 
     var body: some View {
         DialogScaffold(
-            String(format: String(localized: "Add People to “%@”"), vault.name),
+            String(format: String(localized: "Add People to “%@”"), model.title),
             lead: String(localized: "They get what is in the vault now and what comes later. Someone new to the team is invited on the web first.")
         ) {
             VStack(alignment: .leading, spacing: 12) {
@@ -317,7 +317,7 @@ internal struct DeleteVaultSheet: View {
     }
 
     var body: some View {
-        let question = VaultText.deletion(vault: vault.name, isUsed: isUsed, unsent: model.unsentCount)
+        let question = VaultText.deletion(vault: model.title, isUsed: isUsed, unsent: model.unsentCount)
         DialogScaffold(
             question.title,
             lead: question.message,
