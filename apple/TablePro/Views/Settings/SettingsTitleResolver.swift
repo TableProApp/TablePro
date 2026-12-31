@@ -40,7 +40,7 @@ internal final class SettingsTitleResolver {
                         inUse: AppSettingsManager.shared.ai.useAppleIntelligence
                     )
                 },
-                vaultName: { TeamVaults.shared.vault($0, of: $1)?.name }
+                vaultName: { TeamVaults.shared.titles(of: $1)[$0] }
             )
         }
     }
