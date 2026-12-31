@@ -49,7 +49,7 @@ pub trait HostDeviceStore: Send + Sync {
     fn present(&self) -> bool;
 
     // Every item of the keys' class the store holds for the origin and account, read from the store's own listing:
-    // the device keys of any row, the account keys of any `av`, the reset keys of any reset
+    // the device keys of any row, the account keys of any `av`, the reset keys of any reset, the live draft key
     // (`tablepro_sync::api::HostDeviceStore::account_items`). A name the host cannot read as one is left out.
     fn account_items(&self, origin: String, account: String) -> Result<Vec<DeviceItemTag>, HostSecretError>;
 }
@@ -77,6 +77,10 @@ pub enum DeviceItemTag {
         origin: String,
         account: String,
         reset: String,
+    },
+    LiveDraftKey {
+        origin: String,
+        account: String,
     },
     StateMacKey {
         state: String,
@@ -114,6 +118,10 @@ impl DeviceItemTag {
                 origin: origin.as_str().to_owned(),
                 account: account.to_wire(),
                 reset: reset.to_wire(),
+            },
+            DeviceItem::LiveDraftKey { origin, account } => Self::LiveDraftKey {
+                origin: origin.as_str().to_owned(),
+                account: account.to_wire(),
             },
             DeviceItem::StateMacKey { state } => Self::StateMacKey { state: state.0.clone() },
             DeviceItem::AnchorRoot { state } => Self::AnchorRoot { state: state.0.clone() },
@@ -165,13 +173,19 @@ impl DeviceItemTag {
                     reset: ResetId::from_wire(&reset).ok()?,
                 })
             }
+            Self::LiveDraftKey { origin, account } => {
+                let (origin, account) = owner(&origin, &account)?;
+                Some(DeviceItem::LiveDraftKey { origin, account })
+            }
             Self::StateMacKey { .. } | Self::AnchorRoot { .. } | Self::AnchorCheckpoint { .. } => None,
         }
     }
 
     pub fn class(&self) -> DeviceItemClassTag {
         match self {
-            Self::DeviceKeys { .. } | Self::AccountKeys { .. } | Self::ResetKeys { .. } => DeviceItemClassTag::Keys,
+            Self::DeviceKeys { .. } | Self::AccountKeys { .. } | Self::ResetKeys { .. } | Self::LiveDraftKey { .. } => {
+                DeviceItemClassTag::Keys
+            }
             Self::StateMacKey { .. } | Self::AnchorRoot { .. } | Self::AnchorCheckpoint { .. } => {
                 DeviceItemClassTag::Anchor
             }
@@ -204,6 +218,12 @@ pub(crate) fn device_item_target(prefix: &str, item: &sync::DeviceItem) -> Strin
         DeviceItemTag::ResetKeys { origin, account, reset } => {
             format!("{}{reset}", key_stem(prefix, RESET_KEYS, &origin, &account))
         }
+        DeviceItemTag::LiveDraftKey { origin, account } => {
+            format!(
+                "{}{LIVE_DRAFT_ITEM}",
+                key_stem(prefix, LIVE_DRAFT_KEY, &origin, &account)
+            )
+        }
         DeviceItemTag::StateMacKey { state } => format!("{prefix}/sync/state-mac/{state}"),
         DeviceItemTag::AnchorRoot { state } => format!("{prefix}/sync/anchor-root/{state}"),
         DeviceItemTag::AnchorCheckpoint {
@@ -217,6 +237,11 @@ pub(crate) fn device_item_target(prefix: &str, item: &sync::DeviceItem) -> Strin
 const DEVICE_KEYS: &str = "device-keys";
 const ACCOUNT_KEYS: &str = "account-keys";
 const RESET_KEYS: &str = "reset-keys";
+const LIVE_DRAFT_KEY: &str = "live-draft-key";
+// An account has one, so nothing else tells it from another.
+const LIVE_DRAFT_ITEM: &str = "key";
+
+const KEY_KINDS: [&str; 4] = [DEVICE_KEYS, ACCOUNT_KEYS, RESET_KEYS, LIVE_DRAFT_KEY];
 
 fn key_stem(prefix: &str, kind: &str, origin: &str, account: &str) -> String {
     format!("{prefix}/sync/{kind}/{origin}/{account}/")
@@ -233,7 +258,7 @@ pub(crate) fn account_item_filters(
     origin: &tablepro_keys::encoding::Origin,
     account: tablepro_keys::encoding::AccountId,
 ) -> Vec<String> {
-    [DEVICE_KEYS, ACCOUNT_KEYS, RESET_KEYS]
+    KEY_KINDS
         .iter()
         .map(|kind| format!("{}*", key_stem(prefix, kind, origin.as_str(), &account.to_wire())))
         .collect()
@@ -252,7 +277,7 @@ pub(crate) fn account_item_of_target(
     target: &str,
 ) -> Option<sync::DeviceItem> {
     let (origin_text, account_text) = (origin.as_str().to_owned(), account.to_wire());
-    let (kind, rest) = [DEVICE_KEYS, ACCOUNT_KEYS, RESET_KEYS].iter().find_map(|kind| {
+    let (kind, rest) = KEY_KINDS.iter().find_map(|kind| {
         target
             .strip_prefix(&key_stem(prefix, kind, &origin_text, &account_text))
             .map(|rest| (*kind, rest))
@@ -271,6 +296,11 @@ pub(crate) fn account_item_of_target(
             account: account_text,
             av: rest.strip_prefix("av-")?.parse().ok()?,
         },
+        LIVE_DRAFT_KEY if rest == LIVE_DRAFT_ITEM => DeviceItemTag::LiveDraftKey {
+            origin: origin_text,
+            account: account_text,
+        },
+        LIVE_DRAFT_KEY => return None,
         _ => DeviceItemTag::ResetKeys {
             origin: origin_text,
             account: account_text,
@@ -599,6 +629,10 @@ mod tests {
                 account,
                 av: Version::new(2).unwrap(),
             },
+            DeviceItem::LiveDraftKey {
+                origin: Origin::parse("https://api.tablepro.app").unwrap(),
+                account,
+            },
             DeviceItem::StateMacKey { state: state.clone() },
             DeviceItem::AnchorRoot { state: state.clone() },
             DeviceItem::AnchorCheckpoint {
@@ -629,7 +663,7 @@ mod tests {
         );
     }
 
-    // Credential Manager lists an account's key items by the three prefixes, and each target it gives back reads as the
+    // Credential Manager lists an account's key items by the four prefixes, and each target it gives back reads as the
     // item that wrote it; a later part of a split item and another account's are no item.
     #[test]
     fn each_key_item_s_target_reads_back_as_that_item_and_nothing_else_does() {
@@ -651,6 +685,10 @@ mod tests {
                 origin: origin.clone(),
                 account,
                 reset: tablepro_keys::encoding::ResetId(Uuid::from_u128(3)),
+            },
+            DeviceItem::LiveDraftKey {
+                origin: origin.clone(),
+                account,
             },
         ];
         let filters = account_item_filters("TablePro", &origin, account);

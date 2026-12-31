@@ -502,6 +502,16 @@
       "output": {
         "prefix_hex": "000000147461626c6570726f2f76312f70726573656e636500000003747031"
       }
+    },
+    {
+      "name": "tablepro/v1/live-draft",
+      "op": "label",
+      "input": {
+        "label": "tablepro/v1/live-draft"
+      },
+      "output": {
+        "prefix_hex": "000000167461626c6570726f2f76312f6c6976652d647261667400000003747031"
+      }
     }
   ],
   "origins": [

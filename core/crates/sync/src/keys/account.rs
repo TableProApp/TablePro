@@ -30,6 +30,8 @@ use crate::api::transport::DpopKey;
 const ITEM_FORMAT: u8 = 1;
 // The device keys item while a Sign Out is under way.
 const SIGNING_OUT: u8 = 2;
+// The same, for one that takes the live draft key too.
+const SIGNING_OUT_WITH_DRAFTS: u8 = 3;
 const DEVICE_KEYS_LEN: usize = 16 + 32 + 32;
 const ACCOUNT_KEYS_LEN: usize = 32 + 32;
 
@@ -52,6 +54,8 @@ pub struct ResetKeys {
 pub(crate) struct SigningOut {
     pub(crate) keys: HeldDeviceKeys,
     pub(crate) resets: Vec<ResetId>,
+    // Not for a row the server replaced: the account's next row goes on with its drafts (0164).
+    pub(crate) drafts: bool,
 }
 
 // This device's own account as its key tables and device store hold it: the newest `av` it verified, the IK it
@@ -104,7 +108,7 @@ impl KeyService {
     pub async fn device_keys(&self) -> Result<HeldDeviceKeys, SyncError> {
         match self.device_store.load(self.device_keys_item()).await? {
             None => Ok(HeldDeviceKeys::default()),
-            Some(bytes) if bytes.first() == Some(&SIGNING_OUT) => Ok(HeldDeviceKeys::default()),
+            Some(bytes) if is_signing_out(&bytes) => Ok(HeldDeviceKeys::default()),
             Some(bytes) => decode_held_device_keys(&bytes),
         }
     }
@@ -126,7 +130,7 @@ impl KeyService {
     // erases. Kept in the device keys' own item, so the secrets go before the record of what to erase does.
     pub(crate) async fn signing_out(&self) -> Result<Option<SigningOut>, SyncError> {
         match self.device_store.load(self.device_keys_item()).await? {
-            Some(bytes) if bytes.first() == Some(&SIGNING_OUT) => decode_signing_out(&bytes).map(Some),
+            Some(bytes) if is_signing_out(&bytes) => decode_signing_out(&bytes).map(Some),
             _ => Ok(None),
         }
     }
@@ -135,7 +139,11 @@ impl KeyService {
         let mut out = Zeroizing::new(Vec::with_capacity(
             1 + 2 + 16 * signing_out.resets.len() + 2 * (1 + DEVICE_KEYS_LEN),
         ));
-        out.push(SIGNING_OUT);
+        out.push(if signing_out.drafts {
+            SIGNING_OUT_WITH_DRAFTS
+        } else {
+            SIGNING_OUT
+        });
         let resets = u16::try_from(signing_out.resets.len()).map_err(|_| SyncError::Malformed {
             what: "too many resets to sign out of",
         })?;
@@ -577,6 +585,10 @@ fn encode_held_device_keys(keys: &HeldDeviceKeys, out: &mut Vec<u8>) {
     }
 }
 
+fn is_signing_out(bytes: &[u8]) -> bool {
+    matches!(bytes.first(), Some(&(SIGNING_OUT | SIGNING_OUT_WITH_DRAFTS)))
+}
+
 fn decode_signing_out(bytes: &[u8]) -> Result<SigningOut, SyncError> {
     let malformed = || SyncError::Malformed {
         what: "device keys item",
@@ -602,6 +614,7 @@ fn decode_signing_out(bytes: &[u8]) -> Result<SigningOut, SyncError> {
     Ok(SigningOut {
         keys: decode_held_device_keys(&keys)?,
         resets,
+        drafts: bytes.first() == Some(&SIGNING_OUT_WITH_DRAFTS),
     })
 }
 
