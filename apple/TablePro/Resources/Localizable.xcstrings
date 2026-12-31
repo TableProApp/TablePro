@@ -487765,6 +487765,9 @@
         }
       }
     },
+    "Their name or email isn't the one you compared words under. Compare the words again." : {
+
+    },
     "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone." : {
       "localizations" : {
         "fr" : {
@@ -548857,6 +548860,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你選擇了不執行此連線的連線前腳本，因此 TablePro 沒有連線。"
+          }
+        }
+      }
+    },
+    "You compared this with %@. The server now shows this person as %@. Compare the words with them again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "You compared this with %1$@. The server now shows this person as %2$@. Compare the words with them again."
           }
         }
       }
