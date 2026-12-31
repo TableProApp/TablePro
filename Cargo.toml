@@ -163,7 +163,7 @@ redis = { version = "1.7", default-features = false, features = ["aio", "tokio-c
 rskafka = "0.6"
 # The community Bolt driver. The crate first builds against its `Graph` type; the login, pool and
 # loopback relay that make it dial through the transport land with the connection (docs/drivers/neo4j.md).
-neo4rs = "0.8"
+neo4rs = { version = "0.8", default-features = false }
 # rustls on aws-lc-rs, bson 3 and the resolver a DNS seed list needs. The
 # crate's TLS fills its roots from webpki-roots unless a CA file is given,
 # so the driver always gives it one: the system store, plus the user's CA.
