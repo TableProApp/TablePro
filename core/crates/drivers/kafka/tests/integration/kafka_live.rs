@@ -65,7 +65,10 @@ async fn a_topic_window_brings_its_messages_back() {
     connection.close().await.expect("closed");
 }
 
-#[expect(clippy::panic, reason = "a test helper: the column the test reads is expected to be text")]
+#[expect(
+    clippy::panic,
+    reason = "a test helper: the column the test reads is expected to be text"
+)]
 fn text(value: &Value) -> String {
     match value {
         Value::Text(text) => text.clone(),

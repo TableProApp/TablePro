@@ -126,7 +126,10 @@ pub async fn values(connection: &dyn Connection, sql: &str) -> Vec<Value> {
         .collect()
 }
 
-#[expect(clippy::panic, reason = "a test helper: the column the test named is expected to exist")]
+#[expect(
+    clippy::panic,
+    reason = "a test helper: the column the test named is expected to exist"
+)]
 pub fn column_index(result: &QueryResult, name: &str) -> usize {
     result
         .columns
