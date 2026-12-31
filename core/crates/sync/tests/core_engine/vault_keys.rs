@@ -75,14 +75,16 @@ async fn a_new_vault_gets_its_key_from_its_creator_and_the_people_in_it_take_tha
     creator.pass().await;
     creator.keys.confirm_member(vault, editor_id).await.unwrap();
     // The pass that brings the key asks who made the vault, and an earlier answer doesn't stand in for it.
-    editor.wire.fail_next_vault_list();
+    editor.wire.fail_vault_lists(true);
     editor.pass().await;
+    editor.wire.fail_vault_lists(false);
     assert_eq!(said(&editor, vault).await, VaultKey::Reading);
     editor.pass().await;
     assert_eq!(said(&editor, vault).await, VaultKey::Held { newcomers_wait: None });
     let editor = editor.restarted().await;
-    editor.wire.fail_next_vault_list();
+    editor.wire.fail_vault_lists(true);
     editor.pass().await;
+    editor.wire.fail_vault_lists(false);
     assert!(editor.keys.team_keys(vault).await.unwrap().holder);
     editor.pass().await;
     owner.pass().await;
@@ -107,21 +109,24 @@ async fn a_key_waits_while_the_list_of_vaults_does_not_load() {
     server.add_team(vault, &[(owner_id, Role::Owner)]);
     server.set_vault(vault, team, Some(owner_id));
     let owner = signed_in(&server, owner_id, "dev_owner").await;
-    owner.wire.fail_next_vault_list();
+    owner.wire.fail_vault_lists(true);
     owner.keys.request_vault_key(vault).await.unwrap();
     owner.pass().await;
+    owner.wire.fail_vault_lists(false);
     assert_eq!(said(&owner, vault).await, VaultKey::Reading);
     owner.pass().await;
     let editor = signed_in(&server, editor_id, "dev_editor").await;
     server.set_role(vault, editor_id, Some(Role::Editor));
-    editor.wire.fail_next_vault_list();
+    editor.wire.fail_vault_lists(true);
     editor.pass().await;
+    editor.wire.fail_vault_lists(false);
     owner.pass().await;
     owner.keys.confirm_member(vault, editor_id).await.unwrap();
     let editor = editor.restarted().await;
 
-    editor.wire.fail_next_vault_list();
+    editor.wire.fail_vault_lists(true);
     editor.pass().await;
+    editor.wire.fail_vault_lists(false);
     assert_eq!(said(&editor, vault).await, VaultKey::Reading);
 
     editor.pass().await;

@@ -168,11 +168,12 @@ impl Wire {
         *self.items_refused.lock().unwrap() = code;
     }
 
-    // The same of every envelope. Items land.
-    pub fn fail_next_vault_list(&self) {
-        self.vaults_unanswered.store(true, Ordering::SeqCst);
+    // Every list of a team's vaults fails to load, until it is false again.
+    pub fn fail_vault_lists(&self, fail: bool) {
+        self.vaults_unanswered.store(fail, Ordering::SeqCst);
     }
 
+    // The same of every envelope. Items land.
     pub fn refuse_envelopes(&self, code: Option<RejectedCode>) {
         *self.envelopes_refused.lock().unwrap() = code;
     }
@@ -388,7 +389,7 @@ impl ServiceTransport for Wire {
     async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
         self.sent(Call::VaultMakers(team));
         self.link()?;
-        if self.vaults_unanswered.swap(false, Ordering::SeqCst) {
+        if self.vaults_unanswered.load(Ordering::SeqCst) {
             return Err(TransportError::Network {
                 detail: "the list did not load".to_owned(),
             });

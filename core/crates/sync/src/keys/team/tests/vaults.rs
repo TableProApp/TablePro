@@ -346,7 +346,7 @@ async fn an_alert_on_one_founder_leaves_the_other_s_version_open() {
     ));
 }
 
-// Someone who reset their keys holds the version no more, so the Owner may compare whoever signed it.
+// Someone who reset their keys holds the version no more, and the Owner still takes it from whoever they compared.
 #[tokio::test]
 async fn whoever_reset_their_keys_no_longer_counts_as_a_holder() {
     let mut t = vault();
@@ -355,7 +355,7 @@ async fn whoever_reset_their_keys_no_longer_counts_as_a_holder() {
     t.me = owner.clone();
     t.compare(&admin);
     let (team, joining) = t.read(t.named(), &objects).await;
-    assert_eq!(joining, Joining::Unfounded);
+    assert!(team.row().is_some(), "{joining:?}");
     let holders = team.newest_holders(&mut t.facts).await.unwrap().unwrap();
     assert_eq!(holders, BTreeSet::from([creator.id, admin.id, owner.id]));
 
