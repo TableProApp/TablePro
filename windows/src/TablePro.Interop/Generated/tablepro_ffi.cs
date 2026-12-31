@@ -2931,6 +2931,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -12723,6 +12725,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_hex_dump(RustBuffer @bytes,ulong @editBudget,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_resolve_pane_state(RustBuffer @read,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -14308,6 +14321,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_hex_dump(
     );
 
     #if NET8_0_OR_GREATER
@@ -22928,6 +22952,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh();
             if (checksum != 49694) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh` checksum `49694`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_hex_dump();
+            if (checksum != 50507) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_hex_dump` checksum `50507`, library returned `{checksum}`");
             }
         }
         {
@@ -53055,6 +53085,36 @@ class FfiConverterTypeHeldRestartInfo: FfiConverterRustBuffer<HeldRestartInfo> {
             FfiConverterString.INSTANCE.Write(value.SignerIk, stream);
             FfiConverterTypeFingerprintInfo.INSTANCE.Write(value.Words, stream);
             FfiConverterBoolean.INSTANCE.Write(value.WordsDiffered, stream);
+    }
+}
+
+
+
+internal record HexDumpInfo (
+    string Text, 
+    ulong LeftOut
+) {
+}
+
+class FfiConverterTypeHexDumpInfo: FfiConverterRustBuffer<HexDumpInfo> {
+    public static FfiConverterTypeHexDumpInfo INSTANCE = new FfiConverterTypeHexDumpInfo();
+
+    public override HexDumpInfo Read(BigEndianStream stream) {
+        return new HexDumpInfo(
+            Text: FfiConverterString.INSTANCE.Read(stream),
+            LeftOut: FfiConverterUInt64.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(HexDumpInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Text)
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.LeftOut);
+    }
+
+    public override void Write(HexDumpInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Text, stream);
+            FfiConverterUInt64.INSTANCE.Write(value.LeftOut, stream);
     }
 }
 
@@ -105557,6 +105617,14 @@ internal static class CoreMethods {
         return FfiConverterTypeTableAutoRefreshDecisionInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_evaluate_table_auto_refresh(FfiConverterTypeTableAutoRefreshGateArg.INSTANCE.Lower(@gate), ref _status)
+));
+    }
+
+
+    public static HexDumpInfo HexDump(byte[] @bytes, ulong @editBudget) {
+        return FfiConverterTypeHexDumpInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_hex_dump(FfiConverterByteArray.INSTANCE.Lower(@bytes), FfiConverterUInt64.INSTANCE.Lower(@editBudget), ref _status)
 ));
     }
 
