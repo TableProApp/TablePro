@@ -97,6 +97,36 @@ async fn edits_saved_after_an_offline_start_go_up_once_the_server_answers() {
     }
 }
 
+async fn takes_nothing(world: &World) -> bool {
+    let statuses = world.editor.sync.team_scope_status().await.unwrap();
+    statuses
+        .iter()
+        .find(|status| status.team == world.team)
+        .unwrap()
+        .pull_only
+}
+
+#[tokio::test]
+async fn a_team_whose_plan_ended_takes_nothing_after_an_offline_start_until_the_server_says_it_was_renewed() {
+    let mut world = shop_world(false).await;
+    settle(&world).await;
+    world.editor = started_offline(world.editor).await;
+    assert!(!takes_nothing(&world).await, "a plan that runs");
+
+    world.server.set_lapsed(true);
+    world.editor.wire.set_offline(false);
+    everyone_catches_up(&world).await;
+    world.editor = started_offline(world.editor).await;
+    assert!(takes_nothing(&world).await, "ended before the start");
+
+    world.server.set_lapsed(false);
+    world.editor.wire.set_offline(false);
+    everyone_catches_up(&world).await;
+    assert!(!takes_nothing(&world).await, "renewed");
+    world.editor = started_offline(world.editor).await;
+    assert!(!takes_nothing(&world).await, "renewed before the start");
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Refusal {
     Viewer,
