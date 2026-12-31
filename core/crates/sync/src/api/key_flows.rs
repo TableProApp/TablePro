@@ -443,6 +443,25 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.create_team_keys")
     }
 
+    // The person made this vault here, or pressed Set Up in one without a key: this device starts the key, now or in a
+    // later pass, and remembers that across a restart (0163).
+    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
+        let _ = vault;
+        unimplemented("keys.request_vault_key")
+    }
+
+    // None for a team's first vault, whose key 0056 covers.
+    async fn vault_key(&self, vault: TeamId) -> Result<Option<VaultKey>, SyncError> {
+        let _ = vault;
+        unimplemented("keys.vault_key")
+    }
+
+    // Whether the next roster has to say who made the vault: until the device holds a version of its key (0163).
+    async fn wants_vault_maker(&self, vault: TeamId) -> Result<bool, SyncError> {
+        let _ = vault;
+        Ok(false)
+    }
+
     // This account's current certificate as `key.member`: on joining, with every replace, and after every `av` change.
     async fn publish_member_certificate(&self, team: TeamId) -> Result<(), SyncError> {
         let _ = team;
@@ -1171,6 +1190,112 @@ impl TeamKeys {
     }
 }
 
+// What a vault's row says about its key on this device (0163). `TeamKeys` says the rest once the device holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultKey {
+    // The next pass reads the vault's people, its maker and its key objects. Nobody can do anything meanwhile.
+    Reading,
+    // `by` starts the key: this account with `request_vault_key`, or the person named in their app.
+    NoKey { by: AccountId },
+    // This device was asked to start the key, and starts it once `wait` ends.
+    Starting { wait: VaultKeyWait },
+    // There is a key, and none of it is for the keys this account has now.
+    Unconfirmed { ends: VaultKeyEnd },
+    // This person compares the new words of `account`, who started the vault's key or confirmed this account, or on whom
+    // the version after the one this device has hangs. In that last case what this device writes waits here until then.
+    // The app never offers to accept the new key without comparing: a server can make one up, and it signs validly.
+    KeysChanged { account: AccountId },
+    // The same person, whose words or keys didn't match on one of this account's devices.
+    WordsDiffer { account: AccountId },
+    // Nobody whose key this device can check stands behind the vault's key, so it takes none of it.
+    Refused { ends: VaultKeyEnd },
+    // With `newcomers_wait`, whoever is added may be refused, until it ends that way. Without it this device knows of
+    // nothing that would keep them out.
+    Held { newcomers_wait: Option<VaultKeyEnd> },
+    // This device's key of the vault stopped or ended. `team_keys` says why.
+    Stopped,
+}
+
+// What the Owner does when nothing comes of the people an ending names. Those who used the key come first in it. A wrap
+// alone doesn't show that someone's app took the key, and the app on a new computer may refuse one it had before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultKeyElse {
+    // Adds this person, who may have the key, back as an Admin.
+    AddBack { account: AccountId },
+    // Nobody else may have it. One of the people named used it, or this account did, maybe on another computer. The
+    // Owner deletes the vault only once those apps refused the key too.
+    DeleteOnceRefused,
+    // Nobody else may have it, and nobody saw the people named use it. The Owner deletes the vault if their apps refuse it,
+    // and so do this account's other computers.
+    Delete,
+}
+
+// What comes next for a key this account can't take, or that someone new might not (0163), as far as this device can
+// tell: it reads who holds the key, and not what another device's own person still has to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VaultKeyEnd {
+    // The app of any of these changes the key in a later pass, or asks its own person first.
+    Opens {
+        people: Vec<AccountId>,
+    },
+    // The key hangs on `account`, whose keys changed or whose words didn't match here. This person settles that, or
+    // takes them out when their words never match. The Owner can't be taken out: see 0163.
+    SettleAlert {
+        account: AccountId,
+    },
+    // This device changes the key once this person confirmed these, who may hold it already.
+    ConfirmFirst {
+        people: Vec<AccountId>,
+    },
+    // The Owner has no keys. They set them up, then one of `by`, who hold the key and may confirm, confirms them.
+    OwnerSetsUpKeys {
+        owner: AccountId,
+        by: Vec<AccountId>,
+    },
+    // One of `by`, who hold the key and may confirm, confirms `account`.
+    Confirm {
+        account: AccountId,
+        by: Vec<AccountId>,
+    },
+    // Only people who may not confirm or sign hold the key: the Owner makes one of them an Admin.
+    MakeAdmin {
+        people: Vec<AccountId>,
+        otherwise: VaultKeyElse,
+    },
+    // The Owner compares words with this person, who signed the key, and takes it. Then their app changes it for
+    // everyone.
+    Compare {
+        with: AccountId,
+    },
+    // Nobody in the vault signed the key. The app of one of these, who hold it, signs the next one in a later pass, and
+    // then the Owner compares words with them. This account alone means another computer of theirs.
+    HolderSigns {
+        people: Vec<AccountId>,
+        otherwise: VaultKeyElse,
+    },
+    // Nobody in the vault can go on. The Owner adds this person back as an Admin, or deletes the vault once that account
+    // is gone.
+    AddBack {
+        account: AccountId,
+    },
+    // Nobody the Owner could add back has it either, so only deleting the vault is left.
+    KeyLost,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VaultKeyWait {
+    // The next pass sends it.
+    Pass,
+    // This person compares the Owner's six words.
+    CompareOwner { owner: AccountId },
+    // The Owner's key changed: this person compares the new words.
+    OwnerKeysChanged { owner: AccountId },
+    // The Owner's words or keys didn't match on one of this account's devices.
+    OwnerWordsDiffer { owner: AccountId },
+    // The vault hasn't got the Owner's newest certificate. The server or the Owner's app brings it.
+    OwnerKeys { owner: AccountId },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoppedDevice {
     pub account: AccountId,
@@ -1221,6 +1346,19 @@ pub struct Roster {
     // The epoch of the body it came from, the last of the scope's lineage (0051, Epochs). A roster decides nothing
     // in another epoch than the one the device synced the team in.
     epoch: Option<EpochId>,
+    // The vault the roster is of, None for a team's first one.
+    vault: Option<VaultMaker>,
+}
+
+// Who made a vault, as the server lists its vaults (0163). The server can name anyone; what counts is that person's
+// pinned key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VaultMaker {
+    #[default]
+    Unread,
+    // The account is deleted, or the answer names nobody.
+    Gone,
+    Account(AccountId),
 }
 
 impl Roster {
@@ -1234,7 +1372,34 @@ impl Roster {
             stopped: scope.stopped.clone(),
             caught_up: pull.is_some_and(|pull| pull.scope == scope.scope),
             epoch: scope.epochs.last().map(|epoch| epoch.id),
+            vault: scope.is_vault().then(VaultMaker::default),
         }
+    }
+
+    pub fn made_by(mut self, maker: VaultMaker) -> Self {
+        self.vault = self.vault.map(|_| maker);
+        self
+    }
+
+    pub fn vault(&self) -> Option<VaultMaker> {
+        self.vault
+    }
+
+    pub fn owner(&self) -> Option<AccountId> {
+        self.members
+            .iter()
+            .find(|member| member.role == Role::Owner)
+            .map(|member| member.account)
+    }
+
+    // The maker while they manage the vault: one who left, was taken out or got another role founds nothing (0163).
+    pub fn creator(&self) -> Option<&TeamMember> {
+        let Some(VaultMaker::Account(maker)) = self.vault else {
+            return None;
+        };
+        self.members
+            .iter()
+            .find(|member| member.account == maker && member.role.manages_keys())
     }
 
     pub fn caught_up(&self) -> bool {

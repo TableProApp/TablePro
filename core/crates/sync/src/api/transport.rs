@@ -8,6 +8,7 @@ use tablepro_keys::keys::Ed25519Seed;
 
 use super::events::{EventStream, NoStream};
 use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
+use super::key_flows::VaultMaker;
 use super::scopes::{LibraryState, ScopesAnswer};
 use super::team_encryption::TeamRiskDevice;
 
@@ -57,6 +58,13 @@ pub trait ServiceTransport: Transport {
     async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
         let _ = first_comment_within;
         Err(NoStream::Refused(TransportError::NotFound))
+    }
+
+    // Who made each vault `GET /v2/sync/teams/{team}/vaults` lists (0163). `not_found` from a server that keeps vaults
+    // closed to the team.
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
+        let _ = team;
+        Err(TransportError::NotFound)
     }
 
     // `GET /v2/sync/scopes/{team}/library`, for the team's owner (0152, Turning it on).

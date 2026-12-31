@@ -124,6 +124,8 @@ pub(crate) struct Team {
     // The `team` and `name` members of its scope, which no server sends yet.
     pub(crate) owned_by: Option<TeamId>,
     pub(crate) name: Option<String>,
+    // Who made the scope as a vault of `owned_by`, as `GET vaults` says.
+    pub(crate) creator: Option<AccountId>,
     // How many live items the team's plan takes.
     pub(crate) item_limit: Option<usize>,
 }
@@ -191,6 +193,8 @@ pub(crate) struct State {
     pub(crate) current_av: HashMap<AccountId, u32>,
     // An approval's change set needs no request, for a test that builds the approval by hand.
     pub(crate) unasked_approvals: bool,
+    // A team wrap goes to its recipient's current `av` only. Off for tests whose accounts have made-up keys.
+    pub(crate) current_recipients: bool,
     // Each DSK a row of the account took, kept once the row signs out, is removed or takes another, as the server's
     // `device_key_devices` keeps key devices.
     pub(crate) taken: HashSet<(AccountId, [u8; 32])>,
@@ -359,6 +363,7 @@ impl FakeServer {
             bound: HashMap::new(),
             current_av: HashMap::new(),
             unasked_approvals: false,
+            current_recipients: false,
             taken: HashSet::new(),
             removed_rows: HashSet::new(),
             stopped: BTreeMap::new(),
@@ -495,6 +500,14 @@ impl FakeServer {
         }
     }
 
+    // The scope as a vault `creator` made in `owner`, None once their account is deleted.
+    pub fn set_vault(&self, vault: TeamId, owner: TeamId, creator: Option<AccountId>) {
+        if let Some(data) = self.lock().teams.get_mut(&vault) {
+            data.owned_by = Some(owner);
+            data.creator = creator;
+        }
+    }
+
     pub fn set_listed(&self, team: TeamId, listed: bool) {
         if let Some(data) = self.lock().teams.get_mut(&team) {
             data.unlisted = !listed;
@@ -582,6 +595,7 @@ impl FakeServer {
                 unlisted: false,
                 owned_by: None,
                 name: None,
+                creator: None,
                 item_limit: None,
             },
         );
@@ -702,6 +716,11 @@ impl FakeServer {
     // The next calls fail as given, in order, before anything else is checked.
     pub fn fail_next(&self, error: TransportError) {
         self.lock().fail_next.push(error);
+    }
+
+    // Refuses a team wrap to keys its recipient replaced, as the server does (0056, What the server stores and checks).
+    pub fn check_recipients(&self) {
+        self.lock().current_recipients = true;
     }
 
     pub fn advance_clock(&self, micros: i64) {

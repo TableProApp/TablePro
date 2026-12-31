@@ -10,6 +10,7 @@ use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_sync::api::events::{EVENTS, EventStream, NoStream};
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
+use tablepro_sync::api::key_flows::VaultMaker;
 use tablepro_sync::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits,
     SignInMethod, StopReport, TeamMember,
@@ -425,6 +426,17 @@ impl ServiceTransport for FakeClient {
             .collect();
         rows.sort_by(|a, b| a.device.0.cmp(&b.device.0));
         Ok(rows)
+    }
+
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
+        let mut state = self.server.lock();
+        self.admit(&mut state, None)?;
+        Ok(state
+            .teams
+            .iter()
+            .filter(|(_, vault)| vault.owned_by == Some(team))
+            .map(|(id, vault)| (*id, vault.creator.map_or(VaultMaker::Gone, VaultMaker::Account)))
+            .collect())
     }
 
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {
