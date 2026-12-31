@@ -159,7 +159,9 @@ fn free(cursor: u64) {
 fn every_engine_is_listed_and_sqlite_opens_files() {
     let drivers = core().drivers();
 
-    assert_eq!(drivers.len(), 32);
+    // The cloud engines gated off the shipped build (core ADR 0164) link only with engines-unvalidated.
+    let expected = if cfg!(feature = "engines-unvalidated") { 32 } else { 25 };
+    assert_eq!(drivers.len(), expected);
     let sqlite = drivers.iter().find(|driver| driver.id == "sqlite").unwrap();
     assert!(
         matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.contains(&"sqlite3".to_owned()))

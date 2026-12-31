@@ -817,42 +817,46 @@ mod tests {
             .collect();
         reported.sort_unstable();
 
-        assert_eq!(
-            reported,
-            [
+        // The cloud engines gated off the shipped app (core ADR 0164) are not registered, so none are reported.
+        let mut expected = vec![
+            ("cassandra", "Cassandra"),
+            ("clickhouse", "ClickHouse"),
+            ("duckdb", "DuckDB"),
+            ("elasticsearch", "Elasticsearch"),
+            ("etcd", "etcd"),
+            ("influxdb", "InfluxDB"),
+            ("kafka", "Apache Kafka"),
+            ("kingbasees", "KingbaseES"),
+            ("libsql", "libSQL"),
+            ("memcached", "Memcached"),
+            ("mongodb", "MongoDB"),
+            ("mssql", "SQL Server"),
+            ("mysql", "MySQL"),
+            ("neo4j", "Neo4j"),
+            ("oracle", "Oracle"),
+            ("postgres", "PostgreSQL"),
+            ("qdrant", "Qdrant"),
+            ("redis", "Redis"),
+            ("sqlite", "SQLite"),
+            ("starrocks", "StarRocks"),
+            ("surrealdb", "SurrealDB"),
+            ("trino", "Trino"),
+            ("typesense", "Typesense"),
+            ("weaviate", "Weaviate"),
+        ];
+        if cfg!(feature = "engines-unvalidated") {
+            expected.extend([
                 ("bigquery", "BigQuery"),
                 ("bigtable", "Bigtable"),
-                ("cassandra", "Cassandra"),
-                ("clickhouse", "ClickHouse"),
                 ("cloudflared1", "Cloudflare D1"),
                 ("cloudflarer2sql", "Cloudflare R2 SQL"),
-                ("duckdb", "DuckDB"),
-                ("elasticsearch", "Elasticsearch"),
-                ("etcd", "etcd"),
                 ("firestore", "Firestore"),
-                ("influxdb", "InfluxDB"),
-                ("kafka", "Apache Kafka"),
-                ("kingbasees", "KingbaseES"),
-                ("libsql", "libSQL"),
-                ("memcached", "Memcached"),
-                ("mongodb", "MongoDB"),
-                ("mssql", "SQL Server"),
-                ("mysql", "MySQL"),
-                ("neo4j", "Neo4j"),
-                ("oracle", "Oracle"),
-                ("postgres", "PostgreSQL"),
-                ("qdrant", "Qdrant"),
-                ("redis", "Redis"),
                 ("snowflake", "Snowflake"),
                 ("spanner", "Spanner"),
-                ("sqlite", "SQLite"),
-                ("starrocks", "StarRocks"),
-                ("surrealdb", "SurrealDB"),
-                ("trino", "Trino"),
-                ("typesense", "Typesense"),
-                ("weaviate", "Weaviate"),
-            ]
-        );
+            ]);
+        }
+        expected.sort_unstable();
+        assert_eq!(reported, expected);
         assert_eq!(database_type("a-driver-from-later"), "a-driver-from-later");
     }
 
