@@ -9557,7 +9557,7 @@ New fingerprint: {2}</value>
     <value>The server says this team is encrypted, but some of its items aren't. Ask your server's administrator, then try again.</value>
   </data>
   <data name="Error_sync_team_library_key_stopped" xml:space="preserve">
-    <value>This team's key is on hold on this computer, so your edits wait here. Settings &gt; Sync &gt; Team keys says why.</value>
+    <value>This computer doesn't use the newest team key yet, so your edits wait here. Settings &gt; Sync &gt; Team keys says what it needs.</value>
   </data>
   <data name="Error_sync_team_library_key_ended" xml:space="preserve">
     <value>This computer can no longer use this team's key, so your edits stay on this computer. The team's owner needs to create a new team and share the items there.</value>
@@ -10324,6 +10324,9 @@ New fingerprint: {2}</value>
   <data name="TeamPublishToTeamButton.Content" xml:space="preserve">
     <value>Publish to team...</value>
   </data>
+  <data name="VaultPublishToVaultButton" xml:space="preserve">
+    <value>Publish to vault...</value>
+  </data>
   <data name="TeamKeysUnavailable" xml:space="preserve">
     <value>Team keys need a sign-in and a plan with Team Library.</value>
   </data>
@@ -10569,6 +10572,13 @@ New fingerprint: {2}</value>
   <data name="TeamNoQueries" xml:space="preserve">
     <value>No saved queries in this team yet.</value>
   </data>
+  <data name="VaultNoQueries" xml:space="preserve">
+    <value>No saved queries in this vault yet.</value>
+  </data>
+  <data name="VaultReadOnly" xml:space="preserve">
+    <value>View only</value>
+    <comment>Beside a vault whose items this person can use and not change.</comment>
+  </data>
   <data name="TeamPublishTitle" xml:space="preserve">
     <value>Publish to team</value>
   </data>
@@ -10588,6 +10598,26 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamPublishExplain" xml:space="preserve">
     <value>Queries you published before and deleted since are removed from the team library.</value>
+  </data>
+  <data name="VaultPublishTitle" xml:space="preserve">
+    <value>Publish to vault</value>
+  </data>
+  <data name="VaultPublishVault" xml:space="preserve">
+    <value>Vault</value>
+  </data>
+  <data name="VaultPublishMessage_one" xml:space="preserve">
+    <value>{0:N0} saved query and its folders on this computer go to {1}, where everyone in the vault can open them.</value>
+    <comment>{0} is the number of saved queries, {1} the vault.</comment>
+  </data>
+  <data name="VaultPublishMessage_other" xml:space="preserve">
+    <value>{0:N0} saved queries and their folders on this computer go to {1}, where everyone in the vault can open them.</value>
+    <comment>{0} is the number of saved queries, {1} the vault.</comment>
+  </data>
+  <data name="VaultPublishExplain" xml:space="preserve">
+    <value>Queries you published before and deleted since are removed from the vault.</value>
+  </data>
+  <data name="VaultPublishNoKey" xml:space="preserve">
+    <value>Nothing was shared, because this vault has no key yet. Settings &gt; Sync &gt; Team keys says what it needs.</value>
   </data>
   <data name="TeamSignOutTitle" xml:space="preserve">
     <value>Sign out of TablePro on this computer?</value>
@@ -11693,6 +11723,14 @@ New fingerprint: {2}</value>
     <value>Publish {0:N0} connections to Team Library</value>
     <comment>{0} is the number of connections.</comment>
   </data>
+  <data name="MenuPublishToVault_one" xml:space="preserve">
+    <value>Publish to vault</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
+  <data name="MenuPublishToVault_other" xml:space="preserve">
+    <value>Publish {0:N0} connections to vault</value>
+    <comment>{0} is the number of connections.</comment>
+  </data>
   <data name="MenuTeamName" xml:space="preserve">
     <value>{0}...</value>
     <comment>{0} is a team's name; the item opens a dialog.</comment>
@@ -11714,6 +11752,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamPublishConnectionsExplainNoPasswords" xml:space="preserve">
     <value>Everyone on your team will see the host, port, user, database and SSH settings. Publishing again updates the team's copy. Your team doesn't sync passwords, so they aren't included.</value>
+  </data>
+  <data name="VaultPublishConnectionsExplain" xml:space="preserve">
+    <value>Everyone in the vault will see the host, port, user, database and SSH settings, and can use the passwords, which are encrypted so only the people in it can read them. Publishing again updates the vault's copy.</value>
+  </data>
+  <data name="VaultPublishConnectionsExplainNoPasswords" xml:space="preserve">
+    <value>Everyone in the vault will see the host, port, user, database and SSH settings. Publishing again updates the vault's copy. Your team doesn't sync passwords, so they aren't included.</value>
   </data>
   <data name="LocalUseTitle" xml:space="preserve">
     <value>Sign in with credentials from this computer?</value>
@@ -12135,6 +12179,43 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
+  </data>
+  <data name="VaultNoticeTitle_Closed" xml:space="preserve">
+    <value>You can't open this vault yet</value>
+  </data>
+  <data name="VaultNoticeTitle_NoKey" xml:space="preserve">
+    <value>No key yet</value>
+  </data>
+  <data name="VaultNoticeTitle_ItemsMissing" xml:space="preserve">
+    <value>Some items aren't here yet</value>
+  </data>
+  <data name="VaultNoticeTitle_ChangesWait" xml:space="preserve">
+    <value>Changes are waiting</value>
+  </data>
+  <data name="VaultNotice_NoVaultKey" xml:space="preserve">
+    <value>Nobody can share anything in this vault until it has a key. Settings &gt; Sync &gt; Team keys says what it needs.</value>
+  </data>
+  <data name="VaultNotice_WaitingForConfirmation" xml:space="preserve">
+    <value>Someone with “Can manage” has to confirm you first.</value>
+    <comment>“Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultNotice_RestartHeld" xml:space="preserve">
+    <value>This vault's key was started over. Compare the words of whoever did it under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="VaultNotice_KeyStopped" xml:space="preserve">
+    <value>This computer stopped using this vault's key, so your edits wait here. Settings &gt; Sync &gt; Team keys says why.</value>
+  </data>
+  <data name="VaultNotice_CompareWords" xml:space="preserve">
+    <value>There is a newer key for this vault, and this computer uses it once you compare someone's words under Settings &gt; Sync &gt; Team keys. Until then you don't see what others change, and your edits wait here. Nothing is lost.</value>
+  </data>
+  <data name="VaultNotice_KeyEnded" xml:space="preserve">
+    <value>This computer can no longer use this vault's key, so your edits stay on this computer. Share its items again in a new vault.</value>
+  </data>
+  <data name="VaultNotice_UpdateNeeded" xml:space="preserve">
+    <value>Keys this vault uses may have been changed by a newer version of TablePro, so your edits stay on this computer for now. Update TablePro. If it is already up to date, select Check again under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="VaultNotice_RotationBlocked" xml:space="preserve">
+    <value>This vault's key has to change first, and that waits for someone who holds it, so your edits wait here. Update TablePro. If it is already up to date, Settings &gt; Sync &gt; Team keys says who it waits for, and what to do.</value>
   </data>
   <data name="TeamLibraryNoticeAction_SignIn" xml:space="preserve">
     <value>Sign in...</value>

@@ -77,6 +77,7 @@ public sealed partial class SavedQueriesPane
 
         var library = workbench.TeamLibrary;
         PublishButton.Visibility = library.WritableTeams.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PublishButton.Content = Strings.Get(library.HasVaults ? "VaultPublishToVaultButton" : "TeamPublishToTeamButton/Content");
         PublishButton.IsEnabled = _store is not null && !library.IsPublishing;
         ShowTeamBar(library);
         TeamsHost.Children.Clear();
@@ -178,7 +179,7 @@ public sealed partial class SavedQueriesPane
     {
         TeamPublishOutcome.Published or TeamPublishOutcome.Unchanged => InfoBarSeverity.Success,
         TeamPublishOutcome.Conflicts or TeamPublishOutcome.Queued or TeamPublishOutcome.Waiting
-            or TeamPublishOutcome.NeedsEncryption => InfoBarSeverity.Warning,
+            or TeamPublishOutcome.NeedsEncryption or TeamPublishOutcome.NoVaultKey => InfoBarSeverity.Warning,
         _ => InfoBarSeverity.Error,
     };
 
@@ -204,7 +205,7 @@ public sealed partial class SavedQueriesPane
 
         row.Children.Add(new TextBlock
         {
-            Text = TeamEncryptionText.Notice(notice, team.WaitingItems),
+            Text = TeamEncryptionText.Notice(notice, team.WaitingItems, team.VaultOf is not null),
             TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
         });

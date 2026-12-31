@@ -570,7 +570,7 @@ internal sealed class FakeTeamCalls : ITeamCalls
 
     public Task<ConnectionSecrets> GetTeamConnectionSecretsAsync(TeamLibraryOwner owner, string teamId, string connectionId)
     {
-        var answer = Answer($"secrets {connectionId}", Secrets.GetValueOrDefault(connectionId) ?? ConnectionSecrets.None, owner);
+        var answer = Answer($"secrets {teamId} {connectionId}", Secrets.GetValueOrDefault(connectionId) ?? ConnectionSecrets.None, owner);
         if (TeamsAfterSecrets is { } after)
         {
             Teams = after;

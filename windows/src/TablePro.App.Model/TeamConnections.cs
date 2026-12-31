@@ -5,7 +5,7 @@ using TablePro.Interop;
 namespace TablePro.App.Model;
 
 // A team's copy of a connection as the Connections page lists it; this computer never saves it. Id is the id the
-// team stores; CanWrite is the role's, as owners, admins and editors change the team's copy.
+// team stores; owners, admins and editors change the team's copy while the plan takes changes.
 public sealed record TeamConnectionRow(
     string Team,
     string Id,
@@ -36,7 +36,7 @@ public static class TeamConnections
         null,
         null);
 
-    public static IReadOnlyList<TeamConnectionRow> Rows(TeamLibraryTeam team)
+    public static IReadOnlyList<TeamConnectionRow> Rows(TeamLibraryTeam team, bool paused = false)
     {
         ArgumentNullException.ThrowIfNull(team);
         return
@@ -47,7 +47,7 @@ public static class TeamConnections
                     team.TeamId,
                     item.Id,
                     item.Connection!,
-                    team.CanWrite,
+                    team.CanWrite && !paused,
                     string.IsNullOrWhiteSpace(item.UpdatedBy) ? null : item.UpdatedBy.Trim(),
                     item.UpdatedAt))
                 .OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase)

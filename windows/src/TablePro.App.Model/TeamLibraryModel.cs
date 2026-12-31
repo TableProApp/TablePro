@@ -27,8 +27,9 @@ public sealed record TeamFolder(
     string? UpdatedBy,
     DateTimeOffset? UpdatedAt);
 
-// One team as this account reads it. SyncsPasswords is false while the team's password sync is off, so a publish
-// carries no password.
+// One team as this account reads it, or one vault of a team that has several: Name is what the lists call it, and VaultOf
+// the team it is a vault of, null for the first one. CanWrite is the role's, and a paused one takes no change whatever the
+// role. SyncsPasswords is false while the team's password sync is off, so a publish carries no password.
 public sealed record TeamView(
     string TeamId,
     string? Name,
@@ -41,7 +42,12 @@ public sealed record TeamView(
     TeamEncryption? Encryption = null,
     TeamAccess? Access = null,
     int UnreadableItems = 0,
-    int WaitingItems = 0);
+    int WaitingItems = 0,
+    string? VaultOf = null,
+    bool Paused = false)
+{
+    public bool TakesChanges => CanWrite && !Paused;
+}
 
 // A team as the person picked it, under the sign-in and Team Library owner shown then: a publish goes out only while
 // that sign-in holds, and the core refuses it on another owner's engine.
@@ -84,6 +90,12 @@ public abstract record TeamPublishOutcome
     public sealed record NotWritable : TeamPublishOutcome
     {
         public static NotWritable Instance { get; } = new();
+    }
+
+    // The vault has no key, which only its own page makes. Nothing was kept.
+    public sealed record NoVaultKey : TeamPublishOutcome
+    {
+        public static NoVaultKey Instance { get; } = new();
     }
 
     // The person closed the sign-in page the team's first key asks for. Nothing was kept and nothing is said.
@@ -141,12 +153,27 @@ public static class TeamItems
             item.UpdatedAt);
     }
 
-    public static TeamView View(TeamLibraryTeam team)
+    // Paused once the plan or the server's license takes no changes: what is there can still be read. With vaults the
+    // names set the order, since a person looks for one by name.
+    public static IReadOnlyList<TeamView> Views(
+        IReadOnlyList<TeamLibraryTeam> teams,
+        IReadOnlyList<TeamScopeStatus> statuses)
     {
-        ArgumentNullException.ThrowIfNull(team);
-        return new TeamView(
+        ArgumentNullException.ThrowIfNull(teams);
+        ArgumentNullException.ThrowIfNull(statuses);
+        var names = TeamVaultNames.Of(teams);
+        var paused = statuses.Where(status => status.PullOnly).Select(status => status.TeamId).ToHashSet(StringComparer.Ordinal);
+        var views = teams.Select(team => View(team, names[team.TeamId], paused.Contains(team.TeamId)));
+        return TeamVaultNames.Any(teams)
+            ? [.. views.OrderBy(view => view.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(view => view.TeamId, StringComparer.Ordinal)]
+            : [.. views];
+    }
+
+    private static TeamView View(TeamLibraryTeam team, string? name, bool paused) =>
+        new(
             team.TeamId,
-            team.Name,
+            name,
             team.Role,
             team.CanWrite,
             [.. team.Items.Select(item => Folder(team.TeamId, item)).OfType<TeamFolder>()
@@ -155,13 +182,14 @@ public static class TeamItems
             [.. team.Items.Select(item => Query(team.TeamId, item)).OfType<TeamQuery>()
                 .OrderBy(query => query.SortOrder)
                 .ThenBy(query => query.Name, StringComparer.CurrentCultureIgnoreCase)],
-            TeamConnections.Rows(team),
+            TeamConnections.Rows(team, paused),
             team.SyncsPasswords,
             team.Encryption,
             team.Access,
             team.UnreadableItems,
-            team.WaitingItems);
-    }
+            team.WaitingItems,
+            team.VaultOf,
+            paused);
 
     // The engine names a record's kind by its wire name.
     public static string WireKind(TeamItemKind kind) => kind switch
@@ -290,7 +318,14 @@ public sealed partial class TeamLibraryModel
 
     public bool IsPublishing { get; private set; }
 
-    public IReadOnlyList<TeamView> WritableTeams => [.. Teams.Where(team => team.CanWrite)];
+    public IReadOnlyList<TeamView> WritableTeams => [.. Teams.Where(team => team.TakesChanges)];
+
+    // Empty while no team has a second vault, and the lists and questions then say what they did before vaults.
+    public IReadOnlyList<TeamVaultRow> Vaults => Teams.Any(team => team.VaultOf is not null)
+        ? [.. Teams.Select(team => new TeamVaultRow(team.TeamId, team.Name ?? string.Empty, team.TakesChanges))]
+        : [];
+
+    public bool HasVaults => Vaults.Count > 0;
 
     public TeamView? Team(string teamId) => Teams.FirstOrDefault(team => team.TeamId == teamId);
 
@@ -372,7 +407,7 @@ public sealed partial class TeamLibraryModel
             }
 
             _owner = owner;
-            Teams = [.. teams.Select(TeamItems.View)];
+            Teams = TeamItems.Views(teams, statuses);
             Statuses = statuses;
             Unsent = unsent;
             _moves = moves;
@@ -494,7 +529,7 @@ public sealed partial class TeamLibraryModel
             var secrets = await calls.GetTeamConnectionSecretsAsync(owner, row.Team, row.Id).ConfigureAwait(true);
             var teams = await calls.GetTeamLibraryAsync(owner).ConfigureAwait(true);
             var held = teams.Where(team => team.TeamId == row.Team)
-                .SelectMany(TeamConnections.Rows)
+                .SelectMany(team => TeamConnections.Rows(team))
                 .FirstOrDefault(each => string.Equals(each.Id, row.Id, StringComparison.OrdinalIgnoreCase));
             return shown == _shown && held is not null && TeamConnections.SignsInAlike(held, row) ? secrets : null;
         }
@@ -677,6 +712,11 @@ public sealed partial class TeamLibraryModel
             return TeamPublishOutcome.NotWritable.Instance;
         }
 
+        if (Team(destination.TeamId) is { VaultOf: not null, Access: TeamAccess.NoTeamKey })
+        {
+            return TeamPublishOutcome.NoVaultKey.Instance;
+        }
+
         IsPublishing = true;
         Changed?.Invoke(this, EventArgs.Empty);
         TeamPublishOutcome outcome;
@@ -720,9 +760,16 @@ public sealed partial class TeamLibraryModel
     }
 
     // An encrypted team with no key yet takes its first one from the owner's first publish (core ADR 0152, New teams).
+    // A later vault's key is asked for on its own page, by whoever made the vault (core ADR 0160).
+    public static bool CreatesFirstKey(TeamView team)
+    {
+        ArgumentNullException.ThrowIfNull(team);
+        return team is { Access: TeamAccess.NoTeamKey, Role: TeamRole.Owner, VaultOf: null };
+    }
+
     private async Task CreateFirstKeyAsync(ITeamCalls calls, string teamId)
     {
-        if (Team(teamId) is not { Access: TeamAccess.NoTeamKey, Role: TeamRole.Owner })
+        if (Team(teamId) is not { } team || !CreatesFirstKey(team))
         {
             return;
         }
