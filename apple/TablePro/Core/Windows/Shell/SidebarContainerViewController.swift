@@ -403,8 +403,23 @@ extension SidebarContainerViewController: NSSearchFieldDelegate {
 
     // Names the list rather than the next key view: with Keyboard Navigation on, the next key view is a bar button.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-        guard commandSelector == #selector(NSResponder.moveDown(_:)) else { return false }
-        return focusObjectList()
+        // An unfinished composition owns the key.
+        guard !textView.hasMarkedText() else { return false }
+        switch commandSelector {
+        case #selector(NSResponder.moveDown(_:)):
+            return selectFirstMatch() || focusObjectList()
+        case #selector(NSResponder.insertNewline(_:)):
+            _ = selectFirstMatch()
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func selectFirstMatch() -> Bool {
+        guard let list = mountedObjectList else { return false }
+        guard !searchField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty else { return focusObjectList() }
+        return list.selectFirstMatch()
     }
 
     private func writeSearchText(_ text: String) {

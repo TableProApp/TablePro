@@ -245,7 +245,7 @@ internal struct QueriesNavigatorView: View {
                 databaseGroups: [],
                 databaseEntityName: "",
                 databaseEntityNamePlural: "",
-                isNarrowingDatabases: false,
+                isFiltering: !searchText.isEmpty,
                 tables: [],
                 queryNodes: items,
                 teamSections: teamSections,

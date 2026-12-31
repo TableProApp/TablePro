@@ -488,7 +488,7 @@ public sealed partial class HomeView : UserControl
         }
 
         var node = Nodes(ConnectionTree.RootNodes).FirstOrDefault(candidate => ReferenceEquals(candidate.Content, item));
-        if (node is not null && Descendant<TreeViewList>(ConnectionTree) is { } list)
+        if (node is not null && RowList.Rows(ConnectionTree) is { } list)
         {
             list.ScrollIntoView(node);
         }
