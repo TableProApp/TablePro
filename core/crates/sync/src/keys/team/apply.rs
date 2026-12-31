@@ -659,7 +659,12 @@ impl KeyService {
             let written = if self.awaits_proof(team, &[]).await? {
                 self.copy_to_new_keys(team).await
             } else {
-                self.rotate(team, &[]).await
+                let left_out = if anew {
+                    self.left_out_anew(team, &roster).await?
+                } else {
+                    Vec::new()
+                };
+                self.rotate(team, &left_out).await
             };
             match written {
                 // Another holder's rotation landed first and met the mark.
@@ -801,6 +806,8 @@ impl KeyService {
     // The device that rotated its own account and has no flow left for the team knows of no review, so it rotates. So
     // does one that waited for the person at this version, whom only they could tell that nobody is left (0108). One
     // that cannot open the version in force leaves the team to an owner or admin, who reads its report (0100).
+    // `anew` is for a version nobody new can check (0163): the new device of a member who recovered refuses it too, so
+    // their rotation never comes. It waits for nobody, and leaves out whom nothing vouches for any more.
     async fn may_rotate_unprompted(&self, team: TeamId, roster: &Roster, anew: bool) -> Result<bool, SyncError> {
         let mut txn = self.begin().await?;
         let pending = txn.scan(&RowRange::Table(Table::KeyPending)).await?;
@@ -829,7 +836,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        if roster::rotation_left_to_a_member(&book, &mut facts, &others, anew).await? {
+        if !anew && roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
             return Ok(false);
         }
         Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)

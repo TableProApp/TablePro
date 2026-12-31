@@ -1034,10 +1034,9 @@ async fn the_owner_changes_a_key_nobody_new_can_check_without_waiting_for_whoeve
     assert_eq!(stuck(true, &steps).await, None);
 }
 
-// As above, but the Admin who recovered confirmed the editor, and their app would ask whom to leave out (0108). It never
-// gets to: it refuses the key.
+// As above, but the Admin who recovered confirmed the editor. The Owner's app leaves the editor out, and someone confirms
+// them again.
 #[tokio::test]
-#[ignore = "the Owner's app waits for a rotation that the Admin's new device never makes, as it refuses the key"]
 async fn the_owner_leaves_out_whoever_the_admin_who_recovered_confirmed() {
     assert_eq!(stuck(true, &recovered_after_confirming()).await, None);
 }
@@ -1056,8 +1055,32 @@ async fn the_owner_hands_nothing_on_to_whoever_the_admin_who_recovered_confirmed
     }
 
     assert_eq!(world.broken, Vec::<String>::new());
-    let (versions, _) = world.on_server();
-    assert_eq!(versions.len(), 1, "{}", world.told(&world.says().await));
+    let (versions, given) = world.on_server();
+    assert_eq!(versions.len(), 2, "{}", world.told(&world.says().await));
+    let has = |who: usize| given.iter().any(|(account, _)| *account == world.people[who].account);
+    assert!(has(2) && !has(4), "{}", world.told(&world.says().await));
+}
+
+// The Owner changed the key after the admin confirmed the editor, so the version in force says nothing of who did.
+#[tokio::test]
+async fn whoever_the_admin_confirmed_at_an_older_version_is_left_out_too() {
+    let editor = 4;
+    let mut steps = recovered_after_confirming().to_vec();
+    steps.splice(4..4, [Step::Due, Step::Sync(OWNER)]);
+    assert_eq!(stuck(true, &steps).await, None);
+
+    let mut world = World::new(true).await;
+    for step in steps {
+        world.take(step).await;
+    }
+    let account = world.people[editor].account;
+    let has = |world: &World| world.on_server().1.iter().any(|(who, _)| *who == account);
+    let versions = world.on_server().0.len();
+    assert!(versions == 2 && has(&world));
+    world.compare(OWNER, CREATOR).await;
+    world.sync(OWNER).await;
+    assert_eq!(world.on_server().0.len(), 3, "{}", world.told(&world.says().await));
+    assert!(!has(&world));
 }
 
 fn recovered_after_confirming() -> [Step; 6] {
