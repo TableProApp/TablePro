@@ -224,6 +224,8 @@ extension GlobalStateSuites {
                 TableRows.from(queryRows: [["1"], ["2"]], columns: ["id"], columnTypes: [.integer(rawType: "INTEGER")]),
                 for: tab.id
             )
+            // New rows bring a tab with no table back to Data.
+            coordinator.tabManager.mutate(tabId: tab.id) { $0.display.resultsViewMode = .structure }
             actions.addNewRow()
             try #require(coordinator.activeGridModel?.selectedRowIDs == [.existing(0)])
 
