@@ -71,6 +71,11 @@ pub(crate) fn parse(text: &str) -> Option<Request> {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "the test compares a body with one built with json!; key order is irrelevant to the assertion"
+    )]
+
     use super::*;
 
     #[test]

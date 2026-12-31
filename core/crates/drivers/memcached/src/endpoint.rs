@@ -259,6 +259,15 @@ fn setup_error(error: TlsSetupError) -> DriverError {
 mod tests {
     use super::*;
 
+    impl MemcachedEndpoint {
+        fn check_credentials(credentials: &Credentials) -> Result<(), DriverError> {
+            match credentials {
+                Credentials::Password { .. } => Ok(()),
+                _ => Err(ConfigError::AuthModeUnsupported.into()),
+            }
+        }
+    }
+
     #[test]
     fn a_server_that_hangs_up_on_the_hello_refused_tls() {
         let error = handshake_error(&io::Error::new(io::ErrorKind::UnexpectedEof, "eof"));
@@ -282,15 +291,5 @@ mod tests {
             MemcachedEndpoint::check_credentials(&credentials),
             Err(DriverError::Config(ConfigError::AuthModeUnsupported))
         ));
-    }
-}
-
-#[cfg(test)]
-impl MemcachedEndpoint {
-    fn check_credentials(credentials: &Credentials) -> Result<(), DriverError> {
-        match credentials {
-            Credentials::Password { .. } => Ok(()),
-            _ => Err(ConfigError::AuthModeUnsupported.into()),
-        }
     }
 }

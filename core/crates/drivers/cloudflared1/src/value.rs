@@ -112,6 +112,11 @@ fn undecodable(type_name: &str, reason: UndecodableReason) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "the test decodes an object built with json!; key order is irrelevant to the assertion"
+    )]
+
     use super::*;
 
     #[test]
