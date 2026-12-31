@@ -258,7 +258,7 @@ impl KeyService {
     }
 
     // The newest certificate any scope holds for an account under an IK other than its pin's: what an alert offers.
-    async fn offered_certificate(
+    pub(crate) async fn offered_certificate(
         &self,
         txn: &mut dyn StateTxn,
         pin: &KeyPinRow,

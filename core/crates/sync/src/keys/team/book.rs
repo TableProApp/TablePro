@@ -15,7 +15,7 @@ use tablepro_keys::scope_key::{Ring, Start, VersionRecord};
 use tablepro_keys::wrap::{Recipient, Wrap};
 
 use super::chain;
-use super::facts::{Certificate, PinFacts, Settled, TeamFacts, known_pin};
+use super::facts::{Alerts, Certificate, PinFacts, Settled, TeamFacts, known_pin};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::RefusedObject;
@@ -531,8 +531,8 @@ impl TeamBook {
     }
 
     // Whose open alert has `step` hold the next version, and how that one starts: its signer's, or that of someone who
-    // confirmed them on the way. The row stays as it is, so this is only what the person is told. A record its signer
-    // didn't sign names nobody: taking it would stop the team here.
+    // confirmed them on the way. The row stays as it is, so this is only what the person is told. Nobody is named when
+    // accepting their key would only have `step` refuse the version and stop the team here.
     pub(crate) async fn held_behind_key_change(
         &self,
         facts: &mut dyn TeamFacts,
@@ -552,19 +552,27 @@ impl TeamBook {
         if record.verify(&self.origin, &signer.ask).is_err() {
             return Ok(None);
         }
-        if facts.pin(record.signer).await?.is_some_and(|pin| pin.alert) {
-            return Ok(Some((record.signer, record.start)));
+        if record.start == Start::Over {
+            let alert = facts.pin(record.signer).await?.is_some_and(|pin| pin.alert);
+            let taken = alert && !account_holds(&self.origin, facts, &row.holders, self.me).await?;
+            return Ok(taken.then_some((record.signer, record.start)));
         }
-        if record.start == Start::Over || self.signed_by_a_holder(row, record, facts).await? {
+        if self.signed_by_a_holder(row, record, facts).await? {
             return Ok(None);
         }
-        let mut settled = Settled::offered(facts, None);
+        let mut settled = Settled::offered(facts, Alerts::All);
         if !self.signed_by_a_holder(row, record, &mut settled).await? {
             return Ok(None);
         }
         let alerts = settled.alerts;
         for account in &alerts {
-            let mut settled = Settled::offered(facts, Some(*account));
+            let mut settled = Settled::offered(facts, Alerts::Only(*account));
+            if self.signed_by_a_holder(row, record, &mut settled).await? {
+                return Ok(Some((*account, record.start)));
+            }
+        }
+        for account in &alerts {
+            let mut settled = Settled::offered(facts, Alerts::But(*account));
             if !self.signed_by_a_holder(row, record, &mut settled).await? {
                 return Ok(Some((*account, record.start)));
             }
@@ -572,7 +580,7 @@ impl TeamBook {
         Ok(alerts.first().map(|account| (*account, record.start)))
     }
 
-    // Whether `record` comes from someone who holds the version of `row`, as `grow` and `step` judge it.
+    // Whether `record` comes from someone who holds the version of `row`, as `climb`, `grow` and `step` judge it.
     async fn signed_by_a_holder(
         &self,
         row: &KeyVersionRow,
@@ -582,7 +590,7 @@ impl TeamBook {
         let Check::Pass((signer, _)) = usable_signer(facts, record.signer, record.signer_av).await? else {
             return Ok(false);
         };
-        let held = row.holders.iter().copied().collect();
+        let held = row.holders.iter().copied().chain(self.unproven()).collect();
         let (held, _) = self.wrapped(row.version, held, facts).await?;
         holds_set(&self.origin, facts, &held, &signer).await
     }

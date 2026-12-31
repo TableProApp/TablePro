@@ -161,4 +161,11 @@ impl TeamFacts for ServiceFacts<'_> {
             .and_then(|chains| chains.get(&account).cloned())
             .unwrap_or_default())
     }
+
+    async fn offered(&mut self, account: AccountId) -> Result<Option<AccountCertificate>, SyncError> {
+        let Some(pin) = self.service.pin(&mut *self.txn, account).await?.filter(|pin| pin.alert) else {
+            return Ok(None);
+        };
+        self.service.offered_certificate(&mut *self.txn, &pin).await
+    }
 }

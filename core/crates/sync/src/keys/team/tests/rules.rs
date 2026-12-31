@@ -318,6 +318,7 @@ async fn a_next_version_behind_its_signers_open_key_change_says_how_it_starts() 
         ("a restart", 6, over, (&owner, 2), Some(over)),
         ("a restart under the owner's old key", 6, over, (&owner, 1), Some(over)),
         ("an ordinary version", 6, next, (&owner, 2), Some(next)),
+        ("one of a signer nobody confirmed", 6, next, (&owner, 2), None),
         ("two versions ahead", 7, over, (&owner, 2), None),
         ("one the owner did not sign", 6, over, (&forger, 2), None),
         ("another owner's restart", 6, over, (&t.a, 1), None),
@@ -338,6 +339,9 @@ async fn a_next_version_behind_its_signers_open_key_change_says_how_it_starts() 
         let below = (start == Start::Next).then_some(&below);
         let mut team = book(&t.me, Some(row(5, &[t.a.holder(1)], KeyVersionState::Ok)));
         insert_all(&mut team, &version(number, start, &key(), below, by, &[(&t.me, 1)]));
+        if case != "one of a signer nobody confirmed" {
+            insert_all(&mut team, &[wrap(5, &key(), (&t.a, 1), (&owner, 2))]);
+        }
 
         let told = team.held_behind_key_change(&mut t.facts).await.unwrap();
         let progress = team.advance(&mut t.facts).await.unwrap();
@@ -349,6 +353,52 @@ async fn a_next_version_behind_its_signers_open_key_change_says_how_it_starts() 
             assert_eq!((held.version, held.state), (v(5), KeyVersionState::Ok), "{case}");
         }
     }
+}
+
+// A holder never takes a restart (0056, Teams), so accepting the key would only stop them.
+#[tokio::test]
+async fn a_restart_behind_a_key_change_asks_a_holder_nothing() {
+    let mut t = five();
+    t.a.change_ik(2, false);
+    t.facts.alert(&t.a, 2);
+    let held = [t.a.holder(1), t.me.holder(1)];
+    let mut team = book(&t.me, Some(row(5, &held, KeyVersionState::Ok)));
+    insert_all(
+        &mut team,
+        &version(6, Start::Over, &key(), None, (&t.a, 2), &[(&t.me, 1)]),
+    );
+
+    assert_eq!(team.held_behind_key_change(&mut t.facts).await.unwrap(), None);
+}
+
+// A, M and P reset theirs. M and P each confirmed the signer, so either is enough, and A has nothing to do with it.
+#[tokio::test]
+async fn of_several_open_alerts_the_one_that_is_enough_alone_is_named() {
+    let mut t = five();
+    let (mut p, newcomer) = (Account::generated(4, 1), Account::generated(5, 1));
+    t.facts.know(&p, 1);
+    t.facts.know(&newcomer, 1);
+    let holders = [t.a.holder(1), t.m.holder(1), p.holder(1), t.me.holder(1)];
+    let (five_key, other) = (key(), Account::generated(6, 1));
+    t.facts.know(&other, 1);
+    for account in [&mut t.a, &mut t.m, &mut p] {
+        account.change_ik(2, false);
+        t.facts.alert(account, 2);
+    }
+    let mut team = book(&t.me, Some(row(5, &holders, KeyVersionState::Ok)));
+    for again in [&t.a, &t.m, &p] {
+        insert_all(&mut team, &[wrap(5, &five_key, (&t.me, 1), (again, 2))]);
+    }
+    for (by, to) in [(&t.a, &other), (&t.m, &newcomer), (&p, &newcomer)] {
+        insert_all(&mut team, &[wrap(5, &five_key, (by, 2), (to, 1))]);
+    }
+    let next = version(6, Start::Next, &key(), Some(&five_key), (&newcomer, 1), &[(&t.me, 1)]);
+    insert_all(&mut team, &next);
+
+    assert_eq!(
+        team.held_behind_key_change(&mut t.facts).await.unwrap(),
+        Some((t.m.id, Start::Next))
+    );
 }
 
 // A reset their key and was confirmed again, confirmed a newcomer, and the newcomer signed the next version.

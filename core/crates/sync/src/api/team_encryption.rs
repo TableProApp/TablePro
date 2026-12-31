@@ -37,8 +37,9 @@ pub enum TeamAccess {
     // The items show and edits wait: this device could not check the team's current key. A device of its owner or an
     // admin has to put it back or confirm this one again.
     KeyStopped,
-    // The items show and edits wait: the team's next key is there, and it hangs on someone whose words this person has to
-    // compare first. A vault's `VaultKey` names them, as `KeysChanged` or `WordsDiffer`.
+    // Edits wait: the team's next key is there, and it hangs on someone whose words this person has to compare first. The
+    // items show where this device opens the current key. A vault's `VaultKey` names them, as `KeysChanged` or
+    // `WordsDiffer`.
     CompareWords,
     // As above for good: this device takes no new key of the team (0056, After a restore).
     KeyEnded,

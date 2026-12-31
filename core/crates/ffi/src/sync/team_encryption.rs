@@ -70,8 +70,8 @@ pub enum TeamAccessTag {
     // The items show and edits wait: this computer could not check the team's current key. The owner or an admin settles
     // it from their Team keys.
     KeyStopped,
-    // The items show and edits wait until this person compares someone's words. A vault's `VaultKeyInfo` names them, as
-    // `KeysChanged` or `WordsDiffer`.
+    // Edits wait until this person compares someone's words. The items show if this computer opens the current key. A
+    // vault's `VaultKeyInfo` names them, as `KeysChanged` or `WordsDiffer`.
     CompareWords,
     // The items show and edits stay here: this computer takes no new key of the team. The owner creates a new team and
     // shares the items there.

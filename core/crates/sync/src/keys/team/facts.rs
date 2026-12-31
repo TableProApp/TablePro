@@ -54,6 +54,9 @@ pub(crate) trait TeamFacts: Send {
 
     // Every certificate of the account the team holds that verifies under its own IK, ascending by `av`.
     async fn chain(&mut self, account: AccountId) -> Result<Vec<AccountCertificate>, SyncError>;
+
+    // The certificate that accepting the account's open alert would pin.
+    async fn offered(&mut self, account: AccountId) -> Result<Option<AccountCertificate>, SyncError>;
 }
 
 // The pin with the newest `av` the device knows for the account: the pin's, or a higher one of a certificate the team
@@ -76,11 +79,28 @@ pub(crate) async fn known_pin(facts: &mut dyn TeamFacts, account: AccountId) -> 
     Ok(Some(pin))
 }
 
-// The facts as they are once the person settled each open alert in favor of the pinned key, or the one `offered`, `but`
-// one, and whose alerts those are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Alerts {
+    All,
+    But(AccountId),
+    Only(AccountId),
+}
+
+impl Alerts {
+    fn settle(self, account: AccountId) -> bool {
+        match self {
+            Self::All => true,
+            Self::But(open) => account != open,
+            Self::Only(settled) => account == settled,
+        }
+    }
+}
+
+// The facts as they are once the person settled `which` open alerts in favor of the pinned key, or of the one
+// `offered`, and whose alerts were open.
 pub(crate) struct Settled<'a> {
     facts: &'a mut dyn TeamFacts,
-    but: Option<AccountId>,
+    which: Alerts,
     offered: bool,
     pub(crate) alerts: BTreeSet<AccountId>,
 }
@@ -89,7 +109,7 @@ impl<'a> Settled<'a> {
     pub(crate) fn all(facts: &'a mut dyn TeamFacts) -> Self {
         Self {
             facts,
-            but: None,
+            which: Alerts::All,
             offered: false,
             alerts: BTreeSet::new(),
         }
@@ -97,14 +117,14 @@ impl<'a> Settled<'a> {
 
     pub(crate) fn but(facts: &'a mut dyn TeamFacts, account: AccountId) -> Self {
         Self {
-            but: Some(account),
+            which: Alerts::But(account),
             ..Self::all(facts)
         }
     }
 
-    pub(crate) fn offered(facts: &'a mut dyn TeamFacts, but: Option<AccountId>) -> Self {
+    pub(crate) fn offered(facts: &'a mut dyn TeamFacts, which: Alerts) -> Self {
         Self {
-            but,
+            which,
             offered: true,
             ..Self::all(facts)
         }
@@ -114,33 +134,41 @@ impl<'a> Settled<'a> {
 #[async_trait]
 impl TeamFacts for Settled<'_> {
     async fn certificate(&mut self, account: AccountId, av: Version) -> Result<Option<Certificate>, SyncError> {
-        Ok(match self.facts.certificate(account, av).await? {
-            Some(Certificate::Alerted(certificate)) if self.offered && self.but != Some(account) => {
-                self.alerts.insert(account);
-                Some(Certificate::Usable(certificate))
-            }
-            certificate => certificate,
-        })
+        let certificate = self.facts.certificate(account, av).await?;
+        if let Some(Certificate::Alerted(alerted)) = &certificate
+            && self.offered
+            && self.which.settle(account)
+            && let Some(offered) = self.facts.offered(account).await?
+            && offered.ik == alerted.ik
+        {
+            return Ok(Some(Certificate::Usable(alerted.clone())));
+        }
+        Ok(certificate)
     }
 
     async fn pin(&mut self, account: AccountId) -> Result<Option<PinFacts>, SyncError> {
         let Some(mut pin) = self.facts.pin(account).await? else {
             return Ok(None);
         };
-        if pin.alert {
-            self.alerts.insert(account);
-            pin.alert = self.but == Some(account);
-            if self.offered
-                && !pin.alert
-                && let Some(offered) = self.facts.chain(account).await?.last()
-            {
-                (pin.ik, pin.av) = (offered.ik, offered.av);
-            }
+        if !pin.alert {
+            return Ok(Some(pin));
+        }
+        self.alerts.insert(account);
+        pin.alert = !self.which.settle(account);
+        if self.offered
+            && !pin.alert
+            && let Some(offered) = self.facts.offered(account).await?
+        {
+            (pin.ik, pin.av) = (offered.ik, offered.av);
         }
         Ok(Some(pin))
     }
 
     async fn chain(&mut self, account: AccountId) -> Result<Vec<AccountCertificate>, SyncError> {
         self.facts.chain(account).await
+    }
+
+    async fn offered(&mut self, account: AccountId) -> Result<Option<AccountCertificate>, SyncError> {
+        self.facts.offered(account).await
     }
 }
