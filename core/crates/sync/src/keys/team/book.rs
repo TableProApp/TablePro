@@ -593,24 +593,42 @@ impl TeamBook {
         if self.signed_by_a_holder(row, record, facts).await? {
             return Ok(None);
         }
-        let mut settled = Settled::offered(facts, Alerts::All);
+        if let Some(account) = self.kept_out_by_alert(row, record, true, facts).await? {
+            return Ok(Some((account, record.start)));
+        }
+        // The signer was let in under a key its person reset since. Accepting the new key doesn't bring this version, but
+        // until then the device can't refuse it either.
+        let account = self.kept_out_by_alert(row, record, false, facts).await?;
+        Ok(account.map(|account| (account, record.start)))
+    }
+
+    // Whose open alert keeps the signer of `record` from counting as a holder, if settling the alerts would change that: in
+    // favor of the keys `offered`, or of the pinned ones.
+    async fn kept_out_by_alert(
+        &self,
+        row: &KeyVersionRow,
+        record: &VersionRecord,
+        offered: bool,
+        facts: &mut dyn TeamFacts,
+    ) -> Result<Option<AccountId>, SyncError> {
+        let mut settled = Settled::only(facts, Alerts::All, offered);
         if !self.signed_by_a_holder(row, record, &mut settled).await? {
             return Ok(None);
         }
         let alerts = settled.alerts;
         for account in &alerts {
-            let mut settled = Settled::offered(facts, Alerts::Only(*account));
+            let mut settled = Settled::only(facts, Alerts::Only(*account), offered);
             if self.signed_by_a_holder(row, record, &mut settled).await? {
-                return Ok(Some((*account, record.start)));
+                return Ok(Some(*account));
             }
         }
         for account in &alerts {
-            let mut settled = Settled::offered(facts, Alerts::But(*account));
+            let mut settled = Settled::only(facts, Alerts::But(*account), offered);
             if !self.signed_by_a_holder(row, record, &mut settled).await? {
-                return Ok(Some((*account, record.start)));
+                return Ok(Some(*account));
             }
         }
-        Ok(alerts.first().map(|account| (*account, record.start)))
+        Ok(alerts.first().copied())
     }
 
     // Whether `record` comes from someone who holds the version of `row`, as `climb`, `grow` and `step` judge it.

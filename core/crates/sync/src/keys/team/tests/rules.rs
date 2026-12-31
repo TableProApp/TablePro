@@ -418,6 +418,40 @@ async fn a_next_version_behind_whoever_confirmed_its_signer_names_them() {
     );
 }
 
+// A confirmed a newcomer, then reset their key, and the device read both at once. The newcomer signed the next version.
+// The old wrap never counts here again (0056), so once A's new key is accepted the device stops.
+#[tokio::test]
+async fn a_next_version_behind_whoever_confirmed_its_signer_before_a_reset_names_them() {
+    let mut t = five();
+    let newcomer = Account::generated(4, 1);
+    t.facts.know(&newcomer, 1);
+    let (five_key, six) = (key(), key());
+    let confirmed = wrap(5, &five_key, (&t.a, 1), (&newcomer, 1));
+    t.a.change_ik(2, false);
+    t.facts.alert(&t.a, 2);
+    let next = version(6, Start::Next, &six, Some(&five_key), (&newcomer, 1), &[(&t.me, 1)]);
+    let holders = [t.a.holder(1), t.me.holder(1)];
+    let mut team = book(&t.me, Some(row(5, &holders, KeyVersionState::Ok)));
+    insert_all(&mut team, &[confirmed]);
+    insert_all(&mut team, &next);
+    team.advance(&mut t.facts).await.unwrap();
+
+    let held = team.row().unwrap();
+    assert_eq!((held.version, held.state), (v(5), KeyVersionState::Ok));
+    assert_eq!(
+        team.held_behind_key_change(&mut t.facts).await.unwrap(),
+        Some((t.a.id, Start::Next))
+    );
+
+    let old = Certificate::Retired(t.a.certificates[&1].clone());
+    t.facts.know(&t.a, 2);
+    t.facts.certificates.insert((t.a.id, v(1)), old);
+    team.advance(&mut t.facts).await.unwrap();
+
+    let held = team.row().unwrap();
+    assert_eq!((held.version, held.state), (v(5), KeyVersionState::Stopped));
+}
+
 // 0064: a device that held a version holds another account's restart until the person compares words, rather than
 // taking it on first use.
 #[tokio::test]
