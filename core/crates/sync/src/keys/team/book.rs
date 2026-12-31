@@ -1650,7 +1650,11 @@ fn went_back(used: &BTreeMap<AccountId, Version>, account: AccountId, av: Versio
 
 // A wrap to an account whose signature verifies under its wrapper's certificate at the `av` it names, whatever has
 // happened to that account since, with the recipient it names.
-async fn verified_wrap(origin: &Origin, facts: &mut dyn TeamFacts, wrap: &Wrap) -> Result<Option<Holder>, SyncError> {
+pub(crate) async fn verified_wrap(
+    origin: &Origin,
+    facts: &mut dyn TeamFacts,
+    wrap: &Wrap,
+) -> Result<Option<Holder>, SyncError> {
     let Recipient::Account(recipient) = wrap.target.recipient else {
         return Ok(None);
     };

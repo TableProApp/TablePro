@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use tablepro_keys::KeysError;
 use tablepro_keys::body::{KeyBody, KeyObject};
 use tablepro_keys::cert::AccountCertificate;
-use tablepro_keys::encoding::{KeyPurpose, TeamId, Version, WrapPurpose};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, Version, WrapPurpose};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
 use tablepro_keys::wrap::{Recipient, device_target};
 
