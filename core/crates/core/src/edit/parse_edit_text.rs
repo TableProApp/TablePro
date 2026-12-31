@@ -1,12 +1,12 @@
 use crate::column::{ColumnInfo, ColumnKind, ColumnType, ReadForm};
 use crate::dialect::SqlDialect;
-use crate::value::{OtherValue, Value};
+use crate::value::Value;
 
 use super::edit_text::{array_text, edit_text_with};
 use super::parse_literal_text::parse_as_read;
 use super::{
-    ArrayTextDialect, CellInput, EditContext, EditParseError, EditText, EmptyInputMeaning, array_from_json,
-    empty_input_meaning, parse_literal_text,
+    ArrayTextDialect, CellInput, EditContext, EditParseError, EditText, EmptyInputMeaning, ReadOnlyReason,
+    array_from_json, empty_input_meaning, parse_literal_text,
 };
 
 pub fn parse_edit_text(
@@ -61,32 +61,21 @@ pub fn parse_edit_text_with(
     }
 }
 
-/// The text goes to the server as it was typed: reading the elements
-/// here and writing them again could change one.
 fn parse_array(input: &str, column: &ColumnType, array: &dyn ArrayTextDialect) -> Result<Value, EditParseError> {
-    let copied = array_from_json(input, column);
-    let text = match &copied {
-        Some(Value::Array(elements)) => array
-            .format_array(elements, column)
-            .map_err(|_| EditParseError::InvalidArray)?,
-        _ => input.to_owned(),
+    let Some(copied @ Value::Array(elements)) = &array_from_json(input, column) else {
+        return array.read_array(input, column);
     };
-    let elements = array
-        .array_elements(&text, column)
-        .ok_or(EditParseError::InvalidArray)?;
-    refuse_rounding(&elements, column)?;
-    Ok(copied.unwrap_or_else(|| {
-        Value::Other(Box::new(OtherValue {
-            type_name: column.name.clone(),
-            text,
-        }))
-    }))
+    let text = array
+        .format_array(elements, column)
+        .map_err(|_| EditParseError::NotEditable(ReadOnlyReason::Composite))?;
+    array.read_array(&text, column)?;
+    Ok(copied.clone())
 }
 
 /// The server refuses an element that is too long, but rounds a number or
 /// a time to the digits the column declares, so those are read here as a
 /// cell of one value is.
-fn refuse_rounding(elements: &[Option<String>], column: &ColumnType) -> Result<(), EditParseError> {
+pub fn refuse_rounding(elements: &[Option<String>], column: &ColumnType) -> Result<(), EditParseError> {
     let mut kind = &column.kind;
     while let ColumnKind::Array { element } = kind {
         kind = element;
@@ -117,7 +106,7 @@ mod tests {
     use crate::value::{JsonText, OtherValue};
 
     use super::*;
-    use crate::edit::ReadOnlyReason;
+    use crate::edit::ArrayForm;
 
     fn column(kind: ColumnKind, nullable: bool) -> ColumnInfo {
         ColumnInfo {
@@ -286,7 +275,10 @@ mod tests {
             typed_array("{ a ,long text}", &texts, None),
             server_text("{ a ,long text}")
         );
-        assert_eq!(typed_array("a,b", &texts, None), Err(EditParseError::InvalidArray));
+        assert_eq!(
+            typed_array("a,b", &texts, None),
+            Err(EditParseError::InvalidArray(ArrayForm::Braces))
+        );
         assert_eq!(typed_array("null", &texts, None), Ok(CellInput::Value(Value::Null)));
         assert_eq!(typed_array("", &texts, None), Ok(CellInput::Value(Value::Null)));
         assert_eq!(
@@ -322,7 +314,10 @@ mod tests {
                 Value::Null
             ])))
         );
-        assert_eq!(typed_array("[1,2]", &texts, None), Err(EditParseError::InvalidArray));
+        assert_eq!(
+            typed_array("[1,2]", &texts, None),
+            Err(EditParseError::InvalidArray(ArrayForm::Braces))
+        );
     }
 
     #[test]

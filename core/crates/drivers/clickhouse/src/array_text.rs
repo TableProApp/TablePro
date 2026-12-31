@@ -1,614 +1,289 @@
-//! ClickHouse array text (`[a, 'b,c', NULL]`) for inline editing and
-//! bound `CAST({pN:String}, 'Array(...)')` parameters.
+use std::iter::{self, Peekable};
+use std::str::Chars;
 
-use tablepro_core::column::{ColumnKind, ColumnType};
-use tablepro_core::export::value_text;
-use tablepro_core::value::{Temporal, UndecodableReason, Value};
+use tablepro_core::Value;
+use tablepro_core::column::{ColumnKind, ColumnType, ReadForm};
+use tablepro_core::edit::{ArrayForm, EditParseError, parse_literal_text};
 
-use crate::dialect::{float_literal, is_raw, quoted};
+use crate::cell_seed::CellPlan;
+use crate::clickhouse_type::ClickHouseType;
+use crate::dialect::{is_raw, literal};
 use crate::nested_text::server_text;
 
-/// Deeper than any column nests, and few enough calls for the stack of a
-/// runtime worker.
-const MAX_DEPTH: usize = 64;
+const MALFORMED: EditParseError = EditParseError::InvalidArray(ArrayForm::Brackets);
 
-/// Format `elements` as a ClickHouse array literal `[...]` whose text
-/// the server reads back via `CAST(..., 'Array(...)')`.
-pub(crate) fn format_array(elements: &[Value], column: &ColumnType) -> Result<String, UndecodableReason> {
-    format_array_at(elements, column, 0)
-}
-
-fn format_array_at(elements: &[Value], column: &ColumnType, depth: usize) -> Result<String, UndecodableReason> {
-    if depth > MAX_DEPTH {
-        return Err(UndecodableReason::UnsupportedType);
-    }
-    let elem_col = element_column_type(column);
-    let mut out = String::from("[");
-    for (index, element) in elements.iter().enumerate() {
-        if index > 0 {
-            out.push_str(", ");
-        }
-        format_element(element, &elem_col, depth, &mut out)?;
-    }
-    out.push(']');
-    Ok(out)
-}
-
-fn format_element(
-    element: &Value,
-    elem_col: &ColumnType,
-    depth: usize,
-    out: &mut String,
-) -> Result<(), UndecodableReason> {
-    match element {
-        Value::Null => out.push_str("NULL"),
-        Value::Array(inner) => out.push_str(&format_array_at(inner, elem_col, depth + 1)?),
-        // CAST does not evaluate function calls like unhex(...), so keep
-        // escapes inline so single-line editors never drop newlines or NULs.
-        Value::Text(text) => quote_array_text(text, out),
-        Value::Bytes(_) => return Err(UndecodableReason::InvalidEncoding),
-        Value::Undecodable(undecodable) => return Err(undecodable.reason),
-        Value::Bool(flag) => out.push_str(&flag.to_string()),
-        Value::Int32(int) => out.push_str(&int.to_string()),
-        Value::Int(int) => out.push_str(&int.to_string()),
-        Value::UInt(int) => out.push_str(&int.to_string()),
-        Value::WideInt(int) => out.push_str(&int.to_string()),
-        Value::Float32(float) => {
-            out.push_str(&float_literal(f64::from(*float)).unwrap_or_else(|| float.to_string()));
-        }
-        Value::Float64(float) => {
-            out.push_str(&float_literal(*float).unwrap_or_else(|| float.to_string()));
-        }
-        Value::Decimal(decimal) if decimal.is_finite() => {
-            let text = value_text(element, elem_col).unwrap_or_else(|| decimal.to_string());
-            out.push_str(&text);
-        }
-        Value::Decimal(_)
-        | Value::Date(Temporal::Infinity | Temporal::NegInfinity)
-        | Value::Timestamp(Temporal::Infinity | Temporal::NegInfinity)
-        | Value::TimestampTz(Temporal::Infinity | Temporal::NegInfinity) => {
-            return Err(UndecodableReason::OutOfRange);
-        }
-        Value::Uuid(uuid) => out.push_str(&quoted(&uuid.hyphenated().to_string())),
-        Value::Other(other) if is_raw(&other.type_name) => {
-            let text = server_text(&other.type_name, &other.text).ok_or(UndecodableReason::UnsupportedType)?;
-            out.push_str(&text);
-        }
-        Value::Other(other) => out.push_str(&quoted(&other.text)),
-        other => {
-            let text = value_text(other, elem_col).ok_or(UndecodableReason::UnsupportedType)?;
-            out.push_str(&quoted(&text));
-        }
-    }
-    Ok(())
-}
-
-fn element_column_type(column: &ColumnType) -> ColumnType {
-    match &column.kind {
-        ColumnKind::Array { element } => ColumnType {
-            name: String::new(),
-            kind: (**element).clone(),
-            catalog: None,
-            dynamic_storage: column.dynamic_storage,
-            read_form: column.read_form,
-        },
-        _ => column.clone(),
-    }
-}
-
-fn quote_array_text(text: &str, out: &mut String) {
-    out.push('\'');
-    for ch in text.chars() {
-        match ch {
-            '\\' => out.push_str(r"\\"),
-            '\'' => out.push_str(r"\'"),
-            '`' => out.push_str(r"\`"),
-            '\n' => out.push_str(r"\n"),
-            '\r' => out.push_str(r"\r"),
-            '\t' => out.push_str(r"\t"),
-            '\0' => out.push_str(r"\0"),
-            c if c.is_ascii_control() => {
-                out.push_str(&format!(r"\x{:02x}", c as u8));
+// `['a', NULL, 'b,c']`, or the variant of the element that has no such text.
+pub(crate) fn array_text(elements: &[Value]) -> Result<String, &'static str> {
+    let texts = elements
+        .iter()
+        .map(|element| match element {
+            Value::Array(inner) => array_text(inner),
+            Value::Text(text) => Ok(quoted(text)),
+            Value::Bytes(_) => Err(element.variant_name()),
+            Value::Other(other) if is_raw(&other.type_name) => {
+                server_text(&other.type_name, &other.text).ok_or(element.variant_name())
             }
-            c => out.push(c),
+            _ => literal(element).map_err(|_| element.variant_name()),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(format!("[{}]", texts.join(", ")))
+}
+
+// Control characters go as escapes, because a one-line editor drops a line break.
+fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('\'');
+    for character in text.chars() {
+        match character {
+            '\\' | '\'' => out.extend(['\\', character]),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            _ if character.is_control() => {
+                for byte in character.encode_utf8(&mut [0; 4]).bytes() {
+                    out.push_str(&format!("\\x{byte:02x}"));
+                }
+            }
+            _ => out.push(character),
         }
     }
     out.push('\'');
+    out
 }
 
-/// Parse one whole ClickHouse array literal `[...]` and return each leaf
-/// element's decoded text (`None` for unquoted `NULL`). Returns `None`
-/// when `text` is malformed, uses double-quoted JSON strings, or nests
-/// deeper than `MAX_DEPTH`.
-pub(crate) fn array_elements(text: &str, _column: &ColumnType) -> Option<Vec<Option<String>>> {
-    let mut scanner = Scanner::new(text);
-    let mut out = Vec::new();
-    scanner.skip_ws();
-    scanner.parse_array(0, &mut out)?;
-    scanner.skip_ws();
-    scanner.is_end().then_some(out)
+// The cast stores `[300]` in an `Array(UInt8)` as 44 and a NULL in an `Array(String)` as `''`, so the text is read here.
+pub(crate) fn read_array(text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
+    let parsed = ClickHouseType::parse(&column.name);
+    let (mut plan, mut kind, mut dimensions) = (&parsed.plan, &parsed.column_type.kind, 0);
+    while let (CellPlan::Array(inner), ColumnKind::Array { element }) = (plan, kind) {
+        (plan, kind, dimensions) = (&**inner, &**element, dimensions + 1);
+    }
+    if dimensions == 0 {
+        return Err(MALFORMED);
+    }
+    let (plan, nullable) = match plan {
+        CellPlan::Nullable(inner) => (&**inner, true),
+        plan => (plan, false),
+    };
+    let mut reader = Reader {
+        chars: text.trim().chars().peekable(),
+        element: ColumnType {
+            name: plan.type_name(),
+            kind: kind.clone(),
+            catalog: None,
+            dynamic_storage: false,
+            read_form: ReadForm::Native,
+        },
+        nullable,
+    };
+    let array = reader.list(dimensions)?;
+    match reader.chars.next() {
+        None => Ok(array),
+        Some(_) => Err(MALFORMED),
+    }
 }
 
-struct Scanner<'a> {
-    text: &'a str,
-    bytes: &'a [u8],
-    pos: usize,
+struct Reader<'t> {
+    chars: Peekable<Chars<'t>>,
+    element: ColumnType,
+    nullable: bool,
 }
 
-impl<'a> Scanner<'a> {
-    fn new(text: &'a str) -> Self {
-        Self {
-            text,
-            bytes: text.as_bytes(),
-            pos: 0,
-        }
-    }
-
-    fn is_end(&self) -> bool {
-        self.pos >= self.bytes.len()
-    }
-
-    fn peek(&self) -> Option<u8> {
-        self.bytes.get(self.pos).copied()
-    }
-
-    fn skip_ws(&mut self) {
-        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
-            self.pos += 1;
-        }
-    }
-
-    fn parse_array(&mut self, depth: usize, out: &mut Vec<Option<String>>) -> Option<()> {
-        if depth > MAX_DEPTH || self.peek() != Some(b'[') {
-            return None;
-        }
-        self.pos += 1;
-        self.skip_ws();
-        if self.peek() == Some(b']') {
-            self.pos += 1;
-            return Some(());
+impl Reader<'_> {
+    fn list(&mut self, dimensions: usize) -> Result<Value, EditParseError> {
+        let mut items = Vec::new();
+        self.chars.next_if_eq(&'[').ok_or(MALFORMED)?;
+        self.skip_space();
+        if self.chars.next_if_eq(&']').is_some() {
+            return Ok(Value::Array(items));
         }
         loop {
-            self.skip_ws();
-            self.parse_element(depth, out)?;
-            self.skip_ws();
-            match self.peek()? {
-                b',' => self.pos += 1,
-                b']' => {
-                    self.pos += 1;
-                    return Some(());
-                }
-                _ => return None,
+            self.skip_space();
+            items.push(match dimensions {
+                1 => self.item()?,
+                _ => self.list(dimensions - 1)?,
+            });
+            self.skip_space();
+            match self.chars.next() {
+                Some(',') => {}
+                Some(']') => return Ok(Value::Array(items)),
+                _ => return Err(MALFORMED),
             }
         }
     }
 
-    fn parse_element(&mut self, depth: usize, out: &mut Vec<Option<String>>) -> Option<()> {
-        match self.peek()? {
-            b'[' => self.parse_array(depth + 1, out),
-            b'\'' => {
-                out.push(Some(self.parse_quoted()?));
-                Some(())
-            }
-            b'(' | b'{' => {
-                out.push(Some(self.parse_composite(depth)?));
-                Some(())
-            }
-            _ => {
-                let token = self.parse_unquoted()?;
-                if token.eq_ignore_ascii_case("null") {
-                    out.push(None);
-                    Some(())
-                } else if is_unquoted_scalar(token) {
-                    out.push(Some(token.to_owned()));
-                    Some(())
-                } else {
-                    None
-                }
+    fn item(&mut self) -> Result<Value, EditParseError> {
+        if self.chars.next_if_eq(&'\'').is_some() {
+            return parse_literal_text(&self.string()?, &self.element);
+        }
+        let in_word = |character: &char| !matches!(*character, ',' | ']') && !character.is_ascii_whitespace();
+        let word: String = iter::from_fn(|| self.chars.next_if(in_word)).collect();
+        if word.eq_ignore_ascii_case("null") {
+            return match self.nullable {
+                true => Ok(Value::Null),
+                false => Err(EditParseError::Required),
+            };
+        }
+        if word.is_empty() || !(self.element.kind.is_numeric() || matches!(self.element.kind, ColumnKind::Bool(_))) {
+            return Err(MALFORMED);
+        }
+        parse_literal_text(&word, &self.element)
+    }
+
+    // An escape can name one byte of a character, so the text is checked at the end.
+    fn string(&mut self) -> Result<String, EditParseError> {
+        let mut bytes = Vec::new();
+        loop {
+            match self.chars.next().ok_or(MALFORMED)? {
+                '\'' if self.chars.next_if_eq(&'\'').is_some() => bytes.push(b'\''),
+                '\'' => return String::from_utf8(bytes).map_err(|_| MALFORMED),
+                '\\' => self.escape(&mut bytes)?,
+                character => push(character, &mut bytes),
             }
         }
     }
 
-    fn parse_quoted(&mut self) -> Option<String> {
-        if self.peek() != Some(b'\'') {
-            return None;
-        }
-        self.pos += 1;
-        let mut out = Vec::new();
-        while self.pos < self.bytes.len() {
-            let byte = self.bytes[self.pos];
-            self.pos += 1;
-            match byte {
-                b'\\' => self.parse_escape(&mut out)?,
-                b'\'' if self.peek() == Some(b'\'') => {
-                    self.pos += 1;
-                    out.push(b'\'');
+    fn escape(&mut self, bytes: &mut Vec<u8>) -> Result<(), EditParseError> {
+        match self.chars.next().ok_or(MALFORMED)? {
+            '0' => bytes.push(0),
+            'a' => bytes.push(0x07),
+            'b' => bytes.push(0x08),
+            't' => bytes.push(b'\t'),
+            'n' => bytes.push(b'\n'),
+            'v' => bytes.push(0x0b),
+            'f' => bytes.push(0x0c),
+            'r' => bytes.push(b'\r'),
+            'e' => bytes.push(0x1b),
+            'x' => {
+                let digits: String = self.chars.by_ref().take(2).collect();
+                match tablepro_core::hex::decode(&digits).as_deref() {
+                    Some(&[byte]) => bytes.push(byte),
+                    _ => return Err(MALFORMED),
                 }
-                b'\'' => return String::from_utf8(out).ok(),
-                other => out.push(other),
+            }
+            // The server reads `\N` as nothing and keeps the backslash of an escape it does not know.
+            'N' => {}
+            character => {
+                if !matches!(character, '\\' | '\'' | '"' | '`' | '/' | '=') && !character.is_ascii_control() {
+                    bytes.push(b'\\');
+                }
+                push(character, bytes);
             }
         }
-        None
+        Ok(())
     }
 
-    fn parse_escape(&mut self, out: &mut Vec<u8>) -> Option<()> {
-        let next = self.peek()?;
-        self.pos += 1;
-        match next {
-            b'\\' => out.push(b'\\'),
-            b'\'' => out.push(b'\''),
-            b'`' => out.push(b'`'),
-            b'n' => out.push(b'\n'),
-            b'r' => out.push(b'\r'),
-            b't' => out.push(b'\t'),
-            b'b' => out.push(0x08),
-            b'f' => out.push(0x0c),
-            b'a' => out.push(0x07),
-            b'v' => out.push(0x0b),
-            b'0' => out.push(0),
-            b'x' => {
-                let hi = hex_digit(self.peek()?)?;
-                self.pos += 1;
-                let lo = hex_digit(self.peek()?)?;
-                self.pos += 1;
-                out.push((hi << 4) | lo);
-            }
-            other => out.push(other),
-        }
-        Some(())
-    }
-
-    /// Scans a balanced Tuple/Point `(...)` or Map `{...}` literal so
-    /// commas and quotes inside it stay part of one element.
-    fn parse_composite(&mut self, depth: usize) -> Option<String> {
-        let start = self.pos;
-        let mut stack = Vec::new();
-        while self.pos < self.bytes.len() {
-            match self.bytes[self.pos] {
-                b'\'' => {
-                    self.skip_quoted()?;
-                }
-                open @ (b'(' | b'{' | b'[') => {
-                    if depth + stack.len() >= MAX_DEPTH {
-                        return None;
-                    }
-                    stack.push(match open {
-                        b'(' => b')',
-                        b'{' => b'}',
-                        _ => b']',
-                    });
-                    self.pos += 1;
-                }
-                close @ (b')' | b'}' | b']') => {
-                    if stack.pop() != Some(close) {
-                        return None;
-                    }
-                    self.pos += 1;
-                    if stack.is_empty() {
-                        return Some(self.text[start..self.pos].to_owned());
-                    }
-                }
-                _ => self.pos += 1,
-            }
-        }
-        None
-    }
-
-    fn skip_quoted(&mut self) -> Option<()> {
-        self.pos += 1;
-        while self.pos < self.bytes.len() {
-            match self.bytes[self.pos] {
-                b'\\' => {
-                    if self.pos + 1 >= self.bytes.len() {
-                        return None;
-                    }
-                    self.pos += 2;
-                }
-                b'\'' if self.bytes.get(self.pos + 1) == Some(&b'\'') => self.pos += 2,
-                b'\'' => {
-                    self.pos += 1;
-                    return Some(());
-                }
-                _ => self.pos += 1,
-            }
-        }
-        None
-    }
-
-    fn parse_unquoted(&mut self) -> Option<&'a str> {
-        let start = self.pos;
-        while let Some(byte) = self.peek() {
-            if matches!(byte, b',' | b']' | b' ' | b'\t' | b'\n' | b'\r') {
-                break;
-            }
-            self.pos += 1;
-        }
-        (self.pos > start).then(|| &self.text[start..self.pos])
+    fn skip_space(&mut self) {
+        while self.chars.next_if(char::is_ascii_whitespace).is_some() {}
     }
 }
 
-fn hex_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-fn is_unquoted_scalar(token: &str) -> bool {
-    if token.eq_ignore_ascii_case("true")
-        || token.eq_ignore_ascii_case("false")
-        || token.eq_ignore_ascii_case("nan")
-        || token.eq_ignore_ascii_case("+nan")
-        || token.eq_ignore_ascii_case("-nan")
-        || token.eq_ignore_ascii_case("inf")
-        || token.eq_ignore_ascii_case("+inf")
-        || token.eq_ignore_ascii_case("-inf")
-    {
-        return true;
-    }
-    is_number(token)
-}
-
-fn is_number(token: &str) -> bool {
-    let bytes = token.as_bytes();
-    let mut i = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
-    let mut digits = 0_usize;
-    while matches!(bytes.get(i), Some(b'0'..=b'9')) {
-        i += 1;
-        digits += 1;
-    }
-    if bytes.get(i) == Some(&b'.') {
-        i += 1;
-        while matches!(bytes.get(i), Some(b'0'..=b'9')) {
-            i += 1;
-            digits += 1;
-        }
-    }
-    if digits == 0 {
-        return false;
-    }
-    if matches!(bytes.get(i), Some(b'e' | b'E')) {
-        i += 1;
-        if matches!(bytes.get(i), Some(b'+' | b'-')) {
-            i += 1;
-        }
-        let mut exp_digits = 0_usize;
-        while matches!(bytes.get(i), Some(b'0'..=b'9')) {
-            i += 1;
-            exp_digits += 1;
-        }
-        if exp_digits == 0 {
-            return false;
-        }
-    }
-    i == bytes.len()
+fn push(character: char, bytes: &mut Vec<u8>) {
+    bytes.extend_from_slice(character.encode_utf8(&mut [0; 4]).as_bytes());
 }
 
 #[cfg(test)]
 mod tests {
-    use tablepro_core::value::{OtherValue, UndecodedValue};
+    use tablepro_core::column::{IntegerKind, IntegerWidth};
 
     use super::*;
-    use crate::clickhouse_type::ClickHouseType;
 
-    fn col(type_text: &str) -> ColumnType {
-        ClickHouseType::parse(type_text).column_type
+    fn read(type_name: &str, text: &str) -> Result<Value, EditParseError> {
+        read_array(text, &ClickHouseType::parse(type_name).column_type)
     }
 
-    #[test]
-    fn formats_scalars_strings_nested_and_composites() {
-        assert_eq!(format_array(&[], &col("Array(String)")), Ok("[]".to_owned()));
-        assert_eq!(
-            format_array(
-                &[
-                    Value::Text("it's".to_owned()),
-                    Value::Text("a,b".to_owned()),
-                    Value::Text(String::new()),
-                    Value::Text("NULL".to_owned()),
-                    Value::Null,
-                ],
-                &col("Array(Nullable(String))"),
-            ),
-            Ok(r"['it\'s', 'a,b', '', 'NULL', NULL]".to_owned())
-        );
-        assert_eq!(
-            format_array(
-                &[Value::Decimal("1.5".parse().expect("decimal")), Value::Null,],
-                &col("Array(Nullable(Decimal(10, 2)))"),
-            ),
-            Ok("[1.50, NULL]".to_owned())
-        );
-        assert_eq!(
-            format_array(
-                &[
-                    Value::Float64(f64::NAN),
-                    Value::Float64(f64::INFINITY),
-                    Value::Float64(f64::NEG_INFINITY),
-                    Value::Float64(0.5),
-                ],
-                &col("Array(Float64)"),
-            ),
-            Ok("[nan, inf, -inf, 0.5]".to_owned())
-        );
-        assert_eq!(
-            format_array(
-                &[
-                    Value::Bool(true),
-                    Value::Int(-7),
-                    Value::UInt(42),
-                    Value::WideInt("170141183460469231731687303715884105727".parse().expect("wide int")),
-                ],
-                &col("Array(Int128)"),
-            ),
-            Ok("[true, -7, 42, 170141183460469231731687303715884105727]".to_owned())
-        );
-        assert_eq!(
-            format_array(
-                &[Value::Array(vec![
-                    Value::Text("a\\b".to_owned()),
-                    Value::Text("c\nd".to_owned()),
-                ])],
-                &col("Array(Array(String))"),
-            ),
-            Ok(r"[['a\\b', 'c\nd']]".to_owned())
-        );
-        assert_eq!(
-            format_array(
-                &[Value::Other(Box::new(OtherValue {
-                    type_name: "Map(String, UInt8)".to_owned(),
-                    text: r#"{"a":1}"#.to_owned(),
-                }))],
-                &col("Array(Map(String, UInt8))"),
-            ),
-            Ok("[{'a':1}]".to_owned())
-        );
-        assert_eq!(
-            format_array(
-                &[Value::Other(Box::new(OtherValue {
-                    type_name: "IPv4".to_owned(),
-                    text: "127.0.0.1".to_owned(),
-                }))],
-                &col("Array(IPv4)"),
-            ),
-            Ok("['127.0.0.1']".to_owned())
-        );
-    }
-
-    #[test]
-    fn refuses_bytes_undecodable_and_untyped_nested_values() {
-        assert_eq!(
-            format_array(&[Value::Bytes(vec![0xff])], &col("Array(String)")),
-            Err(UndecodableReason::InvalidEncoding)
-        );
-        assert_eq!(
-            format_array(
-                &[Value::Undecodable(Box::new(UndecodedValue {
-                    type_name: "Float64".to_owned(),
-                    reason: UndecodableReason::OutOfRange,
-                }))],
-                &col("Array(Float64)"),
-            ),
-            Err(UndecodableReason::OutOfRange)
-        );
-        for type_name in ["Dynamic", "Variant(Date, String)", "JSON"] {
-            assert_eq!(
-                format_array(
-                    &[Value::Other(Box::new(OtherValue {
-                        type_name: type_name.to_owned(),
-                        text: r#""x""#.to_owned(),
-                    }))],
-                    &col(&format!("Array({type_name})")),
-                ),
-                Err(UndecodableReason::UnsupportedType),
-                "{type_name}"
-            );
+    fn rewritten(type_name: &str, text: &str) -> String {
+        match read(type_name, text) {
+            Ok(Value::Array(elements)) => array_text(&elements).expect("a text"),
+            other => panic!("{type_name} {text}: {other:?}"),
         }
     }
 
-    #[test]
-    fn parses_empty_nested_escaped_null_and_composite_arrays() {
-        let string_col = col("Array(String)");
-        assert_eq!(array_elements("[]", &string_col), Some(vec![]));
-        assert_eq!(array_elements(" [ ] ", &string_col), Some(vec![]));
-        assert_eq!(array_elements("[[], []]", &col("Array(Array(Int32))")), Some(vec![]));
-        assert_eq!(
-            array_elements("[[1, 2], [NULL, 4]]", &col("Array(Array(Nullable(Int32)))")),
-            Some(vec![
-                Some("1".to_owned()),
-                Some("2".to_owned()),
-                None,
-                Some("4".to_owned()),
-            ])
-        );
-        assert_eq!(
-            array_elements(
-                r"['it\'s', 'a''b', 'a\\b', 'x\ny', '', 'NULL', null]",
-                &col("Array(Nullable(String))"),
-            ),
-            Some(vec![
-                Some("it's".to_owned()),
-                Some("a'b".to_owned()),
-                Some("a\\b".to_owned()),
-                Some("x\ny".to_owned()),
-                Some(String::new()),
-                Some("NULL".to_owned()),
-                None,
-            ])
-        );
-        assert_eq!(
-            array_elements("[true, false, nan, inf, -inf, -1.5e+2]", &col("Array(Float64)")),
-            Some(vec![
-                Some("true".to_owned()),
-                Some("false".to_owned()),
-                Some("nan".to_owned()),
-                Some("inf".to_owned()),
-                Some("-inf".to_owned()),
-                Some("-1.5e+2".to_owned()),
-            ])
-        );
-        assert_eq!(
-            array_elements(
-                "[('it\\'s, too', 1), {'a': [2, 3]}]",
-                &col("Array(Tuple(String, Int8))")
-            ),
-            Some(vec![
-                Some("('it\\'s, too', 1)".to_owned()),
-                Some("{'a': [2, 3]}".to_owned()),
-            ])
-        );
+    fn strings(texts: &[&str]) -> Result<Value, EditParseError> {
+        Ok(Value::Array(
+            texts.iter().map(|text| Value::Text((*text).to_owned())).collect(),
+        ))
     }
 
     #[test]
-    fn rejects_malformed_and_double_quoted_arrays() {
-        let string_col = col("Array(String)");
-        for bad in [
-            "",
-            "1,2",
-            "[1",
-            "[1]]",
-            "[]x",
-            "[,]",
-            "[1,]",
-            "[,1]",
-            "[1,,2]",
-            "['a' 'b']",
-            "['a]",
-            "{a,b}",
-            r#"["a","b"]"#,
-            "[bare]",
-            "[('unclosed']",
-            "[{'a':1)]",
+    fn typed_text_is_read_as_the_server_reads_it() {
+        for (type_name, typed, written) in [
+            ("Array(UInt8)", " [ 1 ,2,\n3 ] ", "[1, 2, 3]"),
+            ("Array(UInt8)", "['7']", "[7]"),
+            ("Array(Nullable(String))", "['NULL', null]", "['NULL', NULL]"),
+            ("Array(LowCardinality(Nullable(String)))", "[NULL]", "[NULL]"),
+            ("Array(Array(Bool))", "[[], [TRUE, 0]]", "[[], [true, false]]"),
+            (
+                "SimpleAggregateFunction(groupArrayArray, Array(Date))",
+                "['2024-02-29']",
+                "['2024-02-29']",
+            ),
+            ("Array(Float64)", "[NaN, -inf, 1e2]", "[nan, -inf, 100]"),
+            ("Array(IPv4)", "['127.0.0.1']", "['127.0.0.1']"),
         ] {
-            assert_eq!(array_elements(bad, &string_col), None, "{bad:?}");
+            assert_eq!(rewritten(type_name, typed), written, "{type_name}");
         }
-        let deep = format!("{}{}", "[".repeat(MAX_DEPTH + 2), "]".repeat(MAX_DEPTH + 2));
-        assert_eq!(array_elements(&deep, &string_col), None);
     }
 
     #[test]
-    fn formatted_arrays_round_trip_through_parser() {
-        let column = col("Array(Nullable(String))");
-        let elements = vec![
-            Value::Text("alpha".to_owned()),
-            Value::Text("it's, [quoted]".to_owned()),
-            Value::Text("back\\slash\nline\ttab\r\0".to_owned()),
-            Value::Text(String::new()),
-            Value::Text("NULL".to_owned()),
-            Value::Null,
-        ];
-        let text = format_array(&elements, &column).expect("formatted array");
+    fn a_string_keeps_its_characters_on_one_line() {
+        let elements = [Value::Text("it's\\ `a`\r\n\t\0\u{7f}\u{85}".to_owned())];
+        let text = array_text(&elements).expect("a text");
+
+        assert_eq!(text, r"['it\'s\\ `a`\r\n\t\x00\x7f\xc2\x85']");
+        assert_eq!(read("Array(String)", &text), Ok(Value::Array(elements.to_vec())));
         assert_eq!(
-            array_elements(&text, &column),
-            Some(vec![
-                Some("alpha".to_owned()),
-                Some("it's, [quoted]".to_owned()),
-                Some("back\\slash\nline\ttab\r\0".to_owned()),
-                Some(String::new()),
-                Some("NULL".to_owned()),
-                None,
-            ])
+            read("Array(String)", r"['a''b', '\q\/\=\N\e\0', '\xc3\xa9']"),
+            strings(&["a'b", "\\q/=\u{1b}\0", "é"])
         );
+    }
+
+    #[test]
+    fn an_element_the_server_would_store_as_another_value_is_refused() {
+        let kind = IntegerKind {
+            width: IntegerWidth::W8,
+            signed: false,
+        };
+        for (type_name, typed, refused) in [
+            ("Array(UInt8)", "[300]", EditParseError::IntegerOutOfRange { kind }),
+            ("Array(Date)", "['2024-02-30']", EditParseError::InvalidDate),
+            ("Array(String)", "[NULL]", EditParseError::Required),
+            (
+                "Array(Array(Decimal(10, 2)))",
+                "[[1.239]]",
+                EditParseError::ScaleExceeded { scale: 2 },
+            ),
+            (
+                "Array(DateTime64(3, 'UTC'))",
+                "['2024-01-02 10:00:00.1234']",
+                EditParseError::ScaleExceeded { scale: 3 },
+            ),
+        ] {
+            assert_eq!(read(type_name, typed), Err(refused), "{type_name} {typed}");
+        }
+    }
+
+    #[test]
+    fn text_that_is_not_one_whole_array_of_its_type_is_refused() {
+        for (type_name, typed) in [
+            ("Array(Int8)", ""),
+            ("Array(Int8)", "1, 2"),
+            ("Array(Int8)", "[1"),
+            ("Array(Int8)", "[1]]"),
+            ("Array(Int8)", "[1,]"),
+            ("Array(Int8)", "[1 2]"),
+            ("Array(Int8)", "[[1]]"),
+            ("Array(Array(Int8))", "[1]"),
+            ("Array(String)", "[a]"),
+            ("Array(String)", "['a]"),
+            ("Array(String)", "['a' 'b']"),
+            ("Array(String)", r"['\xff']"),
+            ("Array(String)", r"['\x4g']"),
+            ("Array(String)", "['a']) -- "),
+            ("String", "['a']"),
+        ] {
+            assert!(read(type_name, typed).is_err(), "{type_name} {typed}");
+        }
+        assert_eq!(read("Array(String)", "{a}"), Err(MALFORMED));
     }
 }

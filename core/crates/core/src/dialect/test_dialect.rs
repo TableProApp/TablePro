@@ -1,7 +1,7 @@
 use std::sync::Mutex;
 
 use crate::column::{ColumnInfo, ColumnType, SqlExpression, SqlTypeExpr};
-use crate::edit::{ArrayTextDialect, CellExpression, MomentKind};
+use crate::edit::{ArrayForm, ArrayTextDialect, CellExpression, EditParseError, MomentKind, refuse_rounding};
 use crate::export::value_text;
 use crate::meta::{EngineRowId, EngineRowIdPart};
 use crate::sql_syntax::{
@@ -9,7 +9,7 @@ use crate::sql_syntax::{
     parse_expression, parse_type,
 };
 use crate::statement::{BoundParam, ParamType};
-use crate::value::{UndecodableReason, Value};
+use crate::value::{OtherValue, UndecodableReason, Value};
 
 use super::{
     BindError, BindTarget, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection, LiteralError,
@@ -205,14 +205,20 @@ impl ArrayTextDialect for TestDialect {
         Ok(format!("{{{}}}", texts.join(",")))
     }
 
-    fn array_elements(&self, text: &str, _column: &ColumnType) -> Option<Vec<Option<String>>> {
-        let inner = text.strip_prefix('{')?.strip_suffix('}')?;
-        Some(
-            inner
-                .split(',')
-                .map(|text| (text != "NULL").then(|| text.to_owned()))
-                .collect(),
-        )
+    fn read_array(&self, text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
+        let inner = text
+            .strip_prefix('{')
+            .and_then(|text| text.strip_suffix('}'))
+            .ok_or(EditParseError::InvalidArray(ArrayForm::Braces))?;
+        let elements: Vec<_> = inner
+            .split(',')
+            .map(|text| (text != "NULL").then(|| text.to_owned()))
+            .collect();
+        refuse_rounding(&elements, column)?;
+        Ok(Value::Other(Box::new(OtherValue {
+            type_name: column.name.clone(),
+            text: text.to_owned(),
+        })))
     }
 }
 

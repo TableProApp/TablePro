@@ -8,7 +8,7 @@ use tablepro_core::dialect::{
     LikeCase, LikeForm, LiteralError, Placeholder, SqlDialect,
 };
 use tablepro_core::dump::DumpDialect;
-use tablepro_core::edit::{ArrayTextDialect, CellExpression, MomentKind};
+use tablepro_core::edit::{ArrayTextDialect, CellExpression, EditParseError, MomentKind, read_only_reason};
 use tablepro_core::export::value_to_text;
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart, TableRef};
 use tablepro_core::sql_syntax::{
@@ -18,6 +18,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
+use crate::array_text::{array_text, read_array};
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
 use crate::instant_key::{InstantKey, reads_as};
@@ -256,12 +257,20 @@ impl SqlDialect for ClickHouseDialect {
 }
 
 impl ArrayTextDialect for ClickHouseDialect {
-    fn format_array(&self, elements: &[Value], column: &ColumnType) -> Result<String, UndecodableReason> {
-        crate::array_text::format_array(elements, column)
+    fn edits_arrays_of(&self, element: &ColumnKind) -> bool {
+        match element {
+            ColumnKind::Array { element } => self.edits_arrays_of(element),
+            ColumnKind::Other => false,
+            element => read_only_reason(element).is_none(),
+        }
     }
 
-    fn array_elements(&self, text: &str, column: &ColumnType) -> Option<Vec<Option<String>>> {
-        crate::array_text::array_elements(text, column)
+    fn format_array(&self, elements: &[Value], _column: &ColumnType) -> Result<String, UndecodableReason> {
+        array_text(elements).map_err(|_| UndecodableReason::UnsupportedType)
+    }
+
+    fn read_array(&self, text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
+        read_array(text, column)
     }
 }
 
@@ -303,19 +312,11 @@ fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Op
     let other = match value {
         Value::Array(elements) => {
             let sql = format!("CAST({marker}, {})", quoted(&bind_type(column)?));
-            let text = crate::array_text::format_array(elements, &column.column_type).map_err(|_| {
-                BindError::Unrepresentable {
-                    expected: "an array element with a text form",
-                    found: value.variant_name(),
-                }
+            let text = array_text(elements).map_err(|found| BindError::Unrepresentable {
+                expected: "an array element with a text form",
+                found,
             })?;
             return Ok(Some((sql, text)));
-        }
-        // Inline array edits arrive as typed ClickHouse array text, which
-        // takes the same CAST path as a decoded Value::Array.
-        Value::Other(other) if matches!(column.column_type.kind, ColumnKind::Array { .. }) => {
-            let sql = format!("CAST({marker}, {})", quoted(&bind_type(column)?));
-            return Ok(Some((sql, other.text.clone())));
         }
         // A type the driver does not know has an editor, and its text may
         // be what the user typed.
@@ -410,7 +411,7 @@ fn column_param_type(column: &ColumnInfo, value: &Value) -> Result<ParamType, Bi
     })
 }
 
-fn literal(value: &Value) -> Result<String, LiteralError> {
+pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
     Ok(match value {
         Value::Null => "NULL".to_owned(),
         Value::Bool(flag) => flag.to_string(),
@@ -451,9 +452,6 @@ fn literal(value: &Value) -> Result<String, LiteralError> {
             Some(text) => cast_one(&literal(&Value::Text(format!("[{text}]")))?, &other.type_name),
             None => format!("JSONExtract({}, {})", quoted(&other.text), quoted(&other.type_name)),
         },
-        Value::Other(other) if matches!(ClickHouseType::parse(&other.type_name).plan, CellPlan::Array(_)) => {
-            format!("CAST({}, {})", quoted(&other.text), quoted(&other.type_name))
-        }
         Value::Other(other) => quoted(&other.text),
         other => match value_to_text(other) {
             Some(text) => quoted(&text),
@@ -483,7 +481,7 @@ fn unhex(bytes: &[u8]) -> String {
 }
 
 /// The words ClickHouse uses for the non-finite floats.
-pub(crate) fn float_literal(value: f64) -> Option<String> {
+fn float_literal(value: f64) -> Option<String> {
     if value.is_nan() {
         return Some("nan".to_owned());
     }
@@ -694,158 +692,54 @@ mod tests {
     }
 
     #[test]
-    fn typed_array_edits_bind_and_format_as_cast() {
-        use tablepro_core::value::OtherValue;
+    fn an_array_opens_where_its_elements_do() {
+        use tablepro_core::edit::{EditText, edit_text_with, read_only_reason_for};
 
         let dialect = dialect();
-        assert!(dialect.array_text().is_some());
-
-        let typed = Value::Other(Box::new(OtherValue {
-            type_name: "Array(String)".to_owned(),
-            text: "['a', 'b,c']".to_owned(),
-        }));
-        let placeholder = dialect
-            .placeholder(1, typed.clone(), BindTarget::Column(&column("Array(String)")))
-            .expect("bound typed array");
-        assert_eq!(placeholder.sql, "CAST({p1:String}, 'Array(String)')");
-        assert_eq!(
-            placeholder.param.map(|param| param.value().clone()),
-            Some(Value::Text("['a', 'b,c']".to_owned()))
-        );
-        assert_eq!(
-            literal(&typed),
-            Ok(r"CAST('[\'a\', \'b,c\']', 'Array(String)')".to_owned())
-        );
-    }
-
-    #[test]
-    fn array_edits_round_trip_and_refuse_invalid_text() {
-        use tablepro_core::edit::{
-            CellInput, EditContext, EditParseError, EditText, edit_text_with, parse_edit_text_with,
+        let opens = |type_name: &str| {
+            let kind = column(type_name).column_type.kind;
+            read_only_reason_for(&kind, Some(&dialect)).is_none()
         };
-        use tablepro_core::value::OtherValue;
+        for type_name in ["Array(String)", "Array(Array(Nullable(Int8)))", "Array(Enum8('a' = 1))"] {
+            assert!(opens(type_name), "{type_name}");
+        }
+        for type_name in [
+            "Array(Map(String, UInt8))",
+            "Array(Array(Tuple(UInt8, String)))",
+            "Array(Tuple(a UInt8))",
+            "Array(Variant(Date, String))",
+            "Array(Dynamic)",
+            "Array(JSON)",
+            "Array(Point)",
+        ] {
+            assert!(!opens(type_name), "{type_name}");
+        }
 
-        let dialect = dialect();
-        let mut string_array = column("Array(Nullable(String))");
-        string_array.nullable = false;
-        let read = Value::Array(vec![Value::Text("it's".to_owned()), Value::Null]);
-        assert_eq!(
-            edit_text_with(&read, &string_array.column_type, Some(&dialect)),
-            EditText::Editable(r"['it\'s', NULL]".to_owned())
-        );
-        assert_eq!(
-            parse_edit_text_with(
-                r"['it\'s', NULL]",
-                &string_array,
-                EditContext::UpdateRow,
-                Some(&read),
-                Some(&dialect),
-            ),
-            Ok(CellInput::Value(read.clone()))
-        );
-        assert_eq!(
-            parse_edit_text_with(
-                r#"["a,b",null]"#,
-                &string_array,
-                EditContext::UpdateRow,
-                Some(&read),
-                Some(&dialect),
-            ),
-            Ok(CellInput::Value(Value::Array(vec![
-                Value::Text("a,b".to_owned()),
-                Value::Null,
-            ])))
-        );
-        assert_eq!(
-            parse_edit_text_with(
-                "['ok']",
-                &string_array,
-                EditContext::UpdateRow,
-                Some(&read),
-                Some(&dialect),
-            ),
-            Ok(CellInput::Value(Value::Other(Box::new(OtherValue {
-                type_name: "Array(Nullable(String))".to_owned(),
-                text: "['ok']".to_owned(),
-            }))))
-        );
-        assert_eq!(
-            parse_edit_text_with(
-                "[bare]",
-                &string_array,
-                EditContext::UpdateRow,
-                Some(&read),
-                Some(&dialect),
-            ),
-            Err(EditParseError::InvalidArray)
-        );
-        assert_eq!(
-            parse_edit_text_with(
-                "NULL",
-                &string_array,
-                EditContext::UpdateRow,
-                Some(&read),
-                Some(&dialect)
-            ),
-            Err(EditParseError::Required)
-        );
-        assert_eq!(
-            parse_edit_text_with("", &string_array, EditContext::UpdateRow, Some(&read), Some(&dialect)),
-            Err(EditParseError::Required)
-        );
-    }
-
-    #[test]
-    fn array_edits_refuse_rounding_and_untyped_elements() {
-        use tablepro_core::edit::{EditContext, EditParseError, EditText, edit_text_with, parse_edit_text_with};
-        use tablepro_core::value::OtherValue;
-
-        let dialect = dialect();
-        let nested_decimal = column("Array(Array(Decimal(10, 2)))");
+        let binary = Value::Array(vec![Value::Bytes(vec![0xff])]);
         assert!(matches!(
-            parse_edit_text_with(
-                "[[1.239]]",
-                &nested_decimal,
-                EditContext::UpdateRow,
-                Some(&Value::Array(vec![])),
-                Some(&dialect),
-            ),
-            Err(EditParseError::ScaleExceeded { scale: 2 })
-        ));
-        let datetime_array = column("Array(DateTime64(3, 'UTC'))");
-        assert!(matches!(
-            parse_edit_text_with(
-                "['2024-01-02 10:00:00.1234']",
-                &datetime_array,
-                EditContext::UpdateRow,
-                Some(&Value::Array(vec![])),
-                Some(&dialect),
-            ),
-            Err(EditParseError::ScaleExceeded { scale: 3 })
-        ));
-        let time_array = column("Array(Time64(3))");
-        assert!(matches!(
-            parse_edit_text_with(
-                "['12:00:00.1234']",
-                &time_array,
-                EditContext::UpdateRow,
-                Some(&Value::Array(vec![])),
-                Some(&dialect),
-            ),
-            Err(EditParseError::ScaleExceeded { scale: 3 })
-        ));
-        let invalid_json_array = column("Array(JSON)");
-        assert!(matches!(
-            edit_text_with(
-                &Value::Array(vec![Value::Other(Box::new(OtherValue {
-                    type_name: "JSON".to_owned(),
-                    text: r#"{"a":1}"#.to_owned(),
-                }))]),
-                &invalid_json_array.column_type,
-                Some(&dialect),
-            ),
+            edit_text_with(&binary, &column("Array(String)").column_type, Some(&dialect)),
             EditText::ReadOnly(_)
         ));
+    }
+
+    #[test]
+    fn an_edited_array_is_typed_or_pasted_as_json() {
+        use tablepro_core::edit::{CellInput, EditContext, parse_edit_text_with};
+
+        let tags = column("Array(Nullable(String))");
+        let expected = Value::Array(vec![Value::Text("a,b".to_owned()), Value::Null]);
+        for typed in ["['a,b', NULL]", r#"["a,b",null]"#] {
+            assert_eq!(
+                parse_edit_text_with(typed, &tags, EditContext::InsertDraft, None, Some(&dialect())),
+                Ok(CellInput::Value(expected.clone())),
+                "{typed}"
+            );
+        }
+        let bytes = column("Array(UInt8)");
+        assert!(
+            parse_edit_text_with(r#"["300"]"#, &bytes, EditContext::InsertDraft, None, Some(&dialect())).is_err(),
+            "the server would store 44"
+        );
     }
 
     #[test]
