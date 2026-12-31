@@ -3,8 +3,9 @@ using Native = TablePro.Interop.Native;
 
 namespace TablePro.Interop;
 
-// ClientVersion goes to servers beside the app's name. A null StorageDirectory leaves the library out.
-public sealed record HostConfiguration(string ClientVersion, string? StorageDirectory = null);
+// ClientVersion goes to servers beside the app's name. A null StorageDirectory leaves the library out. InstallScope keeps
+// this install apart from another one of the same user, null for the Store's app (core ADR 0166).
+public sealed record HostConfiguration(string ClientVersion, string? StorageDirectory = null, string? InstallScope = null);
 
 // Path is absolute. A null EngineId lets the file's first bytes decide, then its name. Create needs a new Path.
 // Key opens an encrypted file, and encrypts a new one.

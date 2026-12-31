@@ -1,6 +1,6 @@
 # 0008: Signing in to the TablePro account
 
-- **Status**: Accepted; Settings' Account section amended by [0023](0023-license-ask-and-paid-feature-gate.md); the Release build's server amended by [0036](0036-signing-in-to-a-company-server.md)
+- **Status**: Accepted; Settings' Account section amended by [0023](0023-license-ask-and-paid-feature-gate.md); the Release build's server amended by [0036](0036-signing-in-to-a-company-server.md), the refresh token's name by [core 0166](../../../core/docs/decisions/0166-two-windows-installs-of-one-user-are-two-devices.md)
 - **Date**: 2026-11-13
 
 ## Context

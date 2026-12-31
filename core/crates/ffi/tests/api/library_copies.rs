@@ -91,6 +91,7 @@ fn core(dir: &Path, secrets: MemorySecrets) -> Arc<Core> {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: Some(dir.display().to_string()),
+            install_scope: None,
         },
         Box::new(secrets),
     )

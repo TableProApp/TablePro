@@ -71,6 +71,7 @@ fn core() -> Arc<Core> {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: None,
+            install_scope: None,
         },
         Box::new(NoSecrets),
     )
@@ -756,6 +757,7 @@ async fn completion_offers_the_built_in_snippets_and_the_keywords_only_where_a_s
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: Some(dir.path().display().to_string()),
+            install_scope: None,
         },
         Box::new(NoSecrets),
     )

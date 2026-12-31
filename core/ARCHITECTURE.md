@@ -127,9 +127,9 @@ The rest is a `cfg` split inside a crate:
 | SQLite | SQLCipher, compiled in ([0150](docs/decisions/0150-linux-and-windows-link-sqlcipher.md)) | the system's | the same as Linux |
 | DuckDB's file lock while a file is replaced | fcntl | fcntl | LockFileEx |
 | SQL Server integrated login | MIT Kerberos, behind the `kerberos` feature | the system's GSS framework, behind the `kerberos` feature | SSPI, NTLM only (winauth) |
-| `ffi`'s system secret store | none | none | Credential Manager, under names that start with `TablePro/`; a secret too big for one entry goes on in the next ([0088](docs/decisions/0088-windows-keeps-profile-secrets-in-credential-manager.md)) |
+| `ffi`'s system secret store | none | none | Credential Manager, under names that start with `TablePro/`, or `TablePro/install/<digest>/` for any install but the Microsoft Store's ([0166](docs/decisions/0166-two-windows-installs-of-one-user-are-two-devices.md)); a secret too big for one entry goes on in the next ([0088](docs/decisions/0088-windows-keeps-profile-secrets-in-credential-manager.md)) |
 | The account's machine ID (`ffi`) | not read | not read | `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`, from the 64-bit view |
-| The OS user an install ID names (`tablepro-account`, ADR 0097) | the uid, `getuid` | the same | the SID of the process token |
+| The OS user an install ID names (`tablepro-account`, ADR 0097) | the uid, `getuid` | the same | the SID of the process token, and the install's scope (ADR 0166) |
 | OpenSSH transport, askpass helper | yes | yes | not built |
 | The in-process SSH transport's agent | `SSH_AUTH_SOCK` | `SSH_AUTH_SOCK` | `SSH_AUTH_SOCK`, else `\\.\pipe\openssh-ssh-agent`, then Pageant |
 | A server's own Unix-domain socket (`tablepro_net::LocalSocketTransport`, `NetworkOption::LocalSocket`) | yes | yes | not built: no engine offers one |

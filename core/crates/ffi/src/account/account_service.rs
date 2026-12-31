@@ -24,6 +24,7 @@ use super::web_authenticator::{HostWebAuthenticator, HostWebAuthenticatorBridge}
 use crate::cancel_token::{CancelToken, token};
 use crate::core_handle::Core;
 use crate::error::CoreError;
+use crate::install_scope::InstallScope;
 use crate::runtime::on_runtime;
 
 // What the app says about itself and where the account lives. Core ADRs 0016 and 0046 have the flow.
@@ -91,6 +92,7 @@ impl Core {
         let vaults = self.refresh_tokens();
         let tasks = self.tasks.clone();
         let ai_catalog = self.ai_catalog.clone();
+        let install = self.install.clone();
         let browser = Arc::new(HostBrowserBridge::new(browser, tasks.clone()));
         let web_authenticator = web_authenticator.map(|host| {
             Arc::new(HostWebAuthenticatorBridge::new(host, tasks.clone()))
@@ -102,7 +104,7 @@ impl Core {
             // Reading the registry, the server choice and the system's certificates can block.
             let account = tasks
                 .spawn_blocking_task(move || {
-                    let settings = settings(config, cfg!(debug_assertions))?;
+                    let settings = settings(config, &install, cfg!(debug_assertions))?;
                     let hosts = AccountHosts {
                         vaults,
                         browser,
@@ -231,7 +233,7 @@ impl AccountService {
             license_keys: Vec::new(),
         };
         let account = Account::open(
-            settings(config, true).expect("test settings"),
+            settings(config, &InstallScope::default(), true).expect("test settings"),
             AccountHosts {
                 vaults: Arc::new(tablepro_account::SingleVault(Arc::new(NoVault))),
                 browser: Arc::new(NoBrowser),
@@ -510,7 +512,7 @@ impl std::fmt::Debug for AccountService {
 // A development stack and test keys reach only a development build: a release build signs in where the policy and the
 // person say, trusting the keys it ships (core ADR 0044, Out of scope). The fields stay in every build so the bindings
 // match.
-fn settings(config: AccountConfig, development: bool) -> Result<AccountSettings, CoreError> {
+fn settings(config: AccountConfig, install: &InstallScope, development: bool) -> Result<AccountSettings, CoreError> {
     let overridden = config.account_url.is_some()
         || config.api_url.is_some()
         || !config.entitlement_keys.is_empty()
@@ -569,7 +571,7 @@ fn settings(config: AccountConfig, development: bool) -> Result<AccountSettings,
                 .ok_or_else(|| CoreError::failed("account.no_machine_id", "MachineGuid is not a GUID"))?
         }
     };
-    let install_id = InstallId::of_this_user(&machine_id)
+    let install_id = InstallId::of_this_user(&machine_id, install.name())
         .map_err(|error| CoreError::failed("account.no_install_id", error.to_string()))?;
     Ok(AccountSettings {
         client: config.client.into(),
@@ -633,7 +635,7 @@ mod tests {
     }
 
     fn development(config: AccountConfig) -> Result<AccountSettings, CoreError> {
-        settings(config, true)
+        settings(config, &InstallScope::default(), true)
     }
 
     #[test]
@@ -695,8 +697,18 @@ mod tests {
 
         assert_eq!(
             Some(settings.install_id),
-            InstallId::of_this_user(&settings.machine_id).ok()
+            InstallId::of_this_user(&settings.machine_id, None).ok()
         );
+    }
+
+    // The Microsoft Store's app and one installed beside it have a data folder each, so each is a device (core ADR 0166).
+    #[test]
+    fn an_install_with_a_scope_is_another_device_of_the_same_machine() {
+        let store = development(config()).unwrap();
+        let direct = settings(config(), &InstallScope::of(Some("TableProApp.TablePro_x")), true).unwrap();
+
+        assert_eq!(direct.machine_id, store.machine_id);
+        assert_ne!(direct.install_id, store.install_id);
     }
 
     #[test]
@@ -719,12 +731,14 @@ mod tests {
 
         for config in overrides {
             assert_eq!(
-                settings(config.clone(), false).unwrap_err().code(),
+                settings(config.clone(), &InstallScope::default(), false)
+                    .unwrap_err()
+                    .code(),
                 "ffi.account_config",
                 "{config:?}"
             );
         }
-        assert!(settings(config(), false).is_ok());
+        assert!(settings(config(), &InstallScope::default(), false).is_ok());
     }
 
     #[test]

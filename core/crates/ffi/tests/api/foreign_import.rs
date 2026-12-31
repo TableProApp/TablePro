@@ -74,6 +74,7 @@ fn core(dir: &Path, vault: &Arc<Vault>) -> Arc<Core> {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: Some(dir.join("storage").display().to_string()),
+            install_scope: None,
         },
         Box::new(Shared(vault.clone())),
     )

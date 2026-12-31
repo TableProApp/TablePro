@@ -288,7 +288,7 @@ async fn signed_in_file(dir: &Path, device_id: Option<&str>) {
 
 fn open(dir: &Path, cloud: &Cloud, uid: &[u8], keyring: Arc<Keyring>) -> Account {
     let settings = AccountSettings {
-        install_id: InstallId::derive(&machine(), uid),
+        install_id: InstallId::derive(&machine(), uid, None),
         ..stub_settings(dir, cloud.endpoints())
     };
     Account::new(
@@ -301,7 +301,7 @@ fn open(dir: &Path, cloud: &Cloud, uid: &[u8], keyring: Arc<Keyring>) -> Account
 }
 
 fn install(uid: &[u8]) -> Option<String> {
-    Some(InstallId::derive(&machine(), uid).as_str().to_owned())
+    Some(InstallId::derive(&machine(), uid, None).as_str().to_owned())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

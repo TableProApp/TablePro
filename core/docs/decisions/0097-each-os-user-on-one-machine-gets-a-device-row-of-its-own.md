@@ -1,6 +1,6 @@
 # 0097: Each OS user on one machine gets a device row of its own
 
-- **Status**: Accepted; amends 0016, 0026, 0047 and 0056
+- **Status**: Accepted; amends 0016, 0026, 0047 and 0056; two Windows installs of one user amended by [0166](0166-two-windows-installs-of-one-user-are-two-devices.md)
 - **Date**: 2026-11-29, accepted 2026-11-30
 
 ## Context

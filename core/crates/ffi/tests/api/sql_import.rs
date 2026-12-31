@@ -73,6 +73,7 @@ async fn open_file(dir: &Path, read_only: bool) -> (Arc<Core>, Arc<DatabaseSessi
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: None,
+            install_scope: None,
         },
         Box::new(NoSecrets),
     )

@@ -66,6 +66,7 @@ fn library(dir: &TempDir) -> Arc<ConnectionLibrary> {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: Some(dir.path().display().to_string()),
+            install_scope: None,
         },
         Box::new(MemorySecrets::default()),
     )
@@ -201,6 +202,7 @@ async fn cloud_deletions_remove_secrets_only_after_storage_succeeds() {
         HostConfig {
             client_version: "test".to_owned(),
             storage_dir: Some(dir.path().display().to_string()),
+            install_scope: None,
         },
         Box::new(secrets.clone()),
     )

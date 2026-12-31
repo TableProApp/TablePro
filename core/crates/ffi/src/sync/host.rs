@@ -449,6 +449,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use crate::install_scope::InstallScope;
 
     // A host store that never answers: away for now, or no store at all, as the host declares.
     struct Away {
@@ -680,6 +681,36 @@ mod tests {
             },
         );
         assert_eq!(account_item_of_target("TablePro", &origin, account, &anchor), None);
+    }
+
+    // Signing out in one install erases every key item it lists, so it must list none of another install's.
+    #[test]
+    fn neither_of_two_installs_lists_the_other_s_key_items() {
+        let origin = Origin::parse("https://api.tablepro.app").unwrap();
+        let account = AccountId(Uuid::from_u128(1));
+        let item = DeviceItem::AccountKeys {
+            origin: origin.clone(),
+            account,
+            av: Version::new(1).unwrap(),
+        };
+        let store = InstallScope::default().prefix("TablePro");
+        let direct = InstallScope::of(Some("TableProApp.TablePro_x")).prefix("TablePro");
+
+        for (own, other) in [(&store, &direct), (&direct, &store)] {
+            let target = device_item_target(own, &item);
+
+            assert_eq!(
+                account_item_of_target(own, &origin, account, &target),
+                Some(item.clone())
+            );
+            assert_eq!(account_item_of_target(other, &origin, account, &target), None);
+            assert!(
+                !account_item_filters(other, &origin, account)
+                    .iter()
+                    .any(|filter| target.starts_with(filter.trim_end_matches('*'))),
+                "{target}"
+            );
+        }
     }
 
     #[test]

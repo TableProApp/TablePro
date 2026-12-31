@@ -16,6 +16,10 @@ pub struct HostConfig {
     pub client_version: String,
     // The folder the saved connections live in. None leaves the library out.
     pub storage_dir: Option<String>,
+    // On Windows, what keeps this install's device row and Credential Manager names apart from another install's of the
+    // same user. None for the Microsoft Store's app and on every other platform (core ADR 0166).
+    #[uniffi(default = None)]
+    pub install_scope: Option<String>,
 }
 
 /// The platform's secret store, which the app implements: the Windows
