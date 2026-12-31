@@ -472,7 +472,7 @@ internal sealed class FakeKeyFlows : IKeyFlows
 }
 
 // The team calls as a script, as FakeKeyFlows is: each call noted, its answer set beforehand, Fails throwing once.
-internal sealed class FakeTeamCalls : ITeamCalls
+internal sealed partial class FakeTeamCalls : ITeamCalls
 {
     private readonly Lock _gate = new();
     private readonly List<string> _calls = [];

@@ -1,0 +1,67 @@
+using TablePro.Interop;
+
+namespace TablePro.App.Model;
+
+public static class VaultPeople
+{
+    // Null when neither the name nor the email is known here: an older server tells them only to the team's managers.
+    public static string? NameOf(VaultPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        return !string.IsNullOrWhiteSpace(person.Name) ? person.Name
+            : !string.IsNullOrWhiteSpace(person.Email) ? person.Email
+            : null;
+    }
+
+    public static VaultPerson Of(MemberKeys member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        return new VaultPerson(member.Account, member.Name, member.Email, member.IsSelf);
+    }
+
+    // The key dialogs take a member of the team's keys. The vault's list can come first, and the words are read by account.
+    public static MemberKeys Keys(VaultMember member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var person = member.Person;
+        return new MemberKeys(
+            person.Account,
+            person.Name,
+            person.Email,
+            person.IsSelf,
+            member.Role,
+            MemberKeyStatus.AwaitingConfirmation,
+            false);
+    }
+
+    // Null for someone who opens the vault: only what is in the way is said.
+    public static VaultLine? Status(VaultMember member, MemberKeyStatus? keys, string team)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        var you = member.Person.IsSelf ? "You" : string.Empty;
+        if (!member.HasSeat)
+        {
+            return new VaultLine("VaultPerson_NoSeat" + you, new VaultWord.Text(team), new VaultWord.Role(member.Role));
+        }
+
+        if (!member.HasKeys)
+        {
+            return new VaultLine("VaultPerson_NoKeys" + you);
+        }
+
+        return keys switch
+        {
+            null or MemberKeyStatus.Holder => null,
+            MemberKeyStatus.NoKeys => new VaultLine("VaultPerson_NoKeys" + you),
+            MemberKeyStatus.AwaitingConfirmation => new VaultLine("VaultPerson_Unconfirmed" + you),
+            { } status => new VaultLine("TeamMemberStatus_" + status),
+        };
+    }
+
+    // Two people without a name are told apart by the end of their account.
+    public static string ShortId(VaultPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        return person.Account.Length > 6 ? person.Account[^6..] : person.Account;
+    }
+}
