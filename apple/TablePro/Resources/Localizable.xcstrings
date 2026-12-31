@@ -18988,6 +18988,9 @@
     "%@ Your changes stay on this Mac until then." : {
 
     },
+    "%@ Your changes stay on this Mac until they're sent." : {
+
+    },
     "%@_name" : {
       "localizations" : {
         "fr" : {
@@ -241780,6 +241783,9 @@
         }
       }
     },
+    "It was changed in both places while it moved." : {
+
+    },
     "It was changed in one place while it moved." : {
 
     },
@@ -287412,6 +287418,9 @@
           }
         }
       }
+    },
+    "No keyword" : {
+
     },
     "No License Information" : {
       "localizations" : {
@@ -430270,6 +430279,9 @@
         }
       }
     },
+    "TablePro couldn't reach the server. It finishes the move by itself once it can." : {
+
+    },
     "TablePro couldn't reach the team library." : {
       "localizations" : {
         "fr" : {
@@ -433360,6 +433372,9 @@
           }
         }
       }
+    },
+    "TablePro Sync takes no changes, because your plan or the server's license no longer covers it. They stay on this Mac until it's renewed." : {
+
     },
     "TablePro Sync, end-to-end encryption and team management need it. This Mac keeps its data and stays one of your devices." : {
       "localizations" : {
@@ -485081,6 +485096,9 @@
           }
         }
       }
+    },
+    "The two copies aren't the same." : {
+
     },
     "The two results share no column name, so there is nothing to compare." : {
       "localizations" : {
