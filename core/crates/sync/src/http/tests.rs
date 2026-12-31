@@ -425,7 +425,7 @@ async fn each_call_on_a_vault_goes_where_the_server_takes_it() {
 
     assert_eq!((closed.limit, closed.creation_open), (Some(20), Some(false)));
     assert_eq!(older.creation_open, None);
-    assert_eq!(older.vaults, [made.clone()]);
+    assert_eq!(older.vaults, std::slice::from_ref(&made));
     assert_eq!(made.role, Some(Role::Admin));
     assert_eq!((made.people[0].role, made.people[0].has_seat), (Role::Member, true));
     assert_eq!((made.maker, made.unused), (VaultMaker::Account(account), true));

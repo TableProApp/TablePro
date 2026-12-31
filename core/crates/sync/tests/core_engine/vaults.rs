@@ -475,6 +475,7 @@ async fn an_offline_start_knows_each_vaults_name_and_its_team() {
     let account = new_account();
     t.server.set_role(t.id, account, Some(Role::Member));
     t.maker = joined(&t.server, account, "dev_library", dir.path()).await;
+    t.maker.pass().await;
     compare(&t.maker, t.owner.account).await;
     let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
     t.owner.sync.rename_vault(t.id, "Everyone".to_owned()).await.unwrap();
