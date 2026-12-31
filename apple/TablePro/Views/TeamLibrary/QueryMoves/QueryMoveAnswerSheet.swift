@@ -12,9 +12,12 @@ internal struct QueryMoveQuestion: Equatable {
         let name: String
         let keyword: String?
         let query: String
+
+        var hasKeyword: Bool { keyword?.isEmpty == false }
     }
 
     let title: String
+    let lead: String
     let source: Copy
     let target: Copy
     let seen: QueryMoveSeenArg
@@ -24,12 +27,19 @@ internal struct QueryMoveQuestion: Equatable {
     // Nil once the move no longer asks.
     @MainActor
     init?(_ entry: QueryMoveEntry, names: QueryMoveText.Names) {
-        guard case .differs(let source, let target, _, _, _, let keepsBoth, let newerFields) = entry.state, entry.hasSource else {
+        guard case .differs(
+            let source, let target, _, let sourceChanged, let targetChanged, let keepsBoth, let newerFields
+        ) = entry.state, entry.hasSource else {
             return nil
         }
         let from = names.name(of: entry.from)
         let to = names.name(of: entry.to)
         title = String(format: String(localized: "Which “%@” Do You Want to Keep?"), QueryMoveText.name(of: entry))
+        lead = switch (sourceChanged, targetChanged) {
+        case (true, true): String(localized: "It was changed in both places while it moved.")
+        case (false, false): String(localized: "The two copies aren't the same.")
+        default: String(localized: "It was changed in one place while it moved.")
+        }
         self.source = Self.copy(source, in: from)
         self.target = Self.copy(target, in: to)
         seen = QueryMoveSeenArg(source: source.digest, target: target.digest)
@@ -76,22 +86,19 @@ internal struct QueryMoveAnswerSheet: View {
                 Color.clear.onAppear { dismiss() }
             }
         }
-        .fittedSheet(minWidth: 560, idealWidth: 720, minHeight: 320, idealHeight: 460)
+        .resizingSheet(width: 640)
     }
 
     private func content(_ question: QueryMoveQuestion) -> some View {
         DialogScaffold(
             question.title,
-            lead: String(localized: "It was changed in one place while it moved.")
+            lead: question.lead
         ) {
             VStack(alignment: .leading, spacing: 12) {
                 if hasChanged {
                     NoticeLabel(String(localized: "One of them just changed. Check them again."))
                 }
-                HStack(alignment: .top, spacing: 16) {
-                    copyColumn(question.source, isFolder: question.isFolder, identifier: "query-move-source")
-                    copyColumn(question.target, isFolder: question.isFolder, identifier: "query-move-target")
-                }
+                copies(question)
                 ForEach(question.notes, id: \.self) { note in
                     Text(note)
                         .foregroundStyle(.secondary)
@@ -124,25 +131,50 @@ internal struct QueryMoveAnswerSheet: View {
         .disabled(isAnswering)
     }
 
-    private func copyColumn(_ copy: QueryMoveQuestion.Copy, isFolder: Bool, identifier: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(copy.place)
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text(copy.name)
-            if let keyword = copy.keyword, !keyword.isEmpty {
-                Text(String(format: String(localized: "Keyword: %@"), keyword))
-                    .foregroundStyle(.secondary)
+    private func copies(_ question: QueryMoveQuestion) -> some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
+            GridRow {
+                ForEach([question.source.place, question.target.place], id: \.self) { place in
+                    Text(place)
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            if !isFolder {
-                CodeViewer(
-                    copy.query,
-                    databaseType: databaseType,
-                    layout: .preview(maxLines: 12),
-                    accessibilityIdentifier: identifier
-                )
+            GridRow {
+                Text(question.source.name)
+                Text(question.target.name)
+            }
+            if question.source.hasKeyword || question.target.hasKeyword {
+                GridRow {
+                    keyword(of: question.source)
+                    keyword(of: question.target)
+                }
+                .foregroundStyle(.secondary)
+            }
+            if !question.isFolder {
+                GridRow {
+                    code(of: question.source, identifier: "query-move-source")
+                    code(of: question.target, identifier: "query-move-target")
+                }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func keyword(of copy: QueryMoveQuestion.Copy) -> some View {
+        Text(
+            copy.hasKeyword
+                ? String(format: String(localized: "Keyword: %@"), copy.keyword ?? "")
+                : String(localized: "No keyword")
+        )
+    }
+
+    private func code(of copy: QueryMoveQuestion.Copy, identifier: String) -> some View {
+        CodeViewer(
+            copy.query,
+            databaseType: databaseType,
+            layout: .preview(maxLines: 12),
+            accessibilityIdentifier: identifier
+        )
     }
 }

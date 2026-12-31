@@ -13,14 +13,15 @@ use tablepro_sync::api::key_flows::LockCause;
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{PushWait, Row, RowKey, ScopeRow};
 use tablepro_sync::api::team_library::{
-    LibraryPlace, QueryMoveKeep, QueryMoveState, TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery,
+    LibraryPlace, QueryMoveAnswer, QueryMoveKeep, QueryMoveState, TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery,
 };
 use tablepro_sync_testing::FakeServer;
 
 use crate::harness::account;
 use crate::moves::{
-    MINE, QUERY, answer, asked, begun_row, carry_pushes, edit, edited_while_moving, mac_with, mac_with_query, mine,
-    moves, moving, other_team, ours, out, personal_query, plant, revenue, rows, run, save, sql_in, with_sql,
+    FOLDER, MINE, QUERY, answer, asked, begun_row, carry_pushes, edit, edited_while_moving, mac_with, mac_with_folder,
+    mac_with_query, mine, moves, moving, other_team, ours, out, personal_query, plant, revenue, rows, run, save,
+    sql_in, with_sql,
 };
 use crate::support::{Mac, item, lower, owner, query, resolve, scope, team, team_server, uuid};
 
@@ -89,6 +90,42 @@ async fn an_edit_whose_save_was_cut_survives_the_answer_to_another_move() {
     assert_eq!(mine.len(), 1);
     assert_eq!(mine[0].as_ref().unwrap()["query"], json!("select 'mine'"));
     assert_eq!(sql_in(&server, team(), 3), None);
+}
+
+// Whether the team took none of it yet or a part.
+#[tokio::test]
+async fn cancelling_a_folder_on_its_way_takes_back_what_is_in_it_too() {
+    for carried in [0, 6] {
+        let server = team_server(Role::Editor);
+        let dir = tempfile::tempdir().unwrap();
+        let mac = mac_with_folder(&server, dir.path(), 12).await;
+        let before = mine(&mac).await;
+        mac.device.wire.proxy_takes_bodies_up_to(1_500);
+        carry_pushes(&mac, carried);
+        let begun = run(&mac, moving(MINE, ours(), &[(FOLDER, 1)])).await;
+        carry_pushes(&mac, usize::MAX);
+
+        let both = mac
+            .device
+            .sync
+            .answer_query_move(QueryMoveAnswer {
+                item: item(FOLDER, lower(1)),
+                ..answer(QueryMoveKeep::Source, None)
+            })
+            .await
+            .unwrap();
+        let shown = moves(&mac).await;
+        mac.device.sync().await;
+        mac.device.sync().await;
+
+        assert_eq!(begun.waiting, 14, "{carried} carried");
+        assert!(!both);
+        assert!(shown.is_empty(), "{carried} carried: {shown:?}");
+        assert_eq!(mine(&mac).await, before);
+        assert!(mac.items(QUERY).is_empty() && mac.items(FOLDER).is_empty());
+        assert!((100..112).all(|n| sql_in(&server, team(), n).is_none()));
+        assert!(rows(&mac).is_empty());
+    }
 }
 
 // The team took the copy, and this device does not know.

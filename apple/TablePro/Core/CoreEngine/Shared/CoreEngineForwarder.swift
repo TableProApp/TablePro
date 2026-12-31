@@ -3,7 +3,7 @@ import TableProFFI
 import TableProPluginKit
 
 // A second way through the connection's own tunnel, for a listener that sends the connection to another address.
-nonisolated final class OracleEngineForwarder: EngineForwarder {
+nonisolated final class CoreEngineForwarder: EngineForwarder {
     typealias Open = @Sendable (_ host: String, _ port: Int) async throws -> PluginForwardedEndpoint
 
     private let open: Open

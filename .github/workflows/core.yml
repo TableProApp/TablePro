@@ -125,9 +125,9 @@ jobs:
             -p tablepro-core -p tablepro-net -p tablepro-storage -p tablepro-ssh -p tablepro-session \
             -p tablepro-foreign-import -p tablepro-ai -p tablepro-mcp -p tablepro-cloud-api -p tablepro-account -p tablepro-keys \
             -p tablepro-records -p tablepro-sync -p tablepro-sync-host -p tablepro-cli -p tablepro-process \
-            -p tablepro-terminal -p ghostty-vt-sys -p sqlcipher-sys \
+            -p tablepro-terminal -p ghostty-vt-sys -p sqlcipher-sys -p live-text \
             -p tablepro-test-support -p tablepro-test-fixtures -p tablepro-sync-testing \
-            -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-duckdb \
+            -p tablepro-driver-cassandra -p tablepro-driver-clickhouse -p tablepro-driver-cloudflared1 -p tablepro-driver-duckdb \
             -p tablepro-sqlite-dialect -p tablepro-driver-libsql \
             -p tablepro-driver-mongodb -p tablepro-driver-mssql -p tablepro-driver-mysql \
             -p tablepro-driver-oracle -p tablepro-driver-postgres -p tablepro-driver-redis -p tablepro-driver-sqlite

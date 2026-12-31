@@ -120,7 +120,7 @@ internal struct TeamRestartSheet: View {
             }
             .padding(16)
         }
-        .fittedSheet(minWidth: 460, idealWidth: 520)
+        .resizingSheet(width: 520)
         .task { await encryption.loadRestartPreview() }
     }
 

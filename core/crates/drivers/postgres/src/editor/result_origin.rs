@@ -54,7 +54,7 @@ pub(crate) const COCKROACH_ORIGIN_SQL: &str = columns_of_a_table_where!(
 
 fn origin_sql(product: ServerProduct) -> &'static str {
     match product {
-        ServerProduct::PostgreSql => ORIGIN_SQL,
+        ServerProduct::PostgreSql | ServerProduct::KingbaseEs => ORIGIN_SQL,
         ServerProduct::CockroachDb => COCKROACH_ORIGIN_SQL,
     }
 }

@@ -176,20 +176,16 @@ public static class QueryLibraryTree
 
     private static bool Same(string? one, string? other) => string.Equals(one, other, StringComparison.OrdinalIgnoreCase);
 
-    // Without the copies a move is taking away. What sits in a folder on its way shows at the folder's level.
+    // Without the copies a move is taking away. A folder leaves last, so it stays while anything in it does.
     private static List<QueryRow> Visible(IEnumerable<QueryRow> rows, QueryMoveList moves)
     {
         List<QueryRow> visible = [];
         foreach (var row in rows)
         {
             var children = Visible(row.Children, moves);
-            if (row.Key is not { } key || !moves.Hides(key, row.Place))
+            if (children.Count > 0 || row.Key is not { } key || !moves.Hides(key, row.Place))
             {
                 visible.Add(row with { Children = children, Mark = row.Key is { } item ? moves.Mark(item, row.Place) : null });
-            }
-            else
-            {
-                visible.AddRange(children);
             }
         }
 

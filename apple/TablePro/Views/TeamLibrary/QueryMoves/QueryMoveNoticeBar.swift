@@ -23,7 +23,9 @@ internal struct QueryMoveNoticeBar: View {
                     PaneAction(String(localized: "Details…"), identifier: "query-move-details") {
                         showDetails(entry)
                     }
-                ]
+                ],
+                messageLineLimit: 3,
+                stacksActions: true
             )
             .accessibilityIdentifier("query-move-notice")
         }

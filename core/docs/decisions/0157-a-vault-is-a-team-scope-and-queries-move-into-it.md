@@ -40,7 +40,7 @@
 - **A different item already in the target under that id** is never overwritten. The move is refused.
 - **A folder moves with what is in it,** parents first, and is deleted last. A query added to it meanwhile stays, and so does the folder. Undo brings back what the move took, into the same folder, and deletes the vault's folder only once it is empty.
 - **Both ends need a role that writes.** A viewer copies a query to My Queries under a new id. So does someone about to leave. Of a vault they no longer reach, only their own unsent edits are there to copy.
-- **A linked connection stays linked.** Someone who doesn't have that connection picks another.
+- **A linked connection stays linked.** Someone who doesn't have that connection picks another. A copy to My Queries drops the link in that case, since no window of theirs would show it.
 
 ### When two devices move one query
 

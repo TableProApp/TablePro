@@ -31,6 +31,17 @@ impl SessionLimits {
 /// client gets too. Every number is rendered as an integer, because a
 /// float a server reads in a different locale is not one.
 pub(crate) fn for_session(flavour: MySqlFlavour, limits: &SessionLimits) -> Vec<String> {
+    // StarRocks knows neither the InnoDB lock bounds nor a read-only
+    // transaction, and rejecting one of them fails the whole login, so it
+    // sets only the charset and its own query timeout. A read-only
+    // workspace still refuses saves in the write path.
+    if flavour.is_starrocks() {
+        let mut statements = vec!["SET NAMES utf8mb4".to_owned()];
+        if let Some(timeout) = limits.statement_timeout {
+            statements.push(statement_timeout(flavour, Some(timeout)));
+        }
+        return statements;
+    }
     let mut statements = vec!["SET NAMES utf8mb4".to_owned()];
     if limits.read_only {
         statements.push("SET SESSION TRANSACTION READ ONLY".to_owned());
@@ -48,9 +59,14 @@ pub(crate) fn for_session(flavour: MySqlFlavour, limits: &SessionLimits) -> Vec<
 /// not, so an editor session takes the server's own mode back.
 pub(crate) const EDITOR_SQL_MODE_STATEMENT: &str = "SET SESSION sql_mode = @@GLOBAL.sql_mode";
 
+/// StarRocks takes `query_timeout` in whole seconds up to three days and
+/// has no spelling for "no limit", so a lifted bound becomes the ceiling.
+const STARROCKS_MAX_QUERY_TIMEOUT_SECONDS: u64 = 259_200;
+
 /// The session's statement bound, or the server's "no limit" for
 /// `None`. MySQL bounds only read-only SELECTs, in milliseconds; MariaDB
-/// bounds every statement, in seconds.
+/// bounds every statement, in seconds; StarRocks bounds every statement
+/// in seconds up to its own ceiling.
 pub(crate) fn statement_timeout(flavour: MySqlFlavour, timeout: Option<Duration>) -> String {
     match flavour {
         MySqlFlavour::MySql => format!(
@@ -58,6 +74,12 @@ pub(crate) fn statement_timeout(flavour: MySqlFlavour, timeout: Option<Duration>
             timeout.map_or(0, |timeout| timeout.as_millis().max(1))
         ),
         MySqlFlavour::MariaDb => format!("SET SESSION max_statement_time = {}", timeout.map_or(0, whole_seconds)),
+        MySqlFlavour::StarRocks => {
+            let seconds = timeout.map_or(STARROCKS_MAX_QUERY_TIMEOUT_SECONDS, |timeout| {
+                whole_seconds(timeout).min(STARROCKS_MAX_QUERY_TIMEOUT_SECONDS)
+            });
+            format!("SET query_timeout = {seconds}")
+        }
     }
 }
 
@@ -136,6 +158,28 @@ mod tests {
         for sql in statements {
             assert!(!sql.contains('.'), "{sql}");
         }
+    }
+
+    #[test]
+    fn starrocks_sets_only_the_charset_and_its_own_query_timeout() {
+        let limits = SessionLimits {
+            read_only: true,
+            statement_timeout: Some(Duration::from_secs(30)),
+            lock_timeout: Duration::from_secs(10),
+        };
+
+        assert_eq!(
+            for_session(MySqlFlavour::StarRocks, &limits),
+            ["SET NAMES utf8mb4", "SET query_timeout = 30"]
+        );
+        assert_eq!(
+            statement_timeout(MySqlFlavour::StarRocks, None),
+            "SET query_timeout = 259200"
+        );
+        assert_eq!(
+            statement_timeout(MySqlFlavour::StarRocks, Some(Duration::from_secs(10_000_000))),
+            "SET query_timeout = 259200"
+        );
     }
 
     #[test]

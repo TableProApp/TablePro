@@ -1,6 +1,7 @@
-//! The MySQL and MariaDB driver: sqlx connections dialled over the
-//! target's route, a deadpool workspace pool, KILL QUERY for stops, and
-//! editor sessions on the server's own defaults.
+//! The MySQL, MariaDB and StarRocks driver: sqlx connections dialled over
+//! the target's route, a deadpool workspace pool, KILL QUERY for stops,
+//! and editor sessions on the server's own defaults. StarRocks is the
+//! same wire with a flavour of its own (`StarRocksDriver`).
 //!
 //! sqlx dials the route itself, so a direct route is a TCP endpoint and
 //! an SSH forward is the Unix socket OpenSSH listens on. A route only
@@ -36,6 +37,7 @@ mod server_zone;
 mod session_statements;
 mod settings;
 mod standalone;
+mod starrocks;
 mod stream_read;
 mod table_engine;
 mod transaction_probe;
@@ -48,3 +50,4 @@ pub use driver::MysqlDriver;
 pub use flavour::MySqlFlavour;
 pub use mysql_manager::WORKSPACE_POOL_MAX_SIZE;
 pub use pool_stall::POOL_STALL_TARGET;
+pub use starrocks::StarRocksDriver;

@@ -315,7 +315,8 @@ public sealed class TableTabAutoRefreshTests
         var reading = new Gate();
         _session.PageReading = reading;
         var tick = _tab.AutoRefreshTickAsync();
-        await reading.Reached;
+        // A tick that fails before it reads never reaches the gate.
+        await await Task.WhenAny(reading.Reached, tick);
         return (tick, reading);
     }
 

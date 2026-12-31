@@ -56,6 +56,8 @@ pub(crate) struct MysqlEndpoint {
     tls_server_name: String,
     verifies_name: bool,
     liveness: LivenessPolicy,
+    // Set by a fork whose banner is indistinguishable from MySQL's, so the flavour is not detected.
+    expected_flavour: Option<MySqlFlavour>,
     // Started by the first login over an in-process route; it stops when the endpoint drops.
     relay: OnceLock<Relay>,
 }
@@ -120,8 +122,17 @@ impl MysqlEndpoint {
             tls_server_name,
             verifies_name: target.tls.mode == TlsMode::VerifyFull,
             liveness,
+            expected_flavour: None,
             relay: OnceLock::new(),
         })
+    }
+
+    /// Pin the flavour a login reports, for a fork whose banner looks
+    /// like plain MySQL. StarRocks is reached only through its own
+    /// driver, so the choice is the driver's, not the banner's.
+    pub(crate) fn with_expected_flavour(mut self, flavour: MySqlFlavour) -> Self {
+        self.expected_flavour = Some(flavour);
+        self
     }
 
     pub(crate) fn liveness(&self) -> &LivenessPolicy {
@@ -234,15 +245,18 @@ impl MysqlEndpoint {
             Err(error) => return Err(self.explain(self.connect_error(&error, database)).await),
         };
         let (connection_id, version) = identify(&mut connection, self.service(), database).await?;
-        let flavour = MySqlFlavour::detect(&version);
+        let flavour = self.expected_flavour.unwrap_or_else(|| MySqlFlavour::detect(&version));
         let mut statements = match kind {
             SessionKind::Control => Vec::new(),
             SessionKind::Workspace | SessionKind::Editor => for_session(flavour, limits),
         };
-        match kind {
-            SessionKind::Workspace => statements.push(WORKSPACE_SQL_MODE_STATEMENT.to_owned()),
-            SessionKind::Editor => statements.push(EDITOR_SQL_MODE_STATEMENT.to_owned()),
-            SessionKind::Control => {}
+        // StarRocks has no InnoDB sql_mode to pin, and a rejected session statement fails the login.
+        if !flavour.is_starrocks() {
+            match kind {
+                SessionKind::Workspace => statements.push(WORKSPACE_SQL_MODE_STATEMENT.to_owned()),
+                SessionKind::Editor => statements.push(EDITOR_SQL_MODE_STATEMENT.to_owned()),
+                SessionKind::Control => {}
+            }
         }
         if !statements.is_empty() {
             connection

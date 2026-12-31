@@ -23,6 +23,8 @@ fn team(n: u128) -> TeamId {
 fn held(n: u128, role: Role) -> TeamLibraryTeam {
     TeamLibraryTeam {
         team: team(n),
+        vault_of: None,
+        vault_name: None,
         name: None,
         role: Some(role),
         writable: role != Role::Member,

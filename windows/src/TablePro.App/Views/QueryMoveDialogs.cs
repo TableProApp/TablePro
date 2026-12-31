@@ -159,12 +159,18 @@ internal static class QueryMoveDialogs
         var body = new StackPanel { Spacing = 12, MaxWidth = 560 };
         body.Children.Add(KeyDialogs.Paragraph(Strings.Get(
             again ? "QueryMoveKeepAgain"
-            : seen is { SourceChanged: true, TargetChanged: true } ? "QueryMoveKeepLeadBoth" : "QueryMoveKeepLead")));
+            : (seen.SourceChanged, seen.TargetChanged) switch
+            {
+                (true, true) => "QueryMoveKeepLeadBoth",
+                (false, false) => "QueryMoveKeepLeadNeither",
+                _ => "QueryMoveKeepLead",
+            })));
         var copies = new Grid { ColumnSpacing = 16 };
         copies.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         copies.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var left = Copy(place(first), first == QueryMoveKeep.Source ? seen.Source : seen.Target);
-        var right = Copy(place(second), second == QueryMoveKeep.Source ? seen.Source : seen.Target);
+        var hasKeyword = !string.IsNullOrEmpty(seen.Source.Keyword) || !string.IsNullOrEmpty(seen.Target.Keyword);
+        var left = Copy(place(first), first == QueryMoveKeep.Source ? seen.Source : seen.Target, hasKeyword);
+        var right = Copy(place(second), second == QueryMoveKeep.Source ? seen.Source : seen.Target, hasKeyword);
         Grid.SetColumn(right, 1);
         copies.Children.Add(left);
         copies.Children.Add(right);
@@ -183,14 +189,17 @@ internal static class QueryMoveDialogs
         return new ScrollViewer { Content = body, MaxHeight = 480, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     }
 
-    private static StackPanel Copy(string place, QueryCopy copy)
+    private static StackPanel Copy(string place, QueryCopy copy, bool showsKeyword)
     {
         var column = new StackPanel { Spacing = 8 };
         column.Children.Add(KeyDialogs.Heading(place));
         column.Children.Add(Field("SavedQueryNameHeader", copy.Name, place));
-        if (!string.IsNullOrEmpty(copy.Keyword))
+        // Also the empty one, or the boxes below it no longer line up and nothing says the keyword is what differs.
+        if (showsKeyword)
         {
-            column.Children.Add(Field("SavedQueryKeywordHeader", copy.Keyword, place));
+            var keyword = Field("SavedQueryKeywordHeader", copy.Keyword, place);
+            keyword.PlaceholderText = Strings.Get("QueryMoveNoKeyword");
+            column.Children.Add(keyword);
         }
 
         var sql = Field("SavedQuerySqlHeader", null, place);

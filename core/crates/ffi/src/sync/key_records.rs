@@ -394,6 +394,17 @@ impl From<Role> for TeamRoleTag {
     }
 }
 
+impl From<TeamRoleTag> for Role {
+    fn from(role: TeamRoleTag) -> Self {
+        match role {
+            TeamRoleTag::Owner => Self::Owner,
+            TeamRoleTag::Admin => Self::Admin,
+            TeamRoleTag::Editor => Self::Editor,
+            TeamRoleTag::Member => Self::Member,
+        }
+    }
+}
+
 impl From<HeldRestart> for HeldRestartInfo {
     fn from(restart: HeldRestart) -> Self {
         Self {

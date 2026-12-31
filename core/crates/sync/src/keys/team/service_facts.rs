@@ -9,6 +9,7 @@ use tablepro_keys::body::KeyBody;
 use tablepro_keys::cert::AccountCertificate;
 use tablepro_keys::encoding::{AccountId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
+use tablepro_keys::trust::PinHow;
 
 use super::facts::{Certificate, PinFacts, TeamFacts};
 use crate::api::error::SyncError;
@@ -126,6 +127,7 @@ impl TeamFacts for ServiceFacts<'_> {
             ik: row.ik,
             av: row.av,
             alert: row.alert,
+            compared: row.how == PinHow::Compared,
         });
         self.cache.pins.insert(account, pin);
         Ok(pin)
@@ -158,5 +160,12 @@ impl TeamFacts for ServiceFacts<'_> {
             .as_ref()
             .and_then(|chains| chains.get(&account).cloned())
             .unwrap_or_default())
+    }
+
+    async fn offered(&mut self, account: AccountId) -> Result<Option<AccountCertificate>, SyncError> {
+        let Some(pin) = self.service.pin(&mut *self.txn, account).await?.filter(|pin| pin.alert) else {
+            return Ok(None);
+        };
+        self.service.offered_certificate(&mut *self.txn, &pin).await
     }
 }

@@ -19,6 +19,7 @@ mod team_encryption;
 mod team_library;
 #[cfg(test)]
 mod tests;
+mod vaults;
 
 pub use cloudkit::{
     CloudKitAccount, CloudKitChanges, CloudKitDeletion, CloudKitFailure, CloudKitFetched, CloudKitField,

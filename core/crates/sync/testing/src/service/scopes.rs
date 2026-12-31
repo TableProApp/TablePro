@@ -1,5 +1,6 @@
 // `GET /v2/sync/scopes`, the calls beyond pull and push, and the transport traits over them.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -8,8 +9,10 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 use tablepro_keys::record_id::{KeyKind, KeyRecordId};
+use tablepro_records::Kind;
 use tablepro_sync::api::events::{EVENTS, EventStream, NoStream};
-use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
+use tablepro_sync::api::ids::{DeviceRowId, IdempotencyKey, ScopeName};
+use tablepro_sync::api::key_flows::VaultMaker;
 use tablepro_sync::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesAnswer, ScopesBody, ServerLimits,
     SignInMethod, StopReport, TeamMember,
@@ -18,8 +21,11 @@ use tablepro_sync::api::transport::{
     ClearedKeyDevice, DpopKey, LibraryReadiness, LibrarySeal, Proof, PullRequest, PulledPage, PushAnswer, PushBatch,
     RowKeyDevice, ServiceTransport, StepUpChallenge, Transport, TransportError,
 };
+use tablepro_sync::api::vaults::{TeamVaults, Vault, VaultPerson, VaultRefusal};
 
-use super::{Approval, FakeClient, ScopeData, ScopeOwner, State, StoredRecord, begin_sealing, keep, planted, sealed};
+use super::{
+    Approval, FakeClient, ScopeData, ScopeOwner, State, StoredRecord, Team, begin_sealing, keep, planted, sealed,
+};
 
 pub const STEP_UP_ACR: &str = "urn:tablepro:acr:passkey";
 
@@ -158,12 +164,90 @@ impl FakeClient {
         }
     }
 
+    fn vault_gate(&self, state: &mut State, vault: TeamId, proof: &DpopKey) -> Result<(), TransportError> {
+        self.stop_gate(state, vault, proof)?;
+        if !self.role(state, ScopeName::Team(vault)).is_some_and(Role::manages_keys) {
+            return Err(TransportError::Vault(VaultRefusal::Role));
+        }
+        Ok(())
+    }
+
+    fn vault_view(&self, state: &State, id: TeamId) -> Vault {
+        let has_key = super::push::current_version(state, ScopeOwner::Team(id), "team").is_some();
+        let data = state.teams.get(&id);
+        let people = data.map_or_else(Vec::new, |data| {
+            data.members
+                .iter()
+                .map(|(account, role)| VaultPerson {
+                    account: *account,
+                    role: *role,
+                    has_seat: true,
+                    has_keys: certified(state, *account),
+                })
+                .collect()
+        });
+        Vault {
+            id,
+            name: data
+                .and_then(|data| data.name.clone())
+                .unwrap_or_else(|| "Team Library".to_owned()),
+            role: self.role(state, ScopeName::Team(id)),
+            people,
+            maker: data
+                .and_then(|data| data.creator)
+                .map_or(VaultMaker::Gone, VaultMaker::Account),
+            has_key,
+            unused: !has_key && data.is_some_and(|data| data.owned_by.is_some()),
+        }
+    }
+
     fn stop_gate(&self, state: &mut State, team: TeamId, proof: &DpopKey) -> Result<(), TransportError> {
         self.admit(state, Some(ScopeName::Team(team)))?;
         if self.approval(state, &Proof::Dpop(proof.clone())) != Approval::Approved {
             return Err(TransportError::DeviceNotApproved);
         }
         Ok(())
+    }
+}
+
+const MAX_VAULTS: u32 = 20;
+
+fn certified(state: &State, account: AccountId) -> bool {
+    state.scopes.get(&ScopeOwner::Personal(account)).is_some_and(|scope| {
+        scope
+            .records
+            .values()
+            .any(|record| record.kind.as_str() == "key.account")
+    })
+}
+
+// The server's own copy of each certificate of someone put in a vault, as their `key.member` (0163).
+fn copy_certificates(state: &mut State, vault: TeamId, account: AccountId) {
+    let held: Vec<(String, serde_json::Value)> = state
+        .scopes
+        .get(&ScopeOwner::Personal(account))
+        .into_iter()
+        .flat_map(|scope| scope.records.values())
+        .filter(|record| record.kind.as_str() == "key.account")
+        .filter_map(|record| {
+            let Ok(KeyRecordId::Account { av, .. }) = KeyRecordId::parse(KeyKind::Account, &record.record_id) else {
+                return None;
+            };
+            Some((KeyRecordId::Member { account, av }.to_wire(), record.fields.clone()?))
+        })
+        .collect();
+    for (record_id, fields) in held {
+        let owner = ScopeOwner::Team(vault);
+        let there = (Kind::KeyMember.as_str().to_owned(), record_id.clone());
+        if state
+            .scopes
+            .get(&owner)
+            .is_some_and(|scope| scope.records.contains_key(&there))
+        {
+            continue;
+        }
+        let record = planted(state, Kind::KeyMember, &record_id, fields);
+        keep(state, owner, record);
     }
 }
 
@@ -425,6 +509,170 @@ impl ServiceTransport for FakeClient {
             .collect();
         rows.sort_by(|a, b| a.device.0.cmp(&b.device.0));
         Ok(rows)
+    }
+
+    async fn vault_makers(&self, team: TeamId) -> Result<Vec<(TeamId, VaultMaker)>, TransportError> {
+        let mut state = self.server.lock();
+        self.admit(&mut state, None)?;
+        Ok(state
+            .teams
+            .iter()
+            .filter(|(_, vault)| vault.owned_by == Some(team))
+            .map(|(id, vault)| (*id, vault.creator.map_or(VaultMaker::Gone, VaultMaker::Account)))
+            .collect())
+    }
+
+    async fn vaults(&self, team: TeamId) -> Result<TeamVaults, TransportError> {
+        let mut state = self.server.lock();
+        self.admit(&mut state, None)?;
+        let manages = self.role(&state, ScopeName::Team(team)).is_some_and(Role::manages_keys);
+        let vaults: Vec<Vault> = state
+            .teams
+            .iter()
+            .filter(|(id, vault)| **id == team || vault.owned_by == Some(team))
+            .filter(|(_, vault)| manages || vault.members.contains_key(&self.account))
+            .map(|(id, _)| self.vault_view(&state, *id))
+            .collect();
+        Ok(TeamVaults {
+            vaults,
+            limit: Some(MAX_VAULTS),
+            creation_open: Some(true),
+        })
+    }
+
+    async fn create_vault(
+        &self,
+        team: TeamId,
+        name: String,
+        key: IdempotencyKey,
+        proof: DpopKey,
+    ) -> Result<Vault, TransportError> {
+        let mut state = self.server.lock();
+        self.stop_gate(&mut state, team, &proof)?;
+        let made = state.teams.iter().find_map(|(id, vault)| {
+            let (with, named) = vault.made_with.as_ref()?;
+            (*with == key.0).then(|| (*id, named.clone()))
+        });
+        if let Some((id, named)) = made {
+            return if named == name {
+                Ok(self.vault_view(&state, id))
+            } else {
+                Err(TransportError::IdempotencyMismatch)
+            };
+        }
+        let owner = state.teams.get(&team).and_then(|team| {
+            team.members
+                .iter()
+                .find(|(_, role)| **role == Role::Owner)
+                .map(|(account, _)| *account)
+        });
+        let of_team = state
+            .teams
+            .values()
+            .filter(|vault| vault.owned_by == Some(team))
+            .count();
+        if of_team + 1 >= MAX_VAULTS as usize {
+            return Err(TransportError::Vault(VaultRefusal::TooMany));
+        }
+        let vault = TeamId(uuid::Uuid::new_v4());
+        let mut members = BTreeMap::from([(self.account, Role::Admin)]);
+        members.extend(owner.map(|owner| (owner, Role::Owner)));
+        let row = Team {
+            members: members.clone(),
+            library: Some(LibraryState::Sealed),
+            owned_by: Some(team),
+            name: Some(name.clone()),
+            creator: Some(self.account),
+            made_with: Some((key.0, name)),
+            password_sync: true,
+            ..Team::default()
+        };
+        state.teams.insert(vault, row);
+        for account in members.keys() {
+            copy_certificates(&mut state, vault, *account);
+        }
+        Ok(self.vault_view(&state, vault))
+    }
+
+    async fn rename_vault(&self, vault: TeamId, name: String, proof: DpopKey) -> Result<Vault, TransportError> {
+        let mut state = self.server.lock();
+        self.vault_gate(&mut state, vault, &proof)?;
+        if let Some(data) = state.teams.get_mut(&vault) {
+            data.name = Some(name);
+        }
+        Ok(self.vault_view(&state, vault))
+    }
+
+    async fn put_vault_person(
+        &self,
+        vault: TeamId,
+        account: AccountId,
+        role: Role,
+        proof: DpopKey,
+    ) -> Result<Vault, TransportError> {
+        let mut state = self.server.lock();
+        self.vault_gate(&mut state, vault, &proof)?;
+        let data = state.teams.get(&vault).ok_or(TransportError::NotFound)?;
+        if data.members.get(&account) == Some(&Role::Owner) || role == Role::Owner {
+            return Err(TransportError::Vault(VaultRefusal::OwnerFixed));
+        }
+        let team = data.owned_by.unwrap_or(vault);
+        if !state
+            .teams
+            .get(&team)
+            .is_some_and(|team| team.members.contains_key(&account))
+        {
+            return Err(TransportError::Vault(VaultRefusal::PersonNeedsSeat));
+        }
+        if let Some(data) = state.teams.get_mut(&vault) {
+            data.members.insert(account, role);
+        }
+        copy_certificates(&mut state, vault, account);
+        Ok(self.vault_view(&state, vault))
+    }
+
+    async fn remove_vault_person(&self, vault: TeamId, account: AccountId, proof: Proof) -> Result<(), TransportError> {
+        let mut state = self.server.lock();
+        self.admit(&mut state, Some(ScopeName::Team(vault)))?;
+        let keyless = !certified(&state, self.account);
+        match &proof {
+            Proof::Dpop(key) if account != self.account => self.vault_gate(&mut state, vault, key)?,
+            Proof::Dpop(_) if self.approval(&state, &proof) == Approval::Approved => {}
+            _ if account == self.account && keyless => {}
+            _ => return Err(TransportError::DeviceNotApproved),
+        }
+        let Some(data) = state.teams.get_mut(&vault) else {
+            return Err(TransportError::NotFound);
+        };
+        if data.members.get(&account) == Some(&Role::Owner) {
+            return Err(TransportError::Vault(VaultRefusal::OwnerFixed));
+        }
+        if data.members.remove(&account).is_some() {
+            data.rotation_due = true;
+        }
+        Ok(())
+    }
+
+    async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        let mut state = self.server.lock();
+        self.stop_gate(&mut state, vault, &proof)?;
+        let view = self.vault_view(&state, vault);
+        if state.teams.get(&vault).is_none_or(|data| data.owned_by.is_none()) {
+            return Err(TransportError::Vault(VaultRefusal::First));
+        }
+        let made_it = view.maker == VaultMaker::Account(self.account) && view.role == Some(Role::Admin);
+        if view.role != Some(Role::Owner) && !(made_it && view.unused) {
+            return Err(TransportError::Vault(VaultRefusal::Role));
+        }
+        if !view.unused && !state.stepped_up.contains(&self.device_row) {
+            return Err(TransportError::StepUpRequired(StepUpChallenge {
+                acr_values: vec![STEP_UP_ACR.to_owned()],
+                max_age_secs: 300,
+            }));
+        }
+        state.teams.remove(&vault);
+        state.scopes.remove(&ScopeOwner::Team(vault));
+        Ok(())
     }
 
     async fn library(&self, team: TeamId, proof: DpopKey) -> Result<LibraryReadiness, TransportError> {

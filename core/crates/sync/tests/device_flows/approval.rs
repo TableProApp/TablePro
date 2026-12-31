@@ -14,7 +14,7 @@ use tablepro_sync::api::key_flows::{
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow, Table};
-use tablepro_sync::api::transport::{PulledRecord, RejectedCode};
+use tablepro_sync::api::transport::{PulledRecord, RejectedCode, TransportError};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
 use tablepro_sync_testing::service::ScopeOwner;
@@ -41,6 +41,71 @@ fn arrival(records: Vec<PulledRecord>) -> KeyArrival {
         order: ArrivalOrder::InOrder,
         in_force: None,
     }
+}
+
+// The server's limit holds every call back for the time it names, a request's included. The sheet reads as asking all
+// the while, and the request goes up once the wait is over.
+#[tokio::test]
+async fn a_request_the_server_s_limit_holds_back_waits_and_goes_up() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    n.pull().await;
+    let limited = TransportError::RateLimited {
+        retry_after_ms: Some(30_000),
+    };
+
+    n.wire.fail_next_push(limited.clone());
+    let request = n.service.request_approval().await.unwrap();
+    n.wire.fail_next_push(limited);
+    let held = n.service.approval_session(request).await.unwrap().phase;
+    let id = KeyRecordId::Request { request }.to_wire();
+    let sent_early = stored(&server, account, "key.request", &id).is_some();
+    let sent = n.service.approval_session(request).await.unwrap().phase;
+
+    assert_eq!((held, sent), (SessionPhase::Open, SessionPhase::Open));
+    assert!(!sent_early);
+    assert!(stored(&server, account, "key.request", &id).is_some());
+}
+
+// The approver's steps wait the same way. The choice and the match are saved before they are sent, so each reads as made
+// and goes up at a later read of the session.
+#[tokio::test]
+async fn an_approver_s_steps_the_server_s_limit_holds_back_wait_and_go_up() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let n = Device::new(&server, account, "dev_n").await;
+    n.pull().await;
+    let request = n.service.request_approval().await.unwrap();
+    a.pull().await;
+    let limited = TransportError::RateLimited {
+        retry_after_ms: Some(30_000),
+    };
+    let nonce = KeyRecordId::Sas {
+        request,
+        step: tablepro_keys::record_id::SasStep::Nonce,
+    }
+    .to_wire();
+
+    a.wire.fail_next_push(limited.clone());
+    let chosen = a.service.choose_request(request).await.unwrap().phase;
+    let sent_early = stored(&server, account, "key.sas", &nonce).is_some();
+    a.service.approval_session(request).await.unwrap();
+    let sent = stored(&server, account, "key.sas", &nonce).is_some();
+    n.pull().await;
+    n.words(request).await;
+    a.pull().await;
+    a.words(request).await;
+    a.wire.fail_next_push(limited);
+    let confirmed = a.service.confirm_session(request).await.unwrap().phase;
+    let approved = a.service.approval_session(request).await.unwrap().phase;
+
+    assert_eq!((chosen, sent_early, sent), (SessionPhase::Chosen, false, true));
+    assert_eq!((confirmed, approved), (SessionPhase::Confirmed, SessionPhase::Approved));
 }
 
 #[tokio::test]

@@ -638,7 +638,8 @@ pub(crate) async fn fetch_table_definition(
             let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
             place_column_checks(&create_statement, &names, column_checks(&checks)?)
         }
-        MySqlFlavour::MySql => Vec::new(),
+        // StarRocks keeps no CHECK_CONSTRAINTS the MariaDB way.
+        MySqlFlavour::MySql | MySqlFlavour::StarRocks => Vec::new(),
     };
     let mut columns: Vec<ColumnDefinition> = rows
         .iter()
