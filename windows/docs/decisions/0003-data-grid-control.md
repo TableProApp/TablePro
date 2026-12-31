@@ -123,7 +123,7 @@
 ## Consequences
 
 - Text, hit testing, high contrast, text scale, DPI, device loss, right to left and color fonts are ours to keep right; a TextBlock would do them. Each has a test or a gate check.
-- `TablePattern.ColumnHeaders` reads empty for clients on Windows App SDK 2.6.4: `CUIATableProviderWrapper::GetColumnHeaders` releases its SAFEARRAY before filling it. microsoft/microsoft-ui-xaml#11820 fixed it after 2.6.4. Until the SDK has it, a client reads a cell's headers from its TableItem (`ColumnHeaderItems`, `RowHeaderItems`), which reaches every column and row, and the headers in view from the tree.
+- `TablePattern.ColumnHeaders` reads empty for clients on Windows App SDK 2.6.4 and 2.6.5, which have the same WinUI source: `CUIATableProviderWrapper::GetColumnHeaders` releases its SAFEARRAY before filling it. microsoft/microsoft-ui-xaml#11820 fixed it after them. Until the SDK has it, a client reads a cell's headers from its TableItem (`ColumnHeaderItems`, `RowHeaderItems`), which reaches every column and row, and the headers in view from the tree.
 - The grid raises `SortRequested` and the host sorts: on the server, or with the core's sort of the rows held.
 - A UI in a right-to-left language would need the grid mirrored; only values read right to left today.
 - The gate runs WARP on hosted runners; no machine with a GPU is measured yet.
