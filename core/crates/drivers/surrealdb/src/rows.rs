@@ -101,6 +101,11 @@ pub(crate) fn count(result: &Json) -> u64 {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "fixtures build answers with json!; key order is irrelevant to the assertions"
+    )]
+
     use serde_json::json;
 
     use super::*;
