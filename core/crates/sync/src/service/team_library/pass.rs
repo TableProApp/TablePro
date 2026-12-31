@@ -8,7 +8,9 @@ use std::sync::Arc;
 use serde_json::Value;
 use tablepro_records::Kind;
 use tablepro_records::record_id::{library_ids_match, uuid_id};
-use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryQuestion, TeamLibrarySave};
+use tablepro_storage::{
+    TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryQuestion, TeamLibrarySave, TeamLibraryStore,
+};
 use uuid::Uuid;
 
 use super::super::{PassReport, ServiceSync, Session, begin};
@@ -111,11 +113,31 @@ impl ServiceSync {
             if !self.team_local(scope).await?.imports.is_empty() {
                 continue;
             }
-            self.forget_scope(scope).await?;
-            self.check_stop()?;
-            self.drop_library_rows(&[scope]).await?;
-            let team = scope.wire();
-            self.store_write(move |store| store.remove_team_blocking(&team)).await?;
+            self.update_local(scope, |local| local.leaving = true).await?;
+            self.drop_team(scope).await?;
+        }
+        Ok(())
+    }
+
+    async fn drop_team(&self, scope: ScopeName) -> Result<(), SyncError> {
+        self.check_stop()?;
+        self.forget_scope(scope).await?;
+        self.check_stop()?;
+        self.drop_library_rows(&[scope]).await?;
+        let team = scope.wire();
+        self.store_write(move |store| store.remove_team_blocking(&team)).await
+    }
+
+    // Before anything reads the team scopes: items whose rows are gone read as new ones never sent.
+    pub(in crate::service) async fn finish_leaving(&self) -> Result<(), SyncError> {
+        if self.team_library.attached.get().is_none() || self.team_library_off() {
+            return Ok(());
+        }
+        let locals = self.store_read(TeamLibraryStore::locals_blocking).await?;
+        for local in locals.iter().filter(|local| local.leaving) {
+            if let Ok(scope) = ScopeName::parse(&local.team_id) {
+                self.drop_team(scope).await?;
+            }
         }
         Ok(())
     }

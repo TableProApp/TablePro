@@ -29,20 +29,26 @@ pub(crate) fn array_text(elements: &[Value]) -> Result<String, &'static str> {
     Ok(format!("[{}]", texts.join(", ")))
 }
 
-// `{:?}` keeps the point or the exponent. As a whole number, -0 reads as 0 and 1e23 as an empty array.
-pub(crate) fn float_json(elements: &[Value]) -> Result<String, &'static str> {
-    let word = |float: f64, text: String| float_literal(float).map_or(text, |word| format!("\"{word}\""));
+pub(crate) fn float_array_json(elements: &[Value]) -> Result<String, &'static str> {
     let texts = elements
         .iter()
         .map(|element| match element {
-            Value::Array(inner) => float_json(inner),
+            Value::Array(inner) => float_array_json(inner),
             Value::Null => Ok("null".to_owned()),
-            Value::Float32(float) => Ok(word(f64::from(*float), format!("{float:?}"))),
-            Value::Float64(float) => Ok(word(*float, format!("{float:?}"))),
-            _ => Err(element.variant_name()),
+            _ => float_json(element).ok_or(element.variant_name()),
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(format!("[{}]", texts.join(", ")))
+}
+
+// `{:?}` keeps the point or the exponent. As a whole number, -0 reads as 0 and 1e23 as an empty array.
+pub(crate) fn float_json(value: &Value) -> Option<String> {
+    let (float, text) = match value {
+        Value::Float32(float) => (f64::from(*float), format!("{float:?}")),
+        Value::Float64(float) => (*float, format!("{float:?}")),
+        _ => return None,
+    };
+    Some(float_literal(float).map_or(text, |word| format!("\"{word}\"")))
 }
 
 // Control characters go as escapes, because a one-line editor drops a line break.

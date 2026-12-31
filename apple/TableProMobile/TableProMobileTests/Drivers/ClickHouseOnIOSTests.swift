@@ -80,10 +80,22 @@ struct ClickHouseOnIOSTests {
     @Test("A new row names only the columns it sets")
     func insertNamesOnlySetColumns() throws {
         let writes = try driver().insertWrites(
-            table: "events", schema: nil, columns: ["id", "name", "note"], values: [(column: "name", value: "x")]
+            table: "events", schema: nil, columns: ["id", "name", "note"], columnTypes: [:], values: [(column: "name", value: "x")]
         )
 
         #expect(writes.map(\.statement) == ["INSERT INTO `events` (`name`) VALUES (?)"])
+    }
+
+    @Test("A new row reaches the plugin with the column types, so a value that does not fit is refused")
+    func insertCarriesTheColumnTypes() {
+        let columns = [ColumnInfo(name: "hits", typeName: "UInt8", ordinalPosition: 0)]
+
+        #expect(throws: PluginRowWriteRefusal.self) {
+            _ = try RowInsertPlanner.batch(
+                table: "events", schema: nil, type: .clickhouse, driver: driver(), columns: columns,
+                rows: [PayloadRow(values: ["hits": .text("300")])]
+            )
+        }
     }
 
     @Test("String literals escape backslashes the way ClickHouse reads them")

@@ -196,7 +196,7 @@ impl ServiceSync {
             }
             (None, Some(error)) if retryable(error) => {
                 let row = self.scope_row(scope).await?.ok_or_else(|| error.clone())?;
-                if !listed(&row) {
+                if !listed(&row) || self.team_local(scope).await?.leaving {
                     return Err(TeamLibraryError::UnknownTeam.into());
                 }
                 Writer {

@@ -8626,8 +8626,11 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalsApproveAll.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
     <value>Applies every change listed on this computer</value>
   </data>
-  <data name="SyncApprovalsIntro.Text" xml:space="preserve">
+  <data name="SyncApprovalsIntro" xml:space="preserve">
     <value>These changes came from Team Library. They can change where a connection signs in, its Safe Mode, or what AI features send, so nothing here applies on this computer until you approve it.</value>
+  </data>
+  <data name="SyncApprovalsIntroInVaults" xml:space="preserve">
+    <value>These changes came from your vaults. They can change where a connection signs in, its Safe Mode, or what AI features send, so nothing here applies on this computer until you approve it.</value>
   </data>
   <data name="SyncApprovalsTeamLibrary" xml:space="preserve">
     <value>Team Library</value>
@@ -8639,6 +8642,14 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalsWaiting_other" xml:space="preserve">
     <value>{0:N0} Team Library changes need your approval</value>
     <comment>{0} is the number of Team Library items waiting for approval.</comment>
+  </data>
+  <data name="SyncApprovalsWaitingInVaults_one" xml:space="preserve">
+    <value>{0:N0} change in your vaults needs your approval</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncApprovalsWaitingInVaults_other" xml:space="preserve">
+    <value>{0:N0} changes in your vaults need your approval</value>
+    <comment>{0} is the number of changes.</comment>
   </data>
   <data name="SyncApprovalsApproving_one" xml:space="preserve">
     <value>Approving {0:N0} change...</value>
@@ -8677,6 +8688,22 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalChanged_TeamConnection" xml:space="preserve">
     <value>Changed Team Library connection</value>
+  </data>
+  <data name="SyncApprovalNew_TeamConnectionInVault" xml:space="preserve">
+    <value>New connection in {0}</value>
+    <comment>{0} is a vault's name.</comment>
+  </data>
+  <data name="SyncApprovalChanged_TeamConnectionInVault" xml:space="preserve">
+    <value>Changed connection in {0}</value>
+    <comment>{0} is a vault's name.</comment>
+  </data>
+  <data name="SyncApprovalNew_OtherInVault" xml:space="preserve">
+    <value>New item in {0}</value>
+    <comment>{0} is a vault's name.</comment>
+  </data>
+  <data name="SyncApprovalChanged_OtherInVault" xml:space="preserve">
+    <value>Changed item in {0}</value>
+    <comment>{0} is a vault's name.</comment>
   </data>
   <data name="SyncApprovalNew_Other" xml:space="preserve">
     <value>New item</value>

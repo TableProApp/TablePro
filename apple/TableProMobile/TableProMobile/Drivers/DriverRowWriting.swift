@@ -43,6 +43,7 @@ nonisolated protocol DriverRowWriting: DatabaseDriver {
         table: String,
         schema: String?,
         columns: [String],
+        columnTypes: [String: String],
         values: [(column: String, value: String?)]
     ) throws -> [PluginRowWrite]
 

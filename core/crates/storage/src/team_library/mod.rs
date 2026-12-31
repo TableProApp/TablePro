@@ -282,6 +282,9 @@ pub struct TeamLibraryLocal {
     pub tunnels_asked: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub moved_in: Vec<TeamLibraryRef>,
+    // Set before sync forgets a team the account lost, and gone with the team.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub leaving: bool,
 }
 
 impl TeamLibraryLocal {
