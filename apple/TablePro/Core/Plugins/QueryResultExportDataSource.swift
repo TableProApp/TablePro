@@ -71,23 +71,36 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         tableRows: TableRows,
         databaseType: DatabaseType,
         driver: DatabaseDriver?,
-        fillUnloaded: UnloadedValueFill? = nil
+        fillUnloaded: UnloadedValueFill? = nil,
+        selectedRowIDs: Set<RowID>? = nil
     ) {
         let quoting = Self.quoting(for: databaseType, driver: driver)
         let hasUnloaded = tableRows.hasUnloadedValues
+        let capacity = selectedRowIDs.map { min($0.count, tableRows.count) } ?? tableRows.count
         var rows: [[PluginCellValue]] = []
-        rows.reserveCapacity(tableRows.count)
+        rows.reserveCapacity(capacity)
         var exportDocuments: [RowExportDocument?] = []
-        exportDocuments.reserveCapacity(tableRows.count)
+        exportDocuments.reserveCapacity(capacity)
         var valueTypes: [[Int: String]] = []
-        valueTypes.reserveCapacity(tableRows.count)
+        valueTypes.reserveCapacity(capacity)
         var unloadedRows: [Int: UnloadedRow] = [:]
-        tableRows.forEachRow { index, row in
+        let appendRow: (Row) -> Void = { row in
+            let outputIndex = rows.count
             rows.append(Array(row.values))
             exportDocuments.append(tableRows.exportDocument(of: row.id))
             valueTypes.append(tableRows.valueTypes(of: row.id))
             if hasUnloaded {
-                unloadedRows[index] = tableRows.unloadedRow(withID: row.id)
+                unloadedRows[outputIndex] = tableRows.unloadedRow(withID: row.id)
+            }
+        }
+        if let selectedRowIDs {
+            for position in selectedRowIDs.compactMap({ tableRows.index(of: $0) }).sorted() {
+                guard let row = tableRows.materializedRow(at: position) else { continue }
+                appendRow(row)
+            }
+        } else {
+            tableRows.forEachRow { _, row in
+                appendRow(row)
             }
         }
         self.init(
@@ -295,6 +308,100 @@ final class QueryResultExportDataSource: PluginExportDataSource, @unchecked Send
         return zip(columns, columnTypeNames).filter { generated.contains(CatalogName($0.0)) }.map {
             PluginColumnInfo(name: $0.0, dataType: $0.1, isGenerated: true)
         }
+    }
+
+    func fetchTableDDL(table: String, databaseName: String) async throws -> String {
+        ""
+    }
+
+    // Held rows have no session to snapshot, so a format's BEGIN or COMMIT passes as a no-op.
+    func execute(query: String) async throws -> PluginQueryResult {
+        guard ExportSnapshotStatements.isTransactionStatement(query) else {
+            throw ExportError.exportFailed("Execute is not supported for in-memory query result export")
+        }
+        return ExportSnapshotStatements.noResult
+    }
+
+    func fetchDependentSequences(table: String, databaseName: String) async throws -> [PluginSequenceInfo] {
+        []
+    }
+
+    func fetchDependentTypes(table: String, databaseName: String) async throws -> [PluginEnumTypeInfo] {
+        []
+    }
+}
+
+/// Routes per-table export calls to each named result set's own `QueryResultExportDataSource`.
+final class MultiQueryResultExportDataSource: PluginExportDataSource, @unchecked Sendable {
+    private let dialectSource: QueryResultExportDataSource
+    private let sourcesByName: [String: QueryResultExportDataSource]
+    private let orderedSources: [QueryResultExportDataSource]
+
+    var databaseTypeId: String { dialectSource.databaseTypeId }
+    var lexicalFeatures: SQLLexicalFeatures { dialectSource.lexicalFeatures }
+
+    init(namedSources: [(name: String, dataSource: QueryResultExportDataSource)]) throws {
+        guard let first = namedSources.first else { throw ExportError.noTablesSelected }
+        // All sets belong to one connection, including when only its dialect is still available.
+        dialectSource = first.dataSource
+        var map: [String: QueryResultExportDataSource] = [:]
+        for entry in namedSources {
+            map[entry.name] = entry.dataSource
+        }
+        self.sourcesByName = map
+        self.orderedSources = namedSources.map(\.dataSource)
+    }
+
+    var unreadableTextWarnings: [String] {
+        orderedSources.flatMap(\.unreadableTextWarnings)
+    }
+
+    func streamRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        guard let source = sourcesByName[table] else {
+            return AsyncThrowingStream { $0.finish(throwing: ExportError.exportFailed("Unknown result set “\(table)”")) }
+        }
+        return source.streamRows(table: table, databaseName: databaseName)
+    }
+
+    func streamRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        guard let source = sourcesByName[object.name] else {
+            return AsyncThrowingStream {
+                $0.finish(throwing: ExportError.exportFailed("Unknown result set “\(object.name)”"))
+            }
+        }
+        return source.streamRows(for: object)
+    }
+
+    func streamExportRows(table: String, databaseName: String) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        guard let source = sourcesByName[table] else {
+            return AsyncThrowingStream { $0.finish(throwing: ExportError.exportFailed("Unknown result set “\(table)”")) }
+        }
+        return source.streamExportRows(table: table, databaseName: databaseName)
+    }
+
+    func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
+        guard let source = sourcesByName[object.name] else {
+            return AsyncThrowingStream {
+                $0.finish(throwing: ExportError.exportFailed("Unknown result set “\(object.name)”"))
+            }
+        }
+        return source.streamExportRows(for: object)
+    }
+
+    func fetchApproximateRowCount(table: String, databaseName: String) async throws -> Int? {
+        try await sourcesByName[table]?.fetchApproximateRowCount(table: table, databaseName: databaseName)
+    }
+
+    func quoteIdentifier(_ identifier: String) -> String {
+        dialectSource.quoteIdentifier(identifier)
+    }
+
+    func escapeStringLiteral(_ value: String) -> String {
+        dialectSource.escapeStringLiteral(value)
+    }
+
+    func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
+        try await sourcesByName[table]?.fetchColumns(table: table, databaseName: databaseName) ?? []
     }
 
     func fetchTableDDL(table: String, databaseName: String) async throws -> String {

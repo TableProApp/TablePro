@@ -36,6 +36,8 @@ internal final class VaultPageModel: ObservableObject {
     private static let logger = Logger(subsystem: "com.TablePro", category: "VaultPage")
 
     @Published private(set) var vault: VaultInfo?
+    // Its name, with a number when another vault of the team has that name too.
+    @Published private(set) var title = ""
     @Published private(set) var keyState: VaultKeyInfo?
     @Published private(set) var hasLoaded = false
     @Published private(set) var loadFailure: String?
@@ -137,7 +139,7 @@ internal final class VaultPageModel: ObservableObject {
 
     var note: VaultKeyNote? {
         guard let vault, vault.role != nil, hasSeat else { return nil }
-        let reader = VaultKeyReader(vaultName: vault.name, role: vault.role, owner: owner)
+        let reader = VaultKeyReader(vaultName: title, role: vault.role, owner: owner)
         let status = keys?.status
         guard let keyState else {
             return vault.isFirst ? status.flatMap { VaultText.note($0, for: reader, firstVaultOf: team.name) } : nil
@@ -185,7 +187,7 @@ internal final class VaultPageModel: ObservableObject {
             guard current == generation else { return }
             let found = list?.vaults.first { $0.id == vaultID }
             loadFailure = nil
-            show(found)
+            show(found, title: VaultTitles.of(list?.vaults ?? [])[vaultID])
         } catch {
             guard current == generation else { return }
             loadFailure = VaultText.failure(error)
@@ -209,7 +211,7 @@ internal final class VaultPageModel: ObservableObject {
         if paused != isPaused { isPaused = paused }
     }
 
-    private func show(_ found: VaultInfo?) {
+    private func show(_ found: VaultInfo?, title: String?) {
         guard let found else {
             // It was here before, so someone deleted it or took this person out.
             if vault != nil { isGone = true }
@@ -218,11 +220,13 @@ internal final class VaultPageModel: ObservableObject {
         if name.isEmpty || name == vault?.name {
             name = found.name
         }
-        let isNew = vault?.role != found.role || vault?.name != found.name || vault == nil
+        let title = title ?? found.name
+        let isNew = vault?.role != found.role || self.title != title || vault == nil
         vault = found
+        self.title = title
         guard isNew else { return }
         keys = found.role.map { role in
-            makeKeys(TeamKeysTeam(id: found.id, name: found.name, role: role, vaultOf: team.name))
+            makeKeys(TeamKeysTeam(id: found.id, name: title, role: role, vaultOf: team.name))
         }
         if found.role == nil { keyState = nil }
     }
@@ -230,9 +234,9 @@ internal final class VaultPageModel: ObservableObject {
     // MARK: - Changing
 
     func rename() async {
-        guard canRename, let vault else { return }
+        guard canRename, vault != nil else { return }
         let typed = trimmedName
-        let renamed = await perform(.renaming, failureTitle: String(format: String(localized: "Couldn't Rename “%@”"), vault.name)) { [service, vaultID] in
+        let renamed = await perform(.renaming, failureTitle: String(format: String(localized: "Couldn't Rename “%@”"), title)) { [service, vaultID] in
             try await service.renameVault(vault: vaultID, name: typed)
         }
         // The server drops what a name can't hold, so the list's own spelling shows.

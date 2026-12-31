@@ -23,6 +23,8 @@ final class StreamingQueryExportDataSource: PluginExportDataSource, @unchecked S
     private let unreadableText: UnreadableTextTally
     // The rules a masking layer applies to these rows after they leave here.
     private let maskingPolicy: MaskingPolicy
+    private let sourceTableName: String?
+    private let generatedColumns: Set<String>
 
     private static let logger = Logger(subsystem: "com.TablePro", category: "StreamingQueryExport")
 
@@ -41,10 +43,14 @@ final class StreamingQueryExportDataSource: PluginExportDataSource, @unchecked S
         driver: DatabaseDriver,
         databaseType: DatabaseType,
         safeModeIsReadOnly: Bool = false,
-        maskingPolicy: MaskingPolicy = .none
+        maskingPolicy: MaskingPolicy = .none,
+        sourceTableName: String? = nil,
+        generatedColumns: Set<String> = []
     ) {
         self.query = query
         self.maskingPolicy = maskingPolicy
+        self.sourceTableName = sourceTableName
+        self.generatedColumns = generatedColumns
         self.unreadableText = UnreadableTextTally(databaseType: databaseType)
         self.safeModeIsReadOnly = safeModeIsReadOnly
         self.driver = driver
@@ -70,7 +76,7 @@ final class StreamingQueryExportDataSource: PluginExportDataSource, @unchecked S
         let cut = ExportRowCut<PluginStreamElement>.reporting(rows, engineCeiling: nil) { limit in
             rowCut.withLock { $0 = limit }
         }
-        return unreadableText.counting(cut, table: table, rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: nil))
+        return unreadableText.counting(cut, table: table, rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: sourceTableName))
     }
 
     func streamExportRows(for object: PluginExportTable) -> AsyncThrowingStream<PluginExportStreamElement, Error> {
@@ -83,7 +89,7 @@ final class StreamingQueryExportDataSource: PluginExportDataSource, @unchecked S
         let cut = ExportRowCut<PluginExportStreamElement>.reporting(rows, engineCeiling: nil) { limit in
             rowCut.withLock { $0 = limit }
         }
-        return unreadableText.counting(cut, table: table, rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: nil))
+        return unreadableText.counting(cut, table: table, rewriteFor: UnreadableTextTally.masked(by: maskingPolicy, table: sourceTableName))
     }
 
     func fetchApproximateRowCount(table: String, databaseName: String) async throws -> Int? {
@@ -98,11 +104,20 @@ final class StreamingQueryExportDataSource: PluginExportDataSource, @unchecked S
         driver.escapeStringLiteral(value)
     }
 
+    func fetchColumns(table: String, databaseName: String) async throws -> [PluginColumnInfo] {
+        generatedColumns.sorted().map {
+            PluginColumnInfo(name: $0, dataType: "", isGenerated: true)
+        }
+    }
+
     func fetchTableDDL(table: String, databaseName: String) async throws -> String {
         ""
     }
 
     func execute(query: String) async throws -> PluginQueryResult {
+        guard !ExportSnapshotStatements.isTransactionStatement(query) else {
+            return ExportSnapshotStatements.noResult
+        }
         let result = try await driver.execute(query: query)
         var mapped = PluginQueryResult(
             columns: result.columns,

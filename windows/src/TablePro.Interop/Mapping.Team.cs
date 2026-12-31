@@ -15,7 +15,9 @@ internal static partial class Mapping
         team.Encryption is { } encryption ? Encryption(encryption) : null,
         team.Access is { } access ? Access(access) : null,
         checked((int)team.UnreadableItems),
-        checked((int)team.WaitingItems));
+        checked((int)team.WaitingItems),
+        team.VaultOf,
+        team.VaultName);
 
     public static TeamItem Item(Native.TeamLibraryItemInfo item) => new(
         Kind(item.Kind),

@@ -384,6 +384,14 @@ struct TableRows: Sendable {
         return all
     }
 
+    // `table` is the one table every column is from. Without it, a name the statement gave can only add masking.
+    @discardableResult
+    mutating func addMasks(of policy: MaskingPolicy, table: String?) -> Delta {
+        let tables = table.map { [$0] } ?? [exportTable, nil]
+        let masks = policy.columnMasks(tables: tables, columns: columns, columnTypes: columnTypes)
+        return addMasks(masks, policy: policy, table: table ?? exportTable)
+    }
+
     /// Masks the held values of every column `incoming` adds. A column already masked keeps its mask, since the
     /// value under it is gone until the next fetch.
     @discardableResult

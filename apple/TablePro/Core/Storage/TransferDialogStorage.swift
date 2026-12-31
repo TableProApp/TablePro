@@ -12,6 +12,7 @@ final class TransferDialogStorage: Sendable {
 
     private enum Keys {
         static let lastExportFormatId = "com.TablePro.export.dialog.lastFormatId"
+        static let lastResultsExportFormatId = "com.TablePro.export.dialog.lastResultsFormatId"
         static let lastImportEncoding = "com.TablePro.import.dialog.lastEncoding"
     }
 
@@ -19,12 +20,12 @@ final class TransferDialogStorage: Sendable {
         self.defaults = userDefaults
     }
 
-    func loadLastExportFormatId() -> String? {
-        defaults.string(forKey: Keys.lastExportFormatId)
+    func loadLastExportFormatId(forResults: Bool = false) -> String? {
+        defaults.string(forKey: forResults ? Keys.lastResultsExportFormatId : Keys.lastExportFormatId)
     }
 
-    func saveLastExportFormatId(_ formatId: String) {
-        defaults.set(formatId, forKey: Keys.lastExportFormatId)
+    func saveLastExportFormatId(_ formatId: String, forResults: Bool = false) {
+        defaults.set(formatId, forKey: forResults ? Keys.lastResultsExportFormatId : Keys.lastExportFormatId)
     }
 
     func loadLastImportEncoding() -> ImportEncoding {

@@ -12,9 +12,9 @@ extension MainContentCoordinator {
         (services.databaseManager.session(for: connectionId)?.connection ?? connection).maskingPolicy
     }
 
-    func columnMasks(forTabId tabId: UUID, table: String?, columns: [String], columnTypes: [ColumnType]) -> ColumnMasks {
+    func columnMasks(forTabId tabId: UUID, tables: [String?], columns: [String], columnTypes: [ColumnType]) -> ColumnMasks {
         if tabManager.tabs.first(where: { $0.id == tabId })?.revealsMaskedValues == true { return .none }
-        return maskingPolicy.columnMasks(table: table, columns: columns, columnTypes: columnTypes)
+        return maskingPolicy.columnMasks(tables: tables, columns: columns, columnTypes: columnTypes)
     }
 
     func exportMaskingPolicy(forTabId tabId: UUID) -> MaskingPolicy {
@@ -77,11 +77,10 @@ extension MainContentCoordinator {
         for tab in tabManager.tabs where !tab.revealsMaskedValues {
             let table = tab.tabType == .table ? tab.tableContext.tableName : nil
             mutateActiveTableRows(for: tab.id) { rows in
-                rows.addMasks(policy.columnMasks(table: table, columns: rows.columns, columnTypes: rows.columnTypes), policy: policy, table: table)
+                rows.addMasks(of: policy, table: table)
             }
             for resultSet in tab.display.resultSets {
-                let rows = resultSet.tableRows
-                resultSet.tableRows.addMasks(policy.columnMasks(table: nil, columns: rows.columns, columnTypes: rows.columnTypes), policy: policy)
+                resultSet.tableRows.addMasks(of: policy, table: nil)
             }
         }
     }

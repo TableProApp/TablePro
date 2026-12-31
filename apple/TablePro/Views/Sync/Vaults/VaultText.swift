@@ -579,18 +579,25 @@ internal enum VaultText {
 
     // Nil for someone who opens the vault: only what is in the way is said.
     static func status(of member: VaultMemberInfo, keys: TeamMemberKeys?, teamName: String) -> String? {
+        let isYou = member.person.isSelf
         guard member.hasSeat else {
             return String(
-                format: String(localized: "No seat in “%1$@”, so the vault is closed to them. With a seat they have “%2$@” again."),
+                format: isYou
+                    ? String(localized: "No seat in “%1$@”, so the vault is closed to you. With a seat you have “%2$@” again.")
+                    : String(localized: "No seat in “%1$@”, so the vault is closed to them. With a seat they have “%2$@” again."),
                 teamName,
                 roleName(member.role)
             )
         }
-        guard member.hasKeys else { return String(localized: "Hasn't set up their keys") }
+        let noKeys = isYou ? String(localized: "You haven't set up your keys") : String(localized: "Hasn't set up their keys")
+        guard member.hasKeys else { return noKeys }
         switch keys?.status {
         case nil, .holder: return nil
-        case .awaitingConfirmation: return String(localized: "Can't open it until someone confirms them")
-        case .noKeys: return String(localized: "Hasn't set up their keys")
+        case .awaitingConfirmation:
+            return isYou
+                ? String(localized: "You can't open it until someone confirms you")
+                : String(localized: "Can't open it until someone confirms them")
+        case .noKeys: return noKeys
         case .alert: return String(localized: "Keys changed")
         case .wordsDiffer: return String(localized: "Their words or keys didn't match on one of your devices")
         case .updateNeeded: return String(localized: "May use a newer TablePro. Update this Mac to share keys with this person.")
@@ -599,17 +606,15 @@ internal enum VaultText {
 
     // MARK: - Questions
 
-    static func removal(of person: String, from vault: String, team: String) -> (title: String, message: String) {
+    static func removal(of person: String, from vault: String) -> (title: String, message: String) {
         (
             String(format: String(localized: "Remove %1$@ from “%2$@”?"), person, vault),
             String(
                 format: String(localized: """
-                    The vault goes from the devices of %1$@ once those sync. Until the vault's key has changed, they may still be able to \
-                    read what's new in it. They stay in “%2$@”. What they already read or copied can't be taken back, so change the \
-                    passwords they could see: this page lists them next.
+                    %@'s devices drop the vault at their next sync. Until its key has changed, they may still read what's new in it. \
+                    Change the passwords they could see: this page lists them next.
                     """),
-                person,
-                team
+                person
             )
         )
     }
@@ -703,7 +708,7 @@ internal enum VaultText {
         )
     }
 
-    static func leaving(vault: String, team: String, unsent: Int?, isOnlyHolder: Bool) -> (title: String, message: String) {
+    static func leaving(vault: String, unsent: Int?, isOnlyHolder: Bool) -> (title: String, message: String) {
         var parts: [String] = []
         if isOnlyHolder {
             parts.append(String(localized: """
@@ -711,14 +716,11 @@ internal enum VaultText {
                 passwords again.
                 """))
         }
-        let gone = String(
-            format: String(localized: """
-                The vault's connections, queries and saved passwords go from your lists, and from your other devices once those sync. \
-                You stay in “%@”, and your own connections and queries stay.
-                """),
-            team
-        )
-        let back = String(localized: "Everyone else keeps the vault. To come back, someone with “Can manage” has to add you.")
+        // Not "leave this Mac": its copy stays while a change is unsent.
+        let gone = String(localized: """
+            Its connections, queries and saved passwords leave your lists now and your other devices at their next sync.
+            """)
+        let back = String(localized: "Someone with “Can manage” has to add you again.")
         parts.append(isOnlyHolder ? gone : gone + " " + back)
         keptNote(unsent).map { parts.append($0) }
         return (String(format: String(localized: "Leave “%@”?"), vault), parts.joined(separator: "\n\n"))
@@ -747,8 +749,8 @@ internal enum VaultText {
         }
         return String(
             format: String(localized: """
-                %1$@ owns the team, so %1$@ can open this vault too. Until %1$@ or someone you add has its key, you're the only one: if you \
-                leave before that, what is in it is lost.
+                %@ owns the team and can open this vault too. Until they or someone you add has its key, only you can open it. If you \
+                leave before that, everything in it is lost.
                 """),
             name(owner)
         )

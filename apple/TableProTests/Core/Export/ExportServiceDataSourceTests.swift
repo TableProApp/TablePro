@@ -9,6 +9,16 @@ import Testing
 
 @testable import TablePro
 
+private final class PhoneDriver: PluginDriverStub, @unchecked Sendable {
+    func streamRows(query: String, context: PluginStatementContext) -> AsyncThrowingStream<PluginStreamElement, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.yield(.header(PluginStreamHeader(columns: ["phone"], columnTypeNames: ["text"])))
+            continuation.yield(.rows([["5551234"]]))
+            continuation.finish()
+        }
+    }
+}
+
 private final class TwoRowDataSource: PluginExportDataSource, @unchecked Sendable {
     let databaseTypeId = DataSourceExportRequest.dataFileTypeId
 
@@ -101,6 +111,94 @@ struct ExportServiceDataSourceTests {
         config.formatId = formatId
         config.fileName = "orders"
         return config
+    }
+
+    @Test("A streamed table uses its own masks even when the INSERT names another table")
+    func streamedTableMatchesCurrentPage() async throws {
+        var connection = TestFixtures.makeConnection(type: .sqlite)
+        connection.maskingRules = [
+            MaskingRule(pattern: "customers.phone", style: .lastFour),
+            MaskingRule(pattern: "employees.phone", style: .full)
+        ]
+        let driver = PluginDriverAdapter(connection: connection, pluginDriver: PhoneDriver())
+        let format = LineWritingFormat()
+        let service = ExportService(driver: driver, databaseType: .sqlite) { _ in format }
+        service.executionGate = AlwaysAllowGate()
+        var options = config(formatId: "sql")
+        options.tableName = "customers"
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let rows = TableRows.from(
+            queryRows: [["5551234"]], columns: ["phone"], columnTypes: [.text(rawType: "text")],
+            masks: connection.maskingPolicy.columnMasks(table: "employees", columns: ["phone"], typeNames: ["text"])
+        )
+        try await service.exportQueryResults(tableRows: rows, config: options, to: url)
+        let currentPage = try String(contentsOf: url, encoding: .utf8)
+        #expect(currentPage.contains(MaskedValue.bullets))
+        try await service.exportStreamingQuery(
+            query: "SELECT phone FROM employees", maskedAs: ["employees", nil], config: options, to: url
+        )
+        #expect(format.receivedTables.first?.name == "customers")
+        #expect(try String(contentsOf: url, encoding: .utf8) == currentPage)
+    }
+
+    @Test("A re-run masks a column by name where the statement's one table has no rule for it")
+    func streamedColumnFromElsewhereIsMasked() async throws {
+        var connection = TestFixtures.makeConnection(type: .sqlite)
+        connection.maskingRules = [MaskingRule(pattern: "employees.phone", style: .full)]
+        let format = LineWritingFormat()
+        let service = ExportService(
+            driver: PluginDriverAdapter(connection: connection, pluginDriver: PhoneDriver()), databaseType: .sqlite
+        ) { _ in format }
+        service.executionGate = AlwaysAllowGate()
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        try await service.exportStreamingQuery(
+            query: "SELECT phone FROM staff_view", maskedAs: ["staff_view", nil], config: config(), to: url
+        )
+        #expect(try String(contentsOf: url, encoding: .utf8).contains(MaskedValue.bullets))
+
+        try await service.exportStreamingQuery(
+            query: "SELECT phone FROM customers", maskedAs: ["customers"], config: config(), to: url
+        )
+        #expect(try !String(contentsOf: url, encoding: .utf8).contains(MaskedValue.bullets))
+    }
+
+    @Test("Parquet routes colliding file names to distinct results without changing SQL targets")
+    func perTableFileNames() async throws {
+        let format = LineWritingFormat()
+        let service = ExportService(queryResultsDriver: nil, databaseType: .sqlite) { _ in format }
+        let names = ["a/b", "a_b", "RESULT_1", "result_1"]
+        let sets = names.map { name in
+            let rows = TableRows.from(queryRows: [[.text(name)]], columns: ["v"], columnTypes: [.text(rawType: "text")])
+            return QueryResultExportNamedSet(name: name, tableRows: rows)
+        }
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await service.exportQueryResultSets(sets, config: config(formatId: "sql"), to: url)
+        #expect(format.receivedTables.map(\.name) == names)
+        let singleFile = try String(contentsOf: url, encoding: .utf8)
+
+        try await service.exportQueryResultSets(sets, config: config(formatId: "parquet"), to: url)
+        let files = format.receivedTables.map { $0.name.replacingOccurrences(of: "/", with: "_").lowercased() }
+        #expect(Set(files).count == names.count)
+        #expect(try String(contentsOf: url, encoding: .utf8) == singleFile)
+    }
+
+    @Test("Offline MySQL results share the same identifier and literal quoting for one or many sets")
+    func offlineMultiResultQuoting() async throws {
+        let format = LineWritingFormat()
+        let service = ExportService(queryResultsDriver: nil, databaseType: .mysql) { _ in format }
+        let rows = TableRows.from(queryRows: [[#"C:\temp"#]], columns: ["path"], columnTypes: [.text(rawType: "text")])
+        let url = temporaryURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await service.exportQueryResults(tableRows: rows, config: config(), to: url)
+        let single = try String(contentsOf: url, encoding: .utf8)
+        #expect(single == "`path`\n'C:\\\\temp'")
+        let sets = ["one", "two"].map { QueryResultExportNamedSet(name: $0, tableRows: rows) }
+        try await service.exportQueryResultSets(sets, config: config(), to: url)
+        #expect(try String(contentsOf: url, encoding: .utf8) == [single, single].joined(separator: "\n"))
     }
 
     @Test("A data source handed to the service streams its rows into the chosen format's file")

@@ -94,7 +94,7 @@ public sealed class QueryMoveFlow
         }
 
         var createsKeys = request.To.TeamId is { } team
-            && _library.Team(team) is { Access: TeamAccess.NoTeamKey, Role: TeamRole.Owner };
+            && _library.Team(team) is { } to && TeamLibraryModel.CreatesFirstKey(to);
         if (!await _view.ConfirmMoveAsync(request, createsKeys).ConfigureAwait(true)
             || (await RunAsync(request, destination).ConfigureAwait(true)).Moved is not { } moved)
         {

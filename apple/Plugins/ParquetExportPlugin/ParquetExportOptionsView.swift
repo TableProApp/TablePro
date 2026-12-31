@@ -22,7 +22,7 @@ struct ParquetExportOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 130, alignment: .trailing)
             }
             .help("Snappy is what every Parquet reader supports. Zstd is smaller and needs a reader built with it.")
 
@@ -36,7 +36,7 @@ struct ParquetExportOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 130, alignment: .trailing)
             }
             .help("Larger groups compress better and cost more memory to read")
 

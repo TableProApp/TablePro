@@ -56,7 +56,9 @@ struct ResultRowsBuildOffMainTests {
     @Test("A first page built off the main actor is installed without another pass over its rows")
     func firstPageAdoptsThePreparedRows() async {
         let tab = addUsersTab()
-        let shape = fixture.coordinator.phase1RowShape(tabId: tab.id, tableName: "users", columns: Self.columns, columnTypes: Self.types)
+        let shape = fixture.coordinator.phase1RowShape(
+            tabId: tab.id, tableName: "users", sql: "SELECT * FROM users", columns: Self.columns, columnTypes: Self.types
+        )
         let prepared = await TableRows.preparing(Self.fetched, shape: shape)
 
         let installed = load(prepared, into: tab)
@@ -113,6 +115,80 @@ struct ResultRowsBuildOffMainTests {
 
         #expect(Self.address(of: resultSet.tableRows.rows) != Self.address(of: built.prepared.rows))
         #expect(resultSet.tableRows.value(at: 0, column: 1) == .text("j•••@example.com"))
+    }
+
+    // Each column could come from the subquery, so the table after FROM no longer decides which rules apply.
+    @Test("A subquery's column is masked in the grid and in the export of every row", arguments: [
+        ("SELECT (SELECT email FROM users LIMIT 1) AS email FROM orders", true),
+        ("SELECT id, email FROM orders", false)
+    ])
+    func subqueryColumnsMatchByName(_ sql: String, _ isMasked: Bool) async throws {
+        var connection = TestFixtures.makeConnection(database: "shop")
+        connection.maskingRules = [MaskingRule(pattern: "users.email", style: .email)]
+        let fixture = CoordinatorFixture(connection: connection)
+        let tab = fixture.addTab(QueryTab(title: "Query", query: sql, tabType: .query))
+        let runner: QueryExecutionCoordinator = fixture.coordinator.queryExecutionCoordinator
+        let result = ScriptAnsweringDriver.resultSet(columns: Self.columns, rows: [["1", "jane@example.com"]])
+
+        let shape = fixture.coordinator.phase1RowShape(
+            tabId: tab.id, tableName: "orders", sql: sql, columns: Self.columns, columnTypes: Self.types
+        )
+        #expect(shape.masks.isMasked(1) == isMasked)
+        #expect(shape.exportTable == "orders")
+
+        let build = await runner.buildStatementRows([(sql: sql, result: result)], tabId: tab.id)
+        let built = try #require(build.statement(at: 0, readBy: fixture.coordinator.tableNameReading))
+        #expect(built.tableName == "orders")
+        let resultSet = runner.makeStatementResultSet(
+            result: result, sql: sql, index: 0, baseQuery: nil, tabId: tab.id, built: built
+        )
+        #expect(resultSet.tableRows.masks.isMasked(1) == isMasked)
+        #expect(Self.address(of: resultSet.tableRows.rows) == Self.address(of: built.prepared.rows))
+
+        var cut = tab
+        cut.pagination.hasMoreRows = true
+        cut.pagination.setBaseQueryForMore(sql, parameterValues: nil)
+        fixture.coordinator.setActiveTableRows(resultSet.tableRows, for: tab.id)
+        let every = fixture.coordinator.resultExportRequest(for: cut).scope(withId: QueryResultExportScopeID.all)
+        guard case .streamingQuery(_, let maskedAs, _)? = every?.source else {
+            Issue.record("Missing streaming scope")
+            return
+        }
+        #expect(connection.maskingPolicy.columnMasks(tables: maskedAs, columns: Self.columns, typeNames: [nil, nil]).isMasked(1))
+    }
+
+    // Matched by column name alone, the first rule wins, and it can be the weaker one.
+    @Test("A subquery never picks a weaker rule than the table's own", arguments: [true, false])
+    func subqueryKeepsTheStricterRule(_ weakerFirst: Bool) async throws {
+        let weaker = MaskingRule(pattern: "users.email", style: .lastFour)
+        let stricter = MaskingRule(pattern: "orders.email", style: .full)
+        var connection = TestFixtures.makeConnection(database: "shop")
+        connection.maskingRules = weakerFirst ? [weaker, stricter] : [stricter, weaker]
+        let fixture = CoordinatorFixture(connection: connection)
+        let sql = "SELECT id, email FROM orders WHERE id IN (SELECT order_id FROM users)"
+        let tab = fixture.addTab(QueryTab(title: "Query", query: sql, tabType: .query))
+        let runner: QueryExecutionCoordinator = fixture.coordinator.queryExecutionCoordinator
+        let result = ScriptAnsweringDriver.resultSet(columns: Self.columns, rows: [["1", "jane@example.com"]])
+
+        let shape = fixture.coordinator.phase1RowShape(
+            tabId: tab.id, tableName: "orders", sql: sql, columns: Self.columns, columnTypes: Self.types
+        )
+        #expect(shape.masks.styles == [1: .full])
+
+        let build = await runner.buildStatementRows([(sql: sql, result: result)], tabId: tab.id)
+        let built = try #require(build.statement(at: 0, readBy: fixture.coordinator.tableNameReading))
+        let resultSet = runner.makeStatementResultSet(
+            result: result, sql: sql, index: 0, baseQuery: nil, tabId: tab.id, built: built
+        )
+        #expect(resultSet.tableRows.masks.styles == [1: .full])
+
+        // The same rules saved after the rows were loaded.
+        var loaded = TableRows.from(
+            queryRows: [["1", "jane@example.com"]], columns: Self.columns, columnTypes: Self.types, exportTable: "orders"
+        )
+        loaded.addMasks(of: connection.maskingPolicy, table: nil)
+        #expect(loaded.masks.styles == [1: .full])
+        #expect(loaded.rowShape.exportTable == "orders")
     }
 
     @Test("Table names read under another session schema are not used")

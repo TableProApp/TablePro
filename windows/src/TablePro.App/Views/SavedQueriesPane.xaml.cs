@@ -153,6 +153,7 @@ public sealed partial class SavedQueriesPane : UserControl
 
         var library = ShownLibrary;
         var teams = library?.Teams ?? [];
+        var inVaults = library?.HasVaults == true;
         var rows = QueryLibraryTree.Build(_list, teams, library?.Moves ?? QueryMoveList.Empty);
         ShowMoveCommands(teams.Count > 0);
         EmptyText.Visibility = rows.Count == 0 && _store is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -169,7 +170,7 @@ public sealed partial class SavedQueriesPane : UserControl
         _rows = rows;
         var rebuild = ++_rebuild;
         _rebuilding = true;
-        if (RowList.Merge(QueryTree, Items, [.. rows.Select(row => ToItem(row, teams.Count == 1))], NewFolderButton) is { } focus)
+        if (RowList.Merge(QueryTree, Items, [.. rows.Select(row => ToItem(row, teams.Count, inVaults))], NewFolderButton) is { } focus)
         {
             _restoring = _restoring with { Focus = focus.Over(_restoring.Focus) };
         }
@@ -254,12 +255,12 @@ public sealed partial class SavedQueriesPane : UserControl
         });
     }
 
-    private static SavedQueryItem ToItem(QueryRow row, bool onlyTeam)
+    private static SavedQueryItem ToItem(QueryRow row, int teams, bool inVaults)
     {
-        var item = new SavedQueryItem(row, onlyTeam);
+        var item = new SavedQueryItem(row, onlyTeam: teams == 1 && !inVaults, inVaults);
         foreach (var child in row.Children)
         {
-            item.Children.Add(ToItem(child, onlyTeam));
+            item.Children.Add(ToItem(child, teams, inVaults));
         }
 
         return item;
@@ -661,7 +662,7 @@ public sealed partial class SavedQueryItem : INotifyPropertyChanged, IMergedRow<
     private static readonly FontFamily Monospace = new("Cascadia Mono, Consolas, Courier New");
 
     // OnlyTeam: the one team there is reads as Team Library, and several read by their names.
-    internal SavedQueryItem(QueryRow row, bool onlyTeam)
+    internal SavedQueryItem(QueryRow row, bool onlyTeam, bool inVaults)
     {
         Row = row;
         Title = row switch
@@ -676,7 +677,9 @@ public sealed partial class SavedQueryItem : INotifyPropertyChanged, IMergedRow<
             { Query: { } query } => SavedQueryText.FirstLine(query.Sql),
             { TeamQuery: { } shared } => TeamText.Changed(shared.UpdatedBy, shared.UpdatedAt),
             { Kind: QueryRowKind.Section, Team: null, Children.Count: 0 } => Strings.Get("MyQueriesEmpty"),
-            { Team: { } team, Children.Count: 0 } when TeamLibraryNotices.Of(team) is null => Strings.Get("TeamNoQueries"),
+            { Team: { } team } when inVaults && !team.TakesChanges => Strings.Get("VaultReadOnly"),
+            { Team: { } team, Children.Count: 0 } when TeamLibraryNotices.Of(team) is null =>
+                Strings.Get(inVaults ? "VaultNoQueries" : "TeamNoQueries"),
             { Team: { } team } => TeamEncryptionText.Short(team),
             _ => string.Empty,
         };

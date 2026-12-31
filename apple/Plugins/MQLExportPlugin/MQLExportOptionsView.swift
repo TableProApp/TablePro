@@ -32,7 +32,7 @@ struct MQLExportOptionsView: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 130)
+                .frame(width: 130, alignment: .trailing)
             }
             .help(String(localized: "Maximum documents per batch. Large documents use smaller batches to fit the server limit.", bundle: .main))
         }

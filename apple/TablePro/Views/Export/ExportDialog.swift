@@ -24,7 +24,8 @@ struct ExportDialog: View {
     @State private var phase: Phase = .form
     @State private var suppressesSuccess = false
     @State private var exportStartedAt: ContinuousClock.Instant?
-    @State private var exportedFileURL: URL?
+    // Empty until an export finishes, and after a copy to the clipboard.
+    @State private var exportedFiles: [URL] = []
     @State private var settingsSnapshot: PluginSettingsSnapshot?
     @State private var exportSucceeded = false
 
@@ -50,7 +51,7 @@ struct ExportDialog: View {
         let task: Task<Void, Never>
     }
 
-    @State private var dataSourceScopeId: String?
+    @State private var rowChoiceId: String?
 
     @State private var profiles: [ExportProfile] = []
     @State private var profileName = ""
@@ -85,24 +86,18 @@ struct ExportDialog: View {
         !mode.listsDatabaseObjects
     }
 
-    private var dataSourceRequest: DataSourceExportRequest? {
-        guard case .dataSource(let request) = mode else { return nil }
-        return request
+    private var rowChoice: ExportRowChoice? {
+        mode.rowChoices.first { $0.id == rowChoiceId }
     }
 
-    private var selectedDataSourceScope: DataSourceExportScope? {
-        dataSourceRequest?.scope(withId: dataSourceScopeId)
+    // Nil for a data source, which isn't read from a connection.
+    private var resultSource: QueryResultExportSource? {
+        guard case .queryResult(let request) = mode else { return nil }
+        return request.scope(withId: rowChoiceId)?.source
     }
 
-    private var singleResultRowCount: Int? {
-        switch mode {
-        case .queryResults(_, let tableRows, _, _, _):
-            return tableRows.count
-        case .dataSource:
-            return selectedDataSourceScope?.rowCount
-        case .tables, .streamingQuery:
-            return nil
-        }
+    private var dialogTitle: String {
+        exportsSingleResult ? String(localized: "Export Results") : String(localized: "Export")
     }
 
     private var preselection: ExportPreselection {
@@ -120,10 +115,12 @@ struct ExportDialog: View {
     // MARK: - Body
 
     var body: some View {
-        TransferScaffold(String(localized: "Export"), stage: stage) {
+        TransferScaffold(dialogTitle, lead: mode.resultTitle, stage: stage) {
             formContent
         } status: {
-            if !exportsSingleResult {
+            if exportsSingleResult {
+                copyButton
+            } else {
                 profileMenu
             }
         } actions: {
@@ -164,7 +161,7 @@ struct ExportDialog: View {
             let available = availableFormats
             if let initialFormatId, available.contains(where: { type(of: $0).formatId == initialFormatId }) {
                 config.formatId = initialFormatId
-            } else if let lastFormatId = TransferDialogStorage.shared.loadLastExportFormatId(),
+            } else if let lastFormatId = TransferDialogStorage.shared.loadLastExportFormatId(forResults: exportsSingleResult),
                       available.contains(where: { type(of: $0).formatId == lastFormatId }) {
                 config.formatId = lastFormatId
             } else if !available.contains(where: { type(of: $0).formatId == config.formatId }),
@@ -172,7 +169,8 @@ struct ExportDialog: View {
                 config.formatId = type(of: first).formatId
             }
             captureSettingsSnapshot()
-            dataSourceScopeId = dataSourceRequest?.initialScope?.id
+            rowChoiceId = mode.initialRowChoiceId
+            config.tableName = mode.suggestedFileName ?? ""
             if case .tables(let connection, _) = mode {
                 profiles = ExportProfileStorage.shared.profiles(for: connection.id)
             }
@@ -214,24 +212,22 @@ struct ExportDialog: View {
         }
     }
 
+    @ViewBuilder
     private var formContent: some View {
-        HStack(spacing: 0) {
-            if !exportsSingleResult {
+        if exportsSingleResult {
+            resultForm
+        } else {
+            let dialogWidth = leftPanelWidth + Self.optionsPanelWidth
+            HStack(spacing: 0) {
                 tableSelectionView
                     .frame(minWidth: leftPanelWidth, maxWidth: .infinity)
-
                 Divider()
+                exportOptionsView
+                    .frame(width: Self.optionsPanelWidth)
             }
-
-            exportOptionsView
-                .frame(width: Self.optionsPanelWidth)
+            .frame(minHeight: 320, idealHeight: 420, maxHeight: .infinity)
+            .frame(minWidth: dialogWidth, idealWidth: dialogWidth, maxWidth: .infinity)
         }
-        .frame(minHeight: 320, idealHeight: 420, maxHeight: .infinity)
-        .frame(
-            minWidth: dialogWidth,
-            idealWidth: dialogWidth,
-            maxWidth: exportsSingleResult ? dialogWidth : .infinity
-        )
     }
 
     @ViewBuilder
@@ -245,9 +241,11 @@ struct ExportDialog: View {
                         .toggleStyle(.checkbox)
                 }
             } actions: {
-                Button("Show in Finder") {
-                    openContainingFolder()
-                    closeFromResult()
+                if !exportedFiles.isEmpty {
+                    Button("Show in Finder") {
+                        openContainingFolder()
+                        closeFromResult()
+                    }
                 }
             }
         }
@@ -354,10 +352,6 @@ struct ExportDialog: View {
     private var leftPanelWidth: CGFloat {
         guard let plugin = currentPlugin else { return 240 }
         return type(of: plugin).perTableOptionColumns.isEmpty ? 240 : 380
-    }
-
-    private var dialogWidth: CGFloat {
-        exportsSingleResult ? Self.optionsPanelWidth : leftPanelWidth + Self.optionsPanelWidth
     }
 
     // MARK: - Table Selection View
@@ -532,86 +526,17 @@ struct ExportDialog: View {
     private var exportOptionsView: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                if let dataSourceRequest {
-                    Text(dataSourceRequest.title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-
-                if availableFormats.isEmpty && formatsToOffer.isEmpty {
-                    HStack {
-                        Spacer()
-                        Text("No export formats available.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                } else {
-                    Picker(String(localized: "Format:"), selection: formatSelection) {
-                        ForEach(availableFormatIds, id: \.self) { formatId in
-                            if let plugin = pluginManager.exportPlugin(forFormat: formatId) {
-                                Text(type(of: plugin).formatDisplayName).tag(formatId)
-                            }
-                        }
-                        let offered = formatsToOffer
-                        if !offered.isEmpty {
-                            Divider()
-                            ForEach(offered, id: \.formatId) { format in
-                                Text(String(format: String(localized: "Install %@…"), format.displayName))
-                                    .tag(Self.offerTag(for: format))
-                            }
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .accessibilityIdentifier("export-format")
-
-                    if let plugin = currentPlugin {
-                        let description = ExportFormatCatalog.description(for: plugin)
-                        if !description.isEmpty {
-                            Text(description)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-
-                if let dataSourceRequest, dataSourceRequest.scopes.count > 1 {
-                    Picker(String(localized: "Rows"), selection: $dataSourceScopeId) {
-                        ForEach(dataSourceRequest.scopes) { scope in
-                            Text(scope.title).tag(Optional(scope.id))
-                        }
-                    }
-                    .pickerStyle(.radioGroup)
-                }
-
+                formatPickerSection
                 VStack(spacing: 2) {
-                    if case .streamingQuery = mode {
-                        Text("All rows")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    } else if exportsSingleResult {
-                        if let singleResultRowCount {
-                            Text("^[\(singleResultRowCount) row](inflect: true) to export")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let notice = mode.partialRowsNotice {
-                            NoticeLabel(notice)
-                                .font(.subheadline)
-                        }
-                    } else {
-                        Text("^[\(exportableCount) table](inflect: true) to export")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                    Text("^[\(exportableCount) table](inflect: true) to export")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
 
-                        if let plugin = currentPlugin, !type(of: plugin).perTableOptionColumns.isEmpty, exportableCount < selectedCount {
-                            NoticeLabel(
-                                String(format: String(localized: "%lld skipped (no options)"), Int64(selectedCount - exportableCount))
-                            )
-                            .font(.subheadline)
-                        }
+                    if let plugin = currentPlugin, !type(of: plugin).perTableOptionColumns.isEmpty, exportableCount < selectedCount {
+                        NoticeLabel(
+                            String(format: String(localized: "%lld skipped (no options)"), Int64(selectedCount - exportableCount))
+                        )
+                        .font(.subheadline)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .center)
@@ -623,27 +548,30 @@ struct ExportDialog: View {
             Divider()
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let settable = currentPlugin as? any SettablePluginDiscoverable,
-                       let optionsView = settable.settingsView() {
-                        optionsView
-
-                        HStack {
-                            Spacer()
-                            Button("Reset to Defaults") {
-                                resetCurrentFormatSettings()
-                            }
-                            .buttonStyle(.borderless)
-                            .font(.callout)
-                        }
-                        .padding(.top, 8)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                formatOptions
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
             }
-
             Spacer(minLength: 0)
+        }
+    }
+
+    private var formatOptions: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let settable = currentPlugin as? any SettablePluginDiscoverable,
+               let optionsView = settable.settingsView() {
+                optionsView
+
+                HStack {
+                    Spacer()
+                    Button("Reset to Defaults") {
+                        resetCurrentFormatSettings()
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.callout)
+                }
+                .padding(.top, 8)
+            }
         }
     }
 
@@ -685,12 +613,8 @@ struct ExportDialog: View {
             return true
         }
         switch mode {
-        case .streamingQuery:
-            return false
-        case .queryResults:
-            return singleResultRowCount == 0
-        case .dataSource:
-            return selectedDataSourceScope == nil || singleResultRowCount == 0
+        case .queryResult, .dataSource:
+            return rowChoice == nil || rowChoice?.rowCount == 0
         case .tables:
             return exportableCount == 0
         }
@@ -735,17 +659,17 @@ struct ExportDialog: View {
         settingsSnapshot = nil
     }
 
+    // Intentionally leaves `settingsSnapshot` untouched so Cancel restores pre-dialog settings.
     private func resetCurrentFormatSettings() {
         guard let settable = currentPlugin as? any SettablePluginDiscoverable else { return }
         settable.resetSettingsToDefaults()
-        settingsSnapshot?.recapture(settable)
     }
 
     private func recordSuccessfulExport() {
         exportSucceeded = true
-        TransferDialogStorage.shared.saveLastExportFormatId(config.formatId)
+        TransferDialogStorage.shared.saveLastExportFormatId(config.formatId, forResults: exportsSingleResult)
         settingsSnapshot = nil
-        reportExportFinished(.succeeded(OperationSummary(fileURL: exportedFileURL)))
+        reportExportFinished(.succeeded(OperationSummary(fileURL: onlyExportedFile)))
     }
 
     private func reportExportFinished(_ outcome: OperationOutcome) {
@@ -911,6 +835,39 @@ struct ExportDialog: View {
         )
     }
 
+    private func copyResults() async {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tablepro-copy-\(UUID().uuidString)", isDirectory: true)
+        let file = directory.appendingPathComponent("copy").appendingPathExtension(fileExtension)
+        beginExport()
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            endRunningWork()
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try await resultWriter.write(to: file)
+            ClipboardService.shared.writeText(try ExportClipboard.text(
+                of: FileManager.default.fileExists(atPath: file.path) ? file : nil,
+                encoding: ExportClipboard.encoding(of: currentPlugin as? any SettablePluginDiscoverable)
+            ))
+            finishCopy()
+        } catch {
+            finishExport(throwing: error)
+        }
+    }
+
+    private func finishCopy() {
+        recordSuccessfulExport()
+        AccessibilityAnnouncement.post(TransferResults.rowsCopied(exportService?.state.processedRows ?? 0))
+        let warnings = exportService?.state.warnings ?? []
+        if warnings.isEmpty {
+            isPresented = false
+        } else {
+            phase = .finished(TransferResults.exportSucceeded(warnings: warnings))
+        }
+    }
+
     @MainActor
     private func performExport() async {
         guard let window = hostWindow else {
@@ -940,7 +897,7 @@ struct ExportDialog: View {
         guard response == .OK, let url = savePanel.url else { return }
 
         if exportsSingleResult {
-            await startQueryResultsExport(to: url)
+            await startResultExport(to: url)
         } else {
             await startExport(to: url)
         }
@@ -949,12 +906,12 @@ struct ExportDialog: View {
     // Counts pick between an explicit singular and plural key. Automatic grammar agreement is a
     // SwiftUI `Text` facility: `String(localized:)` returns `^[table](inflect: true)` verbatim.
     private func savePanelMessage(formatName: String) -> String {
-        if case .streamingQuery = mode {
-            return String(format: String(localized: "Export query results to %@"), formatName)
-        }
-        let knownCount = exportsSingleResult ? singleResultRowCount : exportableCount
+        let knownCount = exportsSingleResult ? rowChoice?.rowCount : exportableCount
         guard let count = knownCount else {
-            let subject = dataSourceRequest?.title ?? config.fileName
+            if resultSource != nil {
+                return String(format: String(localized: "Export query results to %@"), formatName)
+            }
+            let subject = mode.resultTitle ?? config.fileName
             return String(format: String(localized: "Export %1$@ to %2$@"), subject, formatName)
         }
         let template: String
@@ -1000,17 +957,19 @@ struct ExportDialog: View {
         }
         let route = DatabaseManager.shared.executionRoute(for: scope)
 
-        beginExport(to: url)
+        beginExport(writing: url.lastPathComponent)
         defer { endRunningWork() }
 
         do {
-            try await DatabaseManager.shared.withScopedDriver(
-                scope: scope,
-                route: route,
-                workload: .bulk,
-                cancellation: .untracked
-            ) { driver in
-                try await runTableExport(on: driver, databaseType: connection.type, to: url)
+            exportedFiles = try await ExportStaging.write(to: url, confirmingReplacementOf: confirmsReplacing) { staged in
+                try await DatabaseManager.shared.withScopedDriver(
+                    scope: scope,
+                    route: route,
+                    workload: .bulk,
+                    cancellation: .untracked
+                ) { driver in
+                    try await runTableExport(on: driver, databaseType: connection.type, to: staged)
+                }
             }
             finishSuccessfulExport()
         } catch {
@@ -1018,21 +977,37 @@ struct ExportDialog: View {
         }
     }
 
-    private func beginExport(to url: URL) {
+    private func beginExport(writing fileName: String? = nil) {
         exportStartedAt = .now
-        exportedFileURL = url
+        exportedFiles = []
         exportService = nil
         run.reset()
-        let source = connection?.name ?? dataSourceRequest?.title ?? ""
+        let source = connection?.name ?? mode.resultTitle ?? ""
         let stopper = run
         run.job = SheetJob(
             .dataExport,
-            subject: url.lastPathComponent,
+            subject: fileName ?? config.fullFileName,
             connectionName: source,
             connectionIds: Set([connection?.id].compactMap { $0 }),
             scope: sheetWork
         ) { stopper.stop() }
         phase = .running
+    }
+
+    // The save panel asked about the chosen name only.
+    private func confirmsReplacing(_ names: [String]) async -> Bool {
+        var listed = Array(names.prefix(10))
+        if names.count > listed.count {
+            listed.append(String.localizedStringWithFormat(String(localized: "%lld more"), Int64(names.count - listed.count)))
+        }
+        let question = AlertContent(
+            title: names.count == 1
+                ? String(format: String(localized: "“%@” already exists. Do you want to replace it?"), names[0])
+                : String(format: String(localized: "%@ files already exist. Do you want to replace them?"), names.count.formatted()),
+            message: names.count == 1 ? "" : ListFormatter.localizedString(byJoining: listed),
+            kind: .loss(String(localized: "Replace"))
+        )
+        return await run.confirms(question, in: hostWindow)
     }
 
     private func endRunningWork() {
@@ -1050,12 +1025,17 @@ struct ExportDialog: View {
 
     private func finishSuccessfulExport() {
         recordSuccessfulExport()
-        let warnings = exportService?.state.warnings ?? []
-        if hideSuccessDialog, warnings.isEmpty {
+        let state = exportService?.state ?? ExportState()
+        if state.warnings.isEmpty && hideSuccessDialog {
             isPresented = false
-            return
+        } else {
+            phase = .finished(TransferResults.exportSucceeded(
+                rowCount: state.processedRows,
+                fileName: onlyExportedFile?.lastPathComponent,
+                warnings: state.warnings,
+                notes: state.notes
+            ))
         }
-        phase = .finished(TransferResults.exportSucceeded(warnings: warnings, notes: exportService?.state.notes ?? []))
     }
 
     // A driver can report a stop as an error of its own, so a requested stop decides first.
@@ -1079,53 +1059,17 @@ struct ExportDialog: View {
         try await service.export(objects: exportableObjects, config: config, to: url)
     }
 
-    @MainActor
-    private func runStreamingExport(
-        on driver: DatabaseDriver,
-        databaseType: DatabaseType,
-        query: String,
-        to url: URL
-    ) async throws {
-        let service = ExportService(driver: driver, databaseType: databaseType)
-        adopt(service)
-        try await service.exportStreamingQuery(query: query, config: config, to: url)
+    private var resultWriter: ResultExportWriter {
+        ResultExportWriter(mode: mode, choiceId: rowChoiceId, config: config, onStart: adopt)
     }
 
     @MainActor
-    private func startQueryResultsExport(to url: URL) async {
-        if case .tables = mode { return }
-        beginExport(to: url)
+    private func startResultExport(to url: URL) async {
+        beginExport(writing: url.lastPathComponent)
         defer { endRunningWork() }
-
         do {
-            switch mode {
-            case .streamingQuery(let connection, let query, _):
-                guard let scope = exportScope else { throw ExportError.notConnected }
-                let route = DatabaseManager.shared.executionRoute(for: scope)
-                try await DatabaseManager.shared.withScopedDriver(
-                    scope: scope,
-                    route: route,
-                    workload: .bulk,
-                    cancellation: .untracked
-                ) { driver in
-                    try await runStreamingExport(on: driver, databaseType: connection.type, query: query, to: url)
-                }
-            case .queryResults(let connection, let tableRows, _, let fillUnloaded, _):
-                let service = ExportService(
-                    queryResultsDriver: DatabaseManager.shared.driver(for: connection.id),
-                    databaseType: connection.type
-                )
-                adopt(service)
-                try await service.exportQueryResults(
-                    tableRows: tableRows, fillUnloaded: fillUnloaded, config: config, to: url
-                )
-            case .dataSource:
-                guard let scope = selectedDataSourceScope else { throw ExportError.noTablesSelected }
-                let service = ExportService()
-                adopt(service)
-                try await service.export(dataSource: scope.makeDataSource(), config: config, to: url)
-            case .tables:
-                throw ExportError.noTablesSelected
+            exportedFiles = try await ExportStaging.write(to: url, confirmingReplacementOf: confirmsReplacing) {
+                try await resultWriter.write(to: $0)
             }
             finishSuccessfulExport()
         } catch {
@@ -1133,9 +1077,92 @@ struct ExportDialog: View {
         }
     }
 
+    private var onlyExportedFile: URL? {
+        exportedFiles.count == 1 ? exportedFiles.first : nil
+    }
+
     private func openContainingFolder() {
-        guard let url = exportedFileURL else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        NSWorkspace.shared.activateFileViewerSelecting(exportedFiles)
+    }
+}
+
+extension ExportDialog {
+    private var copyButton: some View {
+        ExportCopyButton(plugin: currentPlugin, isDisabled: isExportDisabled) {
+            ExportClipboard.refusal(
+                formatId: config.formatId,
+                fileExtension: fileExtension,
+                isStreaming: resultSource?.isStreaming ?? false
+            )
+        } copy: {
+            run.task = Task { await copyResults() }
+        }
+    }
+
+    private var resultForm: some View {
+        ResultExportForm(
+            choices: mode.rowChoices,
+            choiceId: $rowChoiceId,
+            sqlTableName: namesSQLTable ? $config.tableName : nil,
+            screenHeight: hostWindow?.screen?.visibleFrame.height
+        ) {
+            formatPicker
+                .help(formatDescription)
+        } options: {
+            formatOptions
+                .id(config.formatId)
+        }
+    }
+
+    private var namesSQLTable: Bool {
+        if case .resultSets = resultSource { return false }
+        return config.formatId == "sql"
+    }
+
+    private var formatDescription: String {
+        currentPlugin.map { ExportFormatCatalog.description(for: $0) } ?? ""
+    }
+
+    private var formatPickerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            formatPicker
+            if !formatDescription.isEmpty {
+                Text(formatDescription)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var formatPicker: some View {
+        if availableFormats.isEmpty && formatsToOffer.isEmpty {
+            HStack {
+                Spacer()
+                Text("No export formats available.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+            }
+        } else {
+            Picker(String(localized: "Format:"), selection: formatSelection) {
+                ForEach(availableFormatIds, id: \.self) { formatId in
+                    if let plugin = pluginManager.exportPlugin(forFormat: formatId) {
+                        Text(type(of: plugin).formatDisplayName).tag(formatId)
+                    }
+                }
+                let offered = formatsToOffer
+                if !offered.isEmpty {
+                    Divider()
+                    ForEach(offered, id: \.formatId) { format in
+                        Text(String(format: String(localized: "Install %@…"), format.displayName))
+                            .tag(Self.offerTag(for: format))
+                    }
+                }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("export-format")
+        }
     }
 }
 
@@ -1153,29 +1180,4 @@ struct ExportDialog: View {
         isPresented: .constant(true),
         mode: .tables(connection: connection, preselection: .tables(names: ["users"], scope: nil))
     )
-}
-
-// One export at a time. Reference-typed so the running-work entry and the sheet stop the same run.
-@MainActor
-private final class ExportRun {
-    var service: ExportService?
-    var task: Task<Void, Never>?
-    var job: SheetJob?
-    private(set) var isStopRequested = false
-
-    func reset() {
-        service = nil
-        isStopRequested = false
-    }
-
-    // Before a service exists the task is cancelled to end the lease wait. After, only the service
-    // stops: a cancelled consumer can end a row stream normally and let a format save a cut file.
-    func stop() {
-        isStopRequested = true
-        guard let service else {
-            task?.cancel()
-            return
-        }
-        service.cancelExport()
-    }
 }

@@ -146,7 +146,7 @@ The app runs on GNOME 50 ([ADR 0015](decisions/0015-gnome-50-platform-floor.md))
 
 | Capability | Detail |
 |---|---|
-| Server Processes | Session Menu > Server Processes, on PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server and Oracle, lists the server's sessions in a tab, longest in their state first, with the columns the engine reports; a header click sorts them. The list is read again every 5 seconds while the tab is in view (Off, 2, 5, 10 or 30 s), and keeps its selection and focus. The picked session's query shows below the list, with Copy. A banner says when the login cannot see what other accounts' sessions do |
+| Server Processes | Session Menu > Server Processes, on PostgreSQL, CockroachDB, MySQL, MariaDB, SQL Server and Oracle, lists the server's sessions in a tab, longest in their state first, with the columns the engine reports; a header click sorts them. The list is read again every 5 seconds while the tab is in view (Off, 2, 5, 10 or 30 s), and keeps its selection and focus. The picked session's query shows below the list, with Copy. A banner says when the login cannot see what other accounts' sessions do. On all but CockroachDB, the tab also says how long the server has been up, and Locks lists the sessions that wait for a lock and whom each waits for |
 | Stop Query and Terminate Session | Act on the picked session; SQL Server, and Oracle before 18c, have Terminate Session only. Terminate Session asks at every Safe Mode level and names whose session it is. The list is read again on the connection that acts, so a session ID that has since been reused is left alone ([core ADR 0137](../../core/docs/decisions/0137-server-processes-are-listed-and-ended-through-the-ffi.md)) |
 
 ## Windows and sessions

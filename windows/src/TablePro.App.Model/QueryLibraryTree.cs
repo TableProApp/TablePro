@@ -59,6 +59,7 @@ public sealed record QueryRow(QueryPlace Place, QueryRowKind Kind, string Id, st
         && one.Team?.Name == other.Team?.Name
         && one.Team?.Encryption == other.Team?.Encryption
         && one.Team?.WaitingItems == other.Team?.WaitingItems
+        && one.Team?.TakesChanges == other.Team?.TakesChanges
         && Same(one.Children, other.Children);
 }
 

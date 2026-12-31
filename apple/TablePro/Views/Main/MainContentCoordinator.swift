@@ -78,7 +78,8 @@ enum ActiveSheet: Identifiable {
     case rowImport(formatId: String)
     // The files are in `importBatch`, each imported into its own table.
     case rowImportBatch
-    case exportQueryResults
+    // Carries its rows: the tab can change behind the sheet.
+    case exportQueryResults(QueryResultExportRequest)
     // Carries its rows: Table Health exports the findings it lists, not a result set.
     case exportDataSource(DataSourceExportRequest)
     // Carries the right-clicked databases, not the object browser's current one. Empty means the browse database.

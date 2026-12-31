@@ -372,12 +372,6 @@ extension MainContentCoordinator {
         return rows
     }
 
-    func openExportQueryResultsDialog() {
-        guard let tab = tabManager.selectedTab,
-              !tabSessionRegistry.tableRows(for: tab.id).rows.isEmpty else { return }
-        activeSheet = .exportQueryResults
-    }
-
     // Whether Import Data has anywhere to go, asked without the refusal alert the panel itself raises.
     var canImportData: Bool {
         !safeModeLevel.blocksAllWrites && importFormatLookup.supportsImport(connection.type)
