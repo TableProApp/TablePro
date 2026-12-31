@@ -11,45 +11,62 @@ namespace TablePro.App.Views;
 // Merges what a read brought into the rows a tree or a list shows, without the keyboard focus ever leaving it.
 internal static class RowList
 {
-    // Returns the key of the focused row when it left its place, which a tree may hold somewhere else.
-    public static string? Merge<TRow>(Control list, ObservableCollection<TRow> shown, IReadOnlyList<TRow> next, Control otherwise)
+    // Returns where the keyboard belongs once the rows settled, null when it wasn't in the list.
+    public static RowFocus? Merge<TRow>(Control list, ObservableCollection<TRow> shown, IReadOnlyList<TRow> next, Control otherwise)
         where TRow : class, IMergedRow<TRow>
     {
         var focused = FocusedRow(list);
         var path = focused is not null && Item(list, focused) is TRow item
             ? RowMerge.PathTo(shown, row => ReferenceEquals(row, item))
             : [];
-        string? left = null;
+        RowFocus? place = null;
         if (focused is not null && path.Count > 0)
         {
             // Before the row goes, since the focus of a removed row jumps to the window's first control.
             var stays = RowMerge.Neighbor(shown, next, path);
             if (stays.Count == 0 || !ReferenceEquals(stays[^1], path[^1]))
             {
-                left = path[^1].RowKey;
                 if (stays.Count == 0 || !Focus(list, stays[^1], focused.FocusState))
                 {
                     otherwise.Focus(focused.FocusState);
                 }
             }
 
+            place = new RowFocus(path[^1].RowKey, stays.Count == 0 ? null : stays[^1].RowKey);
             path = stays;
         }
+
+        var selected = (list as ListViewBase)?.SelectedItem;
 
         // A list at its top stays there, where a row added first would otherwise land above what shows.
         var first = Viewer(list) is { VerticalOffset: > 0 } ? null : shown.FirstOrDefault();
         RowMerge.Into(shown, next, [.. path.Select(row => row.RowKey)]);
+        if (list is ListViewBase { SelectedItem: null } items && selected is TRow picked && shown.Contains(picked))
+        {
+            items.SelectedItem = picked;
+        }
+
+        // A list gives the focus to its selected row whenever that one's index changes.
+        if (focused is not null && path.Count > 0 && !(FocusedRow(list) is { } now && ReferenceEquals(Item(list, now), path[^1])))
+        {
+            Focus(list, path[^1], focused.FocusState);
+        }
+
         if (first is not null && shown.Count > 0 && !ReferenceEquals(first, shown[0]))
         {
             list.UpdateLayout();
             Viewer(list)?.ChangeView(null, 0, null, disableAnimation: true);
         }
 
-        return left;
+        return place;
     }
 
     public static bool Focus(Control list, object item, FocusState state) =>
         Row(list, item)?.Focus(state == FocusState.Unfocused ? FocusState.Programmatic : state) == true;
+
+    public static string? FocusedKey<TRow>(Control list)
+        where TRow : class, IMergedRow<TRow> =>
+        FocusedRow(list) is { } row ? (Item(list, row) as TRow)?.RowKey : null;
 
     // The row the keyboard is on, null when the focus is elsewhere.
     public static SelectorItem? FocusedRow(Control list)

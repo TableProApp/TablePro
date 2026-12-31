@@ -1,4 +1,6 @@
+using System.Text.Json.Nodes;
 using FlaUI.Core.AutomationElements;
+using FlaUI.Core.Definitions;
 using FlaUI.Core.Tools;
 using FlaUI.Core.WindowsAPI;
 
@@ -22,18 +24,15 @@ public sealed partial class ShellTests
         app.Click(app.FindByNamePrefix("Chinook (Sample),", tree), () => OnSample());
         FromMenu("Add to Favorites");
         app.FindByName("Favorites", tree);
-        Assert.True(Holds(OnSample), Focused());
+        Assert.True(Settles(OnSample), FocusedName(app));
         app.Screenshot("29-home-focus-kept");
-        app.Chord(() => Focused() == "All connections", VirtualKeyShort.DOWN);
+        app.Chord(() => FocusedName(app) == "All connections", VirtualKeyShort.DOWN);
 
         // With its last row the section goes, and the next section takes the focus.
         app.Click(app.FindByNamePrefix("Chinook (Sample),", tree), () => OnSample());
         FromMenu("Remove from Favorites");
-        Assert.True(Retry.WhileFalse(
-            () => tree.FindFirstDescendant(condition => condition.ByName("Favorites")) is null,
-            AppSession.Wait,
-            throwOnTimeout: false).Success);
-        Assert.True(Holds(() => Focused() == "Recent"), Focused());
+        Assert.True(Settles(() => IsGone(tree, "Favorites")));
+        Assert.True(Settles(() => FocusedName(app) == "Recent"), FocusedName(app));
 
         void FromMenu(string item)
         {
@@ -42,17 +41,188 @@ public sealed partial class ShellTests
             app.FindMenuItem(item).Patterns.Invoke.Pattern.Invoke();
         }
 
-        bool OnSample() => Focused().StartsWith("Chinook (Sample),", StringComparison.Ordinal);
+        bool OnSample() => FocusedName(app).StartsWith("Chinook (Sample),", StringComparison.Ordinal);
+    }
 
-        string Focused()
+    // Another computer's change comes through the library file, which the form's save reads again.
+    [Theory]
+    [InlineData("Alpha", true)]
+    [InlineData("Golf", false)]
+    public void AConnectionChangeMovesNeitherTheFocusNorTheSelection(string selected, bool open)
+    {
+        // Echo holds the sample.
+        using var app = AppSession.Launch("Light");
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        app.Find("HomeItem").AsListBoxItem().Select();
+        var tree = app.Find("ConnectionTree");
+        var file = AppSession.LibraryFile(app.DataFolder);
+        WhileEditing(() => ChangeGroups("Alpha", "Bravo", "Charlie", "Delta", "Echo", "Golf"));
+        if (!open)
         {
-            var name = string.Empty;
-            AppSession.Holds(() =>
-                (name = app.Window.Automation.FocusedElement()?.Properties.Name.ValueOrDefault ?? string.Empty).Length > 0);
-            return name;
+            app.FindByName("Echo", tree).Patterns.ExpandCollapse.Pattern.Collapse();
         }
 
-        static bool Holds(Func<bool> check) =>
-            Retry.WhileFalse(check, AppSession.Wait, throwOnTimeout: false).Success;
+        // The focused group goes, then rows come above it, then one that is neither focused nor selected goes.
+        AfterChange("Delta", "Echo", "Alpha", "Bravo", "Charlie", "Echo", "Golf");
+        AfterChange("Echo", "Echo", "Above", "Alpha", "Bravo", "Charlie", "Echo", "Golf");
+        AfterChange("Echo", "Echo", "Above", "Alpha", "Charlie", "Echo", "Golf");
+        AfterChange("Charlie", "Echo", "Above", "Alpha", "Echo", "Golf");
+
+        void AfterChange(string focused, string expected, params string[] groups)
+        {
+            WhileEditing(() =>
+            {
+                app.FindByName(selected, tree).Patterns.SelectionItem.Pattern.Select();
+                app.FindByName(focused, tree).Focus();
+                Assert.True(Settles(() => FocusedName(app) == focused), FocusedName(app));
+                ChangeGroups(groups);
+            });
+            AssertPlace(app, tree, expected, selected);
+        }
+
+        void ChangeGroups(params string[] names)
+        {
+            var library = JsonNode.Parse(File.ReadAllText(file))!;
+            var known = library["groups"]?.AsArray().ToDictionary(group => (string)group!["name"]!, group => (string)group!["id"]!) ?? [];
+            var groups = new JsonArray();
+            foreach (var name in names)
+            {
+                var id = known.TryGetValue(name, out var kept) ? kept : Guid.NewGuid().ToString();
+                groups.Add(new JsonObject { ["id"] = id, ["name"] = name, ["order"] = groups.Count });
+                if (name == "Echo")
+                {
+                    library["connections"]![0]!["group_id"] = id;
+                }
+            }
+
+            library["groups"] = groups;
+            File.WriteAllText(file, library.ToJsonString());
+        }
+
+        void WhileEditing(Action change)
+        {
+            app.RightClick(
+                () => app.FindByNamePrefix("Chinook (Sample),", tree), () => app.TryFindMenuItem("Edit...") is not null);
+            app.FindMenuItem("Edit...").Patterns.Invoke.Pattern.Invoke();
+            var save = app.Find("SaveButton", app.WaitForWindow("Edit connection")).AsButton();
+            change();
+            save.Invoke();
+            app.WaitForClose("Edit connection");
+            app.Front();
+        }
     }
+
+    [Theory]
+    [InlineData("Alpha")]
+    [InlineData("Echo")]
+    public void ASavedQueryChangeMovesNeitherTheFocusNorTheSelection(string selected)
+    {
+        using var app = AppSession.Launch("Light");
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Saved queries") is not null);
+        app.Click(app.FindMenuItem("Saved queries"), () => app.TryFind("SavedQueriesTree") is { IsOffscreen: false });
+        var tree = app.Find("SavedQueriesTree");
+        foreach (var name in new[] { "Alpha", "Bravo", "Charlie", "Delta", "Echo" })
+        {
+            AddFolder(name);
+        }
+
+        app.Click(app.FindByName(selected, tree), () => FocusedName(app) == selected);
+        Menu("Charlie", "Rename...");
+        app.Chord(() => app.TryFindMenuItem("Rename...") is null, VirtualKeyShort.ESCAPE);
+        AssertPlace(app, tree, "Charlie", selected);
+
+        AddFolder("Above");
+        AssertPlace(app, tree, "Charlie", selected);
+
+        Menu("Charlie", "Delete folder");
+        app.FindMenuItem("Delete folder").Patterns.Invoke.Pattern.Invoke();
+        app.PressDialogButton();
+        Assert.True(Settles(() => IsGone(tree, "Charlie")));
+        AssertPlace(app, tree, "Delta", selected);
+
+        void Menu(string row, string item) =>
+            app.RightClick(() => app.FindByName(row, tree), () => app.TryFindMenuItem(item) is not null);
+
+        // Pressed through UI Automation, so the focus stays on the row.
+        void AddFolder(string name)
+        {
+            app.Find("NewSavedFolderButton").AsButton().Invoke();
+            app.Find("NameDialogBox").AsTextBox().Text = name;
+            app.PressDialogButton();
+            app.FindByName(name, tree);
+            Assert.True(Settles(() => app.TryFind("NameDialogBox") is null));
+        }
+    }
+
+    [Fact]
+    public void AHistoryChangeMovesNeitherTheFocusNorTheSelection()
+    {
+        const string Oldest = "SELECT 1 AS kept;";
+        const string Next = "SELECT 2 AS kept;";
+        const string Filtered = "SELECT 3 AS other;";
+        const string Newest = "SELECT 4 AS kept;";
+        using var app = AppSession.Launch("Light");
+        app.OpenSampleFromHelp();
+        app.FindByName("Track", app.Find("ObjectTree"));
+        app.Click(app.Find("ViewMenu"), () => app.TryFindMenuItem("Query history") is not null);
+        app.Click(app.FindMenuItem("Query history"), () => app.TryFind("HistoryList") is { IsOffscreen: false });
+        var runs = app.Find("HistoryList");
+        foreach (var sql in new[] { Oldest, Next, Filtered, Newest })
+        {
+            app.TypeInto("Query 1", sql);
+            app.Find("RunButton").AsButton().Invoke();
+            app.FindByNamePrefix(sql, runs);
+        }
+
+        // Ctrl moves the focus and leaves the selection.
+        app.Click(app.FindByNamePrefix(Oldest, runs), () => OnRun(Oldest));
+        app.Chord(() => OnRun(Next), VirtualKeyShort.CONTROL, VirtualKeyShort.UP);
+        app.Chord(() => OnRun(Filtered), VirtualKeyShort.CONTROL, VirtualKeyShort.UP);
+        AssertPlace(app, runs, Filtered, Oldest);
+
+        var before = Runs();
+        app.Find("RunButton").AsButton().Invoke();
+        Assert.True(Settles(() => Runs() > before));
+        AssertPlace(app, runs, Filtered, Oldest);
+
+        var search = app.Find("HistorySearch").FindFirstDescendant(condition => condition.ByControlType(ControlType.Edit));
+        Assert.NotNull(search);
+        search.Patterns.Value.Pattern.SetValue("kept");
+        Assert.True(Settles(() => Runs() == before));
+        AssertPlace(app, runs, Next, Oldest);
+
+        bool OnRun(string sql) => FocusedName(app).StartsWith(sql, StringComparison.Ordinal);
+
+        int Runs() => runs.FindAllChildren(condition => condition.ByControlType(ControlType.ListItem)).Length;
+    }
+
+    // Read twice, since a late pass over the rows can still move either.
+    private static void AssertPlace(AppSession app, AutomationElement list, string focused, string selected)
+    {
+        for (var read = 0; read < 2; read++)
+        {
+            Assert.True(
+                Settles(() => FocusedName(app).StartsWith(focused, StringComparison.Ordinal)
+                    && app.FindByNamePrefix(selected, list).Patterns.SelectionItem.Pattern.IsSelected.Value),
+                $"{FocusedName(app)} has the focus, not {focused}, or {selected} isn't selected.");
+            Thread.Sleep(1_000);
+        }
+    }
+
+    private static bool IsGone(AutomationElement list, string name) =>
+        list.FindFirstDescendant(condition => condition.ByName(name)) is null;
+
+    private static string FocusedName(AppSession app)
+    {
+        var name = string.Empty;
+        AppSession.Holds(() =>
+            (name = app.Window.Automation.FocusedElement()?.Properties.Name.ValueOrDefault ?? string.Empty).Length > 0);
+        return name;
+    }
+
+    private static bool Settles(Func<bool> check) =>
+        Retry.WhileFalse(() => AppSession.Holds(check), AppSession.Wait, throwOnTimeout: false).Success;
 }

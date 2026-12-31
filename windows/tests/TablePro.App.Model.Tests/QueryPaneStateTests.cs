@@ -5,12 +5,12 @@ public sealed class QueryPaneStateTests
     [Fact]
     public void ARebuildBeforeTheLastOneSettledKeepsWhatThatOneStillHadToPutBack()
     {
-        var pending = new QueryTreeState("a", new HashSet<string> { "a", "b" }, "a");
+        var pending = new QueryTreeState("a", new HashSet<string> { "a", "b" }, new RowFocus("a", "b"));
 
         var emptied = new QueryTreeState(null, new HashSet<string>(), null).Over(pending);
-        var changed = new QueryTreeState("c", new HashSet<string> { "c" }, "c").Over(pending);
+        var changed = new QueryTreeState("c", new HashSet<string> { "c" }, new RowFocus("c", "c")).Over(pending);
 
-        Assert.Equal(("a", true), (emptied.Selected, emptied.Focused == "a"));
+        Assert.Equal(("a", true), (emptied.Selected, emptied.Focus?.Row == "a"));
         Assert.Equal(["a", "b"], emptied.Checked.Order());
         Assert.Equal("c", changed.Selected);
         Assert.Equal(["a", "b", "c"], changed.Checked.Order());

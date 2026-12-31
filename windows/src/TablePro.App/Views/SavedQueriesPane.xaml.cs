@@ -164,13 +164,13 @@ public sealed partial class SavedQueriesPane : UserControl
         _restoring = new QueryTreeState(
             (QueryTree.SelectedItem as SavedQueryItem)?.Row.RowId,
             Selecting ? Picked().Select(row => row.RowId).ToHashSet(StringComparer.Ordinal) : [],
-            Focused: null).Over(_restoring);
+            Focus: null).Over(_restoring);
         _rows = rows;
         var rebuild = ++_rebuild;
         _rebuilding = true;
-        if (RowList.Merge(QueryTree, Items, [.. rows.Select(row => ToItem(row, teams.Count == 1))], NewFolderButton) is { } left)
+        if (RowList.Merge(QueryTree, Items, [.. rows.Select(row => ToItem(row, teams.Count == 1))], NewFolderButton) is { } focus)
         {
-            _restoring = _restoring with { Focused = left };
+            _restoring = _restoring with { Focus = focus.Over(_restoring.Focus) };
         }
 
         ApplyExpansion(Items);
@@ -209,20 +209,23 @@ public sealed partial class SavedQueriesPane : UserControl
             }
         }
         else if (state.Selected is { } selected && QueryTree.SelectedItem is null
-            && Flatten(Items).FirstOrDefault(item => item.Row.RowId == selected) is { } same)
+            && Item(selected) is { } same)
         {
             QueryTree.SelectedItem = same;
         }
 
-        if (state.Focused is { } focused && RowList.FocusedRow(QueryTree) is { } row
-            && Flatten(Items).FirstOrDefault(item => item.Row.RowId == focused) is { } moved)
+        if (RowList.FocusedRow(QueryTree) is { } row && RowList.FocusedKey<SavedQueryItem>(QueryTree) is { } on
+            && Item(state.Focus?.Target(on, state.Selected, id => Item(id) is not null)) is { } wanted)
         {
-            RowList.Focus(QueryTree, moved, row.FocusState);
+            RowList.Focus(QueryTree, wanted, row.FocusState);
         }
     }
 
     private static IEnumerable<TreeViewNode> Nodes(IEnumerable<TreeViewNode> nodes) =>
         nodes.SelectMany(node => Nodes(node.Children).Prepend(node));
+
+    private SavedQueryItem? Item(string? id) =>
+        id is null ? null : Flatten(Items).FirstOrDefault(item => item.Row.RowId == id);
 
     private static IEnumerable<SavedQueryItem> Flatten(IEnumerable<SavedQueryItem> items) =>
         items.SelectMany(item => Flatten(item.Children).Prepend(item));

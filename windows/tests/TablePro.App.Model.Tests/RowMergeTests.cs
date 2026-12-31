@@ -111,6 +111,17 @@ public sealed class RowMergeTests
         Assert.Equal(["g"], RowMerge.Neighbor(shown, Rows("g"), path).Select(row => row.RowKey));
     }
 
+    [Fact]
+    public void TheFocusOfAFolderThatGoesTakesTheNextFolderNotTheRowInIt()
+    {
+        var shown = new ObservableCollection<Row> { new("above"), new("goes"), new("next") { Children = { new("in it") } } };
+        var next = new[] { new Row("above"), new Row("next") { Children = { new("in it") } } };
+
+        var stays = RowMerge.Neighbor(shown, next, RowMerge.PathTo(shown, row => row.RowKey == "goes"));
+
+        Assert.Equal(["next"], stays.Select(row => row.RowKey));
+    }
+
     private static ObservableCollection<Row> Rows(params string[] keys) => [.. keys.Select(key => new Row(key))];
 
     private sealed class Row(string key, string text = "") : IMergedRow<Row>

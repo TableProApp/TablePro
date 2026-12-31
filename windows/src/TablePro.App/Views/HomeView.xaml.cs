@@ -227,9 +227,10 @@ public sealed partial class HomeView : UserControl
             ConnectionTree.SelectedItem = selected;
         }
 
-        if (RowList.FocusedRow(ConnectionTree) is { } beside && Row(place.Focused) is { } moved)
+        if (RowList.FocusedRow(ConnectionTree) is { } row && RowList.FocusedKey<LibraryItem>(ConnectionTree) is { } on
+            && Row(place.Focus?.Target(on, place.Selected, key => Row(key) is not null)) is { } wanted)
         {
-            RowList.Focus(ConnectionTree, moved, beside.FocusState);
+            RowList.Focus(ConnectionTree, wanted, row.FocusState);
         }
     }
 
@@ -465,8 +466,8 @@ public sealed partial class HomeView : UserControl
 
         // A change that has not settled yet still holds what was picked before it.
         var selected = _restoring?.Selected ?? (Selecting ? null : (ConnectionTree.SelectedItem as LibraryItem)?.RowKey);
-        var left = RowList.Merge(ConnectionTree, Items, rows, LibrarySearch);
-        _restoring = new TreePlace(selected, left ?? _restoring?.Focused);
+        var focus = RowList.Merge(ConnectionTree, Items, rows, LibrarySearch);
+        _restoring = new TreePlace(selected, focus?.Over(_restoring?.Focus) ?? _restoring?.Focus);
     }
 
     // Through the container: setting the node of a row the tree had not prepared yet left its section folded.
@@ -1944,6 +1945,5 @@ public sealed partial class HomeView : UserControl
     private static IEnumerable<LibraryItem> Flatten(IEnumerable<LibraryItem> items) =>
         items.SelectMany(item => Flatten(item.Children).Prepend(item));
 
-    // Focused: the row that had the focus when it moved to another group.
-    private sealed record TreePlace(string? Selected, string? Focused);
+    private sealed record TreePlace(string? Selected, RowFocus? Focus);
 }
