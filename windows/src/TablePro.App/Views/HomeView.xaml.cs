@@ -1522,7 +1522,6 @@ public sealed partial class HomeView : UserControl
         var name = box.Text.Trim();
         if (!save || name.Length == 0 || name == item.Title)
         {
-            FocusRow(item);
             CatchUp();
             return;
         }
