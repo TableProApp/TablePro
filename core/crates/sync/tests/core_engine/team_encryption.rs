@@ -1949,6 +1949,24 @@ async fn a_team_called_encrypted_too_early_counts_what_is_in_the_clear() {
     }
 }
 
+// The row holds what this device opened, so the person can see what they approve. The server's copy is sealed.
+#[tokio::test]
+async fn a_sealed_connection_that_waits_for_the_person_is_not_in_the_clear() {
+    let mut world = plain_world().await;
+    turn_on(&world).await;
+    assert_converted(&world).await;
+    for port in [5432, 6432] {
+        publish_connection(&world.owner, world.team, connection("Shop", port, password())).await;
+        world.viewer.pass().await;
+        assert!(!world.viewer.sync.approvals().await.unwrap().is_empty());
+        assert_eq!(waiting(&world.viewer).await, 0, "port {port}");
+        world.viewer = world.viewer.restarted().await;
+        assert_eq!(waiting(&world.viewer).await, 0, "port {port}, restarted");
+        approve_all(&world.viewer).await;
+        assert_eq!(waiting(&world.viewer).await, 0, "port {port}, approved");
+    }
+}
+
 // A restore while the list waits: the items this run sealed are back in the clear through no fault of the server.
 #[tokio::test]
 async fn a_restore_during_a_conversion_sends_its_items_again() {
