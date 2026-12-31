@@ -50,7 +50,7 @@ public sealed partial class SettingsView
             host.AccountChoice is not null,
             _workbench.SyncChoices,
             _workbench.ServerLicense,
-            _workbench.TeamLibrary.Conflicts.Count));
+            _workbench.TeamLibrary.Conflicts.Count)) with { InVaults = _workbench.TeamLibrary.HasVaults };
         _loading = true;
         LoadSync();
         SyncPasswordsSwitch.IsOn = pane.PasswordsSwitch(sync);

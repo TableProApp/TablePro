@@ -20,6 +20,7 @@ public sealed partial class SyncApprovalsView : UserControl
     private readonly Action _leave;
     // The records on screen, never ones read since, so each digest Approve all sends matches what the person saw.
     private IReadOnlyList<RecordApproval> _shown = [];
+    private IReadOnlyList<TeamVaultRow> _vaults = [];
     private bool _hadRecords;
 
     internal SyncApprovalsView(Workbench workbench, Action leave)
@@ -31,10 +32,16 @@ public sealed partial class SyncApprovalsView : UserControl
         {
             _workbench.Approvals.Changed -= OnChanged;
             _workbench.Approvals.Changed += OnChanged;
+            _workbench.TeamLibraryChanged -= OnTeamsChanged;
+            _workbench.TeamLibraryChanged += OnTeamsChanged;
             // A read Refresh started may have ended before the page was in the tree to hear it.
             OnChanged(this, EventArgs.Empty);
         };
-        Unloaded += (_, _) => _workbench.Approvals.Changed -= OnChanged;
+        Unloaded += (_, _) =>
+        {
+            _workbench.Approvals.Changed -= OnChanged;
+            _workbench.TeamLibraryChanged -= OnTeamsChanged;
+        };
         Render();
     }
 
@@ -45,6 +52,15 @@ public sealed partial class SyncApprovalsView : UserControl
         _hadRecords = _workbench.Approvals.Records.Count > 0;
         Render();
         _ = _workbench.Approvals.RefreshAsync();
+    }
+
+    // Drawn again only for another name or vault, since that takes the keyboard off its button.
+    private void OnTeamsChanged(object? sender, EventArgs e)
+    {
+        if (!_vaults.SequenceEqual(_workbench.TeamLibrary.Vaults))
+        {
+            Render();
+        }
     }
 
     private void OnChanged(object? sender, EventArgs e)
@@ -67,7 +83,9 @@ public sealed partial class SyncApprovalsView : UserControl
     private void Render()
     {
         var model = _workbench.Approvals;
+        _vaults = _workbench.TeamLibrary.Vaults;
         var items = SyncApprovalItems.Items(model.Records, Lookup());
+        IntroText.Text = Strings.Get(_vaults.Count > 0 ? "SyncApprovalsIntroInVaults" : "SyncApprovalsIntro");
         ShowStatus(model);
         ApproveAllButton.IsEnabled = items.Count > 0 && !model.IsDeciding;
         _shown = [.. items.Select(item => item.Record)];
@@ -78,7 +96,10 @@ public sealed partial class SyncApprovalsView : UserControl
             return;
         }
 
-        AddSection(items, model);
+        foreach (var group in SyncApprovalItems.Groups(items, _vaults))
+        {
+            AddSection(group, model);
+        }
     }
 
     private void ShowStatus(SyncApprovals model)
@@ -89,7 +110,7 @@ public sealed partial class SyncApprovalsView : UserControl
         CountText.Text = approving
             ? Strings.Plural("SyncApprovalsApproving", model.Deciding.Count, model.Deciding.Count)
             : model.Records.Count > 0
-                ? Strings.Plural("SyncApprovalsWaiting", model.Records.Count, model.Records.Count)
+                ? ApprovalText.Waiting(model.Records.Count, _vaults.Count > 0)
                 : string.Empty;
         if (model.Failure is { Record: null } failure)
         {
@@ -123,27 +144,27 @@ public sealed partial class SyncApprovalsView : UserControl
         return Card("SyncApprovalsEmpty", Strings.Get("SyncApprovalsEmpty"), null);
     }
 
-    private void AddSection(IReadOnlyList<ApprovalItem> items, SyncApprovals model)
+    private void AddSection(ApprovalGroup group, SyncApprovals model)
     {
         var title = new TextBlock
         {
-            Text = Strings.Get("SyncApprovalsTeamLibrary"),
+            Text = group.Vault?.Title ?? Strings.Get("SyncApprovalsTeamLibrary"),
             Style = (Style)Application.Current.Resources["SettingsSectionHeaderStyle"],
             Margin = new Thickness(1, 8, 0, 4),
         };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         RecordsHost.Children.Add(title);
-        foreach (var item in items)
+        foreach (var item in group.Items)
         {
-            AddRecord(item, model);
+            AddRecord(item, group.Vault, model);
         }
     }
 
     // One record: what it is, then each value that waits, from this computer's value to the pulled one.
-    private void AddRecord(ApprovalItem item, SyncApprovals model)
+    private void AddRecord(ApprovalItem item, TeamVaultRow? vault, SyncApprovals model)
     {
         var title = ApprovalText.Title(item);
-        var subtitle = ApprovalText.Subtitle(item);
+        var subtitle = ApprovalText.Subtitle(item, vault);
         if (model.Failure is { Record: { } failed } failure && failed == item.Record.Record)
         {
             var bar = new InfoBar

@@ -170,13 +170,14 @@ pub fn team_server(role: Role) -> Arc<FakeServer> {
 }
 
 fn store_at(paths: &StoragePaths) -> TeamLibraryStore {
-    TeamLibraryStore::new(
-        paths,
-        TeamLibraryOwner {
-            origin: "https://sync.example.com/v2".to_owned(),
-            account_id: ACCOUNT.to_owned(),
-        },
-    )
+    TeamLibraryStore::new(paths, store_owner())
+}
+
+fn store_owner() -> TeamLibraryOwner {
+    TeamLibraryOwner {
+        origin: "https://sync.example.com/v2".to_owned(),
+        account_id: ACCOUNT.to_owned(),
+    }
 }
 
 impl Mac {
@@ -290,6 +291,17 @@ impl Mac {
         (Self::open(server, row, dir, Some(state), None).await, dies)
     }
 
+    // A Mac whose state file fails as the test tells it.
+    pub async fn crashing(server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> (Self, Arc<Crashing>) {
+        let state = MemoryStateFiles::new()
+            .open(crate::harness::identity(row))
+            .await
+            .unwrap();
+        let state = Crashing::new(state);
+        let shared = Arc::clone(&state) as Arc<dyn StateStore>;
+        (Self::open(server, row, dir, Some(shared), None).await, state)
+    }
+
     // The same device after a quit: its state file and its store's file, a new engine over them.
     pub async fn reopen(self, server: &Arc<FakeServer>, row: &str, dir: &std::path::Path) -> Self {
         let state = Arc::clone(&self.device.state);
@@ -394,6 +406,10 @@ impl Mac {
 
     pub fn sign_out(&self) {
         self.sign_in.0.store(false, Ordering::SeqCst);
+    }
+
+    pub fn store_file(&self) -> std::path::PathBuf {
+        TeamLibraryStore::path_for(&self.paths, &store_owner())
     }
 
     pub fn items(&self, kind: TeamLibraryKind) -> Vec<(String, Value)> {

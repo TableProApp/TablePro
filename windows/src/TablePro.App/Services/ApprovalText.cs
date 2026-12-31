@@ -11,11 +11,15 @@ internal static class ApprovalText
         return item.Title ?? Strings.Get("SyncApprovalUnnamed");
     }
 
-    public static string Subtitle(ApprovalItem item)
+    public static string Subtitle(ApprovalItem item, TeamVaultRow? vault)
     {
         ArgumentNullException.ThrowIfNull(item);
-        return Strings.Get((item.IsNew ? "SyncApprovalNew_" : "SyncApprovalChanged_") + item.Kind);
+        var what = (item.IsNew ? "SyncApprovalNew_" : "SyncApprovalChanged_") + item.Kind;
+        return vault is null ? Strings.Get(what) : Strings.Format(what + "InVault", vault.Title);
     }
+
+    public static string Waiting(int count, bool inVaults) =>
+        Strings.Plural(inVaults ? "SyncApprovalsWaitingInVaults" : "SyncApprovalsWaiting", count, count);
 
     // Segoe Fluent Icons, as the Settings cards draw theirs.
     public static string Glyph(ApprovalRecordKind kind) => kind == ApprovalRecordKind.TeamConnection ? "\uE703" : "\uE7C3";
