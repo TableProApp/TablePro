@@ -79,6 +79,26 @@ fn a_cursor_that_waited_names_who_sent_it() {
     assert_split(&mut new, OLD, "xSELECT 2");
 }
 
+// Two waited for the same number. The first one matching doesn't clear the second, and the first one that differs is
+// named.
+#[test]
+fn each_cursor_that_waited_is_compared() {
+    let (mut old, new) = old_and_new("SELECT 1");
+    old.receive(2, mark(1)).expect("the next number");
+    let right = old.presence([0; 32]).expect("nothing waits");
+    let wrong = Presence {
+        text: [1; 32],
+        ..right.clone()
+    };
+    for (first, by) in [(&right, Writer(3)), (&wrong, OLD)] {
+        let mut new = new.clone();
+        assert_eq!(new.meet(OLD, first.clone()), Ok(Met::NotCompared));
+        assert_eq!(new.meet(Writer(3), wrong.clone()), Ok(Met::NotCompared));
+        new.receive(2, mark(1)).expect("the next number");
+        assert_eq!((new.delivery(), new.split_by()), (Delivery::Split, Some(by)));
+    }
+}
+
 // The log itself never says that a text is wrong, so it stays good for whoever joins again.
 #[test]
 fn a_joiner_with_a_wrong_snapshot_types_first_and_both_go_on_after_joining_again() {
