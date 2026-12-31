@@ -24,7 +24,8 @@ ORDER BY ORDINAL_POSITION";
 pub(crate) fn columns_sql(flavour: MySqlFlavour) -> &'static str {
     match flavour {
         MySqlFlavour::MySql => MYSQL_COLUMNS_SQL,
-        MySqlFlavour::MariaDb => MARIADB_COLUMNS_SQL,
+        // StarRocks' information_schema.COLUMNS carries no SRS_ID, so it reads the column list that selects NULL there.
+        MySqlFlavour::MariaDb | MySqlFlavour::StarRocks => MARIADB_COLUMNS_SQL,
     }
 }
 

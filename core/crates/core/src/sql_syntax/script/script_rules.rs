@@ -448,7 +448,7 @@ const ORACLE: ScriptRules = ScriptRules {
     },
 };
 
-/// `None` for Redis and MongoDB, whose languages have no SQL rules.
+/// `None` for an engine whose language is not SQL.
 pub(crate) fn rules_for(grammar: SqlGrammar) -> Option<&'static ScriptRules> {
     match grammar {
         SqlGrammar::PostgreSql => Some(&POSTGRESQL),
@@ -459,6 +459,13 @@ pub(crate) fn rules_for(grammar: SqlGrammar) -> Option<&'static ScriptRules> {
         SqlGrammar::DuckDb => Some(&DUCKDB),
         SqlGrammar::Cql => Some(&CQL),
         SqlGrammar::Oracle => Some(&ORACLE),
-        SqlGrammar::Redis | SqlGrammar::Mongo => None,
+        SqlGrammar::Redis
+        | SqlGrammar::Mongo
+        | SqlGrammar::Surreal
+        | SqlGrammar::Cypher
+        | SqlGrammar::Etcd
+        | SqlGrammar::Elasticsearch
+        | SqlGrammar::Influx
+        | SqlGrammar::Typesense => None,
     }
 }

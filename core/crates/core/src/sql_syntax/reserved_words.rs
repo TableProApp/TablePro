@@ -222,7 +222,14 @@ impl SqlGrammar {
             Self::DuckDb => DUCKDB,
             Self::Cql => CQL,
             Self::Oracle => ORACLE,
-            Self::Redis | Self::Mongo => "",
+            Self::Redis
+            | Self::Mongo
+            | Self::Surreal
+            | Self::Cypher
+            | Self::Etcd
+            | Self::Elasticsearch
+            | Self::Influx
+            | Self::Typesense => "",
         }
     }
 }

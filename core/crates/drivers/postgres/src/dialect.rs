@@ -218,7 +218,7 @@ impl SqlDialect for PgDialect {
 
     fn activity(&self) -> Option<&dyn ActivityDialect> {
         match self.product {
-            ServerProduct::PostgreSql => Some(self),
+            ServerProduct::PostgreSql | ServerProduct::KingbaseEs => Some(self),
             ServerProduct::CockroachDb => Some(&CockroachActivity),
         }
     }
@@ -229,7 +229,7 @@ impl SqlDialect for PgDialect {
 
     fn dump(&self) -> Option<&dyn DumpDialect> {
         match self.product {
-            ServerProduct::PostgreSql => Some(&PgDump),
+            ServerProduct::PostgreSql | ServerProduct::KingbaseEs => Some(&PgDump),
             ServerProduct::CockroachDb => Some(&CockroachImport),
         }
     }

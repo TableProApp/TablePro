@@ -72,8 +72,8 @@ impl CommitRecord {
     pub(crate) fn of(server: &ServerInfo) -> Self {
         match ServerProduct::of(server) {
             ServerProduct::CockroachDb => Self::None,
-            ServerProduct::PostgreSql if server.at_least(13, 0, 0) => Self::TransactionId,
-            ServerProduct::PostgreSql => Self::LegacyTransactionId,
+            ServerProduct::PostgreSql | ServerProduct::KingbaseEs if server.at_least(13, 0, 0) => Self::TransactionId,
+            ServerProduct::PostgreSql | ServerProduct::KingbaseEs => Self::LegacyTransactionId,
         }
     }
 }
