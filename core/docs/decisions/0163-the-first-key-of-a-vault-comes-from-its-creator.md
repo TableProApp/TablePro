@@ -87,10 +87,13 @@ The rest of a refused set is `change_set`.
 - **The trust wrap carries at most 16 replaced identity keys of each pin,** those with the highest `av`. A server can make up as many as it likes for one person. Without an end the wrap passes the record limit, and every approval fails with `too_large`.
 - **16 leaves room.** 500 people with full lists and 1,000 scope keys fit in one record, at the highest numbers an `av` can have.
 - **A wrap that is still too large gives up more,** each step only when the one before wasn't enough:
-  1. pins of first use with no alert and no replaced key, from the end, as before;
+  1. pins of first use with no alert and no replaced key, of people who left, from the end;
   2. half of the 16 replaced keys, and half again, down to none;
-  3. pins of people who left: on no roster of any team or vault the person is in, and neither a holder nor a signer of anything the device holds there. Rosters live only as long as the app runs, so while one is unread nobody counts as gone. Nor while the device holds a key object it can't read.
-- **An alert or a comparison never goes.** If those alone are too large, the approval fails with `too_large`, as before. The server writes the rosters, so it could otherwise hide someone, make up accounts until the wrap is full, and get the alert dropped.
+  3. every other pin of people who left that has no alert and no comparison;
+  4. pins of first use with no alert and no replaced key, of anyone else.
+- **Who left:** whoever is on no roster of the person's teams and vaults, and vouches for nothing in the next point. Rosters live only as long as the app runs, so while one is unread nobody counts as gone. A team the person left keeps its keys here and has no roster any more, so it isn't waited for.
+- **Whoever a held version rests on never goes:** its signer, its holders, whoever they wrapped it to, and members not yet proven. A new device takes the version on its signer's word. Without that pin it would take it from whoever the server put in the signer's place, and show no alert. Records and wraps the server only placed there, and no holder signed, name nobody: it could fill the wrap with them. Objects of a newer suite wait in a table of their own and name nobody either. When a version came with an approval and its record hasn't, its signer is unknown, and nobody's pin goes.
+- **An alert or a comparison never goes.** If what has to stay is too large, the approval fails with `too_large`, as before. The server writes the rosters, so it could otherwise hide someone, make up accounts until the wrap is full, and get the alert dropped.
 - **Only the wrap is cut.** The approving device keeps its whole list.
 - **What the new device loses with an older one:** it refuses what that key signed, instead of taking it as history. If the key ever comes back, that is a change like any other: followed when the pinned key endorsed it, an alert when not. Neither trusts more than at first use.
 
@@ -112,7 +115,7 @@ The rest of a refused set is `change_set`.
 |---|---|
 | 0056, Pins, First use | The newest certificate held, not the first to arrive |
 | 0056, Pins, Replace | A compared pin stays compared |
-| 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin, and fewer or none, then nobody who left, when it's too large |
+| 0056, Pins | A trust wrap carries at most 16 replaced identity keys of each pin, and leaves out more, but no signer or holder of a held version, when it's too large |
 | 0056, Teams | Version 1 comes from the vault's creator, and the server writes certificates into a vault |
 | 0160, Making a vault | The rules for version 1, and what happens when it is refused |
 | 0160, People and roles | The first vault's roles are always the team's, and what goes on after the plan ends |

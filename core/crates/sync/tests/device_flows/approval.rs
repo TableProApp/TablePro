@@ -10,16 +10,16 @@ use tablepro_records::Kind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{ChangeTag, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ApprovalFlows, ArrivalOrder, DeviceFlows, KeyArrival, KeyState, SessionEnd, SessionPhase,
+    AccountFlows, ApprovalFlows, ArrivalOrder, DeviceFlows, KeyArrival, KeyState, SessionEnd, SessionPhase, TeamFlows,
 };
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow};
+use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow, Table};
 use tablepro_sync::api::transport::{PulledRecord, RejectedCode};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
 use tablepro_sync_testing::service::ScopeOwner;
 
-use crate::harness::{Device, approve, new_account, owned_team, put_rows, stored};
+use crate::harness::{Device, approve, new_account, owned_team, put_rows, stored, team_pass};
 
 fn pulled(object: &KeyObject) -> PulledRecord {
     let fields = object.fields_json();
@@ -1625,7 +1625,8 @@ async fn a_late_cancel_whose_revoke_keeps_failing_still_reads_withdrawn() {
 }
 
 // More people than a trust wrap holds, all replaced their key once. Those on no team go, but only once this device has
-// read every roster; a teammate, an alert and a comparison stay.
+// read the roster of every team it is in; the team it left and still holds the key of has none. A teammate, an alert
+// and a comparison stay.
 #[tokio::test]
 async fn an_approver_who_met_too_many_people_leaves_out_those_who_left_every_team() {
     let server = FakeServer::new();
@@ -1633,6 +1634,10 @@ async fn an_approver_who_met_too_many_people_leaves_out_those_who_left_every_tea
     let a = Device::new(&server, account, "dev_a").await;
     a.genesis().await;
     let (teammate, alerted, compared) = (new_account(), new_account(), new_account());
+    let left = owned_team(&a).await;
+    let mut txn = a.txn().await;
+    txn.delete(&RowKey::Scope(ScopeName::Team(left))).await.unwrap();
+    txn.commit().await.unwrap();
     let team = owned_team(&a).await;
     a.join_team(team, &[(account, Role::Owner), (teammate, Role::Member)])
         .await;
@@ -1685,4 +1690,59 @@ async fn an_approver_who_met_too_many_people_leaves_out_those_who_left_every_tea
     assert!(n.pin(teammate).await.is_some());
     assert!(n.pin(alerted).await.unwrap().alert);
     assert_eq!(n.pin(compared).await.unwrap().how, PinHow::Compared);
+}
+
+// A server fills the wrap with people it made up, on the roster and first in line to stay. The owner who signed the
+// team's key keeps their place, so the new device takes the key on the owner's word and nobody else's.
+#[tokio::test]
+async fn a_flood_of_made_up_people_never_pushes_out_whoever_signed_a_held_key() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let owner = Device::new(&server, new_account(), "dev_owner").await;
+    owner.genesis().await;
+    let a = Device::new(&server, account, "dev_a").await;
+    a.genesis().await;
+    let team = TeamId(random_uuid().unwrap());
+    server.add_team(team, &[(owner.account, Role::Owner), (account, Role::Editor)]);
+    team_pass(&owner, team).await;
+    owner.service.create_team_keys(team).await.unwrap();
+    team_pass(&a, team).await;
+    team_pass(&owner, team).await;
+    owner.service.confirm_member(team, account).await.unwrap();
+    team_pass(&a, team).await;
+    let signer = a.pin(owner.account).await.unwrap();
+    let made_up: Vec<AccountId> = (1..=7_000).map(|id| AccountId(uuid::Uuid::from_u128(id))).collect();
+    let rows = made_up.iter().map(|account| {
+        Row::KeyPin(KeyPinRow {
+            account: *account,
+            ik: Ed25519Public([7; 32]),
+            av: Version::FIRST,
+            how: PinHow::FirstUse,
+            alert: false,
+            replaced: Vec::new(),
+        })
+    });
+    put_rows(&a, rows.collect()).await;
+    let mut roster = vec![(owner.account, Role::Owner), (account, Role::Editor)];
+    roster.extend(made_up.iter().map(|account| (*account, Role::Member)));
+    a.join_team(team, &roster).await;
+
+    let n = Device::new(&server, account, "dev_n").await;
+    n.pull().await;
+    let request = n.service.request_approval().await.unwrap();
+    a.pull().await;
+    a.service.choose_request(request).await.unwrap();
+    n.pull().await;
+    n.words(request).await;
+    a.pull().await;
+    a.words(request).await;
+    a.service.confirm_session(request).await.unwrap();
+    n.pull().await;
+    let session = n.service.confirm_session(request).await.unwrap();
+
+    assert_eq!(session.phase, SessionPhase::Approved);
+    assert_eq!((signer.how, signer.alert), (PinHow::FirstUse, false));
+    assert_eq!(n.pin(owner.account).await.unwrap().ik, signer.ik);
+    let pinned = n.rows(Table::KeyPins).await.len();
+    assert!(pinned < 7_000, "{pinned} pins");
 }

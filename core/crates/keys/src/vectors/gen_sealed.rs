@@ -1,5 +1,3 @@
-use std::collections::HashSet;
-
 use super::fixtures::{
     ACCOUNT_A, ACCOUNT_M, ORIGIN, TEAM_T, account_id, draw, draw_uuid, origin, scope_key, team_id, v,
 };
@@ -13,7 +11,7 @@ use crate::envelope::{
 use crate::json::JsonValue;
 use crate::keys::{Ed25519Public, ScopeKey};
 use crate::padding;
-use crate::trust::{PinHow, RECORD_LIMIT, TrustPin, TrustPlaintext, TrustVersion, trust_wrap_record_len};
+use crate::trust::{PinHow, RECORD_LIMIT, Standing, TrustPin, TrustPlaintext, TrustVersion, trust_wrap_record_len};
 
 pub(super) const PADDING_SIZES: [usize; 16] = [
     63, 64, 127, 128, 255, 256, 511, 512, 1023, 1024, 2047, 2048, 4095, 4096, 8191, 8192,
@@ -659,6 +657,8 @@ pub(super) fn history() -> JsonValue {
     )
 }
 
+const TOO_LARGE_ROW: &str =
+    "A trust record that is too large with only its alerts, its comparisons and whoever signed or holds a held version";
 const FIRST_ACCOUNT: &str = "019A0000-0000-7000-8000-000000000000";
 
 // `count` copies of `pin` but for their accounts: pin i's account, from 0, is `pin`'s account plus i
@@ -868,86 +868,118 @@ pub(super) fn trust() -> JsonValue {
         alert: false,
         replaced: Vec::new(),
     };
-    let crowded = TrustPlaintext {
-        pins: vec![
-            droppable("019A6B40-0000-7000-8000-000000000001"),
-            TrustPin {
-                av: v(2),
-                replaced: vec![crate::trust::Replaced {
-                    ik: ik("trust/kept old IK"),
-                    av: v(2),
-                }],
-                ..droppable("019A6B40-0000-7000-8000-000000000002")
-            },
-            droppable("019A6B40-0000-7000-8000-000000000003"),
-            TrustPin {
-                alert: true,
-                ..droppable("019A6B40-0000-7000-8000-000000000004")
-            },
-        ],
-        versions: Vec::new(),
+    let old_iks = |count: u32| -> Vec<crate::trust::Replaced> {
+        (1..=count)
+            .map(|at| crate::trust::Replaced {
+                ik: ik(&format!("trust/old IK {at}")),
+                av: v(at + 1),
+            })
+            .collect()
     };
-    let encoded = crowded.encode();
     let av = v(2);
     let record_len = |trust: &TrustPlaintext| trust_wrap_record_len(trust.encode().len(), av).unwrap();
-    let full = record_len(&crowded);
-    let without_third = TrustPlaintext {
-        pins: vec![
-            crowded.pins[0].clone(),
-            crowded.pins[1].clone(),
-            crowded.pins[3].clone(),
-        ],
+    // One who signed a held version, one with replaced IKs, one on a roster, one under an alert, then 3 and 14 who left. Each case is
+    // a wrap no fuller one of which pads to the same length.
+    let person = |at: usize| format!("019A6B40-0000-7000-8000-0000000001{at:02X}");
+    let crowded = TrustPlaintext {
+        pins: (1..=21)
+            .map(|at| match at {
+                2 => TrustPin {
+                    av: v(17),
+                    how: PinHow::Replaced,
+                    replaced: old_iks(16),
+                    ..droppable(&person(at))
+                },
+                4 => TrustPin {
+                    alert: true,
+                    ..droppable(&person(at))
+                },
+                5..=7 => TrustPin {
+                    av: v(2),
+                    how: PinHow::Replaced,
+                    ..droppable(&person(at))
+                },
+                _ => droppable(&person(at)),
+            })
+            .collect(),
         versions: Vec::new(),
     };
-    let floor = TrustPlaintext {
-        pins: vec![crowded.pins[1].clone(), crowded.pins[3].clone()],
-        versions: Vec::new(),
+    // The pins at these places, and so many of the replaced IKs.
+    let only = |places: &[usize], most: usize| {
+        let mut left = crowded.clone();
+        let old = left.pins[1].replaced.len() - most;
+        left.pins[1].replaced.drain(..old);
+        let mut at = 0;
+        left.pins.retain(|_| {
+            at += 1;
+            places.contains(&at)
+        });
+        left
     };
-    let fit_case = |name: &str, limit: usize, expected: Option<&TrustPlaintext>| {
-        let mut output = vec![("record_len", n(full as u64)), ("fits", b(expected.is_some()))];
-        if let Some(expected) = expected {
-            output.push(("text", s(&expected.encode())));
-        }
-        (name.to_owned(), limit, output)
-    };
-    let fitted = crowded
-        .fit_record(record_len(&without_third), av, &HashSet::new())
-        .unwrap()
-        .unwrap();
-    let mut fit = Vec::new();
-    for (name, limit, output) in [
-        fit_case("the whole plaintext fits", full, Some(&crowded)),
-        fit_case(
-            "first-use pins with no alert and no replaced IK are left out first, from the end",
-            record_len(&without_third),
-            Some(&fitted),
-        ),
-        fit_case(
-            "only the alert and the replaced IK are left",
-            record_len(&floor),
-            Some(&floor),
-        ),
-    ] {
-        let input = vec![
-            ("text", s(&encoded)),
+    let everyone: Vec<usize> = (1..=21).collect();
+    let floor = only(&[1, 2, 4], 0);
+    let crowded_input = |limit: usize, roster_read: bool| {
+        let accounts =
+            |places: std::ops::RangeInclusive<usize>| arr(places.map(|at| s(&person(at))).collect::<Vec<_>>());
+        let mut input = vec![
+            ("text", s(&crowded.encode())),
             ("record_limit", n(limit as u64)),
             ("wrapper_av", n(2)),
+            ("kept", accounts(1..=1)),
         ];
-        // Pin 2 is first-use with a replaced IK: it stays while plain first-use pins go.
-        fit.push(case(&name, "trust_fit", input, output));
+        if roster_read {
+            input.push(("gone", accounts(4..=21)));
+        }
+        input
+    };
+    let mut fit = Vec::new();
+    for (name, roster_read, expected) in [
+        ("the whole plaintext fits", true, crowded.clone()),
+        (
+            "first-use pins of people who left go first, from the end",
+            true,
+            only(&everyone[..20], 16),
+        ),
+        ("then the older half of the replaced IKs", true, only(&everyone[..7], 8)),
+        (
+            "then every other pin of people who left, but for an alert",
+            true,
+            only(&everyone[..6], 0),
+        ),
+        (
+            "then first-use pins of people on a roster, and never whoever signed or holds a held version",
+            true,
+            floor.clone(),
+        ),
+        (
+            "while a roster is unread nobody left, so only first-use pins go, from the end",
+            false,
+            only(&everyone[..13], 0),
+        ),
+    ] {
+        let limit = record_len(&expected);
+        let output = vec![
+            ("record_len", n(record_len(&crowded) as u64)),
+            ("fits", b(true)),
+            ("text", s(&expected.encode())),
+        ];
+        fit.push(case(name, "trust_fit", crowded_input(limit, roster_read), output));
     }
+    fit.push(case_row(
+        "whoever signed or holds a held version isn't dropped and the approval fails",
+        "trust_fit",
+        TOO_LARGE_ROW,
+        crowded_input(record_len(&floor) - 1, true),
+        vec![("record_len", n(record_len(&crowded) as u64)), ("fits", b(false))],
+        Some("too_large"),
+    ));
     // The replaced list crosses a padding step at 8 entries and at none, and the pin without one goes only with its person.
     let long = TrustPlaintext {
         pins: vec![
             TrustPin {
                 av: v(17),
                 how: PinHow::Replaced,
-                replaced: (1..=16)
-                    .map(|at| crate::trust::Replaced {
-                        ik: ik(&format!("trust/old IK {at}")),
-                        av: v(at + 1),
-                    })
-                    .collect(),
+                replaced: old_iks(16),
                 ..droppable("019A6B40-0000-7000-8000-000000000005")
             },
             TrustPin {
@@ -955,7 +987,10 @@ pub(super) fn trust() -> JsonValue {
                 how: PinHow::Replaced,
                 ..droppable("019A6B40-0000-7000-8000-000000000006")
             },
-            crowded.pins[3].clone(),
+            TrustPin {
+                alert: true,
+                ..droppable("019A6B40-0000-7000-8000-000000000004")
+            },
         ],
         versions: Vec::new(),
     };
@@ -997,7 +1032,7 @@ pub(super) fn trust() -> JsonValue {
     fit.push(case_row(
         "an alert alone passes the limit: it isn't dropped and the approval fails, as the server's too_large would",
         "trust_fit",
-        "A trust record whose alerts and comparisons alone pass the record limit",
+        TOO_LARGE_ROW,
         long_case(record_len(&alert_only) - 1, true),
         vec![("record_len", n(record_len(&long) as u64)), ("fits", b(false))],
         Some("too_large"),
@@ -1063,7 +1098,7 @@ pub(super) fn limits(cache: &super::fixtures::HpkeCache) -> JsonValue {
         (
             "a trust wrap record of one compared pin more: past 1 MiB, nothing to leave out",
             at_limit + 1,
-            "A trust record whose alerts and comparisons alone pass the record limit",
+            TOO_LARGE_ROW,
             "too_large",
         ),
     ] {
@@ -1097,7 +1132,10 @@ pub(super) fn limits(cache: &super::fixtures::HpkeCache) -> JsonValue {
                 ("within_limit", b(fields.len() <= RECORD_LIMIT)),
                 (
                     "fits",
-                    b(trust.fit_record(RECORD_LIMIT, av, &HashSet::new()).unwrap().is_some()),
+                    b(trust
+                        .fit_record(RECORD_LIMIT, av, &Standing::default())
+                        .unwrap()
+                        .is_some()),
                 ),
                 (
                     "read",

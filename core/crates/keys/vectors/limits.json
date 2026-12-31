@@ -51,7 +51,7 @@
     {
       "name": "a trust wrap record of one compared pin more: past 1 MiB, nothing to leave out",
       "op": "trust_wrap_record",
-      "row": "A trust record whose alerts and comparisons alone pass the record limit",
+      "row": "A trust record that is too large with only its alerts, its comparisons and whoever signed or holds a held version",
       "input": {
         "origin": "https://sync.example.com",
         "record": {
@@ -90,7 +90,7 @@
         "read": "keys.encoding"
       },
       "server": "too_large",
-      "clause": "A trust record whose alerts and comparisons alone pass the record limit"
+      "clause": "A trust record that is too large with only its alerts, its comparisons and whoever signed or holds a held version"
     }
   ]
 }
