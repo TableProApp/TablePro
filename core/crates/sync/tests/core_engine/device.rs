@@ -66,6 +66,8 @@ pub struct Wire {
     vaults_unanswered: AtomicBool,
     next_vaults_unanswered: AtomicBool,
     vault_made_unheard: AtomicBool,
+    vault_refused: Mutex<Option<TransportError>>,
+    removal_unheard: AtomicBool,
     calls: Mutex<Vec<Call>>,
 }
 
@@ -108,6 +110,8 @@ impl Wire {
             vaults_unanswered: AtomicBool::new(false),
             next_vaults_unanswered: AtomicBool::new(false),
             vault_made_unheard: AtomicBool::new(false),
+            vault_refused: Mutex::new(None),
+            removal_unheard: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
         }
     }
@@ -185,6 +189,16 @@ impl Wire {
     // The next vault is made, and its answer lost.
     pub fn lose_next_vault_made(&self) {
         self.vault_made_unheard.store(true, Ordering::SeqCst);
+    }
+
+    // The next vault asked for is refused, and none is made.
+    pub fn refuse_next_vault(&self, error: TransportError) {
+        *self.vault_refused.lock().unwrap() = Some(error);
+    }
+
+    // The next person taken out of a vault is out, and the answer lost.
+    pub fn lose_next_removal(&self) {
+        self.removal_unheard.store(true, Ordering::SeqCst);
     }
 
     // The same of every envelope. Items land.
@@ -424,6 +438,9 @@ impl ServiceTransport for Wire {
         proof: DpopKey,
     ) -> Result<vaults::Vault, TransportError> {
         self.link()?;
+        if let Some(error) = self.vault_refused.lock().unwrap().take() {
+            return Err(error);
+        }
         let made = self.client.create_vault(team, name, key, proof).await?;
         if self.vault_made_unheard.swap(false, Ordering::SeqCst) {
             return Err(TransportError::Network {
@@ -451,7 +468,13 @@ impl ServiceTransport for Wire {
 
     async fn remove_vault_person(&self, vault: TeamId, account: AccountId, proof: Proof) -> Result<(), TransportError> {
         self.link()?;
-        self.client.remove_vault_person(vault, account, proof).await
+        self.client.remove_vault_person(vault, account, proof).await?;
+        if self.removal_unheard.swap(false, Ordering::SeqCst) {
+            return Err(TransportError::Network {
+                detail: "the answer was lost".to_owned(),
+            });
+        }
+        Ok(())
     }
 
     async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {

@@ -8,7 +8,7 @@ use tablepro_keys::keys::ScopeKey;
 use tablepro_keys::scope_key::Start;
 use tablepro_keys::trust::PinHow;
 
-use super::book::{Founders, Joining, Newcomers, TeamBook, account_holds};
+use super::book::{Founders, Joining, Newcomers, TeamBook};
 use super::build::{self, NewVersion};
 use super::facts::TeamFacts;
 use super::service_facts::{FactsCache, ServiceFacts};
@@ -315,32 +315,41 @@ impl KeyService {
         self.tell_judged(&judged).await
     }
 
-    // Whether nothing is left for the person to do about someone they put in this vault: they have the key, or this
-    // device wraps it to them once it reads them there.
+    // Whether this device wraps the key to someone put in this vault once it reads them there. What it stored about who
+    // has the key doesn't count: another Admin may have taken them out and changed it since.
     pub(super) async fn note_added(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
-        let mut txn = self.begin().await?;
-        let has_key = {
-            let book = self.load_team(&mut *txn, vault).await?;
-            let mut cache = FactsCache::default();
-            let mut facts = ServiceFacts {
-                service: self,
-                txn: &mut *txn,
-                scope: ScopeName::Team(vault),
-                cache: &mut cache,
-            };
-            match book.row() {
-                Some(row) if account_holds(self.origin(), &mut facts, &row.holders, account).await? => return Ok(true),
-                Some(_) => true,
-                None => false,
-            }
-        };
-        let gets_one = has_key || self.requested(&mut *txn, vault).await?.is_some();
-        drop(txn);
-        let follows = gets_one && self.wraps_unasked(vault, account).await?;
+        let follows = self.hands_on(vault).await? && self.wraps_unasked(vault, account).await?;
         if follows {
             self.added().insert((vault, account));
         }
         Ok(follows)
+    }
+
+    // Whether this device has the key to give, or starts it, and someone new would take it from here.
+    async fn hands_on(&self, vault: TeamId) -> Result<bool, SyncError> {
+        match self.vault_status(vault).await? {
+            Some(VaultKey::Starting { .. } | VaultKey::Held { newcomers_wait: None }) => return Ok(true),
+            // This device's next pass changes the key, for them too.
+            Some(VaultKey::Held {
+                newcomers_wait: Some(VaultKeyEnd::Opens { people }),
+            }) => return Ok(people.contains(&self.account())),
+            Some(_) => return Ok(false),
+            None => {}
+        }
+        // A team's first vault, which has no such row.
+        let mut txn = self.begin().await?;
+        let book = self.load_team(&mut *txn, vault).await?;
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn: &mut *txn,
+            scope: ScopeName::Team(vault),
+            cache: &mut cache,
+        };
+        Ok(book.row().is_some_and(|row| row.state == KeyVersionState::Ok)
+            && book.held_behind_key_change(&mut facts).await?.is_none()
+            && book.own_holds(&mut facts).await?
+            && !secrets::out_of_reach(self, &book, &mut facts).await?)
     }
 
     // Only on a comparison that still stands. While members are unproven a confirmation says the person knows them, so it

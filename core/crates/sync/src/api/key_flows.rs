@@ -450,15 +450,20 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.request_vault_key")
     }
 
-    // This person just put `account` in the vault. True when nothing is left to do: they have its key, or this device
-    // wraps it to them once it read them there, since the person compared them before and no alert is open (0160). Not
-    // remembered across a restart.
+    // This person just put `account` in the vault. True when this device has its key, or starts it, and wraps it to them
+    // once it read them there, since the person compared them before and no alert is open (0160). Not remembered across a
+    // restart.
     async fn confirm_once_read(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
         let _ = (vault, account);
         Ok(false)
     }
 
-    // This person took `account` out again.
+    // Whom `confirm_once_read` still waits to read.
+    async fn people_to_confirm(&self) -> Vec<(TeamId, AccountId)> {
+        Vec::new()
+    }
+
+    // `account` is taken out again, by this person or someone else.
     async fn confirm_no_more(&self, vault: TeamId, account: AccountId) {
         let _ = (vault, account);
     }

@@ -60,8 +60,16 @@ pub struct VaultMemberInfo {
 pub enum VaultAddedTag {
     // They have the key, or this device sends it by itself, since this person compared them before.
     KeyFollows,
-    // They wait to be confirmed: `confirm_member`.
+    // Someone with the key confirms them: `confirm_member`. This device may not have it, and `vault_key` says so.
     Confirm,
+}
+
+// This device hasn't got the vault's key, so taking this person out may lose what is in the vault, for everyone.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct VaultRemovalRiskInfo {
+    // Who has the key and may confirm this account first: the person being taken out too, and this account when another
+    // of its computers has the key. Empty when nobody is known to.
+    pub confirmers: Vec<VaultPersonInfo>,
 }
 
 // Everyone in a vault is in its team, whose list has the names.
@@ -181,10 +189,37 @@ impl SyncService {
         .await
     }
 
-    // Takes someone out, or this account when it leaves. `only_this_account_has_vault_key` comes first when leaving.
-    pub async fn remove_vault_person(&self, vault: String, account: String) -> Result<(), CoreError> {
+    // What to say before taking someone else out, None when there is nothing to say. Leaving has
+    // `only_this_account_has_vault_key`.
+    pub async fn vault_removal_risk(
+        &self,
+        vault: String,
+        account: String,
+    ) -> Result<Option<VaultRemovalRiskInfo>, CoreError> {
+        let (vault, removed) = (team_arg(&vault)?, account_arg(&account)?);
+        let account = self.names_account();
+        self.on_engine(move |engine| async move {
+            let Some(risk) = engine.sync.vault_removal_risk(vault, removed).await? else {
+                return Ok(None);
+            };
+            let names = engine.names(account.as_ref(), &[vault]).await;
+            let me = engine.keys.account();
+            Ok(Some(VaultRemovalRiskInfo {
+                confirmers: risk
+                    .confirmers
+                    .into_iter()
+                    .map(|who| person(who, vault, &names, me))
+                    .collect(),
+            }))
+        })
+        .await
+    }
+
+    // Takes someone out, or this account when it leaves. `sync.vault_key_at_risk` when that may lose what is in the vault
+    // and `knowing` is false: pass true only once the person read the warning and goes on.
+    pub async fn remove_vault_person(&self, vault: String, account: String, knowing: bool) -> Result<(), CoreError> {
         let (vault, account) = (team_arg(&vault)?, account_arg(&account)?);
-        self.on_engine(move |engine| async move { engine.sync.remove_vault_person(vault, account).await })
+        self.on_engine(move |engine| async move { engine.sync.remove_vault_person(vault, account, knowing).await })
             .await
     }
 

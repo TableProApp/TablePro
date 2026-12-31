@@ -5,7 +5,8 @@ use std::sync::Arc;
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
 use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::vaults::VaultAdded;
+use tablepro_sync::api::transport::TransportError;
+use tablepro_sync::api::vaults::{VaultAdded, VaultRemovalRisk};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::service::ScopeOwner;
 
@@ -28,6 +29,14 @@ async fn signed_in(server: &Arc<FakeServer>, account: AccountId, row: &str) -> D
 }
 
 async fn team() -> Team {
+    let team = team_before_the_owner_has_keys().await;
+    team.owner.genesis().await;
+    team.owner.pass().await;
+    team.maker.pass().await;
+    team
+}
+
+async fn team_before_the_owner_has_keys() -> Team {
     let server = FakeServer::new();
     server.set_sealed_library(true);
     let (owner, maker, other) = (new_account(), new_account(), new_account());
@@ -37,7 +46,7 @@ async fn team() -> Team {
         &[(owner, Role::Owner), (maker, Role::Member), (other, Role::Member)],
     );
     let team = Team {
-        owner: signed_in(&server, owner, "dev_owner").await,
+        owner: Device::new(&server, owner, "dev_owner").await,
         maker: signed_in(&server, maker, "dev_maker").await,
         other: signed_in(&server, other, "dev_other").await,
         server,
@@ -154,7 +163,7 @@ async fn someone_taken_out_again_gets_no_key_by_itself() {
         .put_vault_person(vault, t.other.account, Role::Editor)
         .await
         .unwrap();
-    maker.remove_vault_person(vault, t.other.account).await.unwrap();
+    maker.remove_vault_person(vault, t.other.account, false).await.unwrap();
     owner
         .put_vault_person(vault, t.other.account, Role::Editor)
         .await
@@ -163,6 +172,177 @@ async fn someone_taken_out_again_gets_no_key_by_itself() {
         device.pass().await;
     }
     assert!(!holds(&t.other, vault).await);
+}
+
+// As above, but the owner takes them out, and the maker's next pass reads the vault without them.
+#[tokio::test]
+async fn someone_another_admin_took_out_gets_no_key_by_itself_once_back() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    compare(&t.maker, t.other.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    t.owner.pass().await;
+    let put = async |device: &Device| {
+        let put = device.sync.put_vault_person(vault, t.other.account, Role::Editor);
+        put.await.unwrap()
+    };
+
+    assert_eq!(put(&t.maker).await, VaultAdded::KeyFollows);
+    t.owner
+        .sync
+        .remove_vault_person(vault, t.other.account, false)
+        .await
+        .unwrap();
+    t.maker.pass().await;
+    assert_eq!(put(&t.owner).await, VaultAdded::Confirm);
+    for device in [&t.maker, &t.maker, &t.other] {
+        device.pass().await;
+    }
+    assert!(!holds(&t.other, vault).await);
+}
+
+// The server took them out, and the maker's app never heard so.
+#[tokio::test]
+async fn someone_taken_out_with_the_answer_lost_gets_no_key_by_itself() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    compare(&t.maker, t.other.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    t.owner.pass().await;
+    let maker = &t.maker.sync;
+
+    maker
+        .put_vault_person(vault, t.other.account, Role::Editor)
+        .await
+        .unwrap();
+    t.maker.wire.lose_next_removal();
+    assert!(maker.remove_vault_person(vault, t.other.account, false).await.is_err());
+    t.owner
+        .sync
+        .put_vault_person(vault, t.other.account, Role::Editor)
+        .await
+        .unwrap();
+    for device in [&t.maker, &t.maker, &t.other] {
+        device.pass().await;
+    }
+    assert!(!holds(&t.other, vault).await);
+}
+
+// The owner took them out and changed the key, and the maker's device still counts them among those who have it.
+#[tokio::test]
+async fn someone_put_back_after_the_key_changed_is_not_said_to_have_it() {
+    for compared in [false, true] {
+        let t = team().await;
+        compare(&t.maker, t.owner.account).await;
+        compare(&t.owner, t.other.account).await;
+        let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+        t.maker.pass().await;
+        t.owner.pass().await;
+        t.owner
+            .sync
+            .put_vault_person(vault, t.other.account, Role::Editor)
+            .await
+            .unwrap();
+        for device in [&t.owner, &t.other, &t.maker] {
+            device.pass().await;
+        }
+        assert!(holds(&t.other, vault).await);
+        let put = |role| t.maker.sync.put_vault_person(vault, t.other.account, role);
+        assert_eq!(put(Role::Member).await.unwrap(), VaultAdded::KeyFollows, "a new role");
+
+        t.owner
+            .sync
+            .remove_vault_person(vault, t.other.account, false)
+            .await
+            .unwrap();
+        t.owner.pass().await;
+        if compared {
+            compare(&t.maker, t.other.account).await;
+        }
+        let said = put(Role::Editor).await.unwrap();
+        for device in [&t.maker, &t.maker, &t.other] {
+            device.pass().await;
+        }
+
+        let expected = if compared {
+            VaultAdded::KeyFollows
+        } else {
+            VaultAdded::Confirm
+        };
+        assert_eq!(said, expected);
+        assert_eq!(holds(&t.other, vault).await, compared);
+    }
+}
+
+// The key hangs on the maker, whose words didn't match for the owner. Nobody new would take it from the owner.
+#[tokio::test]
+async fn no_key_is_said_to_follow_while_an_alert_is_open_on_whoever_started_it() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    compare(&t.owner, t.other.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    t.owner.pass().await;
+    let shown = t.owner.keys.fingerprint(t.maker.account).await.unwrap();
+    t.owner
+        .keys
+        .account_words_differ(t.maker.account, shown.ik)
+        .await
+        .unwrap();
+
+    let added = t
+        .owner
+        .sync
+        .put_vault_person(vault, t.other.account, Role::Editor)
+        .await
+        .unwrap();
+    assert_eq!(added, VaultAdded::Confirm);
+}
+
+// The owner had no keys when the vault was made, so they wait for its key and can't tell who would be the last with it.
+#[tokio::test]
+async fn whoever_waits_for_the_key_is_told_that_taking_someone_out_may_lose_it() {
+    let t = team_before_the_owner_has_keys().await;
+    compare(&t.maker, t.other.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    t.owner.genesis().await;
+    t.owner.pass().await;
+    let (maker, other) = (t.maker.account, t.other.account);
+    let risk = |account| t.owner.sync.vault_removal_risk(vault, account);
+    let from = |confirmers| Some(VaultRemovalRisk { confirmers });
+
+    assert_eq!(risk(maker).await.unwrap(), from(vec![maker]));
+    let refused = t.owner.sync.remove_vault_person(vault, maker, false).await.unwrap_err();
+    assert_eq!(refused.code(), "sync.vault_key_at_risk");
+
+    t.maker.sync.put_vault_person(vault, other, Role::Admin).await.unwrap();
+    for device in [&t.maker, &t.other, &t.owner] {
+        device.pass().await;
+    }
+    let mut both = risk(maker).await.unwrap().unwrap().confirmers;
+    both.sort();
+    let mut expected = vec![maker, other];
+    expected.sort();
+    assert_eq!(both, expected);
+    assert_eq!(t.maker.sync.vault_removal_risk(vault, other).await.unwrap(), None);
+
+    t.owner.sync.remove_vault_person(vault, maker, true).await.unwrap();
+    assert!(!vaults(&t.maker, t.id).await.iter().any(|(id, _)| *id == vault));
+}
+
+// Nobody else has the key yet, and leaving says so too.
+#[tokio::test]
+async fn the_only_one_with_the_key_leaves_only_knowing_it() {
+    let t = team_before_the_owner_has_keys().await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    let leave = |knowing| t.maker.sync.remove_vault_person(vault, t.maker.account, knowing);
+
+    assert_eq!(leave(false).await.unwrap_err().code(), "sync.vault_key_at_risk");
+    leave(true).await.unwrap();
 }
 
 // The answer to the first call is lost, and the same name asks for the same vault.
@@ -180,6 +360,36 @@ async fn a_lost_answer_makes_no_second_vault() {
 
     let another = make("Payments").await.unwrap();
     assert_ne!(another.id, again.id);
+}
+
+// What refuses the calls between says nothing of the first one, whose vault is there.
+#[tokio::test]
+async fn a_lost_answer_makes_no_second_vault_after_the_next_calls_are_refused() {
+    let t = team().await;
+    let make = || t.maker.sync.make_vault(t.id, "Payments".to_owned());
+    let count = || async {
+        let listed = vaults(&t.maker, t.id).await;
+        listed.iter().filter(|(_, name)| name == "Payments").count()
+    };
+    t.maker.wire.lose_next_vault_made();
+    assert!(make().await.is_err());
+    for refused in [
+        TransportError::RateLimited { retry_after_ms: None },
+        TransportError::InteractiveSignInRequired,
+    ] {
+        t.maker.wire.refuse_next_vault(refused);
+        assert!(make().await.is_err());
+    }
+    make().await.unwrap();
+    assert_eq!(count().await, 1);
+
+    // A team that takes no vault has none of this name waiting.
+    t.maker.wire.lose_next_vault_made();
+    assert!(make().await.is_err());
+    t.maker.wire.refuse_next_vault(TransportError::NotFound);
+    assert!(make().await.is_err());
+    make().await.unwrap();
+    assert_eq!(count().await, 3);
 }
 
 #[tokio::test]
@@ -201,10 +411,14 @@ async fn an_admin_renames_and_takes_people_out_and_the_owner_stays() {
     assert_eq!(renamed.name, "Billing");
     let refused = t.other.sync.rename_vault(vault, "Mine".to_owned()).await.unwrap_err();
     assert_eq!(refused.code(), "sync.vault_role_required");
-    let fixed = t.maker.sync.remove_vault_person(vault, t.owner.account).await;
+    let fixed = t.maker.sync.remove_vault_person(vault, t.owner.account, false).await;
     assert_eq!(fixed.unwrap_err().code(), "sync.vault_owner_fixed");
 
-    t.other.sync.remove_vault_person(vault, t.other.account).await.unwrap();
+    t.other
+        .sync
+        .remove_vault_person(vault, t.other.account, false)
+        .await
+        .unwrap();
     t.other.pass().await;
     assert_eq!(t.other.keys.vault_key(vault).await.unwrap(), None);
     t.maker.pass().await;

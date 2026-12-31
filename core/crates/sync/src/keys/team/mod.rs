@@ -72,6 +72,10 @@ impl TeamFlows for KeyService {
         self.note_added(vault, account).await
     }
 
+    async fn people_to_confirm(&self) -> Vec<(TeamId, AccountId)> {
+        self.added().iter().copied().collect()
+    }
+
     async fn confirm_no_more(&self, vault: TeamId, account: AccountId) {
         let _serial = self.serialized().await;
         self.added().remove(&(vault, account));

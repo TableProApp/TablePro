@@ -43,8 +43,16 @@ pub struct VaultPerson {
 pub enum VaultAdded {
     // They have the key, or this device sends it once its next pass read them there: this person compared them before.
     KeyFollows,
-    // This person, or another Owner or Admin, confirms them first.
+    // Someone with the key confirms them first, or this device can't tell: it hasn't got the key, or an alert is open.
     Confirm,
+}
+
+// This device hasn't got the vault's key, so it can't tell whether the person being taken out is the last who has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VaultRemovalRisk {
+    // Who has the key and may confirm this account first: the person being taken out too, and this account when another
+    // of its computers has the key. Empty when nobody is known to.
+    pub confirmers: Vec<AccountId>,
 }
 
 // Why the server refuses a change of a vault (0160). A closed team, a vault that is gone and one this account isn't in

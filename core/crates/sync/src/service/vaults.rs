@@ -10,18 +10,11 @@ use super::ServiceSync;
 use crate::api::control::PassReason;
 use crate::api::error::SyncError;
 use crate::api::ids::{IdempotencyKey, ScopeName};
+use crate::api::key_flows::{MemberKeyStatus, MemberKeys, VaultKey, VaultKeyEnd};
 use crate::api::scopes::Role;
+use crate::api::state::StateIdentity;
 use crate::api::transport::{DpopKey, Proof, TransportError};
-use crate::api::vaults::{TeamVaults, Vault, VaultAdded};
-
-// Whether the server may have done what the call asked, or still be at it, so a retry has to be the same call.
-fn unanswered(error: &TransportError) -> bool {
-    match error {
-        TransportError::Network { .. } | TransportError::IdempotencyInProgress => true,
-        TransportError::Server { status, .. } => *status >= 500 || (200..300).contains(status),
-        _ => false,
-    }
-}
+use crate::api::vaults::{TeamVaults, Vault, VaultAdded, VaultRemovalRisk};
 
 impl ServiceSync {
     pub async fn team_vaults(&self, team: TeamId) -> Result<TeamVaults, SyncError> {
@@ -36,8 +29,8 @@ impl ServiceSync {
             .any(|row| row.scope == ScopeName::Team(team) && row.name.is_some()))
     }
 
-    // Made again with the same name after a lost answer, it is the vault the first call made. The app's next start
-    // forgets that, and the vault then shows in the list.
+    // Made again with the same name after a lost answer, it is the vault the first call made, whatever refused the calls
+    // between. The app's next start forgets that, and the vault then shows in the list.
     pub async fn make_vault(&self, team: TeamId, name: String) -> Result<Vault, SyncError> {
         let proof = self.vault_proof().await?;
         let asked = (team, name);
@@ -52,7 +45,8 @@ impl ServiceSync {
         let vault = match made {
             Ok(vault) => vault,
             Err(error) => {
-                if !unanswered(&error) {
+                // The team takes no vault, or the account left the one this key made.
+                if matches!(error, TransportError::NotFound) {
                     self.vault_answered(&asked);
                 }
                 return Err(error.into());
@@ -85,8 +79,9 @@ impl ServiceSync {
         role: Role,
     ) -> Result<VaultAdded, SyncError> {
         let proof = self.vault_proof().await?;
+        let has_key = self.has_vault_key(vault, account).await?;
         self.transport.put_vault_person(vault, account, role, proof).await?;
-        let follows = self.keys.confirm_once_read(vault, account).await?;
+        let follows = self.keys.confirm_once_read(vault, account).await? || has_key;
         self.journal.pass_soon(PassReason::Person);
         Ok(if follows {
             VaultAdded::KeyFollows
@@ -95,10 +90,88 @@ impl ServiceSync {
         })
     }
 
-    pub async fn remove_vault_person(&self, vault: TeamId, account: AccountId) -> Result<(), SyncError> {
+    // Whether someone who only gets another role has the key. The server's list says they are still in the vault: who has
+    // the key is as this device last pulled it.
+    async fn has_vault_key(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        if !matches!(self.keys.vault_key(vault).await?, None | Some(VaultKey::Held { .. })) {
+            return Ok(false);
+        }
+        let keys = self.keys.team_keys(vault).await?;
+        let holds = |member: &MemberKeys| member.account == account && member.status == MemberKeyStatus::Holder;
+        if !keys.holder || !keys.members.iter().any(holds) {
+            return Ok(false);
+        }
+        let scopes = self.team_scopes().await?;
+        let team = scopes
+            .iter()
+            .find(|row| row.scope == ScopeName::Team(vault))
+            .and_then(|row| row.team)
+            .unwrap_or(vault);
+        let listed = self.transport.vaults(team).await?;
+        Ok(listed
+            .vaults
+            .iter()
+            .any(|row| row.id == vault && row.people.iter().any(|person| person.account == account)))
+    }
+
+    // What the app says before it takes someone else out. None when this device has the key, or the vault has none yet.
+    pub async fn vault_removal_risk(
+        &self,
+        vault: TeamId,
+        account: AccountId,
+    ) -> Result<Option<VaultRemovalRisk>, SyncError> {
+        if self.is_own(account) {
+            return Ok(None);
+        }
+        let confirmers = match self.keys.vault_key(vault).await? {
+            Some(VaultKey::Held { .. } | VaultKey::Starting { .. }) => return Ok(None),
+            // The person named may have started it since.
+            Some(VaultKey::NoKey { by }) if by != account => return Ok(None),
+            Some(VaultKey::Unconfirmed {
+                ends: VaultKeyEnd::Confirm { by, .. } | VaultKeyEnd::OwnerSetsUpKeys { by, .. },
+            }) => by,
+            // Another computer of this account may have it.
+            Some(VaultKey::Unconfirmed {
+                ends: VaultKeyEnd::HolderSigns { people, .. },
+            }) if people.iter().any(|who| self.is_own(*who)) => {
+                people.into_iter().filter(|who| self.is_own(*who)).collect()
+            }
+            Some(_) => Vec::new(),
+            None => {
+                let keys = self.keys.team_keys(vault).await?;
+                if keys.holder {
+                    return Ok(None);
+                }
+                keys.members
+                    .iter()
+                    .filter(|member| member.status == MemberKeyStatus::Holder && member.role.manages_keys())
+                    .map(|member| member.account)
+                    .collect()
+            }
+        };
+        Ok(Some(VaultRemovalRisk { confirmers }))
+    }
+
+    fn is_own(&self, account: AccountId) -> bool {
+        matches!(self.state.identity(), StateIdentity::Service { account: own, .. } if *own == account)
+    }
+
+    async fn removal_may_lose_key(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+        if self.is_own(account) {
+            return Ok(self.keys.team_keys(vault).await?.only_holder(account));
+        }
+        Ok(self.vault_removal_risk(vault, account).await?.is_some())
+    }
+
+    // `knowing` says the person was told that this may lose what is in the vault, and goes on.
+    pub async fn remove_vault_person(&self, vault: TeamId, account: AccountId, knowing: bool) -> Result<(), SyncError> {
+        if !knowing && self.removal_may_lose_key(vault, account).await? {
+            return Err(SyncError::VaultKeyAtRisk);
+        }
         let proof = self.keys.dpop_key().await?.map_or(Proof::None, Proof::Dpop);
-        self.transport.remove_vault_person(vault, account, proof).await?;
+        // First, since the answer may not come.
         self.keys.confirm_no_more(vault, account).await;
+        self.transport.remove_vault_person(vault, account, proof).await?;
         self.journal.pass_soon(PassReason::Person);
         Ok(())
     }
