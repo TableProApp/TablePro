@@ -191,3 +191,59 @@ fn a_second_scope_of_a_team_takes_its_own_name_and_the_people_of_the_team() {
     assert_eq!(super::owning_team(&scopes, acme), acme);
     assert_eq!(super::owning_team(&scopes, unnamed), unnamed);
 }
+
+// A role a newer server gives, and an id that doesn't parse, leave the rest of the list as it is.
+#[test]
+fn a_team_s_list_gives_each_role_and_seat_and_an_unread_one_is_no_empty_team() {
+    use tablepro_account::TeamMember;
+    use tablepro_keys::encoding::{AccountId, TeamId};
+    use tablepro_sync::api::scopes::Role;
+
+    use super::TeamPerson;
+
+    let (acme, empty, unread) = (
+        TeamId(Uuid::from_u128(1)),
+        TeamId(Uuid::from_u128(2)),
+        TeamId(Uuid::from_u128(3)),
+    );
+    let (ana, bo) = (AccountId(Uuid::from_u128(4)), AccountId(Uuid::from_u128(5)));
+    let member = |account_id: String, role: &str, has_seat| TeamMember {
+        account_id,
+        email: "someone@example.com".to_owned(),
+        name: None,
+        role: role.to_owned(),
+        has_seat,
+    };
+    let mut names = super::Names::default();
+
+    names.list_members(
+        acme,
+        vec![
+            member(ana.to_wire(), "editor", true),
+            member("acct_?".to_owned(), "member", true),
+            member(bo.to_wire(), "billing", false),
+        ],
+    );
+    names.list_members(empty, Vec::new());
+
+    assert_eq!(
+        names.members(acme),
+        Some(
+            &[
+                TeamPerson {
+                    account: ana,
+                    role: Some(Role::Editor),
+                    has_seat: true,
+                },
+                TeamPerson {
+                    account: bo,
+                    role: None,
+                    has_seat: false,
+                },
+            ][..]
+        )
+    );
+    assert_eq!(names.person(acme, bo).email.as_deref(), Some("someone@example.com"));
+    assert_eq!(names.members(empty), Some(&[][..]));
+    assert_eq!(names.members(unread), None);
+}

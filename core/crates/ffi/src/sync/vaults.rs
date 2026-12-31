@@ -19,6 +19,17 @@ pub struct TeamVaultsInfo {
     pub limit: Option<u32>,
     // Whether to offer making one: the server takes a new one, or it doesn't say and its first vault has a name.
     pub can_make: bool,
+    // Everyone in the team, in the order they joined, also who shares no vault with this account. None when the list
+    // couldn't be read.
+    pub team_people: Option<Vec<TeamPersonInfo>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamPersonInfo {
+    pub person: VaultPersonInfo,
+    // Their role in the team, the only one its first vault takes. None when this version doesn't know it.
+    pub role: Option<TeamRoleTag>,
+    pub has_seat: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -62,6 +73,20 @@ fn person(account: AccountId, team: TeamId, names: &Names, me: AccountId) -> Vau
         email: person.email,
         is_self: account == me,
     }
+}
+
+pub(crate) fn team_people(team: TeamId, names: &Names, me: AccountId) -> Option<Vec<TeamPersonInfo>> {
+    let members = names.members(team)?;
+    Some(
+        members
+            .iter()
+            .map(|member| TeamPersonInfo {
+                person: person(member.account, team, names, me),
+                role: member.role.map(TeamRoleTag::from),
+                has_seat: member.has_seat,
+            })
+            .collect(),
+    )
 }
 
 pub(crate) fn vault_info(vault: &Vault, team: TeamId, names: &Names, me: AccountId) -> VaultInfo {
@@ -119,6 +144,7 @@ impl SyncService {
                     .iter()
                     .map(|vault| vault_info(vault, team, &names, me))
                     .collect(),
+                team_people: team_people(team, &names, me),
             })
         })
         .await
