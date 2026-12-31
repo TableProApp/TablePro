@@ -12,7 +12,7 @@ crate-type = ["cdylib", "lib"]
 
 [features]
 default = ["engines"]
-# The engines the release ships: ones we can validate against a real server (core ADR 0164). The Apple build leaves them
+# The engines the release ships: ones we can validate against a real server (core ADR 0165). The Apple build leaves them
 # out until a slice moves one (docs/decisions/0010-macos-on-the-core.md).
 engines = [
     "cassandra",
@@ -29,7 +29,6 @@ engines = [
     "mongodb",
     "mssql",
     "mysql",
-    "neo4j",
     "oracle",
     "postgres",
     "qdrant",
@@ -41,14 +40,16 @@ engines = [
     "typesense",
     "weaviate",
 ]
-# The cloud engines no one here can open without a live account (core ADR 0164). Off by default so the release ships only
-# what it can validate; CI builds and tests the FFI with this on so the crates and their wiring cannot rot.
+# The engines the release can't validate: the cloud ones no one here can open without a live account, and Neo4j, a
+# scaffold that can't connect until the core gains a graph model (core ADR 0165). Off by default so the release ships
+# only what it can validate; CI builds and tests the FFI with this on so the crates and their wiring cannot rot.
 engines-unvalidated = [
     "bigquery",
     "bigtable",
     "cloudflared1",
     "cloudflarer2sql",
     "firestore",
+    "neo4j",
     "snowflake",
     "spanner",
 ]

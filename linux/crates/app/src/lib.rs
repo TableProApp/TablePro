@@ -76,7 +76,8 @@ pub fn run(args: Vec<OsString>) -> Result<glib::ExitCode, StartupError> {
 
 fn build_registry() -> DriverRegistry {
     let mut r = DriverRegistry::new();
-    // The cloud engines no one here can open without a live account are off in the shipped app (core ADR 0164).
+    // The engines the shipped app can't validate: the cloud ones no one here can open without a live account, and Neo4j,
+    // a scaffold that can't connect until the core gains a graph model (core ADR 0165).
     #[cfg(feature = "engines-unvalidated")]
     {
         r.register(Arc::new(tablepro_driver_bigquery::BigQueryDriver));
@@ -84,6 +85,7 @@ fn build_registry() -> DriverRegistry {
         r.register(Arc::new(tablepro_driver_cloudflared1::CloudflareD1Driver));
         r.register(Arc::new(tablepro_driver_cloudflarer2sql::CloudflareR2SqlDriver));
         r.register(Arc::new(tablepro_driver_firestore::FirestoreDriver));
+        r.register(Arc::new(tablepro_driver_neo4j::Neo4jDriver));
         r.register(Arc::new(tablepro_driver_snowflake::SnowflakeDriver));
         r.register(Arc::new(tablepro_driver_spanner::SpannerDriver));
     }
@@ -100,7 +102,6 @@ fn build_registry() -> DriverRegistry {
     r.register(Arc::new(tablepro_driver_mssql::MssqlDriver));
     r.register(Arc::new(tablepro_driver_mysql::MysqlDriver));
     r.register(Arc::new(tablepro_driver_mysql::StarRocksDriver));
-    r.register(Arc::new(tablepro_driver_neo4j::Neo4jDriver));
     r.register(Arc::new(tablepro_driver_oracle::OracleDriver));
     r.register(Arc::new(tablepro_driver_postgres::PgDriver));
     r.register(Arc::new(tablepro_driver_postgres::KingbaseDriver));

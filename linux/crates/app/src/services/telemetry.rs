@@ -817,7 +817,7 @@ mod tests {
             .collect();
         reported.sort_unstable();
 
-        // The cloud engines gated off the shipped app (core ADR 0164) are not registered, so none are reported.
+        // The cloud engines gated off the shipped app (core ADR 0165) are not registered, so none are reported.
         let mut expected = vec![
             ("cassandra", "Cassandra"),
             ("clickhouse", "ClickHouse"),
@@ -832,7 +832,6 @@ mod tests {
             ("mongodb", "MongoDB"),
             ("mssql", "SQL Server"),
             ("mysql", "MySQL"),
-            ("neo4j", "Neo4j"),
             ("oracle", "Oracle"),
             ("postgres", "PostgreSQL"),
             ("qdrant", "Qdrant"),

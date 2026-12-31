@@ -260,7 +260,7 @@ async fn a_saved_connection_comes_back_in_its_group_and_among_the_favourites() {
     assert_eq!(snapshot.favorites, [saved.id]);
 }
 
-// A connection saved on another device or an earlier build, whose engine this build gates off (core ADR 0164), stays in
+// A connection saved on another device or an earlier build, whose engine this build gates off (core ADR 0165), stays in
 // the list; opening it reports connect.unknown_driver (engine/connect.rs). It is never dropped.
 #[tokio::test]
 async fn a_connection_for_a_gated_engine_still_lists() {

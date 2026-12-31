@@ -284,13 +284,15 @@ mod linked_engines {
 mod tests {
     use super::*;
 
-    // The cloud engines gated off the default build (core ADR 0164), linked only when `engines-unvalidated` turns them on.
-    const UNVALIDATED: [&str; 7] = [
+    // Engines gated off the default build (core ADR 0165): the cloud ones, and Neo4j (a scaffold that can't connect yet).
+    // Linked only when `engines-unvalidated` turns them on.
+    const UNVALIDATED: [&str; 8] = [
         "bigquery",
         "bigtable",
         "cloudflared1",
         "cloudflarer2sql",
         "firestore",
+        "neo4j",
         "snowflake",
         "spanner",
     ];
@@ -316,7 +318,6 @@ mod tests {
             "mongodb",
             "mssql",
             "mysql",
-            "neo4j",
             "oracle",
             "postgres",
             "qdrant",
@@ -358,12 +359,9 @@ mod tests {
         ] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
-        // Neo4j has no graph model yet, so it lists where its data model
-        // places it, as a document store (docs/drivers/neo4j.md).
         for id in [
             "elasticsearch",
             "mongodb",
-            "neo4j",
             "qdrant",
             "surrealdb",
             "typesense",
@@ -382,7 +380,10 @@ mod tests {
             for id in ["cloudflared1", "cloudflarer2sql", "spanner"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
             }
-            assert_eq!(category("firestore"), Some(EngineCategoryTag::Document));
+            // Neo4j has no graph model yet, so it lists as a document store (docs/drivers/neo4j.md).
+            for id in ["firestore", "neo4j"] {
+                assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
+            }
             for id in ["bigquery", "snowflake"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
             }

@@ -58,13 +58,15 @@ default = ["kerberos", "terminal"]
 kerberos = ["tablepro-driver-mssql/kerberos"]
 # The terminal tab links libghostty-vt, which needs Zig 0.17 to build (core ADR 0132).
 terminal = ["dep:tablepro-terminal"]
-# The cloud engines no one here can open without a live account (core ADR 0164). Off in the shipped app; CI builds with it.
+# Engines the shipped app can't validate: the cloud ones no one here can open without a live account, and Neo4j, a
+# scaffold that can't connect until the core gains a graph model (core ADR 0165). Off in the shipped app; CI builds with it.
 engines-unvalidated = [
     "dep:tablepro-driver-bigquery",
     "dep:tablepro-driver-bigtable",
     "dep:tablepro-driver-cloudflared1",
     "dep:tablepro-driver-cloudflarer2sql",
     "dep:tablepro-driver-firestore",
+    "dep:tablepro-driver-neo4j",
     "dep:tablepro-driver-snowflake",
     "dep:tablepro-driver-spanner",
 ]
@@ -91,7 +93,7 @@ tablepro-driver-memcached.workspace = true
 tablepro-driver-mongodb.workspace = true
 tablepro-driver-mssql.workspace = true
 tablepro-driver-mysql.workspace = true
-tablepro-driver-neo4j.workspace = true
+tablepro-driver-neo4j = { workspace = true, optional = true }
 tablepro-driver-oracle.workspace = true
 tablepro-driver-postgres.workspace = true
 tablepro-driver-qdrant.workspace = true
