@@ -11,6 +11,7 @@ use tablepro_cloud_api::v2::types;
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId, Version};
 
 use crate::api::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, KindName, ScopeName, parse_typeid, typeid};
+use crate::api::key_flows::VaultMaker;
 use crate::api::scopes::{
     LibraryInfo, LibraryState, LineageEpoch, Role, ScopeInfo, ScopePolicies, ScopesBody, ServerLimits, StopReport,
     TeamMember,
@@ -20,6 +21,7 @@ use crate::api::transport::{
     AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, LibraryPerson, LibraryReadiness, LibrarySeal,
     PulledPage, PulledRecord, RejectedCode, RowKeyDevice, ServiceMeta, StoredCopy, StoredStamp,
 };
+use crate::api::vaults::{TeamVaults, Vault, VaultPerson};
 
 const EPOCH: &str = "epoch_";
 const ACCOUNT: &str = "acct_";
@@ -296,6 +298,125 @@ pub(super) fn extras(body: &mut serde_json::Value) -> Result<HashMap<String, Sco
             Ok((scope.id, extras))
         })
         .collect()
+}
+
+#[derive(Deserialize)]
+struct Vaults {
+    vaults: Vec<Value>,
+}
+
+// A creator this build can't read leaves that vault unread, and is never nobody: that would let the Owner's version in
+// alone (0163). An entry that names no vault says nothing of any, and neither one keeps the others from being read.
+pub(super) fn vault_makers(body: &[u8]) -> Result<Vec<(TeamId, VaultMaker)>, Malformed> {
+    let answer: Vaults = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    Ok(answer
+        .vaults
+        .into_iter()
+        .filter_map(|vault| {
+            let id = vault.get("id").and_then(Value::as_str)?;
+            let Ok(ScopeName::Team(id)) = ScopeName::parse(id) else {
+                return None;
+            };
+            let maker = match vault.get("creator") {
+                None | Some(Value::Null) => VaultMaker::Gone,
+                Some(creator) => creator
+                    .as_str()
+                    .and_then(account)
+                    .map_or(VaultMaker::Unread, VaultMaker::Account),
+            };
+            Some((id, maker))
+        })
+        .collect())
+}
+
+#[derive(Deserialize)]
+struct VaultList {
+    vaults: Vec<VaultView>,
+    #[serde(default)]
+    limits: VaultLimits,
+    #[serde(default)]
+    creation_open: Option<bool>,
+}
+
+#[derive(Default, Deserialize)]
+struct VaultLimits {
+    #[serde(default)]
+    vaults: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct VaultView {
+    id: String,
+    name: String,
+    #[serde(default)]
+    role: Option<String>,
+    people: Vec<VaultPersonView>,
+    #[serde(default)]
+    creator: Option<String>,
+    #[serde(default)]
+    has_key: bool,
+    #[serde(default)]
+    unused: bool,
+}
+
+#[derive(Deserialize)]
+struct VaultPersonView {
+    account: String,
+    role: String,
+    #[serde(default)]
+    has_seat: bool,
+    #[serde(default)]
+    has_keys: bool,
+}
+
+fn vault(view: VaultView) -> Result<Vault, Malformed> {
+    let Ok(ScopeName::Team(id)) = ScopeName::parse(&view.id) else {
+        return Err(Malformed);
+    };
+    let person = |person: VaultPersonView| {
+        Ok(VaultPerson {
+            account: account(&person.account).ok_or(Malformed)?,
+            role: role(&person.role),
+            has_seat: person.has_seat,
+            has_keys: person.has_keys,
+        })
+    };
+    Ok(Vault {
+        id,
+        name: view.name,
+        role: view.role.as_deref().map(role),
+        people: view.people.into_iter().map(person).collect::<Result<_, _>>()?,
+        maker: view.creator.map_or(VaultMaker::Gone, |creator| {
+            account(&creator).map_or(VaultMaker::Unread, VaultMaker::Account)
+        }),
+        has_key: view.has_key,
+        unused: view.unused,
+    })
+}
+
+pub(super) fn team_vaults(body: &[u8]) -> Result<TeamVaults, Malformed> {
+    let answer: VaultList = serde_json::from_slice(body).map_err(|_| Malformed)?;
+    Ok(TeamVaults {
+        vaults: answer.vaults.into_iter().map(vault).collect::<Result<_, _>>()?,
+        limit: answer.limits.vaults,
+        creation_open: answer.creation_open,
+    })
+}
+
+pub(super) fn one_vault(body: &[u8]) -> Result<Vault, Malformed> {
+    vault(serde_json::from_slice(body).map_err(|_| Malformed)?)
+}
+
+pub(super) fn vault_name(name: &str) -> Result<Vec<u8>, Malformed> {
+    #[derive(Serialize)]
+    struct Named<'a> {
+        name: &'a str,
+    }
+    serde_json::to_vec(&Named { name }).map_err(|_| Malformed)
+}
+
+pub(super) fn account_text(account: AccountId) -> String {
+    typeid(ACCOUNT, account.0)
 }
 
 #[derive(Deserialize)]

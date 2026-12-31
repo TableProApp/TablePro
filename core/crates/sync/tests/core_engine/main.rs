@@ -41,3 +41,6 @@ mod team_recovers;
 mod team_rejoin;
 mod team_scopes;
 mod team_secrets;
+mod vault_edits;
+mod vault_keys;
+mod vaults;

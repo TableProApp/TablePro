@@ -57,6 +57,11 @@ fn decode_cell(cell: &Cell) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::disallowed_types,
+        reason = "fixtures build fields and rows with json!; key order is irrelevant to the assertions"
+    )]
+
     use super::*;
 
     fn field(name: &str, field_type: &str, mode: Option<&str>) -> FieldSchema {

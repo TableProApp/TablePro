@@ -149,12 +149,14 @@ mod tests {
                     email: "ana@example.com".to_owned(),
                     name: Some("Ana".to_owned()),
                     role: "member".to_owned(),
+                    has_seat: true,
                 },
                 TeamMember {
                     account_id: "acct_01k8d6wk00f8xsr79e7x052bbb".to_owned(),
                     email: "bo@example.com".to_owned(),
                     name: None,
                     role: "member".to_owned(),
+                    has_seat: true,
                 },
             ]
         );

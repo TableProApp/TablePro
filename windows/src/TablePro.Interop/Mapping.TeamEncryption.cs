@@ -26,6 +26,7 @@ internal static partial class Mapping
         Native.TeamAccessTag.RotationDue => TeamAccess.RotationDue,
         Native.TeamAccessTag.RestartHeld => TeamAccess.RestartHeld,
         Native.TeamAccessTag.KeyStopped => TeamAccess.KeyStopped,
+        Native.TeamAccessTag.CompareWords => TeamAccess.CompareWords,
         Native.TeamAccessTag.KeyEnded => TeamAccess.KeyEnded,
         Native.TeamAccessTag.UpdateNeeded => TeamAccess.UpdateNeeded,
         Native.TeamAccessTag.RotationBlocked => TeamAccess.RotationBlocked,

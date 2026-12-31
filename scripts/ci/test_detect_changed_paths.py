@@ -648,6 +648,7 @@ class DetectChangedPathsTests(unittest.TestCase):
             "core/crates/sync/testing/Cargo.toml",
             "core/crates/keys/vectors/encoding.json",
             "core/crates/keys/fuzz/fuzz_targets/bodies.rs",
+            "core/crates/live-text/fuzz/fuzz_targets/session.rs",
             "core/crates/keys/scripts/update-vectors.sh",
             "core/crates/records/fixtures/merge.json",
         ]:
@@ -658,8 +659,12 @@ class DetectChangedPathsTests(unittest.TestCase):
                 with self.subTest(path=path, suite=suite):
                     self.assertEqual(self.verdict_after(suite, path), "true")
 
-    def test_the_package_builds_skip_the_keys_fuzz_project(self):
-        for path in ["core/crates/keys/fuzz/Cargo.toml", "core/crates/keys/fuzz/Cargo.lock"]:
+    def test_the_package_builds_skip_the_fuzz_projects(self):
+        for path in [
+            "core/crates/keys/fuzz/Cargo.toml",
+            "core/crates/keys/fuzz/Cargo.lock",
+            "core/crates/live-text/fuzz/Cargo.lock",
+        ]:
             for suite in ["linux-deps", "packages"]:
                 with self.subTest(path=path, suite=suite):
                     self.assertEqual(self.verdict_after(suite, path), "false")

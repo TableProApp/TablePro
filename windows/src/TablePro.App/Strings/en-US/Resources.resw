@@ -9334,6 +9334,24 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_not_read" xml:space="preserve">
     <value>This computer is still reading the team from the server. Try again in a moment.</value>
   </data>
+  <data name="Error_sync_too_many_vaults" xml:space="preserve">
+    <value>This team has as many vaults as a team can have. Delete one first.</value>
+  </data>
+  <data name="Error_sync_vault_role_required" xml:space="preserve">
+    <value>Your role in this vault doesn't allow this.</value>
+  </data>
+  <data name="Error_sync_person_needs_seat" xml:space="preserve">
+    <value>This person has no seat in the team. The team's owner gives seats in the web portal.</value>
+  </data>
+  <data name="Error_sync_vault_owner_fixed" xml:space="preserve">
+    <value>The team's owner is in every vault and keeps their role.</value>
+  </data>
+  <data name="Error_sync_first_vault" xml:space="preserve">
+    <value>This is the team's first vault. Its roles are the ones in the team, and it can't be deleted.</value>
+  </data>
+  <data name="Error_sync_vault_key_at_risk" xml:space="preserve">
+    <value>Nothing changed. Whoever leaves this vault may take its key with them, and then nobody could open what is in it.</value>
+  </data>
   <data name="Error_sync_team_key_change_first" xml:space="preserve">
     <value>Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed.</value>
   </data>
@@ -10812,6 +10830,9 @@ New fingerprint: {2}</value>
   <data name="TeamKeyHoldsEdits" xml:space="preserve">
     <value>Your edits to this library wait until then.</value>
   </data>
+  <data name="TeamKeyComparesFirst" xml:space="preserve">
+    <value>There is a newer team key, and this computer uses it once you compare someone's words. Your edits to this library wait until then.</value>
+  </data>
   <data name="TeamKeyEndedEdits" xml:space="preserve">
     <value>Your edits to this library stay on this computer.</value>
   </data>
@@ -12050,6 +12071,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamLibraryNotice_RestartHeld" xml:space="preserve">
     <value>The team key was started over. Compare the owner's words under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="TeamLibraryNotice_CompareWords" xml:space="preserve">
+    <value>There is a newer team key, and this computer uses it once you compare someone's words under Settings &gt; Sync &gt; Team keys. Until then your edits wait here.</value>
   </data>
   <data name="TeamLibraryNotice_KeyStopped" xml:space="preserve">
     <value>This team's key is on hold on this computer, so your edits wait here. Settings &gt; Sync &gt; Team keys says why.</value>

@@ -255,6 +255,10 @@ pub trait SignInGuard: Send + Sync {
 pub struct TeamLibraryTeam {
     pub team: TeamId,
     pub name: Option<String>,
+    // The team this is a vault of, besides its first one, and the vault's own name, first one included. Both as the last
+    // scopes body said, also after an offline start.
+    pub vault_of: Option<TeamId>,
+    pub vault_name: Option<String>,
     // None until the first scopes body this run.
     pub role: Option<Role>,
     pub writable: bool,
