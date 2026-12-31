@@ -443,6 +443,26 @@ struct VaultPageModelTests {
         #expect(fixture.model.note?.text.contains("next time it syncs") == true)
     }
 
+    @Test("Once the Owner's words are compared the page stops asking for it, with no news from the core and no server")
+    func comparedOwner() async throws {
+        let fixture = Fixture()
+        fixture.service.update { $0.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.mina)) }
+        await fixture.model.load()
+        #expect(fixture.model.note?.action == .compare(account: "mina"))
+
+        fixture.service.update { state in
+            state.key = .starting(wait: .pass)
+            state.failures["teamVaults"] = TeamKeysFixtures.failure("sync.network")
+        }
+        let keys = try #require(fixture.model.keys)
+        let mina = TeamKeysFixtures.member("mina", name: "Mina", role: .owner, status: .awaitingConfirmation)
+        let shown = FingerprintInfo(ik: "their-ik", words: TeamKeysFixtures.otherWords, qr: TeamKeysFixtures.qr)
+        #expect(await keys.confirm(mina, shown: shown))
+        #expect(fixture.model.note?.text.contains("next time it syncs") == true)
+        #expect(fixture.model.note?.action == nil)
+        #expect(fixture.model.loadFailure == nil)
+    }
+
     @Test("New keys the vault's key hangs on are compared, never only accepted, and that holds for this person alone")
     func mustCompare() async {
         let fixture = Fixture()

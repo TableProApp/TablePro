@@ -83,6 +83,9 @@ internal final class TeamKeysModel: ObservableObject {
 
     let team: TeamKeysTeam
     let service: any TeamKeysService
+    // Runs after an action here in place of `load`, for a page that shows more than this and loads this too. The core
+    // doesn't signal a comparison, so nothing else tells that page.
+    var reload: (() async -> Void)?
     private let stepUp: StepUpRetry
     private var allNotices: [KeyNoticeInfo] = []
     private var changeObserver: AnyCancellable?
@@ -273,7 +276,7 @@ internal final class TeamKeysModel: ObservableObject {
     func compareCode(_ text: String, with member: TeamMemberKeys) async -> TeamCodeComparison {
         do {
             let code = try await service.compareFingerprintQr(account: member.account, text: text, shownAs: member.shownAs)
-            await load()
+            await loadAfterAction()
             switch code {
             case .matches: return .matches
             case .differs: return .differs
@@ -318,7 +321,15 @@ internal final class TeamKeysModel: ObservableObject {
                 failure = AccountActionFailure(title: failureTitle, message: message)
             }
         }
-        await load()
+        await loadAfterAction()
         return succeeded
+    }
+
+    private func loadAfterAction() async {
+        if let reload {
+            await reload()
+        } else {
+            await load()
+        }
     }
 }

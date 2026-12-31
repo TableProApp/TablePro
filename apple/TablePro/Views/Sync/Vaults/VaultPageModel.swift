@@ -64,6 +64,7 @@ internal final class VaultPageModel: ObservableObject {
     private var changeObserver: AnyCancellable?
     private var pausedObserver: AnyCancellable?
     private var generation = 0
+    private var keyGeneration = 0
 
     init(
         vaultID: String,
@@ -202,13 +203,20 @@ internal final class VaultPageModel: ObservableObject {
             loadFailure = VaultText.failure(error)
         }
         hasLoaded = true
+        await loadKey()
+    }
+
+    // Apart from the list, which asks the server, so a comparison made offline shows at once.
+    private func loadKey() async {
         guard let vault, vault.role != nil else { return }
+        keyGeneration += 1
+        let current = keyGeneration
         do {
             let state = try await service.vaultKey(vault: vaultID)
-            guard current == generation else { return }
+            guard current == keyGeneration else { return }
             keyState = state
         } catch {
-            guard current == generation else { return }
+            guard current == keyGeneration else { return }
             Self.logger.error("Could not read a vault's key: \(error.publicLogShape, privacy: .public)")
             loadFailure = VaultText.failure(error)
         }
@@ -235,9 +243,14 @@ internal final class VaultPageModel: ObservableObject {
         self.title = title
         guard isNew else { return }
         keys = found.role.map { role in
-            makeKeys(TeamKeysTeam(id: found.id, name: title, role: role, vaultOf: team.name))
+            let keys = makeKeys(TeamKeysTeam(id: found.id, name: title, role: role, vaultOf: team.name))
+            keys.reload = { [weak self] in await self?.loadKey() }
+            return keys
         }
-        if found.role == nil { keyState = nil }
+        if found.role == nil {
+            keyGeneration += 1
+            keyState = nil
+        }
     }
 
     // MARK: - Changing
