@@ -206,6 +206,19 @@ struct ClickHouseDMLStatementTests {
         }
     }
 
+    // Measured on 26.3 and 26.8: a String cast to Nullable(Int32) stores NULL for `abc`, `1.5` and 2147483648.
+    @Test("Text for a Nullable column is cast to the type inside, which fails on text it cannot read")
+    func nullableIsCastToTheTypeInside() throws {
+        let insert = try write("abc", to: "Nullable(Int32)", inserting: true)
+        #expect(insert.statement == "INSERT INTO `users` (`id`, `c`) VALUES (?, CAST(? AS Int32))")
+        #expect(insert.parameters == ["1", "abc"])
+
+        let update = try write("abc", to: "Nullable(Enum8('it\\'s' = 1))")
+        #expect(update.statement.hasPrefix("ALTER TABLE `users` UPDATE `c` = CAST(? AS Enum8('it\\'s' = 1)) WHERE"))
+        #expect(try write("abc", to: "Nullable(String)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
+        #expect(try write(.null, to: "Nullable(Int32)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
+    }
+
     // Measured on 26.3: a String cast to Float64 stores 1e23 as the float next to it.
     @Test("A float goes out as JSON, in float notation", arguments: [
         ("1e23", "Nullable(Float64)", "Float64", "1e+23"),

@@ -504,9 +504,12 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             deletedRowIndices: deletedRowIndices,
             insertedRowIndices: insertedRowIndices,
             context: context,
+            server: parsedServerVersion,
             forms: rowWriteForms
         )
     }
+
+    private var parsedServerVersion: ClickHouseServerVersion? { serverVersion.flatMap(ClickHouseServerVersion.init) }
 
     // A lightweight UPDATE or DELETE when the user may not wait for a mutation: each finishes before it returns.
     private var rowWriteForms: ClickHouseRowWrites.Forms {
@@ -545,7 +548,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         context: PluginRowWriteContext
     ) -> [(statement: String, parameters: [PluginCellValue])]? {
         let target = ClickHouseRowWrites.qualified(table: table, schema: schema)
-        let matcher = ClickHouseRowWrites.RowMatcher(columns: columns, context: context)
+        let matcher = ClickHouseRowWrites.RowMatcher(columns: columns, context: context, server: parsedServerVersion)
         return rows.enumerated().map { index, row in
             // The server held each of these values, so one that seems not to fit goes back as it was read.
             let write = ClickHouseRowWrites.insert(

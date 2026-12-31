@@ -26,10 +26,11 @@ nonisolated enum ClickHouseRowWrites {
         deletedRowIndices: Set<Int>,
         insertedRowIndices: Set<Int>,
         context: PluginRowWriteContext,
+        server: ClickHouseServerVersion?,
         forms: Forms
     ) throws -> [PluginRowWrite] {
         let target = qualified(table: table, schema: schema)
-        let matcher = RowMatcher(columns: columns, context: context)
+        let matcher = RowMatcher(columns: columns, context: context, server: server)
         var writes: [PluginRowWrite] = []
         // Deletes group only within a run, so a row deleted and then inserted again keeps that order.
         var deleteGroups: [(row: [PluginCellValue], key: [ExactCell], indices: [Int])] = []
@@ -214,6 +215,7 @@ nonisolated extension ClickHouseRowWrites {
     struct RowMatcher {
         let columns: [String]
         let context: PluginRowWriteContext
+        let server: ClickHouseServerVersion?
 
         func loadedRow(of change: PluginRowChange) throws -> [PluginCellValue] {
             guard let row = change.originalRow, row.count >= columns.count else {
@@ -226,7 +228,7 @@ nonisolated extension ClickHouseRowWrites {
         }
 
         func typed(_ value: PluginCellValue, for column: String, rowIndex: Int) throws -> BoundCell {
-            let type = ClickHouseCellType(declaredType(of: column))
+            let type = ClickHouseCellType(declaredType(of: column), server: server)
             guard case .text(let text) = value, let item = ClickHouseCellValue.item(text, of: type) else {
                 return BoundCell(value)
             }
@@ -234,18 +236,17 @@ nonisolated extension ClickHouseRowWrites {
                 throw PluginRowWriteRefusal(
                     rowIndex: rowIndex,
                     reason: String(
-                        format: String(
-                            localized: "%1$@ does not fit the type %2$@ in the column %3$@. ClickHouse would store another value."
-                        ),
+                        format: String(localized: "%1$@ does not fit the type %2$@ in the column %3$@."),
                         String(misfit.value.prefix(100)), misfit.typeName, column
                     )
                 )
             }
             // Up to 26.3 a cast rounds some very large and very small floats.
-            guard type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) else {
-                return BoundCell(value)
+            if type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) {
+                return BoundCell(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")
             }
-            return BoundCell(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")
+            // Into a Nullable type the server casts text it cannot read as NULL. Into the type inside, it fails.
+            return type.isNullable && type.name != "String" ? BoundCell(value, sql: "CAST(? AS \(type.name))") : BoundCell(value)
         }
 
         func predicate(for row: [PluginCellValue], rowIndex: Int) throws -> (sql: String, parameters: [PluginCellValue]) {
@@ -339,7 +340,7 @@ nonisolated extension ClickHouseRowWrites {
         }
 
         static func matchesAsText(_ type: String) -> Bool {
-            isDocument(type) || type == "BFloat16" || ClickHouseCellType(type).holdsFloats
+            isDocument(type) || type == "BFloat16" || ClickHouseCellType(type, server: nil).holdsFloats
         }
 
         static func isDocument(_ type: String) -> Bool {

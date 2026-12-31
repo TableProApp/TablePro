@@ -84,7 +84,7 @@
       "covers": [],
       "values": [{"sql": "NULL", "cell": null}, {"sql": "1", "cell": "1"}],
       "edit": {"row": 2, "cell": null},
-      "refuse": ["2147483648"]
+      "refuse": ["2147483648", "abc", "1.5"]
     },
     {
       "type": "Float32",
@@ -176,7 +176,7 @@
       "type": "Date32",
       "values": [{"sql": "'1900-01-01'", "cell": "1900-01-01"}, {"sql": "'2299-12-31'", "cell": "2299-12-31"}],
       "edit": {"text": "2026-10-20", "cell": "2026-10-20"},
-      "refuse": ["2024-02-30", "1899-12-31"]
+      "refuse": ["2024-02-30"]
     },
     {
       "type": "DateTime",
@@ -188,7 +188,7 @@
       "type": "DateTime64(3)",
       "values": [{"sql": "'2026-10-20 15:22:20.123'", "cell": "2026-10-20 15:22:20.123"}],
       "edit": {"text": "2000-01-01 00:00:00.5", "cell": "2000-01-01 00:00:00.500"},
-      "refuse": ["2024-01-01 10:00:00.1234", "2300-01-01 00:00:00"]
+      "refuse": ["2024-01-01 10:00:00.1234", "2024-02-30 00:00:00"]
     },
     {
       "type": "Bool",
@@ -203,7 +203,8 @@
     {
       "type": "UUID",
       "values": [{"sql": "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'", "cell": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"}],
-      "edit": {"text": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12", "cell": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12"}
+      "edit": {"text": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12", "cell": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12"},
+      "refuse": ["zzeebc99-9c0b-4ef8-bb6d-6bb9bd380a11"]
     },
     {
       "type": "Array(Int32)",

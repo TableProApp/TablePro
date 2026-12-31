@@ -7,8 +7,8 @@ import Foundation
 import Testing
 
 struct ClickHouseCellValueTests {
-    private func misfit(_ text: String, _ declared: String) -> String? {
-        let type = ClickHouseCellType(declared)
+    private func misfit(_ text: String, _ declared: String, server: String = "26.8.81.5") -> String? {
+        let type = ClickHouseCellType(declared, server: ClickHouseServerVersion(server))
         return ClickHouseCellValue.item(text, of: type).flatMap { ClickHouseCellValue.misfit(in: $0, of: type)?.value }
     }
 
@@ -27,14 +27,23 @@ struct ClickHouseCellValueTests {
         ("Decimal(3)", ["999", "1.0"], ["1000", "0.5"]),
         ("Float64", ["1e308", "inf", "-nan"], ["1e400", "-1e400"]),
         ("Float32", ["3.4028235e38"], ["1e39"]),
-        ("Date", ["1970-01-01", "2024-02-29", "2024-2-9"], ["1969-12-31", "2149-06-07", "2023-02-29", "2024-13-01"]),
-        ("Date32", ["1900-01-01", "2299-12-31"], ["1899-12-31", "2300-01-01", "1900-02-29"]),
+        (
+            "Date",
+            ["1970-01-01", "2024-02-29", "2024-2-9", "2024/01/05", "20240105", "2024-01-05 00:00:00"],
+            ["1969-12-31", "2149-06-07", "2023-02-29", "2024-13-01", "0000-00-00", "2024/02/30", "20240230", "2024-01-05 10:00:00"]
+        ),
+        ("Date32", ["0001-01-01", "9999-12-31"], ["1900-02-29", "2024-00-01"]),
         (
             "DateTime('UTC')",
             ["2024-01-01", "2024-01-01 23:59:59", "2024-01-01T10:00:00.0"],
             ["1960-01-01 00:00:00", "2107-01-01 00:00:00", "2024-01-01 24:00:00", "2024-01-01 10:60:00", "2024-01-01 10:00:00.5"]
         ),
         ("DateTime64(3, 'UTC')", ["2024-01-01 10:00:00.1230"], ["2024-01-01 10:00:00.1234", "2024-02-30 00:00:00"]),
+        (
+            "UUID",
+            ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11", "A0EEBC999C0B4EF8BB6D6BB9BD380A11"],
+            ["zzeebc99-9c0b-4ef8-bb6d-6bb9bd380a11"]
+        ),
         ("Time", ["-999:59:59"], ["1000:00:00", "10:61:00"]),
         ("Time64(3)", ["10:00:00.123"], ["10:00:00.1234"])
     ])
@@ -47,11 +56,23 @@ struct ClickHouseCellValueTests {
         }
     }
 
+    @Test("A date past 2299 or before 1900 fits from the release that widened its type", arguments: [
+        ("Date32", "26.7.1", "26.8.1"), ("DateTime64(3)", "26.6.9", "26.7.1"), ("Array(Date32)", "25.8.2", "27.1.1")
+    ])
+    func rangeFollowsTheServer(type: String, narrow: String, wide: String) {
+        for day in ["1899-12-31", "2300-01-01"] {
+            let text = type.hasPrefix("Array") ? "['\(day)']" : day
+            #expect(misfit(text, type, server: narrow) == day)
+            #expect(misfit(text, type, server: wide) == nil)
+        }
+        #expect(misfit("1900-01-01", "Date32", server: "25.8.2") == nil)
+    }
+
     @Test("Text no rule reads is left to the server", arguments: [
         ("twelve", "UInt8"), ("1.5", "Int32"), ("", "Decimal(4, 2)"), (".", "Decimal(4, 2)"), ("1700000000", "DateTime"),
         ("2024-01-01T10:00:00Z", "DateTime"), ("today", "Date"), ("abc", "FixedString(2)"), ("300", "String"),
         ("[300", "Array(UInt8)"), ("[300] x", "Array(UInt8)"), ("(300)", "Array(UInt8)"), ("[['a']]", "Array(UInt8)"),
-        ("(300,1)", "Tuple(UInt8)"), ("{'a':300}", "Map(String, UInt8)"), ("300", "AggregateFunction(sum, UInt8)")
+        ("(300,1)", "Tuple(UInt8)"), ("{'a'}", "Map(String, UInt8)"), ("a0eebc99", "UUID"), ("300", "AggregateFunction(sum, UInt8)")
     ])
     func unreadTextPasses(text: String, type: String) {
         #expect(misfit(text, type) == nil)
@@ -62,6 +83,9 @@ struct ClickHouseCellValueTests {
         ("[[1],[],[2,300]]", "Array(Array(UInt8))", "300"),
         ("['a,300]','it\\'s','it''s',null]", "Array(String)", "NULL"),
         ("[(1,'x'),(2,NULL)]", "Array(Tuple(`a, b` UInt8, c Enum8('x' = 1, ')' = 2)))", "NULL"),
+        ("{'a':1,'b:,}': 300}", "Map(String, UInt8)", "300"),
+        ("{300:'a'}", "Map(UInt8, String)", "300"),
+        ("[(0,1),(1e400,1)]", "Ring", "1e400"),
         ("['2024-02-30']", "SimpleAggregateFunction(groupArrayArray, Array(Date))", "2024-02-30")
     ])
     func elements(text: String, type: String, refused: String) {

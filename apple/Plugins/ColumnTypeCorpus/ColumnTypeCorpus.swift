@@ -58,7 +58,7 @@ struct ColumnTypeCorpus: Decodable, Sendable {
         let covers: [String]
         let values: [Value]
         let edit: Edit?
-        // Text a save has to refuse, because the server would store it as another value.
+        // Text a save has to fail on, because the server would store it as another value.
         let refuse: [String]
         let skip: [Step: String]
         let known: [Step: KnownIssue]

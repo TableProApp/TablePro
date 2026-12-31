@@ -340,10 +340,12 @@ struct ColumnTypeCorpusRunner: Sendable {
         do {
             _ = try await save(edit, table: table, page: page, columnInfo: columnInfo)
             return ["\(text) was saved and has to be refused"]
-        } catch is PluginRowWriteRefusal {
-            return []
         } catch {
-            return ["\(text) has to be refused: \(describe(error))"]
+            do {
+                return differences(try await browse(table, columnNames: page.columns), from: page, what: "after \(text) was refused")
+            } catch {
+                return ["reading back after \(text): \(describe(error))"]
+            }
         }
     }
 

@@ -14,7 +14,9 @@ nonisolated struct ClickHouseCellType {
         case date(ClosedRange<String>)
         case moment(ClosedRange<String>, fractionDigits: Int)
         case duration(fractionDigits: Int)
+        case uuid
         case array(ClickHouseCellType)
+        case map(ClickHouseCellType, ClickHouseCellType)
         case tuple([ClickHouseCellType])
         case other
     }
@@ -23,7 +25,7 @@ nonisolated struct ClickHouseCellType {
     let isNullable: Bool
     let kind: Kind
 
-    init(_ declared: String) {
+    init(_ declared: String, server: ClickHouseServerVersion?) {
         var name = declared.trimmingCharacters(in: .whitespaces)
         var isNullable = false
         while let (wrapper, arguments) = Self.call(name), let inner = arguments.last {
@@ -33,7 +35,7 @@ nonisolated struct ClickHouseCellType {
         }
         self.name = name
         self.isNullable = isNullable
-        kind = Self.kind(of: name)
+        kind = Self.kind(of: name, server: server)
     }
 
     var holdsFloats: Bool {
@@ -53,7 +55,13 @@ nonisolated struct ClickHouseCellType {
         256: "115792089237316195423570985008687907853269984665640564039457584007913129639936"
     ]
 
-    private static func kind(of name: String) -> Kind {
+    private static func kind(of name: String, server: ClickHouseServerVersion?) -> Kind {
+        func inner(_ name: String) -> ClickHouseCellType { ClickHouseCellType(name, server: server) }
+        // Measured on 26.3 and 26.8: the older one moves a date past its range to the end of it.
+        func years(widenedIn release: Int) -> ClosedRange<String> {
+            let isWide = server?.isAtLeast(major: 26, minor: release) ?? true
+            return isWide ? "0000-01-01"..."9999-12-31" : "1900-01-01"..."2299-12-31"
+        }
         let (base, arguments) = call(name) ?? (name, [])
         let numbers = arguments.compactMap { Int($0) }
         switch base {
@@ -63,15 +71,19 @@ nonisolated struct ClickHouseCellType {
         case "Float32": return .float(isDouble: false)
         case "BFloat16": return .brainFloat
         case "Date": return .date("1970-01-01"..."2149-06-06")
-        case "Date32": return .date("1900-01-01"..."2299-12-31")
+        case "Date32": return .date(years(widenedIn: 8))
         case "DateTime": return .moment("1970-01-01"..."2106-02-07", fractionDigits: 0)
-        case "DateTime64":
-            let digits = numbers.first ?? 3
-            return .moment("1900-01-01"...(digits == 9 ? "2262-04-11" : "2299-12-31"), fractionDigits: digits)
+        case "DateTime64": return .moment(years(widenedIn: 7), fractionDigits: numbers.first ?? 3)
         case "Time": return .duration(fractionDigits: 0)
         case "Time64": return .duration(fractionDigits: numbers.first ?? 3)
-        case "Array": return arguments.first.map { .array(ClickHouseCellType($0)) } ?? .other
-        case "Tuple": return .tuple(arguments.map { ClickHouseCellType(withoutFieldName($0)) })
+        case "UUID": return .uuid
+        case "Array": return arguments.first.map { .array(inner($0)) } ?? .other
+        case "Map": return arguments.count == 2 ? .map(inner(arguments[0]), inner(arguments[1])) : .other
+        case "Tuple": return .tuple(arguments.map { inner(withoutFieldName($0)) })
+        case "Point": return .tuple([inner("Float64"), inner("Float64")])
+        case "Ring", "LineString": return .array(inner("Point"))
+        case "Polygon", "MultiLineString": return .array(inner("Ring"))
+        case "MultiPolygon": return .array(inner("Polygon"))
         default: break
         }
         for (prefix, signed) in [("UInt", false), ("Int", true)] where base.hasPrefix(prefix) {

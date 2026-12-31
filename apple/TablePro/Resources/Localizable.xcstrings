@@ -22849,7 +22849,7 @@
         }
       }
     },
-    "%1$@ does not fit the type %2$@ in the column %3$@. ClickHouse would store another value." : {
+    "%1$@ does not fit the type %2$@ in the column %3$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
