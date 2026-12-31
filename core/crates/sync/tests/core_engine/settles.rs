@@ -2,9 +2,11 @@
 // the poll's, an event's or the person's (0054, Scheduling).
 
 use tablepro_keys::encoding::{KeyPurpose, TeamId, random_uuid};
+use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, ApprovalFlows, KeyState, LockCause, TeamFlows, VaultKey};
+use tablepro_sync::api::key_flows::{ApprovalFlows, KeyState, LockCause, TeamFlows, VaultKey};
 use tablepro_sync::api::state::{PendingFlow, Row, RowKey, StoppedCause};
+use tablepro_sync::api::transport::TransportError;
 use tablepro_sync_testing::FakeServer;
 
 use super::device::Device;
@@ -128,12 +130,8 @@ async fn a_removed_device_settles() {
 
     assert_settles(&a, "removed").await;
 
-    assert_eq!(
-        a.key_state().await,
-        KeyState::Locked {
-            cause: LockCause::DeviceRemoved
-        }
-    );
+    let refused = a.try_pass().await.err();
+    assert_eq!(refused, Some(SyncError::Transport(TransportError::DeviceRemoved)));
 }
 
 #[tokio::test]
