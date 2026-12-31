@@ -18,6 +18,21 @@ internal enum DatabaseTreeSelection {
         }
     }
 
+    internal static func isObject(_ kind: DatabaseTreeNode.Kind) -> Bool {
+        switch kind {
+        case .table, .partition, .favoriteTable, .recentTable, .temporaryTable, .routine, .trigger, .userType,
+             .serverObject:
+            return true
+        case .redisNode(let node):
+            if case .key = node { return true }
+            return false
+        case .status, .favoritesSection, .recentSection, .temporarySection, .foldersSection, .objectKindSection,
+             .redisKeysSection, .database, .schema, .hierarchicalSchemaSection, .containerObjectKindSection,
+             .tableFolder:
+            return false
+        }
+    }
+
     internal static func tableRef(of node: DatabaseTreeNode) -> DatabaseTreeTableRef? {
         commandableRef(of: node) ?? node.temporaryTableRef
     }

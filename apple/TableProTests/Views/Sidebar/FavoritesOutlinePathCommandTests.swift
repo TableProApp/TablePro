@@ -18,6 +18,7 @@ struct FavoritesOutlinePathCommandTests {
         func command(for action: SavedQueryAction) -> FavoritesMenuCommand? { nil }
         func performPrimaryAction() {}
         func performDelete() {}
+        func selectFirstMatch() -> Bool { false }
 
         func performMenuCommand(_ command: FavoritesMenuCommand) {
             performed.append(command)

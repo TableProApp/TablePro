@@ -1,10 +1,10 @@
 use live_text::limits::FORMAT;
 use live_text::{
-    Batch, Delivery, Edit, Incoming, Presence, Purpose, ReceiveError, SendError, Session, State, UndoStep, Writer,
+    Batch, Delivery, Edit, Incoming, Met, Presence, Purpose, ReceiveError, SendError, Session, State, UndoStep, Writer,
 };
 
 use crate::rng::Rng;
-use crate::support::{hash, post, type_at};
+use crate::support::{hash, meet_due, post, type_at};
 
 const OLD: Writer = Writer(1);
 const NEW: Writer = Writer(2);
@@ -18,6 +18,7 @@ fn mark(after: u64) -> Incoming {
         from: Writer(9),
         count: after + 1,
         after,
+        mark: true,
         batch: Some(Batch {
             mark: true,
             ..Batch::default()
@@ -39,7 +40,7 @@ fn assert_split(session: &mut Session, by: Writer, text: &str) {
     let last = session.presence([0; 32]).expect("its text");
     assert_eq!(last.text, hash(session.state().text.as_bytes()));
     assert_eq!(last.selections, []);
-    assert_eq!(session.snapshot_text(), None);
+    assert_eq!(session.snapshot_text(true), None);
     let next = session.position() + 1;
     assert_eq!(session.receive(next, mark(next - 1)), Err(ReceiveError::Split));
     let state = State::read(&session.state().write()).expect("a state of ours");
@@ -55,8 +56,8 @@ fn assert_split(session: &mut Session, by: Writer, text: &str) {
 fn a_wrong_snapshot_shows_with_the_first_cursor_of_either() {
     let (mut old, mut new) = old_and_new("SELECT 2");
     let (first, second) = (old.presence([0; 32]), new.presence([0; 32]));
-    assert_eq!(new.meet(OLD, first.expect("nothing waits")), Err(ReceiveError::Split));
-    assert_eq!(old.meet(NEW, second.expect("nothing waits")), Err(ReceiveError::Split));
+    assert_eq!(new.meet(OLD, first.expect("nothing waits")), Ok(Met::Different));
+    assert_eq!(old.meet(NEW, second.expect("nothing waits")), Ok(Met::Different));
     assert_split(&mut new, OLD, "SELECT 2");
     assert_split(&mut old, NEW, "SELECT 1");
 }
@@ -71,11 +72,42 @@ fn a_cursor_that_waited_names_who_sent_it() {
     let batch = post(&mut third, Writer(3));
     old.receive(2, batch.clone()).expect("the next number");
     let presence = old.presence([0; 32]).expect("nothing waits");
-    new.meet(OLD, presence).expect("it waits");
+    assert_eq!(new.meet(OLD, presence), Ok(Met::NotCompared));
     assert_eq!(new.delivery(), Delivery::UpToDate);
     let applied = new.receive(2, batch).expect("the next number");
     assert_eq!(applied.edits.len(), 1);
+    let [(from, presence)] = &applied.due[..] else {
+        panic!("{:?}", applied.due)
+    };
+    assert_eq!(new.meet(*from, presence.clone()), Ok(Met::Different));
     assert_split(&mut new, OLD, "xSELECT 2");
+}
+
+// Two waited for the same number. The first one matching doesn't clear the second, and the first one that differs is
+// named. The session doesn't judge them by the text alone: they come back, so that their chains are compared too.
+#[test]
+fn each_cursor_that_waited_is_compared() {
+    let (mut old, new) = old_and_new("SELECT 1");
+    old.receive(2, mark(1)).expect("the next number");
+    let right = old.presence([0; 32]).expect("nothing waits");
+    let wrong = Presence {
+        text: [1; 32],
+        ..right.clone()
+    };
+    for (first, by) in [(&right, Writer(3)), (&wrong, OLD)] {
+        let mut new = new.clone();
+        assert_eq!(new.meet(OLD, first.clone()), Ok(Met::NotCompared));
+        assert_eq!(new.meet(Writer(3), wrong.clone()), Ok(Met::NotCompared));
+        let due = new.receive(2, mark(1)).expect("the next number").due;
+        assert_eq!(due, [(OLD, first.clone()), (Writer(3), wrong.clone())]);
+        assert_eq!((new.delivery(), new.matched()), (Delivery::UpToDate, false));
+        let results: Vec<_> = due
+            .into_iter()
+            .map(|(from, presence)| new.meet(from, presence))
+            .collect();
+        assert_eq!(results.contains(&Err(ReceiveError::Split)), by == OLD);
+        assert_eq!((new.delivery(), new.split_by()), (Delivery::Split, Some(by)));
+    }
 }
 
 // The log itself never says that a text is wrong, so it stays good for whoever joins again.
@@ -90,7 +122,7 @@ fn a_joiner_with_a_wrong_snapshot_types_first_and_both_go_on_after_joining_again
         assert!(session.receive(2, batch.clone()).expect("the next number").counted);
     }
     let presence = new.presence([0; 32]).expect("nothing waits");
-    assert_eq!(old.meet(NEW, presence), Err(ReceiveError::Split));
+    assert_eq!(old.meet(NEW, presence), Ok(Met::Different));
     assert_split(&mut old, NEW, "-- mine\nSELECT 1;");
 
     // Both come back by the same snapshot, the wrong one, and by the same batches.
@@ -104,8 +136,8 @@ fn a_joiner_with_a_wrong_snapshot_types_first_and_both_go_on_after_joining_again
         .each_mut()
         .map(|session| session.presence([0; 32]).expect("nothing waits"));
     let [first, second] = &mut sessions;
-    first.meet(new_again, hello[1].clone()).expect("one text");
-    second.meet(old_again, hello[0].clone()).expect("one text");
+    assert_eq!(first.meet(new_again, hello[1].clone()), Ok(Met::Same));
+    assert_eq!(second.meet(old_again, hello[0].clone()), Ok(Met::Same));
 
     // The person puts their own text back in as an edit, and a new mark and its snapshot are right for everyone.
     first
@@ -115,8 +147,127 @@ fn a_joiner_with_a_wrong_snapshot_types_first_and_both_go_on_after_joining_again
     for session in [&mut *first, &mut *second] {
         session.receive(3, batch.clone()).expect("the next number");
         session.receive(4, mark(3)).expect("the next number");
-        assert_eq!(session.snapshot_text().as_deref(), Some("-- mine\nSELECT 1;"));
+        assert_eq!(session.snapshot_text(false).as_deref(), Some("-- mine\nSELECT 1;"));
     }
+}
+
+// Otherwise a newcomer with a wrong text hands it on.
+#[test]
+fn a_newcomer_writes_no_snapshot_before_its_text_matched_someones() {
+    let (mut old, mut new) = old_and_new("SELECT 1");
+    assert_eq!(new.snapshot_text(false), None);
+    assert_eq!(new.snapshot_text(true).as_deref(), Some("SELECT 1"));
+    old.receive(2, mark(1)).expect("the next number");
+    let presence = old.presence([0; 32]).expect("nothing waits");
+    assert_eq!(new.meet(OLD, presence), Ok(Met::NotCompared));
+    assert!(!new.matched());
+    let applied = new.receive(2, mark(1)).expect("the next number");
+    assert!(!new.matched());
+    meet_due(&mut new, applied);
+    assert!(new.matched());
+    assert_eq!(new.snapshot_text(false).as_deref(), Some("SELECT 1"));
+    let state = State::read(&new.state().write()).expect("a state of ours");
+    assert!(Session::restore(state, hash).expect("a state of ours").matched());
+}
+
+#[test]
+fn only_a_text_at_the_same_number_is_a_match() {
+    let (mut old, mut new) = old_and_new("SELECT 1");
+    let presence = old.presence([0; 32]).expect("nothing waits");
+
+    // It says what it had at 1 itself, so it can compare that later too. Once a mark has passed, the same text says
+    // nothing about the history, and another text still says that they differ.
+    let edit = Incoming {
+        mark: false,
+        batch: Some(Batch::default()),
+        ..mark(1)
+    };
+    let other = Presence {
+        text: [1; 32],
+        ..presence.clone()
+    };
+    for (next, met) in [(edit, Met::Same), (mark(1), Met::NotCompared)] {
+        let mut said = new.clone();
+        said.presence([0; 32]).expect("nothing waits");
+        said.receive(2, next).expect("the next number");
+        let mut split = said.clone();
+        assert_eq!(said.meet(OLD, presence.clone()), Ok(met));
+        let same = met == Met::Same;
+        assert_eq!((said.matched(), said.compared_at(OLD)), (same, same.then_some(1)));
+        assert_eq!(split.meet(OLD, other.clone()), Ok(Met::Different));
+    }
+
+    let gone = Presence {
+        gone: true,
+        ..presence.clone()
+    };
+    assert_eq!(new.meet(NEW, presence.clone()), Ok(Met::NotCompared));
+    assert_eq!(new.meet(OLD, gone), Ok(Met::NotCompared));
+    assert_eq!(new.meet(OLD, presence.clone()), Ok(Met::NotCompared));
+    new.receive(2, mark(1)).expect("the next number");
+    let late = Presence {
+        count: 2,
+        ..presence.clone()
+    };
+    assert_eq!(new.meet(OLD, late), Ok(Met::NotCompared));
+    let other_text = Presence {
+        count: 3,
+        at: 2,
+        text: [1; 32],
+        ..presence.clone()
+    };
+    assert_eq!(new.meet(OLD, other_text), Ok(Met::Different));
+    assert!(!new.matched());
+    assert_eq!(new.meet(OLD, presence), Err(ReceiveError::Split));
+}
+
+// The server lets each message through only after a later mark. Nothing splits, and nothing says that it is one
+// history.
+#[test]
+fn messages_that_all_come_too_late_leave_someone_not_compared() {
+    let (mut old, mut new) = old_and_new("SELECT 1");
+    let first = old.presence([0; 32]).expect("nothing waits");
+    assert_eq!(new.meet(OLD, first), Ok(Met::Same));
+    assert_eq!((new.compared_at(OLD), new.compared_at(Writer(3))), (Some(1), None));
+    for number in 2..6 {
+        let late = old.presence([0; 32]).expect("nothing waits");
+        for session in [&mut old, &mut new] {
+            session.receive(number, mark(number - 1)).expect("the next number");
+        }
+        assert_eq!(new.meet(OLD, late), Ok(Met::NotCompared));
+        assert_eq!(new.compared_at(OLD), Some(1));
+    }
+    let in_time = old.presence([0; 32]).expect("nothing waits");
+    assert_eq!(new.meet(OLD, in_time), Ok(Met::Same));
+    assert_eq!(new.compared_at(OLD), Some(5));
+}
+
+// Two histories that end in one text. Only the chain differs, and the session can't see that by itself.
+#[test]
+fn another_history_with_the_same_text_splits() {
+    let (mut old, mut new) = old_and_new("SELECT 1");
+    old.receive(2, mark(1)).expect("the next number");
+    let presence = old.presence([1; 32]).expect("nothing waits");
+    assert_eq!(new.meet(OLD, presence.clone()), Ok(Met::NotCompared));
+    assert_eq!(new.receive(2, mark(1)).expect("the next number").due.len(), 1);
+    // Nothing goes on before it was compared.
+    assert_eq!(new.snapshot_text(true), None);
+    assert_eq!(new.receive(3, mark(2)), Err(ReceiveError::NotCompared));
+    for left in [false, true] {
+        let mut new = new.clone();
+        if left {
+            new.drop_cursor(OLD);
+        } else {
+            assert_eq!(new.meet(OLD, presence.clone()), Ok(Met::Same));
+        }
+        assert_eq!(new.snapshot_text(true).as_deref(), Some("SELECT 1"));
+        assert!(new.receive(3, mark(2)).is_ok());
+    }
+    new.forked(NEW);
+    assert_eq!(new.split_by(), None);
+    new.forked(OLD);
+    new.forked(Writer(3));
+    assert_split(&mut new, OLD, "SELECT 1");
 }
 
 struct Tab {
@@ -165,8 +316,9 @@ impl Room {
         let session = &mut self.tabs[index].session;
         while let Some(incoming) = self.log.get(session.position() as usize) {
             let number = session.position() + 1;
-            session.receive(number, incoming.clone()).expect("the next number");
-            if session.delivery() == Delivery::Split {
+            let applied = session.receive(number, incoming.clone()).expect("the next number");
+            let split = |(from, presence)| session.meet(from, presence) == Ok(Met::Different);
+            if applied.due.into_iter().any(split) {
                 break;
             }
         }
@@ -192,7 +344,7 @@ impl Room {
         self.tell(index);
         let tab = &mut self.tabs[index];
         for (from, presence) in std::mem::take(&mut tab.inbox) {
-            if tab.session.delivery() != Delivery::Split && tab.session.meet(from, presence).is_err() {
+            if tab.session.delivery() != Delivery::Split && tab.session.meet(from, presence) == Ok(Met::Different) {
                 assert_eq!(tab.session.split_by(), Some(from));
             }
         }
@@ -210,7 +362,7 @@ impl Room {
             let after = self.log.len() as u64;
             self.log.push(mark(after));
             tab.session.receive(after + 1, mark(after)).expect("the next number");
-            let text = tab.session.snapshot_text().expect("the text at a mark");
+            let text = tab.session.snapshot_text(true).expect("the text at a mark");
             let text = if self.rng.chance(30) { format!("{text}?") } else { text };
             self.snapshot = (after + 1, text);
         } else {

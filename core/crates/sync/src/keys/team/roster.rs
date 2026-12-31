@@ -180,13 +180,10 @@ pub(crate) async fn unproven_members(
 // accept count, so one a server makes up for a member under a suite this build reads cannot hold the rotation back. One
 // of a suite it does not read can, until an owner or admin rotates without that member (0051, Key suites). A copy the
 // member made for their own new keys ends nothing: their device still waits for the person (0108).
-// `anew` is for a version nobody new can check (0163): the device of a member who recovered refuses it too, so their
-// rotation never comes. It skips only a member with nobody to leave out: their account gave the version to no one.
 pub(crate) async fn rotation_left_to_a_member(
     book: &TeamBook,
     facts: &mut dyn TeamFacts,
     roster: &Roster,
-    anew: bool,
 ) -> Result<bool, SyncError> {
     let Some(row) = book.row() else { return Ok(false) };
     let given_up = |account: AccountId| {
@@ -196,25 +193,11 @@ pub(crate) async fn rotation_left_to_a_member(
             .any(|report| report.account == account && report.version <= row.version)
     };
     for member in roster.members.iter().filter(|member| !given_up(member.account)) {
-        if anew && !gave_out(book, roster, row.version, member.account) {
-            continue;
-        }
         if keys_moved_since(book, facts, row.version, member.account).await? {
             return Ok(true);
         }
     }
     Ok(false)
-}
-
-// Whether `account` signed `version`, or a wrap of it to someone else on the roster.
-fn gave_out(book: &TeamBook, roster: &Roster, version: Version, account: AccountId) -> bool {
-    let on_roster = |to: AccountId| to != account && roster.members.iter().any(|member| member.account == to);
-    book.version_record(version)
-        .is_some_and(|record| record.signer == account)
-        || book.wraps_of(version).any(|wrap| {
-            wrap.wrapper.account == account
-                && matches!(wrap.target.recipient, tablepro_keys::wrap::Recipient::Account(to) if on_roster(to))
-        })
 }
 
 // Whether the account rotated its keys after a removal or a recovery since it signed `version` or was given it.

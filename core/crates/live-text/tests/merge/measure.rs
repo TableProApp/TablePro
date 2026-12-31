@@ -90,6 +90,7 @@ fn timings() {
                 from: Writer(2),
                 count: 0,
                 after: *after,
+                mark: false,
                 batch: Batch::read(bytes.as_bytes()).ok(),
             };
             newcomer.receive(number, incoming).expect("the next number");
@@ -113,11 +114,13 @@ fn timings() {
 }
 
 fn raw(from: u128, after: u64, json: &str) -> Incoming {
+    let batch = Batch::read(json.as_bytes()).expect("a batch");
     Incoming {
         from: Writer(from),
         count: 0,
         after,
-        batch: Some(Batch::read(json.as_bytes()).expect("a batch")),
+        mark: batch.mark,
+        batch: Some(batch),
     }
 }
 

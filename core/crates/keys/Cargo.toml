@@ -20,6 +20,8 @@ zeroize.workspace = true
 
 [dev-dependencies]
 hex.workspace = true
+# What live editing seals, to test the two together.
+live-text = { path = "../live-text" }
 proptest.workspace = true
 # The strict JSON reader is checked against it.
 serde.workspace = true

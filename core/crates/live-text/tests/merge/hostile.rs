@@ -1,6 +1,7 @@
 use live_text::limits::{FORMAT, MAX_BATCH_BYTES, MAX_EDITS, MAX_SAVING, MAX_SELECTIONS};
 use live_text::{
-    Batch, Change, Edit, Incoming, Presence, ReadError, Selection, Session, Snapshot, State, StateError, Writer,
+    Batch, Change, Edit, HasOpen, Incoming, Met, Presence, Purpose, ReadError, Selection, Session, Snapshot, State,
+    StateError, UndoStep, Writer,
 };
 
 use crate::rng::Rng;
@@ -41,6 +42,7 @@ fn a_message_reads_back_as_it_was_written() {
     }
     let hash: [u8; 32] = std::array::from_fn(|index| (index * 37 + 5) as u8);
     let presence = Presence {
+        count: 9,
         at: 412,
         chain: hash,
         text: [3; 32],
@@ -57,6 +59,68 @@ fn a_message_reads_back_as_it_was_written() {
     assert_eq!(Snapshot::read(snapshot.write().as_bytes()), Ok(snapshot));
 }
 
+// Logs and crash reports print these. The hash of a short query gives it away too.
+#[test]
+fn debug_never_prints_a_query() {
+    let mut mine = Session::join(Writer(1), hash, FORMAT, 0, "SECRET base").expect("a text that opens");
+    mine.edited(&[Edit::new(0, 6, "SECRET typing")], &[], UndoStep::New)
+        .expect("an edit in the text");
+    let outgoing = mine
+        .send(Purpose::Typing)
+        .expect("it may send")
+        .expect("something to send");
+    mine.edited(&[Edit::new(0, 0, "SECRET later")], &[], UndoStep::New)
+        .expect("an edit in the text");
+    let incoming = Incoming {
+        from: Writer(2),
+        count: 1,
+        after: 0,
+        mark: false,
+        batch: Some(Batch {
+            saving: Some([201; 32]),
+            ..outgoing.batch.clone()
+        }),
+    };
+    let snapshot = Snapshot {
+        at: 1,
+        chain: [201; 32],
+        text: "SECRET base".into(),
+        saving: vec![[201; 32]],
+    };
+    let presence = Presence {
+        count: 1,
+        at: 1,
+        chain: [201; 32],
+        text: [201; 32],
+        selections: Vec::new(),
+        gone: false,
+    };
+    let mut reader = Session::join(Writer(3), hash, FORMAT, 0, "SECRET base").expect("a text that opens");
+    assert_eq!(reader.meet(Writer(2), presence.clone()), Ok(Met::NotCompared));
+    let mut said = reader.clone();
+    let text_hash = said.presence([0; 32]).expect("nothing waits").text;
+    let printed = [
+        format!("{presence:?}"),
+        format!("{:?}", Purpose::Saving([201; 32])),
+        format!("{reader:?}"),
+        format!("{said:?}"),
+        format!("{:?}", mine.state()),
+        format!("{snapshot:?}"),
+        format!("{:?}", outgoing.batch),
+        format!("{incoming:?}"),
+        format!("{outgoing:?}"),
+        format!("{mine:?}"),
+        format!("{:?}", reader.receive(1, incoming)),
+        format!("{:?}", outgoing.batch.change.edits()),
+    ];
+    for text in printed {
+        assert!(text.contains("hidden"), "{text}");
+        for secret in ["SECRET", "83, 69, 67", "201, 201", &format!("{text_hash:?}")[1..30]] {
+            assert!(!text.contains(secret), "{text}");
+        }
+    }
+}
+
 // The bytes other versions of the app will have to write and read.
 #[test]
 fn the_format_is_this() {
@@ -70,14 +134,30 @@ fn the_format_is_this() {
     let written = r#"{"v":1,"c":[[3,2,"a\n\"\\\t\u0001é😀"],[2,1,""]],"sel":[[4,7]],"saving":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
     assert_eq!(batch.write(), written);
     let presence = Presence {
+        count: 3,
         at: 7,
         chain: [0; 32],
         text: [255; 32],
         selections: vec![Selection { anchor: 4, head: 7 }],
         gone: true,
     };
-    let written = r#"{"v":1,"n":7,"chain":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","text":"__________________________________________8","sel":[[4,7]],"gone":true}"#;
+    let written = r#"{"v":1,"count":3,"n":7,"chain":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","text":"__________________________________________8","sel":[[4,7]],"gone":true}"#;
     assert_eq!(presence.write(), written);
+    let open = [false, true].map(|gone| HasOpen { count: 3, gone });
+    let written = [r#"{"v":1,"count":3}"#, r#"{"v":1,"count":3,"gone":true}"#];
+    assert_eq!(open.each_ref().map(HasOpen::write), written);
+    assert_eq!(written.map(|text| HasOpen::read(text.as_bytes())), open.map(Ok));
+    for other in [
+        presence.write().as_str(),
+        r#"{"v":1}"#,
+        r#"{"v":1,"count":3,"gone":false}"#,
+        r#"{"v":1,"count":3} "#,
+    ] {
+        assert!(HasOpen::read(other.as_bytes()).is_err(), "{other}");
+    }
+    for text in written {
+        assert!(Presence::read(text.as_bytes()).is_err(), "{text}");
+    }
     let mark = Batch {
         mark: true,
         ..Batch::default()
@@ -193,6 +273,7 @@ fn damaged_messages_never_panic_and_what_reads_has_that_one_spelling() {
             read += 1;
         }
         let _ = Presence::read(&bytes);
+        let _ = HasOpen::read(&bytes);
         let _ = Snapshot::read(&bytes);
     }
     assert!(read > 1000, "only {read} of them read");
@@ -219,6 +300,8 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
                     ..Batch::default()
                 };
             }
+            // Now and then the server was told something else, or the mark does not open.
+            let mark = batch.mark != rng.chance(5);
             let batch = (!rng.chance(5)).then_some(batch);
             let from = Writer(rng.below(12) as u128);
             let after = if rng.chance(90) {
@@ -229,6 +312,7 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
             log.push(Logged {
                 from,
                 after,
+                mark,
                 batch: batch.clone(),
             });
             for session in &mut sessions {
@@ -236,6 +320,7 @@ fn everyone_agrees_on_what_a_hostile_log_says() {
                     from,
                     count: 0,
                     after,
+                    mark,
                     batch: batch.clone(),
                 };
                 let applied = session.receive(number, incoming).expect("the next number");

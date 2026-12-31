@@ -101,12 +101,19 @@ internal static class RowList
         _ => null,
     };
 
-    private static ScrollViewer? Viewer(DependencyObject root)
+    // The list inside a tree, by its base class: Native AOT trims TreeViewList, which no code constructs
+    // (windows/docs/decisions/0005-distribution.md).
+    public static ListView? Rows(TreeView tree) => Inside<ListView>(tree);
+
+    private static ScrollViewer? Viewer(DependencyObject root) => Inside<ScrollViewer>(root);
+
+    private static T? Inside<T>(DependencyObject root)
+        where T : DependencyObject
     {
         for (var index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
         {
             var child = VisualTreeHelper.GetChild(root, index);
-            if ((child as ScrollViewer ?? Viewer(child)) is { } found)
+            if ((child as T ?? Inside<T>(child)) is { } found)
             {
                 return found;
             }

@@ -36,6 +36,9 @@ pub const MAX_UNDO_WORK: usize = 1_000_000;
 /// Text the undo list holds, in UTF-16 units.
 pub const MAX_UNDO_UNITS: usize = 1024 * 1024;
 
+/// One snapshot as JSON. Every character of its text may need six bytes.
+pub const MAX_SNAPSHOT_BYTES: usize = 6 * MAX_MERGED_BYTES + 4096;
+
 /// How many `saving` hashes a snapshot carries on.
 pub const MAX_SAVING: usize = 10;
 

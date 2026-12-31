@@ -7,6 +7,7 @@ use live_text::{Batch, Writer};
 pub struct Logged {
     pub from: Writer,
     pub after: u64,
+    pub mark: bool,
     pub batch: Option<Batch>,
 }
 
@@ -49,6 +50,7 @@ pub fn rebuild(base: &str, log: &[Logged]) -> Rebuilt {
         let placed = logged
             .batch
             .as_ref()
+            .filter(|batch| batch.mark == logged.mark)
             .filter(|_| logged.after >= floor && logged.after < number)
             .filter(|_| number - 1 - logged.after <= MAX_BEHIND as u64)
             .filter(|batch| batch.mark || is_cheap(log, &edits, logged, batch))
@@ -60,6 +62,9 @@ pub fn rebuild(base: &str, log: &[Logged]) -> Rebuilt {
                 .as_ref()
                 .map_or(0, |(points, deleted)| pieces(&chars, number, points, deleted)),
         );
+        if logged.mark {
+            floor = number;
+        }
         let Some((points, deleted)) = placed else { continue };
         for at in deleted {
             chars[at].died.get_or_insert(number);
@@ -74,9 +79,6 @@ pub fn rebuild(base: &str, log: &[Logged]) -> Rebuilt {
                 continues: point.continues,
             });
             chars.splice(at..at, new);
-        }
-        if logged.batch.as_ref().is_some_and(|batch| batch.mark) {
-            floor = number;
         }
     }
     let units: Vec<u16> = visible(&chars, log.len() as u64).map(|at| chars[at].unit).collect();

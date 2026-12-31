@@ -40,6 +40,17 @@ final class WindowFocusUITests: UITestCase {
             waitForPredicate(timeout: 10) { self.holdsKeyboardFocus(filterField) },
             "The pair has to work in both directions or the keyboard is trapped in the list"
         )
+
+        app.typeText("artist")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(
+            waitForPredicate(timeout: 10) { self.holdsKeyboardFocus(objectList) },
+            "Return in the filter field has to move the keyboard to the list"
+        )
+        XCTAssertTrue(
+            waitForPredicate(timeout: 10) { window.title.hasPrefix("artist") },
+            "Return in the filter field has to open the first match"
+        )
     }
 
     private func tabUntil(in app: XCUIApplication, limit: Int, _ reached: () -> Bool) -> Bool {

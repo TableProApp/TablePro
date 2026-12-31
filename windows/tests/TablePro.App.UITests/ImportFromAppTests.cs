@@ -64,4 +64,35 @@ public sealed partial class ShellTests
             throwOnTimeout: false).Success);
         app.Screenshot("113-import-from-app-done");
     }
+
+    [Fact]
+    public void AnImportScrollsToItsConnectionsBelowALongList()
+    {
+        using var app = AppSession.Launch("Light");
+        Import("first.ncx", [.. Enumerable.Range(1, 300).Select(number => $"shard-{number:000}")]);
+        Import("second.ncx", "zulu");
+
+        // The tree makes the rows near what it shows, so one this far down is there only once it scrolled.
+        Assert.False(app.FindByNamePrefix("zulu,", app.Find("ConnectionTree")).IsOffscreen);
+        app.Screenshot("114-import-scrolled-to");
+
+        void Import(string name, params string[] connections)
+        {
+            var rows = connections.Select(connection =>
+                $"""<Connection ConnectionName="{connection}" ConnType="MYSQL" Host="{connection}.example.com" Port="3306" UserName="app"/>""");
+            var file = Path.Combine(app.DataFolder, name);
+            File.WriteAllText(file, $"""<Connections Ver="1.5">{string.Concat(rows)}</Connections>""");
+            app.Click(app.Find("ImportButton"), () => app.TryFind("ImportFromAppMenuItem") is not null);
+            app.Click(app.Find("ImportFromAppMenuItem"), () => app.TryFind("ImportAppSource_Navicat") is not null);
+            var navicat = app.Find("ImportAppSource_Navicat");
+            app.Click(navicat, () => navicat.AsRadioButton().IsChecked);
+            app.Click(app.Find("PrimaryButton"));
+            OpenInFileDialog(app, file);
+            var summary = $"{connections.Length} of {connections.Length} connection{(connections.Length == 1 ? "" : "s")} selected";
+            Assert.Equal(summary, AppSession.WaitForText(app.Find("ImportAppSummary"), text => text == summary));
+            app.PressDialogButton("Import");
+            Assert.True(Retry.WhileFalse(
+                () => app.TryFind("ImportAppSummary") is null, AppSession.Wait, throwOnTimeout: false).Success);
+        }
+    }
 }

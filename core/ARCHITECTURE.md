@@ -79,7 +79,7 @@ core/crates/
 | `ai` | `core`, `net` |
 | `cloud-api` | no workspace crate |
 | `account` | `cloud-api`, `core`, `storage` |
-| `keys`, `live-text` | no workspace crate |
+| `keys`, `live-text` | no workspace crate. The tests of `keys` use `live-text` |
 | `sync` | `account`, `cloud-api`, `core`, `keys`, `records`, `storage` |
 | `sync/testing` (`tablepro-sync-testing`) | `keys`, `records`, `sync` |
 | `sync-host` | `account`, `core`, `keys`, `records`, `session`, `ssh`, `storage`, `sync` |
