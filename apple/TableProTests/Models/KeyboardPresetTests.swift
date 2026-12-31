@@ -418,7 +418,6 @@ struct KeyboardPresetGoldenTests {
             "copyRowsExplicit": "commitTransaction",
         ],
         "navicat": [
-            "focusSidebarSearch": "toggleFilters",
             "toggleHeaderRow": "toggleHistory",
             "refresh": "executeAllStatements",
         ],
