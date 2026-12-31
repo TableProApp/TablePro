@@ -91,7 +91,6 @@
             <TreeView.ItemTemplate>
                 <DataTemplate x:DataType="local:SavedQueryItem">
                     <TreeViewItem
-                        AutomationProperties.HeadingLevel="{x:Bind HeadingLevel}"
                         AutomationProperties.Name="{x:Bind AccessibleName}"
                         ContextRequested="OnRowContextRequested"
                         DoubleTapped="OnRowDoubleTapped"
@@ -122,6 +121,7 @@
                             </Viewbox>
                             <TextBlock
                                 Grid.Column="1"
+                                AutomationProperties.HeadingLevel="{x:Bind HeadingLevel}"
                                 FontWeight="{x:Bind TitleWeight}"
                                 Text="{x:Bind Title}"
                                 TextTrimming="CharacterEllipsis"
