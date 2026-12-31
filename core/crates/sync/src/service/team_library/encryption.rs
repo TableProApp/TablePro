@@ -170,7 +170,7 @@ impl ServiceSync {
         ) {
             return Ok(TeamAccess::Ready);
         }
-        // The server takes nothing under a version older than one this device holds back, so the team's edits wait too.
+        // Nothing goes up under a version older than one this device holds back, so the team's edits wait too.
         let behind_key_change = self.keys.version_behind_key_change(team).await?;
         if self.keys.team_opens(team).await? {
             return Ok(match self.team_key_wait(team).await? {

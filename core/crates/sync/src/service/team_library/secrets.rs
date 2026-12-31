@@ -652,6 +652,14 @@ impl ServiceSync {
             || self.keys.team_rotation_blocked(team).await?)
     }
 
+    // Whether the version the team's passwords would go up under is one whose successor waits behind a changed key.
+    pub(in crate::service) async fn waits_for_words(&self, scope: ScopeName) -> Result<bool, SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(false);
+        };
+        Ok(self.keys.version_behind_key_change(team).await?.is_some())
+    }
+
     // Why the server turned down an envelope write that still waits, for the publish to report.
     pub(super) async fn envelope_refusal(
         &self,

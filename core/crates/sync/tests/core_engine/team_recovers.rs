@@ -1102,7 +1102,7 @@ async fn a_teammate_s_rotation_during_the_recovery_is_followed_by_one_to_the_new
 }
 
 // The account keys a lost computer keeps.
-struct Lost {
+pub(super) struct Lost {
     account: AccountId,
     av: Version,
     keys: AccountKeys,
@@ -1110,7 +1110,7 @@ struct Lost {
 }
 
 impl Lost {
-    async fn of(device: &Device) -> Self {
+    pub(super) async fn of(device: &Device) -> Self {
         let mut txn = device.state.begin().await.unwrap();
         let own = device.keys.own_account(txn.as_mut()).await.unwrap().unwrap();
         Self {
@@ -1121,7 +1121,7 @@ impl Lost {
         }
     }
 
-    fn version(&self, team: TeamId, number: u32, key: &ScopeKey) -> KeyObject {
+    pub(super) fn version(&self, team: TeamId, number: u32, key: &ScopeKey) -> KeyObject {
         let record = VersionRecord::sign(
             &origin(),
             team_key(team, number),

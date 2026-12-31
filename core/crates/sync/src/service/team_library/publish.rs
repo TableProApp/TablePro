@@ -148,6 +148,12 @@ impl ServiceSync {
             if publish.problem.is_none() && self.waits_for_rotation(scope).await? {
                 publish.problem = Some(TeamLibraryError::RotationDue.code().to_owned());
             }
+            if publish.problem.is_none()
+                && let ScopeName::Team(team) = scope
+                && self.waits_for_words(scope).await?
+            {
+                publish.problem = Some(self.no_key_error(team).await?.code().to_owned());
+            }
         }
         publish.secrets_left_out = envelopes.left_out;
         publish.left_out = left_out;

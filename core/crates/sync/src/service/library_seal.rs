@@ -14,6 +14,7 @@ use std::sync::PoisonError;
 
 use serde_json::{Map, Value};
 use tablepro_keys::encoding::{KeyPurpose, TeamId, Version};
+use tablepro_keys::scope_key::Start;
 use tablepro_records::Kind;
 use tablepro_records::record_id::LIBRARY_STATE_ID;
 
@@ -343,10 +344,13 @@ impl ServiceSync {
         if self.team_has_no_key(team).await? {
             return Ok(TeamLibraryError::NoTeamKey);
         }
-        Ok(self
-            .team_key_wait(team)
-            .await?
-            .unwrap_or(TeamLibraryError::NotConfirmed))
+        if let Some(wait) = self.team_key_wait(team).await? {
+            return Ok(wait);
+        }
+        Ok(match self.keys.version_behind_key_change(team).await? {
+            Some(Start::Next) => TeamLibraryError::KeyStopped,
+            Some(Start::Over) | None => TeamLibraryError::NotConfirmed,
+        })
     }
 
     // Whether the team is sealed and this account opens none of its items now, so no list, review or conflict shows one
