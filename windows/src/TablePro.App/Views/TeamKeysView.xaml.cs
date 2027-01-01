@@ -339,7 +339,7 @@ public sealed partial class TeamKeysView : UserControl
 
         foreach (var notice in model.Notices)
         {
-            card.Items.Add(_keyCards.Notice(model, notice));
+            card.Items.Add(_keyCards.Notice(model, notice, notice.Account is { } account && model.MustCompare(account)));
         }
 
         if (model.Snapshot is { } snapshot && model.Team.ManagesKeys)
@@ -495,6 +495,9 @@ public sealed partial class TeamKeysView : UserControl
                 Strings.Sentences(TeamText.KeyStatus(status), Strings.Error(failure)),
             TeamKeyStatus.UpdateNeeded when model.CheckedJustNow =>
                 Strings.Sentences(TeamText.KeyStatus(status), Strings.Get("KeysCheckedJustNow")),
+            TeamKeyStatus.NewestWaits when snapshot.NextVersionWaitsFor is { } waits => Strings.Format(
+                waits.WordsDiffer ? "TeamKeyStatus_NewestWaitsWords" : "TeamKeyStatus_NewestWaits",
+                VaultText.Name(waits.Person)),
             TeamKeyStatus.Holder => Strings.Format("TeamKeyStatus_Holder", snapshot.Version ?? 0),
             TeamKeyStatus.RotationDue when model.RotationWaitsForConfirming is { Count: > 0 } waits =>
                 model.Team.ManagesKeys
@@ -525,6 +528,8 @@ public sealed partial class TeamKeysView : UserControl
                 ActionButton("TeamKeysCheckAgain", "KeysCheckAgain", model.CheckAgainAsync),
             TeamKeyStatus.RestartHeld =>
                 ActionButton("TeamKeysCompare", "TeamCompareWords", () => TeamDialogs.HeldRestartAsync(this, _workbench, model)),
+            TeamKeyStatus.NewestWaits when snapshot.NextVersionWaitsFor is { } waits =>
+                ActionButton("TeamKeysCompareNewest", "TeamCompareWords", () => CompareNewestAsync(model, waits)),
             TeamKeyStatus.NoKeys when model.Team.StartsKeys =>
                 ActionButton("TeamKeysCreate", "TeamCreateKeys", model.CreateKeysAsync),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner =>
@@ -548,7 +553,21 @@ public sealed partial class TeamKeysView : UserControl
         "TeamMember",
         TeamText.MemberName(member),
         Strings.List([TeamText.Role(member.Role), TeamText.MemberStatus(member.Status)]),
-        _keyCards.MemberButton(model, member));
+        _keyCards.MemberButton(model, member, model.MustCompare(member.Account)));
+
+    // The person can have left the team since, and then comparing gives them no key.
+    private Task CompareNewestAsync(TeamKeysModel model, NextVersionWait waits)
+    {
+        var status = waits.WordsDiffer ? MemberKeyStatus.WordsDiffer : MemberKeyStatus.Alert;
+        var listed = model.Member(waits.Person.Account);
+        var gone = listed is null && model.Snapshot is { RosterKnown: true }
+            ? VaultText.Say(VaultPeople.Gone(waits.Person, VaultAbsence.Team))
+            : null;
+        var member = (listed ?? VaultPeople.Keys(waits.Person, TeamRole.Member, status)) with { Status = status };
+        return waits.WordsDiffer
+            ? TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member, gone)
+            : TeamDialogs.KeyChangeAsync(this, _workbench, model, member, mustCompare: true, gone);
+    }
 
     private async Task RotateWithoutAsync(TeamKeysModel model, IReadOnlyList<MemberKeys> waits)
     {

@@ -30,6 +30,9 @@ public enum TeamKeyStatus
     StoppedCatchUp,
     RestoreWait,
     RestartHeld,
+
+    // A newer key waits here until this person compares someone's changed keys.
+    NewestWaits,
     NoKeys,
 
     // This computer has not read the team's roster yet, or has the key's version but not yet who holds it, so no key
@@ -169,6 +172,11 @@ public sealed class TeamKeysModel
             return TeamKeyStatus.UpdateNeeded;
         }
 
+        if (snapshot.NextVersionWaitsFor is not null)
+        {
+            return TeamKeyStatus.NewestWaits;
+        }
+
         // Before the roster is read, no version can mean a team with no key or one this computer has not pulled yet.
         if (!snapshot.RosterKnown)
         {
@@ -200,13 +208,14 @@ public sealed class TeamKeysModel
         return snapshot.RotationDue ? TeamKeyStatus.RotationDue : TeamKeyStatus.Holder;
     }
 
-    // Wrapping the current version is a write under the team key, so a stopped computer and a non-holder confirm no one.
+    // Wrapping the current version is a write under the team key, so a stopped computer and a non-holder confirm no one,
+    // and neither does one whose version isn't the newest.
     public static bool CanWrap(TeamKeys snapshot, KeysTeam team)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(team);
         return team.ManagesKeys && snapshot.State == TeamKeyState.Ok && snapshot.Holder && snapshot.Version is not null
-            && !snapshot.NeedsUpdate;
+            && !snapshot.NeedsUpdate && snapshot.NextVersionWaitsFor is null;
     }
 
     public TeamMemberAction? ActionFor(MemberKeys member)
@@ -251,6 +260,9 @@ public sealed class TeamKeysModel
 
     public IReadOnlyList<MemberKeys> RotationWaitsForConfirming =>
         [.. RotationWaitsFor.Where(member => member.Status == MemberKeyStatus.AwaitingConfirmation)];
+
+    // The newest key hangs on this person's new keys, so they are compared, never only accepted.
+    public bool MustCompare(string account) => Snapshot?.NextVersionWaitsFor?.Person.Account == account;
 
     public MemberKeys? Member(string account) => Snapshot?.Members.FirstOrDefault(member => member.Account == account);
 

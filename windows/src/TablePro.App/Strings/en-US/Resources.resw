@@ -10985,6 +10985,14 @@ New fingerprint: {2}</value>
   <data name="TeamKeyStatus_RestartHeld" xml:space="preserve">
     <value>The team key was started over. Compare the words of the owner who did it before this computer uses it.</value>
   </data>
+  <data name="TeamKeyStatus_NewestWaits" xml:space="preserve">
+    <value>The keys of {0} changed. Compare their words before this computer uses the team's newest key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="TeamKeyStatus_NewestWaitsWords" xml:space="preserve">
+    <value>The words or keys of {0} didn't match on one of your devices. Compare them again before this computer uses the team's newest key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
   <data name="TeamKeyStatus_NoKeys" xml:space="preserve">
     <value>The team's owner hasn't set up its keys yet.</value>
   </data>
