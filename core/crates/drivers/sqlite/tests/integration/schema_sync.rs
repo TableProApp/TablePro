@@ -32,6 +32,8 @@ fn compared(source: &[TableDefinition], target: &[TableDefinition], connection: 
         schema: None,
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     };
     let dialect = connection.dialect();
     diff_schemas(

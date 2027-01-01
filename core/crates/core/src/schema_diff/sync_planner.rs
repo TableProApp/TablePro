@@ -131,9 +131,17 @@ impl<'a> Round<'a> {
     }
 
     /// Refuse what a definition cannot say in full: partitions, and a
-    /// foreign key with a clause this build does not model.
+    /// foreign key with a clause this build does not model. And the drop
+    /// of a table the source may have all the same.
     fn refuse_unwritable(&mut self) {
+        if !self.diff.source_complete {
+            self.refused
+                .extend(self.drops.iter().map(|at| (*at, SyncRefusal::MayBeHidden)));
+        }
         for &at in self.creates.iter().chain(&self.alters).chain(&self.drops) {
+            if self.refused.contains_key(&at) {
+                continue;
+            }
             let table = &self.diff.tables[at];
             let new = table.status == TableDiffStatus::OnlyInSource;
             let partitioned = [&table.wanted, &table.current]

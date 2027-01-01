@@ -265,6 +265,14 @@ impl Connection for MssqlConnection {
         .await
     }
 
+    async fn lists_every_table(&self, _scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        self.read(
+            options,
+            read_op(|client, watch| Box::pin(metadata::lists_every_table(client, watch))),
+        )
+        .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

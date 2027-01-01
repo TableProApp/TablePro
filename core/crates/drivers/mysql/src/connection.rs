@@ -315,6 +315,17 @@ impl Connection for MysqlConnection {
         .await
     }
 
+    async fn lists_every_table(&self, scope: &ObjectScope, options: CallOptions) -> Result<bool, DriverError> {
+        let scope = scope.clone();
+        self.read(
+            options,
+            read_op(move |connection, flavour| {
+                Box::pin(async move { metadata::lists_every_table(connection, flavour, &scope).await })
+            }),
+        )
+        .await
+    }
+
     async fn fetch_object_definition(
         &self,
         object: &ObjectInfo,

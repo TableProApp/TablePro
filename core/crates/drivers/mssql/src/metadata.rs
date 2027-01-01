@@ -267,6 +267,22 @@ pub(crate) async fn list_objects(
     Ok(listed)
 }
 
+/// `sys.objects` leaves out what the login has no permission on.
+const LISTS_EVERY_TABLE_SQL: &str = "\
+SELECT CASE WHEN HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', 'VIEW DEFINITION') = 1
+             AND NOT EXISTS (SELECT 1 FROM sys.database_permissions d
+                             WHERE d.state = 'D' AND d.type IN ('VW', 'CL')
+                               AND d.grantee_principal_id IN (SELECT t.principal_id FROM sys.user_token t))
+            THEN '1' ELSE '0' END";
+
+pub(crate) async fn lists_every_table(client: &mut MssqlClient, watch: &Watch) -> Result<bool, Interrupt> {
+    let rows = catalogue_rows(client, watch, LISTS_EVERY_TABLE_SQL, &[]).await?;
+    Ok(rows
+        .first()
+        .and_then(|row| Cells::new(row, "sys.database_permissions").text(0))
+        .is_some_and(|shown| shown == "1"))
+}
+
 /// A dropped object has no row, and one whose text the login may not
 /// read has a NULL text: both give `None`, which the server leaves no
 /// way to tell apart. The text is kept as written, so a name written

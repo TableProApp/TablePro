@@ -172,6 +172,55 @@ pub(crate) async fn list_objects(
     Ok(objects)
 }
 
+/// `information_schema` leaves out a table the login has no privilege
+/// on, so only a grant on the whole schema shows that none is missing. A
+/// role's grants are not in the answer, and neither is what a partial
+/// revoke takes back from them, so both count as not knowing.
+pub(crate) async fn lists_every_table(
+    connection: &mut MySqlConnection,
+    flavour: MySqlFlavour,
+    scope: &ObjectScope,
+) -> Result<bool, DriverError> {
+    let schema = match scope {
+        ObjectScope::DefaultSchema => catalog_rows(connection, flavour, "SELECT DATABASE()", "DATABASE", &[])
+            .await?
+            .first()
+            .map(|row| row.text(0))
+            .transpose()?
+            .flatten(),
+        ObjectScope::Schema(name) => Some(name.clone()),
+        ObjectScope::AllSchemas => None,
+    };
+    let rows = connection
+        .fetch_all(sqlx::raw_sql("SHOW GRANTS"))
+        .await
+        .map_err(|error| map_error(&error, flavour))?;
+    let grants = rows
+        .iter()
+        .map(|row| {
+            let cells = decode_row(row, MySqlWireFormat::Text, MySqlTimestampMode::WorkspaceUtc);
+            CatalogCells::new("GRANTS", cells).required_text(0)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(shows_every_table(&grants, schema.as_deref()))
+}
+
+fn shows_every_table(grants: &[String], schema: Option<&str>) -> bool {
+    let schema = schema.map(|name| format!("`{}`.* TO ", name.replace('`', "``")));
+    let covers = |grant: &String| {
+        let Some((privileges, object)) = grant.strip_prefix("GRANT ").and_then(|grant| grant.split_once(" ON ")) else {
+            return false;
+        };
+        // A `_` or `%` of a name is a wildcard in a grant unless it is escaped.
+        let object = object.replace("\\_", "_").replace("\\%", "%");
+        let reads = privileges
+            .split(", ")
+            .any(|privilege| matches!(privilege, "SELECT" | "ALL PRIVILEGES" | "ALL"));
+        reads && (object.starts_with("*.* TO ") || schema.as_ref().is_some_and(|schema| object.starts_with(schema)))
+    };
+    !grants.iter().any(|grant| grant.starts_with("REVOKE ")) && grants.iter().any(covers)
+}
+
 /// What the server answers `SHOW CREATE` for an object that is not
 /// there: a missing routine (1305), trigger (1360), sequence or database
 /// (1146), a trigger's database on MySQL (1049), or a table where a
@@ -935,6 +984,35 @@ mod tests {
     use tablepro_core::column::{ColumnDefault, ColumnType};
 
     use super::*;
+
+    #[test]
+    fn only_a_grant_on_the_whole_schema_shows_every_table() {
+        let shows = |grants: &[&str]| {
+            let grants: Vec<String> = grants.iter().map(|grant| (*grant).to_owned()).collect();
+            shows_every_table(&grants, Some("my_shop"))
+        };
+        for grant in [
+            "GRANT ALL PRIVILEGES ON *.* TO `root`@`%` WITH GRANT OPTION",
+            "GRANT INSERT, SELECT ON *.* TO `ann`@`%`",
+            "GRANT SELECT ON `my\\_shop`.* TO `ann`@`%`",
+            "GRANT SELECT, UPDATE ON `my_shop`.* TO `ann`@`%`",
+        ] {
+            assert!(shows(&["GRANT USAGE ON *.* TO `ann`@`%`", grant]), "{grant}");
+        }
+        for grants in [
+            &["GRANT USAGE ON *.* TO `ann`@`%`", "GRANT `reader`@`%` TO `ann`@`%`"][..],
+            &["GRANT SELECT ON `my_shop`.`orders` TO `ann`@`%`"],
+            &["GRANT SELECT (`id`) ON `my_shop`.`orders` TO `ann`@`%`"],
+            &["GRANT SELECT ON `other`.* TO `ann`@`%`"],
+            &["GRANT INSERT ON *.* TO `ann`@`%`"],
+            &[
+                "GRANT SELECT ON *.* TO `ann`@`%`",
+                "REVOKE SELECT ON `my_shop`.* FROM `ann`@`%`",
+            ],
+        ] {
+            assert!(!shows(grants), "{grants:?}");
+        }
+    }
 
     #[test]
     fn a_converted_default_keeps_the_digits_the_column_declares() {

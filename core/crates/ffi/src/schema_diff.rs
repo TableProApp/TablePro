@@ -64,6 +64,7 @@ pub enum TableDiffStatusTag {
     Differs,
     Identical,
     Unreadable { side: UnreadableSideTag },
+    OtherKind { in_source: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -191,6 +192,8 @@ pub enum SyncRefusalTag {
     DependsOn { table: TableName },
     Partitioned,
     ForeignKeyClause { key: String, clause: String },
+    // The source's login may not see every table.
+    MayBeHidden,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -311,6 +314,7 @@ impl From<RefusedTable> for RefusedTableInfo {
             SyncRefusal::DependsOn(table) => SyncRefusalTag::DependsOn { table: table.into() },
             SyncRefusal::Partitioned => SyncRefusalTag::Partitioned,
             SyncRefusal::ForeignKeyClause { key, clause } => SyncRefusalTag::ForeignKeyClause { key, clause },
+            SyncRefusal::MayBeHidden => SyncRefusalTag::MayBeHidden,
         };
         Self {
             table: refused.table.into(),
@@ -439,6 +443,7 @@ fn status_tag(status: TableDiffStatus) -> TableDiffStatusTag {
         TableDiffStatus::OnlyInTarget => TableDiffStatusTag::OnlyInTarget,
         TableDiffStatus::Differs => TableDiffStatusTag::Differs,
         TableDiffStatus::Identical => TableDiffStatusTag::Identical,
+        TableDiffStatus::OtherKind { in_source } => TableDiffStatusTag::OtherKind { in_source },
         TableDiffStatus::Unreadable(side) => TableDiffStatusTag::Unreadable {
             side: match side {
                 UnreadableSide::Source => UnreadableSideTag::Source,

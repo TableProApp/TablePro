@@ -1,7 +1,7 @@
 use futures::StreamExt;
 use tablepro_core::DriverError;
 use tablepro_core::ddl::TableDefinition;
-use tablepro_core::meta::{ObjectScope, TableRef};
+use tablepro_core::meta::{ObjectKind, ObjectScope, TableRef};
 use tablepro_core::schema_diff::{
     SchemaDiff, SchemaDiffOptions, SchemaSide, SchemaSyncPlan, diff_schemas, plan_schema_sync,
 };
@@ -18,6 +18,9 @@ pub struct LoadedSchema {
     pub schema: Option<String>,
     pub tables: Vec<TableDefinition>,
     pub unreadable: Vec<TableRef>,
+    pub other_kinds: Vec<TableRef>,
+    // Whether the login is known to see every table there is.
+    pub complete: bool,
 }
 
 impl LoadedSchema {
@@ -26,6 +29,8 @@ impl LoadedSchema {
             schema: self.schema.as_deref(),
             tables: &self.tables,
             unreadable: &self.unreadable,
+            other_kinds: &self.other_kinds,
+            complete: self.complete,
         }
     }
 }
@@ -69,15 +74,24 @@ pub async fn load_schema(
         Some(schema) => ObjectScope::Schema(schema.to_owned()),
         None => ObjectScope::DefaultSchema,
     };
+    let asked = scope.clone();
     let objects = session
         .run_cancellable(OperationKind::Metadata, cancel, move |lease, options| {
             let scope = scope.clone();
             async move { Ok(lease.list_objects(&scope, options).await?) }
         })
         .await?;
-    let mut listed: Vec<TableRef> = objects
+    let complete = lists_every_table(session, asked, cancel).await?;
+    let (tables, others): (Vec<_>, Vec<_>) = objects
         .into_iter()
-        .filter(|object| object.kind.is_structure_editable())
+        .partition(|object| object.kind.is_structure_editable());
+    let other_kinds = others
+        .into_iter()
+        .filter(|object| shares_names_with_tables(object.kind))
+        .map(|object| TableRef::new(object.schema, object.name))
+        .collect();
+    let mut listed: Vec<TableRef> = tables
+        .into_iter()
         .map(|object| TableRef::new(object.schema, object.name))
         .collect();
     listed.sort_by(|left, right| (&left.schema, &left.name).cmp(&(&right.schema, &right.name)));
@@ -86,6 +100,8 @@ pub async fn load_schema(
         schema: schema.map(str::to_owned),
         tables: Vec::with_capacity(listed.len()),
         unreadable: Vec::new(),
+        other_kinds,
+        complete,
     };
     let mut reads = futures::stream::iter(listed.into_iter().map(|table| read_table(session, table, cancel)))
         .buffered(READS_AT_ONCE);
@@ -128,6 +144,35 @@ pub async fn compare_schemas(
     let diff = diff_schemas(source.as_side(), target.as_side(), options, ddl);
     let plan = plan_schema_sync(&diff, ddl);
     Ok(SchemaComparison { diff, plan })
+}
+
+fn shares_names_with_tables(kind: ObjectKind) -> bool {
+    matches!(
+        kind,
+        ObjectKind::View
+            | ObjectKind::MaterializedView
+            | ObjectKind::ForeignTable
+            | ObjectKind::Sequence
+            | ObjectKind::Dictionary
+    )
+}
+
+// A server that refuses the question leaves the answer open.
+async fn lists_every_table(
+    session: &Session,
+    scope: ObjectScope,
+    cancel: &CancellationToken,
+) -> Result<bool, OperationError> {
+    let asked = session
+        .run_cancellable(OperationKind::Metadata, cancel, move |lease, options| {
+            let scope = scope.clone();
+            async move { Ok(lease.lists_every_table(&scope, options).await?) }
+        })
+        .await;
+    match asked {
+        Err(error) if !cancel.is_cancelled() && concerns_one_table(&error) => Ok(false),
+        asked => asked,
+    }
 }
 
 async fn read_table(

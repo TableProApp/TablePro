@@ -5,7 +5,7 @@ use tablepro_core::column::ColumnDefault;
 use tablepro_core::ddl::{ColumnAttributes, ColumnDefinition};
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{ObjectInfo, ObjectKind};
-use tablepro_core::schema_diff::{SyncAction, TableDiffStatus, UnreadableSide};
+use tablepro_core::schema_diff::{SyncAction, SyncRefusal, TableDiffStatus, UnreadableSide};
 use tablepro_core::{
     ColumnInfo, LivenessPolicy, LossPhase, SafeModeLevel, ServerCode, ServerDiagnostics, ServerInfo, TimeoutPhase,
     UnsupportedFeature, WorkspaceSettings,
@@ -284,6 +284,30 @@ async fn a_table_the_source_could_not_read_is_not_dropped_from_the_target() {
         [("secret", TableDiffStatus::Unreadable(UnreadableSide::Source))]
     );
     assert!(compared.plan.steps.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_table_the_source_may_hide_or_holds_as_a_view_is_not_dropped_from_the_target() {
+    let mut hiding = listing("staging", &[]);
+    hiding.lists_every_table = false;
+    let mut with_view = server("PostgreSQL");
+    let view = ObjectInfo::new(Some("staging".to_owned()), "orders", ObjectKind::View);
+    with_view.list_objects.always(FakeReply::ok(vec![view]));
+    let (target, _) = start(holding("live", &[("orders", &["id"])]));
+
+    for (source, status, refused) in [
+        (hiding, TableDiffStatus::OnlyInTarget, vec![SyncRefusal::MayBeHidden]),
+        (with_view, TableDiffStatus::OtherKind { in_source: true }, vec![]),
+    ] {
+        let (source, _) = start(source);
+
+        let compared = compare(&source, &target).await.unwrap();
+
+        assert_eq!(statuses(&compared), [("orders", status)]);
+        assert!(compared.plan.steps.is_empty());
+        let reasons: Vec<SyncRefusal> = compared.plan.refused.into_iter().map(|table| table.refusal).collect();
+        assert_eq!(reasons, refused);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -30,6 +30,8 @@ async fn compared(connection: &dyn Connection) -> SchemaDiff {
         schema: Some(schema),
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     };
     let dialect = connection.dialect();
     diff_schemas(

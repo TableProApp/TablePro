@@ -31,6 +31,8 @@ fn compared(source: &[TableDefinition], target: &[TableDefinition], connection: 
         schema: Some(schema),
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     };
     let dialect = connection.dialect();
     let ddl = dialect.ddl().expect("PostgreSQL plans its DDL");

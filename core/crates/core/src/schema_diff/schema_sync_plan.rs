@@ -46,6 +46,10 @@ pub enum SyncRefusal {
     /// all it says.
     #[error("foreign key {key} has {clause}, which cannot be written again")]
     ForeignKeyClause { key: String, clause: String },
+    /// The source's login may not see every table, so the table may be
+    /// there and is not dropped.
+    #[error("the source may have the table, where its login cannot see it")]
+    MayBeHidden,
 }
 
 /// A table that differs and gets no step.

@@ -378,6 +378,8 @@ fn side<'a>(schema: &'a str, tables: &'a [TableDefinition]) -> SchemaSide<'a> {
         schema: Some(schema),
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     }
 }
 
@@ -1089,6 +1091,55 @@ fn an_unreadable_table_is_neither_created_nor_dropped() {
 }
 
 #[test]
+fn a_table_is_neither_dropped_nor_created_where_the_other_side_has_something_else_by_its_name() {
+    let one = |schema: &str, name: &str| [table(Some(schema), name, vec![id_column()], Vec::new(), Vec::new())];
+    let (source, target) = (one("staging", "orders"), one("live", "Report"));
+
+    let diff = diff_schemas(
+        SchemaSide {
+            other_kinds: &[TableRef::new(Some("staging".to_owned()), "report")],
+            ..side("staging", &source)
+        },
+        SchemaSide {
+            other_kinds: &[TableRef::new(Some("live".to_owned()), "orders")],
+            ..side("live", &target)
+        },
+        &SchemaDiffOptions::default(),
+        &StubDdlDialect::pg_like(),
+    );
+
+    assert_eq!(
+        diff.tables.iter().map(|table| table.status).collect::<Vec<_>>(),
+        [
+            TableDiffStatus::OtherKind { in_source: true },
+            TableDiffStatus::OtherKind { in_source: false },
+        ]
+    );
+    assert!(!diff.has_changes());
+    assert_eq!(planned(&diff), SchemaSyncPlan::default());
+}
+
+#[test]
+fn a_table_the_source_may_hide_is_not_dropped_and_the_rest_is_still_synced() {
+    let one = |name: &str| table(Some("public"), name, vec![id_column()], Vec::new(), Vec::new());
+    let (source, target) = ([one("added")], [one("gone")]);
+
+    let diff = diff_schemas(
+        SchemaSide {
+            complete: false,
+            ..side("public", &source)
+        },
+        side("public", &target),
+        &SchemaDiffOptions::default(),
+        &StubDdlDialect::pg_like(),
+    );
+    let plan = planned(&diff);
+
+    assert_eq!(steps(&plan), [(SyncAction::Create, "added")]);
+    assert_eq!(refusals(&plan), [("gone", &SyncRefusal::MayBeHidden)]);
+}
+
+#[test]
 fn a_refused_table_gets_no_step_and_the_others_keep_theirs() {
     let ddl = StubDdlDialect::sqlite_like();
     let notes = |column_type: ColumnType| {
@@ -1106,6 +1157,8 @@ fn a_refused_table_gets_no_step_and_the_others_keep_theirs() {
         schema: None,
         tables,
         unreadable: &[],
+        other_kinds: &[],
+        complete: true,
     };
 
     let diff = diff_schemas(side(&source), side(&target), &SchemaDiffOptions::default(), &ddl);
