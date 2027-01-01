@@ -494342,6 +494342,9 @@
         }
       }
     },
+    "This connection isn't on this Mac yet, because it needs your approval. Review it first, then restore the version." : {
+
+    },
     "This connection keeps SQL from reaching files outside the database, so DuckDB did not open %@. Turn on Allow File Access for the connection to let it." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,

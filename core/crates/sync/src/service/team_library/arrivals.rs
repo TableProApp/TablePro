@@ -625,9 +625,7 @@ impl ServiceSync {
             }
             _ => None,
         };
-        let pull_only = body
-            .and_then(|body| body.scopes.iter().find(|info| info.scope == scope))
-            .is_some_and(|info| is_team && !info.writable);
+        let pull_only = is_team && self.pull_only(scope, body).await?;
         let mut reading = Reading {
             hidden,
             pull_only,

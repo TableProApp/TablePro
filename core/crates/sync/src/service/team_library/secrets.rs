@@ -18,6 +18,7 @@ use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind, TeamLibraryLeft};
 
 use super::super::scopes::kind_off;
 use super::super::{ServiceSync, begin};
+use super::plan::changes_secrets;
 use super::publish::Writer;
 use crate::adapters::envelopes::team_envelope_of;
 use crate::api::control::ConflictChoice;
@@ -196,6 +197,25 @@ impl ServiceSync {
             .collect())
     }
 
+    // The team's envelopes this device can't open yet. One has no base, or an older one.
+    pub(super) async fn unopened_envelopes(&self, scope: ScopeName) -> Result<HashSet<String>, SyncError> {
+        let held = begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Held, scope))
+            .await?;
+        Ok(held
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Held(row)
+                    if row.key.kind.known() == Some(Kind::SecretEnvelope) && row.record.deleted.is_none() =>
+                {
+                    Some(row.key.record_id)
+                }
+                _ => None,
+            })
+            .collect())
+    }
+
     // "Credentials to rotate" for a team (0056, Teams, Old data): the keys judge each envelope by the copy the server
     // last gave this device and the one this store holds, so a value a removed member read stays listed once it is
     // sealed again under a later version, and until a new value or a removal of it reaches the team (0101).
@@ -306,9 +326,9 @@ impl ServiceSync {
     }
 
     // A removed connection's envelopes go once the team took its deletion. A connection whose secrets the publish names
-    // gets one sealed copy per secret it sets, keeps the team's for each other kind it uses and loses the rest, unless the team's or this
-    // device's password sync is off or this device cannot seal: then no envelope of a connection it names changes, and
-    // the publish says why.
+    // gets one sealed copy per secret it sets, keeps the team's for each other kind it uses and loses the rest. When the
+    // team's or this device's password sync is off, none of its envelopes change. When this device can't seal, only what
+    // `clear_unsent` drops does. The publish says why.
     pub(super) async fn envelope_writes(
         &self,
         scope: ScopeName,
@@ -357,7 +377,9 @@ impl ServiceSync {
         let version = match self.keys.team_holding_version(team).await {
             Ok(version) => version,
             Err(error) => {
-                writes.left_out = Some(self.left_out(error, writer.role)?);
+                let reason = self.left_out(error, writer.role)?;
+                let done = self.clear_unsent(scope, &targets, &held, &kept, &mut writes).await?;
+                writes.left_out = (!done).then_some(reason);
                 return Ok(writes);
             }
         };
@@ -392,6 +414,45 @@ impl ServiceSync {
         writes.puts = puts;
         writes.removes = removes;
         Ok(writes)
+    }
+
+    // Without a key to seal under, only a secret the team doesn't have can be cleared, by dropping the copies here.
+    // Returns whether that was all the publish asked of its secrets. One that also sets a secret waits whole.
+    async fn clear_unsent(
+        &self,
+        scope: ScopeName,
+        targets: &[SecretTarget],
+        held: &[TeamLibraryEnvelope],
+        kept: &[TeamLibraryEnvelope],
+        writes: &mut EnvelopeWrites,
+    ) -> Result<bool, SyncError> {
+        let mut team_has: HashSet<String> = self.live_envelopes(scope).await?.into_keys().collect();
+        team_has.extend(self.unopened_envelopes(scope).await?);
+        let mut done = true;
+        for target in targets {
+            let moved = target
+                .held
+                .as_ref()
+                .is_some_and(|held| changes_secrets(held, &target.fields));
+            done &= target.secrets.is_empty() && !moved;
+            if !target.secrets.is_empty() {
+                continue;
+            }
+            for cleared in &target.cleared {
+                let names = |envelope: &str| {
+                    connection_of(envelope)
+                        .is_some_and(|(parent, kind)| kind == *cleared && library_ids_match(parent, &target.id))
+                };
+                if team_has.iter().any(|id| names(id)) {
+                    done = false;
+                    continue;
+                }
+                let copies = held.iter().chain(kept).filter(|envelope| names(&envelope.id));
+                let copies: BTreeSet<&str> = copies.map(|envelope| envelope.id.as_str()).collect();
+                writes.removes.extend(copies.into_iter().map(str::to_owned));
+            }
+        }
+        Ok(done)
     }
 
     // One sealed copy per secret the copy uses, each kept while it still opens to the same value for the same destination
@@ -650,6 +711,14 @@ impl ServiceSync {
         };
         Ok(self.scope_row(scope).await?.is_some_and(|row| row.rotation_due)
             || self.keys.team_rotation_blocked(team).await?)
+    }
+
+    // Whether the version the team's passwords would go up under is one whose successor waits behind a changed key.
+    pub(in crate::service) async fn waits_for_words(&self, scope: ScopeName) -> Result<bool, SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(false);
+        };
+        Ok(self.keys.version_behind_key_change(team).await?.is_some())
     }
 
     // Why the server turned down an envelope write that still waits, for the publish to report.

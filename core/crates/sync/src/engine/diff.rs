@@ -40,6 +40,7 @@ impl Pending {
                 },
                 PendingOp::Delete => ChangeOp::Delete,
             },
+            keep_replaced: false,
         }
     }
 }

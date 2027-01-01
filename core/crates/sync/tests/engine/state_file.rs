@@ -134,6 +134,12 @@ fn sync_rows() -> Vec<Row> {
             pulled: json!("db"),
             decision: ApprovalDecision::Rejected { local: json!("local") },
         }),
+        Row::Approval(ApprovalRow {
+            key: key(Kind::Connection, &id(9)),
+            field: "/port".to_owned(),
+            pulled: json!(6000),
+            decision: ApprovalDecision::Restored { kept: json!(5432) },
+        }),
         Row::Conflict(ConflictRow {
             key: key(Kind::Connection, &id(6)),
             base: Some(json!({"name": "a"})),

@@ -593,6 +593,9 @@ pub enum TeamLibraryError {
     StillMoving,
     #[error("the item waits for a choice between two versions")]
     InConflict,
+    // None of it is here while it waits for the person, so a restore waits too: its address was never accepted here.
+    #[error("the connection waits for approval on this device")]
+    NeedsApproval,
     // Its connection is not on this person's list, or stays on this computer, so personal sync does not carry the query.
     #[error("the item would stay on this computer only")]
     OnlyOnThisComputer,
@@ -668,6 +671,7 @@ impl TeamLibraryError {
             Self::ItemDiffers => "sync.team_library.item_differs",
             Self::StillMoving => "sync.team_library.still_moving",
             Self::InConflict => "sync.team_library.in_conflict",
+            Self::NeedsApproval => "sync.team_library.needs_approval",
             Self::OnlyOnThisComputer => "sync.team_library.only_on_this_computer",
             Self::NotInIcloud => "sync.team_library.not_in_icloud",
             Self::MyQueriesNotSynced => "sync.team_library.my_queries_not_synced",

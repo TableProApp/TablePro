@@ -19,6 +19,7 @@ use tablepro_sync::api::adapter::{LocalChange, LocalRecords, PulledWriter, Recor
 use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::error::AdapterError;
+use tablepro_sync::api::history::KeptCopy;
 use tablepro_sync::api::ids::{DeviceRowId, IdempotencyKey, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, KeyHooks, KeyState, VaultMaker};
 use tablepro_sync::api::scopes::{Role, ScopesAnswer};
@@ -480,6 +481,27 @@ impl ServiceTransport for Wire {
     async fn delete_vault(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
         self.link()?;
         self.client.delete_vault(vault, proof).await
+    }
+
+    async fn record_versions(&self, vault: TeamId, kind: Kind, id: String) -> Result<Vec<KeptCopy>, TransportError> {
+        self.link()?;
+        self.client.record_versions(vault, kind, id).await
+    }
+
+    async fn clear_record_versions(
+        &self,
+        vault: TeamId,
+        kind: Kind,
+        id: String,
+        proof: DpopKey,
+    ) -> Result<(), TransportError> {
+        self.link()?;
+        self.client.clear_record_versions(vault, kind, id, proof).await
+    }
+
+    async fn clear_vault_versions(&self, vault: TeamId, proof: DpopKey) -> Result<(), TransportError> {
+        self.link()?;
+        self.client.clear_vault_versions(vault, proof).await
     }
 
     async fn remove_device_row(
