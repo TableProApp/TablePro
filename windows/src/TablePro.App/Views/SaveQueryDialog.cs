@@ -210,7 +210,7 @@ internal static class SaveQueryDialog
             catch (TableProException exception)
             {
                 args.Cancel = true;
-                box.Description = Strings.Error(exception.Error);
+                FieldMessage.Show(box, Strings.Error(exception.Error));
             }
             finally
             {

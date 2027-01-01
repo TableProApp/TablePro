@@ -201,6 +201,15 @@ public sealed partial class LocalizationTests
         Assert.Empty(found);
     }
 
+    // A connection's edit and a query's publish both show it.
+    [Fact]
+    public void APublishThatChangedNothingNamesNoKindOfItem()
+    {
+        var text = s_strings.Value["TeamPublishUnchanged"];
+        Assert.DoesNotContain("quer", text, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("connection", text, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void EveryNameTheCodeReadsIsInTheStrings()
     {

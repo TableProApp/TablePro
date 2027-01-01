@@ -3217,7 +3217,7 @@ New fingerprint: {2}</value>
     <value>Clear the query history of every connection?</value>
   </data>
   <data name="ClearHistoryMessage" xml:space="preserve">
-    <value>Every query run on any connection is removed from the history. This can't be undone.</value>
+    <value>Every query run on any connection is removed from the history, and so is every saved query plan that isn't pinned. Pinned plans go too if their connection is gone. This can't be undone.</value>
   </data>
   <data name="ClearHistoryAction" xml:space="preserve">
     <value>Clear history</value>
@@ -5706,7 +5706,7 @@ New fingerprint: {2}</value>
     <value>Clear history</value>
   </data>
   <data name="ClearHistoryCard.Description" xml:space="preserve">
-    <value>Removes every connection's runs, pinned ones too</value>
+    <value>Removes every connection's runs, pinned ones too, and saved query plans that aren't pinned</value>
   </data>
   <data name="ClearHistorySettingsButton.Content" xml:space="preserve">
     <value>Clear history...</value>
@@ -7154,13 +7154,171 @@ New fingerprint: {2}</value>
     <value>Query plan: the output has no tree to show</value>
   </data>
   <data name="PlanModes" xml:space="preserve">
-    <value>Tree or raw</value>
+    <value>Tree, raw or compare</value>
   </data>
   <data name="PlanTreeMode" xml:space="preserve">
     <value>Tree</value>
   </data>
   <data name="PlanRawMode" xml:space="preserve">
     <value>Raw</value>
+  </data>
+  <data name="PlanCompareMode" xml:space="preserve">
+    <value>Compare</value>
+  </data>
+  <data name="PlanCompareBaselineName" xml:space="preserve">
+    <value>Baseline plan</value>
+  </data>
+  <data name="PlanComparePin" xml:space="preserve">
+    <value>Pin baseline</value>
+  </data>
+  <data name="PlanComparePinFailed" xml:space="preserve">
+    <value>Couldn't change the pin</value>
+  </data>
+  <data name="PlanCompareBaseline" xml:space="preserve">
+    <value>{0} ({1:#,##0.#} ms)</value>
+    <comment>{0} is when the plan was made, {1} how long it took in milliseconds.</comment>
+  </data>
+  <data name="PlanComparePinnedBaseline" xml:space="preserve">
+    <value>Pinned: {0} ({1:#,##0.#} ms)</value>
+    <comment>{0} is when the plan was made, {1} how long it took in milliseconds.</comment>
+  </data>
+  <data name="PlanCompareFieldChange" xml:space="preserve">
+    <value>{0}: {1} -> {2}</value>
+    <comment>{0} is the field name, {1} is the baseline value, {2} is the current value.</comment>
+  </data>
+  <data name="PlanCompareMilliseconds" xml:space="preserve">
+    <value>{0} ms</value>
+    <comment>{0} is a number of milliseconds.</comment>
+  </data>
+  <data name="PlanCompareBytes" xml:space="preserve">
+    <value>{0} B</value>
+    <comment>{0} is a number of bytes.</comment>
+  </data>
+  <data name="PlanCompareDeltaAndRatio" xml:space="preserve">
+    <value>{0} ({1}x)</value>
+    <comment>{0} is the difference, such as +100 ms, {1} how many times the baseline the value is.</comment>
+  </data>
+  <data name="PlanCompareRowChanged" xml:space="preserve">
+    <value>{0}: baseline {1}, current {2}, change {3}</value>
+    <comment>What Narrator says for a row. {0} is the metric.</comment>
+  </data>
+  <data name="PlanCompareRowSame" xml:space="preserve">
+    <value>{0}: baseline {1}, current {2}, no change</value>
+    <comment>What Narrator says for a row. {0} is the metric.</comment>
+  </data>
+  <data name="PlanCompareEmptyTitle" xml:space="preserve">
+    <value>No earlier plans</value>
+  </data>
+  <data name="PlanCompareNoEarlierRuns" xml:space="preserve">
+    <value>Explain this statement again after a change to compare the two plans.</value>
+  </data>
+  <data name="PlanCompareNotSavedTitle" xml:space="preserve">
+    <value>This plan wasn't saved</value>
+  </data>
+  <data name="PlanCompareWithheld" xml:space="preserve">
+    <value>It's too large, or its text can hold a password. A later plan can't be compared with it.</value>
+  </data>
+  <data name="PlanCompareConnectionNotSaved" xml:space="preserve">
+    <value>Only a saved connection keeps its plans. Save this one to compare them.</value>
+  </data>
+  <data name="PlanCompareUnavailableTitle" xml:space="preserve">
+    <value>Comparison unavailable</value>
+  </data>
+  <data name="PlanCompareUnavailableBody" xml:space="preserve">
+    <value>The query history couldn't be opened, so this plan wasn't saved.</value>
+  </data>
+  <data name="PlanCompareMissingSnapshot" xml:space="preserve">
+    <value>This plan is no longer saved.</value>
+  </data>
+  <data name="PlanCompareSummaryMetric" xml:space="preserve">
+    <value>Metric</value>
+  </data>
+  <data name="PlanCompareSummaryBaseline" xml:space="preserve">
+    <value>Baseline</value>
+  </data>
+  <data name="PlanCompareSummaryCurrent" xml:space="preserve">
+    <value>Current</value>
+  </data>
+  <data name="PlanCompareSummaryChange" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="PlanCompareNodeChanges" xml:space="preserve">
+    <value>Node changes</value>
+  </data>
+  <data name="PlanCompareNoNodeChanges" xml:space="preserve">
+    <value>No node changes.</value>
+  </data>
+  <data name="PlanCompareNodeAdded" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="PlanCompareNodeRemoved" xml:space="preserve">
+    <value>Removed</value>
+  </data>
+  <data name="PlanCompareNodeChanged" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="PlanCompareVerdictSlower" xml:space="preserve">
+    <value>Slower ({0}x)</value>
+  </data>
+  <data name="PlanCompareVerdictFaster" xml:space="preserve">
+    <value>Faster ({0}x)</value>
+  </data>
+  <data name="PlanCompareVerdictShapeChanged" xml:space="preserve">
+    <value>Plan shape changed</value>
+  </data>
+  <data name="PlanCompareVerdictValuesChanged" xml:space="preserve">
+    <value>Plan values changed</value>
+  </data>
+  <data name="PlanCompareVerdictUnchanged" xml:space="preserve">
+    <value>No measurable change</value>
+  </data>
+  <data name="PlanCompareRawNotice" xml:space="preserve">
+    <value>Couldn't show both plans as trees, so they're compared as text.</value>
+  </data>
+  <data name="PlanCompareTextName" xml:space="preserve">
+    <value>Differences between the two plans</value>
+  </data>
+  <data name="PlanCompareRawTruncated" xml:space="preserve">
+    <value>Only the first {0:N0} lines of each are compared.</value>
+  </data>
+  <data name="PlanCompareSummaryTotalCost" xml:space="preserve">
+    <value>Cost</value>
+  </data>
+  <data name="PlanCompareSummaryEstimatedRows" xml:space="preserve">
+    <value>Estimated rows</value>
+  </data>
+  <data name="PlanCompareSummaryPlanningTime" xml:space="preserve">
+    <value>Planning time</value>
+  </data>
+  <data name="PlanCompareSummaryExecutionTime" xml:space="preserve">
+    <value>Execution time</value>
+  </data>
+  <data name="PlanCompareSummaryNodeCount" xml:space="preserve">
+    <value>Node count</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedStartupCost" xml:space="preserve">
+    <value>Estimated startup cost</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedTotalCost" xml:space="preserve">
+    <value>Estimated total cost</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedRows" xml:space="preserve">
+    <value>Estimated rows</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedWidth" xml:space="preserve">
+    <value>Estimated width</value>
+  </data>
+  <data name="PlanCompareMetricActualStartupTime" xml:space="preserve">
+    <value>Actual startup time</value>
+  </data>
+  <data name="PlanCompareMetricActualTotalTime" xml:space="preserve">
+    <value>Actual total time</value>
+  </data>
+  <data name="PlanCompareMetricActualRows" xml:space="preserve">
+    <value>Actual rows</value>
+  </data>
+  <data name="PlanCompareMetricActualLoops" xml:space="preserve">
+    <value>Actual loops</value>
   </data>
   <data name="PlanTreeName" xml:space="preserve">
     <value>Plan tree</value>
@@ -10745,7 +10903,7 @@ New fingerprint: {2}</value>
     <value>Updating the team library...</value>
   </data>
   <data name="TeamPublishUnchanged" xml:space="preserve">
-    <value>The team library already has these saved queries.</value>
+    <value>The team library already has these changes.</value>
   </data>
   <data name="TeamPublished_one" xml:space="preserve">
     <value>Published {0:N0} change to the team library.</value>

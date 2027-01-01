@@ -37,7 +37,7 @@ internal sealed class ManageProjectsDialog
         AutomationProperties.SetAutomationId(_name, "ManageProjectsNameBox");
         _name.TextChanged += (_, _) =>
         {
-            _name.Description = null;
+            FieldMessage.Clear(_name);
             ShowCommands();
         };
         _name.KeyDown += async (_, args) =>
@@ -125,7 +125,7 @@ internal sealed class ManageProjectsDialog
         }
         catch (TableProException exception)
         {
-            _name.Description = Strings.Error(exception.Error);
+            FieldMessage.Show(_name, Strings.Error(exception.Error));
         }
 
         _list.Items.Clear();
@@ -152,7 +152,7 @@ internal sealed class ManageProjectsDialog
     private void ShowSelection()
     {
         _name.Text = Selected?.Name ?? string.Empty;
-        _name.Description = null;
+        FieldMessage.Clear(_name);
         if (Selected is { } project)
         {
             _deleteTitle.Text = Strings.Format("DeleteProjectTitle", project.Name);
@@ -205,7 +205,7 @@ internal sealed class ManageProjectsDialog
         catch (TableProException exception)
         {
             _busy = false;
-            _name.Description = Strings.Error(exception.Error);
+            FieldMessage.Show(_name, Strings.Error(exception.Error));
             ShowCommands();
             return;
         }
