@@ -102,7 +102,7 @@ impl ServiceSync {
         if !writable {
             return Ok(());
         }
-        if !self.team_pulled(scope).await? || !self.team_sign_in_holds() {
+        if !self.team_pulled(scope).await? || !self.team_sign_in_holds() || self.team_hidden(scope).await? {
             return Ok(());
         }
         let read = self.policy_read().await?;
@@ -235,10 +235,14 @@ impl ServiceSync {
             .or_else(|| current.map(|base| base.key.record_id.clone()))
             .unwrap_or_else(|| imported.id.clone());
         let key = RecordKey::new(scope, KindName::of(kind_of(imported.kind)), id.clone());
-        let open = begin(&self.state).await?.get(&RowKey::Conflict(key.clone())).await?;
+        let mut txn = begin(&self.state).await?;
+        // Held, the base says nothing of what the team has now.
+        let held = txn.get(&RowKey::Held(key.clone())).await?.is_some();
+        let open = held || txn.get(&RowKey::Conflict(key.clone())).await?.is_some();
+        drop(txn);
         let live = current.filter(|base| base.deleted.is_none());
         // A copy the team holds that the store does not waits for the person, so the edit waits with it.
-        if open.is_some() || (live.is_some() && stored.is_none()) {
+        if open || (live.is_some() && stored.is_none()) {
             return Ok(None);
         }
         let theirs = stored.map(|record| &record.fields);
@@ -296,7 +300,7 @@ impl ServiceSync {
 }
 
 // A role that writes takes what waited for the team or for such a role.
-pub(super) fn refuse_by_role(refused: &mut Option<String>, writable: bool) {
+fn refuse_by_role(refused: &mut Option<String>, writable: bool) {
     let role = TeamLibraryError::NotWritable.code();
     let waits = [TeamLibraryError::UnknownTeam.code(), role];
     if refused.as_deref().is_none_or(|refused| waits.contains(&refused)) {

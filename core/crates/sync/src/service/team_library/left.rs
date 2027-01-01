@@ -1,9 +1,10 @@
 // What stays of a team the account lost: the edits and passwords this person made and the team never took (0167). The
 // edits wait as `imports` do, outside the library and its diff, so nothing gone here ever reads as a deletion.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
+use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{
@@ -11,20 +12,18 @@ use tablepro_storage::{
     TeamLibraryLeftPassword, TeamLibrarySave,
 };
 
-use super::super::{ServiceSync, Session};
-use super::import::refuse_by_role;
+use super::super::ServiceSync;
+use super::super::scopes::kind_off;
+use super::envelope_life::TeamConnections;
 use super::placed::digest_of;
+use super::secrets::{applies, connection_of};
+use super::settling::{Placed, UnsentPassword, placed};
 use super::unsent::{Unsent, name_of};
-use super::writes;
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::state::BaseRow;
 use crate::api::team_library::{TeamLibraryError, UnsentState};
 use crate::engine::JournalEntry;
-
-fn same_connection(edit: &TeamLibraryImported, connection: &str) -> bool {
-    edit.kind == TeamLibraryKind::Connection && library_ids_match(&edit.id, connection)
-}
 
 // None for a deletion: what the team still has isn't this person's.
 fn left_edit(unsent: Unsent) -> Option<TeamLibraryImported> {
@@ -51,11 +50,25 @@ fn unknown_team() -> Option<String> {
     Some(TeamLibraryError::UnknownTeam.code().to_owned())
 }
 
-fn unchanged(password: &TeamLibraryLeftPassword, live: &HashMap<String, Value>) -> bool {
-    password
-        .envelopes
-        .iter()
-        .all(|envelope| live.get(&envelope.id).map(digest_of) == envelope.base_digest)
+// Whether a left password may go up, by what the team has now.
+#[derive(Debug, PartialEq, Eq)]
+enum Goes {
+    Now,
+    Waits,
+    No(TeamLibraryError),
+}
+
+// What the team has of the connections and passwords, as far as this device reads it.
+struct Now {
+    // Nothing tells yet: the team's items don't open here, or passwords are off.
+    unknown: bool,
+    connections: TeamConnections,
+    placed: Vec<Placed>,
+    // The connections with a left edit still to come back, by lowercase id.
+    coming: HashSet<String>,
+    live: HashMap<String, Value>,
+    // Held here, or taken by a policy: what the team has isn't what the base says.
+    unread: HashSet<String>,
 }
 
 impl ServiceSync {
@@ -79,14 +92,52 @@ impl ServiceSync {
             password.refused = unknown_team();
         }
         for password in self.left_passwords(scope).await? {
+            // One left before keeps the envelope it replaces.
+            let known = passwords.iter().any(|held| {
+                password.envelopes.iter().all(|envelope| {
+                    held.envelopes
+                        .iter()
+                        .any(|held| held.id == envelope.id && held.fields == envelope.fields)
+                })
+            });
+            if known {
+                continue;
+            }
             passwords.retain(|held| !library_ids_match(&held.connection, &password.connection));
             passwords.push(password);
         }
         Ok(TeamLibraryLeavings { edits, passwords })
     }
 
+    // A save over a connection the team deleted asks first, so its password is here and the connection isn't.
+    async fn passwords_asked(&self, scope: ScopeName) -> Result<Vec<UnsentPassword>, SyncError> {
+        let set = self.team_local(scope).await?.set_envelopes;
+        if set.is_empty() {
+            return Ok(Vec::new());
+        }
+        let connections = self.team_connections(scope).await?;
+        let mut out: Vec<UnsentPassword> = Vec::new();
+        for envelope in self.team_envelopes(scope).await? {
+            let Some((connection, _)) = connection_of(&envelope.id) else {
+                continue;
+            };
+            if !set.contains(&envelope.id) || connections.is_here(connection) || !connections.is_open(connection) {
+                continue;
+            }
+            match out.iter_mut().find(|held| held.connection == connection) {
+                Some(held) => held.envelopes.push(envelope.id),
+                None => out.push(UnsentPassword {
+                    connection: connection.to_owned(),
+                    envelopes: vec![envelope.id],
+                }),
+            }
+        }
+        Ok(out)
+    }
+
     async fn left_passwords(&self, scope: ScopeName) -> Result<Vec<TeamLibraryLeftPassword>, SyncError> {
-        let unsent = self.unsent_passwords(scope).await?;
+        let mut unsent = self.unsent_passwords(scope).await?;
+        unsent.extend(self.passwords_asked(scope).await?);
         if unsent.is_empty() {
             return Ok(Vec::new());
         }
@@ -127,65 +178,129 @@ impl ServiceSync {
             .collect())
     }
 
-    // Once the team is pulled and the edits left with these are back. A password the team changed meanwhile stays its
-    // own, and this one stays listed.
-    pub(super) async fn apply_left_passwords(&self, session: &Session, scope: ScopeName) -> Result<(), SyncError> {
-        let Some(info) = session.info(scope) else {
+    async fn team_now(&self, scope: ScopeName, imports: &[TeamLibraryImported]) -> Result<Now, SyncError> {
+        let kind = Kind::SecretEnvelope;
+        let off = self
+            .scope_row(scope)
+            .await?
+            .is_none_or(|row| kind_off(row.policies, scope, kind));
+        let mut unread = self.unopened_envelopes(scope).await?;
+        unread.extend(self.taken_by_policy(scope).await?);
+        Ok(Now {
+            unknown: off || !self.categories().syncs(kind) || self.team_hidden(scope).await?,
+            connections: self.team_connections(scope).await?,
+            placed: self.placed_connections(scope).await?,
+            coming: imports
+                .iter()
+                .filter(|edit| edit.kind == TeamLibraryKind::Connection)
+                .map(|edit| edit.id.to_lowercase())
+                .collect(),
+            live: self.live_envelopes(scope).await?,
+            unread,
+        })
+    }
+
+    // The one rule for a left password: it goes up as it was sealed, over the envelope it replaces and for the place it
+    // was typed for. It is asked after every pull and right before every push, and no answer is kept.
+    async fn goes(&self, team: TeamId, password: &TeamLibraryLeftPassword, now: &Now) -> Result<Goes, SyncError> {
+        let connection = &password.connection;
+        let envelopes = &password.envelopes;
+        if now.unknown
+            || now.connections.is_open(connection)
+            || envelopes.iter().any(|envelope| now.unread.contains(&envelope.id))
+        {
+            return Ok(Goes::Waits);
+        }
+        let coming = now.coming.contains(&connection.to_lowercase());
+        let Some(placed) = placed(&now.placed, connection) else {
+            let comes = coming || now.connections.is_here(connection) || now.connections.team_has(connection);
+            return Ok(if comes {
+                Goes::Waits
+            } else {
+                Goes::No(TeamLibraryError::ItemGone)
+            });
+        };
+        let replaces =
+            |envelope: &TeamLibraryLeftEnvelope| now.live.get(&envelope.id).map(digest_of) == envelope.base_digest;
+        if !envelopes.iter().all(replaces) {
+            return Ok(Goes::No(TeamLibraryError::ItemDiffers));
+        }
+        for envelope in envelopes {
+            let Some((_, kind)) = connection_of(&envelope.id) else {
+                return Ok(Goes::No(TeamLibraryError::ItemDiffers));
+            };
+            if placed.waits(&kind) {
+                return Ok(Goes::Waits);
+            }
+            let Some(opened) = self.open_here(team, &envelope.id, &envelope.fields).await? else {
+                return Ok(Goes::Waits);
+            };
+            if !applies(&kind, &placed.here) || opened.dest != placed.place(&kind) {
+                return Ok(if coming {
+                    Goes::Waits
+                } else {
+                    Goes::No(TeamLibraryError::ItemDiffers)
+                });
+            }
+        }
+        Ok(Goes::Now)
+    }
+
+    // A left password is in the library only while it may go up, and stays listed until the team took it.
+    pub(super) async fn settle_left_passwords(&self, scope: ScopeName, writable: bool) -> Result<(), SyncError> {
+        let ScopeName::Team(team) = scope else {
             return Ok(());
         };
-        if self.team_local(scope).await?.left_passwords.is_empty() {
+        let local = self.team_local(scope).await?;
+        if local.left_passwords.is_empty() || (writable && !self.team_pulled(scope).await?) {
             return Ok(());
         }
-        let writable = writes(info.role);
-        let local = self
-            .update_local(scope, move |local| {
-                for password in &mut local.left_passwords {
-                    refuse_by_role(&mut password.refused, writable);
-                }
-                local.clone()
-            })
-            .await?;
-        if !writable || !self.team_pulled(scope).await? {
-            return Ok(());
-        }
-        let connections = self.team_connections(scope).await?;
-        let live = self.live_envelopes(scope).await?;
-        let asked = self.asked_in(scope).await?;
-        let mut back = Vec::new();
-        let mut refused = Vec::new();
-        for password in local
-            .left_passwords
-            .iter()
-            .filter(|password| password.refused.is_none())
-        {
-            let connection = &password.connection;
-            if connections.is_here(connection) {
-                if unchanged(password, &live) {
-                    back.push(password.clone());
-                } else {
-                    refused.push((password.clone(), TeamLibraryError::ItemDiffers));
-                }
+        let now = self.team_now(scope, &local.imports).await?;
+        let here = self.team_envelopes(scope).await?;
+        let mut envelopes = Vec::new();
+        let mut out = HashSet::new();
+        let mut changed = Vec::new();
+        let mut written = Vec::new();
+        for before in local.left_passwords {
+            let mut password = before.clone();
+            password
+                .envelopes
+                .retain(|envelope| now.live.get(&envelope.id) != Some(&envelope.fields));
+            if password.envelopes.is_empty() {
+                changed.push((before, None));
                 continue;
             }
-            let comes = connections.team_has(connection)
-                || local.imports.iter().any(|edit| same_connection(edit, connection))
-                || asked.contains(&(TeamLibraryKind::Connection, connection.to_lowercase()));
-            if !comes {
-                refused.push((password.clone(), TeamLibraryError::ItemGone));
+            let goes = if writable {
+                self.goes(team, &password, &now).await?
+            } else {
+                Goes::No(TeamLibraryError::NotWritable)
+            };
+            password.refused = match &goes {
+                Goes::No(error) => Some(error.code().to_owned()),
+                Goes::Now | Goes::Waits => None,
+            };
+            for left in &password.envelopes {
+                let inside = here.iter().any(|held| held.id == left.id && held.fields == left.fields);
+                if goes == Goes::Now && !inside {
+                    envelopes.push(TeamLibraryEnvelope {
+                        id: left.id.clone(),
+                        fields: left.fields.clone(),
+                    });
+                    written.push(password.connection.clone());
+                } else if goes != Goes::Now && inside {
+                    out.insert(left.id.clone());
+                }
+            }
+            if password != before {
+                changed.push((before, Some(password)));
             }
         }
-        if back.is_empty() && refused.is_empty() {
+        if !out.is_empty() {
+            self.revert_envelopes(scope, Some(&out), None).await?;
+        }
+        if envelopes.is_empty() && out.is_empty() && changed.is_empty() {
             return Ok(());
         }
-        let written: Vec<String> = back.iter().map(|password| password.connection.clone()).collect();
-        let envelopes: Vec<TeamLibraryEnvelope> = back
-            .iter()
-            .flat_map(|password| &password.envelopes)
-            .map(|envelope| TeamLibraryEnvelope {
-                id: envelope.id.clone(),
-                fields: envelope.fields.clone(),
-            })
-            .collect();
         let team = scope.wire();
         self.team_commit_check()?;
         self.store_write(move |store| {
@@ -195,12 +310,17 @@ impl ServiceSync {
                 ..TeamLibrarySave::default()
             };
             store.save_blocking(&team, save, |local| {
-                local.set_envelopes.retain(|id| !set.contains(id));
+                local.set_envelopes.retain(|id| !set.contains(id) && !out.contains(id));
                 local.set_envelopes.extend(set);
-                local.left_passwords.retain(|held| !back.contains(held));
-                for (password, error) in refused {
-                    if let Some(held) = local.left_passwords.iter_mut().find(|held| **held == password) {
-                        held.refused = Some(error.code().to_owned());
+                for (before, after) in changed {
+                    let Some(index) = local.left_passwords.iter().position(|held| *held == before) else {
+                        continue;
+                    };
+                    match after {
+                        Some(after) => local.left_passwords[index] = after,
+                        None => {
+                            local.left_passwords.remove(index);
+                        }
                     }
                 }
             })
@@ -216,5 +336,18 @@ impl ServiceSync {
         }
         self.refresh_counts().await;
         Ok(())
+    }
+}
+
+// An envelope in the library sealed again under a newer key is still the one left.
+pub(super) fn follow_reseal(
+    passwords: &mut [TeamLibraryLeftPassword],
+    before: &TeamLibraryEnvelope,
+    after: &TeamLibraryEnvelope,
+) {
+    for envelope in passwords.iter_mut().flat_map(|password| &mut password.envelopes) {
+        if envelope.id == before.id && envelope.fields == before.fields {
+            envelope.fields = after.fields.clone();
+        }
     }
 }

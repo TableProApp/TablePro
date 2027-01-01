@@ -296,7 +296,9 @@ impl ServiceSync {
             } else {
                 HashSet::new()
             };
-            for (item, name, state) in self.password_edits(scope, &diff, hidden).await? {
+            let passwords = self.password_edits(scope, &diff, hidden).await?;
+            let sending: Vec<String> = passwords.iter().map(|(item, _, _)| item.id.clone()).collect();
+            for (item, name, state) in passwords {
                 out.push(UnsentTeamEdit {
                     team,
                     item,
@@ -310,6 +312,7 @@ impl ServiceSync {
                     |kind, id: &str| kind == TeamLibraryKind::Connection && library_ids_match(id, &password.connection);
                 if diff.iter().any(|unsent| connection(unsent.kind, &unsent.key.record_id))
                     || local.imports.iter().any(|edit| connection(edit.kind, &edit.id))
+                    || sending.iter().any(|id| connection(TeamLibraryKind::Connection, id))
                 {
                     continue;
                 }
@@ -366,6 +369,8 @@ impl ServiceSync {
     // Every unsent edit of `only`, or of every team, goes: the store takes the team's copy back, a conflict keeps
     // theirs, a refusal is forgotten and 0.88's edits still waiting are dropped. Nothing is sent.
     pub(super) async fn discard(&self, session: &Session, only: Option<ScopeName>) -> Result<(), SyncError> {
+        // The rows of a team on its way out would bring its items back below (0167).
+        self.finish_leaving().await?;
         let scopes = match only {
             Some(scope) => vec![scope],
             None => self.known_teams(session).await?,

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::super::{PassReport, ServiceSync, Session, begin};
 use super::plan::{Contested, published_by};
 use super::secrets::{connection_of, drop_kept};
-use super::{against_deletion, library_kind, over_removal, team_of};
+use super::{against_deletion, library_kind, over_removal, team_of, writes};
 use crate::adapters::conflict::{contested, settled};
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
@@ -91,7 +91,9 @@ impl ServiceSync {
             // An envelope a policy deleted stays here (0051), and nothing more is sent of it once its connection goes.
             self.drop_removed_envelopes(*scope).await?;
             self.apply_imports(session, *scope).await?;
-            self.apply_left_passwords(session, *scope).await?;
+            if let Some(info) = session.info(*scope) {
+                self.settle_left_passwords(*scope, writes(info.role)).await?;
+            }
             self.settle_ownership(*scope).await?;
         }
         let pulled: Vec<ScopeName> = teams
@@ -167,7 +169,7 @@ impl ServiceSync {
     }
 
     // Before anything reads the team scopes: rows whose items are gone read as deletions never sent.
-    async fn finish_leaving(&self) -> Result<(), SyncError> {
+    pub(super) async fn finish_leaving(&self) -> Result<(), SyncError> {
         if self.team_library.attached.get().is_none() || self.team_library_off() {
             return Ok(());
         }

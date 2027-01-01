@@ -30,24 +30,24 @@ use crate::api::transport::{DeletedReason, PulledRecord};
 use crate::engine::{Pending, PendingOp};
 
 // A connection as the store has it, and with every value a review still holds back in it.
-struct Placed {
+pub(super) struct Placed {
     id: String,
-    here: Value,
+    pub(super) here: Value,
     asked: Value,
 }
 
 impl Placed {
-    fn place(&self, kind: &SecretKind) -> Value {
+    pub(super) fn place(&self, kind: &SecretKind) -> Value {
         destination(Kind::LibraryConnection, kind, &self.here)
     }
 
-    fn waits(&self, kind: &SecretKind) -> bool {
+    pub(super) fn waits(&self, kind: &SecretKind) -> bool {
         self.place(kind) != destination(Kind::LibraryConnection, kind, &self.asked)
             || applies(kind, &self.here) != applies(kind, &self.asked)
     }
 }
 
-fn placed<'a>(connections: &'a [Placed], id: &str) -> Option<&'a Placed> {
+pub(super) fn placed<'a>(connections: &'a [Placed], id: &str) -> Option<&'a Placed> {
     connections
         .iter()
         .find(|connection| library_ids_match(&connection.id, id))
@@ -178,7 +178,7 @@ enum Outcome {
 }
 
 impl ServiceSync {
-    async fn placed_connections(&self, scope: ScopeName) -> Result<Vec<Placed>, SyncError> {
+    pub(super) async fn placed_connections(&self, scope: ScopeName) -> Result<Vec<Placed>, SyncError> {
         let held = approval::held_members(begin(&self.state).await?.as_mut(), scope).await?;
         let kind = KindName::of(Kind::LibraryConnection);
         Ok(self
@@ -373,7 +373,8 @@ impl ServiceSync {
         Ok(outdated(mine, theirs.as_ref(), &agreed))
     }
 
-    // Before every push, and once the person answered a review, for `only` that connection.
+    // Before every push, and once the person answered a review, for `only` that connection. A password from before the
+    // account lost the team has its own rule (0167).
     pub(in crate::service) async fn settle_unsent_envelopes(
         &self,
         scope: ScopeName,
@@ -390,11 +391,15 @@ impl ServiceSync {
             connection_of(&envelope.id)
                 .is_some_and(|(connection, _)| only.is_none_or(|only| library_ids_match(only, connection)))
         });
+        let local = self.team_local(scope).await?;
+        unsent.retain(|envelope| {
+            let mut left = local.left_passwords.iter().flat_map(|password| &password.envelopes);
+            !left.any(|left| left.id == envelope.id)
+        });
         if unsent.is_empty() {
             return Ok(());
         }
         let live = self.live_envelopes(scope).await?;
-        let local = self.team_local(scope).await?;
         let connections = self.placed_connections(scope).await?;
         let known = self.team_connections(scope).await?;
         let edits = self.team_diff(scope).await?;
@@ -573,7 +578,7 @@ impl ServiceSync {
         .await
     }
 
-    async fn taken_by_policy(&self, scope: ScopeName) -> Result<HashSet<String>, SyncError> {
+    pub(super) async fn taken_by_policy(&self, scope: ScopeName) -> Result<HashSet<String>, SyncError> {
         Ok(self
             .bases_in(scope, Kind::SecretEnvelope)
             .await?

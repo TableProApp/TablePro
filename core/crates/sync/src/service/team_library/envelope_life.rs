@@ -59,6 +59,11 @@ impl TeamConnections {
         self.ended(id) && !self.open.contains(id)
     }
 
+    // Whether a held copy or an open question stands between the base and what the team has.
+    pub(super) fn is_open(&self, id: &str) -> bool {
+        self.open.contains(&id.to_lowercase())
+    }
+
     pub(super) fn is_here(&self, id: &str) -> bool {
         self.here.contains(&id.to_lowercase())
     }
