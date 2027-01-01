@@ -794,3 +794,38 @@ fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
     };
     assert_eq!(reopened.moves_blocking().expect("read"), [row]);
 }
+
+#[test]
+fn every_owners_connections_are_held_until_a_delete_marks_the_owner() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let (mine, theirs) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let stores: Vec<TeamLibraryStore> = [("acct_1", mine), ("acct_2", theirs)]
+        .into_iter()
+        .map(|(account, connection)| {
+            let store = TeamLibraryStore::new(&paths(&root), owner("https://api.tablepro.app/v2", account));
+            let items = vec![
+                item(
+                    TeamLibraryKind::Connection,
+                    &connection.to_string().to_uppercase(),
+                    "prod",
+                ),
+                item(TeamLibraryKind::Query, &Uuid::from_u128(3).to_string(), "top"),
+            ];
+            store.put_items_blocking("team_a", items).expect("put");
+            store
+        })
+        .collect();
+    assert_eq!(
+        connection_ids_blocking(&paths(&root)).expect("read"),
+        HashSet::from([mine, theirs])
+    );
+
+    stores[1].delete_blocking().expect("delete");
+    assert_eq!(
+        connection_ids_blocking(&paths(&root)).expect("read"),
+        HashSet::from([mine])
+    );
+
+    std::fs::write(stores[0].path(), b"{").expect("damage");
+    assert!(connection_ids_blocking(&paths(&root)).is_err());
+}

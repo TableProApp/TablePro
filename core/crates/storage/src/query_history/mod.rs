@@ -61,7 +61,7 @@ pub use outcome::Outcome;
 pub use past_queries::{PAST_QUERY_HEAD_CHARS, PAST_QUERY_NAME_CHARS, PastQuery};
 pub use plan_snapshots::{
     MAX_PLAN_SNAPSHOT_BYTES, MAX_PLAN_SNAPSHOT_LIST_LEN, MAX_PLAN_SNAPSHOT_TOTAL_BYTES, NewPlanSnapshot,
-    PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary,
+    PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary, held_connections_blocking,
 };
 pub use prune_report::PruneReport;
 pub use run_details::{RunDetails, RunSource, StatementType};
@@ -430,6 +430,7 @@ impl QueryHistory {
     // Under the write lock the caller holds until it commits: from the copies first, then a tombstone for each, then
     // the rows, which come back in rowid order.
     async fn delete_held(&self, database: &mut SqliteConnection, ids: &[i64]) -> Result<Vec<Entry>, StorageError> {
+        let plans = plan_snapshots::plans_of_deleted(&mut *database, ids).await?;
         let from_copies: Vec<CopyDelete> = ids
             .chunks(IDS_PER_STATEMENT)
             .map(|chunk| CopyDelete {
@@ -440,8 +441,12 @@ impl QueryHistory {
                 ),
                 binds: chunk.iter().map(|id| Bind::Integer(*id)).collect(),
             })
+            .chain(plans.as_deref().map(plan_snapshots::delete_from_copies))
             .collect();
         trim_history_copies(&self.files, &from_copies).await?;
+        if let Some(plans) = &plans {
+            plan_snapshots::delete_plans(&mut *database, plans).await?;
+        }
         let mut deleted = Vec::with_capacity(ids.len());
         for chunk in ids.chunks(IDS_PER_STATEMENT) {
             let placeholders = vec!["?"; chunk.len()].join(",");

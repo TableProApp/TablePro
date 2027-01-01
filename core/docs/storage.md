@@ -281,18 +281,26 @@ shrinks. It returns a `PruneReport { expired, over_cap }`.
 `plan_snapshots` in `history.db` keeps the EXPLAIN output a later plan is
 compared with. It never syncs. A plan belongs to a connection, database,
 schema, variant and format, and to the shape of its statement:
-`plan::statement_shape_digest` drops the literals, so the same query with
-another value finds it.
+`plan::sql_shape_hash` drops the literals, so the same query with another
+value finds it.
 
-- `list_plan_snapshots` gives the plans of one shape, pinned first, then
-  newest.
-- A plan over 2 MB is not kept. The FFI also refuses one whose statement the
-  history would withhold, or whose own text can hold a secret, such as a key
-  in the definition of a view.
-- `delete_plans_for_connection` deletes a connection's plans, pinned ones
-  included, when the connection goes and its history stays.
-- `prune` deletes unpinned plans past the retention window, then the oldest
-  until the unpinned ones take at most 100 MB.
+- `plan_snapshots` gives the plans of one shape, pinned first, then newest.
+- A plan over 2 MB is not kept, and neither is one whose statement the
+  history would withhold. A plan also prints what its statement doesn't say,
+  such as the key in a view. `SqlGrammar::plan_recording` reads the whole
+  text for the words that mark a secret. It takes nothing for a quote or a
+  comment, and what it can't read for certain counts as a secret.
+- A plan lives as long as its connection, pinned or not. The FFI compares the
+  connections with plans (`connections_with_plans`) to those the library and
+  every team hold (`held_connections_blocking`) when the history opens, when
+  the library changes, after a sync status change, after each save and before
+  `clear_all`. Where one of them can't be read, no plan goes, and it tries
+  again a minute later.
+- Deleting a run deletes the unpinned plans of exactly that statement, unless
+  another run of it is left. Undo brings the run back, not the plans. A run
+  that a pull deletes leaves its plans to the retention.
+- `prune` deletes unpinned plans past the retention window. It and every save
+  then delete the oldest until the unpinned ones take at most 100 MB.
 
 ### Searching the history
 

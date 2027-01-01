@@ -432,16 +432,6 @@ impl QueryHistoryStore {
         .await
     }
 
-    // The connection's saved plans, pinned ones included, for a connection deleted while its history stays.
-    pub async fn delete_plans_for_connection(&self, connection_id: String) -> Result<(), CoreError> {
-        let connection = parse_id(&connection_id)?;
-        let history = self.history.clone();
-        on_runtime(&self.tasks, async move {
-            Ok(history.delete_plans_for_connection(connection).await?)
-        })
-        .await
-    }
-
     // The person's own deletion, by record id: each entry leaves a tombstone until sync has pushed it, so the
     // deletion reaches the other devices. Returns how many were there.
     pub async fn delete_entries(&self, record_ids: Vec<String>) -> Result<u64, CoreError> {

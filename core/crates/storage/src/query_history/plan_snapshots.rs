@@ -1,18 +1,21 @@
 // Saved EXPLAIN plans, beside the history in its database. They never sync.
 
+use std::collections::{HashMap, HashSet};
 use std::time::SystemTime;
 
-use sqlx::{AssertSqlSafe, Connection, Row};
+use sqlx::{AssertSqlSafe, Connection, Row, SqliteConnection};
 use uuid::Uuid;
 
 use super::{Bind, CopyDelete, QueryHistory, trim_history_copies};
+use crate::connections::ConnectionStore;
 use crate::error::StorageError;
+use crate::paths::StoragePaths;
 use crate::unix_time::{from_unix_millis, to_unix_millis};
 
 /// A larger plan is not kept, so one never crowds out the others.
 pub const MAX_PLAN_SNAPSHOT_BYTES: usize = 2_000_000;
 
-/// What the unpinned plans may take together. The oldest go first, at a prune.
+/// What the unpinned plans may take together. The oldest go first.
 pub const MAX_PLAN_SNAPSHOT_TOTAL_BYTES: i64 = 100_000_000;
 
 pub const MAX_PLAN_SNAPSHOT_LIST_LEN: usize = 100;
@@ -71,9 +74,121 @@ pub(super) fn delete_connection_from_copies(connection: Uuid) -> CopyDelete {
     }
 }
 
+pub(super) fn delete_from_copies(ids: &str) -> CopyDelete {
+    CopyDelete {
+        table: "plan_snapshots",
+        sql: "DELETE FROM main.plan_snapshots WHERE id IN (SELECT value FROM json_each(?))".to_owned(),
+        binds: vec![Bind::Text(ids.to_owned())],
+    }
+}
+
+// What an editor may send around a statement that the plan's text leaves out.
+const AROUND_A_STATEMENT: &str = "; \t\r\n";
+
+// The unpinned plans of the statements these entries ran, but of one that another entry still holds. As JSON, for
+// `json_each`.
+pub(super) async fn plans_of_deleted(
+    database: &mut SqliteConnection,
+    entries: &[i64],
+) -> Result<Option<String>, StorageError> {
+    let plans: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT id, connection_id, trim(subject_sql, ?) FROM plan_snapshots
+          WHERE is_pinned = 0
+            AND connection_id IN (SELECT connection_id FROM history WHERE id IN (SELECT value FROM json_each(?)))",
+    )
+    .bind(AROUND_A_STATEMENT)
+    .bind(json_list(entries))
+    .fetch_all(&mut *database)
+    .await?;
+    if plans.is_empty() {
+        return Ok(None);
+    }
+    let ran: HashSet<(String, String)> = sqlx::query_as(
+        "SELECT connection_id, trim(query, ?) FROM history WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(AROUND_A_STATEMENT)
+    .bind(json_list(entries))
+    .fetch_all(&mut *database)
+    .await?
+    .into_iter()
+    .collect();
+    let mut gone = Vec::new();
+    let mut held: HashMap<(String, String), bool> = HashMap::new();
+    for (id, connection, sql) in plans {
+        let statement = (connection, sql);
+        if !ran.contains(&statement) {
+            continue;
+        }
+        let stays = match held.get(&statement) {
+            Some(stays) => *stays,
+            None => {
+                let stays = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM history
+                       WHERE connection_id = ? AND trim(query, ?) = ?
+                         AND id NOT IN (SELECT value FROM json_each(?)))",
+                )
+                .bind(&statement.0)
+                .bind(AROUND_A_STATEMENT)
+                .bind(&statement.1)
+                .bind(json_list(entries))
+                .fetch_one(&mut *database)
+                .await?;
+                held.insert(statement, stays);
+                stays
+            }
+        };
+        if !stays {
+            gone.push(id);
+        }
+    }
+    Ok((!gone.is_empty()).then(|| json_list(&gone)))
+}
+
+pub(super) async fn delete_plans(database: &mut SqliteConnection, ids: &str) -> Result<(), StorageError> {
+    sqlx::query("DELETE FROM plan_snapshots WHERE id IN (SELECT value FROM json_each(?))")
+        .bind(ids)
+        .execute(database)
+        .await?;
+    Ok(())
+}
+
+// Ids hold nothing JSON escapes.
+fn json_list<T: std::fmt::Debug>(ids: &[T]) -> String {
+    format!("{ids:?}")
+}
+
+/// The connections this device holds: the library's and every team's. An
+/// error where one of them cannot be read, so nobody takes its
+/// connections for gone.
+pub fn held_connections_blocking(
+    paths: &StoragePaths,
+    library: &ConnectionStore,
+) -> Result<HashSet<Uuid>, StorageError> {
+    let mut held = crate::team_library::connection_ids_blocking(paths)?;
+    held.extend(
+        library
+            .list_blocking()?
+            .connections
+            .iter()
+            .map(|connection| connection.id),
+    );
+    Ok(held)
+}
+
 impl QueryHistory {
-    /// Every plan of a connection, pinned ones included, for one deleted
-    /// while its history stays: no other connection can show them.
+    pub async fn connections_with_plans(&self) -> Result<Vec<Uuid>, StorageError> {
+        let ids: Vec<String> = sqlx::query_scalar("SELECT DISTINCT connection_id FROM plan_snapshots")
+            .fetch_all(&self.pool)
+            .await?;
+        ids.iter()
+            .map(|id| {
+                Uuid::parse_str(id).map_err(|_| StorageError::Schema("a plan's connection is not a UUID".to_owned()))
+            })
+            .collect()
+    }
+
+    /// Every plan of a connection, pinned ones included, for one that is
+    /// no longer on this device: no screen can show them.
     pub async fn delete_plans_for_connection(&self, connection: Uuid) -> Result<(), StorageError> {
         let mut database = self.pool.acquire().await?;
         let mut transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
@@ -93,6 +208,7 @@ impl QueryHistory {
             return Ok(false);
         }
         let id = &capture.identity;
+        let mut transaction = self.pool.begin().await?;
         sqlx::query(
             "INSERT INTO plan_snapshots (
                 id, shape_hash, subject_sql, connection_id, database_name,
@@ -113,8 +229,10 @@ impl QueryHistory {
         .bind(i64::try_from(byte_count).unwrap_or(i64::MAX))
         .bind(capture.execution_time_us)
         .bind(to_unix_millis(capture.captured_at))
-        .execute(&self.pool)
+        .execute(&mut *transaction)
         .await?;
+        delete_past(&mut transaction, MAX_PLAN_SNAPSHOT_TOTAL_BYTES).await?;
+        transaction.commit().await?;
         Ok(true)
     }
 
@@ -205,27 +323,32 @@ impl QueryHistory {
                 .await?
                 .rows_affected();
         }
-        removed += sqlx::query(
-            "DELETE FROM plan_snapshots
-              WHERE id IN (
-                    SELECT id FROM (
-                        SELECT id,
-                               SUM(byte_count) OVER (
-                                   ORDER BY captured_at DESC, id DESC
-                                   ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-                               ) AS retained
-                          FROM plan_snapshots
-                         WHERE is_pinned = 0
-                    )
-                    WHERE retained > ?
-                )",
-        )
-        .bind(byte_limit)
-        .execute(&self.pool)
-        .await?
-        .rows_affected();
+        let mut database = self.pool.acquire().await?;
+        removed += delete_past(&mut database, byte_limit).await?;
         Ok(removed)
     }
+}
+
+async fn delete_past(database: &mut SqliteConnection, byte_limit: i64) -> Result<u64, StorageError> {
+    let deleted = sqlx::query(
+        "DELETE FROM plan_snapshots
+          WHERE id IN (
+                SELECT id FROM (
+                    SELECT id,
+                           SUM(byte_count) OVER (
+                               ORDER BY captured_at DESC, id DESC
+                               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                           ) AS retained
+                      FROM plan_snapshots
+                     WHERE is_pinned = 0
+                )
+                WHERE retained > ?
+            )",
+    )
+    .bind(byte_limit)
+    .execute(database)
+    .await?;
+    Ok(deleted.rows_affected())
 }
 
 #[cfg(test)]
@@ -237,6 +360,7 @@ mod tests {
     use sqlx::sqlite::SqliteConnectOptions;
 
     use super::*;
+    use crate::query_history::{NewEntry, Outcome, RunDetails};
 
     fn identity(connection_id: Uuid, schema_name: Option<&str>, variant_key: &str) -> PlanSnapshotIdentity {
         PlanSnapshotIdentity {
@@ -443,5 +567,71 @@ mod tests {
             assert_eq!(kept(&history, &[&deleted, &stays]).await, [false, true]);
             assert_eq!(ids_in(&copy).await, [stays.id.to_string()]);
         }
+    }
+
+    fn run(connection: Uuid, query: &str) -> NewEntry {
+        NewEntry {
+            record_id: Uuid::new_v4(),
+            query: query.to_owned(),
+            driver_id: "sqlite".to_owned(),
+            connection_id: connection,
+            connection_name: "shop".to_owned(),
+            executed_at: at(10),
+            duration_us: Some(1),
+            rows_affected: None,
+            outcome: Outcome::Success,
+            details: RunDetails::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn deleting_a_run_deletes_its_plans_unless_one_is_pinned_or_another_run_is_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = open(&dir).await;
+        let connection = Uuid::new_v4();
+        let base = identity(connection, None, "variant:estimated");
+        let sql = "SELECT * FROM people WHERE id = 1";
+        let (plain, pinned) = (capture(&base, "one", at(10)), capture(&base, "two", at(20)));
+        let mut other_value = capture(&base, "three", at(30));
+        other_value.subject_sql = "SELECT * FROM people WHERE id = 2".to_owned();
+        let elsewhere = capture(&identity(Uuid::new_v4(), None, "variant:estimated"), "four", at(40));
+        let plans = [&plain, &pinned, &other_value, &elsewhere];
+        for plan in plans {
+            history.record_plan_snapshot(plan).await.unwrap();
+        }
+        history.set_plan_snapshot_pinned(pinned.id, true).await.unwrap();
+        let first = history.record(run(connection, sql)).await.unwrap();
+        let second = history.record(run(connection, &format!("\n{sql};\n"))).await.unwrap();
+        let copy = crate::upgrade_copies::keep_database(history.pool(), history.path(), 1)
+            .await
+            .unwrap();
+
+        history.delete_returning(&[first]).await.unwrap();
+        assert_eq!(kept(&history, &plans).await, [true, true, true, true]);
+        history.delete_returning(&[second]).await.unwrap();
+
+        assert_eq!(kept(&history, &plans).await, [false, true, true, true]);
+        assert!(!ids_in(&copy).await.contains(&plain.id.to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_save_that_passes_the_limit_drops_the_oldest_unpinned_plans() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = open(&dir).await;
+        let base = identity(Uuid::new_v4(), None, "variant:estimated");
+        let plans: Vec<NewPlanSnapshot> = [10, 20, 30].map(|seconds| capture(&base, "plan", at(seconds))).into();
+        let all: Vec<&NewPlanSnapshot> = plans.iter().collect();
+        for plan in &plans[..2] {
+            history.record_plan_snapshot(plan).await.unwrap();
+        }
+        sqlx::query("UPDATE plan_snapshots SET byte_count = ?")
+            .bind(MAX_PLAN_SNAPSHOT_TOTAL_BYTES / 2)
+            .execute(history.pool())
+            .await
+            .unwrap();
+
+        history.record_plan_snapshot(&plans[2]).await.unwrap();
+
+        assert_eq!(kept(&history, &all).await, [false, true, true]);
     }
 }

@@ -94,13 +94,6 @@ public sealed partial class QueryHistory
         return await CoreCall.RunAsync(() => _store.SetPlanSnapshotPinned(id, pinned)).ConfigureAwait(false);
     }
 
-    // For a connection deleted while its history stays. Deleting its history takes them along.
-    public Task DeletePlansForConnectionAsync(Guid connectionId, CancellationToken cancellationToken = default)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return CoreCall.RunAsync(() => _store.DeletePlansForConnection(connectionId.ToString()));
-    }
-
     private static PlanSnapshotSummary Summary(Native.PlanSnapshotSummaryInfo info) => new(
         info.Id,
         info.SubjectSql,

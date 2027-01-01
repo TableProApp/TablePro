@@ -10,7 +10,7 @@ public sealed class DeletedConnectionCleanupTests
         Task.FromException(new TableProException(new CoreError("storage.io", ["storage.io"], "storage.io", null, null)));
 
     [Fact]
-    public async Task SavedQueriesAndPlansAlwaysGoAndTheHistoryOnlyWhenAsked()
+    public async Task SavedQueriesAlwaysGoAndTheHistoryOnlyWhenAsked()
     {
         List<string> ran = [];
         Task Saved(Guid id)
@@ -25,17 +25,11 @@ public sealed class DeletedConnectionCleanupTests
             return Task.CompletedTask;
         }
 
-        Task Plans(Guid id)
-        {
-            ran.Add($"plans {id == Shop}");
-            return Task.CompletedTask;
-        }
-
         var cleanup = new DeletedConnectionCleanup();
-        await cleanup.PurgeAsync(Shop, deleteHistory: false, Saved, History, Plans);
-        await cleanup.PurgeAsync(Shop, deleteHistory: true, Saved, History, Plans);
+        await cleanup.PurgeAsync(Shop, deleteHistory: false, Saved, History);
+        await cleanup.PurgeAsync(Shop, deleteHistory: true, Saved, History);
 
-        Assert.Equal(["saved True", "plans True", "saved True", "history True"], ran);
+        Assert.Equal(["saved True", "saved True", "history True"], ran);
         Assert.True(cleanup.IsClean);
     }
 
@@ -44,8 +38,8 @@ public sealed class DeletedConnectionCleanupTests
     {
         var cleanup = new DeletedConnectionCleanup();
 
-        await cleanup.PurgeAsync(Shop, deleteHistory: false, null, null, null);
-        await cleanup.PurgeAsync(Guid.NewGuid(), deleteHistory: true, null, null, null);
+        await cleanup.PurgeAsync(Shop, deleteHistory: false, null, null);
+        await cleanup.PurgeAsync(Guid.NewGuid(), deleteHistory: true, null, null);
 
         Assert.False(cleanup.IsClean);
         Assert.Equal((2, 1), (cleanup.SavedQueriesKept, cleanup.HistoryKept));
@@ -65,9 +59,8 @@ public sealed class DeletedConnectionCleanupTests
             {
                 history++;
                 return Task.CompletedTask;
-            },
-            Fails);
-        await cleanup.PurgeAsync(Shop, deleteHistory: true, _ => Task.CompletedTask, Fails, Fails);
+            });
+        await cleanup.PurgeAsync(Shop, deleteHistory: true, _ => Task.CompletedTask, Fails);
 
         Assert.Equal(1, history);
         Assert.Equal((1, 1), (cleanup.SavedQueriesKept, cleanup.HistoryKept));

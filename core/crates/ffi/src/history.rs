@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::plan::sql_shape_hash;
-use tablepro_core::sql_syntax::{HistoryRecording, WithholdReason};
+use tablepro_core::sql_syntax::HistoryRecording;
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
@@ -18,6 +18,7 @@ use uuid::Uuid;
 use crate::error::CoreError;
 use crate::export::write_whole_file;
 use crate::library::{optional_id, parse_ids};
+use crate::plan_cleanup::PlanCleanup;
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
 
@@ -27,6 +28,8 @@ pub struct QueryHistoryStore {
     pub(crate) tasks: Tasks,
     // Read to turn a project into its connections; None for a core with no library.
     connections: Option<ConnectionStore>,
+    // None without a library, which then can't say that a connection is gone.
+    pub(crate) plan_cleanup: Option<PlanCleanup>,
 }
 
 // A run as the editor saw it end. Instants are milliseconds from the Unix epoch, which the store keeps as whole
@@ -184,10 +187,14 @@ impl QueryHistoryStore {
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "could not prune the query history"),
         }
+        let plan_cleanup = connections
+            .clone()
+            .map(|library| PlanCleanup::start(history.clone(), paths, library, &tasks));
         Ok(Arc::new(Self {
             history,
             tasks,
             connections,
+            plan_cleanup,
         }))
     }
 }
@@ -350,8 +357,8 @@ impl QueryHistoryStore {
         .await
     }
 
-    // Keeps a plan to compare a later one with. None when it is kept out: the history would withhold the statement, the
-    // plan names what would withhold one, or it is over the store's size.
+    // Keeps a plan to compare a later one with, for as long as its connection is in the library or a team. None when it
+    // is kept out: the history would withhold the statement, the plan may hold a secret, or it is over the store's size.
     pub async fn record_plan_snapshot(
         &self,
         session: Arc<DatabaseSession>,
@@ -359,8 +366,12 @@ impl QueryHistoryStore {
     ) -> Result<Option<String>, CoreError> {
         let history = self.history.clone();
         let session = session.session().clone();
+        let cleanup = self.plan_cleanup.clone();
         on_runtime(&self.tasks, async move {
             let dialect = session.known_dialect();
+            if snapshot.raw_plan.len() > MAX_PLAN_SNAPSHOT_BYTES {
+                return Ok(None);
+            }
             if withheld(session.metadata().id, &snapshot.subject_sql, dialect.as_ref())
                 || plan_withheld(&snapshot.raw_plan, dialect.as_ref())
             {
@@ -384,6 +395,10 @@ impl QueryHistoryStore {
                 captured_at: from_millis(snapshot.captured_at_ms),
             };
             let saved = history.record_plan_snapshot(&capture).await?;
+            // Its connection may have gone while the plan was on its way here.
+            if let Some(cleanup) = cleanup {
+                cleanup.ask();
+            }
             Ok(saved.then(|| id.to_string()))
         })
         .await
@@ -436,7 +451,14 @@ impl QueryHistoryStore {
 
     pub async fn clear(&self) -> Result<(), CoreError> {
         let history = self.history.clone();
+        let cleanup = self.plan_cleanup.clone();
         on_runtime(&self.tasks, async move {
+            // A pinned plan whose connection is gone can't be unpinned anywhere, so it goes here too.
+            if let Some(cleanup) = cleanup
+                && let Err(error) = cleanup.run().await
+            {
+                tracing::warn!(%error, "could not tell which plans have lost their connection");
+            }
             history.clear_all().await?;
             Ok(())
         })
@@ -833,21 +855,12 @@ fn plan_snapshot_identity(
 }
 
 // A plan can say more than its statement: a view's definition, with the key or login in it, is written out in the plan.
-// The quotes go first, since an engine puts the expression inside a JSON string, an XML attribute or a quoted name. A
-// statement is judged whole, a plan line by line, so one odd quote or comment mark hides nothing below it.
 fn plan_withheld(raw_plan: &str, dialect: &dyn SqlDialect) -> bool {
-    let bare = raw_plan.replace("&quot;", " ").replace("&apos;", " ");
-    let bare = bare.replace(['"', '\'', '`', '[', ']', '\\'], " ");
-    let carries = bare.lines().any(|line| {
-        matches!(
-            dialect.history_recording(line),
-            HistoryRecording::Withhold(WithholdReason::CredentialStatement)
-        )
-    });
-    if carries {
-        tracing::debug!("a plan that names a credential was not kept");
-    }
-    carries
+    let HistoryRecording::Withhold(reason) = dialect.grammar().plan_recording(raw_plan) else {
+        return false;
+    };
+    tracing::debug!(?reason, "a plan that may hold a secret was not kept");
+    true
 }
 
 fn withheld(connection: Uuid, sql: &str, dialect: &dyn SqlDialect) -> bool {

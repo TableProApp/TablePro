@@ -99,6 +99,7 @@ async fn open(tasks: &Tasks, parts: impl FnOnce(OpenParts) -> OpenParts) -> Open
         legacy_mirror: None,
         library: None,
         history: None,
+        plan_cleanup: None,
         saved_queries: None,
         link: Err(tablepro_sync::api::TransportError::SignedOut.into()),
         session: None,
