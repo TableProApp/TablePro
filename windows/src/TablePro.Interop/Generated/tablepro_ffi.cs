@@ -2943,6 +2943,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -3023,6 +3025,17 @@ static class _UniFFILib {
     public static extern
 #endif
      sbyte uniffi_tablepro_ffi_fn_method_accountservice_allows_tablepro_requests(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_accountservice_answer_stands_until_secs(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -14528,6 +14541,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_accountservice_answer_stands_until_secs(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_accountservice_apply_policy(
     );
 
@@ -23147,6 +23171,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_answer_stands_until_secs();
+            if (checksum != 55588) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_answer_stands_until_secs` checksum `55588`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_accountservice_apply_policy();
             if (checksum != 28217) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_accountservice_apply_policy` checksum `28217`, library returned `{checksum}`");
@@ -27851,6 +27881,7 @@ internal interface IAccountService {
     Task<AccessTokenInfo> AccessToken();
     Task AccessTokenRejected(SecretString @token);
     bool AllowsTableproRequests();
+    long? AnswerStandsUntilSecs();
     void ApplyPolicy(ManagedPolicyArg @policy);
     /// <exception cref="CoreException"></exception>
     Task ChooseServer(string? @url);
@@ -28032,6 +28063,14 @@ internal class AccountService : IAccountService, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_allows_tablepro_requests(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    public long? AnswerStandsUntilSecs() {
+        return CallWithPointer(thisPtr => FfiConverterOptionalInt64.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_accountservice_answer_stands_until_secs(thisPtr,  ref _status)
 )));
     }
     
