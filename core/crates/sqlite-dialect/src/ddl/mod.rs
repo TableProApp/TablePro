@@ -32,7 +32,7 @@ pub(crate) use self::create_table_source::{
 };
 use self::declared_shape::readable;
 use crate::catalog::MAIN_SCHEMA;
-use crate::dialect::SqliteDialect;
+use crate::dialect::{SqliteDialect, SqliteHost};
 
 /// A change ALTER TABLE cannot make rebuilds the table, so every change
 /// is offered. The rebuild needs the table's stored CREATE TABLE, and
