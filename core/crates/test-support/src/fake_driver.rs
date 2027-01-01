@@ -62,6 +62,20 @@ impl FakeDriver {
         ..Self::NETWORK_CAPABILITIES
     };
 
+    /// A TLS-only engine (an HTTPS API) on one fixed secure port, as Cloudflare D1 is.
+    pub const TLS_ONLY_CAPABILITIES: DriverCapabilities = DriverCapabilities {
+        endpoint: EndpointKind::Network { default_port: 443 },
+        tls: Some(TlsCapabilities {
+            modes: &[TlsMode::Require, TlsMode::VerifyFull],
+            default_mode: TlsMode::VerifyFull,
+            tls_ports: &[443],
+            ca_file: true,
+            client_identity: false,
+            server_name_override: ServerNameOverride::AnyRoute,
+        }),
+        ..Self::NETWORK_CAPABILITIES
+    };
+
     /// Files named as SQLite's are, with an empty file read as an empty
     /// database, as SQLite reads one.
     const FILE_FORMAT: FileFormat = FileFormat {
