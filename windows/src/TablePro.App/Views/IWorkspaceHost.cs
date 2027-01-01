@@ -40,6 +40,9 @@ internal interface IWorkspaceHost
     // A query tab's run finished without an error: the one moment the license ask may come (docs/decisions/0032).
     void NoteQueryFinished();
 
+    // The open connections of every window, each session once.
+    IReadOnlyList<CompareSource> CompareSources();
+
     // Every window's workspace on this session, whose query tabs number as one strip, as macOS numbers a connection's.
     IEnumerable<WorkspaceView> WorkspacesOf(DatabaseSession session);
 }

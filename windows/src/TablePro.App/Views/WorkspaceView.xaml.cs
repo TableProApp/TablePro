@@ -728,6 +728,9 @@ public sealed partial class WorkspaceView : UserControl
             case { Kind: TabKind.Diagram }:
                 AddDiagram(tab.Schema, tab.DiagramPlaces, index);
                 break;
+            case { Kind: TabKind.Compare }:
+                AddCompare(index);
+                break;
             case { Kind: TabKind.Terminal }:
                 // A terminal's program ended with the tab, so a reconnect does not start another.
                 break;
@@ -1241,6 +1244,16 @@ public sealed partial class WorkspaceView : UserControl
         {
             terminal.NotificationSent += OnTerminalNotification;
         }
+        else if (_tabManager.ContentOf(item) is CompareTabView compare)
+        {
+            compare.Sources = CompareSources;
+            compare.OpenInEditorRequested += OnCompareScript;
+        }
+        else if (_tabManager.ContentOf(item) is DiagramTabView diagram)
+        {
+            diagram.OpenTableRequested += OnDiagramOpenTable;
+            diagram.ShowStructureRequested += OnDiagramShowStructure;
+        }
     }
 
     private void OnTabDetaching(TabViewItem item, bool closed)
@@ -1308,6 +1321,16 @@ public sealed partial class WorkspaceView : UserControl
         else if (view is TerminalTabView terminal)
         {
             terminal.NotificationSent -= OnTerminalNotification;
+        }
+        else if (view is CompareTabView compare)
+        {
+            compare.Sources = static () => [];
+            compare.OpenInEditorRequested -= OnCompareScript;
+        }
+        else if (view is DiagramTabView diagram)
+        {
+            diagram.OpenTableRequested -= OnDiagramOpenTable;
+            diagram.ShowStructureRequested -= OnDiagramShowStructure;
         }
 
         // TabManager raises this before the tab leaves the strip; native tear-out cannot drop back into an empty primary strip.

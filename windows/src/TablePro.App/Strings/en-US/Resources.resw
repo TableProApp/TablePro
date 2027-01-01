@@ -1674,6 +1674,12 @@
   <data name="Error_driver_read_only" xml:space="preserve">
     <value>This connection is read only.</value>
   </data>
+  <data name="Error_schema_diff_unsupported_engine" xml:space="preserve">
+    <value>TablePro can't compare the tables of this kind of database.</value>
+  </data>
+  <data name="Error_schema_diff_engine_mismatch" xml:space="preserve">
+    <value>Choose two connections to the same kind of server.</value>
+  </data>
   <data name="Error_transport_name_resolution" xml:space="preserve">
     <value>The host name couldn't be found.</value>
   </data>
@@ -10676,6 +10682,12 @@ New fingerprint: {2}</value>
   <data name="PlanFeatureDescription_team_library" xml:space="preserve">
     <value>Share saved queries with your team, and confirm the members who hold the team's keys.</value>
   </data>
+  <data name="PlanFeature_compare_sync" xml:space="preserve">
+    <value>Compare schemas</value>
+  </data>
+  <data name="PlanFeatureDescription_compare_sync" xml:space="preserve">
+    <value>Compare the tables of two databases, and get a script that makes them the same.</value>
+  </data>
   <data name="SyncTeamKeysCard.Header" xml:space="preserve">
     <value>Team keys</value>
   </data>
@@ -11898,6 +11910,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="DesignLosesForeignKey" xml:space="preserve">
     <value>Drops foreign key “{0}”.</value>
+  </data>
+  <data name="DesignLosesTable" xml:space="preserve">
+    <value>Drops table “{0}” and the rows in it.</value>
   </data>
   <data name="DesignLosesRebuild" xml:space="preserve">
     <value>Rebuilds the table: copies its rows into a new table and drops the old one.</value>
@@ -13759,6 +13774,9 @@ New fingerprint: {2}</value>
   <data name="MenuERDiagram.Text" xml:space="preserve">
     <value>ER diagram</value>
   </data>
+  <data name="MenuCompareSchema.Text" xml:space="preserve">
+    <value>Compare schemas...</value>
+  </data>
   <data name="ObjectMenuERDiagram" xml:space="preserve">
     <value>ER diagram</value>
   </data>
@@ -14239,6 +14257,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="MenuERDiagram.AccessKey" xml:space="preserve">
     <value>G</value>
+  </data>
+  <data name="MenuCompareSchema.AccessKey" xml:space="preserve">
+    <value>F</value>
   </data>
   <data name="MenuServerSettings.AccessKey" xml:space="preserve">
     <value>V</value>
@@ -15011,6 +15032,322 @@ New fingerprint: {2}</value>
   </data>
   <data name="DiagramTitleSchema" xml:space="preserve">
     <value>ER diagram — {0}</value>
+  </data>
+  <data name="CompareTitle" xml:space="preserve">
+    <value>Compare schemas</value>
+  </data>
+  <data name="CompareCommands.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Compare commands</value>
+  </data>
+  <data name="CompareOpenScriptButton.Label" xml:space="preserve">
+    <value>Open script</value>
+  </data>
+  <data name="CompareOpenScriptButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
+    <value>Open the script in an editor tab without running it</value>
+  </data>
+  <data name="CompareStopButton.Label" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="CompareShowSameButton.Label" xml:space="preserve">
+    <value>Show tables that are the same</value>
+  </data>
+  <data name="CompareSourceBox.Header" xml:space="preserve">
+    <value>Source</value>
+  </data>
+  <data name="CompareTargetLabel.Text" xml:space="preserve">
+    <value>Target (the one the script changes)</value>
+  </data>
+  <data name="CompareSchemaHeader" xml:space="preserve">
+    <value>Schema</value>
+  </data>
+  <data name="CompareDatabaseHeader" xml:space="preserve">
+    <value>Database</value>
+  </data>
+  <data name="CompareSourceSchemaName" xml:space="preserve">
+    <value>{0} of the source</value>
+    <comment>{0} is the word Schema or Database.</comment>
+  </data>
+  <data name="CompareTargetSchemaName" xml:space="preserve">
+    <value>{0} of the target</value>
+    <comment>{0} is the word Schema or Database.</comment>
+  </data>
+  <data name="CompareChooseSource" xml:space="preserve">
+    <value>Choose an open connection</value>
+  </data>
+  <data name="CompareNoSources" xml:space="preserve">
+    <value>Open another connection of this kind first</value>
+  </data>
+  <data name="CompareButton.Content" xml:space="preserve">
+    <value>Compare</value>
+  </data>
+  <data name="CompareIgnoreButton.Content" xml:space="preserve">
+    <value>Ignore</value>
+  </data>
+  <data name="CompareIgnoreButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Differences to ignore</value>
+  </data>
+  <data name="CompareIgnoreCase.Text" xml:space="preserve">
+    <value>Upper and lower case in names</value>
+  </data>
+  <data name="CompareIgnoreOrder.Text" xml:space="preserve">
+    <value>Order of columns</value>
+  </data>
+  <data name="CompareIgnoreComments.Text" xml:space="preserve">
+    <value>Comments</value>
+  </data>
+  <data name="CompareIgnoreCollation.Text" xml:space="preserve">
+    <value>Collations</value>
+  </data>
+  <data name="CompareIgnoreNextNumber.Text" xml:space="preserve">
+    <value>Next AUTO_INCREMENT number</value>
+  </data>
+  <data name="CompareLimits.Text" xml:space="preserve">
+    <value>Compares columns, indexes and foreign keys of tables. It doesn't compare rows, views, triggers, functions or types, and it can miss CHECK constraints.</value>
+  </data>
+  <data name="CompareTableList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Tables that differ</value>
+  </data>
+  <data name="CompareReadingRing.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Reading the tables</value>
+  </data>
+  <data name="CompareReading" xml:space="preserve">
+    <value>Reading the tables of both...</value>
+  </data>
+  <data name="CompareStartTitle" xml:space="preserve">
+    <value>Find out what differs</value>
+  </data>
+  <data name="CompareStartText" xml:space="preserve">
+    <value>Choose a source to compare with. You get a script that makes the target's tables like the source's. Nothing runs until you run it.</value>
+  </data>
+  <data name="CompareStoppedTitle" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="CompareSameTitle" xml:space="preserve">
+    <value>The tables are the same</value>
+  </data>
+  <data name="CompareSameText" xml:space="preserve">
+    <value>There is nothing to change in the target.</value>
+  </data>
+  <data name="CompareFailed" xml:space="preserve">
+    <value>Couldn't compare the tables</value>
+  </data>
+  <data name="CompareSchemasFailed" xml:space="preserve">
+    <value>Couldn't read the list of schemas</value>
+  </data>
+  <data name="CompareReadFirst" xml:space="preserve">
+    <value>Read the script before you run it</value>
+  </data>
+  <data name="CompareFound_one" xml:space="preserve">
+    <value>{0:N0} table differs</value>
+  </data>
+  <data name="CompareFound_other" xml:space="preserve">
+    <value>{0:N0} tables differ</value>
+  </data>
+  <data name="CompareDrops_one" xml:space="preserve">
+    <value>It drops {0:N0} table with its rows.</value>
+  </data>
+  <data name="CompareDrops_other" xml:space="preserve">
+    <value>It drops {0:N0} tables with their rows.</value>
+  </data>
+  <data name="CompareLosesData" xml:space="preserve">
+    <value>Some of its changes lose data or drop something. Each table says which.</value>
+  </data>
+  <data name="CompareStopsHalfway" xml:space="preserve">
+    <value>If a statement fails, the ones before it stay.</value>
+  </data>
+  <data name="CompareRefused_one" xml:space="preserve">
+    <value>{0:N0} table can't be changed, so it's left as it is.</value>
+  </data>
+  <data name="CompareRefused_other" xml:space="preserve">
+    <value>{0:N0} tables can't be changed, so they're left as they are.</value>
+  </data>
+  <data name="CompareUnreadable_one" xml:space="preserve">
+    <value>{0:N0} table couldn't be read, so it's left as it is.</value>
+  </data>
+  <data name="CompareUnreadable_other" xml:space="preserve">
+    <value>{0:N0} tables couldn't be read, so they're left as they are.</value>
+  </data>
+  <data name="CompareScriptHeader" xml:space="preserve">
+    <value>Read this before you run it. Run all of it, and not inside a transaction.</value>
+  </data>
+  <data name="CompareRowLoses" xml:space="preserve">
+    <value>Loses data or drops something</value>
+  </data>
+  <data name="CompareRowLosesText.Text" xml:space="preserve">
+    <value>Loses data or drops something</value>
+  </data>
+  <data name="CompareStatusOnlyInSource" xml:space="preserve">
+    <value>Only in the source</value>
+  </data>
+  <data name="CompareStatusOnlyInTarget" xml:space="preserve">
+    <value>Only in the target</value>
+  </data>
+  <data name="CompareStatusDiffers" xml:space="preserve">
+    <value>Different</value>
+  </data>
+  <data name="CompareStatusDiffersLeft" xml:space="preserve">
+    <value>Different, but the script leaves it as it is</value>
+  </data>
+  <data name="CompareStatusIdentical" xml:space="preserve">
+    <value>The same</value>
+  </data>
+  <data name="CompareStatusUnreadableSource" xml:space="preserve">
+    <value>Couldn't be read in the source</value>
+  </data>
+  <data name="CompareStatusUnreadableTarget" xml:space="preserve">
+    <value>Couldn't be read in the target</value>
+  </data>
+  <data name="CompareStatusUnreadableBoth" xml:space="preserve">
+    <value>Couldn't be read on either side</value>
+  </data>
+  <data name="CompareSectionRefused" xml:space="preserve">
+    <value>Why it's left as it is</value>
+  </data>
+  <data name="CompareSectionChanges" xml:space="preserve">
+    <value>Changes</value>
+  </data>
+  <data name="CompareSectionLoses" xml:space="preserve">
+    <value>What is lost or dropped</value>
+  </data>
+  <data name="CompareSectionNotes" xml:space="preserve">
+    <value>Still different afterwards</value>
+  </data>
+  <data name="CompareSectionStatements" xml:space="preserve">
+    <value>Statements for this table</value>
+  </data>
+  <data name="CompareChangeTableRenamed" xml:space="preserve">
+    <value>Renames the table to “{0}”.</value>
+  </data>
+  <data name="CompareChangeColumnAdded" xml:space="preserve">
+    <value>Adds column “{0}” ({1}).</value>
+    <comment>{1} is the column type.</comment>
+  </data>
+  <data name="CompareChangeColumnDropped" xml:space="preserve">
+    <value>Drops column “{0}”.</value>
+  </data>
+  <data name="CompareChangeColumnRenamed" xml:space="preserve">
+    <value>Renames column “{0}” to “{1}”.</value>
+  </data>
+  <data name="CompareChangeColumnType" xml:space="preserve">
+    <value>Changes the type of column “{0}” from {1} to {2}.</value>
+  </data>
+  <data name="CompareChangeColumnNullability" xml:space="preserve">
+    <value>Changes whether column “{0}” takes NULL.</value>
+  </data>
+  <data name="CompareChangeColumnDefault" xml:space="preserve">
+    <value>Changes the default of column “{0}”.</value>
+  </data>
+  <data name="CompareChangeColumnAutoIncrement" xml:space="preserve">
+    <value>Changes how column “{0}” is numbered.</value>
+  </data>
+  <data name="CompareChangeColumnComment" xml:space="preserve">
+    <value>Changes the comment of column “{0}”.</value>
+  </data>
+  <data name="CompareChangeColumnCollation" xml:space="preserve">
+    <value>Changes the character set or collation of column “{0}”.</value>
+  </data>
+  <data name="CompareChangePrimaryKey" xml:space="preserve">
+    <value>Makes {0} the primary key.</value>
+    <comment>{0} is one or more column names.</comment>
+  </data>
+  <data name="CompareChangePrimaryKeyDropped" xml:space="preserve">
+    <value>Drops the primary key.</value>
+  </data>
+  <data name="CompareChangeIndexAdded" xml:space="preserve">
+    <value>Adds index “{0}”.</value>
+  </data>
+  <data name="CompareChangeIndexDropped" xml:space="preserve">
+    <value>Drops index “{0}”.</value>
+  </data>
+  <data name="CompareChangeForeignKeyAdded" xml:space="preserve">
+    <value>Adds foreign key “{0}”.</value>
+  </data>
+  <data name="CompareChangeForeignKeyDropped" xml:space="preserve">
+    <value>Drops foreign key “{0}”.</value>
+  </data>
+  <data name="CompareChangeCharacterSet" xml:space="preserve">
+    <value>Changes the table's character set to {0} ({1}).</value>
+    <comment>{1} is the collation.</comment>
+  </data>
+  <data name="CompareChangeNextNumber" xml:space="preserve">
+    <value>Sets the next AUTO_INCREMENT number to {0}.</value>
+  </data>
+  <data name="CompareNoteIndexName" xml:space="preserve">
+    <value>The same index is called “{0}” in the source and “{1}” in the target.</value>
+  </data>
+  <data name="CompareNoteForeignKeyName" xml:space="preserve">
+    <value>The same foreign key is called “{0}” in the source and “{1}” in the target.</value>
+  </data>
+  <data name="CompareNoteForeignKeyValidation" xml:space="preserve">
+    <value>Foreign key “{0}” is checked on one side only.</value>
+  </data>
+  <data name="CompareNotePrimaryKeyOptions" xml:space="preserve">
+    <value>The primary key has other options.</value>
+  </data>
+  <data name="CompareNoteIndexUnreadable" xml:space="preserve">
+    <value>Index “{0}” of the source couldn't be read.</value>
+  </data>
+  <data name="CompareNoteColumn" xml:space="preserve">
+    <value>Column “{0}” differs in {1}.</value>
+    <comment>{1} is one of the CompareFacet texts.</comment>
+  </data>
+  <data name="CompareNoteColumnOrder" xml:space="preserve">
+    <value>The columns are in another order.</value>
+  </data>
+  <data name="CompareNotePartitioning" xml:space="preserve">
+    <value>The table is partitioned in another way.</value>
+  </data>
+  <data name="CompareNoteEngine" xml:space="preserve">
+    <value>The storage engine is {0} in the source and {1} in the target.</value>
+  </data>
+  <data name="CompareFacetGenerated" xml:space="preserve">
+    <value>its generated expression</value>
+  </data>
+  <data name="CompareFacetNumbering" xml:space="preserve">
+    <value>how it is numbered</value>
+  </data>
+  <data name="CompareFacetOnUpdate" xml:space="preserve">
+    <value>its ON UPDATE value</value>
+  </data>
+  <data name="CompareFacetTypeValues" xml:space="preserve">
+    <value>the values of its type</value>
+  </data>
+  <data name="CompareFacetCollation" xml:space="preserve">
+    <value>its collation</value>
+  </data>
+  <data name="CompareFacetVisibility" xml:space="preserve">
+    <value>whether it is hidden</value>
+  </data>
+  <data name="CompareFacetSpatialReference" xml:space="preserve">
+    <value>its spatial reference</value>
+  </data>
+  <data name="CompareFacetSparse" xml:space="preserve">
+    <value>whether it is sparse</value>
+  </data>
+  <data name="CompareFacetMasking" xml:space="preserve">
+    <value>how it is masked</value>
+  </data>
+  <data name="CompareFacetCheck" xml:space="preserve">
+    <value>its CHECK constraint</value>
+  </data>
+  <data name="CompareFacetStorage" xml:space="preserve">
+    <value>how it is stored</value>
+  </data>
+  <data name="CompareFacetCompression" xml:space="preserve">
+    <value>its compression</value>
+  </data>
+  <data name="CompareRefusedReferenced" xml:space="preserve">
+    <value>Other tables point to it with {0}.</value>
+    <comment>{0} is one or more foreign key names.</comment>
+  </data>
+  <data name="CompareRefusedDependsOn" xml:space="preserve">
+    <value>It needs table “{0}”, which the script leaves as it is.</value>
+  </data>
+  <data name="CompareRefusedPartitioned" xml:space="preserve">
+    <value>The script can't change partitioned tables.</value>
+  </data>
+  <data name="CompareRefusedForeignKeyClause" xml:space="preserve">
+    <value>Foreign key “{0}” has {1}, which the script can't write.</value>
   </data>
   <data name="DiagramSurfaceName" xml:space="preserve">
     <value>ER diagram</value>

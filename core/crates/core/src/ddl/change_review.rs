@@ -1,4 +1,5 @@
 use super::{DdlPlan, DestructiveChange, DraftType, TableChanges};
+use crate::meta::TableRef;
 use crate::write_ledger::WriteAtomicity;
 
 /// What a structure save runs and what it loses, for the user to read
@@ -104,6 +105,17 @@ impl ChangeReview {
             operations: 1,
             statements: statements(plan),
             destructive: Vec::new(),
+        }
+    }
+
+    /// A table dropped with its rows.
+    pub fn drop_table(table: &TableRef, plan: &DdlPlan) -> Self {
+        Self {
+            operations: 1,
+            statements: statements(plan),
+            destructive: vec![DestructiveChange::DropTable {
+                table: table.name.clone(),
+            }],
         }
     }
 

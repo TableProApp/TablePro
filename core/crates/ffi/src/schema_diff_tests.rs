@@ -1,3 +1,8 @@
+use tablepro_core::column::{ColumnDefault, ColumnInfo, ColumnType};
+use tablepro_core::ddl::{
+    BuildDdlError, ChangeReview, ChangedAttributes, ColumnAttributes, ColumnDefinition, DdlPlan, DraftColumn,
+};
+use tablepro_core::meta::TableRef;
 use tablepro_core::schema_diff::{ColumnFacet, SchemaDiffNote, SchemaDiffOptions, TableDiffStatus, UnreadableSide};
 
 use super::*;
@@ -67,4 +72,120 @@ fn empty_comparison_reports_no_changes() {
     assert!(result.steps.is_empty());
     assert!(result.refused.is_empty());
     assert!(result.script.is_empty());
+}
+
+fn definition(name: &str, type_name: &str) -> ColumnDefinition {
+    ColumnDefinition::new(
+        ColumnInfo {
+            name: name.to_owned(),
+            column_type: ColumnType::untyped_text(type_name),
+            nullable: true,
+            primary_key: false,
+            is_auto_increment: false,
+            is_generated: false,
+            partition_scoped: false,
+            default: ColumnDefault::None,
+            comment: None,
+        },
+        ColumnAttributes::default(),
+    )
+}
+
+#[test]
+fn each_change_of_a_table_is_named() {
+    let original = definition("price", "integer");
+    let mut draft = DraftColumn::from_definition(original.clone());
+    draft.column_type = DraftType::Typed("numeric(10, 2)".to_owned());
+    let changes = TableChanges {
+        dropped_columns: vec![definition("legacy", "text")],
+        added_columns: vec![DraftColumn::new("email", DraftType::Typed("text".to_owned()))],
+        altered_columns: vec![ColumnAlteration {
+            original,
+            draft,
+            changed: ChangedAttributes {
+                column_type: true,
+                nullability: true,
+                primary_key: true,
+                ..ChangedAttributes::default()
+            },
+        }],
+        ..TableChanges::default()
+    };
+
+    assert_eq!(
+        change_tags(&changes),
+        [
+            TableChangeTag::ColumnDropped {
+                column: "legacy".to_owned()
+            },
+            TableChangeTag::ColumnAdded {
+                column: "email".to_owned(),
+                type_text: "text".to_owned()
+            },
+            TableChangeTag::ColumnTypeChanged {
+                column: "price".to_owned(),
+                from: "integer".to_owned(),
+                to: "numeric(10, 2)".to_owned()
+            },
+            TableChangeTag::ColumnChanged {
+                column: "price".to_owned(),
+                attribute: ColumnAttributeTag::Nullability
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_step_says_which_table_goes() {
+    let table = TableRef::new(Some("public".to_owned()), "old");
+    let plan = DdlPlan::from_sql(["DROP TABLE public.old".to_owned()]);
+    let step = SyncStep {
+        review: ChangeReview::drop_table(&table, &plan),
+        action: SyncAction::Drop,
+        table,
+        plan,
+    };
+
+    let info = SyncStepInfo::from(&step);
+
+    assert_eq!(info.action, SyncActionTag::Drop);
+    assert_eq!(info.statements, ["DROP TABLE public.old"]);
+    assert_eq!(
+        info.destructive,
+        [DestructiveChangeTag::DropTable {
+            table: "old".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn a_refusal_keeps_its_reason() {
+    let table = TableRef::new(None, "orders");
+    let tag = |refusal| {
+        RefusedTableInfo::from(RefusedTable {
+            table: table.clone(),
+            refusal,
+        })
+        .refusal
+    };
+
+    assert_eq!(
+        tag(SyncRefusal::ReferencedBy(vec!["fk_items".to_owned()])),
+        SyncRefusalTag::ReferencedBy {
+            keys: vec!["fk_items".to_owned()]
+        }
+    );
+    assert_eq!(
+        tag(SyncRefusal::DependsOn(TableRef::new(None, "customers"))),
+        SyncRefusalTag::DependsOn {
+            table: TableRef::new(None, "customers").into()
+        }
+    );
+    assert_eq!(tag(SyncRefusal::Partitioned), SyncRefusalTag::Partitioned);
+    assert!(matches!(
+        tag(SyncRefusal::Build(BuildDdlError::Unsupported(
+            DdlOperation::SetColumnComment
+        ))),
+        SyncRefusalTag::Build { .. }
+    ));
 }

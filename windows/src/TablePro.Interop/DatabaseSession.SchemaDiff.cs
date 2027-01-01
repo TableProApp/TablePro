@@ -4,7 +4,10 @@ namespace TablePro.Interop;
 
 public sealed partial class DatabaseSession
 {
-    // Read-only comparison of this session's schema against target's schema, plus the DDL sync preview script.
+    // Whether the engine's tables can be compared, false once the session has closed.
+    public bool ComparesSchemas => Handle.ComparesSchemas();
+
+    // What makes target's tables like this session's. It only reads, on both sides.
     public async Task<SchemaComparison> CompareSchemasAsync(
         DatabaseSession target,
         string? sourceSchema = null,
@@ -52,8 +55,36 @@ public sealed partial class DatabaseSession
             _ => throw new ArgumentOutOfRangeException(nameof(diff), diff.Status, "Unknown table diff status."),
         },
         diff.HasChanges,
-        checked((long)diff.ChangeCount),
+        [.. diff.Changes.Select(MapChange)],
         [.. diff.Notes.Select(MapDiffNote)]);
+
+    private static TableChange MapChange(Native.TableChangeTag change) => change switch
+    {
+        Native.TableChangeTag.TableRenamed renamed => new TableChange.TableRenamed(renamed.To),
+        Native.TableChangeTag.ColumnAdded added => new TableChange.ColumnAdded(added.Column, added.TypeText),
+        Native.TableChangeTag.ColumnDropped dropped => new TableChange.ColumnDropped(dropped.Column),
+        Native.TableChangeTag.ColumnRenamed renamed => new TableChange.ColumnRenamed(renamed.From, renamed.To),
+        Native.TableChangeTag.ColumnTypeChanged type => new TableChange.ColumnTypeChanged(type.Column, type.From, type.To),
+        Native.TableChangeTag.ColumnChanged changed => new TableChange.ColumnChanged(changed.Column, MapTrait(changed.Attribute)),
+        Native.TableChangeTag.PrimaryKeyChanged key => new TableChange.PrimaryKeyChanged(key.Columns),
+        Native.TableChangeTag.IndexAdded added => new TableChange.IndexAdded(added.Index),
+        Native.TableChangeTag.IndexDropped dropped => new TableChange.IndexDropped(dropped.Index),
+        Native.TableChangeTag.ForeignKeyAdded added => new TableChange.ForeignKeyAdded(added.Key),
+        Native.TableChangeTag.ForeignKeyDropped dropped => new TableChange.ForeignKeyDropped(dropped.Key),
+        Native.TableChangeTag.CharacterSetChanged set => new TableChange.CharacterSetChanged(set.CharacterSet, set.Collation),
+        Native.TableChangeTag.NextAutoIncrementChanged next => new TableChange.NextAutoIncrementChanged(next.Value),
+        _ => throw new ArgumentOutOfRangeException(nameof(change)),
+    };
+
+    private static ColumnTrait MapTrait(Native.ColumnAttributeTag attribute) => attribute switch
+    {
+        Native.ColumnAttributeTag.Nullability => ColumnTrait.Nullability,
+        Native.ColumnAttributeTag.Default => ColumnTrait.Default,
+        Native.ColumnAttributeTag.AutoIncrement => ColumnTrait.AutoIncrement,
+        Native.ColumnAttributeTag.Comment => ColumnTrait.Comment,
+        Native.ColumnAttributeTag.Collation => ColumnTrait.Collation,
+        _ => throw new ArgumentOutOfRangeException(nameof(attribute), attribute, "Unknown column attribute."),
+    };
 
     private static SchemaDiffNote MapDiffNote(Native.SchemaDiffNoteTag note) => note switch
     {

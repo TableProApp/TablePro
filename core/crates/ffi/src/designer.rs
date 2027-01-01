@@ -120,9 +120,13 @@ pub struct TableDraftInput {
     pub options: Option<TableOptionsInput>,
 }
 
-// A part of the save that loses data or drops something it has to make again, named before it runs.
+// A part of a save, or of a schema compare's script, that loses data or drops something it has to make again, named before it runs.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum DestructiveChangeTag {
+    // Only a schema compare's script drops a table.
+    DropTable {
+        table: String,
+    },
     // The rows are copied into a new table and the old one dropped. `recreated` names the objects made again.
     RebuildTable {
         recreated: Vec<String>,
@@ -1093,6 +1097,7 @@ pub(crate) fn session_ddl_writes(session: &Session) -> WriteAtomicity {
 
 pub(crate) fn destructive_tag(change: &DestructiveChange) -> DestructiveChangeTag {
     match change {
+        DestructiveChange::DropTable { table } => DestructiveChangeTag::DropTable { table: table.clone() },
         DestructiveChange::RebuildTable(rebuild) => DestructiveChangeTag::RebuildTable {
             recreated: rebuild.recreated.iter().map(|object| object.name.clone()).collect(),
             renumbers_rowids: rebuild.renumbers_rowids,

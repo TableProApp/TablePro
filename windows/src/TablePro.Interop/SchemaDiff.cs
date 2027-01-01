@@ -96,12 +96,57 @@ public abstract record SchemaDiffNote
     public sealed record EngineDiffers(string Source, string Target) : SchemaDiffNote;
 }
 
+public enum ColumnTrait
+{
+    Nullability,
+    Default,
+    AutoIncrement,
+    Comment,
+    Collation,
+}
+
+// One thing the script does to a table both sides have.
+public abstract record TableChange
+{
+    private TableChange()
+    {
+    }
+
+    public sealed record TableRenamed(string To) : TableChange;
+
+    public sealed record ColumnAdded(string Column, string Type) : TableChange;
+
+    public sealed record ColumnDropped(string Column) : TableChange;
+
+    public sealed record ColumnRenamed(string From, string To) : TableChange;
+
+    public sealed record ColumnTypeChanged(string Column, string From, string To) : TableChange;
+
+    public sealed record ColumnChanged(string Column, ColumnTrait Attribute) : TableChange;
+
+    // No columns: the table is left without a key.
+    public sealed record PrimaryKeyChanged(IReadOnlyList<string> Columns) : TableChange;
+
+    public sealed record IndexAdded(string Index) : TableChange;
+
+    public sealed record IndexDropped(string Index) : TableChange;
+
+    public sealed record ForeignKeyAdded(string Key) : TableChange;
+
+    public sealed record ForeignKeyDropped(string Key) : TableChange;
+
+    public sealed record CharacterSetChanged(string CharacterSet, string Collation) : TableChange;
+
+    public sealed record NextAutoIncrementChanged(ulong Value) : TableChange;
+}
+
+// Changes is empty for a table only one side has; Notes say what the script leaves different.
 public sealed record TableDiffEntry(
     TableName? Source,
     TableName? Target,
     TableDiffStatus Status,
     bool HasChanges,
-    long ChangeCount,
+    IReadOnlyList<TableChange> Changes,
     IReadOnlyList<SchemaDiffNote> Notes);
 
 public enum SyncAction
@@ -113,6 +158,7 @@ public enum SyncAction
     AddForeignKeys,
 }
 
+// Statements are there to be read. Only the comparison's Script runs them safely (docs/interop.md).
 public sealed record SyncStep(
     TableName Table,
     SyncAction Action,

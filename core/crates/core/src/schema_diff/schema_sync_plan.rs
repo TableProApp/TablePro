@@ -68,15 +68,15 @@ pub struct SchemaSyncPlan {
 
 impl SchemaSyncPlan {
     /// Whether the user has to agree first: when a table or a part of
-    /// one is lost, or when a statement that fails leaves the ones
-    /// before it applied.
+    /// one is lost, or when a failure leaves part of the sync applied.
+    /// Each step is a write of its own, so that takes only two of them,
+    /// even on an engine that rolls a step back.
     pub fn requires_confirmation(&self, ddl_writes: WriteAtomicity) -> bool {
-        let statements: usize = self.steps.iter().map(|step| step.plan.len()).sum();
-        (ddl_writes == WriteAtomicity::StatementByStatement && statements > 1)
+        self.steps.iter().filter(|step| !step.plan.is_empty()).count() > 1
             || self
                 .steps
                 .iter()
-                .any(|step| step.action == SyncAction::Drop || step.review.requires_confirmation(ddl_writes))
+                .any(|step| step.review.requires_confirmation(ddl_writes))
     }
 
     /// The whole sync as one script, to read or to run elsewhere.

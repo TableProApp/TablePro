@@ -1144,11 +1144,28 @@ fn a_table_that_needs_a_refused_one_is_refused_with_it() {
 }
 
 #[test]
-fn two_statements_need_agreement_where_the_first_cannot_be_undone() {
-    let plan = planned(&diffed(&[plain("a"), plain("b")], &[]));
+fn two_steps_need_agreement_on_every_engine_since_each_is_a_write_of_its_own() {
+    let one = planned(&diffed(&[plain("a")], &[]));
+    let two = planned(&diffed(&[plain("a"), plain("b")], &[]));
 
-    assert!(!plan.requires_confirmation(WriteAtomicity::Transactional));
-    assert!(plan.requires_confirmation(WriteAtomicity::StatementByStatement));
+    for writes in [WriteAtomicity::Transactional, WriteAtomicity::StatementByStatement] {
+        assert!(!one.requires_confirmation(writes));
+        assert!(two.requires_confirmation(writes));
+    }
+}
+
+#[test]
+fn a_dropped_table_is_named_among_what_is_lost() {
+    let plan = planned(&diffed(&[], &[plain("old")]));
+
+    assert_eq!(steps(&plan), [(SyncAction::Drop, "old")]);
+    assert_eq!(
+        destructive(&plan),
+        [DestructiveChange::DropTable {
+            table: "old".to_owned()
+        }]
+    );
+    assert!(plan.requires_confirmation(WriteAtomicity::Transactional));
 }
 
 fn public(name: &str) -> TableRef {

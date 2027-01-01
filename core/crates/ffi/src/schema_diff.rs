@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use tablepro_core::ddl::DdlOperation;
+use tablepro_core::ddl::{
+    CharacterSetChoice, ColumnAlteration, ColumnRename, DdlOperation, DraftType, TableChanges, TableOptionsChange,
+};
 use tablepro_core::schema_diff::{
     ColumnFacet, RefusedTable, SchemaDiffNote, SchemaDiffOptions, SyncAction, SyncRefusal, SyncStep, TableDiff,
     TableDiffStatus, UnreadableSide,
@@ -93,13 +95,74 @@ pub enum SchemaDiffNoteTag {
     EngineDiffers { source: String, target: String },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ColumnAttributeTag {
+    Nullability,
+    Default,
+    AutoIncrement,
+    Comment,
+    Collation,
+}
+
+// One thing the script does to a table both sides have, as the target's table ends up.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum TableChangeTag {
+    TableRenamed {
+        to: String,
+    },
+    ColumnAdded {
+        column: String,
+        type_text: String,
+    },
+    ColumnDropped {
+        column: String,
+    },
+    ColumnRenamed {
+        from: String,
+        to: String,
+    },
+    ColumnTypeChanged {
+        column: String,
+        from: String,
+        to: String,
+    },
+    ColumnChanged {
+        column: String,
+        attribute: ColumnAttributeTag,
+    },
+    // Empty for no key.
+    PrimaryKeyChanged {
+        columns: Vec<String>,
+    },
+    IndexAdded {
+        index: String,
+    },
+    IndexDropped {
+        index: String,
+    },
+    ForeignKeyAdded {
+        key: String,
+    },
+    ForeignKeyDropped {
+        key: String,
+    },
+    CharacterSetChanged {
+        character_set: String,
+        collation: String,
+    },
+    NextAutoIncrementChanged {
+        value: u64,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct TableDiffSummary {
     pub source: Option<TableName>,
     pub target: Option<TableName>,
     pub status: TableDiffStatusTag,
     pub has_changes: bool,
-    pub change_count: u64,
+    // What a table both sides have needs; empty for one that is only on one side.
+    pub changes: Vec<TableChangeTag>,
     pub notes: Vec<SchemaDiffNoteTag>,
 }
 
@@ -148,7 +211,14 @@ pub struct SchemaComparisonResult {
 
 #[uniffi::export]
 impl DatabaseSession {
-    /// Read-only comparison of this session's schema against `target`'s schema, plus the DDL sync preview.
+    // Whether the engine's tables can be compared, asked before a compare is offered.
+    pub fn compares_schemas(&self) -> bool {
+        self.session()
+            .current_dialect()
+            .is_some_and(|dialect| dialect.ddl().is_some())
+    }
+
+    // What makes `target`'s tables like this session's. It only reads, on both sides.
     pub async fn compare_schemas(
         &self,
         target: Arc<DatabaseSession>,
@@ -207,7 +277,7 @@ impl From<&TableDiff> for TableDiffSummary {
             target: diff.target.clone().map(Into::into),
             status: status_tag(diff.status),
             has_changes: diff.has_changes(),
-            change_count: diff.changes.as_ref().map_or(0, |changes| changes.change_count() as u64),
+            changes: diff.changes.as_ref().map(change_tags).unwrap_or_default(),
             notes: diff.notes.iter().map(note_tag).collect(),
         }
     }
@@ -246,6 +316,120 @@ impl From<RefusedTable> for RefusedTableInfo {
             table: refused.table.into(),
             refusal: tag,
         }
+    }
+}
+
+fn change_tags(changes: &TableChanges) -> Vec<TableChangeTag> {
+    let TableChanges {
+        renamed_table,
+        dropped_foreign_keys,
+        dropped_indexes,
+        dropped_columns,
+        renamed_columns,
+        altered_columns,
+        added_columns,
+        primary_key,
+        added_indexes,
+        added_foreign_keys,
+        options,
+    } = changes;
+    let mut tags = Vec::new();
+    tags.extend(
+        renamed_table
+            .iter()
+            .map(|to| TableChangeTag::TableRenamed { to: to.clone() }),
+    );
+    tags.extend(dropped_columns.iter().map(|column| TableChangeTag::ColumnDropped {
+        column: column.name().to_owned(),
+    }));
+    tags.extend(
+        renamed_columns
+            .iter()
+            .map(|ColumnRename { from, to }| TableChangeTag::ColumnRenamed {
+                from: from.clone(),
+                to: to.clone(),
+            }),
+    );
+    tags.extend(added_columns.iter().map(|column| TableChangeTag::ColumnAdded {
+        column: column.name.clone(),
+        type_text: type_text(&column.column_type),
+    }));
+    tags.extend(altered_columns.iter().flat_map(column_tags));
+    tags.extend(primary_key.iter().map(|key| TableChangeTag::PrimaryKeyChanged {
+        columns: key.to.clone(),
+    }));
+    tags.extend(dropped_indexes.iter().map(|index| TableChangeTag::IndexDropped {
+        index: index.name.clone(),
+    }));
+    tags.extend(added_indexes.iter().map(|index| TableChangeTag::IndexAdded {
+        index: index.name.clone(),
+    }));
+    tags.extend(
+        dropped_foreign_keys
+            .iter()
+            .map(|key| TableChangeTag::ForeignKeyDropped { key: key.name.clone() }),
+    );
+    tags.extend(
+        added_foreign_keys
+            .iter()
+            .map(|key| TableChangeTag::ForeignKeyAdded { key: key.name.clone() }),
+    );
+    if let Some(TableOptionsChange {
+        character_set,
+        converts_columns: _,
+        next_auto_increment,
+    }) = options
+    {
+        tags.extend(character_set.iter().map(
+            |CharacterSetChoice {
+                 character_set,
+                 collation,
+             }| TableChangeTag::CharacterSetChanged {
+                character_set: character_set.clone(),
+                collation: collation.clone(),
+            },
+        ));
+        tags.extend(next_auto_increment.map(|value| TableChangeTag::NextAutoIncrementChanged { value }));
+    }
+    tags
+}
+
+// The primary key flag is left out: the key's own change says it.
+fn column_tags(alteration: &ColumnAlteration) -> Vec<TableChangeTag> {
+    let column = alteration.original.name();
+    let changed = &alteration.changed;
+    let mut tags = Vec::new();
+    if changed.column_type {
+        tags.push(TableChangeTag::ColumnTypeChanged {
+            column: column.to_owned(),
+            from: type_text(&DraftType::Catalog(alteration.original.info.column_type.clone())),
+            to: type_text(&alteration.draft.column_type),
+        });
+    }
+    let attributes = [
+        (changed.nullability, ColumnAttributeTag::Nullability),
+        (changed.default, ColumnAttributeTag::Default),
+        (changed.auto_increment, ColumnAttributeTag::AutoIncrement),
+        (changed.comment, ColumnAttributeTag::Comment),
+        (changed.collation, ColumnAttributeTag::Collation),
+    ];
+    tags.extend(
+        attributes
+            .into_iter()
+            .filter(|(changed, _)| *changed)
+            .map(|(_, attribute)| TableChangeTag::ColumnChanged {
+                column: column.to_owned(),
+                attribute,
+            }),
+    );
+    tags
+}
+
+// A type the server didn't spell out goes by its name.
+fn type_text(draft: &DraftType) -> String {
+    match (draft.text(), draft) {
+        ("", DraftType::Catalog(column_type)) => column_type.name.clone(),
+        (text, _) => text.to_owned(),
     }
 }
 

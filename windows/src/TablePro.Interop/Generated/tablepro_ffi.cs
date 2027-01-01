@@ -32256,6 +32256,8 @@ internal interface IDatabaseSession {
     TerminalSshShellOffer? TerminalSshShell();
 }
 internal class DatabaseSession : IDatabaseSession, IDisposable {
+    public bool ComparesSchemas() => false;
+
     protected ulong pointer;
     private int _wasDestroyed = 0;
     private long _callCounter = 1;
@@ -61087,12 +61089,29 @@ class FfiConverterTypeTableDesignerPlan: FfiConverterRustBuffer<TableDesignerPla
 
 
 
+internal enum ColumnAttributeTag { Nullability, Default, AutoIncrement, Comment, Collation }
+internal record TableChangeTag {
+    public record TableRenamed(string To) : TableChangeTag {}
+    public record ColumnAdded(string Column, string TypeText) : TableChangeTag {}
+    public record ColumnDropped(string Column) : TableChangeTag {}
+    public record ColumnRenamed(string From, string To) : TableChangeTag {}
+    public record ColumnTypeChanged(string Column, string From, string To) : TableChangeTag {}
+    public record ColumnChanged(string Column, ColumnAttributeTag Attribute) : TableChangeTag {}
+    public record PrimaryKeyChanged(string[] Columns) : TableChangeTag {}
+    public record IndexAdded(string Index) : TableChangeTag {}
+    public record IndexDropped(string Index) : TableChangeTag {}
+    public record ForeignKeyAdded(string Key) : TableChangeTag {}
+    public record ForeignKeyDropped(string Key) : TableChangeTag {}
+    public record CharacterSetChanged(string CharacterSet, string Collation) : TableChangeTag {}
+    public record NextAutoIncrementChanged(ulong Value) : TableChangeTag {}
+}
+
 internal record TableDiffSummary (
     TableName? Source, 
     TableName? Target, 
     TableDiffStatusTag Status, 
     bool HasChanges, 
-    ulong ChangeCount, 
+    TableChangeTag[] Changes, 
     SchemaDiffNoteTag[] Notes
 ) {
 }
@@ -61106,7 +61125,7 @@ class FfiConverterTypeTableDiffSummary: FfiConverterRustBuffer<TableDiffSummary>
             Target: FfiConverterOptionalTypeTableName.INSTANCE.Read(stream),
             Status: FfiConverterTypeTableDiffStatusTag.INSTANCE.Read(stream),
             HasChanges: FfiConverterBoolean.INSTANCE.Read(stream),
-            ChangeCount: FfiConverterUInt64.INSTANCE.Read(stream),
+            Changes: null!,
             Notes: FfiConverterSequenceTypeSchemaDiffNoteTag.INSTANCE.Read(stream)
         );
     }
@@ -61117,7 +61136,7 @@ class FfiConverterTypeTableDiffSummary: FfiConverterRustBuffer<TableDiffSummary>
             + FfiConverterOptionalTypeTableName.INSTANCE.AllocationSize(value.Target)
             + FfiConverterTypeTableDiffStatusTag.INSTANCE.AllocationSize(value.Status)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasChanges)
-            + FfiConverterUInt64.INSTANCE.AllocationSize(value.ChangeCount)
+            + 0
             + FfiConverterSequenceTypeSchemaDiffNoteTag.INSTANCE.AllocationSize(value.Notes);
     }
 
@@ -61126,7 +61145,7 @@ class FfiConverterTypeTableDiffSummary: FfiConverterRustBuffer<TableDiffSummary>
             FfiConverterOptionalTypeTableName.INSTANCE.Write(value.Target, stream);
             FfiConverterTypeTableDiffStatusTag.INSTANCE.Write(value.Status, stream);
             FfiConverterBoolean.INSTANCE.Write(value.HasChanges, stream);
-            FfiConverterUInt64.INSTANCE.Write(value.ChangeCount, stream);
+            ;
             FfiConverterSequenceTypeSchemaDiffNoteTag.INSTANCE.Write(value.Notes, stream);
     }
 }
@@ -67347,6 +67366,8 @@ class FfiConverterTypeDatabaseLayoutTag: FfiConverterRustBuffer<DatabaseLayoutTa
 
 
 internal record DestructiveChangeTag {
+    public record DropTable(string Table) : DestructiveChangeTag {}
+
     
     public record RebuildTable (
         string[] Recreated,

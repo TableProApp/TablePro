@@ -373,7 +373,7 @@ impl<'a> Round<'a> {
             };
             match self.ddl.plan_drop_table(&current.table, DropTableOptions::default()) {
                 Ok(plan) => {
-                    let review = ChangeReview::create(&plan);
+                    let review = ChangeReview::drop_table(&current.table, &plan);
                     self.push(&current.table, SyncAction::Drop, plan, review);
                     self.record_keys(current, &current.foreign_keys, &[]);
                 }

@@ -26,6 +26,9 @@ public enum TabKind
 
     // The ER diagram of Schema, which is never written to the session file.
     Diagram,
+
+    // Another connection's tables against this one's, never written to the session file.
+    Compare,
 }
 
 public sealed record SessionTab

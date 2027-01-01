@@ -273,8 +273,9 @@ pub use saved_queries::{
 };
 pub use saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
 pub use schema_diff::{
-    ColumnFacetTag, RefusedTableInfo, SchemaComparisonResult, SchemaDiffNoteTag, SchemaDiffOptionsArg, SyncActionTag,
-    SyncRefusalTag, SyncStepInfo, TableDiffStatusTag, TableDiffSummary, UnreadableSideTag,
+    ColumnAttributeTag, ColumnFacetTag, RefusedTableInfo, SchemaComparisonResult, SchemaDiffNoteTag,
+    SchemaDiffOptionsArg, SyncActionTag, SyncRefusalTag, SyncStepInfo, TableChangeTag, TableDiffStatusTag,
+    TableDiffSummary, UnreadableSideTag,
 };
 pub use script::{
     BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,

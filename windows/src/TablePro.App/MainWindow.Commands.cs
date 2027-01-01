@@ -57,7 +57,8 @@ public sealed partial class MainWindow
         MenuRunStatement.IsEnabled = tab is QueryTabView { IsRunning: false };
         MenuFormatQuery.IsEnabled = tab?.Editor is { CanFormat: true };
         MenuStop.IsEnabled = running is QueryTabView { IsRunning: true } or TableTabView { IsRunning: true }
-            or KeyTabView { IsRunning: true } or ProcessesTabView { IsRunning: true };
+            or KeyTabView { IsRunning: true } or ProcessesTabView { IsRunning: true }
+            or CompareTabView { IsRunning: true };
         var editor = tab?.Editor is not null;
         MenuSwitchDatabase.IsEnabled = workspace?.CanSwitchDatabase ?? false;
         MenuNewDatabase.IsEnabled = workspace?.CanCreateDatabase ?? false;
@@ -69,6 +70,7 @@ public sealed partial class MainWindow
         MenuRestoreDatabase.IsEnabled = workspace?.CanRestoreDatabase ?? false;
         MenuProcesses.IsEnabled = workspace?.CanShowProcesses ?? false;
         MenuERDiagram.IsEnabled = workspace is not null;
+        MenuCompareSchema.IsEnabled = workspace?.CanCompareSchemas ?? false;
         MenuServerSettings.IsEnabled = workspace?.CanShowServerSettings ?? false;
         foreach (var item in new[] { MenuCut, MenuFind, MenuReplace })
         {
@@ -221,6 +223,15 @@ public sealed partial class MainWindow
     private void OnProcesses(object sender, RoutedEventArgs e) => Workspace?.OpenProcesses();
 
     private void OnERDiagram(object sender, RoutedEventArgs e) => Workspace?.OpenDiagram(null);
+
+    // Paid, as on the Mac.
+    private async void OnCompareSchema(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace && await RequirePlanAsync(PlanFeatures.CompareSync).ConfigureAwait(true))
+        {
+            workspace.OpenCompare();
+        }
+    }
 
     private async void OnServerSettings(object sender, RoutedEventArgs e)
     {
