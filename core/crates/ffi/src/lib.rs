@@ -70,6 +70,7 @@ mod runtime;
 mod safe_mode_gate;
 mod saved_queries;
 mod saved_query_database;
+mod schema_diff;
 mod script;
 mod server_settings;
 mod session;
@@ -271,6 +272,10 @@ pub use saved_queries::{
     KeywordCheckTag, SavedQueriesInfo, SavedQueryDraft, SavedQueryFolderInfo, SavedQueryInfo, SavedQueryStore,
 };
 pub use saved_query_database::{SavedQueryDatabaseStore, StoreFilesInfo};
+pub use schema_diff::{
+    ColumnFacetTag, RefusedTableInfo, SchemaComparisonResult, SchemaDiffNoteTag, SchemaDiffOptionsArg, SyncActionTag,
+    SyncRefusalTag, SyncStepInfo, TableDiffStatusTag, TableDiffSummary, UnreadableSideTag,
+};
 pub use script::{
     BatchErrorPolicyTag, OpenConstructTag, PlannedScriptBatch, ScriptBatch, ScriptEntryInfo, ScriptPlanInfo, ScriptRun,
     ScriptRunEvent, ScriptRunSummary, ScriptWarning, VerdictTag,

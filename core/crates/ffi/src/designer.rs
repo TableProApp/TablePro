@@ -347,17 +347,7 @@ impl DatabaseSession {
         let session = self.session().clone();
         let tasks = self.tasks().clone();
         let cancel = token(cancel);
-        let ddl_writes = crate::drivers::registry()
-            .iter()
-            .find(|driver| driver.id() == session.metadata().driver_id)
-            .map_or(WriteAtomicity::StatementByStatement, |driver| {
-                driver.capabilities().ddl_writes
-            });
-        // The server knows better where a product answers another one's driver, as CockroachDB does PostgreSQL's.
-        let ddl_writes = session
-            .current_dialect()
-            .and_then(|dialect| Some(dialect.ddl()?.ddl_writes(ddl_writes)))
-            .unwrap_or(ddl_writes);
+        let ddl_writes = session_ddl_writes(&session);
         on_runtime(self.tasks(), async move {
             let original = match table {
                 Some(table) => {
@@ -1087,7 +1077,21 @@ fn default_problem_tag(refusal: &DefaultRefusal) -> SyntaxProblemTag {
     }
 }
 
-fn destructive_tag(change: &DestructiveChange) -> DestructiveChangeTag {
+pub(crate) fn session_ddl_writes(session: &Session) -> WriteAtomicity {
+    let ddl_writes = crate::drivers::registry()
+        .iter()
+        .find(|driver| driver.id() == session.metadata().driver_id)
+        .map_or(WriteAtomicity::StatementByStatement, |driver| {
+            driver.capabilities().ddl_writes
+        });
+    // The server knows better where a product answers another one's driver, as CockroachDB does PostgreSQL's.
+    session
+        .current_dialect()
+        .and_then(|dialect| Some(dialect.ddl()?.ddl_writes(ddl_writes)))
+        .unwrap_or(ddl_writes)
+}
+
+pub(crate) fn destructive_tag(change: &DestructiveChange) -> DestructiveChangeTag {
     match change {
         DestructiveChange::RebuildTable(rebuild) => DestructiveChangeTag::RebuildTable {
             recreated: rebuild.recreated.iter().map(|object| object.name.clone()).collect(),
