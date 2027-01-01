@@ -34,11 +34,14 @@ internal struct TeamMemberConfirmSheet: View {
             identifier: "team-member-confirm-sheet"
         ) {
             VStack(alignment: .leading, spacing: 14) {
+                if let absence = member.absence {
+                    NoticeLabel(TeamKeysPresentation.absenceText(member.displayName, from: absence), severity: .info)
+                        .accessibilityIdentifier("team-member-confirm-absent")
+                }
+
                 if comparesAgain {
-                    NoticeLabel(String(
-                        localized: "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do."
-                    ))
-                    .accessibilityIdentifier("team-member-confirm-differed")
+                    NoticeLabel(TeamKeysPresentation.differedText(member))
+                        .accessibilityIdentifier("team-member-confirm-differed")
                 }
 
                 if let before = shown?.comparedAs {
@@ -46,11 +49,11 @@ internal struct TeamMemberConfirmSheet: View {
                         .accessibilityIdentifier("team-member-confirm-renamed")
                 }
 
-                Text(String(format: instructions, member.displayName, model.team.pageName))
+                Text(TeamKeysPresentation.compareInstructions(member, page: model.team.pageName))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                if opensLibrary, model.canWrapCurrentVersion {
+                if opensLibrary, model.sharesKey(with: member) {
                     NoticeLabel(model.team.vaultOf == nil
                         ? String(localized: "Once confirmed, they can open this team's whole library, passwords included.")
                         : String(format: String(localized: "Once confirmed, they can open everything in “%@”, passwords included."), model.team.name))
@@ -88,7 +91,7 @@ internal struct TeamMemberConfirmSheet: View {
         } actions: {
             Button(String(localized: "Cancel"), role: .cancel) { dismiss() }
                 .keyboardShortcut(for: Self.confirmKeys.cancel)
-            Button(model.canWrapCurrentVersion ? String(localized: "Confirm") : String(localized: "Words Match")) {
+            Button(model.sharesKey(with: member) ? String(localized: "Confirm") : String(localized: "Words Match")) {
                 guard let shown else { return }
                 Task {
                     if await model.confirm(member, shown: shown) { dismiss() }
@@ -100,8 +103,8 @@ internal struct TeamMemberConfirmSheet: View {
         .task { await loadWords() }
         .messageAlert(isPresented: $showsMismatch) {
             let content = AlertContent(
-                title: String(format: String(localized: "Don't Confirm “%@”"), member.displayName),
-                message: TeamKeysPresentation.mismatchText,
+                title: TeamKeysPresentation.mismatchTitle(member),
+                message: TeamKeysPresentation.mismatchText(member),
                 kind: .acknowledge(String(localized: "Close"))
             )
             return .answered(content) { _ in dismiss() }
@@ -137,12 +140,6 @@ internal struct TeamMemberConfirmSheet: View {
 
     private var comparesAgain: Bool {
         member.status == .wordsDiffer
-    }
-
-    private var instructions: String {
-        comparesAgain
-            ? String(localized: "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these.")
-            : String(localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these.")
     }
 
     private var shown: FingerprintInfo? {

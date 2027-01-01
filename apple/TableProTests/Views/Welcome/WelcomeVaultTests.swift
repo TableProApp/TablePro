@@ -30,9 +30,9 @@ struct WelcomeVaultTests {
 
         #expect(fixture.viewModel.outline.sections.map(\.kind) == [.connections, .vault("t1"), .vault("v1")])
         #expect(fixture.viewModel.rowModel(for: .section(.vault("t1")))
-            == .vaultSection(title: "Everyone", isEmpty: true, showsStatus: true))
+            == .vaultSection(id: "t1", title: "Everyone", isEmpty: true, showsStatus: true))
         #expect(fixture.viewModel.rowModel(for: .section(.vault("v1")))
-            == .vaultSection(title: "Production", isEmpty: true, showsStatus: false))
+            == .vaultSection(id: "v1", title: "Production", isEmpty: true, showsStatus: false))
     }
 
     @Test("Picking a vault shows only it, until All Connections or a project is picked, the one in force included")

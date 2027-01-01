@@ -429,7 +429,8 @@ internal final class FavoritesOutlineCoordinator<Row: View>: NSObject, NSOutline
             linkedFileGitStates: owner.input.linkedFileGitStates,
             linkedFolderGitStates: owner.input.linkedFolderGitStates,
             sharesLinks: ShareAvailability.isAvailable,
-            moveRules: owner.input.moveRules
+            moveRules: owner.input.moveRules,
+            historyVaultIDs: owner.input.historyVaultIDs
         )
     }
 

@@ -9,7 +9,6 @@ import TableProUtilities
 internal struct QueriesNavigatorView: View {
     @ObservedObject private var teamLibrary = TeamLibrary.shared
     @ObservedObject private var teamConflicts = TeamLibrary.shared.conflicts
-    @ObservedObject private var featureAccess = FeatureAccess.shared
     @ObservedObject private var sidebarDisplay = SidebarDisplayPreferences.shared
     @ObservedObject private var gitStatusStore = LinkedFolderGitStatusStore.shared
     @ObservedObject private var gitActions = LinkedFolderGitActions.shared
@@ -27,6 +26,7 @@ internal struct QueriesNavigatorView: View {
     @State private var showsTeamLibraryConflicts = false
     @State private var moveToAnswer: QueryMoveEntry?
     @State private var teamQueryToEdit: TeamLibraryQuery?
+    @State private var historyTarget: ItemHistoryTarget?
     let connectionId: UUID
     @ObservedObject private var sharedSidebarState: SharedSidebarState
     private var coordinator: MainContentCoordinator?
@@ -53,9 +53,7 @@ internal struct QueriesNavigatorView: View {
         VStack(spacing: 0) {
             TeamLibraryFailureNoticeBar()
             TeamLibraryWaitNoticeBar()
-            if featureAccess.isAvailable(.teamLibrary) {
-                QueryMoveNoticeBar { showMoveStatus($0) }
-            }
+            QueryMoveNoticeBar { showMoveStatus($0) }
             TeamLibraryPublishNoticeBar()
             queriesContent
         }
@@ -118,6 +116,9 @@ internal struct QueriesNavigatorView: View {
                 connectionId: connectionId
             )
         }
+        .sheet(item: $historyTarget) { target in
+            ItemHistorySheet(target: target)
+        }
         .sheet(item: $linkedMetadataTarget) { file in
             LinkedFavoriteMetadataDialog(
                 favorite: file,
@@ -144,13 +145,11 @@ internal struct QueriesNavigatorView: View {
 
     // Before the filter: the empty state asks whether the user owns anything, which the filtered list cannot answer.
     private var allTeamLibraryContent: [String] {
-        guard featureAccess.isAvailable(.teamLibrary) else { return [] }
-        return teamLibrary.content.queries.map(\.rowID) + teamLibrary.content.folders.map(\.rowID)
+        teamLibrary.content.queries.map(\.rowID) + teamLibrary.content.folders.map(\.rowID)
     }
 
     private var teamLibrarySections: [TeamLibrarySection] {
-        guard featureAccess.isAvailable(.teamLibrary) else { return [] }
-        return TeamLibraryTree.sections(TeamLibraryTree.Input(
+        TeamLibraryTree.sections(TeamLibraryTree.Input(
             content: teamLibrary.content,
             moves: teamLibrary.moves,
             moveTeams: teamLibrary.moveTeams,
@@ -163,8 +162,7 @@ internal struct QueriesNavigatorView: View {
     }
 
     private var moveRules: QueryMoveRules {
-        guard featureAccess.isAvailable(.teamLibrary) else { return QueryMoveRules() }
-        return QueryMoveRules(moves: teamLibrary.moves, teams: teamLibrary.moveTeams)
+        QueryMoveRules(moves: teamLibrary.moves, teams: teamLibrary.moveTeams)
     }
 
     private var databaseType: DatabaseType {
@@ -240,6 +238,10 @@ internal struct QueriesNavigatorView: View {
     private func favoritesList(_ items: [FavoriteNode], teamSections: [TeamLibrarySection]) -> some View {
         // The status is the whole library's, so the first team's header carries it.
         let statusHeaderId = teamSections.first.map { FavoritesOutlineNode.teamHeaderId($0.teamID) }
+        let teamHeaders = Dictionary(
+            teamSections.map { (FavoritesOutlineNode.teamHeaderId($0.teamID), $0.teamID) },
+            uniquingKeysWith: { first, _ in first }
+        )
         return FavoritesOutlineView(
             input: FavoritesOutlineInput(
                 connectionId: connectionId,
@@ -253,11 +255,12 @@ internal struct QueriesNavigatorView: View {
                 teamSections: teamSections,
                 renamingFolderId: viewModel.renamingFolderId,
                 allFolders: viewModel.nodes.collectFolders(),
-                teamLibraryTeams: featureAccess.isAvailable(.teamLibrary) ? teamLibrary.writableTeams : [],
+                teamLibraryTeams: teamLibrary.publishableTeams,
                 hasTeamLibraryConflicts: !teamConflicts.conflicts.isEmpty,
                 linkedFileGitStates: gitStatusStore.states(for: Self.linkedFavorites(in: items)),
                 linkedFolderGitStates: linkedFolderGitStates,
                 moveRules: moveRules,
+                historyVaultIDs: teamLibrary.historyVaultIDs,
                 showsEmptyQueries: searchText.isEmpty && !moveRules.teams.isEmpty
             ),
             selection: $sharedSidebarState.selectedFavorite,
@@ -270,13 +273,13 @@ internal struct QueriesNavigatorView: View {
                 performMenuCommand: { perform($0) },
                 moveQueries: { move($0, undoManager: $1, window: $2) }
             ),
-            row: { outlineRow($0, showsStatus: $0.id == statusHeaderId) }
+            row: { outlineRow($0, headerTeamID: teamHeaders[$0.id], showsStatus: $0.id == statusHeaderId) }
         )
     }
 
     // `NSHostingView` centers a narrower root view, so the row claims the full width or short content drifts.
-    private func outlineRow(_ node: FavoritesOutlineNode, showsStatus: Bool) -> some View {
-        rowContent(node, showsStatus: showsStatus)
+    private func outlineRow(_ node: FavoritesOutlineNode, headerTeamID: String?, showsStatus: Bool) -> some View {
+        rowContent(node, headerTeamID: headerTeamID, showsStatus: showsStatus)
             .font(resolvedRowSize.rowFont)
             .imageScale(.medium)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -293,10 +296,15 @@ internal struct QueriesNavigatorView: View {
 
     // No `.contextMenu`: the outline owns the menu, so AppKit sets `clickedRow` and answers below the last row.
     @ViewBuilder
-    private func rowContent(_ node: FavoritesOutlineNode, showsStatus: Bool) -> some View {
+    private func rowContent(_ node: FavoritesOutlineNode, headerTeamID: String?, showsStatus: Bool) -> some View {
         switch node.kind {
-        case .header(let title) where showsStatus:
-            TeamLibraryHeader(title: title, font: .caption.weight(.semibold)) {
+        case .header(let title) where headerTeamID != nil:
+            TeamLibraryHeader(
+                title: title,
+                font: .caption.weight(.semibold),
+                scopeID: headerTeamID,
+                showsStatus: showsStatus
+            ) {
                 showsTeamLibraryConflicts = true
             }
             // A group row's cell runs to the sidebar's edge, past where the rows under it end.
@@ -505,6 +513,10 @@ internal struct QueriesNavigatorView: View {
             teamQueryToEdit = teamLibrary.content.query(rowID: id)
         case .deleteTeamQuery(let id):
             deleteTeamQuery(id: id)
+        case .showTeamQueryHistory(let id):
+            historyTarget = teamLibrary.content.query(rowID: id).map { query in
+                teamLibrary.historyTarget(TeamLibraryItemRef(kind: .query, id: query.id), in: query.teamID, name: query.name)
+            }
         case .copyTeamItems(let teamID, let items):
             copyTeamItems(teamID: teamID, items: items)
         case .deleteFavorites(let favorites):

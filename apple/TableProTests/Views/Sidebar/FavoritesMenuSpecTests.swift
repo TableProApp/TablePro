@@ -17,6 +17,7 @@ struct FavoritesMenuSpecTests {
         hasTeamLibraryConflicts: Bool = false,
         selected: [FavoritesOutlineNode.Kind] = [],
         moveRules: QueryMoveRules = QueryMoveRules(),
+        historyVaultIDs: Set<String> = [],
         activeDatabase: String? = "shop"
     ) -> FavoritesMenuContext {
         FavoritesMenuContext(
@@ -26,7 +27,8 @@ struct FavoritesMenuSpecTests {
             teamLibraryTeams: teamLibraryTeams,
             hasTeamLibraryConflicts: hasTeamLibraryConflicts,
             activeDatabase: activeDatabase,
-            moveRules: moveRules
+            moveRules: moveRules,
+            historyVaultIDs: historyVaultIDs
         )
     }
 
@@ -334,6 +336,24 @@ struct FavoritesMenuSpecTests {
         #expect(FavoritesMenuSpec.command(for: .showMoveStatus, in: blocked) == .showMoveStatus(entry))
         #expect(FavoritesMenuSpec.command(for: .cancelMove, in: blocked) == .cancelMove(entry))
         #expect(FavoritesMenuSpec.command(for: .move(.myQueries), in: blocked) == nil)
+    }
+
+    @Test("A team query shows its history where its vault keeps one, also to someone who can't change it")
+    func teamQueryHistory() {
+        let viewed = QueryMoveFixture.query("q1", team: Self.acme.id, canEdit: false, canWrite: false)
+        let saved = favorite()
+        guard let id = viewed.query?.rowID else {
+            Issue.record("The row holds no query")
+            return
+        }
+        let kept = context(clicked: .team(viewed), historyVaultIDs: [Self.acme.id])
+        let other = context(clicked: .team(viewed), historyVaultIDs: [Self.globex.id])
+
+        #expect(commands(FavoritesMenuSpec.sections(for: kept)).contains(.showTeamQueryHistory(id: id)))
+        #expect(!commands(FavoritesMenuSpec.sections(for: other)).contains(.showTeamQueryHistory(id: id)))
+        #expect(FavoritesMenuSpec.command(for: .showHistory, in: kept) == .showTeamQueryHistory(id: id))
+        #expect(FavoritesMenuSpec.command(for: .showHistory, in: other) == nil)
+        #expect(FavoritesMenuSpec.command(for: .showHistory, in: context(clicked: .query(.favorite(saved)))) == .showFavoriteHistory(saved))
     }
 
     @Test("Edit… in the menu bar needs one saved query or one team query this account can change")

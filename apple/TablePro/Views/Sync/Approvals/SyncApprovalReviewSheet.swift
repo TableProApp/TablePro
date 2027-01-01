@@ -25,9 +25,9 @@ internal struct SyncApprovalReviewSheet: View {
             lead: SyncApprovalPresentation.intro
         ) {
             List {
-                if !items.isEmpty {
-                    Section(String(localized: "Team Library")) {
-                        rows(items)
+                ForEach(SyncApprovalPresentation.sections(items, lookup: lookup)) { section in
+                    Section(section.title) {
+                        rows(section.items)
                     }
                 }
             }
@@ -238,7 +238,7 @@ private struct SyncApprovalRecordRow: View {
 }
 
 // This Mac's value, an arrow, then the pulled one; a new record shows only the pulled one. Code and lists stack the two.
-private struct SyncApprovalChange: View {
+internal struct SyncApprovalChange: View {
     let row: SyncApprovalItem.Row
 
     var body: some View {

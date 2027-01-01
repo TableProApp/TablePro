@@ -460,6 +460,13 @@ public sealed partial class SavedQueriesPane : UserControl
         }
 
         AddMoves(menu, changes ? row.Query : null, selection);
+        if (!several && row.TeamQuery is { } shared && _workbench is { } workbench
+            && workbench.TeamLibrary.HistoryOf(shared.Team) is not null)
+        {
+            Add(menu, "MenuVersionHistory", Symbol.Clock, () => ItemHistoryDialogs.ShowAsync(
+                this, workbench, null, shared.Team, new TeamItemRef(TeamItemKind.Query, shared.Id), shared.Name));
+        }
+
         if (changes && row.TeamFolder is null)
         {
             Separate(menu);

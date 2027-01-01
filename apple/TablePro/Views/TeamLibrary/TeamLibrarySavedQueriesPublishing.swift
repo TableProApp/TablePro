@@ -78,7 +78,7 @@ internal enum TeamLibrarySavedQueriesPublishing {
     }
 }
 
-// File > Publish Saved Queries to Team, one row per team this account writes, filled when it opens.
+// File > Publish Saved Queries to Team, one row per team that takes changes from this account, filled when it opens.
 @MainActor
 internal final class TeamPublishMenuDelegate: NSObject, NSMenuDelegate {
     private let teams: @MainActor () -> [TeamLibraryTeam]
@@ -88,8 +88,7 @@ internal final class TeamPublishMenuDelegate: NSObject, NSMenuDelegate {
     }
 
     internal static func writableTeams() -> [TeamLibraryTeam] {
-        guard FeatureAccess.shared.isAvailable(.teamLibrary) else { return [] }
-        return TeamLibrary.shared.writableTeams
+        TeamLibrary.shared.publishableTeams
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {

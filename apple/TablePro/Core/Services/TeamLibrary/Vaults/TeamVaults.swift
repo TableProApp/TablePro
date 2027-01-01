@@ -41,10 +41,12 @@ internal final class TeamVaults: ObservableObject {
     @Published private(set) var pausedTeams: Set<String> = []
     // Why the latest read of a team's list failed.
     @Published private(set) var failures: [String: String] = [:]
+    // Teams whose list was asked for and answered, a failure included.
+    @Published private(set) var answered: Set<String> = []
     let service: any TeamVaultsService
     // Such a sign-in changes no vault, and the server gives it no names.
     private let signedInWithLicenseKey: @MainActor () -> Bool
-    // False once no plan gives this account the library: nothing of it is read then.
+    // False once no plan gives this account the library: it only reads then.
     private let hasLibrary: @MainActor () -> Bool
     private let now: @MainActor () -> Date
     private var reads: [String: Int] = [:]
@@ -158,6 +160,7 @@ internal final class TeamVaults: ObservableObject {
         do {
             loaded = try await service.teamVaults(team: teamID)
         } catch {
+            if started == signIn { noteAnswer(teamID) }
             guard case .Failed(let info)? = error as? CoreError, info.code == "sync.not_found" else {
                 if started == signIn, reads[teamID] == read {
                     failures[teamID] = VaultText.failure(error)
@@ -173,7 +176,13 @@ internal final class TeamVaults: ObservableObject {
         if reads[teamID] == read, lists[teamID] != loaded {
             lists[teamID] = loaded
         }
+        noteAnswer(teamID)
         return loaded
+    }
+
+    private func noteAnswer(_ teamID: String) {
+        guard !answered.contains(teamID) else { return }
+        answered.insert(teamID)
     }
 
     func follow(_ scopes: [TeamLibraryScope]) {
@@ -183,6 +192,7 @@ internal final class TeamVaults: ObservableObject {
             teamsWithVaults = []
             lists = [:]
             failures = [:]
+            answered = []
             teams = []
             pausedTeams = []
             readAt = [:]

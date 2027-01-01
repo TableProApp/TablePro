@@ -74,6 +74,17 @@ struct TeamEncryptionModelTests {
         #expect(try await !rig(F.status(state), role: .admin).model.canTurnOn)
     }
 
+    @Test("Once the plan ended nobody turns encryption on")
+    func endedPlanTurnsNothingOn() async throws {
+        let rig = try await rig(F.status(.off(requiredAfter: nil)))
+        #expect(rig.model.canTurnOn)
+        rig.fixture.engine.hold(statuses: [TeamScopeStatusInfo(
+            teamId: TeamLibraryFixture.team, lastSyncedMs: nil, pullOnly: true, writeForbidden: false, problem: nil
+        )])
+        await rig.fixture.library.refresh()
+        #expect(!rig.model.canTurnOn)
+    }
+
     @Test("Nothing offers turning on before the team's state is read")
     func unreadStateOffersNothing() async throws {
         let model = try await rig(.unknown).model

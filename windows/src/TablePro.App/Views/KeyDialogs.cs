@@ -768,10 +768,13 @@ internal static class KeyDialogs
         string title,
         string message,
         string action,
-        string automationId)
+        string automationId,
+        Workbench? workbench = null,
+        string? vault = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         var dialog = Dialog(owner, automationId);
+        using var guard = workbench is null ? null : new SessionGuard(workbench, dialog, vault);
         dialog.Title = title;
         dialog.Content = Paragraph(message);
         dialog.PrimaryButtonText = action;
@@ -806,13 +809,17 @@ internal static class KeyDialogs
         private readonly Workbench _workbench;
         private readonly ContentDialog _dialog;
         private readonly string? _session;
+        private readonly string? _vault;
 
-        public SessionGuard(Workbench workbench, ContentDialog dialog)
+        // With a vault the dialog also closes once this account no longer has that vault.
+        public SessionGuard(Workbench workbench, ContentDialog dialog, string? vault = null)
         {
             _workbench = workbench;
             _dialog = dialog;
             _session = workbench.SignInSession;
+            _vault = vault;
             workbench.AccountChanged += OnAccountChanged;
+            workbench.TeamLibraryChanged += OnLibraryChanged;
         }
 
         public Task<IKeyFlows> FlowsAsync() => _workbench.SignInSession == _session
@@ -823,7 +830,19 @@ internal static class KeyDialogs
             ? _workbench.Sync.GetTeamCallsAsync()
             : Task.FromException<ITeamCalls>(new TableProException(KeyErrors.Changed));
 
-        public void Dispose() => _workbench.AccountChanged -= OnAccountChanged;
+        public void Dispose()
+        {
+            _workbench.AccountChanged -= OnAccountChanged;
+            _workbench.TeamLibraryChanged -= OnLibraryChanged;
+        }
+
+        private void OnLibraryChanged(object? sender, EventArgs e)
+        {
+            if (_vault is { } vault && _workbench.TeamLibrary.Team(vault) is null)
+            {
+                _dialog.Hide();
+            }
+        }
 
         private void OnAccountChanged(object? sender, EventArgs e)
         {

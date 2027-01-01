@@ -377,6 +377,26 @@ struct AccountServicesTests {
         try await waitUntil { fixture.access.check(.iCloudSync) == .expired }
     }
 
+    @Test("A plan that ends early leaves the server's answer standing for its 14 days, and a clock set later ends it at once")
+    func answerOutlastsThePlan() async throws {
+        let clock = TestNow(Date(timeIntervalSince1970: 1_800_000_000))
+        let fixture = try AccountFixture(now: { clock.value })
+        await fixture.server.set { $0.entitlementLifetime = 4 * 24 * 60 * 60 }
+        fixture.services.start()
+        defer { fixture.services.stop() }
+        try await fixture.signIn()
+
+        await fixture.clock.waitUntilSleeping()
+        clock.value = clock.value.addingTimeInterval(5 * 24 * 60 * 60)
+        fixture.clock.advance(by: .seconds(5 * 24 * 60 * 60))
+        try await waitUntil { fixture.access.check(.iCloudSync) == .expired }
+        #expect(fixture.access.state.answerStands)
+
+        clock.value = clock.value.addingTimeInterval(10 * 24 * 60 * 60)
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        try await waitUntil { !fixture.access.state.answerStands }
+    }
+
     @Test("Past a company license's grace the gate keeps only the Team Library, without another call to the core")
     func gateFollowsTheLicenseGrace() async throws {
         let clock = TestNow(Date(timeIntervalSince1970: 1_800_000_000))
