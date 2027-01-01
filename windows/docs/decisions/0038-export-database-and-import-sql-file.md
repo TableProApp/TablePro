@@ -32,8 +32,8 @@ The core writes a whole database or schema as one SQL file and runs such a file 
 
 - Database > Back up database... and Restore database..., and the same two in the menu of a file connection's folders, where the engine copies its file (`DatabaseEngine.BacksUpToFile`). Restore is off on a read-only connection and under Safe Mode's Read-only, which the core refuses too.
 - The save picker offers the database's own name with the date. The open picker takes any file, since a backup can have any suffix and the core checks what it holds before it writes.
-- One question before a restore, at every Safe Mode level. It names the connection, the path of the file that is replaced and the backup, and Enter cancels.
-- The backup is written into the open file, so every tab and window stays on it. The tree and every table tab then read again, and a tab with edits comes forward and asks about them.
+- One question before a restore, at every Safe Mode level. It names the connection, the path of the file that is replaced and the backup, says when unsaved changes to tables or waiting Truncate and Drop changes are discarded, and Enter cancels.
+- The backup is written into the open file, so every tab and window stays on it. What waited for the old database never reaches the restored one: once the restore worked, this window's row edits, structure drafts and waiting Truncate and Drop changes are dropped without another question (`WorkspaceTabs.RestoreAsync`), and the tree and every table tab read again. A query's text and a new table's draft stay. A restore that stopped or failed left the old data, so everything waiting stays too.
 
 ## Rationale
 

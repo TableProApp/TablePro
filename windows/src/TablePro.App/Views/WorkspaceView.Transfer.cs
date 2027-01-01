@@ -103,7 +103,8 @@ public sealed partial class WorkspaceView
         Activity.ShowRunning(Strings.Format("RestoreRunning", name));
         try
         {
-            await session.RestoreFromFileAsync(path, restoring.Token).ConfigureAwait(true);
+            await _tabManager.RestoreAsync(() => session.RestoreFromFileAsync(path, restoring.Token), _pending)
+                .ConfigureAwait(true);
             Activity.ShowEnded(InfoBarSeverity.Success, Strings.Format("RestoreDone", name));
         }
         catch (OperationCanceledException)
@@ -257,7 +258,7 @@ public sealed partial class WorkspaceView
     }
 
     // A SQL file or a restore can change anything, so the tree and every table tab read the catalog again. A tab with
-    // edits asks about them first, and comes forward so that the question is over its own rows.
+    // edits asks about them first, and comes forward so that the question is over its own rows; a restore left none.
     private async Task ReadEverythingAgainAsync()
     {
         await RefreshAsync().ConfigureAwait(true);
@@ -349,20 +350,29 @@ public sealed partial class WorkspaceView
     }
 
     // The whole path, since a connection's name can be that of several files.
-    private async Task<bool> ConfirmRestoreAsync(DatabaseSession session, string backup) =>
-        await WindowDialogs.ShowAsync(
+    private async Task<bool> ConfirmRestoreAsync(DatabaseSession session, string backup)
+    {
+        var content = new StackPanel { Spacing = 12 };
+        content.Children.Add(RestoreText(Strings.Format("RestoreConfirmBody", session.FilePath ?? session.Name, backup)));
+        var discarded = FileBackupPlan.RestoreDiscardKeys(_tabManager.HasDatabaseChanges, !_pending.IsEmpty);
+        if (discarded.Count > 0)
+        {
+            content.Children.Add(RestoreText(Strings.Sentences([.. discarded.Select(key => Strings.Get(key))])));
+        }
+
+        return await WindowDialogs.ShowAsync(
             new ContentDialog
             {
                 RequestedTheme = ActualTheme,
                 Title = Strings.Format("RestoreConfirmTitle", session.Name),
-                Content = new TextBlock
-                {
-                    Text = Strings.Format("RestoreConfirmBody", session.FilePath ?? session.Name, backup),
-                    TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
-                },
+                Content = content,
                 PrimaryButtonText = Strings.Get("RestoreConfirmAction"),
                 CloseButtonText = Strings.Get("Cancel"),
                 DefaultButton = ContentDialogButton.Close,
             },
             this).ConfigureAwait(true) == ContentDialogResult.Primary;
+    }
+
+    private static TextBlock RestoreText(string text) =>
+        new() { Text = text, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap };
 }

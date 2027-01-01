@@ -226,6 +226,18 @@ public sealed class DatabaseTransferTests
         Assert.Equal(key, FileBackupPlan.RestoreErrorKey(Failure(code, "backup.db", io), "backup.db"));
 
     [Fact]
+    public void TheRestoreQuestionSaysWhatIsDiscardedOnlyWhenSomethingWaits()
+    {
+        Assert.Empty(FileBackupPlan.RestoreDiscardKeys(tableChanges: false, objectChanges: false));
+        Assert.Equal(
+            ["RestoreDiscardsTableChanges", "RestoreDiscardsObjectChanges"],
+            FileBackupPlan.RestoreDiscardKeys(tableChanges: true, objectChanges: true));
+        Assert.Equal(
+            ["RestoreDiscardsObjectChanges"],
+            FileBackupPlan.RestoreDiscardKeys(tableChanges: false, objectChanges: true));
+    }
+
+    [Fact]
     public void AFailureThatNamesTheDatabaseIsNotSaidOfTheBackup()
     {
         Assert.Null(FileBackupPlan.BackupErrorKey(Failure("driver.file_not_found", "shop.db"), "backup.db"));

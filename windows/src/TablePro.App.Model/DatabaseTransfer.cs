@@ -233,6 +233,13 @@ public static class FileBackupPlan
         };
     }
 
+    // What the restore question says is discarded; none when nothing waits.
+    public static IReadOnlyList<string> RestoreDiscardKeys(bool tableChanges, bool objectChanges) =>
+    [
+        .. tableChanges ? ["RestoreDiscardsTableChanges"] : Array.Empty<string>(),
+        .. objectChanges ? ["RestoreDiscardsObjectChanges"] : Array.Empty<string>(),
+    ];
+
     public static string? RestoreErrorKey(CoreError error, string source)
     {
         ArgumentNullException.ThrowIfNull(error);

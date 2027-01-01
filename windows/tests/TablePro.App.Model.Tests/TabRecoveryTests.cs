@@ -49,6 +49,18 @@ public sealed class TabRecoveryTests
     }
 
     [Fact]
+    public async Task ARestoreDropsRecoveredChangesNoPageHasTaken()
+    {
+        var tab = Restored(new SavedEdits { Rows = [new SavedRowEdit { Key = Key("r9c0"), Cells = Name("waited") }] });
+        Assert.True(tab.HasDatabaseChanges);
+
+        await tab.DropDatabaseChangesAsync();
+
+        Assert.False(tab.HasDatabaseChanges);
+        Assert.Null(tab.Snapshot().Edits);
+    }
+
+    [Fact]
     public async Task ARecoveredChangeTheReadAfterASavePutsBackIsAskedAboutBeforeTheReloadGoesOn()
     {
         var tab = Restored(new SavedEdits { Rows = [new SavedRowEdit { Key = Key("r9c0"), Cells = Name("waited") }] });

@@ -19,6 +19,13 @@ public interface IWorkspaceTab
     // Asks about unsaved changes before a close and may save them, unless offerSave is off; false keeps the tab.
     Task<bool> ConfirmCloseAsync(bool offerSave);
 
+    // Unsaved changes to what the database holds: rows, a result's rows, a table's structure. Not a query's text or a
+    // new table's draft.
+    bool HasDatabaseChanges => false;
+
+    // Without asking: the database they were made to is gone.
+    Task DropDatabaseChangesAsync() => Task.CompletedTask;
+
     SessionTab Snapshot();
 
     // For the session's own writes alone: what an end without a close would lose, which a relaunch brings back.
@@ -155,6 +162,24 @@ public sealed class WorkspaceTabs<TItem>
             _closing.Remove(item);
             EndClosing(removed);
         }
+    }
+
+    public bool HasDatabaseChanges =>
+        _view.Items.Select(_view.ContentOf).OfType<IWorkspaceTab>().Any(tab => tab.HasDatabaseChanges);
+
+    // What waited for the old database must never reach the restored one. A restore that stopped or failed throws, and
+    // left the old data, so its changes stay.
+    public async Task RestoreAsync(Func<Task> restore, PendingCatalogChanges pending)
+    {
+        ArgumentNullException.ThrowIfNull(restore);
+        ArgumentNullException.ThrowIfNull(pending);
+        await restore().ConfigureAwait(true);
+        pending.Clear();
+        _closed.DropEdits();
+        // All at once, so that no tab can still save while another waits for a save of its own to end.
+        await Task.WhenAll(
+                _view.Items.Select(_view.ContentOf).OfType<IWorkspaceTab>().Select(tab => tab.DropDatabaseChangesAsync()).ToList())
+            .ConfigureAwait(true);
     }
 
     // A held transaction or unsaved changes not answered for yet.

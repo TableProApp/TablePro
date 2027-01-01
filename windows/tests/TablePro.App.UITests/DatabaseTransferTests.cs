@@ -82,7 +82,9 @@ public sealed partial class ShellTests
         using var app = AppSession.Launch(theme);
         app.OpenSampleFromHelp();
         var tree = app.Find("ObjectTree");
-        app.FindByName("Genre", tree);
+        app.Click(app.FindByName("Genre", tree), () => app.TryFind("TableStatus") is not null);
+        var grid = app.Find("ResultsGrid");
+        var stored = app.WaitForCell(grid, 0, 1, value => value.Length > 0);
 
         OpenDatabaseMenuItem(app, "MenuBackUpDatabase", () => FileDialog(app) is not null);
         var written = Path.Combine(app.DataFolder, "copy.db");
@@ -92,13 +94,21 @@ public sealed partial class ShellTests
         var backup = Path.Combine(app.DataFolder, "copy.bak");
         File.Move(written, backup);
 
+        app.Click(CellOf(grid, 0, 1));
+        app.Chord(() => GridEditor(grid) is not null, VirtualKeyShort.F2);
+        Keyboard.Type("Not in the backup");
+        app.Chord(() => GridEditor(grid) is null, VirtualKeyShort.RETURN);
+        Assert.Equal("edited", ItemStatusOf(grid, 0, 1));
+
         OpenDatabaseMenuItem(app, "MenuRestoreDatabase", () => FileDialog(app) is not null);
         OpenInFileDialog(app, backup);
         app.FindByName("Restore “Chinook (Sample)”?");
+        app.FindByName("Unsaved changes in open tables will be discarded.");
         app.Screenshot("397-restore-database-question");
         app.PressDialogButton("Restore");
         app.FindByName("Restored from copy.bak", app.Find("ExportBar"));
         app.FindByName("Genre", tree);
+        app.WaitForCell(app.Find("ResultsGrid"), 0, 1, value => value == stored);
         app.Screenshot("398-database-restored");
     }
 }

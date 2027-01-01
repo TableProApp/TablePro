@@ -12766,6 +12766,12 @@ New fingerprint: {2}</value>
   <data name="RestoreConfirmBody" xml:space="preserve">
     <value>Everything in {0} will be replaced with what {1} holds. This can't be undone.</value>
   </data>
+  <data name="RestoreDiscardsTableChanges" xml:space="preserve">
+    <value>Unsaved changes in open tables will be discarded.</value>
+  </data>
+  <data name="RestoreDiscardsObjectChanges" xml:space="preserve">
+    <value>Truncate and Drop changes that wait for Save will be discarded.</value>
+  </data>
   <data name="RestoreConfirmAction" xml:space="preserve">
     <value>Restore</value>
   </data>
