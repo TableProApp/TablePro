@@ -411,6 +411,14 @@ pub fn team_copy_destination(fields_json: String) -> Result<String, CoreError> {
     Ok(destination(Kind::LibraryConnection, &SecretKind::Password, &fields).to_string())
 }
 
+// Whether a connection made from a team's copy uses the member `pointer` names, a JSON Pointer as
+// `FieldApprovalInfo.field` gives it, with the JSON text `value`. A list's members are asked for by the list's pointer,
+// any index and their name.
+#[uniffi::export]
+pub fn team_copy_reads(pointer: String, value: String) -> bool {
+    serde_json::from_str(&value).is_ok_and(|value| tablepro_sync::adapters::library::team_copy_reads(&pointer, &value))
+}
+
 fn local_uses(
     record: LibraryConnectionRecord,
     file_based: Option<bool>,
@@ -1064,6 +1072,13 @@ mod tests {
             team_copy_destination("[]".to_owned()).unwrap_err().code(),
             "sync.team_library.malformed"
         );
+    }
+
+    #[test]
+    fn a_member_no_team_copy_uses_and_text_that_is_no_json_are_not_read() {
+        assert!(team_copy_reads("/host".to_owned(), "\"db\"".to_owned()));
+        assert!(!team_copy_reads("/sshProfileId".to_owned(), "\"x\"".to_owned()));
+        assert!(!team_copy_reads("/host".to_owned(), "db".to_owned()));
     }
 
     // A team's connection reads as a library connection; a folder or a query carries none.

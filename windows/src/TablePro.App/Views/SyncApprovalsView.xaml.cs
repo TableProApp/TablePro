@@ -271,7 +271,7 @@ public sealed partial class SyncApprovalsView : UserControl
                 stacked.Children.Add(new FontIcon { Glyph = "\uE74B", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left });
             }
 
-            stacked.Children.Add(Block(row.To));
+            stacked.Children.Add(Block(row.To, row.Unused));
             if (ApprovalText.Note(row) is { } below)
             {
                 stacked.Children.Add(Text(below, code: false));
@@ -287,7 +287,7 @@ public sealed partial class SyncApprovalsView : UserControl
             line.Inlines.Add(new Run { Text = Arrow });
         }
 
-        line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To) });
+        line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To, row.Unused) });
         if (ApprovalText.Note(row) is { } note)
         {
             line.Inlines.Add(new LineBreak());
@@ -297,9 +297,9 @@ public sealed partial class SyncApprovalsView : UserControl
         return line;
     }
 
-    private static FrameworkElement Block(ApprovalValue value)
+    private static FrameworkElement Block(ApprovalValue value, ApprovalUnused? unused = null)
     {
-        if (value is ApprovalValue.Lines lines)
+        if (unused is null && value is ApprovalValue.Lines lines)
         {
             var list = new StackPanel { Spacing = 2 };
             foreach (var item in lines.Items)
@@ -310,7 +310,7 @@ public sealed partial class SyncApprovalsView : UserControl
             return list;
         }
 
-        return Text(ApprovalText.Value(value), code: value is ApprovalValue.Code);
+        return Text(ApprovalText.Value(value, unused), code: value is ApprovalValue.Code);
     }
 
     private static TextBlock Text(string text, bool code)
