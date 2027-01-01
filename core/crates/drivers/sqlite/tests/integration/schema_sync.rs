@@ -8,7 +8,6 @@ use tablepro_core::schema_diff::{
     SchemaDiff, SchemaDiffOptions, SchemaSide, SyncAction, SyncRefusal, SyncStep, TableDiffStatus, diff_schemas,
     plan_schema_sync,
 };
-
 use tablepro_core::{Connection, EditorSession, EditorSessionOptions, RunOptions, UserSql, Value};
 use tablepro_sqlite_dialect::{SqliteDialect, SqliteVersion};
 use tokio_util::sync::CancellationToken;

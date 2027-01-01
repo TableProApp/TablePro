@@ -25,7 +25,7 @@ const FOREIGN_KEY_CHECK: &str = "PRAGMA foreign_key_check";
 
 const SCRIPT_HEAD: &str = "\
 -- Run this with no transaction open, and stop at the first error. In sqlite3, run .bail on first.
--- After an error, run ROLLBACK and then PRAGMA foreign_keys = ON. Nothing has changed then.";
+-- After an error before COMMIT, run ROLLBACK and then PRAGMA foreign_keys = ON. Nothing has changed then.";
 
 const STEPS_HEAD: &str = "\
 -- Run these one at a time and stop at the first error.
