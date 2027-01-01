@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid, uuid_to_wire};
-use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey};
+use tablepro_sync::api::key_flows::{AccountFlows, ShownAs, TeamFlows, VaultKey};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::TeamLibraryControl;
 use tablepro_sync::api::transport::TransportError;
@@ -60,7 +60,11 @@ async fn team_before_the_owner_has_keys() -> Team {
 
 async fn compare(device: &Device, account: AccountId) {
     let shown = device.keys.fingerprint(account).await.unwrap();
-    device.keys.words_compared(account, shown.ik).await.unwrap();
+    device
+        .keys
+        .words_compared(account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
 }
 
 async fn holds(device: &Device, vault: TeamId) -> bool {
@@ -89,7 +93,7 @@ async fn a_vault_made_here_gets_its_key_and_whoever_was_compared_gets_it_with_th
     let added = t
         .maker
         .sync
-        .put_vault_person(vault, t.other.account, Role::Editor)
+        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     assert_eq!(added, VaultAdded::KeyFollows);
@@ -102,6 +106,90 @@ async fn a_vault_made_here_gets_its_key_and_whoever_was_compared_gets_it_with_th
     assert!(vaults(&t.other, t.id).await.contains(&(vault, "Payments".to_owned())));
 }
 
+fn shown(name: &str, email: &str) -> ShownAs {
+    ShownAs {
+        name: Some(name.to_owned()),
+        email: Some(email.to_owned()),
+    }
+}
+
+// The server says whom an account belongs to, so it could show one this person compared under someone else's name.
+#[tokio::test]
+async fn someone_compared_under_another_name_is_compared_again_before_they_get_the_key() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    let who = t.other.account;
+    let ik = t.maker.keys.fingerprint(who).await.unwrap().ik;
+    let (cafe, bob) = (
+        shown("Ana Caf\u{e9}", "ana@example.com"),
+        shown("Bob", "bob@example.com"),
+    );
+    t.maker.keys.words_compared(who, ik, cafe.clone()).await.unwrap();
+    let put = |name| t.maker.sync.put_vault_person(vault, who, Role::Editor, name);
+
+    for other in [
+        bob.clone(),
+        shown("Ana Caf\u{e9}", "bob@example.com"),
+        shown("Bob", "ana@example.com"),
+        ShownAs::default(),
+    ] {
+        assert_eq!(put(other.clone()).await.unwrap(), VaultAdded::Confirm, "{other:?}");
+        t.maker.pass().await;
+        let refused = t.maker.keys.confirm_member(vault, who, other).await;
+        assert_eq!(refused.unwrap_err().code(), "sync.name_changed");
+        t.other.pass().await;
+        assert!(!holds(&t.other, vault).await);
+    }
+    let words = t.maker.keys.fingerprint(who).await.unwrap();
+    assert_eq!(words.compared_as, Some(cafe));
+
+    t.maker.keys.words_compared(who, ik, bob.clone()).await.unwrap();
+    t.maker.keys.confirm_member(vault, who, bob.clone()).await.unwrap();
+    t.other.pass().await;
+    assert!(holds(&t.other, vault).await);
+    assert_eq!(t.maker.keys.fingerprint(who).await.unwrap().compared_as, Some(bob));
+}
+
+// The key hasn't gone yet, so the later answer counts.
+#[tokio::test]
+async fn someone_put_in_again_under_another_name_waits_for_the_words() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    let who = t.other.account;
+    let ik = t.maker.keys.fingerprint(who).await.unwrap().ik;
+    let (ana, bob) = (shown("Ana", "ana@example.com"), shown("Bob", "bob@example.com"));
+    t.maker.keys.words_compared(who, ik, ana.clone()).await.unwrap();
+    let put = |name| t.maker.sync.put_vault_person(vault, who, Role::Editor, name);
+
+    assert_eq!(put(ana).await.unwrap(), VaultAdded::KeyFollows);
+    assert_eq!(put(bob).await.unwrap(), VaultAdded::Confirm);
+    t.maker.pass().await;
+    t.other.pass().await;
+
+    assert!(!holds(&t.other, vault).await);
+}
+
+#[tokio::test]
+async fn the_same_name_typed_another_way_asks_nothing() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    t.maker.pass().await;
+    let who = t.other.account;
+    let ik = t.maker.keys.fingerprint(who).await.unwrap().ik;
+    let compared = shown("Ana Caf\u{e9}", "ana@example.com");
+    t.maker.keys.words_compared(who, ik, compared).await.unwrap();
+
+    let now = shown(" Ana Cafe\u{301} ", " Ana@Example.com");
+    let added = t.maker.sync.put_vault_person(vault, who, Role::Editor, now).await;
+
+    assert_eq!(added.unwrap(), VaultAdded::KeyFollows);
+}
+
 // Whoever nobody compared waits for the person, and so does one whose words stopped matching before the pass.
 #[tokio::test]
 async fn someone_not_compared_waits_to_be_confirmed() {
@@ -109,7 +197,11 @@ async fn someone_not_compared_waits_to_be_confirmed() {
     compare(&t.maker, t.owner.account).await;
     let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
     t.maker.pass().await;
-    let put = || t.maker.sync.put_vault_person(vault, t.other.account, Role::Editor);
+    let put = || {
+        t.maker
+            .sync
+            .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
+    };
 
     assert_eq!(put().await.unwrap(), VaultAdded::Confirm);
     t.maker.pass().await;
@@ -136,7 +228,11 @@ async fn someone_put_in_before_the_key_starts_gets_it_too() {
     compare(&t.maker, t.owner.account).await;
     compare(&t.maker, t.other.account).await;
     let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
-    let put = |role| t.maker.sync.put_vault_person(vault, t.other.account, role);
+    let put = |role| {
+        t.maker
+            .sync
+            .put_vault_person(vault, t.other.account, role, ShownAs::default())
+    };
 
     assert_eq!(put(Role::Editor).await.unwrap(), VaultAdded::KeyFollows);
     let risk = t.maker.sync.vault_removal_risk(vault, t.other.account).await.unwrap();
@@ -164,12 +260,12 @@ async fn someone_taken_out_again_gets_no_key_by_itself() {
     let (maker, owner) = (&t.maker.sync, &t.owner.sync);
 
     maker
-        .put_vault_person(vault, t.other.account, Role::Editor)
+        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     maker.remove_vault_person(vault, t.other.account, false).await.unwrap();
     owner
-        .put_vault_person(vault, t.other.account, Role::Editor)
+        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     for device in [&t.maker, &t.maker, &t.other] {
@@ -188,7 +284,9 @@ async fn someone_another_admin_took_out_gets_no_key_by_itself_once_back() {
     t.maker.pass().await;
     t.owner.pass().await;
     let put = async |device: &Device| {
-        let put = device.sync.put_vault_person(vault, t.other.account, Role::Editor);
+        let put = device
+            .sync
+            .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default());
         put.await.unwrap()
     };
 
@@ -218,14 +316,14 @@ async fn someone_taken_out_with_the_answer_lost_gets_no_key_by_itself() {
     let maker = &t.maker.sync;
 
     maker
-        .put_vault_person(vault, t.other.account, Role::Editor)
+        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     t.maker.wire.lose_next_removal();
     assert!(maker.remove_vault_person(vault, t.other.account, false).await.is_err());
     t.owner
         .sync
-        .put_vault_person(vault, t.other.account, Role::Editor)
+        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     for device in [&t.maker, &t.maker, &t.other] {
@@ -246,14 +344,18 @@ async fn someone_put_back_after_the_key_changed_is_not_said_to_have_it() {
         t.owner.pass().await;
         t.owner
             .sync
-            .put_vault_person(vault, t.other.account, Role::Editor)
+            .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
             .await
             .unwrap();
         for device in [&t.owner, &t.other, &t.maker] {
             device.pass().await;
         }
         assert!(holds(&t.other, vault).await);
-        let put = |role| t.maker.sync.put_vault_person(vault, t.other.account, role);
+        let put = |role| {
+            t.maker
+                .sync
+                .put_vault_person(vault, t.other.account, role, ShownAs::default())
+        };
         assert_eq!(put(Role::Member).await.unwrap(), VaultAdded::KeyFollows, "a new role");
 
         t.owner
@@ -299,7 +401,7 @@ async fn no_key_is_said_to_follow_while_an_alert_is_open_on_whoever_started_it()
     let added = t
         .owner
         .sync
-        .put_vault_person(vault, t.other.account, Role::Editor)
+        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     assert_eq!(added, VaultAdded::Confirm);
@@ -322,7 +424,11 @@ async fn whoever_waits_for_the_key_is_told_that_taking_someone_out_may_lose_it()
     let refused = t.owner.sync.remove_vault_person(vault, maker, false).await.unwrap_err();
     assert_eq!(refused.code(), "sync.vault_key_at_risk");
 
-    t.maker.sync.put_vault_person(vault, other, Role::Admin).await.unwrap();
+    t.maker
+        .sync
+        .put_vault_person(vault, other, Role::Admin, ShownAs::default())
+        .await
+        .unwrap();
     for device in [&t.maker, &t.other, &t.owner] {
         device.pass().await;
     }
@@ -366,7 +472,11 @@ async fn the_key_changes_right_after_someone_is_taken_out() {
     compare(&t.maker, t.owner.account).await;
     compare(&t.maker, t.other.account).await;
     let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
-    let put = || t.maker.sync.put_vault_person(vault, t.other.account, Role::Editor);
+    let put = || {
+        t.maker
+            .sync
+            .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
+    };
     let version = || async { t.maker.keys.team_keys(vault).await.unwrap().version.unwrap().get() };
     put().await.unwrap();
     for device in [&t.maker, &t.maker, &t.other] {
@@ -402,7 +512,10 @@ async fn two_people_taken_out_at_once_both_lose_the_key() {
     }
     let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
     for one in [&t.other, &fourth] {
-        let put = t.maker.sync.put_vault_person(vault, one.account, Role::Editor);
+        let put = t
+            .maker
+            .sync
+            .put_vault_person(vault, one.account, Role::Editor, ShownAs::default());
         put.await.unwrap();
     }
     for device in [&t.maker, &t.maker, &t.other, &fourth] {
@@ -503,7 +616,7 @@ async fn an_admin_renames_and_takes_people_out_and_the_owner_stays() {
     t.maker.pass().await;
     t.maker
         .sync
-        .put_vault_person(vault, t.other.account, Role::Editor)
+        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     t.maker.pass().await;

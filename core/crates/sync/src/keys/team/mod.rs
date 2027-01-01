@@ -39,7 +39,7 @@ use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{
     HeldEnvelope, HeldRestart, HeldVaultKey, KeyApplied, KeyArrival, OpenedEnvelope, OpenedRecords, RecordToOpen,
-    RecordToSeal, Roster, SealedOut, TeamFlows, TeamKeys, VaultKey, VaultKeyAt,
+    RecordToSeal, Roster, SealedOut, ShownAs, TeamFlows, TeamKeys, VaultKey, VaultKeyAt,
 };
 use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn,
@@ -74,9 +74,9 @@ impl TeamFlows for KeyService {
         self.needs_maker(vault).await
     }
 
-    async fn confirm_once_read(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
+    async fn confirm_once_read(&self, vault: TeamId, account: AccountId, shown_as: ShownAs) -> Result<bool, SyncError> {
         let _serial = self.serialized().await;
-        self.note_added(vault, account).await
+        self.note_added(vault, account, &shown_as).await
     }
 
     async fn people_to_confirm(&self) -> Vec<(TeamId, AccountId)> {
@@ -103,8 +103,16 @@ impl TeamFlows for KeyService {
         self.publish_certificates(team, false).await
     }
 
-    async fn confirm_member(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
+    async fn confirm_member(&self, team: TeamId, account: AccountId, shown_as: ShownAs) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
+        let mut txn = self.begin().await?;
+        if self
+            .compared_under_another_name(txn.as_mut(), account, &shown_as)
+            .await?
+        {
+            return Err(SyncError::NameChanged);
+        }
+        drop(txn);
         let confirmed = self.confirm(team, account).await?;
         if confirmed == Confirmed::Stays {
             return Ok(());

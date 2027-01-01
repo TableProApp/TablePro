@@ -180,6 +180,9 @@ fn hash_change(hasher: &mut Sha256, change: &Change) {
         }
         ChangeOp::Delete => framed(hasher, b"delete"),
     }
+    if change.keep_replaced {
+        framed(hasher, b"keep_replaced");
+    }
 }
 
 // The request a batch sends: the epoch and each change. A rebuilt batch reuses its key only when this matches.
@@ -559,6 +562,9 @@ impl ServiceSync {
         let mut left_drops = Vec::new();
         // A team this device can't rotate yet is as due as one the server says is (0108).
         let unrotated = self.waits_for_rotation(scope).await?;
+        // A next version that waits for the person to compare words ends this one just the same (0064).
+        let words_wait = self.waits_for_words(scope).await?;
+        let passwords_wait = unrotated || words_wait || self.hooks.holds_secrets(scope);
         for adapter in self.adapters.in_scope(scope) {
             let kind = adapter.kind();
             let sealed = super::sealed::is_sealed(scope, &KindName::of(kind));
@@ -671,8 +677,12 @@ impl ServiceSync {
                     .map(|id| RecordKey::new(scope, kind, id.clone())),
             );
             refusals.drop_unless(&refused, scope, kind, named.as_ref(), &standing);
-            if unrotated && kind == Kind::LibraryConnection {
+            if passwords_wait && kind == Kind::LibraryConnection {
                 self.hold_for_passwords(ctx, row, &mut pending).await?;
+            }
+            // A deletion has nothing sealed in it.
+            if words_wait && kind == Kind::SecretEnvelope {
+                pending.retain(|pending| pending.op == PendingOp::Delete);
             }
             if kind == Kind::HistoryEntry {
                 out.extend(self.sealed(ctx, pending).await?);
@@ -1071,7 +1081,13 @@ impl ServiceSync {
         epoch: EpochId,
         batch: &[Pending],
     ) -> Result<Sent, SyncError> {
-        let changes: Vec<Change> = batch.iter().map(Pending::change).collect();
+        let changes: Vec<Change> = batch
+            .iter()
+            .map(|pending| Change {
+                keep_replaced: ctx.keep_replaced.contains(&pending.key),
+                ..pending.change()
+            })
+            .collect();
         let proof = self.push_proof().await?;
         let digest = request_digest(epoch, &changes);
         let retention_ms = i64::try_from(ctx.body.idempotency_retention_secs.saturating_mul(1_000)).unwrap_or(i64::MAX);
@@ -1212,6 +1228,7 @@ impl ServiceSync {
                 ChangeOutcome::Applied { tag, service } => {
                     ctx.report.pushed += 1;
                     refusals.drops.push(pending.key.clone());
+                    self.restore_landed(&pending.key);
                     let create_once = kind.is_some_and(Kind::is_create_once);
                     match (&pending.op, tag) {
                         (PendingOp::Write { fields, .. }, Some(tag)) => puts.push(BaseRow {

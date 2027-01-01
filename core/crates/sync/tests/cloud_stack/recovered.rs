@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
-use tablepro_sync::api::key_flows::TeamFlows;
+use tablepro_sync::api::key_flows::{ShownAs, TeamFlows};
 use tablepro_sync::api::state::KeyVersionState;
 use tablepro_sync::api::team_library::{TeamConnection, TeamEdit, TeamLibraryControl, TeamPublish, TeamQuery};
 use uuid::Uuid;
@@ -99,7 +99,7 @@ async fn the_old_computer_confirms_nobody(team: &Rehearsal, new: &Computer, befo
         let refused = team
             .ana
             .keys()
-            .confirm_member(team.team, teammate.account_id())
+            .confirm_member(team.team, teammate.account_id(), ShownAs::default())
             .await
             .expect_err("a confirmation that would change nothing");
         assert_eq!(refused.code(), "sync.team_key_change_first", "{refused:?}");
@@ -300,7 +300,10 @@ async fn a_restore_that_undoes_two_key_changes_needs_a_new_recovery_key() {
     let everyone = [&new, &team.ben, &team.chi];
     settle(&everyone).await;
     for teammate in teammates {
-        let confirmed = new.keys().confirm_member(team.team, teammate.account_id()).await;
+        let confirmed = new
+            .keys()
+            .confirm_member(team.team, teammate.account_id(), ShownAs::default())
+            .await;
         confirmed.expect("the member confirmed");
     }
     settle(&everyone).await;

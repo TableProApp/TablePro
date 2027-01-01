@@ -287,7 +287,8 @@ public sealed class TeamKeysTests
         Assert.True(accepted);
         Assert.Equal(
             [
-                $"team keys {Team}", "notices", $"credentials {Team}", "accept change B IK True", $"confirm {Team} B",
+                $"team keys {Team}", "notices", $"credentials {Team}", "accept change B IK True as B",
+                $"confirm {Team} B as B",
                 $"team keys {Team}", "notices", $"credentials {Team}",
             ],
             _calls.Calls);
@@ -325,7 +326,7 @@ public sealed class TeamKeysTests
         Assert.True(await admin.WordsDifferAsync("A", shown));
 
         Assert.Equal(
-            ["words match A their-ik", $"confirm {Team} A", "words match A their-ik", "words differ A their-ik"],
+            ["words match A their-ik as A", $"confirm {Team} A as A", "words match A their-ik as A", "words differ A their-ik"],
             _calls.Calls.Where(call => call.StartsWith("words", StringComparison.Ordinal)
                 || call.StartsWith("confirm", StringComparison.Ordinal)));
     }

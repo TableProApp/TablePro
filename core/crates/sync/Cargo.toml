@@ -18,6 +18,7 @@ chrono.workspace = true
 aws-lc-rs.workspace = true
 hex.workspace = true
 httpdate.workspace = true
+percent-encoding.workspace = true
 reqwest.workspace = true
 secrecy.workspace = true
 serde.workspace = true
@@ -27,6 +28,7 @@ sqlx = { workspace = true, features = ["migrate", "macros"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tracing.workspace = true
+unicode-normalization.workspace = true
 uuid.workspace = true
 zeroize.workspace = true
 

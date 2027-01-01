@@ -206,9 +206,9 @@ internal final class TeamKeysModel: ObservableObject {
             .confirming(member.account),
             failureTitle: String(format: String(localized: "Couldn't Confirm %@"), member.displayName)
         ) { [service, team] in
-            try await service.wordsCompared(account: member.account, ik: shown.ik)
+            try await service.wordsCompared(account: member.account, ik: shown.ik, shownAs: member.shownAs)
             if shares {
-                try await service.confirmMember(team: team.id, account: member.account)
+                try await service.confirmMember(team: team.id, account: member.account, shownAs: member.shownAs)
             }
         }
     }
@@ -232,9 +232,14 @@ internal final class TeamKeysModel: ObservableObject {
             .accepting(member.account),
             failureTitle: String(format: String(localized: "Couldn't Accept %@'s New Keys"), member.displayName)
         ) { [service, team] in
-            try await service.acceptKeyChange(account: member.account, offeredIk: offeredIk, compared: compared)
+            try await service.acceptKeyChange(
+                account: member.account,
+                offeredIk: offeredIk,
+                compared: compared,
+                shownAs: member.shownAs
+            )
             if reconfirms {
-                try await service.confirmMember(team: team.id, account: member.account)
+                try await service.confirmMember(team: team.id, account: member.account, shownAs: member.shownAs)
             }
         }
     }
@@ -267,7 +272,7 @@ internal final class TeamKeysModel: ObservableObject {
 
     func compareCode(_ text: String, with member: TeamMemberKeys) async -> TeamCodeComparison {
         do {
-            let code = try await service.compareFingerprintQr(account: member.account, text: text)
+            let code = try await service.compareFingerprintQr(account: member.account, text: text, shownAs: member.shownAs)
             await load()
             switch code {
             case .matches: return .matches

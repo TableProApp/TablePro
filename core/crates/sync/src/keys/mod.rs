@@ -701,6 +701,7 @@ pub fn create_change(object: &KeyObject) -> Result<Change, SyncError> {
             patch: fields.clone(),
             fields,
         },
+        keep_replaced: false,
     })
 }
 

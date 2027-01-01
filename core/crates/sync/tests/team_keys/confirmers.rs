@@ -2,7 +2,7 @@
 // whose words didn't match (0056, Pins).
 
 use tablepro_keys::encoding::AccountId;
-use tablepro_sync::api::key_flows::{AccountFlows, MemberKeyStatus, ResetFlows, ScannedCode, TeamFlows};
+use tablepro_sync::api::key_flows::{AccountFlows, MemberKeyStatus, ResetFlows, ScannedCode, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 
 use super::flows::{Team, created, team_pass};
@@ -52,13 +52,22 @@ async fn a_person_whose_words_differed_is_not_confirmed_until_a_later_comparison
     owner.account_words_differ(editor, shown.ik).await.unwrap();
     team_pass(&t.owner, t.team).await;
     let differed = status(&t, editor).await;
-    let refused = owner.confirm_member(t.team, editor).await;
-    owner.words_compared(editor, shown.ik).await.unwrap();
+    let refused = owner.confirm_member(t.team, editor, ShownAs::default()).await;
+    owner
+        .words_compared(editor, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
     let matched = status(&t, editor).await;
-    let scanned = owner.compare_qr(editor, code_of_no_one()).await.unwrap();
+    let scanned = owner
+        .compare_qr(editor, code_of_no_one(), ShownAs::default())
+        .await
+        .unwrap();
     let after_the_scan = status(&t, editor).await;
-    owner.words_compared(editor, shown.ik).await.unwrap();
-    owner.confirm_member(t.team, editor).await.unwrap();
+    owner
+        .words_compared(editor, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
+    owner.confirm_member(t.team, editor, ShownAs::default()).await.unwrap();
 
     assert_eq!(before, MemberKeyStatus::AwaitingConfirmation);
     assert_eq!(differed, MemberKeyStatus::WordsDiffer);

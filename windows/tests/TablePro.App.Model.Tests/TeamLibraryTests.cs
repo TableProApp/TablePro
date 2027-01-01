@@ -330,6 +330,28 @@ public sealed class TeamLibraryTests
     }
 
     [Fact]
+    public async Task AnEndedPlanKeepsWhatIsThereAndTakesNoChange()
+    {
+        _calls.Teams = [Data()];
+        var ended = true;
+        var library = new TeamLibraryModel(
+            () => Task.FromResult<ITeamCalls>(_calls),
+            () => _session,
+            planEnded: () => ended);
+
+        await library.RefreshAsync();
+
+        Assert.NotEmpty(Assert.Single(library.Teams).Queries);
+        Assert.True(library.Teams[0].Paused);
+        Assert.Empty(library.WritableTeams);
+        Assert.False(library.CanEdit(Team));
+
+        ended = false;
+        await library.RefreshAsync();
+        Assert.Single(library.WritableTeams);
+    }
+
+    [Fact]
     public async Task AConflictsOnlyReadNeverDropsAWholeReadUnderWay()
     {
         _calls.Teams = [Data()];

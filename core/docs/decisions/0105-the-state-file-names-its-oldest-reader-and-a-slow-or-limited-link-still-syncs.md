@@ -30,6 +30,7 @@ The R3 review of the engine (2026-11-29) found seven gaps the ADRs left open or 
 - **Format 6** adds `team_scopes`, a team scope's owning team and name (0152), and keeps the oldest reader: 4, or 5 once 0152 raised it.
 - **Format 7** adds `team_joins`, who may hold the version a device joined a team at (0108), and keeps the oldest reader the same way.
 - **Format 8** adds `vault_requests`, the vaults this device was asked to start a key for (0163), and keeps it the same way.
+- **Format 9** adds `compared_names`, the name and email someone was compared under (0160), and keeps it the same way.
 - **Formats 2 and 3.** Format 2 raised the oldest reader to 2 (0066 added columns). A format 3 that only adds a table keeps it at 2. A build before this ADR reads no oldest reader and refuses any newer file, as before.
 
 ### A copy kept on the device meets the server again

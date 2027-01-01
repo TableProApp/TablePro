@@ -6,7 +6,7 @@ use serde_json::json;
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
 use tablepro_records::envelope::SecretKind;
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{DeviceFlows, TeamFlows};
+use tablepro_sync::api::key_flows::{DeviceFlows, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{TeamConnection, TeamLibraryControl, TeamSecret, TeamSecrets};
 use tablepro_sync_testing::service::ScopeOwner;
@@ -73,7 +73,12 @@ async fn mover(world: &World) -> (AccountId, SecretString) {
     let key = old.genesis().await;
     old.pass().await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     old.pass().await;
     share(&old, world, BEFORE, "before").await;
     (account, key)
@@ -109,7 +114,7 @@ async fn an_editor_who_joins_again_shares_once_the_owner_confirms_them() {
         world
             .owner
             .keys
-            .confirm_member(world.team, world.editor.account)
+            .confirm_member(world.team, world.editor.account, ShownAs::default())
             .await
             .unwrap();
         world.editor.pass().await;
@@ -220,7 +225,10 @@ async fn a_team_s_creator_who_recovers_twice_gets_its_passwords_back_from_an_adm
         old.keys.create_team_keys(team).await.unwrap();
         let admin = joined(&world.server, admin, "dev_admin", world.dir.path()).await;
         old.pass().await;
-        old.keys.confirm_member(team, admin.account).await.unwrap();
+        old.keys
+            .confirm_member(team, admin.account, ShownAs::default())
+            .await
+            .unwrap();
         admin.pass().await;
         if rotated {
             world.server.set_rotation_due(team, true);
@@ -327,7 +335,12 @@ async fn an_outdated_computer_never_makes_the_team_rotate_again() {
     let key = old.genesis().await;
     old.pass().await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     old.pass().await;
     let before = world.server.horizon(ScopeOwner::Personal(account));
     let updated = recovered(&world, account, key).await;

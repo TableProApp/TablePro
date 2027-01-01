@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tablepro_keys::encoding::{TeamId, random_uuid};
-use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows};
+use tablepro_sync::api::key_flows::{AccountFlows, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::{TeamLibraryControl, UnsentState};
 use tablepro_sync_testing::FakeServer;
@@ -23,7 +23,11 @@ struct Shared {
 
 async fn compare(device: &Device, with: &Device) {
     let shown = device.keys.fingerprint(with.account).await.unwrap();
-    device.keys.words_compared(with.account, shown.ik).await.unwrap();
+    device
+        .keys
+        .words_compared(with.account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
 }
 
 // Everyone has the vault's key and its first query.
@@ -47,7 +51,7 @@ async fn shared() -> Shared {
     maker.pass().await;
     maker
         .sync
-        .put_vault_person(vault, editor.account, Role::Editor)
+        .put_vault_person(vault, editor.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     maker.pass().await;
@@ -144,7 +148,7 @@ async fn an_unsent_edit_goes_up_once_its_author_is_back_in_the_vault() {
         shared
             .maker
             .sync
-            .put_vault_person(vault, editor.account, Role::Editor)
+            .put_vault_person(vault, editor.account, Role::Editor, ShownAs::default())
             .await
             .unwrap();
         for device in [&shared.maker, editor, &shared.maker, editor, &shared.owner] {

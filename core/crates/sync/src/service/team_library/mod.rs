@@ -10,6 +10,7 @@ mod delete;
 mod departed;
 mod encryption;
 mod envelope_life;
+mod history;
 mod import;
 mod ledger;
 mod moves;
@@ -25,7 +26,7 @@ mod tunnels;
 mod turn_on;
 mod unsent;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -44,7 +45,7 @@ use super::{ServiceSync, Session, begin};
 use crate::adapters::blocking;
 use crate::api::adapter::RecordAdapter;
 use crate::api::error::{AdapterError, StateError, SyncError};
-use crate::api::ids::ScopeName;
+use crate::api::ids::{RecordKey, ScopeName};
 use crate::api::scopes::{Role, ScopePolicies, ScopesBody};
 use crate::api::state::{BaseRow, Row, RowRange, ScopeRow, StateIdentity, Table, TeamScopeRow};
 use crate::api::team_encryption::{
@@ -117,6 +118,8 @@ pub(crate) struct TeamLibrarySlot {
     publishing: Mutex<Vec<(ScopeName, String)>>,
     // How many iCloud passes had begun when each deletion of a move was first seen to be taken.
     taken_at: Mutex<Vec<(TeamLibraryDeparted, u64)>>,
+    // The restores no answer took yet.
+    restoring: Mutex<HashSet<RecordKey>>,
 }
 
 // As often as the Swift app read the profile.
@@ -327,6 +330,14 @@ impl ServiceSync {
         let team = scope.wire();
         let held = self.store_read(move |store| store.team_blocking(&team)).await?;
         Ok(held.map(|team| team.items).unwrap_or_default())
+    }
+
+    // Whether the plan takes no change: what the server said in this process, or what it said last before an offline start.
+    async fn pull_only(&self, scope: ScopeName, body: Option<&ScopesBody>) -> Result<bool, SyncError> {
+        match body {
+            Some(body) => Ok(body.scopes.iter().any(|info| info.scope == scope && !info.writable)),
+            None => Ok(self.team_local(scope).await?.pull_only),
+        }
     }
 
     async fn team_local(&self, scope: ScopeName) -> Result<TeamLibraryLocal, SyncError> {
@@ -599,6 +610,7 @@ impl TeamLibraryControl for ServiceSync {
             Ok(plan::Plan {
                 writes: plan::saved_queries(view, &folders, &queries),
                 left_out: plan::left_to_moves(view, &folders, &queries),
+                ..plan::Plan::default()
             })
         };
         self.publish(team, plan, &[]).await
@@ -671,22 +683,22 @@ impl TeamLibraryControl for ServiceSync {
         let session = self.session.lock().await;
         let body = session.body.clone();
         drop(session);
-        let scopes: Vec<(ScopeName, Option<Role>, Option<bool>)> = match &body {
+        let scopes: Vec<(ScopeName, Option<Role>)> = match &body {
             Some(body) => body
                 .scopes
                 .iter()
                 .filter(|info| matches!(info.scope, ScopeName::Team(_)))
-                .map(|info| (info.scope, info.role, Some(info.writable)))
+                .map(|info| (info.scope, info.role))
                 .collect(),
             None => self
                 .team_rows()
                 .await?
                 .into_iter()
-                .map(|(scope, role, _)| (scope, role, None))
+                .map(|(scope, role, _)| (scope, role))
                 .collect(),
         };
         let mut status = Vec::new();
-        for (scope, role, writable) in scopes {
+        for (scope, role) in scopes {
             let Some(team) = team_of(scope) else { continue };
             let mut met = self.problem(scope);
             if let (Some(code), Some(body)) = (&met, &body) {
@@ -704,7 +716,7 @@ impl TeamLibraryControl for ServiceSync {
             status.push(TeamScopeStatus {
                 team,
                 last_synced_ms: self.team_local(scope).await?.synced_at_ms,
-                pull_only: writable == Some(false),
+                pull_only: self.pull_only(scope, body.as_ref()).await?,
                 write_forbidden: role.is_some() && !writes(role),
                 problem,
             });

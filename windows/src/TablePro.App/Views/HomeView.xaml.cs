@@ -512,7 +512,7 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.Recent => (Strings.Get("SectionRecent"), string.Empty, Symbol.Clock),
             LibraryNodeKind.AllConnections => (Strings.Get("SectionConnections"), string.Empty, Symbol.Library),
             LibraryNodeKind.Group => (node.Title, string.Empty, Symbol.Folder),
-            LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), TeamSectionDetail(), Symbol.People),
+            LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), LibraryDetail(), Symbol.People),
             LibraryNodeKind.Vault => (TeamText.Team(node.Title), VaultDetail(node.Vault!), Symbol.People),
             LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
             LibraryNodeKind.TeamNotice => (
@@ -852,14 +852,14 @@ public sealed partial class HomeView : UserControl
     private IReadOnlyList<TeamConnectionRow> TeamConnectionRows()
     {
         _shownTeamRows = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
-        _shownTeamDetail = TeamSectionDetail();
+        _shownTeamDetail = LibraryDetail();
         return _shownTeamRows;
     }
 
     private bool TeamRowsShown()
     {
         IReadOnlyList<TeamConnectionRow> now = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
-        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && TeamSectionDetail() == _shownTeamDetail
+        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && LibraryDetail() == _shownTeamDetail
             && TeamNotices().SequenceEqual(_shownTeamNotices) && Vaults().SequenceEqual(_shownVaults);
     }
 
@@ -872,6 +872,14 @@ public sealed partial class HomeView : UserControl
     {
         var waits = TeamSectionDetail(vault.Id);
         return waits.Length > 0 || vault.TakesChanges ? waits : Strings.Get("VaultReadOnly");
+    }
+
+    // A row for every team together, which only a plan that ended closes to all of them.
+    private string LibraryDetail()
+    {
+        var waits = TeamSectionDetail();
+        var teams = _workbench.TeamLibrary.Teams;
+        return waits.Length > 0 || teams.Count == 0 || !teams.All(team => team.Paused) ? waits : Strings.Get("VaultReadOnly");
     }
 
     // Why a team lists no connections here, or why its changes wait.

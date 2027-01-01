@@ -487784,6 +487784,9 @@
         }
       }
     },
+    "Their name or email isn't the one you compared words under. Compare the words again." : {
+
+    },
     "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone." : {
       "localizations" : {
         "fr" : {
@@ -494337,6 +494340,9 @@
           }
         }
       }
+    },
+    "This connection isn't on this Mac yet, because it needs your approval. Review it first, then restore the version." : {
+
     },
     "This connection keeps SQL from reaching files outside the database, so DuckDB did not open %@. Turn on Allow File Access for the connection to let it." : {
       "extractionState" : "manual",
@@ -548922,6 +548928,9 @@
           }
         }
       }
+    },
+    "You compared words with them as %1$@. The server now shows them as %2$@. Compare the words again." : {
+
     },
     "You confirm it's you with your passkey first. Then you get a new recovery key." : {
       "localizations" : {

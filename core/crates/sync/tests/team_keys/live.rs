@@ -4,7 +4,7 @@
 use tablepro_keys::encoding::{LiveLogId, LiveSessionId, TeamId};
 use tablepro_keys::live::{BatchHead, LiveChain, LiveLog, Opened, Sender, VaultKey};
 use tablepro_sync::api::error::SyncError;
-use tablepro_sync::api::key_flows::{TeamFlows, VaultKeyAt};
+use tablepro_sync::api::key_flows::{ShownAs, TeamFlows, VaultKeyAt};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::transport::RejectedCode;
 use tablepro_sync_testing::service::FakeServer;
@@ -47,7 +47,11 @@ async fn each_version_an_account_was_given_opens_and_the_rest_wait() {
     assert_eq!(said(&owner, team, 1).await, "held");
     assert_eq!(said(&member, team, 1).await, "not yet");
 
-    owner.service.confirm_member(team, member_id).await.unwrap();
+    owner
+        .service
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&member, team).await;
     owner.service.rotate_team(team, Vec::new()).await.unwrap();
     assert_eq!(said(&member, team, 1).await, "held");
@@ -77,7 +81,11 @@ async fn a_batch_sealed_by_one_person_opens_with_the_key_the_other_asks_for() {
     member.service.publish_member_certificate(team).await.unwrap();
     team_pass(&member, team).await;
     team_pass(&owner, team).await;
-    owner.service.confirm_member(team, member_id).await.unwrap();
+    owner
+        .service
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&member, team).await;
 
     let log = LiveLog::new(
@@ -135,7 +143,11 @@ async fn what_only_reads_or_is_due_a_rotation_opens_and_does_not_seal() {
     team_pass(&member, team).await;
     assert!(member.service.vault_sealing_key(team).await.is_err());
     team_pass(&owner, team).await;
-    owner.service.confirm_member(team, member_id).await.unwrap();
+    owner
+        .service
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&member, team).await;
     assert_eq!(member.service.vault_sealing_key(team).await.unwrap().version(), v(1));
 

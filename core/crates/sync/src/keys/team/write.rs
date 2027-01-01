@@ -248,7 +248,9 @@ impl KeyService {
         self.publish_certificates(team, false).await
     }
 
-    // The team as this account acts on it now: its own keys, the roster, and a current version it holds.
+    // The team as this account acts on it now: its own keys, the roster, and a current version it holds. Not while the
+    // next one waits for the person: a server restored from a backup made before it would take another in its place, and
+    // the team's key would end on every device that has the first.
     pub(super) async fn held_team(
         &self,
         txn: &mut dyn StateTxn,
@@ -265,6 +267,14 @@ impl KeyService {
             .ok_or(SyncError::NotAllowed {
                 what: "change a team key this device does not hold as current",
             })?;
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn,
+            scope: ScopeName::Team(team),
+            cache: &mut cache,
+        };
+        book.check_next_not_held(&mut facts).await?;
         Ok((own, roster, book, row))
     }
 
