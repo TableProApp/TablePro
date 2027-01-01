@@ -21,6 +21,8 @@ mod outcome;
 mod pane_tests;
 mod past_queries;
 mod plan_snapshots;
+#[cfg(test)]
+mod plan_snapshots_migration_tests;
 mod prune_report;
 #[cfg(test)]
 mod record_ids_migration_tests;
@@ -46,7 +48,7 @@ use crate::error::StorageError;
 use crate::journal::{ChangeJournal, JournalEntry, JournalSlot, RecordKind, RecordRef};
 use crate::paths::StoragePaths;
 use crate::store_identity::StoreIdentity;
-use crate::unix_time::{from_unix, to_unix};
+use crate::unix_time::{from_unix, to_unix, to_unix_millis};
 
 pub use entry::Entry;
 pub use history_connection::HistoryConnection;
@@ -521,21 +523,28 @@ impl QueryHistory {
         Ok(())
     }
 
+    /// Every entry, pinned ones too, and every saved plan that is not pinned.
     pub async fn clear_all(&self) -> Result<usize, StorageError> {
         let mut database = self.pool.acquire().await?;
         let mut transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
         trim_history_copies(
             &self.files,
-            &[CopyDelete {
-                table: "history",
-                sql: "DELETE FROM main.history".to_owned(),
-                binds: Vec::new(),
-            }],
+            &[
+                CopyDelete {
+                    table: "history",
+                    sql: "DELETE FROM main.history".to_owned(),
+                    binds: Vec::new(),
+                },
+                plan_snapshots::clear_from_copies(),
+            ],
         )
         .await?;
         synced::tombstone(&mut transaction, "", &[]).await?;
         let removed: Vec<String> = sqlx::query_scalar("DELETE FROM history RETURNING record_id")
             .fetch_all(&mut *transaction)
+            .await?;
+        sqlx::query("DELETE FROM plan_snapshots WHERE is_pinned = 0")
+            .execute(&mut *transaction)
             .await?;
         let affected = removed.len() as u64;
         // The delete triggers leave the queries' words in the index until it is optimized.
@@ -567,7 +576,8 @@ impl QueryHistory {
         let mut report = PruneReport::default();
         let mut removed: Vec<String> = Vec::new();
 
-        if let Some(cutoff) = retention::cutoff(retention_days, SystemTime::now()) {
+        let cutoff = retention::cutoff(retention_days, SystemTime::now());
+        if let Some(cutoff) = cutoff {
             let expired: Vec<String> =
                 sqlx::query_scalar("DELETE FROM history WHERE pinned = 0 AND executed_at < ? RETURNING record_id")
                     .bind(to_unix(cutoff))
@@ -595,6 +605,8 @@ impl QueryHistory {
                 .execute(&self.pool)
                 .await?;
         }
+        self.prune_plan_snapshots(cutoff.map(to_unix_millis), MAX_PLAN_SNAPSHOT_TOTAL_BYTES)
+            .await?;
         // Rows expired here, or unpinned since a copy was made, leave the copies too.
         let mut database = self.pool.acquire().await?;
         let transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
@@ -613,18 +625,22 @@ impl QueryHistory {
         Ok(u64::try_from(count).unwrap_or(0))
     }
 
-    /// Drop every query run on a connection, pinned ones included, for a
-    /// connection the user deleted along with its history.
+    /// Drop every query run on a connection and every plan saved of one,
+    /// pinned ones included, for a connection the user deleted along with
+    /// its history.
     pub async fn delete_for_connection(&self, connection: Uuid) -> Result<u64, StorageError> {
         let mut database = self.pool.acquire().await?;
         let mut transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
         trim_history_copies(
             &self.files,
-            &[CopyDelete {
-                table: "history",
-                sql: "DELETE FROM main.history WHERE connection_id = ?".to_owned(),
-                binds: vec![Bind::Text(connection.to_string())],
-            }],
+            &[
+                CopyDelete {
+                    table: "history",
+                    sql: "DELETE FROM main.history WHERE connection_id = ?".to_owned(),
+                    binds: vec![Bind::Text(connection.to_string())],
+                },
+                plan_snapshots::delete_connection_from_copies(connection),
+            ],
         )
         .await?;
         synced::tombstone(
@@ -636,6 +652,10 @@ impl QueryHistory {
         let gone: Vec<String> = sqlx::query_scalar("DELETE FROM history WHERE connection_id = ? RETURNING record_id")
             .bind(connection.to_string())
             .fetch_all(&mut *transaction)
+            .await?;
+        sqlx::query("DELETE FROM plan_snapshots WHERE connection_id = ?")
+            .bind(connection.to_string())
+            .execute(&mut *transaction)
             .await?;
         let removed = gone.len() as u64;
         // As after a prune: the delete triggers leave tombstones in the
@@ -844,10 +864,10 @@ impl Side {
         }
     }
 
-    // The tables a copy keeps by rowid, matched against the live database that holds them now.
-    fn kept_by_rowid(self) -> &'static [&'static str] {
+    // The tables a copy keeps by id, matched against the live database that holds them now.
+    fn kept_by_id(self) -> &'static [&'static str] {
         match self {
-            Self::History => &["history"],
+            Self::History => &["history", "plan_snapshots"],
             Self::Saved => &["saved_queries", "saved_query_folders"],
         }
     }
@@ -990,7 +1010,7 @@ async fn trim_copy(copy: &Path, files: &LiveFiles, side: Side, first: &[CopyDele
             statement.execute(&mut *transaction).await?;
         }
     }
-    for table in side.kept_by_rowid() {
+    for table in side.kept_by_id() {
         let present: i64 = sqlx::query_scalar(
             "SELECT (SELECT COUNT(*) FROM main.sqlite_master WHERE type = 'table' AND name = ?1) \
              * (SELECT COUNT(*) FROM live.sqlite_master WHERE type = 'table' AND name = ?1)",
@@ -1199,7 +1219,7 @@ mod tests {
             .fetch_one(&history.pool)
             .await
             .expect("count migrations");
-        assert_eq!(applied, 10);
+        assert_eq!(applied, 11);
     }
 
     /// A database an earlier build wrote, with its saved queries, is kept
@@ -1312,6 +1332,9 @@ mod tests {
             "history_search_ai",
             "history_search_au",
             "history_tombstones",
+            "plan_snapshots",
+            "plan_snapshots_retention_idx",
+            "plan_snapshots_shape_idx",
             "store_identity",
         ] {
             assert!(

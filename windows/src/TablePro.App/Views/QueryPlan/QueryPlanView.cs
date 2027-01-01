@@ -109,23 +109,18 @@ internal sealed partial class QueryPlanView : UserControl
     private bool ShowsTree => ReferenceEquals(_modes.SelectedItem, _treeItem);
 
     // A null plan means the format had no parser or the text did not parse: only the raw output is shown.
-    public void Show(
-        QueryPlan? plan,
-        string rawText,
-        QueryPlanContext? compareContext = null,
-        DatabaseSession? session = null,
-        QueryHistory? history = null)
+    public void Show(QueryPlan? plan, QueryPlanContext context, DatabaseSession session)
     {
-        ArgumentNullException.ThrowIfNull(rawText);
+        ArgumentNullException.ThrowIfNull(context);
         _plan = plan;
-        _raw.Text = rawText;
+        _raw.Text = context.RawText;
         _treeItem.IsEnabled = plan is not null;
         _summary.Text = plan is null ? string.Empty : SummaryText(plan);
         _summary.Visibility = _summary.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         FillMetrics(plan);
-        SetCompareContext(compareContext, session, history);
-        var keepCompare = ShowsCompare && _compareItem.IsEnabled;
-        var target = keepCompare ? _compareItem : plan is null ? _rawItem : _treeItem;
+        // Compare stays chosen from one run to the next, as it is what an index is added and tried again for.
+        var target = ShowsCompare ? _compareItem : plan is null ? _rawItem : _treeItem;
+        SetCompareContext(context, session);
         if (ReferenceEquals(_modes.SelectedItem, target))
         {
             ShowMode();

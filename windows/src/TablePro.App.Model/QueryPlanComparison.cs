@@ -3,15 +3,29 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
+public enum PlanSaveOutcome
+{
+    Saved,
+
+    // Too large, or its text can hold a secret.
+    Withheld,
+
+    // A file opened without saving it gets another id each time, so no later plan would find this one.
+    ConnectionNotSaved,
+    Failed,
+}
+
+public sealed record PlanSave(PlanSaveOutcome Outcome, string? Id = null, QueryHistory? History = null);
+
+// RawText is the plan as the engine sent it: a text box reads its line breaks back as CR, which the parsers don't split on.
+// Saved ends without failing, and a comparison waits for it, so a plan is never compared with itself.
 public sealed record QueryPlanContext(
     string Statement,
     string DatabaseName,
-    string? SchemaName,
-    PlanVariantKey VariantKey,
+    string VariantId,
     string Format,
-    TimeSpan ExecutionTime,
-    string? StoredSnapshotId,
-    bool SaveSkipped = false);
+    string RawText,
+    Task<PlanSave> Saved);
 
 public abstract record PlanComparisonContent
 {
@@ -32,12 +46,6 @@ public enum PlanDiffLineKind
 }
 
 public sealed record PlanDiffLine(PlanDiffLineKind Kind, string Text);
-
-public enum PlanComparisonEmptyReason
-{
-    NoEarlierRuns,
-    NotSaved,
-}
 
 public static class QueryPlanComparison
 {
@@ -73,153 +81,105 @@ public static class QueryPlanComparison
         return (lines[..MaximumComparedLines], true);
     }
 
+    // The lines both share at the start and the end are set aside first, so a small change in a long plan stays small.
     public static IReadOnlyList<PlanDiffLine> DiffLines(IReadOnlyList<string> baseline, IReadOnlyList<string> current)
     {
         ArgumentNullException.ThrowIfNull(baseline);
         ArgumentNullException.ThrowIfNull(current);
-
-        // Cap DP memory on very long unparseable plans.
-        const int MaxCells = 500_000;
-        var rows = baseline.Count;
-        var cols = current.Count;
-        if ((long)rows * cols > MaxCells)
+        var shorter = Math.Min(baseline.Count, current.Count);
+        var start = 0;
+        while (start < shorter && Same(baseline[start], current[start]))
         {
-            return DiffLinesPrefix(baseline, current);
+            start++;
         }
 
-        var width = cols + 1;
-        var table = new int[(rows + 1) * width];
-        for (var r = rows - 1; r >= 0; r--)
+        var end = 0;
+        while (end < shorter - start && Same(baseline[^(end + 1)], current[^(end + 1)]))
         {
-            for (var c = cols - 1; c >= 0; c--)
+            end++;
+        }
+
+        var result = new List<PlanDiffLine>(Math.Max(baseline.Count, current.Count));
+        result.AddRange(baseline.Take(start).Select(Unchanged));
+        AddChanges(
+            [.. baseline.Skip(start).Take(baseline.Count - start - end)],
+            [.. current.Skip(start).Take(current.Count - start - end)],
+            result);
+        result.AddRange(baseline.Skip(baseline.Count - end).Select(Unchanged));
+        return result;
+    }
+
+    public static string Number(double value, PlanUnit? unit, CultureInfo? culture = null) =>
+        value.ToString(unit is PlanUnit.Count or PlanUnit.Bytes ? "#,##0" : "#,##0.##", culture ?? CultureInfo.CurrentCulture);
+
+    public static string Ratio(double ratio, CultureInfo? culture = null) =>
+        ratio.ToString("0.0#", culture ?? CultureInfo.CurrentCulture);
+
+    // The difference to show, null where there is none or it has no number.
+    public static double? Delta(PlanFieldChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        return change is { HasChange: true, Delta: { } delta } && double.IsFinite(delta) ? delta : null;
+    }
+
+    // Null where the ratio would read as 1.0.
+    public static double? RatioToShow(PlanFieldChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        return change.Ratio is { } ratio && double.IsFinite(ratio) && Math.Abs(ratio - 1.0) >= 0.005 ? ratio : null;
+    }
+
+    public static IReadOnlyList<PlanSnapshotSummary> WithPin(IReadOnlyList<PlanSnapshotSummary> plans, string id, bool pinned)
+    {
+        ArgumentNullException.ThrowIfNull(plans);
+        return
+        [
+            .. plans
+                .Select(plan => plan.Id == id ? plan with { IsPinned = pinned } : plan)
+                .OrderByDescending(plan => plan.IsPinned)
+                .ThenByDescending(plan => plan.CapturedAt),
+        ];
+    }
+
+    private static void AddChanges(string[] baseline, string[] current, List<PlanDiffLine> result)
+    {
+        // BoundedLines keeps the table at 2,000 by 2,000.
+        var width = current.Length + 1;
+        var table = new int[(baseline.Length + 1) * width];
+        for (var r = baseline.Length - 1; r >= 0; r--)
+        {
+            for (var c = current.Length - 1; c >= 0; c--)
             {
-                table[(r * width) + c] = string.Equals(baseline[r], current[c], StringComparison.Ordinal)
-                    ? table[((r + 1) * width) + (c + 1)] + 1
-                    : Math.Max(table[((r + 1) * width) + c], table[(r * width) + (c + 1)]);
+                table[(r * width) + c] = Same(baseline[r], current[c])
+                    ? table[((r + 1) * width) + c + 1] + 1
+                    : Math.Max(table[((r + 1) * width) + c], table[(r * width) + c + 1]);
             }
         }
 
-        var result = new List<PlanDiffLine>(Math.Max(rows, cols));
-        int bi = 0, ci = 0;
-        while (bi < rows && ci < cols)
+        int old = 0, now = 0;
+        while (old < baseline.Length && now < current.Length)
         {
-            if (string.Equals(baseline[bi], current[ci], StringComparison.Ordinal))
+            if (Same(baseline[old], current[now]))
             {
-                result.Add(new PlanDiffLine(PlanDiffLineKind.Unchanged, baseline[bi]));
-                bi++;
-                ci++;
+                result.Add(Unchanged(baseline[old]));
+                old++;
+                now++;
             }
-            else if (table[((bi + 1) * width) + ci] >= table[(bi * width) + (ci + 1)])
+            else if (table[((old + 1) * width) + now] >= table[(old * width) + now + 1])
             {
-                result.Add(new PlanDiffLine(PlanDiffLineKind.Removed, baseline[bi]));
-                bi++;
+                result.Add(new PlanDiffLine(PlanDiffLineKind.Removed, baseline[old++]));
             }
             else
             {
-                result.Add(new PlanDiffLine(PlanDiffLineKind.Added, current[ci]));
-                ci++;
+                result.Add(new PlanDiffLine(PlanDiffLineKind.Added, current[now++]));
             }
         }
 
-        for (; bi < rows; bi++)
-        {
-            result.Add(new PlanDiffLine(PlanDiffLineKind.Removed, baseline[bi]));
-        }
-
-        for (; ci < cols; ci++)
-        {
-            result.Add(new PlanDiffLine(PlanDiffLineKind.Added, current[ci]));
-        }
-
-        return result;
+        result.AddRange(baseline[old..].Select(line => new PlanDiffLine(PlanDiffLineKind.Removed, line)));
+        result.AddRange(current[now..].Select(line => new PlanDiffLine(PlanDiffLineKind.Added, line)));
     }
 
-    public static string FormatValue(PlanFieldValue? value, PlanUnit? unit, CultureInfo? culture = null)
-    {
-        if (value is null)
-        {
-            return "-";
-        }
+    private static PlanDiffLine Unchanged(string line) => new(PlanDiffLineKind.Unchanged, line);
 
-        var format = culture ?? CultureInfo.CurrentCulture;
-        return value switch
-        {
-            PlanFieldValue.Text text => text.Value,
-            PlanFieldValue.Number number => FormatNumber(number.Value, unit, format),
-            _ => "-",
-        };
-    }
-
-    public static string? FormatDelta(PlanFieldChange change, CultureInfo? culture = null)
-    {
-        ArgumentNullException.ThrowIfNull(change);
-        if (!change.HasChange || change.Delta is not { } delta || !double.IsFinite(delta))
-        {
-            return null;
-        }
-
-        var format = culture ?? CultureInfo.CurrentCulture;
-        var sign = delta > 0 ? "+" : string.Empty;
-        var core = sign + FormatNumber(delta, change.Unit, format);
-        if (change.Ratio is { } ratio && double.IsFinite(ratio) && Math.Abs(ratio - 1.0) >= 0.005)
-        {
-            return string.Create(format, $"{core} ({ratio:0.0#}x)");
-        }
-
-        return core;
-    }
-
-    public static string FormatRatio(double ratio, CultureInfo? culture = null) =>
-        ratio.ToString("0.0#", culture ?? CultureInfo.CurrentCulture) + "x";
-
-    public static string FormatBaselineLabel(
-        PlanSnapshotSummary summary,
-        string? pinnedLabel = null,
-        CultureInfo? culture = null)
-    {
-        ArgumentNullException.ThrowIfNull(summary);
-        var format = culture ?? CultureInfo.CurrentCulture;
-        var local = summary.CapturedAt.ToLocalTime().ToString("g", format);
-        var ms = summary.ExecutionTime.TotalMilliseconds;
-        var prefix = summary.IsPinned && !string.IsNullOrEmpty(pinnedLabel) ? pinnedLabel + " " : string.Empty;
-        return string.Create(format, $"{prefix}{local} ({ms:0.#} ms)");
-    }
-
-    private static List<PlanDiffLine> DiffLinesPrefix(IReadOnlyList<string> baseline, IReadOnlyList<string> current)
-    {
-        var shared = 0;
-        while (shared < baseline.Count
-            && shared < current.Count
-            && string.Equals(baseline[shared], current[shared], StringComparison.Ordinal))
-        {
-            shared++;
-        }
-
-        var result = new List<PlanDiffLine>(baseline.Count + current.Count - shared);
-        for (var i = 0; i < shared; i++)
-        {
-            result.Add(new PlanDiffLine(PlanDiffLineKind.Unchanged, baseline[i]));
-        }
-
-        for (var i = shared; i < baseline.Count; i++)
-        {
-            result.Add(new PlanDiffLine(PlanDiffLineKind.Removed, baseline[i]));
-        }
-
-        for (var i = shared; i < current.Count; i++)
-        {
-            result.Add(new PlanDiffLine(PlanDiffLineKind.Added, current[i]));
-        }
-
-        return result;
-    }
-
-    private static string FormatNumber(double value, PlanUnit? unit, CultureInfo culture) => unit switch
-    {
-        PlanUnit.Cost => value.ToString("#,##0.##", culture),
-        PlanUnit.Count => value.ToString("#,##0", culture),
-        PlanUnit.Milliseconds => value.ToString("#,##0.##", culture) + " ms",
-        PlanUnit.Bytes => value.ToString("#,##0", culture) + " B",
-        _ => value.ToString("#,##0.##", culture),
-    };
+    private static bool Same(string left, string right) => string.Equals(left, right, StringComparison.Ordinal);
 }

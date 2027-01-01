@@ -343,9 +343,12 @@ impl From<QueryPlanDiff> for QueryPlanDiffInfo {
 /// text fails to parse for `format`, so the app can show a raw line diff instead.
 #[uniffi::export]
 pub fn compare_query_plans(format: String, baseline_raw: String, current_raw: String) -> Option<QueryPlanDiffInfo> {
-    let baseline = plan::parse(&format, &baseline_raw)?;
-    let current = plan::parse(&format, &current_raw)?;
-    Some(QueryPlanDiff::compare(&baseline, &current).into())
+    // Inside both parses, whose stacks are deep enough to walk and drop the trees.
+    plan::parse_then(&format, &baseline_raw, |baseline| {
+        plan::parse_then(&format, &current_raw, |current| {
+            QueryPlanDiff::compare(&baseline, &current).into()
+        })
+    })?
 }
 
 #[cfg(all(test, feature = "engines"))]
@@ -393,6 +396,24 @@ mod tests {
 
         assert!(compare_query_plans("plainText".to_owned(), "a".to_owned(), "b".to_owned()).is_none());
         assert!(compare_query_plans("postgresJson".to_owned(), "bad".to_owned(), "[]".to_owned()).is_none());
+    }
+
+    #[test]
+    fn a_text_plan_of_several_lines_is_compared_line_by_line() {
+        let before = "3\t0\t0\tSCAN people\n8\t0\t0\tSCAN orders";
+        let after = "3\t0\t0\tSCAN people\n8\t0\t0\tSEARCH orders USING INDEX by_person (person=?)";
+        let compared = |baseline: &str, current: &str| {
+            compare_query_plans("sqliteQueryPlan".to_owned(), baseline.to_owned(), current.to_owned()).expect("diff")
+        };
+
+        assert_eq!(compared(before, before).verdict, PlanVerdictTag::Unchanged);
+        let changed = compared(before, after);
+        assert_eq!(changed.verdict, PlanVerdictTag::ShapeChanged);
+        assert_eq!(
+            changed.node_changes.len(),
+            2,
+            "the unchanged scan of people was reported"
+        );
     }
 
     #[test]

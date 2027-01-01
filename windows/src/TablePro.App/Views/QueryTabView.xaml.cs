@@ -356,12 +356,12 @@ public sealed partial class QueryTabView
         try
         {
             StatusText.Text = Strings.Get("StatusExplaining");
-            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             await using var editor = await _share.Session.OpenEditorAsync(_model.Database, cancel.Token)
                 .ConfigureAwait(true);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var outcome = await QueryPlans.ExplainAsync(editor, variant, statement, cancellationToken: cancel.Token)
                 .ConfigureAwait(true);
-            stopwatch.Stop();
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
             if (cancel.IsCancellationRequested || _closed)
             {
                 return;
@@ -370,12 +370,10 @@ public sealed partial class QueryTabView
             switch (outcome)
             {
                 case ExplainOutcome.Parsed parsed:
-                    await ShowExplainedPlanAsync(variant, statement, parsed.Plan, parsed.Plan.RawText, stopwatch.Elapsed, cancel.Token)
-                        .ConfigureAwait(true);
+                    ShowPlan(variant, statement, parsed.Plan, parsed.Plan.RawText, elapsed);
                     break;
                 case ExplainOutcome.RawText raw:
-                    await ShowExplainedPlanAsync(variant, statement, null, raw.Text, stopwatch.Elapsed, cancel.Token)
-                        .ConfigureAwait(true);
+                    ShowPlan(variant, statement, null, raw.Text, elapsed);
                     break;
                 case ExplainOutcome.Failed failed:
                     Results.ShowError(failed.Error);
@@ -403,65 +401,39 @@ public sealed partial class QueryTabView
         }
     }
 
-    private async Task ShowExplainedPlanAsync(
-        ExplainVariant variant,
-        string statement,
-        QueryPlan? plan,
-        string rawText,
-        TimeSpan elapsed,
-        CancellationToken cancellationToken)
+    // The plan shows at once; keeping it for a later comparison goes on behind it.
+    private void ShowPlan(ExplainVariant variant, string statement, QueryPlan? plan, string rawText, TimeSpan elapsed)
     {
         var session = _share.Session;
-        var history = await _workbench.GetHistoryAsync().ConfigureAwait(true);
-        if (cancellationToken.IsCancellationRequested || _closed)
-        {
-            return;
-        }
-
         var database = _model.Database ?? session.Database ?? session.Name;
-        var variantKey = new PlanVariantKey.Declared(variant.Id);
-        string? snapshotId = null;
-        var skipped = false;
-        if (history is not null && !string.IsNullOrWhiteSpace(rawText))
-        {
-            try
-            {
-                snapshotId = await history.RecordPlanSnapshotAsync(
-                        session,
-                        new PlanSnapshotCapture(
-                            statement,
-                            database,
-                            null,
-                            variantKey,
-                            variant.Format,
-                            rawText,
-                            elapsed,
-                            DateTimeOffset.UtcNow),
-                        cancellationToken)
-                    .ConfigureAwait(true);
-                skipped = snapshotId is null;
-            }
-            catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
-            {
-                skipped = true;
-            }
-        }
-
-        if (cancellationToken.IsCancellationRequested || _closed)
-        {
-            return;
-        }
-
+        var capture = new PlanSnapshotCapture(
+            statement, database, null, variant.Id, variant.Format, rawText, elapsed, DateTimeOffset.UtcNow);
         var context = new QueryPlanContext(
-            statement,
-            database,
-            null,
-            variantKey,
-            variant.Format,
-            elapsed,
-            snapshotId,
-            skipped);
-        Results.ShowPlan(plan, rawText, context, session, history);
+            statement, database, variant.Id, variant.Format, rawText, SavePlanAsync(session, capture));
+        Results.ShowPlan(plan, context, session);
+    }
+
+    private async Task<PlanSave> SavePlanAsync(DatabaseSession session, PlanSnapshotCapture capture)
+    {
+        try
+        {
+            if (await _workbench.GetHistoryAsync().ConfigureAwait(true) is not { } history)
+            {
+                return new PlanSave(PlanSaveOutcome.Failed);
+            }
+
+            if (!await _workbench.IsSavedAsync(session.Id).ConfigureAwait(true))
+            {
+                return new PlanSave(PlanSaveOutcome.ConnectionNotSaved);
+            }
+
+            var id = await history.RecordPlanSnapshotAsync(session, capture).ConfigureAwait(true);
+            return new PlanSave(id is null ? PlanSaveOutcome.Withheld : PlanSaveOutcome.Saved, id, history);
+        }
+        catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
+        {
+            return new PlanSave(PlanSaveOutcome.Failed);
+        }
     }
 
     // After a run, and after the assistant's settings or the connection's policy changed.

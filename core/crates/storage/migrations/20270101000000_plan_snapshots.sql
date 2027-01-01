@@ -1,8 +1,6 @@
--- Local-only saved EXPLAIN plans for Compare mode (ROADMAP S-17).
--- Lives beside query history, never synced, and survives history pruning (`ON DELETE SET NULL`).
-CREATE TABLE IF NOT EXISTS plan_snapshots (
+-- Saved EXPLAIN plans, which a later run of the same statement is compared with. They stay on the device.
+CREATE TABLE plan_snapshots (
     id TEXT PRIMARY KEY NOT NULL,
-    history_id INTEGER REFERENCES history(id) ON DELETE SET NULL,
     shape_hash INTEGER NOT NULL,
     subject_sql TEXT NOT NULL,
     connection_id TEXT NOT NULL,
@@ -18,8 +16,8 @@ CREATE TABLE IF NOT EXISTS plan_snapshots (
     is_pinned INTEGER NOT NULL DEFAULT 0
 );
 
-CREATE INDEX IF NOT EXISTS idx_plan_snapshots_shape
-    ON plan_snapshots(shape_hash, connection_id, database_name, driver_id, variant_key, format, captured_at DESC, id DESC);
+CREATE INDEX plan_snapshots_shape_idx
+    ON plan_snapshots(connection_id, shape_hash, database_name, driver_id, variant_key, format, is_pinned DESC, captured_at DESC, id DESC);
 
-CREATE INDEX IF NOT EXISTS idx_plan_snapshots_retention
+CREATE INDEX plan_snapshots_retention_idx
     ON plan_snapshots(is_pinned, captured_at DESC, id DESC);

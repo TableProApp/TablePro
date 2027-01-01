@@ -1,25 +1,20 @@
-//! Saved EXPLAIN plans for Compare mode (ROADMAP S-17).
-//!
-//! Snapshots live beside query history in the same SQLite database, never sync,
-//! and reference `history(id) ON DELETE SET NULL` so pruning or clearing history
-//! never deletes a pinned baseline.
+// Saved EXPLAIN plans, beside the history in its database. They never sync.
 
 use std::time::SystemTime;
 
-use sqlx::Row;
+use sqlx::{AssertSqlSafe, Connection, Row};
 use uuid::Uuid;
 
-use super::QueryHistory;
+use super::{Bind, CopyDelete, QueryHistory, trim_history_copies};
 use crate::error::StorageError;
 use crate::unix_time::{from_unix_millis, to_unix_millis};
 
-/// Single plans larger than 2 MB are skipped rather than crowding out every other plan.
+/// A larger plan is not kept, so one never crowds out the others.
 pub const MAX_PLAN_SNAPSHOT_BYTES: usize = 2_000_000;
 
-/// Ceiling on unpinned snapshots, enforced separately from writes.
+/// What the unpinned plans may take together. The oldest go first, at a prune.
 pub const MAX_PLAN_SNAPSHOT_TOTAL_BYTES: i64 = 100_000_000;
 
-/// Hard upper bound on a baseline picker list.
 pub const MAX_PLAN_SNAPSHOT_LIST_LEN: usize = 100;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,12 +51,42 @@ pub struct NewPlanSnapshot {
     pub raw_plan: String,
     pub execution_time_us: i64,
     pub captured_at: SystemTime,
-    pub history_id: Option<i64>,
+}
+
+// The unpinned plans and every copy's plan that is unpinned or gone now: the live database says which are pinned.
+pub(super) fn clear_from_copies() -> CopyDelete {
+    CopyDelete {
+        table: "plan_snapshots",
+        sql: "DELETE FROM main.plan_snapshots WHERE id NOT IN (SELECT id FROM live.plan_snapshots WHERE is_pinned = 1)"
+            .to_owned(),
+        binds: Vec::new(),
+    }
+}
+
+pub(super) fn delete_connection_from_copies(connection: Uuid) -> CopyDelete {
+    CopyDelete {
+        table: "plan_snapshots",
+        sql: "DELETE FROM main.plan_snapshots WHERE connection_id = ?".to_owned(),
+        binds: vec![Bind::Text(connection.to_string())],
+    }
 }
 
 impl QueryHistory {
-    /// Save one EXPLAIN snapshot. Returns `Ok(false)` without writing when the plan
-    /// exceeds [`MAX_PLAN_SNAPSHOT_BYTES`].
+    /// Every plan of a connection, pinned ones included, for one deleted
+    /// while its history stays: no other connection can show them.
+    pub async fn delete_plans_for_connection(&self, connection: Uuid) -> Result<(), StorageError> {
+        let mut database = self.pool.acquire().await?;
+        let mut transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;
+        trim_history_copies(&self.files, &[delete_connection_from_copies(connection)]).await?;
+        sqlx::query("DELETE FROM plan_snapshots WHERE connection_id = ?")
+            .bind(connection.to_string())
+            .execute(&mut *transaction)
+            .await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+
+    /// False, with nothing written, for a plan over [`MAX_PLAN_SNAPSHOT_BYTES`].
     pub async fn record_plan_snapshot(&self, capture: &NewPlanSnapshot) -> Result<bool, StorageError> {
         let byte_count = capture.raw_plan.len();
         if byte_count > MAX_PLAN_SNAPSHOT_BYTES {
@@ -70,13 +95,12 @@ impl QueryHistory {
         let id = &capture.identity;
         sqlx::query(
             "INSERT INTO plan_snapshots (
-                id, history_id, shape_hash, subject_sql, connection_id, database_name,
+                id, shape_hash, subject_sql, connection_id, database_name,
                 driver_id, schema_name, variant_key, format, raw_plan, byte_count,
                 execution_time_us, captured_at, is_pinned
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
         )
         .bind(capture.id.to_string())
-        .bind(capture.history_id)
         .bind(id.shape_hash)
         .bind(&capture.subject_sql)
         .bind(id.scope.connection_id.to_string())
@@ -94,8 +118,7 @@ impl QueryHistory {
         Ok(true)
     }
 
-    /// Earlier snapshots of the same shape, connection, database, schema, variant, and format,
-    /// newest first. Does not load `raw_plan`.
+    /// The plans kept of this statement's shape, pinned first, then newest, without their text.
     pub async fn plan_snapshots(
         &self,
         identity: &PlanSnapshotIdentity,
@@ -117,7 +140,7 @@ impl QueryHistory {
                 AND format = ?
                 AND ((? IS NULL AND schema_name IS NULL) OR schema_name = ?)
                 AND (? IS NULL OR id <> ?)
-              ORDER BY captured_at DESC, id DESC
+              ORDER BY is_pinned DESC, captured_at DESC, id DESC
               LIMIT ?",
         )
         .bind(identity.shape_hash)
@@ -172,29 +195,19 @@ impl QueryHistory {
         Ok(done.rows_affected() > 0)
     }
 
-    pub async fn delete_plan_snapshot(&self, id: Uuid) -> Result<bool, StorageError> {
-        let done = sqlx::query("DELETE FROM plan_snapshots WHERE id = ?")
-            .bind(id.to_string())
-            .execute(&self.pool)
-            .await?;
-        Ok(done.rows_affected() > 0)
-    }
-
-    /// Delete oldest unpinned snapshots whose cumulative size exceeds `byte_limit`.
-    /// Pinned snapshots are never removed.
-    pub async fn prune_plan_snapshots(&self, byte_limit: i64) -> Result<u64, StorageError> {
-        let limit = byte_limit.max(0);
-        let total: i64 =
-            sqlx::query_scalar("SELECT COALESCE(SUM(byte_count), 0) FROM plan_snapshots WHERE is_pinned = 0")
-                .fetch_one(&self.pool)
-                .await?;
-        if total <= limit {
-            return Ok(0);
+    // Past `cutoff` in milliseconds, then the oldest past `byte_limit`. Pinned plans survive both.
+    pub(super) async fn prune_plan_snapshots(&self, cutoff: Option<i64>, byte_limit: i64) -> Result<u64, StorageError> {
+        let mut removed = 0;
+        if let Some(cutoff) = cutoff {
+            removed += sqlx::query("DELETE FROM plan_snapshots WHERE is_pinned = 0 AND captured_at < ?")
+                .bind(cutoff)
+                .execute(&self.pool)
+                .await?
+                .rows_affected();
         }
-        let done = sqlx::query(
+        removed += sqlx::query(
             "DELETE FROM plan_snapshots
-              WHERE is_pinned = 0
-                AND id IN (
+              WHERE id IN (
                     SELECT id FROM (
                         SELECT id,
                                SUM(byte_count) OVER (
@@ -207,19 +220,23 @@ impl QueryHistory {
                     WHERE retained > ?
                 )",
         )
-        .bind(limit)
+        .bind(byte_limit)
         .execute(&self.pool)
-        .await?;
-        Ok(done.rows_affected())
+        .await?
+        .rows_affected();
+        Ok(removed)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::time::Duration;
 
+    use sqlx::ConnectOptions;
+    use sqlx::sqlite::SqliteConnectOptions;
+
     use super::*;
-    use crate::query_history::{NewEntry, Outcome};
 
     fn identity(connection_id: Uuid, schema_name: Option<&str>, variant_key: &str) -> PlanSnapshotIdentity {
         PlanSnapshotIdentity {
@@ -235,98 +252,196 @@ mod tests {
         }
     }
 
-    fn capture(id: PlanSnapshotIdentity, raw_plan: &str, secs: u64, history_id: Option<i64>) -> NewPlanSnapshot {
+    fn capture(identity: &PlanSnapshotIdentity, raw_plan: &str, captured_at: SystemTime) -> NewPlanSnapshot {
         NewPlanSnapshot {
             id: Uuid::new_v4(),
-            identity: id,
+            identity: identity.clone(),
             subject_sql: "SELECT * FROM people WHERE id = 1".to_owned(),
             raw_plan: raw_plan.to_owned(),
             execution_time_us: 1_250,
-            captured_at: SystemTime::UNIX_EPOCH + Duration::from_secs(secs),
-            history_id,
+            captured_at,
         }
     }
 
-    fn open_history(dir: &tempfile::TempDir) -> crate::paths::StoragePaths {
-        crate::paths::StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro")
+    fn at(seconds: u64) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
+    }
+
+    async fn open(dir: &tempfile::TempDir) -> QueryHistory {
+        let paths = crate::paths::StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+        QueryHistory::open(&paths).await.unwrap()
+    }
+
+    async fn kept(history: &QueryHistory, captures: &[&NewPlanSnapshot]) -> Vec<bool> {
+        let mut found = Vec::new();
+        for capture in captures {
+            found.push(history.plan_snapshot_raw_text(capture.id).await.unwrap().is_some());
+        }
+        found
+    }
+
+    async fn ids_in(copy: &Path) -> Vec<String> {
+        let mut database = SqliteConnectOptions::new()
+            .filename(copy)
+            .read_only(true)
+            .connect()
+            .await
+            .unwrap();
+        let ids = sqlx::query_scalar("SELECT id FROM plan_snapshots ORDER BY id")
+            .fetch_all(&mut database)
+            .await
+            .unwrap();
+        database.close().await.unwrap();
+        ids
     }
 
     #[tokio::test]
-    async fn snapshots_filter_by_identity_pin_and_survive_history_clear() {
+    async fn only_plans_of_the_same_identity_are_listed_pinned_first() {
         let dir = tempfile::tempdir().unwrap();
-        let history = QueryHistory::open(&open_history(&dir)).await.unwrap();
-        let conn = Uuid::new_v4();
-        let entry = history
-            .record(NewEntry {
-                record_id: Uuid::new_v4(),
-                query: "EXPLAIN SELECT * FROM people".to_owned(),
-                driver_id: "sqlite".to_owned(),
-                connection_id: conn,
-                connection_name: "Shop".to_owned(),
-                executed_at: SystemTime::UNIX_EPOCH + Duration::from_secs(10),
-                duration_us: Some(1_000),
-                rows_affected: None,
-                outcome: Outcome::Success,
-                details: Default::default(),
-            })
-            .await
-            .unwrap();
-
-        let base = identity(conn, None, "variant:estimated");
-        let first = capture(base.clone(), "plan-one", 10, Some(entry));
-        let mut second = capture(base.clone(), "plan-two", 10, None);
-        second.captured_at = SystemTime::UNIX_EPOCH + Duration::from_millis(10_500);
-        let other_variant = capture(identity(conn, None, "variant:actual"), "plan-other", 30, None);
-        let other_schema = capture(identity(conn, Some("alt"), "variant:estimated"), "plan-alt", 40, None);
-
-        assert!(history.record_plan_snapshot(&first).await.unwrap());
-        assert!(history.record_plan_snapshot(&second).await.unwrap());
-        assert!(history.record_plan_snapshot(&other_variant).await.unwrap());
-        assert!(history.record_plan_snapshot(&other_schema).await.unwrap());
-
-        let list = history.plan_snapshots(&base, Some(second.id), 50).await.unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].id, first.id);
-        assert_eq!(
-            history.plan_snapshot_raw_text(first.id).await.unwrap().as_deref(),
-            Some("plan-one")
+        let history = open(&dir).await;
+        let connection = Uuid::new_v4();
+        let base = identity(connection, None, "variant:estimated");
+        let (oldest, middle, newest) = (
+            capture(&base, "one", at(10)),
+            capture(&base, "two", at(20)),
+            capture(&base, "three", at(30)),
         );
+        for other in [
+            capture(&identity(connection, None, "variant:actual"), "other", at(40)),
+            capture(&identity(connection, Some("alt"), "variant:estimated"), "other", at(40)),
+            capture(&identity(Uuid::new_v4(), None, "variant:estimated"), "other", at(40)),
+        ] {
+            assert!(history.record_plan_snapshot(&other).await.unwrap());
+        }
+        for plan in [&oldest, &middle, &newest] {
+            assert!(history.record_plan_snapshot(plan).await.unwrap());
+        }
+        assert!(history.set_plan_snapshot_pinned(oldest.id, true).await.unwrap());
 
-        assert!(history.set_plan_snapshot_pinned(first.id, true).await.unwrap());
-        history.clear_all().await.unwrap();
-        let history_id: Option<i64> = sqlx::query_scalar("SELECT history_id FROM plan_snapshots WHERE id = ?")
-            .bind(first.id.to_string())
-            .fetch_one(&history.pool)
-            .await
-            .unwrap();
-        assert_eq!(history_id, None);
+        let ids = |listed: Vec<PlanSnapshotSummary>| listed.iter().map(|plan| plan.id).collect::<Vec<_>>();
         assert_eq!(
-            history.plan_snapshot_raw_text(first.id).await.unwrap().as_deref(),
-            Some("plan-one")
+            ids(history.plan_snapshots(&base, None, 50).await.unwrap()),
+            [oldest.id, newest.id, middle.id]
+        );
+        assert_eq!(
+            ids(history.plan_snapshots(&base, Some(newest.id), 50).await.unwrap()),
+            [oldest.id, middle.id]
+        );
+        assert_eq!(
+            ids(history.plan_snapshots(&base, None, 1).await.unwrap()),
+            [oldest.id],
+            "a pinned plan fell off the end of the list"
+        );
+        assert_eq!(
+            history.plan_snapshot_raw_text(middle.id).await.unwrap().as_deref(),
+            Some("two")
         );
     }
 
     #[tokio::test]
-    async fn oversize_plan_is_skipped_and_prune_keeps_pinned() {
+    async fn a_plan_over_the_size_limit_is_not_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let history = QueryHistory::open(&open_history(&dir)).await.unwrap();
-        let id = identity(Uuid::new_v4(), None, "variant:estimated");
+        let history = open(&dir).await;
+        let base = identity(Uuid::new_v4(), None, "variant:estimated");
+        let huge = capture(&base, &"x".repeat(MAX_PLAN_SNAPSHOT_BYTES + 1), at(1));
 
-        let huge = capture(id.clone(), &"x".repeat(MAX_PLAN_SNAPSHOT_BYTES + 1), 1, None);
         assert!(!history.record_plan_snapshot(&huge).await.unwrap());
+        assert!(history.plan_snapshots(&base, None, 50).await.unwrap().is_empty());
+    }
 
-        let old_pinned = capture(id.clone(), "1234567890", 10, None);
-        let old_unpinned = capture(id.clone(), "1234567890", 20, None);
-        let new_unpinned = capture(id.clone(), "1234567890", 30, None);
-        history.record_plan_snapshot(&old_pinned).await.unwrap();
-        history.record_plan_snapshot(&old_unpinned).await.unwrap();
-        history.record_plan_snapshot(&new_unpinned).await.unwrap();
-        history.set_plan_snapshot_pinned(old_pinned.id, true).await.unwrap();
+    #[tokio::test]
+    async fn a_prune_drops_old_plans_then_the_oldest_past_the_size_and_keeps_pinned_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = open(&dir).await;
+        let base = identity(Uuid::new_v4(), None, "variant:estimated");
+        let plans: Vec<NewPlanSnapshot> = [5, 6, 20, 30]
+            .into_iter()
+            .map(|seconds| capture(&base, "1234567890", at(seconds)))
+            .collect();
+        for plan in &plans {
+            history.record_plan_snapshot(plan).await.unwrap();
+        }
+        history.set_plan_snapshot_pinned(plans[0].id, true).await.unwrap();
+        let all: Vec<&NewPlanSnapshot> = plans.iter().collect();
 
-        let deleted = history.prune_plan_snapshots(10).await.unwrap();
-        assert_eq!(deleted, 1);
-        assert!(history.plan_snapshot_raw_text(old_pinned.id).await.unwrap().is_some());
-        assert!(history.plan_snapshot_raw_text(old_unpinned.id).await.unwrap().is_none());
-        assert!(history.plan_snapshot_raw_text(new_unpinned.id).await.unwrap().is_some());
+        assert_eq!(history.prune_plan_snapshots(Some(10_000), 1_000).await.unwrap(), 1);
+        assert_eq!(kept(&history, &all).await, [true, false, true, true]);
+        assert_eq!(history.prune_plan_snapshots(None, 10).await.unwrap(), 1);
+        assert_eq!(kept(&history, &all).await, [true, false, false, true]);
+    }
+
+    #[tokio::test]
+    async fn the_historys_age_limit_holds_for_plans_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = open(&dir).await;
+        let base = identity(Uuid::new_v4(), None, "variant:estimated");
+        let day = Duration::from_secs(24 * 60 * 60);
+        let old = capture(&base, "old", SystemTime::now() - day * 40);
+        let new = capture(&base, "new", SystemTime::now() - day);
+        history.record_plan_snapshot(&old).await.unwrap();
+        history.record_plan_snapshot(&new).await.unwrap();
+
+        history.prune(0).await.unwrap();
+        assert_eq!(kept(&history, &[&old, &new]).await, [true, true]);
+        history.prune(30).await.unwrap();
+        assert_eq!(kept(&history, &[&old, &new]).await, [false, true]);
+    }
+
+    #[tokio::test]
+    async fn clearing_the_history_deletes_plans_but_pinned_ones_here_and_in_the_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let history = open(&dir).await;
+        let base = identity(Uuid::new_v4(), None, "variant:estimated");
+        let (pinned, unpinned_since, plain) = (
+            capture(&base, "one", at(10)),
+            capture(&base, "two", at(20)),
+            capture(&base, "three", at(30)),
+        );
+        for plan in [&pinned, &unpinned_since, &plain] {
+            history.record_plan_snapshot(plan).await.unwrap();
+        }
+        history.set_plan_snapshot_pinned(pinned.id, true).await.unwrap();
+        history.set_plan_snapshot_pinned(unpinned_since.id, true).await.unwrap();
+        let copy = crate::upgrade_copies::keep_database(history.pool(), history.path(), 1)
+            .await
+            .unwrap();
+        history
+            .set_plan_snapshot_pinned(unpinned_since.id, false)
+            .await
+            .unwrap();
+
+        history.clear_all().await.unwrap();
+
+        assert_eq!(
+            kept(&history, &[&pinned, &unpinned_since, &plain]).await,
+            [true, false, false]
+        );
+        assert_eq!(ids_in(&copy).await, [pinned.id.to_string()]);
+    }
+
+    #[tokio::test]
+    async fn a_deleted_connections_plans_go_pinned_ones_too_whether_or_not_its_history_does() {
+        for history_goes in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let history = open(&dir).await;
+            let (gone, other) = (Uuid::new_v4(), Uuid::new_v4());
+            let deleted = capture(&identity(gone, None, "variant:estimated"), "one", at(10));
+            let stays = capture(&identity(other, None, "variant:estimated"), "two", at(20));
+            history.record_plan_snapshot(&deleted).await.unwrap();
+            history.record_plan_snapshot(&stays).await.unwrap();
+            history.set_plan_snapshot_pinned(deleted.id, true).await.unwrap();
+            let copy = crate::upgrade_copies::keep_database(history.pool(), history.path(), 1)
+                .await
+                .unwrap();
+
+            if history_goes {
+                history.delete_for_connection(gone).await.unwrap();
+            } else {
+                history.delete_plans_for_connection(gone).await.unwrap();
+            }
+
+            assert_eq!(kept(&history, &[&deleted, &stays]).await, [false, true]);
+            assert_eq!(ids_in(&copy).await, [stays.id.to_string()]);
+        }
     }
 }

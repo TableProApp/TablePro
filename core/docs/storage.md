@@ -276,6 +276,24 @@ When it deleted anything it runs FTS5 `optimize`, because the delete
 triggers otherwise leave tombstones that grow the index as the table
 shrinks. It returns a `PruneReport { expired, over_cap }`.
 
+### Saved query plans
+
+`plan_snapshots` in `history.db` keeps the EXPLAIN output a later plan is
+compared with. It never syncs. A plan belongs to a connection, database,
+schema, variant and format, and to the shape of its statement:
+`plan::statement_shape_digest` drops the literals, so the same query with
+another value finds it.
+
+- `list_plan_snapshots` gives the plans of one shape, pinned first, then
+  newest.
+- A plan over 2 MB is not kept. The FFI also refuses one whose statement the
+  history would withhold, or whose own text can hold a secret, such as a key
+  in the definition of a view.
+- `delete_plans_for_connection` deletes a connection's plans, pinned ones
+  included, when the connection goes and its history stays.
+- `prune` deletes unpinned plans past the retention window, then the oldest
+  until the unpinned ones take at most 100 MB.
+
 ### Searching the history
 
 `QueryHistory::search_page(&HistoryQuery, HistoryPageRequest)` finds
@@ -310,15 +328,16 @@ can tell whether a re-pinned entry falls in the pages already read.
 - `restore(entries)` puts them back under their own ids, pinned as they
   were and folded again; the insert trigger indexes them. The history
   dialog deletes at once and offers Undo in a toast, which is this pair.
-- `clear_all` empties the history, pinned entries included.
+- `clear_all` empties the history, pinned entries included, and deletes the
+  saved plans that are not pinned.
 - `delete_records(record_ids)` is the person's own deletion as a host names
   it, and `delete_matching(&HistoryQuery)` deletes everything a filter
   shows and returns the record ids that went, in rowid order.
   `remove(record_ids)` is a host's removal of entries its own store
   let go, and a pull's deletion.
-- `delete_for_connection` removes one connection's entries, pinned ones
-  included, for a connection deleted along with its history, then runs
-  `optimize` as a prune does.
+- `delete_for_connection` removes one connection's entries and saved plans,
+  pinned ones included, for a connection deleted along with its history, then
+  runs `optimize` as a prune does.
 - Every deletion but `remove` and a prune leaves a tombstone for each entry
   until sync has pushed it ([core ADR 0054](decisions/0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md), Dirty state is a diff).
 - A deletion the user asks for (`delete_returning`, `delete_records`,

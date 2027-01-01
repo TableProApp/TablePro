@@ -1,8 +1,5 @@
-//! Statement shape hashing and EXPLAIN variant keys for plan comparison.
-//!
-//! Two runs of `SELECT * FROM users WHERE id = 1` and `SELECT * FROM users WHERE id = 2`
-//! share one shape hash (matching `pg_stat_statements` and `SQLQueryFingerprint`),
-//! while `EXPLAIN` and `EXPLAIN ANALYZE` stay on separate variant keys.
+//! The shape of a statement, which two runs share when only their values differ, so a plan
+//! finds the earlier ones of the same statement.
 
 use sha2::{Digest, Sha256};
 
@@ -11,12 +8,6 @@ use crate::sql_syntax::{SqlGrammar, SyntaxKind, syntax_tokens};
 
 /// Prefix length folded for shape hashing so multi-hundred-KB dumps stay cheap.
 pub const MAX_FINGERPRINT_SOURCE_BYTES: usize = 20_000;
-
-/// Cap on stored variant keys so pathological preambles cannot bloat the index.
-pub const MAX_VARIANT_KEY_CHARS: usize = 200;
-
-/// Stored variant key for a driver-built plan with no declared variant id.
-pub const PLAN_VARIANT_KEY_DRIVER: &str = "driver";
 
 const PLACEHOLDER: &str = "?";
 const COLLAPSED_LIST: &str = "(...)";
@@ -121,53 +112,11 @@ pub fn sql_shape_hash(sql: &str, grammar: SqlGrammar) -> i64 {
     shape_digest(&normalize_sql_shape(sql, grammar))
 }
 
-/// First 8 bytes of SHA-256 as big-endian `i64` (matches Apple's `SQLQueryFingerprint.digest`).
-pub fn shape_digest(normalized: &str) -> i64 {
+fn shape_digest(normalized: &str) -> i64 {
     let hash = Sha256::digest(normalized.as_bytes());
     let mut bytes = [0u8; 8];
     bytes.copy_from_slice(&hash[..8]);
     i64::from_be_bytes(bytes)
-}
-
-/// Normalize an EXPLAIN preamble (upper-case words, single-spaced tokens) while keeping
-/// option values like `COSTS OFF` or `FORMAT JSON` distinct.
-pub fn normalize_preamble(sql: &str) -> String {
-    let mut components: Vec<String> = Vec::new();
-    let mut token = String::new();
-
-    let flush = |components: &mut Vec<String>, token: &mut String| {
-        if !token.is_empty() {
-            components.push(token.to_ascii_uppercase());
-            token.clear();
-        }
-    };
-
-    for ch in sql.chars() {
-        if ch.is_alphanumeric() || ch == '_' {
-            token.push(ch);
-            continue;
-        }
-        flush(&mut components, &mut token);
-        if !ch.is_whitespace() {
-            components.push(ch.to_string());
-        }
-    }
-    flush(&mut components, &mut token);
-    components.join(" ")
-}
-
-/// Stable variant key for a driver-declared [`super::ExplainVariant`].
-pub fn plan_variant_key_declared(variant_id: &str) -> String {
-    cap_chars(&format!("variant:{variant_id}"), MAX_VARIANT_KEY_CHARS)
-}
-
-/// Stable variant key for a typed EXPLAIN preamble.
-pub fn plan_variant_key_typed(preamble: &str) -> String {
-    cap_chars(&format!("sql:{}", normalize_preamble(preamble)), MAX_VARIANT_KEY_CHARS)
-}
-
-fn cap_chars(value: &str, max_chars: usize) -> String {
-    value.chars().take(max_chars).collect()
 }
 
 fn truncate_utf8(input: &str, max_bytes: usize) -> &str {
@@ -196,8 +145,7 @@ fn is_placeholder_operator(raw: &str) -> bool {
     raw == "?"
 }
 
-// Match Apple's SQLQueryFingerprint.literalPrefix so dollar-quoted strings like `$$it's$$`
-// do not leak body text into the shape hash.
+// A quote inside a dollar-quoted string such as `$$it's$$` opens no literal, so its text stays out of the shape.
 fn literal_prefix(raw: &str) -> Option<&str> {
     let idx = raw.find(['\'', '"'])?;
     if idx == 0 {
@@ -391,18 +339,5 @@ mod tests {
         let a = normalize_sql_shape("SELECT \"alpha\" FROM t", SqlGrammar::MySql);
         let b = normalize_sql_shape("SELECT \"beta\" FROM t", SqlGrammar::MySql);
         assert_eq!(a, b);
-    }
-
-    #[test]
-    fn preamble_normalization_keeps_options_distinct() {
-        assert_eq!(
-            plan_variant_key_typed("explain  (analyze,buffers)"),
-            plan_variant_key_typed("EXPLAIN (ANALYZE, BUFFERS)")
-        );
-        assert_ne!(
-            plan_variant_key_typed("EXPLAIN (COSTS OFF)"),
-            plan_variant_key_typed("EXPLAIN (FORMAT JSON)")
-        );
-        assert_eq!(plan_variant_key_declared("estimated"), "variant:estimated");
     }
 }

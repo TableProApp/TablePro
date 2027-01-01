@@ -56790,12 +56790,11 @@ internal record PlanSnapshotArg (
     string SubjectSql, 
     string DatabaseName, 
     string? SchemaName, 
-    PlanVariantKeyArg VariantKey, 
+    string VariantId, 
     string Format, 
     string RawPlan, 
     long ExecutionTimeUs, 
-    long CapturedAtMs, 
-    long? HistoryId
+    long CapturedAtMs
 ) {
 }
 
@@ -56807,12 +56806,11 @@ class FfiConverterTypePlanSnapshotArg: FfiConverterRustBuffer<PlanSnapshotArg> {
             SubjectSql: FfiConverterString.INSTANCE.Read(stream),
             DatabaseName: FfiConverterString.INSTANCE.Read(stream),
             SchemaName: FfiConverterOptionalString.INSTANCE.Read(stream),
-            VariantKey: FfiConverterTypePlanVariantKeyArg.INSTANCE.Read(stream),
+            VariantId: FfiConverterString.INSTANCE.Read(stream),
             Format: FfiConverterString.INSTANCE.Read(stream),
             RawPlan: FfiConverterString.INSTANCE.Read(stream),
             ExecutionTimeUs: FfiConverterInt64.INSTANCE.Read(stream),
-            CapturedAtMs: FfiConverterInt64.INSTANCE.Read(stream),
-            HistoryId: FfiConverterOptionalInt64.INSTANCE.Read(stream)
+            CapturedAtMs: FfiConverterInt64.INSTANCE.Read(stream)
         );
     }
 
@@ -56821,24 +56819,22 @@ class FfiConverterTypePlanSnapshotArg: FfiConverterRustBuffer<PlanSnapshotArg> {
             + FfiConverterString.INSTANCE.AllocationSize(value.SubjectSql)
             + FfiConverterString.INSTANCE.AllocationSize(value.DatabaseName)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SchemaName)
-            + FfiConverterTypePlanVariantKeyArg.INSTANCE.AllocationSize(value.VariantKey)
+            + FfiConverterString.INSTANCE.AllocationSize(value.VariantId)
             + FfiConverterString.INSTANCE.AllocationSize(value.Format)
             + FfiConverterString.INSTANCE.AllocationSize(value.RawPlan)
             + FfiConverterInt64.INSTANCE.AllocationSize(value.ExecutionTimeUs)
-            + FfiConverterInt64.INSTANCE.AllocationSize(value.CapturedAtMs)
-            + FfiConverterOptionalInt64.INSTANCE.AllocationSize(value.HistoryId);
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.CapturedAtMs);
     }
 
     public override void Write(PlanSnapshotArg value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.SubjectSql, stream);
             FfiConverterString.INSTANCE.Write(value.DatabaseName, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.SchemaName, stream);
-            FfiConverterTypePlanVariantKeyArg.INSTANCE.Write(value.VariantKey, stream);
+            FfiConverterString.INSTANCE.Write(value.VariantId, stream);
             FfiConverterString.INSTANCE.Write(value.Format, stream);
             FfiConverterString.INSTANCE.Write(value.RawPlan, stream);
             FfiConverterInt64.INSTANCE.Write(value.ExecutionTimeUs, stream);
             FfiConverterInt64.INSTANCE.Write(value.CapturedAtMs, stream);
-            FfiConverterOptionalInt64.INSTANCE.Write(value.HistoryId, stream);
     }
 }
 
@@ -56848,7 +56844,7 @@ internal record PlanSnapshotQueryArg (
     string SubjectSql, 
     string DatabaseName, 
     string? SchemaName, 
-    PlanVariantKeyArg VariantKey, 
+    string VariantId, 
     string Format, 
     string? ExcludingId
 ) {
@@ -56862,7 +56858,7 @@ class FfiConverterTypePlanSnapshotQueryArg: FfiConverterRustBuffer<PlanSnapshotQ
             SubjectSql: FfiConverterString.INSTANCE.Read(stream),
             DatabaseName: FfiConverterString.INSTANCE.Read(stream),
             SchemaName: FfiConverterOptionalString.INSTANCE.Read(stream),
-            VariantKey: FfiConverterTypePlanVariantKeyArg.INSTANCE.Read(stream),
+            VariantId: FfiConverterString.INSTANCE.Read(stream),
             Format: FfiConverterString.INSTANCE.Read(stream),
             ExcludingId: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
@@ -56873,7 +56869,7 @@ class FfiConverterTypePlanSnapshotQueryArg: FfiConverterRustBuffer<PlanSnapshotQ
             + FfiConverterString.INSTANCE.AllocationSize(value.SubjectSql)
             + FfiConverterString.INSTANCE.AllocationSize(value.DatabaseName)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SchemaName)
-            + FfiConverterTypePlanVariantKeyArg.INSTANCE.AllocationSize(value.VariantKey)
+            + FfiConverterString.INSTANCE.AllocationSize(value.VariantId)
             + FfiConverterString.INSTANCE.AllocationSize(value.Format)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ExcludingId);
     }
@@ -56882,7 +56878,7 @@ class FfiConverterTypePlanSnapshotQueryArg: FfiConverterRustBuffer<PlanSnapshotQ
             FfiConverterString.INSTANCE.Write(value.SubjectSql, stream);
             FfiConverterString.INSTANCE.Write(value.DatabaseName, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.SchemaName, stream);
-            FfiConverterTypePlanVariantKeyArg.INSTANCE.Write(value.VariantKey, stream);
+            FfiConverterString.INSTANCE.Write(value.VariantId, stream);
             FfiConverterString.INSTANCE.Write(value.Format, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.ExcludingId, stream);
     }
@@ -76991,85 +76987,6 @@ class FfiConverterTypePlanUnitTag: FfiConverterRustBuffer<PlanUnitTag> {
             case PlanUnitTag.Milliseconds: stream.WriteInt(3); break;
             case PlanUnitTag.Bytes: stream.WriteInt(4); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanUnitTag.Write()", value));
-        }
-    }
-}
-
-
-
-
-
-
-
-internal record PlanVariantKeyArg {
-    
-    public record Declared (
-        string Id
-    ) : PlanVariantKeyArg {}
-    
-    public record Typed (
-        string Preamble
-    ) : PlanVariantKeyArg {}
-    
-    public record Driver: PlanVariantKeyArg {}
-    
-    
-
-    
-}
-
-class FfiConverterTypePlanVariantKeyArg : FfiConverterRustBuffer<PlanVariantKeyArg>{
-    public static FfiConverterRustBuffer<PlanVariantKeyArg> INSTANCE = new FfiConverterTypePlanVariantKeyArg();
-
-    public override PlanVariantKeyArg Read(BigEndianStream stream) {
-        var value = stream.ReadInt();
-        switch (value) {
-            case 1:
-                return new PlanVariantKeyArg.Declared(
-                    FfiConverterString.INSTANCE.Read(stream)
-                );
-            case 2:
-                return new PlanVariantKeyArg.Typed(
-                    FfiConverterString.INSTANCE.Read(stream)
-                );
-            case 3:
-                return new PlanVariantKeyArg.Driver(
-                );
-            default:
-                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanVariantKeyArg.Read()", value));
-        }
-    }
-
-    public override int AllocationSize(PlanVariantKeyArg value) {
-        switch (value) {
-            case PlanVariantKeyArg.Declared variant_value:
-                return 4
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Id);
-            case PlanVariantKeyArg.Typed variant_value:
-                return 4
-                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Preamble);
-            case PlanVariantKeyArg.Driver variant_value:
-                return 4;
-            default:
-                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanVariantKeyArg.AllocationSize()", value));
-        }
-    }
-
-    public override void Write(PlanVariantKeyArg value, BigEndianStream stream) {
-        switch (value) {
-            case PlanVariantKeyArg.Declared variant_value:
-                stream.WriteInt(1);
-                FfiConverterString.INSTANCE.Write(variant_value.Id, stream);
-                break;
-            case PlanVariantKeyArg.Typed variant_value:
-                stream.WriteInt(2);
-                FfiConverterString.INSTANCE.Write(variant_value.Preamble, stream);
-                break;
-            case PlanVariantKeyArg.Driver variant_value:
-                stream.WriteInt(3);
-                break;
-            default:
-                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanVariantKeyArg.Write()", value));
         }
     }
 }

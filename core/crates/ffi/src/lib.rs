@@ -189,8 +189,7 @@ pub use highlight::{
 pub use history::{
     HistoryCursorArg, HistoryEntryInfo, HistoryExportFormat, HistoryFilterArg, HistoryFingerprintArg,
     HistoryOutcomeTag, HistoryPageInfo, HistoryRun, HistoryRunDetails, HistorySourceTag, HistoryStatusTag,
-    PastQueryInfo, PlanSnapshotArg, PlanSnapshotQueryArg, PlanSnapshotSummaryInfo, PlanVariantKeyArg,
-    QueryHistoryStore, StatementTypeTag,
+    PastQueryInfo, PlanSnapshotArg, PlanSnapshotQueryArg, PlanSnapshotSummaryInfo, QueryHistoryStore, StatementTypeTag,
 };
 pub use history_filter::{
     HistoryPaneFilter, HistoryRangeTag, history_pane_filter_default, history_pane_filter_is_default,

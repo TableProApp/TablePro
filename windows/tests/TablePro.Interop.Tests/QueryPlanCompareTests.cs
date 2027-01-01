@@ -41,61 +41,61 @@ public sealed class QueryPlanCompareTests : IDisposable
     }
 
     [Fact]
-    public async Task PlanSnapshotsMatchBySqlShapeAndPersistPins()
+    public async Task AnEarlierPlanOfTheSameShapeIsFoundAndAClearedHistoryKeepsOnlyPinnedOnes()
     {
+        const string scans = "3\t0\t0\tSCAN people\n8\t0\t0\tSCAN orders";
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var session = await _core.OpenFileAsync(
-            new FileOpenOptions(Path.Combine(_directory, "shop.sqlite"), Create: true),
-            cancellationToken);
+        await using var session = await OpenAsync(cancellationToken);
         using var history = await _core.OpenHistoryAsync(cancellationToken);
-        var variant = new PlanVariantKey.Declared("estimated");
+        var first = await history.RecordPlanSnapshotAsync(
+            session, Capture("SELECT * FROM people, orders WHERE id = 1", scans, 0), cancellationToken);
+        var second = await history.RecordPlanSnapshotAsync(
+            session, Capture("select * from people, orders where id = 99", scans, 10), cancellationToken);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
 
-        var firstId = await history.RecordPlanSnapshotAsync(
-            session,
-            new PlanSnapshotCapture(
-                "SELECT * FROM people WHERE id = 1",
-                "shop.db",
-                null,
-                variant,
-                "sqliteQueryPlan",
-                "2\t0\t0\tSCAN people",
-                TimeSpan.FromMilliseconds(12),
-                DateTimeOffset.FromUnixTimeSeconds(1_700_000_000)),
-            cancellationToken);
-        var secondId = await history.RecordPlanSnapshotAsync(
-            session,
-            new PlanSnapshotCapture(
-                "select * from people where id = 99",
-                "shop.db",
-                null,
-                variant,
-                "sqliteQueryPlan",
-                "2\t0\t0\tSEARCH people USING INDEX idx_id (id=?)",
-                TimeSpan.FromMilliseconds(2),
-                DateTimeOffset.FromUnixTimeSeconds(1_700_000_010)),
-            cancellationToken);
-
-        Assert.NotNull(firstId);
-        Assert.NotNull(secondId);
-
-        var earlier = await history.GetPlanSnapshotsAsync(
+        async Task<IReadOnlyList<PlanSnapshotSummary>> ListedAsync(string? excluding) => await history.GetPlanSnapshotsAsync(
             session,
             new PlanSnapshotQuery(
-                "SELECT * FROM people WHERE id = 42",
-                "shop.db",
-                null,
-                variant,
-                "sqliteQueryPlan",
-                secondId),
+                "SELECT * FROM people, orders WHERE id = 42", "shop.db", null, "estimated", "sqliteQueryPlan", excluding),
             limit: 50,
             cancellationToken);
 
-        var only = Assert.Single(earlier);
-        Assert.Equal(firstId, only.Id);
-        Assert.False(only.IsPinned);
+        var earlier = Assert.Single(await ListedAsync(second));
+        Assert.Equal((first, false, TimeSpan.FromMilliseconds(12)), (earlier.Id, earlier.IsPinned, earlier.ExecutionTime));
+        Assert.Equal(scans, await history.GetPlanSnapshotRawTextAsync(first, cancellationToken));
 
-        Assert.True(await history.SetPlanSnapshotPinnedAsync(firstId, true, cancellationToken));
-        var raw = await history.GetPlanSnapshotRawTextAsync(firstId, cancellationToken);
-        Assert.Equal("2\t0\t0\tSCAN people", raw);
+        Assert.True(await history.SetPlanSnapshotPinnedAsync(first, true, cancellationToken));
+        Assert.Equal([first, second], (await ListedAsync(null)).Select(plan => plan.Id));
+
+        await history.ClearAsync(cancellationToken);
+        Assert.Equal([first], (await ListedAsync(null)).Select(plan => plan.Id));
+
+        await history.DeletePlansForConnectionAsync(session.Id, cancellationToken);
+        Assert.Empty(await ListedAsync(null));
     }
+
+    [Fact]
+    public async Task APlanOfAStatementWithASecretIsNotKept()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var session = await OpenAsync(cancellationToken);
+        using var history = await _core.OpenHistoryAsync(cancellationToken);
+
+        Assert.Null(await history.RecordPlanSnapshotAsync(
+            session, Capture("ATTACH DATABASE 'x' AS other KEY 'sesame'", "2\t0\t0\tSCAN people", 0), cancellationToken));
+    }
+
+    private Task<DatabaseSession> OpenAsync(CancellationToken cancellationToken) => _core.OpenFileAsync(
+        new FileOpenOptions(Path.Combine(_directory, "shop.sqlite"), Create: true), cancellationToken);
+
+    private static PlanSnapshotCapture Capture(string sql, string plan, int second) => new(
+        sql,
+        "shop.db",
+        null,
+        "estimated",
+        "sqliteQueryPlan",
+        plan,
+        TimeSpan.FromMilliseconds(12),
+        DateTimeOffset.UnixEpoch.AddSeconds(1_700_000_000 + second));
 }

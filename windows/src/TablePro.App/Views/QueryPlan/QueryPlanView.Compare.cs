@@ -1,7 +1,10 @@
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using TablePro.App.Model;
 using TablePro.App.Services;
@@ -37,6 +40,7 @@ internal sealed partial class QueryPlanView
     private QueryPlanContext? _compareContext;
     private DatabaseSession? _compareSession;
     private QueryHistory? _compareHistory;
+    private bool _pinning;
     private IReadOnlyList<PlanSnapshotSummary> _baselines = [];
     private string? _selectedBaselineId;
     private CancellationTokenSource? _compareCancel;
@@ -83,8 +87,8 @@ internal sealed partial class QueryPlanView
         _compareScroll = new ScrollViewer
         {
             Visibility = Visibility.Collapsed,
-            HorizontalScrollMode = ScrollMode.Auto,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = _comparePanel,
         };
@@ -94,26 +98,23 @@ internal sealed partial class QueryPlanView
         root.Children.Add(_compareScroll);
     }
 
-    private void SetCompareContext(
-        QueryPlanContext? context,
-        DatabaseSession? session,
-        QueryHistory? history)
+    private void SetCompareContext(QueryPlanContext? context, DatabaseSession? session)
     {
         CancelCompare();
         _compareContext = context;
         _compareSession = session;
-        _compareHistory = history;
+        _compareHistory = null;
         _baselines = [];
         _selectedBaselineId = null;
         _baselinePicker.Items.Clear();
         _comparePanel.Children.Clear();
-        _compareItem.IsEnabled = context is not null && session is not null;
+        _compareItem.IsEnabled = context is not null;
         UpdatePinButton();
     }
 
     private void ClearCompare()
     {
-        SetCompareContext(null, null, null);
+        SetCompareContext(null, null);
         _baselinePicker.Visibility = Visibility.Collapsed;
         _pinButton.Visibility = Visibility.Collapsed;
         _compareScroll.Visibility = Visibility.Collapsed;
@@ -149,24 +150,34 @@ internal sealed partial class QueryPlanView
             return;
         }
 
-        if (_compareHistory is not { } history)
-        {
-            ShowCompareNotice(Strings.Get("PlanCompareUnavailableTitle"), Strings.Get("PlanCompareUnavailableBody"));
-            return;
-        }
-
         CancelCompare();
         var cancel = new CancellationTokenSource();
         _compareCancel = cancel;
         try
         {
+            var saved = await context.Saved.ConfigureAwait(true);
+            if (cancel.IsCancellationRequested || !ReferenceEquals(_compareContext, context))
+            {
+                return;
+            }
+
+            _compareHistory = saved.History;
+            if (saved.History is not { } history)
+            {
+                if (saved.Outcome == PlanSaveOutcome.ConnectionNotSaved)
+                {
+                    ShowCompareNotice(Strings.Get("PlanCompareNotSavedTitle"), Strings.Get("PlanCompareConnectionNotSaved"));
+                }
+                else
+                {
+                    ShowCompareNotice(Strings.Get("PlanCompareUnavailableTitle"), Strings.Get("PlanCompareUnavailableBody"));
+                }
+
+                return;
+            }
+
             var query = new PlanSnapshotQuery(
-                context.Statement,
-                context.DatabaseName,
-                context.SchemaName,
-                context.VariantKey,
-                context.Format,
-                context.StoredSnapshotId);
+                context.Statement, context.DatabaseName, null, context.VariantId, context.Format, saved.Id);
             var loaded = await history.GetPlanSnapshotsAsync(
                     session,
                     query,
@@ -183,10 +194,15 @@ internal sealed partial class QueryPlanView
             UpdateCompareChrome();
             if (_selectedBaselineId is null)
             {
-                var body = context.SaveSkipped
-                    ? Strings.Get("PlanCompareNotSaved")
-                    : Strings.Get("PlanCompareNoEarlierRuns");
-                ShowCompareNotice(Strings.Get("PlanCompareEmptyTitle"), body);
+                if (saved.Outcome == PlanSaveOutcome.Withheld)
+                {
+                    ShowCompareNotice(Strings.Get("PlanCompareNotSavedTitle"), Strings.Get("PlanCompareWithheld"));
+                }
+                else
+                {
+                    ShowCompareNotice(Strings.Get("PlanCompareEmptyTitle"), Strings.Get("PlanCompareNoEarlierRuns"));
+                }
+
                 return;
             }
 
@@ -234,8 +250,8 @@ internal sealed partial class QueryPlanView
                 return;
             }
 
-            var currentRaw = _raw.Text;
-            var content = await Task.Run(() => QueryPlanComparison.Compare(context.Format, baselineRaw, currentRaw), token)
+            var content = await Task
+                .Run(() => QueryPlanComparison.Compare(context.Format, baselineRaw, context.RawText), token)
                 .ConfigureAwait(true);
             if (token.IsCancellationRequested || _selectedBaselineId != baselineId)
             {
@@ -276,17 +292,19 @@ internal sealed partial class QueryPlanView
             return;
         }
 
+        // One at a time, so two quick clicks are saved in their order.
+        var context = _compareContext;
         var pin = _pinButton.IsChecked == true;
+        _pinning = true;
+        UpdatePinButton();
         try
         {
             await history.SetPlanSnapshotPinnedAsync(baselineId, pin).ConfigureAwait(true);
-            if (_selectedBaselineId != baselineId)
+            if (ReferenceEquals(_compareContext, context))
             {
-                return;
+                _baselines = QueryPlanComparison.WithPin(_baselines, baselineId, pin);
+                PopulateBaselinePicker();
             }
-
-            _baselines = [.. _baselines.Select(item => item.Id == baselineId ? item with { IsPinned = pin } : item)];
-            PopulateBaselinePicker();
         }
         catch (OperationCanceledException)
         {
@@ -298,9 +316,13 @@ internal sealed partial class QueryPlanView
         {
             if (_selectedBaselineId == baselineId)
             {
-                UpdatePinButton();
-                ShowCompareNotice(Strings.Get("PlanCompareUnavailableTitle"), Strings.Error(exception.Error));
+                ShowCompareNotice(Strings.Get("PlanComparePinFailed"), Strings.Error(exception.Error));
             }
+        }
+        finally
+        {
+            _pinning = false;
+            UpdatePinButton();
         }
     }
 
@@ -310,12 +332,11 @@ internal sealed partial class QueryPlanView
         try
         {
             _baselinePicker.Items.Clear();
-            var pinnedLabel = Strings.Get("PlanComparePinnedPrefix");
             foreach (var item in _baselines)
             {
                 _baselinePicker.Items.Add(new ComboBoxItem
                 {
-                    Content = QueryPlanComparison.FormatBaselineLabel(item, pinnedLabel),
+                    Content = BaselineLabel(item),
                     Tag = item.Id,
                 });
             }
@@ -347,7 +368,11 @@ internal sealed partial class QueryPlanView
     private void UpdatePinButton()
     {
         var chosen = _selectedBaselineId is { } id ? _baselines.FirstOrDefault(b => b.Id == id) : null;
-        _pinButton.IsChecked = chosen?.IsPinned == true;
+        _pinButton.IsEnabled = !_pinning;
+        if (!_pinning)
+        {
+            _pinButton.IsChecked = chosen?.IsPinned == true;
+        }
     }
 
     private void UpdateCompareChrome()
@@ -360,35 +385,24 @@ internal sealed partial class QueryPlanView
     private void ShowCompareNotice(string title, string message)
     {
         _comparePanel.Children.Clear();
-        _comparePanel.Children.Add(new TextBlock
-        {
-            Text = title,
-            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
-        });
+        _comparePanel.Children.Add(Heading(title, "SubtitleTextBlockStyle", "PlanCompareNotice"));
         _comparePanel.Children.Add(new TextBlock
         {
             Text = message,
             TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
         });
+        Announce(Strings.Sentences(title, message));
     }
 
     private void ShowStructuredDiff(QueryPlanDiff diff)
     {
+        var verdict = VerdictText(diff.Verdict);
         _comparePanel.Children.Clear();
-        _comparePanel.Children.Add(new TextBlock
-        {
-            Text = VerdictText(diff.Verdict),
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            TextWrapping = TextWrapping.Wrap,
-        });
-        _comparePanel.Children.Add(BuildSummaryGrid(diff.Summary));
-        _comparePanel.Children.Add(new TextBlock
-        {
-            Text = Strings.Get("PlanCompareNodeChanges"),
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-            Margin = new Thickness(0, 4, 0, 0),
-        });
+        _comparePanel.Children.Add(Heading(verdict, "BodyStrongTextBlockStyle", "PlanCompareVerdict"));
+        _comparePanel.Children.Add(Summary(diff.Summary));
+        _comparePanel.Children.Add(
+            Heading(Strings.Get("PlanCompareNodeChanges"), "BodyStrongTextBlockStyle", "PlanCompareNodes"));
         if (diff.NodeChanges.Count == 0)
         {
             _comparePanel.Children.Add(new TextBlock
@@ -396,95 +410,122 @@ internal sealed partial class QueryPlanView
                 Text = Strings.Get("PlanCompareNoNodeChanges"),
                 Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
             });
-            return;
         }
 
         foreach (var change in diff.NodeChanges)
         {
-            _comparePanel.Children.Add(BuildNodeChangeRow(change));
+            _comparePanel.Children.Add(NodeChangeRow(change));
         }
+
+        Announce(verdict);
     }
 
-    private static Grid BuildSummaryGrid(IReadOnlyList<PlanFieldChange> summary)
+    private static TextBlock Heading(string text, string style, string automationId)
     {
-        var grid = new Grid { ColumnSpacing = 16, RowSpacing = 4 };
-        for (var i = 0; i < 4; i++)
+        var heading = new TextBlock
         {
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        }
-
-        grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        AddHeader(grid, 0, Strings.Get("PlanCompareSummaryMetric"));
-        AddHeader(grid, 1, Strings.Get("PlanCompareSummaryBaseline"));
-        AddHeader(grid, 2, Strings.Get("PlanCompareSummaryCurrent"));
-        AddHeader(grid, 3, Strings.Get("PlanCompareSummaryChange"));
-
-        for (var row = 0; row < summary.Count; row++)
-        {
-            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            var change = summary[row];
-            AddCell(grid, row + 1, 0, FieldTitle(change.Field), secondary: false);
-            AddCell(grid, row + 1, 1, QueryPlanComparison.FormatValue(change.Before, change.Unit), secondary: true);
-            AddCell(grid, row + 1, 2, QueryPlanComparison.FormatValue(change.After, change.Unit), secondary: false);
-            AddCell(grid, row + 1, 3, QueryPlanComparison.FormatDelta(change) ?? "-", secondary: !change.HasChange);
-        }
-
-        return grid;
+            Text = text,
+            TextWrapping = TextWrapping.Wrap,
+            Style = (Style)Application.Current.Resources[style],
+        };
+        AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+        AutomationProperties.SetAutomationId(heading, automationId);
+        return heading;
     }
 
-    private static StackPanel BuildNodeChangeRow(PlanNodeChange change)
+    // Each row is a grid of its own with the same shares, so the columns line up and Narrator reads a row as one.
+    private static StackPanel Summary(IReadOnlyList<PlanFieldChange> changes)
     {
-        var panel = new StackPanel { Spacing = 2, Margin = new Thickness(0, 4, 0, 4) };
-        var (glyph, labelKey) = change.Kind switch
+        var rows = new StackPanel { Spacing = 4, MaxWidth = 720, HorizontalAlignment = HorizontalAlignment.Left };
+        rows.Children.Add(SummaryRow(
+            [
+                Strings.Get("PlanCompareSummaryMetric"),
+                Strings.Get("PlanCompareSummaryBaseline"),
+                Strings.Get("PlanCompareSummaryCurrent"),
+                Strings.Get("PlanCompareSummaryChange"),
+            ],
+            null,
+            _ => "SecondaryCaptionTextBlockStyle"));
+        foreach (var change in changes)
+        {
+            var title = FieldTitle(change.Field);
+            var before = ValueText(change.Before, change.Unit);
+            var after = ValueText(change.After, change.Unit);
+            var delta = DeltaText(change);
+            rows.Children.Add(SummaryRow(
+                [title, before, after, delta ?? "-"],
+                delta is null
+                    ? Strings.Format("PlanCompareRowSame", title, before, after)
+                    : Strings.Format("PlanCompareRowChanged", title, before, after, delta),
+                column => column == 1 || (column == 3 && delta is null) ? "SecondaryTextBlockStyle" : "BodyTextBlockStyle"));
+        }
+
+        return rows;
+    }
+
+    private static Grid SummaryRow(string[] cells, string? spoken, Func<int, string> style)
+    {
+        var row = new Grid { ColumnSpacing = 16 };
+        for (var column = 0; column < cells.Length; column++)
+        {
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MinWidth = 120 });
+            var cell = new TextBlock
+            {
+                Text = cells[column],
+                TextWrapping = TextWrapping.Wrap,
+                Style = (Style)Application.Current.Resources[style(column)],
+            };
+            Grid.SetColumn(cell, column);
+            AutomationProperties.SetAccessibilityView(cell, AccessibilityView.Raw);
+            row.Children.Add(cell);
+        }
+
+        if (spoken is not null)
+        {
+            AutomationProperties.SetName(row, spoken);
+        }
+
+        return row;
+    }
+
+    private static StackPanel NodeChangeRow(PlanNodeChange change)
+    {
+        var (glyph, name) = change.Kind switch
         {
             PlanNodeChangeKind.Added => ("+", "PlanCompareNodeAdded"),
             PlanNodeChangeKind.Removed => ("-", "PlanCompareNodeRemoved"),
             _ => ("~", "PlanCompareNodeChanged"),
         };
-        var heading = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        heading.Children.Add(new TextBlock
-        {
-            Text = glyph,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
-        });
-        heading.Children.Add(new TextBlock
-        {
-            Text = Strings.Get(labelKey),
-            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
-            VerticalAlignment = VerticalAlignment.Center,
-        });
-        heading.Children.Add(new TextBlock
-        {
-            Text = change.Operation,
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
-        });
+        var kind = Strings.Get(name);
+        var row = new StackPanel { Spacing = 4 };
+        var heading = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        heading.Inlines.Add(new Run { Text = $"{glyph} {kind} " });
+        heading.Inlines.Add(new Run { Text = change.Operation, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
         if (change.Relation is { Length: > 0 } relation)
         {
-            heading.Children.Add(new TextBlock
-            {
-                Text = relation,
-                Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
-            });
+            heading.Inlines.Add(new Run { Text = " " + relation });
         }
 
-        panel.Children.Add(heading);
+        AutomationProperties.SetName(heading, string.Join(' ', new[] { kind, change.Operation, change.Relation }
+            .Where(part => !string.IsNullOrEmpty(part))));
+        row.Children.Add(heading);
         foreach (var field in change.FieldChanges)
         {
-            var before = QueryPlanComparison.FormatValue(field.Before, field.Unit);
-            var after = QueryPlanComparison.FormatValue(field.After, field.Unit);
-            panel.Children.Add(new TextBlock
+            row.Children.Add(new TextBlock
             {
-                Text = Strings.Format("PlanCompareFieldChange", FieldTitle(field.Field), before, after),
-                FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+                Text = Strings.Format(
+                    "PlanCompareFieldChange",
+                    FieldTitle(field.Field),
+                    ValueText(field.Before, field.Unit),
+                    ValueText(field.After, field.Unit)),
+                Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"],
                 TextWrapping = TextWrapping.Wrap,
                 IsTextSelectionEnabled = true,
                 Margin = new Thickness(16, 0, 0, 0),
             });
         }
 
-        return panel;
+        return row;
     }
 
     private void ShowRawDiff(IReadOnlyList<PlanDiffLine> lines, bool truncated)
@@ -495,59 +536,78 @@ internal sealed partial class QueryPlanView
             IsOpen = true,
             IsClosable = false,
             Severity = InfoBarSeverity.Informational,
-            Message = Strings.Get("PlanCompareRawNotice"),
+            Message = Strings.Sentences(
+                Strings.Get("PlanCompareRawNotice"),
+                truncated ? Strings.Format("PlanCompareRawTruncated", QueryPlanComparison.MaximumComparedLines) : null),
         });
-        var mono = new FontFamily("Cascadia Mono, Consolas, Courier New");
-        var text = string.Join('\n', lines.Select(line => (line.Kind switch
+        var text = new TextBox
         {
-            PlanDiffLineKind.Added => "+ ",
-            PlanDiffLineKind.Removed => "- ",
-            _ => "  ",
-        }) + line.Text));
-        if (truncated)
-        {
-            text += "\n" + Strings.Get("PlanCompareRawTruncated");
-        }
-
-        _comparePanel.Children.Add(new TextBox
-        {
-            Text = text,
+            Text = string.Join('\n', lines.Select(line => (line.Kind switch
+            {
+                PlanDiffLineKind.Added => "+ ",
+                PlanDiffLineKind.Removed => "- ",
+                _ => "  ",
+            }) + line.Text)),
             IsReadOnly = true,
             AcceptsReturn = true,
             IsSpellCheckEnabled = false,
             TextWrapping = TextWrapping.NoWrap,
-            FontFamily = mono,
-        });
+            FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+        };
+        AutomationProperties.SetAutomationId(text, "PlanCompareText");
+        AutomationProperties.SetName(text, Strings.Get("PlanCompareTextName"));
+        _comparePanel.Children.Add(text);
     }
 
-    private static void AddHeader(Grid grid, int column, string text)
+    // Narrator says what a comparison found, since it comes after the choice that asked for it.
+    private void Announce(string message) =>
+        (FrameworkElementAutomationPeer.FromElement(this) ?? FrameworkElementAutomationPeer.CreatePeerForElement(this))
+            ?.RaiseNotificationEvent(
+                AutomationNotificationKind.ActionCompleted,
+                AutomationNotificationProcessing.ImportantMostRecent,
+                message,
+                "TableProPlanCompared");
+
+    private static string BaselineLabel(PlanSnapshotSummary plan) => Strings.Format(
+        plan.IsPinned ? "PlanComparePinnedBaseline" : "PlanCompareBaseline",
+        plan.CapturedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture),
+        plan.ExecutionTime.TotalMilliseconds);
+
+    private static string ValueText(PlanFieldValue? value, PlanUnit? unit) => value switch
     {
-        var block = new TextBlock
+        PlanFieldValue.Text text => text.Value,
+        PlanFieldValue.Number number => NumberText(number.Value, unit),
+        _ => "-",
+    };
+
+    private static string NumberText(double value, PlanUnit? unit)
+    {
+        var number = QueryPlanComparison.Number(value, unit);
+        return unit switch
         {
-            Text = text,
-            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
-            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            PlanUnit.Milliseconds => Strings.Format("PlanCompareMilliseconds", number),
+            PlanUnit.Bytes => Strings.Format("PlanCompareBytes", number),
+            _ => number,
         };
-        Grid.SetColumn(block, column);
-        grid.Children.Add(block);
     }
 
-    private static void AddCell(Grid grid, int row, int column, string text, bool secondary)
+    private static string? DeltaText(PlanFieldChange change)
     {
-        var block = new TextBlock
+        if (QueryPlanComparison.Delta(change) is not { } delta)
         {
-            Text = text,
-            Style = (Style)Application.Current.Resources[secondary ? "SecondaryTextBlockStyle" : "BodyTextBlockStyle"],
-        };
-        Grid.SetRow(block, row);
-        Grid.SetColumn(block, column);
-        grid.Children.Add(block);
+            return null;
+        }
+
+        var text = (delta > 0 ? "+" : string.Empty) + NumberText(delta, change.Unit);
+        return QueryPlanComparison.RatioToShow(change) is { } ratio
+            ? Strings.Format("PlanCompareDeltaAndRatio", text, QueryPlanComparison.Ratio(ratio))
+            : text;
     }
 
     private static string VerdictText(PlanVerdict verdict) => verdict switch
     {
-        PlanVerdict.Slower slower => Strings.Format("PlanCompareVerdictSlower", QueryPlanComparison.FormatRatio(slower.Ratio)),
-        PlanVerdict.Faster faster => Strings.Format("PlanCompareVerdictFaster", QueryPlanComparison.FormatRatio(faster.Ratio)),
+        PlanVerdict.Slower slower => Strings.Format("PlanCompareVerdictSlower", QueryPlanComparison.Ratio(slower.Ratio)),
+        PlanVerdict.Faster faster => Strings.Format("PlanCompareVerdictFaster", QueryPlanComparison.Ratio(faster.Ratio)),
         PlanVerdict.ShapeChanged => Strings.Get("PlanCompareVerdictShapeChanged"),
         PlanVerdict.ValuesChanged => Strings.Get("PlanCompareVerdictValuesChanged"),
         _ => Strings.Get("PlanCompareVerdictUnchanged"),

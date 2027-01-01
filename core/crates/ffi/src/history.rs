@@ -3,14 +3,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tablepro_core::dialect::SqlDialect;
-use tablepro_core::plan::{PLAN_VARIANT_KEY_DRIVER, plan_variant_key_declared, plan_variant_key_typed, sql_shape_hash};
-use tablepro_core::sql_syntax::HistoryRecording;
+use tablepro_core::plan::sql_shape_hash;
+use tablepro_core::sql_syntax::{HistoryRecording, WithholdReason};
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
-    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_PLAN_SNAPSHOT_TOTAL_BYTES,
-    MAX_QUERY_BYTES, NewEntry, NewPlanSnapshot, Outcome, PastQuery, PlanSnapshotIdentity, PlanSnapshotScope,
-    PlanSnapshotSummary, RunDetails, RunSource, StatementType, StatusFilter,
+    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_QUERY_BYTES, NewEntry, NewPlanSnapshot,
+    Outcome, PastQuery, PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary, RunDetails, RunSource,
+    StatementType, StatusFilter,
 };
 use tablepro_storage::{ConnectionStore, QueryHistory, StoragePaths};
 use uuid::Uuid;
@@ -336,8 +336,8 @@ impl QueryHistoryStore {
         on_runtime(&self.tasks, async move { Ok(history.set_fingerprints(&pairs).await?) }).await
     }
 
-    // Drops unpinned entries older than `retention_days` (0 keeps every age), then the oldest past `max_entries`
-    // (0 keeps the store's own cap). Returns how many went.
+    // Drops unpinned entries and saved plans older than `retention_days` (0 keeps every age), then the oldest past `max_entries`
+    // (0 keeps the store's own cap). Returns how many entries went.
     pub async fn prune(&self, retention_days: u32, max_entries: u32) -> Result<u64, CoreError> {
         let history = self.history.clone();
         on_runtime(&self.tasks, async move {
@@ -345,13 +345,13 @@ impl QueryHistoryStore {
                 0 => history.prune(retention_days).await?,
                 kept => history.prune_keeping(retention_days, kept).await?,
             };
-            let _ = history.prune_plan_snapshots(MAX_PLAN_SNAPSHOT_TOTAL_BYTES).await?;
             Ok(report.total())
         })
         .await
     }
 
-    // Saves one EXPLAIN snapshot beside query history. Returns None when withheld by size (> 2 MB).
+    // Keeps a plan to compare a later one with. None when it is kept out: the history would withhold the statement, the
+    // plan names what would withhold one, or it is over the store's size.
     pub async fn record_plan_snapshot(
         &self,
         session: Arc<DatabaseSession>,
@@ -360,12 +360,18 @@ impl QueryHistoryStore {
         let history = self.history.clone();
         let session = session.session().clone();
         on_runtime(&self.tasks, async move {
+            let dialect = session.known_dialect();
+            if withheld(session.metadata().id, &snapshot.subject_sql, dialect.as_ref())
+                || plan_withheld(&snapshot.raw_plan, dialect.as_ref())
+            {
+                return Ok(None);
+            }
             let identity = plan_snapshot_identity(
                 &session,
                 &snapshot.subject_sql,
                 snapshot.database_name,
                 snapshot.schema_name,
-                snapshot.variant_key,
+                snapshot.variant_id,
                 snapshot.format,
             );
             let id = Uuid::new_v4();
@@ -376,7 +382,6 @@ impl QueryHistoryStore {
                 raw_plan: snapshot.raw_plan,
                 execution_time_us: snapshot.execution_time_us,
                 captured_at: from_millis(snapshot.captured_at_ms),
-                history_id: snapshot.history_id,
             };
             let saved = history.record_plan_snapshot(&capture).await?;
             Ok(saved.then(|| id.to_string()))
@@ -384,6 +389,7 @@ impl QueryHistoryStore {
         .await
     }
 
+    // The plans kept of this statement's shape on this connection, pinned first, then newest.
     pub async fn plan_snapshots(
         &self,
         session: Arc<DatabaseSession>,
@@ -399,7 +405,7 @@ impl QueryHistoryStore {
                 &query.subject_sql,
                 query.database_name,
                 query.schema_name,
-                query.variant_key,
+                query.variant_id,
                 query.format,
             );
             let excluding = optional_id(query.excluding_id.as_deref())?;
@@ -757,24 +763,16 @@ impl std::fmt::Debug for QueryHistoryStore {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
-pub enum PlanVariantKeyArg {
-    Declared { id: String },
-    Typed { preamble: String },
-    Driver,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PlanSnapshotArg {
     pub subject_sql: String,
     pub database_name: String,
     pub schema_name: Option<String>,
-    pub variant_key: PlanVariantKeyArg,
+    pub variant_id: String,
     pub format: String,
     pub raw_plan: String,
     pub execution_time_us: i64,
     pub captured_at_ms: i64,
-    pub history_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -782,7 +780,7 @@ pub struct PlanSnapshotQueryArg {
     pub subject_sql: String,
     pub database_name: String,
     pub schema_name: Option<String>,
-    pub variant_key: PlanVariantKeyArg,
+    pub variant_id: String,
     pub format: String,
     pub excluding_id: Option<String>,
 }
@@ -815,16 +813,11 @@ fn plan_snapshot_identity(
     subject_sql: &str,
     database_name: String,
     schema_name: Option<String>,
-    variant_key: PlanVariantKeyArg,
+    variant_id: String,
     format: String,
 ) -> PlanSnapshotIdentity {
     let grammar = session.known_dialect().grammar();
     let shape_hash = sql_shape_hash(subject_sql, grammar);
-    let variant_key = match variant_key {
-        PlanVariantKeyArg::Declared { id } => plan_variant_key_declared(&id),
-        PlanVariantKeyArg::Typed { preamble } => plan_variant_key_typed(&preamble),
-        PlanVariantKeyArg::Driver => PLAN_VARIANT_KEY_DRIVER.to_owned(),
-    };
     let metadata = session.metadata();
     PlanSnapshotIdentity {
         shape_hash,
@@ -834,9 +827,27 @@ fn plan_snapshot_identity(
             database_name,
             schema_name,
         },
-        variant_key,
+        variant_key: variant_id,
         format,
     }
+}
+
+// A plan can say more than its statement: a view's definition, with the key or login in it, is written out in the plan.
+// The quotes go first, since an engine puts the expression inside a JSON string, an XML attribute or a quoted name. A
+// statement is judged whole, a plan line by line, so one odd quote or comment mark hides nothing below it.
+fn plan_withheld(raw_plan: &str, dialect: &dyn SqlDialect) -> bool {
+    let bare = raw_plan.replace("&quot;", " ").replace("&apos;", " ");
+    let bare = bare.replace(['"', '\'', '`', '[', ']', '\\'], " ");
+    let carries = bare.lines().any(|line| {
+        matches!(
+            dialect.history_recording(line),
+            HistoryRecording::Withhold(WithholdReason::CredentialStatement)
+        )
+    });
+    if carries {
+        tracing::debug!("a plan that names a credential was not kept");
+    }
+    carries
 }
 
 fn withheld(connection: Uuid, sql: &str, dialect: &dyn SqlDialect) -> bool {
