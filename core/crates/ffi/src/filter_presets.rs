@@ -150,13 +150,8 @@ impl FilterPresetStore {
         self.forget(|document| document.forget_schema(&scope, schema.as_deref()))
     }
 
-    // Keeps only the schema's tables named, as after a drop took tables no tab showed.
-    pub fn keep_tables(&self, scope: String, schema: Option<String>, tables: Vec<String>) -> Result<(), CoreError> {
-        self.forget(|document| {
-            document.keep_tables(&scope, schema.as_deref(), |table| {
-                tables.iter().any(|kept| kept == table)
-            })
-        })
+    pub fn forget_table(&self, scope: String, schema: Option<String>, table: String) -> Result<(), CoreError> {
+        self.forget(|document| document.forget_table(&scope, schema.as_deref(), &table))
     }
 
     pub fn schemas(&self, scope: String) -> Vec<Option<String>> {
@@ -347,6 +342,31 @@ mod tests {
 
         assert_eq!(store.presets(scope(), None, table()), [kept]);
         assert_eq!(store.default_filter(scope(), None, table()), None);
+    }
+
+    #[test]
+    fn a_dropped_table_is_forgotten_even_when_the_file_cannot_be_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("data");
+        let store = FilterPresetStore::open(folder.join("filter-presets.json").display().to_string());
+        let scope = || "conn.db".to_owned();
+        let preset = sample(&Uuid::from_u128(1).to_string(), "Open", "open");
+        for table in ["orders", "notes"] {
+            store
+                .save_preset(scope(), None, table.to_owned(), preset.clone())
+                .unwrap();
+            store
+                .set_default_filter(scope(), None, table.to_owned(), Some(preset.filter.clone()))
+                .unwrap();
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "in the way").unwrap();
+
+        assert!(store.forget_table(scope(), None, "orders".to_owned()).is_err());
+
+        assert!(store.presets(scope(), None, "orders".to_owned()).is_empty());
+        assert_eq!(store.default_filter(scope(), None, "orders".to_owned()), None);
+        assert_eq!(store.presets(scope(), None, "notes".to_owned()).len(), 1);
     }
 
     #[test]

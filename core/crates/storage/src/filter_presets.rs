@@ -75,7 +75,8 @@ impl FilterPresetsDocument {
             .and_then(|entry| entry.default_filter.clone())
     }
 
-    // Updates an existing preset with the same id, or inserts a new one with a unique name (`Name (2)`, ...).
+    // Updates an existing preset with the same id, or inserts a new one with a name no other has in any case
+    // (`Name (2)`, ...).
     // Returns the saved preset, or None when the cleaned name is empty or the filter is empty.
     pub fn save_preset(
         &mut self,
@@ -101,10 +102,10 @@ impl FilterPresetsDocument {
             .presets
             .iter()
             .filter(|existing| existing.id != preset.id)
-            .map(|existing| existing.name.clone())
+            .map(|existing| existing.name.to_lowercase())
             .collect();
-        let name = if taken.contains(&cleaned) {
-            free_name(&cleaned, |candidate| taken.contains(candidate))
+        let name = if taken.contains(&cleaned.to_lowercase()) {
+            free_name(&cleaned, |candidate| taken.contains(&candidate.to_lowercase()))
         } else {
             cleaned
         };
@@ -141,10 +142,10 @@ impl FilterPresetsDocument {
             .presets
             .iter()
             .filter(|existing| existing.id != id)
-            .map(|existing| existing.name.clone())
+            .map(|existing| existing.name.to_lowercase())
             .collect();
-        let next = if taken.contains(&cleaned) {
-            free_name(&cleaned, |candidate| taken.contains(candidate))
+        let next = if taken.contains(&cleaned.to_lowercase()) {
+            free_name(&cleaned, |candidate| taken.contains(&candidate.to_lowercase()))
         } else {
             cleaned
         };
@@ -237,22 +238,16 @@ impl FilterPresetsDocument {
         removed
     }
 
-    pub fn keep_tables(&mut self, scope: &str, schema: Option<&str>, keep: impl Fn(&str) -> bool) -> bool {
+    // A dropped table's presets and its default.
+    pub fn forget_table(&mut self, scope: &str, schema: Option<&str>, table: &str) -> bool {
         let schema_key = schema.unwrap_or("");
-        let Some(tables) = self
+        let removed = self
             .connections
             .get_mut(scope)
             .and_then(|schemas| schemas.get_mut(schema_key))
-        else {
-            return false;
-        };
-        let before = tables.len();
-        tables.retain(|table, _| keep(table));
-        let changed = before != tables.len();
-        if tables.is_empty() {
-            self.forget_schema(scope, schema);
-        }
-        changed
+            .is_some_and(|tables| tables.remove(table).is_some());
+        self.prune(scope, schema_key);
+        removed
     }
 
     pub fn schemas(&self, scope: &str) -> Vec<Option<String>> {
@@ -313,7 +308,7 @@ mod tests {
         };
         let duplicate = FilterPreset {
             id: Uuid::from_u128(2),
-            name: "  Active  ".to_owned(),
+            name: "  active  ".to_owned(),
             filter: filter("pending"),
             created_at: 200,
         };
@@ -326,11 +321,11 @@ mod tests {
             .unwrap();
 
         assert_eq!(saved_first.name, "Active");
-        assert_eq!(saved_second.name, "Active (2)");
+        assert_eq!(saved_second.name, "active (2)");
         let listed = document.presets("conn.db", Some("public"), "orders");
         assert_eq!(
             listed.iter().map(|preset| preset.name.as_str()).collect::<Vec<_>>(),
-            ["Active (2)", "Active"]
+            ["active (2)", "Active"]
         );
         assert!(
             document
@@ -396,6 +391,10 @@ mod tests {
             document.rename_preset("a", None, "orders", id_two, "Open").as_deref(),
             Some("Open (2)")
         );
+        assert_eq!(
+            document.rename_preset("a", None, "orders", id_two, "OPEN").as_deref(),
+            Some("OPEN (2)")
+        );
         assert!(document.set_default_filter("a", None, "orders", Some(filter("open"))));
         assert!(!document.set_default_filter("a", None, "orders", Some(filter("open"))));
         assert!(document.delete_preset("a", None, "orders", id_one));
@@ -430,7 +429,8 @@ mod tests {
         assert_eq!(decoded, document);
 
         assert_eq!(document.schemas("a.1"), [None, Some("public".to_owned())]);
-        assert!(document.keep_tables("a.1", Some("public"), |table| table == "other"));
+        assert!(!document.forget_table("a.1", Some("public"), "other"));
+        assert!(document.forget_table("a.1", Some("public"), "orders"));
         assert!(document.presets("a.1", Some("public"), "orders").is_empty());
         assert!(document.forget_schema("a.1", None));
         assert!(document.forget_scopes(|scope| scope.starts_with("a.")));

@@ -199,15 +199,6 @@ impl HighlightRuleStore {
         self.change(|document| document.forget_schema(&scope, schema.as_deref()))
     }
 
-    // Keeps only the schema's tables named, as after a drop took tables no tab showed.
-    pub fn keep_tables(&self, scope: String, schema: Option<String>, tables: Vec<String>) -> Result<(), CoreError> {
-        self.change(|document| {
-            document.keep_tables(&scope, schema.as_deref(), |table| {
-                tables.iter().any(|kept| kept == table)
-            })
-        })
-    }
-
     pub fn schemas(&self, scope: String) -> Vec<Option<String>> {
         self.document().schemas(&scope)
     }
@@ -291,8 +282,8 @@ mod tests {
         );
         assert_eq!(again.schemas("id:a.main".to_owned()), [None, Some("s".to_owned())]);
         again
-            .keep_tables("id:a.main".to_owned(), Some("s".to_owned()), Vec::new())
-            .expect("kept");
+            .set_rules("id:a.main".to_owned(), Some("s".to_owned()), "t".to_owned(), Vec::new())
+            .expect("forgotten");
         assert!(
             again
                 .rules("id:a.main".to_owned(), Some("s".to_owned()), "t".to_owned())
