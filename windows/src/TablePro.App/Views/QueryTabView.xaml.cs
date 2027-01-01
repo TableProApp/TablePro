@@ -102,9 +102,14 @@ public sealed partial class QueryTabView
             teamView: this);
         Results.WrapsText = _model.WrapsText;
         Results.PendingCellEdit = (row, column) => _model.ResultEdits?.GetCell(row, column);
-        Results.BinaryEdit = (row, column) => _model.CanSetBytes(row, column)
+        Results.BinaryEdit = (row, column, isCurrent) => _model.CanSetBytes(row, column)
             ? bytes =>
             {
+                if (!isCurrent())
+                {
+                    return Strings.Get("EditCellReadOnly");
+                }
+
                 var refusal = _model.SetBytes(row, column, bytes);
                 ShowCellRefusal(refusal);
                 return refusal is null ? null : RefusalText(refusal) ?? Strings.Get("EditCellReadOnly");

@@ -223,7 +223,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     internal Func<int, int, CellEdit?>? PendingCellEdit { get; set; }
 
-    internal Func<int, int, Func<ReadOnlyMemory<byte>, string?>?>? BinaryEdit { get; set; }
+    internal Func<int, int, Func<bool>, Func<ReadOnlyMemory<byte>, string?>?>? BinaryEdit { get; set; }
 
     // The focused cell's whole value, with its pending edit where a table tab holds one.
     internal async Task ViewValueAsync()
@@ -236,12 +236,13 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         var row = ResultGrid.FocusedRow;
         var displayColumn = ResultGrid.FocusedColumn;
         var source = data is EditedGridData edited ? edited.DataColumn(displayColumn) : displayColumn;
+        var shown = ShownSet;
         CellValue? value;
         try
         {
             value = CellValue.Read(
                 data,
-                ShownSet,
+                shown,
                 row,
                 displayColumn,
                 pendingEdit: PendingCellEdit?.Invoke(row, source));
@@ -254,12 +255,26 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
         if (value is not null)
         {
-            var shown = ShownSet;
-            ReadOnlyMemory<byte>? ReadWhole() =>
-                shown is not null && row < shown.RowCount
-                    ? shown.GetCellBytes(row, source, value.ByteLength)?.Bytes
-                    : null;
-            await CellValueViewer.ShowAsync(this, value, ReadWhole, BinaryEdit?.Invoke(row, source)).ConfigureAwait(true);
+            bool IsCurrent() => ReferenceEquals(shown, ShownSet);
+            ReadOnlyMemory<byte>? ReadWhole()
+            {
+                if (!IsCurrent() || shown is null || row >= shown.RowCount)
+                {
+                    return null;
+                }
+
+                try
+                {
+                    return shown.GetCellBytes(row, source, value.ByteLength)?.Bytes;
+                }
+                catch (Exception error) when (error is TableProException or ObjectDisposedException)
+                {
+                    return null;
+                }
+            }
+
+            await CellValueViewer.ShowAsync(this, value, ReadWhole, BinaryEdit?.Invoke(row, source, IsCurrent))
+                .ConfigureAwait(true);
         }
     }
 

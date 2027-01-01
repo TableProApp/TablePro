@@ -853,16 +853,17 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
             if (edits?.GetCell(row, column) is { } pending)
             {
                 var edited = !edits.IsAdded(row);
-                (string? Text, bool IsDefault) shown = pending switch
+                (string? Text, bool IsDefault, bool HexCut) shown = pending switch
                 {
-                    CellEdit.Text typed => (typed.Value, false),
-                    CellEdit.ServerDefault => (null, true),
-                    _ => (null, false),
+                    CellEdit.Text typed => (typed.Value, false, false),
+                    CellEdit.Bytes binary => (FormatHexHead(binary.Value.Span, maxCharacters, out var hexCut), false, hexCut),
+                    CellEdit.ServerDefault => (null, true, false),
+                    _ => (null, false, false),
                 };
                 // A duplicated row's copy of a value is pending text: one with a NUL, or past maxCharacters, is shown
                 // as the stored value would be, read only.
-                var cut = shown.Text is { } whole && whole.Length > maxCharacters;
-                var text = cut ? Head(shown.Text!, maxCharacters) : shown.Text;
+                var cut = shown.HexCut || (shown.Text is { } whole && whole.Length > maxCharacters);
+                var text = shown.HexCut || !cut ? shown.Text : Head(shown.Text!, maxCharacters);
                 var canEdit = editable && !cut && text?.Contains('\0', StringComparison.Ordinal) != true;
                 fields.Add(new RowField(
                     column, info.Name, info.TypeName, text, cut, shown.IsDefault, edited, canEdit));
@@ -920,6 +921,14 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
     // What a type's editor picked.
     public EditRefusal? CommitEdit(int row, int column, CellEdit edit) => _rowEditing.CommitEdit(row, column, edit);
+
+    private static string FormatHexHead(ReadOnlySpan<byte> bytes, int maxCharacters, out bool cut)
+    {
+        var maxBytes = Math.Max(0, (maxCharacters - 2) / 2);
+        cut = bytes.Length > maxBytes;
+        var shown = cut ? bytes[..maxBytes] : bytes;
+        return "0x" + Convert.ToHexStringLower(shown);
+    }
 
     public bool CanSetValue(int row, int column, CellValueKind kind) => _rowEditing.CanSetValue(row, column, kind);
 

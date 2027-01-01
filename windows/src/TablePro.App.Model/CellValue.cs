@@ -258,7 +258,8 @@ public static class CellBinaryFile
             }
 
             using var buffer = new MemoryStream(capacity: (int)stream.Length);
-            var chunk = new byte[Math.Min(81920, maxBytes + 1)];
+            var chunkSize = maxBytes == int.MaxValue ? 81920 : Math.Min(81920, maxBytes + 1);
+            var chunk = new byte[chunkSize];
             long total = 0;
             int count;
             while ((count = stream.Read(chunk, 0, chunk.Length)) > 0)

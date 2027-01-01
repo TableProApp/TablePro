@@ -45,9 +45,12 @@ internal static class CellValueViewer
         ArgumentNullException.ThrowIfNull(value);
         var current = value;
         var hasLoadedReplacement = false;
+        var closed = false;
+        var updatingBar = false;
         Picture? picture = current.IsWholeBinary && current.Bytes is { Length: > 0 } initialBytes
             ? await DecodeAsync(initialBytes.ToArray()).ConfigureAwait(true)
             : null;
+        Image? image = null;
         try
         {
             var json = current.Json();
@@ -79,7 +82,7 @@ internal static class CellValueViewer
             AutomationProperties.SetName(text, current.Column);
             AutomationProperties.SetAutomationId(text, "ValueViewerText");
             // A picture smaller than the viewer shows at its own size, a larger one fits.
-            var image = new Image
+            image = new Image
             {
                 Source = picture?.Source,
                 Stretch = Stretch.Uniform,
@@ -208,7 +211,16 @@ internal static class CellValueViewer
                 }
 
                 bar.Visibility = modes.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-                bar.SelectedItem = bar.Items[0];
+                updatingBar = true;
+                try
+                {
+                    bar.SelectedItem = bar.Items[0];
+                }
+                finally
+                {
+                    updatingBar = false;
+                }
+
                 Show(modes[0]);
             }
 
@@ -225,7 +237,7 @@ internal static class CellValueViewer
                 };
                 picker.FileTypeFilter.Add("*");
                 var picked = await picker.PickSingleFileAsync();
-                if (picked is null)
+                if (picked is null || closed)
                 {
                     return;
                 }
@@ -248,9 +260,15 @@ internal static class CellValueViewer
                             return;
                         }
 
+                        var decoded = ok.Bytes.Length > 0 ? await DecodeAsync(ok.Bytes.ToArray()).ConfigureAwait(true) : null;
+                        if (closed)
+                        {
+                            decoded?.Dispose();
+                            return;
+                        }
+
                         var previous = picture;
-                        picture = ok.Bytes.Length > 0 ? await DecodeAsync(ok.Bytes.ToArray()).ConfigureAwait(true) : null;
-                        previous?.Dispose();
+                        picture = decoded;
                         current = new CellValue(current.Column, null, false, ok.Bytes, ok.Bytes.Length, IsDefault: false);
                         hasLoadedReplacement = true;
                         json = null;
@@ -258,6 +276,7 @@ internal static class CellValueViewer
                         image.Source = picture?.Source;
                         image.MaxWidth = picture?.Width ?? 0;
                         image.MaxHeight = Math.Min(ViewerHeight, picture?.Height ?? 0);
+                        previous?.Dispose();
                         copy.IsEnabled = current.CanCopy;
                         saveFile.Visibility = Visibility.Visible;
                         saveFile.IsEnabled = true;
@@ -268,7 +287,7 @@ internal static class CellValueViewer
 
             bar.SelectionChanged += (sender, _) =>
             {
-                if (sender.SelectedItem?.Tag is Mode mode)
+                if (!updatingBar && sender.SelectedItem?.Tag is Mode mode)
                 {
                     Show(mode);
                 }
@@ -307,6 +326,12 @@ internal static class CellValueViewer
         }
         finally
         {
+            closed = true;
+            if (image is not null)
+            {
+                image.Source = null;
+            }
+
             picture?.Dispose();
         }
     }
