@@ -9,7 +9,8 @@ use tablepro_session::runtime::Tasks;
 use tablepro_sync::SyncError;
 use tablepro_sync::api::ids::typeid;
 use tablepro_sync::api::key_flows::{
-    MemberKeyStatus, MemberKeys, ReviewedMember, TeamKeys, VaultKey, VaultKeyEnd, VaultKeyWait,
+    MemberKeyStatus, MemberKeys, NextVersionWait, ReviewedMember, ShownAs, TeamKeys, VaultKey, VaultKeyEnd,
+    VaultKeyWait,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::KeyVersionState;
@@ -891,6 +892,7 @@ fn a_team_s_rows_carry_the_names_the_account_could_read_and_none_for_the_rest() 
     let keys = TeamKeys {
         team,
         needs_update: false,
+        next_waits_for: None,
         version: Some(Version::new(2).unwrap()),
         state: KeyVersionState::Ok,
         stopped_cause: None,
@@ -925,6 +927,49 @@ fn a_team_s_rows_carry_the_names_the_account_could_read_and_none_for_the_rest() 
         (info.members[1].name.clone(), info.members[1].email.clone()),
         (None, None)
     );
+}
+
+// Someone who left is on no list any more. Whoever still is keeps the name the list has.
+#[test]
+fn a_key_that_waits_for_someone_who_left_names_them_as_they_were_compared() {
+    let team = TeamId(Uuid::from_u128(7));
+    let (ana, bo, cy) = [1, 2, 3].map(|n| AccountId(Uuid::from_u128(n))).into();
+    let compared = |name: &str| ShownAs {
+        name: Some(name.to_owned()),
+        email: Some("before@example.com".to_owned()),
+    };
+    let mut names = names(team, ana);
+    names.fall_back_to(vec![(ana, compared("Ana Before")), (bo, compared("Bo"))]);
+    let waits_for = |account| {
+        let keys = TeamKeys {
+            team,
+            version: Some(Version::new(2).unwrap()),
+            state: KeyVersionState::Ok,
+            stopped_cause: None,
+            rotation_due: false,
+            holder: true,
+            holders_known: true,
+            roster_known: true,
+            members: Vec::new(),
+            stopped: Vec::new(),
+            needs_update: false,
+            next_waits_for: Some(NextVersionWait {
+                account,
+                words_differ: false,
+            }),
+        };
+        team_keys_info(keys, &names, cy).next_version_waits_for.unwrap().person
+    };
+
+    let (listed, left, unknown) = (waits_for(ana), waits_for(bo), waits_for(cy));
+    assert_eq!(listed.name.as_deref(), Some("Ana"));
+    assert_eq!((left.account, left.name.as_deref()), (bo.to_wire(), Some("Bo")));
+    assert_eq!(unknown.name, None);
+    let VaultKeyInfo::KeysChanged { person } = vault_key_info(VaultKey::KeysChanged { account: bo }, team, &names, cy)
+    else {
+        panic!("another state");
+    };
+    assert_eq!(person.name.as_deref(), Some("Bo"));
 }
 
 // The app offers people who share no vault with this account, and adds someone back to a first vault with their team role.

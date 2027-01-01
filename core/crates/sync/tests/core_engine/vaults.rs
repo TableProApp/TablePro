@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid, uuid_to_wire};
-use tablepro_sync::api::key_flows::{AccountFlows, ShownAs, TeamFlows, VaultKey};
+use tablepro_sync::api::key_flows::{Acceptance, AccountFlows, ShownAs, TeamFlows, VaultKey};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::TeamLibraryControl;
 use tablepro_sync::api::transport::TransportError;
@@ -13,6 +13,7 @@ use tablepro_sync_testing::service::ScopeOwner;
 
 use super::device::Device;
 use super::harness::new_account;
+use super::team_encryption::{changes_its_key, versions_wrapped_to};
 use super::team_library_sealed::joined;
 
 struct Team {
@@ -68,6 +69,15 @@ async fn compare(device: &Device, account: AccountId) {
     device.keys.words_compared(account, shown.ik, mina()).await.unwrap();
 }
 
+async fn accept(device: &Device, account: AccountId) {
+    let change = device.keys.key_change(account).await.unwrap().unwrap();
+    device
+        .keys
+        .accept_key_change(account, change.offered_ik, Acceptance::Compared, mina())
+        .await
+        .unwrap();
+}
+
 async fn holds(device: &Device, vault: TeamId) -> bool {
     device.keys.team_keys(vault).await.unwrap().holder
 }
@@ -111,6 +121,61 @@ async fn a_vault_made_here_gets_its_key_and_whoever_was_compared_gets_it_with_th
         assert!(holds(device, vault).await);
     }
     assert!(vaults(&t.other, t.id).await.contains(&(vault, "Payments".to_owned())));
+}
+
+// The maker changed their key, changed the vault's and left. The device named in no list any more is still asked about.
+#[tokio::test]
+async fn a_vault_s_version_behind_the_new_key_of_someone_who_left_is_taken_once_compared() {
+    let t = team().await;
+    compare(&t.maker, t.owner.account).await;
+    compare(&t.maker, t.other.account).await;
+    let vault = t
+        .maker
+        .sync
+        .make_vault(t.id, "Payments".to_owned(), Some(mina()))
+        .await
+        .unwrap()
+        .id;
+    t.maker.pass().await;
+    let put = t
+        .maker
+        .sync
+        .put_vault_person(vault, t.other.account, Role::Editor, mina());
+    assert_eq!(put.await.unwrap(), VaultAdded::KeyFollows);
+    for device in [&t.maker, &t.other, &t.owner] {
+        device.pass().await;
+    }
+    assert!(holds(&t.other, vault).await);
+    let left = t.maker.account;
+    changes_its_key(&t.server, &t.maker).await;
+    for device in [&t.maker, &t.maker, &t.owner] {
+        device.pass().await;
+    }
+    accept(&t.owner, left).await;
+    t.owner.keys.confirm_member(vault, left, mina()).await.unwrap();
+    t.maker.pass().await;
+    t.maker.keys.rotate_team(vault, Vec::new()).await.unwrap();
+    t.maker.sync.remove_vault_person(vault, left, false).await.unwrap();
+    t.other.pass().await;
+    assert_eq!(
+        t.other.keys.vault_key(vault).await.unwrap(),
+        Some(VaultKey::KeysChanged { account: left })
+    );
+    let keys = t.other.keys.team_keys(vault).await.unwrap();
+    assert!(keys.members.iter().all(|member| member.account != left));
+    assert_eq!(keys.next_waits_for.map(|waits| waits.account), Some(left));
+    let had = versions_wrapped_to(&t.server, vault, left);
+
+    accept(&t.other, left).await;
+    for _ in 0..2 {
+        for device in [&t.other, &t.owner] {
+            device.pass().await;
+        }
+    }
+    let taken = t.other.keys.team_keys(vault).await.unwrap();
+    assert!(taken.holder && taken.version > keys.version);
+    assert_eq!(taken.next_waits_for, None);
+    assert_eq!(versions_wrapped_to(&t.server, vault, left), had);
 }
 
 fn shown(name: &str, email: &str) -> ShownAs {

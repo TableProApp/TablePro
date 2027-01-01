@@ -112,6 +112,11 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.fingerprint")
     }
 
+    // Who the person compared here, by the name and email the last comparison was made under.
+    async fn compared_names(&self) -> Result<Vec<(AccountId, ShownAs)>, SyncError> {
+        unimplemented("keys.compared_names")
+    }
+
     // A scanned `TPF1:` code against the account's pinned IK. `Matches` and `Differs` count as `words_compared` and
     // `account_words_differ` do; anyone else's code says nothing about the account.
     async fn compare_qr(&self, account: AccountId, text: String, shown_as: ShownAs) -> Result<ScannedCode, SyncError> {
@@ -1254,6 +1259,15 @@ pub struct TeamKeys {
     // A newer key of the team, or of this account, is of a suite this build does not know: what the rest says is of the
     // older key, and no team key action runs before an update (0051, Key suites).
     pub needs_update: bool,
+    pub next_waits_for: Option<NextVersionWait>,
+}
+
+// Whose changed key the version after the one held waits behind (0152). They may have left the team since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NextVersionWait {
+    pub account: AccountId,
+    // Their words or keys didn't match on one of this account's devices.
+    pub words_differ: bool,
 }
 
 impl TeamKeys {

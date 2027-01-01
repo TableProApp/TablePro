@@ -45,6 +45,7 @@ use crate::api::state::{
     KeyPendingRow, KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, ScopeRow, StateTxn,
     StoppedCause, Table,
 };
+use crate::api::team_library::TeamLibraryError;
 use crate::keys::KeyService;
 
 #[async_trait]
@@ -105,6 +106,7 @@ impl TeamFlows for KeyService {
 
     async fn confirm_member(&self, team: TeamId, account: AccountId, shown_as: ShownAs) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
+        self.check_by_hand(team).await?;
         let mut txn = self.begin().await?;
         if self
             .compared_under_another_name(txn.as_mut(), account, &shown_as)
@@ -136,6 +138,7 @@ impl TeamFlows for KeyService {
     // next version (0100).
     async fn rotate_team(&self, team: TeamId, remove: Vec<AccountId>) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
+        self.check_by_hand(team).await?;
         let mut remove = remove;
         for account in self.owed_marks(team).await? {
             if !remove.contains(&account) {
@@ -147,6 +150,7 @@ impl TeamFlows for KeyService {
 
     async fn restart_team(&self, team: TeamId, confirm: Vec<AccountId>) -> Result<(), SyncError> {
         let _serial = self.serialized().await;
+        self.check_by_hand(team).await?;
         self.restart(team, &confirm).await
     }
 
@@ -284,6 +288,14 @@ impl TeamFlows for KeyService {
 
 impl KeyService {
     // The team's version row and every version record, ring and wrap the key tables hold for it.
+    // `held_team` refuses too. The person is told where to see what the key waits for.
+    async fn check_by_hand(&self, team: TeamId) -> Result<(), SyncError> {
+        match self.held_behind_key_change(team).await? {
+            Some(Start::Next) => Err(TeamLibraryError::KeyStopped.into()),
+            Some(Start::Over) | None => Ok(()),
+        }
+    }
+
     pub(crate) async fn load_team(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<TeamBook, SyncError> {
         let scope = ScopeName::Team(team);
         let row = match txn.get(&RowKey::KeyVersion(scope, KeyPurpose::Team)).await? {
