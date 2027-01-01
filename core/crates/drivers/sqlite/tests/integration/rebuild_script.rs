@@ -484,7 +484,8 @@ async fn where_no_transaction_lasts_the_script_deletes_nothing_by_itself() {
 /// second one has to show that it is not new.
 #[tokio::test]
 async fn where_no_transaction_lasts_a_second_run_shows_the_old_copy() {
-    let file = filled("SELECT 1").await;
+    // Nothing runs at all where a key, a view or a trigger elsewhere needs the table.
+    let file = filled(&format!("{NO_KEY_TO_PETS}; DROP VIEW old_pets")).await;
     let connection = file.open().await;
     let libsql = SqliteDialect::libsql_server(SqliteVersion::new(3, 45, 0));
     let script = planned(connection.as_ref(), &libsql, retype).await.script_statements();
@@ -502,4 +503,6 @@ async fn where_no_transaction_lasts_a_second_run_shows_the_old_copy() {
         query(connection.as_ref(), name_free).await.rows,
         [[Value::Int(1), Value::Int(0)]]
     );
+    let pets = query(connection.as_ref(), "SELECT count(*) FROM pets").await.rows;
+    assert_eq!(pets, [[Value::Int(2)]]);
 }
