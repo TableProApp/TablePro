@@ -16,7 +16,7 @@ use tablepro_sync::api::transport::{
 };
 use uuid::Uuid;
 
-use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord, applied, sealed};
+use super::{Approval, FakeClient, ScopeOwner, State, StoredAnswer, StoredRecord, applied, history, sealed};
 
 const MAX_CHANGES: usize = 500;
 const MAX_CHANGE_SET: usize = 10_000;
@@ -49,7 +49,7 @@ fn body(batch: &PushBatch) -> String {
                 ChangeTag::Service(text) => Value::String(text.clone()),
                 ChangeTag::CloudKit(_) => Value::Null,
             });
-            match &change.op {
+            let mut sent = match &change.op {
                 ChangeOp::Write { patch, .. } => json!({
                     "kind": change.kind.as_str(), "record_id": change.record_id, "op": "patch",
                     "base_tag": base, "patch": patch,
@@ -61,7 +61,11 @@ fn body(batch: &PushBatch) -> String {
                 ChangeOp::Delete => json!({
                     "kind": change.kind.as_str(), "record_id": change.record_id, "op": "delete", "base_tag": base,
                 }),
+            };
+            if change.keep_replaced {
+                sent["keep_replaced"] = Value::Bool(true);
             }
+            sent
         })
         .collect();
     json!({"epoch": batch.epoch.map(|epoch| epoch.0.to_string()), "changes": changes}).to_string()
@@ -77,6 +81,9 @@ impl FakeClient {
         let change_set = !batch.changes.is_empty() && batch.changes.iter().all(|change| change.kind.is_key());
         let limit = if change_set { MAX_CHANGE_SET } else { MAX_CHANGES };
         if batch.changes.is_empty() || batch.changes.len() > limit || named_twice(&batch.changes) {
+            return Err(TransportError::ValidationFailed);
+        }
+        if !state.record_versions && batch.changes.iter().any(|change| change.keep_replaced) {
             return Err(TransportError::ValidationFailed);
         }
         let body = body(batch);
@@ -706,7 +713,7 @@ impl FakeClient {
             return rejected(code);
         }
         let record = self.stamp(state, change, stored, Some(fields), None);
-        (self.commit(state, owner, record), true)
+        (self.commit(state, owner, record, change.keep_replaced), true)
     }
 
     // A conversion replaces a live row that is still to convert, and the row keeps who wrote it and when (0152).
@@ -731,7 +738,7 @@ impl FakeClient {
         converted.updated_by = record.updated_by;
         converted.updated_device = record.updated_device;
         converted.updated_at_us = record.updated_at_us;
-        (self.commit(state, owner, converted), true)
+        (self.commit(state, owner, converted, false), true)
     }
 
     fn tombstone(&self, state: &mut State, owner: ScopeOwner, record: StoredRecord) -> (ChangeOutcome, bool) {
@@ -743,9 +750,10 @@ impl FakeClient {
             record_id: record.record_id.clone(),
             base: None,
             op: ChangeOp::Delete,
+            keep_replaced: false,
         };
         let tombstone = self.stamp(state, &change, Some(record), fields, Some(DeletedReason::User));
-        (self.commit(state, owner, tombstone), true)
+        (self.commit(state, owner, tombstone, false), true)
     }
 
     fn stamp(
@@ -774,14 +782,17 @@ impl FakeClient {
         }
     }
 
-    fn commit(&self, state: &mut State, owner: ScopeOwner, record: StoredRecord) -> ChangeOutcome {
+    fn commit(&self, state: &mut State, owner: ScopeOwner, record: StoredRecord, keep_replaced: bool) -> ChangeOutcome {
         let outcome = applied(Some(&record));
-        state
+        let replaced = state
             .scopes
             .entry(owner)
             .or_default()
             .records
             .insert((record.kind.as_str().to_owned(), record.record_id.clone()), record);
+        if let Some(old) = replaced {
+            history::keep_replaced(state, owner, old, Some(self.account), keep_replaced);
+        }
         outcome
     }
 }

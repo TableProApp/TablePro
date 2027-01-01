@@ -73,7 +73,7 @@ pub struct VaultRemovalRiskInfo {
 }
 
 // Everyone in a vault is in its team, whose list has the names.
-fn person(account: AccountId, team: TeamId, names: &Names, me: AccountId) -> VaultPersonInfo {
+pub(super) fn person(account: AccountId, team: TeamId, names: &Names, me: AccountId) -> VaultPersonInfo {
     let person = names.person(team, account);
     VaultPersonInfo {
         account: account.to_wire(),

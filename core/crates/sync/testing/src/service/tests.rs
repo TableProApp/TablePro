@@ -90,6 +90,7 @@ fn write(kind: &str, id: &str, base: Option<ChangeTag>, fields: Value) -> Change
             patch: fields.clone(),
             fields,
         },
+        keep_replaced: false,
     }
 }
 
@@ -99,6 +100,7 @@ fn delete(kind: &str, id: &str, base: Option<ChangeTag>) -> Change {
         record_id: id.to_owned(),
         base,
         op: ChangeOp::Delete,
+        keep_replaced: false,
     }
 }
 

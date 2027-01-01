@@ -13,7 +13,8 @@ use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{
-    TeamLibraryAgreed, TeamLibraryEnvelope, TeamLibraryKind, TeamLibraryLeft, TeamLibraryLocal, TeamLibrarySave,
+    TeamLibraryAgreed, TeamLibraryEnvelope, TeamLibraryKind, TeamLibraryLeft, TeamLibraryLocal, TeamLibraryRestored,
+    TeamLibrarySave,
 };
 
 use super::super::{ServiceSync, begin};
@@ -472,11 +473,13 @@ impl ServiceSync {
 
     // What a save leaves for the old place, written with it: each envelope here of a connection it moves and seals no
     // secret for, as when it names none or this device cannot seal now. No later pass sends one to the new place. The
-    // team's own counts too: a connection that comes back over a half sent removal sends it again.
+    // team's own counts too: a connection that comes back over a half sent removal sends it again. So does one a restore
+    // puts back over a move this device did not take: the team's password was typed for the place that move went to.
     pub(super) async fn leave_behind(
         &self,
         scope: ScopeName,
         planned: &[Planned],
+        restored: &[TeamLibraryRestored],
         writes: &mut EnvelopeWrites,
     ) -> Result<(), SyncError> {
         let ScopeName::Team(team) = scope else {
@@ -503,7 +506,12 @@ impl ServiceSync {
                 .iter()
                 .find(|item| item.kind == TeamLibraryKind::Connection && library_ids_match(&item.id, connection))
                 .map(|item| destination(Kind::LibraryConnection, &secret, &item.fields));
-            if stood.as_ref() == Some(&moved) {
+            let put_back = restored.iter().any(|restored| {
+                restored.answers
+                    && restored.kind == TeamLibraryKind::Connection
+                    && library_ids_match(&restored.id, connection)
+            });
+            if stood.as_ref() == Some(&moved) && !put_back {
                 continue;
             }
             let opened = self
@@ -512,7 +520,7 @@ impl ServiceSync {
                 .ok()
                 .flatten();
             let place = opened.map(|opened| opened.dest);
-            if place.as_ref() == Some(&moved) {
+            if place.as_ref() == Some(&moved) && !put_back {
                 writes.back.push(envelope.id);
             } else {
                 writes.left.push(TeamLibraryLeft { id: envelope.id, place });

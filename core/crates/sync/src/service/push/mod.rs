@@ -180,6 +180,9 @@ fn hash_change(hasher: &mut Sha256, change: &Change) {
         }
         ChangeOp::Delete => framed(hasher, b"delete"),
     }
+    if change.keep_replaced {
+        framed(hasher, b"keep_replaced");
+    }
 }
 
 // The request a batch sends: the epoch and each change. A rebuilt batch reuses its key only when this matches.
@@ -1078,7 +1081,13 @@ impl ServiceSync {
         epoch: EpochId,
         batch: &[Pending],
     ) -> Result<Sent, SyncError> {
-        let changes: Vec<Change> = batch.iter().map(Pending::change).collect();
+        let changes: Vec<Change> = batch
+            .iter()
+            .map(|pending| Change {
+                keep_replaced: ctx.keep_replaced.contains(&pending.key),
+                ..pending.change()
+            })
+            .collect();
         let proof = self.push_proof().await?;
         let digest = request_digest(epoch, &changes);
         let retention_ms = i64::try_from(ctx.body.idempotency_retention_secs.saturating_mul(1_000)).unwrap_or(i64::MAX);
@@ -1219,6 +1228,7 @@ impl ServiceSync {
                 ChangeOutcome::Applied { tag, service } => {
                     ctx.report.pushed += 1;
                     refusals.drops.push(pending.key.clone());
+                    self.restore_landed(&pending.key);
                     let create_once = kind.is_some_and(Kind::is_create_once);
                     match (&pending.op, tag) {
                         (PendingOp::Write { fields, .. }, Some(tag)) => puts.push(BaseRow {

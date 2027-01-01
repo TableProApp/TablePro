@@ -18,7 +18,8 @@
 - **The server copies them.** In the transaction that makes a vault or adds a person, it writes each stored `key.account` of the person there as their `key.member`, in `av` order. A certificate names no scope, so the copy says the same in any vault.
 - **They have no writer.** The person's own copy later is the same object and gets `applied`.
 - **It leaves out the newest one when that may be the first of the two changes after a restore** (0051, Account keys after a restore): its `av` is above 1, and the one before it is missing or was written in another epoch. The app holds such a one back too, and brings it once it may.
-- **A new team owner's certificates** are copied the same way into each vault they weren't in. Into the first vault their own app brings them.
+- **A new team owner's certificates** are copied the same way into each vault they weren't in.
+- **A key change is copied too.** When someone rotates, recovers, resets or replaces the recovery key, the server writes the new certificate into every vault they are in, the first one too, in the same transaction. When they leave or are taken out, it first copies the ones the vault still misses. The one held back after a restore stays out here too. Their own app brings the same objects and gets `applied`.
 
 ### Who writes version 1
 
@@ -101,7 +102,7 @@ Replacing a recovery key is ordinary, and so is leaving. Neither should make the
   - **A server can still hide one wrap of the version below.** The signer's wrap to that person then looks like letting them in, and they stay. They have the version in force already, and today they'd get the next one too.
   - **A server can hide a person's newer certificate from the Owner's app.** The app then wraps the new key to the account keys it knows, which a computer that person removed may still open. That isn't new: [the threat model](../security/sync-threat-model.md) has it for every team key.
     - It also still counts what that person signed before, so whoever the lost computer let in stays. They have the version in force already. The row says `Held`, and nothing tells the Owner.
-    - An honest server gives the same while only the person's own app brings the certificate, in its first sync of the vault. When they leave or are taken out before that, it never comes. A server that copies the certificate into the person's vaults within the recovery itself closes this case, and leaves only the one that hides it.
+    - An honest server leaves this gap only for the certificate held back after a restore, when the person goes before their next key change. It copies any other within the recovery itself, or at the latest as the person leaves or is taken out (Certificates in a vault). One from before those copies waits for the person's own app, and the certificate never comes when they go before it syncs.
 - **Once.** The new version carries the founder's own newest key, so nothing is left to change, however many people are added. When two apps go at the same time, the server takes one, and the other reads it and stops.
 - **The server's rules allow it already:** an Owner or Admin who holds the version in force writes the next one, marked or not.
 - **It isn't a new way to keep apps busy.** One of these rotations needs a founder's key change that the person accepted, a founder who left or got another role, or a server that lies about who the founders are and hides versions from their devices. Such a server can set `rotation_due` after each rotation today, and gets as many rotations. Here it can also get people left out, by hiding the records that show who let them in. They wait to be confirmed again, and nobody gets a key by it.

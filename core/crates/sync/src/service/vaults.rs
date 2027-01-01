@@ -210,7 +210,7 @@ impl ServiceSync {
         Ok(())
     }
 
-    async fn vault_proof(&self) -> Result<DpopKey, SyncError> {
+    pub(super) async fn vault_proof(&self) -> Result<DpopKey, SyncError> {
         self.keys
             .dpop_key()
             .await?

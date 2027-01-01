@@ -2128,3 +2128,98 @@ async fn a_closed_service_runs_no_pass_and_lets_go_of_its_state_files() {
     assert!(!waited, "the next service waited for a file the closed one held");
     assert!(passed.is_ok(), "{:?}", passed.map_err(|error| code(&error).to_owned()));
 }
+
+// A device of someone else has no name, and an account the team's list doesn't have keeps the one the server gives it.
+#[test]
+fn a_version_names_its_writer_and_this_account_s_device() {
+    use tablepro_sync::adapters::library::DriverNames;
+    use tablepro_sync::api::DeviceRowId;
+    use tablepro_sync::api::history::{ItemVersion, VersionContent};
+    use tablepro_sync_host::names::DeviceRows;
+
+    use super::history::{ItemVersionStateTag, Naming, version_info};
+    use super::team_library::{TeamLibraryItemRef, TeamLibraryKindTag};
+
+    let vault = TeamId(Uuid::from_u128(7));
+    let (ana, bo) = (AccountId(Uuid::from_u128(1)), AccountId(Uuid::from_u128(2)));
+    let item = TeamLibraryItemRef {
+        kind: TeamLibraryKindTag::Query,
+        id: "Q1".to_owned(),
+    };
+    let here = DeviceRowId("dev_here".to_owned());
+    let naming = Naming {
+        vault,
+        names: &names(vault, ana),
+        rows: &DeviceRows::default(),
+        me: ana,
+        this_row: Some(&here),
+        drivers: DriverNames::Core,
+    };
+    let version = |writer, device: &str, content| ItemVersion {
+        version: 3,
+        written_at_ms: 5,
+        writer,
+        writer_name: Some("Bo".to_owned()),
+        device: Some(DeviceRowId(device.to_owned())),
+        asks_password: false,
+        content,
+    };
+    let readable = VersionContent::Readable {
+        digest: [0xab; 32],
+        fields: serde_json::from_str(r#"{"name": "Users", "query": "select 1"}"#).unwrap(),
+    };
+
+    let own = version_info(version(Some(ana), "dev_here", readable), &item, &naming);
+    let other = version_info(
+        version(Some(bo), "dev_there", VersionContent::Unreadable),
+        &item,
+        &naming,
+    );
+    let gone = version_info(version(None, "dev_there", VersionContent::Deleted), &item, &naming);
+
+    let by = own.written_by.unwrap();
+    assert_eq!((by.name.as_deref(), by.is_self), (Some("Ana"), true));
+    assert!(own.this_device);
+    assert_eq!(
+        (own.state, own.digest),
+        (ItemVersionStateTag::Readable, Some("ab".repeat(32)))
+    );
+    assert!(own.item.unwrap().fields_json.contains("select 1"));
+    let by = other.written_by.unwrap();
+    assert_eq!((by.name.as_deref(), by.is_self), (Some("Bo"), false));
+    assert_eq!((other.this_device, other.device_name), (false, None));
+    assert_eq!(
+        (other.state, other.item, other.digest),
+        (ItemVersionStateTag::Unreadable, None, None)
+    );
+    assert_eq!((gone.written_by, gone.state), (None, ItemVersionStateTag::Deleted));
+}
+
+// What a restore shows before it asks.
+#[test]
+fn a_version_of_a_connection_says_where_it_goes() {
+    use tablepro_sync::adapters::library::DriverNames;
+
+    use super::history::item_of;
+    use super::team_library::{TeamLibraryItemRef, TeamLibraryKindTag};
+
+    let item = TeamLibraryItemRef {
+        kind: TeamLibraryKindTag::Connection,
+        id: Uuid::from_u128(9).to_string(),
+    };
+    let fields = serde_json::from_str(
+        r#"{"name": "Shop", "type": "PostgreSQL", "host": "db.internal", "port": 5432, "database": "shop",
+            "username": "app", "sshConfig": {"enabled": true, "host": "bastion.internal", "port": 2222,
+            "username": "ops", "authMethod": "Password"}}"#,
+    )
+    .unwrap();
+
+    let shown = item_of(&item, fields, DriverNames::Core).connection.unwrap();
+
+    assert_eq!(shown.connection.host, "db.internal");
+    assert_eq!(shown.connection.port, 5432);
+    assert_eq!(shown.connection.username, "app");
+    let tunnel = shown.connection.ssh.unwrap();
+    assert_eq!((tunnel.host.as_str(), tunnel.port), ("bastion.internal", Some(2222)));
+    assert_eq!(tunnel.username.as_deref(), Some("ops"));
+}
