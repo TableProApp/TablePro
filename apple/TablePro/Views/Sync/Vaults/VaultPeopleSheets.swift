@@ -268,7 +268,7 @@ private struct NewVaultForm: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                    if model.knownOwner == nil {
+                    if model.missesOwner {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             NoticeLabel(VaultText.unknownOwnerNote)
                                 .accessibilityIdentifier("new-vault-owner-unknown")
