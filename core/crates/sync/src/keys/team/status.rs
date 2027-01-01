@@ -11,7 +11,7 @@ use super::service_facts::{FactsCache, ServiceFacts};
 use super::{roster, secrets};
 use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
-use crate::api::key_flows::{MemberKeyStatus, MemberKeys, Roster, StoppedDevice, TeamKeys};
+use crate::api::key_flows::{MemberKeyStatus, MemberKeys, NextVersionWait, Roster, StoppedDevice, TeamKeys};
 use crate::api::scopes::{Role, StopReport};
 use crate::api::state::{Holder, KeyVersionState, StateTxn};
 use crate::keys::KeyService;
@@ -89,6 +89,13 @@ impl KeyService {
                 holder: judged == MemberKeyStatus::Holder || unproven.contains(&member.account),
             });
         }
+        let next_waits_for = match book.held_behind_key_change(&mut facts).await? {
+            Some((account, _)) => Some(NextVersionWait {
+                account,
+                words_differ: self.words_differed(&mut *facts.txn, account).await?,
+            }),
+            None => None,
+        };
         let needs_update = self.needs_newer_suite(&mut *facts.txn, team).await?;
         Ok(TeamKeys {
             team,
@@ -107,6 +114,7 @@ impl KeyService {
             members,
             stopped,
             needs_update,
+            next_waits_for,
         })
     }
 }

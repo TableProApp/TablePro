@@ -71,7 +71,12 @@ internal struct TeamKeysPage: View {
             case .confirm(let member):
                 TeamMemberConfirmSheet(model: model, member: member, opensLibrary: encryption.status.isOn)
             case .keyChange(let member):
-                TeamKeyChangeSheet(model: model, member: member, opensLibrary: encryption.status.isOn)
+                TeamKeyChangeSheet(
+                    model: model,
+                    member: member,
+                    opensLibrary: encryption.status.isOn,
+                    allowsUncompared: !model.mustCompare(member.account)
+                )
             case .heldRestart:
                 TeamRestartHeldSheet(model: model)
             case .restart:
@@ -220,6 +225,10 @@ private struct TeamKeyStatusSection: View {
                 NoticeLabel(String(localized: "The team key was started over. Compare the words of the owner who did it before this Mac uses it.")),
                 title: String(localized: "Compare Words…")
             ) { model.sheet = .heldRestart }
+        case .newestKeyWaits(let wait):
+            actionRow(NoticeLabel(TeamKeysPresentation.newestKeyWaitsText(wait)), title: String(localized: "Compare Words…")) {
+                model.compareForNewestKey()
+            }
         case .noKeys(let canCreate):
             if canCreate, isPaused {
                 Text("This team has no keys yet. You can create them once its plan or the server's license is renewed.")
@@ -445,7 +454,7 @@ internal struct TeamStoppedDevicesSection: View {
         Section {
             ForEach(snapshot.stoppedDevices) { device in
                 SettingsRecordRow(title: title(device), subtitle: subtitle(device)) {
-                    if device.canReconfirm, !snapshot.needsUpdate {
+                    if model.canReconfirm(device) {
                         Button(String(localized: "Confirm Again…")) { model.pendingReconfirm = device }
                             .fixedSize()
                             .disabled(model.work != nil)

@@ -460892,6 +460892,9 @@
         }
       }
     },
+    "The key wasn't shared or changed, because this Mac doesn't use the newest one yet." : {
+
+    },
     "The key's type is unknown, so its value cannot be written safely." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -460973,6 +460976,9 @@
           }
         }
       }
+    },
+    "The keys of %@ changed. Compare their words before this Mac uses the team's newest key." : {
+
     },
     "The keys TablePro has for %@ changed. That happens when they reset their keys, and also when someone stands in for them. Ask them to read their six words and compare them with the new words." : {
       "localizations" : {
@@ -487558,6 +487564,9 @@
           }
         }
       }
+    },
+    "The words or keys of %@ didn't match on one of your devices. Compare them again before this Mac uses the team's newest key." : {
+
     },
     "The words: %@" : {
       "localizations" : {
