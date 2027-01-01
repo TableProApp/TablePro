@@ -554,7 +554,7 @@ internal static class Designer
         _ => ReferentialAction.NoAction,
     };
 
-    private static DestructiveChange Destructive(Native.DestructiveChangeTag change) => change switch
+    internal static DestructiveChange Destructive(Native.DestructiveChangeTag change) => change switch
     {
         Native.DestructiveChangeTag.RebuildTable rebuild =>
             new DestructiveChange.RebuildTable([.. rebuild.Recreated], rebuild.RenumbersRowids),
@@ -570,7 +570,7 @@ internal static class Designer
         _ => throw new InvalidOperationException("The core sent a destructive change this build does not know."),
     };
 
-    private static SaveBlocker Blocker(Native.SaveBlockerTag blocker) => blocker switch
+    internal static SaveBlocker Blocker(Native.SaveBlockerTag blocker) => blocker switch
     {
         Native.SaveBlockerTag.Draft draft => new SaveBlocker.Draft(draft.Code, draft.Subject, [.. draft.UsedBy]),
         Native.SaveBlockerTag.UnparsedDefault unparsed => new SaveBlocker.UnparsedDefault(unparsed.Column),
