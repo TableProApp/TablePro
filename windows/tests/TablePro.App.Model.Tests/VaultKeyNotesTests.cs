@@ -51,6 +51,7 @@ public sealed class VaultKeyNotesTests
         new VaultKey.Starting(new VaultKeyWait.OwnerKeysChanged(Ana)),
         new VaultKey.Starting(new VaultKeyWait.OwnerWordsDiffer(Ana)),
         new VaultKey.Starting(new VaultKeyWait.OwnerKeys(Ana)),
+        new VaultKey.Starting(new VaultKeyWait.OwnerUnknown()),
         new VaultKey.KeysChanged(Ana),
         new VaultKey.WordsDiffer(Ana),
         new VaultKey.Held(null),

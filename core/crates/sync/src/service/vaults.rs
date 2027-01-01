@@ -41,7 +41,8 @@ impl ServiceSync {
 
     // Made again with the same name after a lost answer, it is the vault the first call made, whatever refused the calls
     // between. The app's next start forgets that, and the vault then shows in the list.
-    pub async fn make_vault(&self, team: TeamId, name: String) -> Result<Vault, SyncError> {
+    // `owner` is the team's Owner as the app shows them, who gets the key too.
+    pub async fn make_vault(&self, team: TeamId, name: String, owner: Option<ShownAs>) -> Result<Vault, SyncError> {
         let proof = self.vault_proof().await?;
         let asked = (team, name);
         let key = {
@@ -62,7 +63,7 @@ impl ServiceSync {
                 return Err(error.into());
             }
         };
-        self.keys.request_vault_key(vault.id).await?;
+        self.keys.request_vault_key(vault.id, owner).await?;
         self.vault_answered(&asked);
         self.journal.pass_soon(PassReason::Person);
         Ok(vault)

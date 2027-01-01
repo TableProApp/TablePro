@@ -76,6 +76,7 @@ internal val ERROR_WORDS: Map<String, Int> =
         "edit.invalid_uuid" to R.string.edit_invalid_uuid,
         "edit.invalid_json" to R.string.edit_invalid_json,
         "edit.invalid_date" to R.string.edit_invalid_date,
+        "edit.date_out_of_range" to R.string.edit_date_out_of_range,
         "edit.invalid_time" to R.string.edit_invalid_time,
         "edit.time_out_of_range" to R.string.edit_time_out_of_range,
         "edit.invalid_timestamp" to R.string.edit_invalid_timestamp,

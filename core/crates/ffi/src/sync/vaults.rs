@@ -159,11 +159,21 @@ impl SyncService {
     }
 
     // The new vault's id. This device starts its key: `vault_key` says what that waits for. After a lost answer the same
-    // name gives the same vault.
-    pub async fn make_vault(&self, team: String, name: String) -> Result<String, CoreError> {
+    // name gives the same vault. `owner` is the team's Owner as shown, none when this account is the Owner or the list
+    // didn't load: one compared under another name is compared again first.
+    pub async fn make_vault(
+        &self,
+        team: String,
+        name: String,
+        owner: Option<ShownAsInfo>,
+    ) -> Result<String, CoreError> {
         let team = team_arg(&team)?;
-        self.on_engine(move |engine| async move { Ok(team_text(engine.sync.make_vault(team, name).await?.id)) })
-            .await
+        self.on_engine(move |engine| async move {
+            Ok(team_text(
+                engine.sync.make_vault(team, name, owner.map(Into::into)).await?.id,
+            ))
+        })
+        .await
     }
 
     pub async fn rename_vault(&self, vault: String, name: String) -> Result<(), CoreError> {

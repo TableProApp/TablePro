@@ -320,8 +320,8 @@ async fn a_semicolon_file_without_a_header_imports_by_position() {
     let columns: Vec<ImportColumn> = definition.columns.iter().map(ImportColumn::from_definition).collect();
     let infos: Vec<_> = columns.iter().map(|column| column.info.clone()).collect();
     let mapping = vec![Some(0), Some(1)];
-    let cells = row_to_cells(&sheet.rows[0], &mapping, &columns, &options, 1).expect("the cells");
     let dialect = connection.dialect();
+    let cells = row_to_cells(&sheet.rows[0], &mapping, &columns, &options, 1, dialect.as_ref()).expect("the cells");
     let statement = build_insert(dialect.as_ref(), &table, &infos, &cells).expect("the insert");
     save(
         connection.as_ref(),

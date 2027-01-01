@@ -1,5 +1,7 @@
 use std::sync::Mutex;
 
+use chrono::Datelike;
+
 use crate::column::{ColumnInfo, ColumnType, SqlExpression, SqlTypeExpr};
 use crate::edit::{ArrayForm, ArrayTextDialect, CellExpression, EditParseError, MomentKind, refuse_rounding};
 use crate::export::value_text;
@@ -9,7 +11,7 @@ use crate::sql_syntax::{
     parse_expression, parse_type,
 };
 use crate::statement::{BoundParam, ParamType};
-use crate::value::{OtherValue, UndecodableReason, Value};
+use crate::value::{OtherValue, Temporal, UndecodableReason, Value};
 
 use super::{
     BindError, BindTarget, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection, LiteralError,
@@ -37,6 +39,7 @@ pub struct TestDialect {
     missing_reads_null: bool,
     exact_times: bool,
     array_text: bool,
+    first_year: Option<i32>,
     binds: Mutex<Vec<RecordedBind>>,
 }
 
@@ -81,6 +84,7 @@ impl Default for TestDialect {
             missing_reads_null: false,
             exact_times: false,
             array_text: false,
+            first_year: None,
             binds: Mutex::new(Vec::new()),
         }
     }
@@ -121,6 +125,14 @@ impl TestDialect {
     pub fn with_array_text(self) -> Self {
         Self {
             array_text: true,
+            ..self
+        }
+    }
+
+    /// Refuses a date before `year`.
+    pub fn holding_dates_from(self, year: i32) -> Self {
+        Self {
+            first_year: Some(year),
             ..self
         }
     }
@@ -225,6 +237,15 @@ impl ArrayTextDialect for TestDialect {
 impl SqlDialect for TestDialect {
     fn array_text(&self) -> Option<&dyn ArrayTextDialect> {
         self.array_text.then_some(self as &dyn ArrayTextDialect)
+    }
+
+    fn refuse_misfit(&self, value: &Value, _column: &ColumnType) -> Result<(), EditParseError> {
+        match (value, self.first_year) {
+            (Value::Date(Temporal::Finite(date)), Some(year)) if date.year() < year => {
+                Err(EditParseError::DateOutOfRange)
+            }
+            _ => Ok(()),
+        }
     }
 
     fn capabilities(&self) -> DialectCapabilities {

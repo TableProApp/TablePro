@@ -6,6 +6,24 @@
 import Foundation
 import TableProFFI
 
+extension UnsentTeamEditInfo {
+    // To a vault or a team this account no longer reaches, so no upload takes it.
+    var isLost: Bool {
+        state == .refused(code: "sync.team_library.unknown_team")
+    }
+}
+
+// The edits Sign Out lists, by name.
+internal struct TeamLibraryUnsentEdits: Equatable, Sendable {
+    let names: [String]
+    let areAllLost: Bool
+
+    init(_ edits: [UnsentTeamEditInfo]) {
+        names = edits.map(TeamLibrary.name(of:))
+        areAllLost = !edits.isEmpty && edits.allSatisfy(\.isLost)
+    }
+}
+
 // Unsent edits to a vault or a team this account no longer reaches.
 internal struct TeamLibraryKeptEdits: Equatable, Identifiable, Sendable {
     struct Change: Equatable, Sendable {
@@ -25,7 +43,7 @@ internal struct TeamLibraryKeptEdits: Equatable, Identifiable, Sendable {
     }
 
     static func list(of unsent: [UnsentTeamEditInfo], names: [String: String]) -> [TeamLibraryKeptEdits] {
-        let lost = Set(unsent.filter { $0.state == .refused(code: "sync.team_library.unknown_team") }.map(\.teamId))
+        let lost = Set(unsent.filter(\.isLost).map(\.teamId))
         return lost.sorted().map { id in
             TeamLibraryKeptEdits(id: id, name: names[id], changes: unsent.filter { $0.teamId == id }.map { edit in
                 Change(

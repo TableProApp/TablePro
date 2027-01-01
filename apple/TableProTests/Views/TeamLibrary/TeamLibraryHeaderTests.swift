@@ -31,6 +31,15 @@ struct TeamLibraryHeaderTests {
         try await waitUntil { resolved == 1 }
     }
 
+    @Test("The count of changes not uploaded promises no upload for those to a lost team")
+    func notUploadedHelp() {
+        let promise = TeamLibrarySyncDescription.notUploadedHelp(2, lost: 0)
+        let lost = TeamLibrarySyncDescription.notUploadedHelp(2, lost: 2)
+        #expect(!lost.contains(promise))
+        #expect(lost.contains("Settings > Account > Teams"))
+        #expect(TeamLibrarySyncDescription.notUploadedHelp(2, lost: 1) == promise + " " + lost)
+    }
+
     @Test("A failure that passes says TablePro tries again; one that does not says only what happened")
     func failureDescriptions() {
         let offline = TeamLibrarySyncDescription.failure(.offline)

@@ -14,6 +14,7 @@ use tablepro_storage::{TeamLibraryKind, TeamLibraryRestored};
 
 use super::super::sealed::{self, store_fields};
 use super::super::{ServiceSync, begin};
+use super::placed::digest_of;
 use super::plan::{Plan, Planned, TeamView, kind_of, same_item, with_unknown_members};
 use super::secrets::{applies, connection_of};
 use super::{LIBRARY_KINDS, writes};
@@ -82,6 +83,7 @@ impl ServiceSync {
         let unsent_edit = self.team_diff(scope).await?.iter().any(|unsent| unsent.key == key);
         self.signed_in()?;
         Ok(ItemHistory {
+            current_digest: current.as_ref().map(digest_of),
             current,
             unsent_edit,
             versions,
@@ -155,12 +157,14 @@ impl ServiceSync {
         Ok(versions(item, copies, opened))
     }
 
-    // `digest` is the version's as it was shown. It is read again, so what comes back is what the person saw.
+    // `digest` is the version's as it was shown, and `current` the `current_digest` beside it. Both are read again, so what
+    // comes back and what it replaces are what the person saw.
     pub async fn restore_version(
         &self,
         vault: TeamId,
         item: &TeamItemRef,
         digest: [u8; 32],
+        current: Option<String>,
     ) -> Result<TeamPublish, SyncError> {
         self.keeps_history(vault).await?;
         let item = self.stored_item(vault, item).await?;
@@ -179,6 +183,11 @@ impl ServiceSync {
         let marked = key.clone();
         // Marked only once it is planned, so an edit the first pass sends is not taken for it.
         let plan = move |view: &TeamView<'_>| {
+            if team_copy(view.base(item.kind, &item.id)).map(digest_of) != current {
+                return Err(SyncError::Changed {
+                    what: "an item's current copy",
+                });
+            }
             let plan = restored(view, ScopeName::Team(vault), &item, fields)?;
             if !plan.writes.is_empty() {
                 self.restoring().insert(marked);

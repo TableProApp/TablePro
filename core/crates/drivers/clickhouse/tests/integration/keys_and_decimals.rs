@@ -339,6 +339,7 @@ async fn a_float_keeps_every_bit_and_finds_its_row() {
             (9.006184501867081e127, 9.561441e17),
             (7.626102389080044e-21, 8.106354e-24),
             (f64::MAX, f32::MAX),
+            (1.66, 6.97),
             (0.5, -0.0),
         ])
         .collect();
@@ -382,5 +383,105 @@ async fn a_float_keeps_every_bit_and_finds_its_row() {
         .collect();
     save(connection.as_ref(), &name, updates).await;
     assert_eq!(rows(connection.as_ref(), &stored).await, expected(1));
+
+    let dialect = connection.dialect();
+    let float = ColumnType::untyped_text("Float64");
+    let literal = |value: Value| dialect.literal(&value, &float).expect("a literal");
+    let literals: Vec<String> = floats
+        .iter()
+        .map(|(wide, narrow)| {
+            let (wide, narrow) = (literal(Value::Float64(*wide)), literal(Value::Float32(*narrow)));
+            format!("({wide}, {narrow}, 2)")
+        })
+        .collect();
+    setup(
+        connection.as_ref(),
+        &[
+            &format!("TRUNCATE TABLE {qualified}"),
+            &format!("INSERT INTO {qualified} VALUES {}", literals.join(", ")),
+        ],
+    )
+    .await;
+    assert_eq!(rows(connection.as_ref(), &stored).await, expected(2));
+    connection.close().await.expect("a close");
+}
+
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn an_exported_float_array_keeps_every_bit() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let name = unique("float_arrays");
+    let qualified = quoted(&name);
+    setup(
+        connection.as_ref(),
+        &[&format!(
+            "CREATE TABLE {qualified} (i Int32, v Array(Nullable(Float64)), n Array(Array(Float32))) ENGINE = MergeTree ORDER BY i"
+        )],
+    )
+    .await;
+    let columns = connection
+        .fetch_columns(&table(&name), within(CALL))
+        .await
+        .expect("the columns");
+    let wide = [
+        Some(1.66),
+        Some(5e9),
+        None,
+        Some(-0.0),
+        Some(f64::NAN),
+        Some(f64::NEG_INFINITY),
+    ];
+    let narrow = [6.97_f32, 5e9, -0.0];
+    let literal = |value: Value, column: usize| {
+        connection
+            .dialect()
+            .literal(&value, &columns[column].column_type)
+            .expect("a literal")
+    };
+    let wides = literal(
+        Value::Array(
+            wide.iter()
+                .map(|float| float.map_or(Value::Null, Value::Float64))
+                .collect(),
+        ),
+        1,
+    );
+    let narrows = literal(
+        Value::Array(vec![
+            Value::Array(narrow.iter().copied().map(Value::Float32).collect()),
+            Value::Array(Vec::new()),
+        ]),
+        2,
+    );
+    setup(
+        connection.as_ref(),
+        &[&format!(
+            "INSERT INTO {qualified} VALUES (1, [], []), (2, {wides}, {narrows})"
+        )],
+    )
+    .await;
+    let bits = |float: f64| tablepro_core::hex::encode_lower(&float.to_le_bytes());
+    let stored = format!(
+        "SELECT arrayStringConcat(arrayMap(x -> if(isNull(x), 'NULL', if(isNaN(x), 'nan', lower(hex(assumeNotNull(x))))), v), ' '), \
+         arrayStringConcat(arrayMap(x -> lower(hex(x)), n[1]), ' '), toString(length(n)) \
+         FROM {qualified} WHERE i = 2"
+    );
+    let words: Vec<String> = wide
+        .iter()
+        .map(|float| match float {
+            None => "NULL".to_owned(),
+            Some(float) if float.is_nan() => "nan".to_owned(),
+            Some(float) => bits(*float),
+        })
+        .collect();
+    let narrow_words: Vec<String> = narrow
+        .iter()
+        .map(|float| tablepro_core::hex::encode_lower(&float.to_le_bytes()))
+        .collect();
+    assert_eq!(
+        rows(connection.as_ref(), &stored).await,
+        [[words.join(" "), narrow_words.join(" "), "2".to_owned()].map(Value::Text)]
+    );
     connection.close().await.expect("a close");
 }

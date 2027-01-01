@@ -28,7 +28,7 @@ This is for every vault but a team's first. There the team's owner writes versio
 - **Only the creator,** while they are an Admin of the vault, or its Owner when the owner made it. Anyone else gets `role`, the Owner too.
 - **The Owner, once the creator can't:** the account is gone, isn't in the vault, or is no longer an Admin. A creator who only lost their seat is not gone.
 - **Never once the vault stored a version.** After that only a restart starts a key over (0056, No holder left).
-- **The creator's set carries a wrap to the Owner** when the Owner has account keys. Without the wrap, or while the vault lacks the Owner's certificate at their current `av`, the answer is `key_dependency`. The creator's device waits and sends the set again.
+- **The creator's set carries a wrap to the Owner** when the Owner has account keys. Without the wrap, or while the vault lacks the Owner's certificate at their current `av`, the answer is `key_dependency`. The creator's device waits and sends the set again. When it already knows the Owner has keys, it sends nothing before the certificate is there. Only for an Owner who never had keys does it start the key alone.
 
 What the server answers to a version 1:
 
@@ -48,7 +48,7 @@ The rest of a refused set is `change_set`.
 - **The Owner's device does it for someone else's vault only when the person asks there,** and never when it holds a version of that vault.
 - **On `role` or `create_only` it drops the request** and waits to be confirmed like anyone else. It drops it too when the vault is gone from the scopes it was in.
 - **On `change_set` for a version 1 it already sees stored,** it sends the new wraps alone. The version wasn't refused, so it drops nothing.
-- **Before the wrap to the owner,** the owner's newest certificate verifies, no alert is open, and this account compared the owner's words. The core refuses without them.
+- **Before the wrap to the owner,** the owner's newest certificate verifies, no alert is open, and this account compared the owner's words under the name the app shows (0160). The core refuses without them.
 - **Nothing about vaults shows until the server offers it.**
 
 ### Whose key a new device takes
@@ -122,7 +122,8 @@ The core answers one of these for each vault but the first (`vault_key`), and th
 | `Starting { CompareOwner }` | The key would go to a key nobody compared | This person compares the Owner's words |
 | `Starting { OwnerKeysChanged }` | The Owner's key changed | This person compares the new words |
 | `Starting { OwnerWordsDiffer }` | The Owner's words or keys didn't match on one of this person's devices | This person compares them again |
-| `Starting { OwnerKeys }` | The vault lacks the Owner's certificate | The server, or the Owner's app |
+| `Starting { OwnerKeys }` | This device knows the Owner has keys, and the vault lacks their certificate | The server, or the Owner's app |
+| `Starting { OwnerUnknown }` | The list has no Owner, or the app showed one with no name and email (0160) | This person presses Create Key once the Owner's name shows |
 | `Unconfirmed { ends }` | There is a key, and none of it is for the keys this account has now. A wrap to a key from before a reset doesn't count, nor does one of an older version this device can't check when a newer version left this account out | As `ends` says |
 | `KeysChanged { person }` | The key hangs on a person whose key changed. Also when this device has a version and that person signed the next one, or let in whoever did. When they did that before a reset, accepting the change stops the vault here, and an Owner or Admin changes the key | This person accepts the change |
 | `WordsDiffer { person }` | The key hangs on a person whose words or keys didn't match on one of this person's devices | This person compares them again |
@@ -207,6 +208,7 @@ A creator can leave, or reset their keys, before the Owner's app ever read the k
 - **The Owner can't leave, be taken out or get another role** (`vault_owner_fixed`).
 - **Every change of a vault needs a DPoP proof from an approved device,** except leaving it with an account that has no keys.
 - **After the plan ends,** leaving a vault, taking someone out and deleting it go on. Making one, renaming it, adding someone and changing a role stop.
+- **No vault's first key starts after the plan ends,** though the server takes key objects then. One asked for before stays asked for, and starts once the plan is back. Words can still be compared meanwhile.
 
 ### First use pins the newest certificate held
 

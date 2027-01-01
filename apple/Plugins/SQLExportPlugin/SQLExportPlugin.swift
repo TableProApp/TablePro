@@ -120,6 +120,10 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             if !committed { writer.rollback() }
         }
 
+        if dataSource.databaseTypeId == "ClickHouse" {
+            run.serverVersion = try? await dataSource.execute(query: "SELECT version()").rows.first?.first?.asText
+        }
+
         // Set only once the snapshot began: a COMMIT after a refused BEGIN would commit a transaction the session held.
         var openSnapshot: SQLExportSnapshot?
 
@@ -300,6 +304,8 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         var exportSpansContainers: Bool { exportedContainers.count > 1 }
         // By node identifier, the descendants whose rows a table's read leaves out, since their own INSERTs carry them.
         var excludedDescendants: [String: DescendantRows] = [:]
+        // Read for ClickHouse alone, whose exact spelling of a float depends on it.
+        var serverVersion: String?
         // Read before any DROP is written, so an object whose definition cannot be read is neither dropped nor created.
         var definitions: [DefinitionKey: Result<String, any Error>] = [:]
         var skippedTables: [PluginExportTable] = []
@@ -1977,6 +1983,7 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
                     columnTypeNames: header.columnTypeNames ?? [],
                     excludedColumnNames: generatedColumnNames,
                     databaseTypeId: dataSource.databaseTypeId,
+                    serverVersion: run.serverVersion,
                     variantTypes: variantTypes,
                     valueTypeColumns: header.valueTypeColumns,
                     escapeStringLiteral: dataSource.escapeStringLiteral

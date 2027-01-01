@@ -20,13 +20,21 @@ internal enum TeamLibraryDeletion {
         let title: String
         let message: String
 
-        static func connections(_ connections: [TeamLibraryConnection], teamName: (String) -> String?) -> Self {
-            let format = connections.count == 1
-                ? String(localized: "It’s deleted for everyone in %@, along with the passwords shared for it. This can’t be undone.")
-                : String(localized: "They’re deleted for everyone in %@, along with the passwords shared for them. This can’t be undone.")
-            let teams = Set(connections.map(\.teamID)).map { name(teamName($0)) }.sorted()
+        static func connections(
+            _ connections: [TeamLibraryConnection],
+            teamName: (String) -> String?,
+            restores: (Item) -> Bool
+        ) -> Self {
+            let items = connections.map { Item(teamID: $0.teamID, reference: TeamLibraryItemRef(kind: .connection, id: $0.id)) }
+            let teamIDs = Set(connections.map(\.teamID))
+            let format = connectionsFormat(
+                isOne: connections.count == 1,
+                inOneVault: teamIDs.count == 1,
+                restores: items.allSatisfy(restores)
+            )
+            let teams = teamIDs.map { name(teamName($0)) }.sorted()
             return Self(
-                items: connections.map { Item(teamID: $0.teamID, reference: TeamLibraryItemRef(kind: .connection, id: $0.id)) },
+                items: items,
                 title: ConnectionDeleteConfirmation(
                     connectionNames: connections.map(\.connection.name),
                     deletesLinkedSavedQueries: false
@@ -35,21 +43,55 @@ internal enum TeamLibraryDeletion {
             )
         }
 
+        // The server keeps no version of a password (core ADR 0161).
+        private static func connectionsFormat(isOne: Bool, inOneVault: Bool, restores: Bool) -> String {
+            switch (restores, isOne, inOneVault) {
+            case (false, true, _):
+                String(localized: "It’s deleted for everyone in %@, along with the passwords shared for it. This can’t be undone.")
+            case (false, false, _):
+                String(localized: "They’re deleted for everyone in %@, along with the passwords shared for them. This can’t be undone.")
+            case (true, true, _):
+                String(localized: """
+                    It’s deleted for everyone in %@, along with the passwords shared for it. It can be restored from the vault’s \
+                    deleted items, without its passwords.
+                    """)
+            case (true, false, true):
+                String(localized: """
+                    They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from the \
+                    vault’s deleted items, without their passwords.
+                    """)
+            case (true, false, false):
+                String(localized: """
+                    They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from each \
+                    vault’s deleted items, without their passwords.
+                    """)
+            }
+        }
+
         // Nil once the query is gone or its team takes no changes, as when its plan ended.
         @MainActor
         static func query(rowID: String, in library: TeamLibrary) -> Self? {
             guard let query = library.content.query(rowID: rowID), library.editableTeamIDs.contains(query.teamID) else { return nil }
-            return .query(query, teamName: { library.teamName(of: $0) })
+            return .query(
+                query,
+                teamName: { library.teamName(of: $0) },
+                restores: { library.restoresDeleted($0.reference, in: $0.teamID) }
+            )
         }
 
-        static func query(_ query: TeamLibraryQuery, teamName: (String) -> String?) -> Self {
-            Self(
-                items: [Item(teamID: query.teamID, reference: TeamLibraryItemRef(kind: .query, id: query.id))],
+        static func query(
+            _ query: TeamLibraryQuery,
+            teamName: (String) -> String?,
+            restores: (Item) -> Bool
+        ) -> Self {
+            let item = Item(teamID: query.teamID, reference: TeamLibraryItemRef(kind: .query, id: query.id))
+            let format = restores(item)
+                ? String(localized: "It’s deleted for everyone in %@. It can be restored from the vault’s deleted items.")
+                : String(localized: "It’s deleted for everyone in %@. This can’t be undone.")
+            return Self(
+                items: [item],
                 title: String(format: String(localized: "Delete “%@”?"), query.name),
-                message: String(
-                    format: String(localized: "It’s deleted for everyone in %@. This can’t be undone."),
-                    name(teamName(query.teamID))
-                )
+                message: String(format: format, name(teamName(query.teamID)))
             )
         }
 

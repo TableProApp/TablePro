@@ -49,7 +49,7 @@ fn newer(kind: TeamLibraryKind, fields: &Value) -> BTreeMap<String, Value> {
         .collect()
 }
 
-fn digest_of(value: &Value) -> String {
+pub(super) fn digest_of(value: &Value) -> String {
     hex::encode(Sha256::digest(value.to_string().as_bytes()))
 }
 

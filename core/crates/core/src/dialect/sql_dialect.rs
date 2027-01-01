@@ -3,7 +3,7 @@ use crate::app_sql::AppScript;
 use crate::column::{ColumnInfo, ColumnType, SqlExpression};
 use crate::ddl::DdlDialect;
 use crate::dump::DumpDialect;
-use crate::edit::{ArrayTextDialect, CellExpression};
+use crate::edit::{ArrayTextDialect, CellExpression, EditParseError};
 use crate::filter::{Combinator, FilterOp, operators_for};
 use crate::meta::{EngineRowId, EngineRowIdPart, TableRef};
 use crate::plan::ExplainVariant;
@@ -179,6 +179,13 @@ pub trait SqlDialect: Send + Sync + std::fmt::Debug {
     /// where array cells stay read-only.
     fn array_text(&self) -> Option<&dyn ArrayTextDialect> {
         None
+    }
+
+    /// Refuses a value the server would take and store as another one,
+    /// such as a date it moves to the end of the type's range. A filter
+    /// may still compare with one.
+    fn refuse_misfit(&self, _value: &Value, _column: &ColumnType) -> Result<(), EditParseError> {
+        Ok(())
     }
 
     /// How a page of a table is read. Where the server pages, a page

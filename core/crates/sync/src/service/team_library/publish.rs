@@ -53,7 +53,7 @@ impl ServiceSync {
     pub(super) async fn publish(
         &self,
         team: TeamId,
-        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, TeamLibraryError> + Send,
+        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, SyncError> + Send,
         secrets: &[TeamConnection],
     ) -> Result<TeamPublish, SyncError> {
         let scope = ScopeName::Team(team);
@@ -79,7 +79,7 @@ impl ServiceSync {
     async fn publish_named(
         &self,
         scope: ScopeName,
-        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, TeamLibraryError> + Send,
+        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, SyncError> + Send,
         secrets: &[TeamConnection],
     ) -> Result<TeamPublish, SyncError> {
         let shown = self.team_items(scope).await?;
@@ -228,7 +228,7 @@ impl ServiceSync {
             }
             (None, Some(error)) if retryable(error) => {
                 let row = self.scope_row(scope).await?.ok_or_else(|| error.clone())?;
-                if !listed(&row) || self.team_local(scope).await?.leaving {
+                if !listed(&row) {
                     return Err(TeamLibraryError::UnknownTeam.into());
                 }
                 Writer {
@@ -238,6 +238,10 @@ impl ServiceSync {
             }
             (None, _) => return Err(unread(TeamLibraryError::UnknownTeam)),
         };
+        // Also in a team the account is back in: the pass that finishes the loss would take the edit along.
+        if self.team_local(scope).await?.leaving {
+            return Err(TeamLibraryError::UnknownTeam.into());
+        }
         if !writes(writer.role) {
             return Err(TeamLibraryError::NotWritable.into());
         }
@@ -336,6 +340,11 @@ impl ServiceSync {
                 // Keep Mine brings back no secret the person cleared or set.
                 local.kept_envelopes.retain(|envelope| !own.contains(&envelope.id));
                 local.agreed_envelopes.retain(|agreed| !own.contains(&agreed.id));
+                // One set or cleared since is the person's latest, so the one left from before (0167) goes.
+                for password in &mut local.left_passwords {
+                    password.envelopes.retain(|envelope| !own.contains(&envelope.id));
+                }
+                local.left_passwords.retain(|password| !password.envelopes.is_empty());
                 local.left_envelopes.retain(|held| {
                     ![&own, &settled].iter().any(|ids| ids.contains(&held.id))
                         && !left.iter().any(|left| left.id == held.id)
