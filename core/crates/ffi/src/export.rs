@@ -11,8 +11,8 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::array_from_json;
 use tablepro_core::export::{
     CsvDecimal, CsvDelimiter, CsvEncoder, CsvLineBreak, CsvOptions, CsvQuote, EncodeError, HtmlEncoder,
-    JsonArrayEncoder, JsonLinesEncoder, MarkdownEncoder, RenderError, RowEncoder, SqlInsertEncoder, XLSX_MAX_DATA_ROWS,
-    XlsxSheetWriter, XmlEncoder,
+    JsonArrayEncoder, JsonLinesEncoder, MarkdownEncoder, RenderError, RowEncoder, SqlInsertEncoder, TsvEncoder,
+    XLSX_MAX_DATA_ROWS, XlsxSheetWriter, XmlEncoder,
 };
 use tablepro_core::filter::FilterSet;
 use tablepro_core::meta::{RowIdentity, TableRef};
@@ -62,6 +62,7 @@ impl ExportProgress {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ExportFormatTag {
     Csv,
+    Tsv,
     Json,
     JsonLines,
     Excel,
@@ -410,6 +411,7 @@ impl Recipe {
     fn writer(&self, columns: Arc<[ResultColumn]>, dialect: Option<Arc<dyn SqlDialect>>) -> Result<Writer, CoreError> {
         let encoder: Box<dyn RowEncoder> = match self.format {
             ExportFormatTag::Csv => Box::new(CsvEncoder::new(columns, self.csv.clone())),
+            ExportFormatTag::Tsv => Box::new(TsvEncoder::new(columns, true)),
             ExportFormatTag::Json => Box::new(JsonArrayEncoder::new(columns)),
             ExportFormatTag::JsonLines => Box::new(JsonLinesEncoder::new(columns)),
             ExportFormatTag::Markdown => Box::new(MarkdownEncoder::new(columns)),

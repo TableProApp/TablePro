@@ -286,6 +286,28 @@ async fn json_lines_of_a_result_set_holds_one_object_per_line() {
 }
 
 #[tokio::test]
+async fn tsv_of_a_result_set_writes_tabs_and_null_and_quotes_special_values() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = fixture(dir.path()).await;
+    let set = run(&session, "SELECT id, name, score, note FROM people ORDER BY id")
+        .await
+        .unwrap();
+    let path = dir.path().join("people.tsv");
+
+    let rows = session
+        .export_rows(set, 4, ExportFormatTag::Tsv, None, None, spelled(&path), None, None)
+        .await
+        .unwrap();
+
+    assert_eq!(rows, 2);
+    assert_eq!(
+        text(&path),
+        "id\tname\tscore\tnote\n1\tAda\t1.5\tNULL\n2\t\"Grace, \"\"Amazing\"\"\"\t2.25\t\"line one\nline two\"\n"
+    );
+    assert_eq!(named(dir.path(), "people."), ["people.tsv"]);
+}
+
+#[tokio::test]
 async fn an_excel_export_is_a_workbook() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = fixture(dir.path()).await;
