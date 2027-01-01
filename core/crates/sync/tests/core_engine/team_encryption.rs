@@ -1,9 +1,11 @@
 // Turning a team's encryption on, end to end on the fake server (0152, Turning it on): the start, the conversion through
 // kills, lost answers and other devices, what the owner decides, and what a server that lies about it gets.
 
+use std::collections::BTreeSet;
+
 use secrecy::SecretString;
 use serde_json::{Value, json};
-use tablepro_keys::encoding::{AccountId, KeyPurpose, uuid_to_wire};
+use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, uuid_to_wire};
 use tablepro_keys::keys::ScopeKey;
 use tablepro_records::Kind;
 use tablepro_records::envelope::SecretKind;
@@ -12,8 +14,8 @@ use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows,
-    VaultKeyAt,
+    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, NextVersionWait, RecordBody, RecordToOpen, ResetFlows,
+    ResetKind, TeamFlows, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -22,16 +24,19 @@ use tablepro_sync::api::team_encryption::{
     TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
 use tablepro_sync::api::team_library::{
-    SecretsLeftOut, TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets, UnsentState,
+    LibraryPlace, QueryMoved, SecretsLeftOut, TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets, UnsentState,
 };
 use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
+
+use tablepro_sync_testing::FakeServer;
+use tablepro_sync_testing::service::ScopeOwner;
 
 use super::device::{Call, Device};
 use super::envelope_life::{answer, clearing, copies_here, envelope, password_lives, passwords, remove};
 use super::harness::{new_account, typed_back};
 use super::team_library_sealed::{
     CONNECTION, FIRST, LIBRARY_CONNECTION, QUERY, SECOND, World, approve_all, connection, fields, floor, holds, id,
-    is_sealed, joined, marker_key, password, port, problem, publish, publish_connection, query, query_key,
+    is_sealed, joined, marker_key, moving, password, port, problem, publish, publish_connection, query, query_key,
     sealed_world, shared_world, sql, unsealed_world, unsent, v,
 };
 use super::team_recovers::Lost;
@@ -2099,6 +2104,8 @@ async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acce
     assert_eq!(writing.code(), "keys.restart_held");
     let rotating = world.editor.keys.rotate_team(world.team, Vec::new()).await.unwrap_err();
     assert_eq!(rotating.code(), "keys.restart_held");
+    let confirming = world.editor.keys.confirm_member(world.team, world.owner.account).await;
+    assert_eq!(confirming.unwrap_err().code(), "keys.restart_held");
     // The device holds the edit back itself, so it doesn't take a server that refuses it.
     world.server.take_older_versions();
     let before = world.row(QUERY, &id(FIRST)).revision;
@@ -2156,17 +2163,31 @@ async fn a_member_a_rotation_left_out_is_asked_to_compare_the_restarting_owner_s
 }
 
 // The editor and the viewer have an open alert on the owner after it.
+pub(super) async fn changes_its_key(server: &FakeServer, device: &Device) {
+    let draft = device.keys.begin_reset(ResetKind::KeepScopeKeys).await.unwrap();
+    let proposed = device.keys.finish_reset_proposal(draft.draft, typed_back(&draft));
+    let reset = proposed.await.unwrap().reset;
+    server.advance_clock(7 * DAY_US);
+    device.keys.activate_reset(reset).await.unwrap();
+    device.approve().await;
+}
+
+// The versions of the scope's key wrapped to the account.
+pub(super) fn versions_wrapped_to(server: &FakeServer, scope: TeamId, account: AccountId) -> BTreeSet<u32> {
+    let (key, to) = (
+        format!("{}/team/", uuid_to_wire(scope.0)),
+        format!("/account/{}/", uuid_to_wire(account.0)),
+    );
+    let wraps = server.records(ScopeOwner::Team(scope));
+    let versions = wraps
+        .iter()
+        .filter(|record| record.kind.as_str() == "key.wrap" && record.record_id.contains(&to))
+        .filter_map(|record| record.record_id.strip_prefix(&key)?.split('/').next()?.parse().ok());
+    versions.collect()
+}
+
 async fn the_owner_changes_their_key(world: &World) {
-    let draft = world.owner.keys.begin_reset(ResetKind::KeepScopeKeys).await.unwrap();
-    let proposed = world
-        .owner
-        .keys
-        .finish_reset_proposal(draft.draft, typed_back(&draft))
-        .await
-        .unwrap();
-    world.server.advance_clock(7 * DAY_US);
-    world.owner.keys.activate_reset(proposed.reset).await.unwrap();
-    world.owner.approve().await;
+    changes_its_key(&world.server, &world.owner).await;
     for device in [&world.owner, &world.owner, &world.editor, &world.viewer] {
         device.pass().await;
     }
@@ -2203,6 +2224,136 @@ async fn an_admin_and_an_editor(world: &World) {
     for device in [&world.owner, admin, editor] {
         device.pass().await;
     }
+}
+
+// The owner changed their key, rotated the team and left. The editor is asked about them though no list has them any more.
+#[tokio::test]
+async fn a_version_behind_the_new_key_of_someone_who_left_names_them_and_is_taken_once_compared() {
+    let world = shared_world().await;
+    let (admin, editor) = (&world.editor, &world.viewer);
+    an_admin_and_an_editor(&world).await;
+    the_owner_changes_their_key(&world).await;
+    assert_eq!(
+        editor.keys.team_keys(world.team).await.unwrap().next_waits_for,
+        None,
+        "no version waits yet"
+    );
+    the_owner_rotates_after_it(&world).await;
+    let left = world.owner.account;
+    world.server.set_role(world.team, left, None);
+    world.server.set_role(world.team, admin.account, Some(Role::Owner));
+    editor.pass().await;
+
+    let keys = editor.keys.team_keys(world.team).await.unwrap();
+    assert!(keys.members.iter().all(|member| member.account != left));
+    let waits_for = Some(NextVersionWait {
+        account: left,
+        words_differ: false,
+    });
+    assert_eq!(keys.next_waits_for, waits_for);
+    let had = versions_wrapped_to(&world.server, world.team, left);
+
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        for device in [editor, admin] {
+            device.pass().await;
+        }
+    }
+    let taken = editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!((taken.next_waits_for, taken.state), (None, KeyVersionState::Ok));
+    assert!(taken.version > keys.version);
+    assert_eq!(versions_wrapped_to(&world.server, world.team, left), had);
+}
+
+// Whoever wrote the lost version left, so nobody puts it back. The new owner's device took it and waits for it, the
+// editor's waits behind the changed key, and both go on in a vault with a key of its own (0152).
+#[tokio::test]
+async fn a_new_vault_takes_what_the_team_needs_while_a_lost_version_keeps_the_old_key_waiting() {
+    let world = shared_world().await;
+    let (admin, editor) = (&world.editor, &world.viewer);
+    an_admin_and_an_editor(&world).await;
+    the_owner_changes_their_key(&world).await;
+    the_admin_confirms_the_owner(&world).await;
+    world.server.set_rotation_due(world.team, true);
+    let backup = world.server.backup();
+    the_owner_rotates(&world).await;
+    admin.pass().await;
+    world.server.restore(&backup);
+    world.server.set_role(world.team, world.owner.account, None);
+    world.server.set_role(world.team, admin.account, Some(Role::Owner));
+    for _ in 0..3 {
+        for device in [admin, editor] {
+            device.pass().await;
+        }
+    }
+    let waits = admin.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(waits.stopped_cause, Some(StoppedCause::RestoreWait));
+    let held = editor.keys.team_keys(world.team).await.unwrap();
+    assert!(held.next_waits_for.is_some());
+    for device in [admin, editor] {
+        assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 1"));
+    }
+
+    let vault = admin.sync.make_vault(world.team, "Shared".to_owned()).await.unwrap().id;
+    admin.pass().await;
+    let shown = admin.keys.fingerprint(editor.account).await.unwrap();
+    admin.keys.words_compared(editor.account, shown.ik).await.unwrap();
+    admin
+        .sync
+        .put_vault_person(vault, editor.account, Role::Editor)
+        .await
+        .unwrap();
+    admin.pass().await;
+    let (old, new) = (LibraryPlace::Team(world.team), LibraryPlace::Team(vault));
+    let moved = admin.sync.move_queries(moving(old, new, FIRST)).await.unwrap();
+    let gone_here = QueryMoved {
+        moved: 1,
+        ..QueryMoved::default()
+    };
+    assert_eq!(moved, gone_here);
+    for device in [admin, editor, editor] {
+        device.pass().await;
+    }
+    assert_eq!(sql(editor, vault, FIRST).as_deref(), Some("select 1"));
+    assert!(world.row(QUERY, &id(FIRST)).deleted.is_none(), "the deletion waits");
+    let edited = publish(editor, vault, vec![query(FIRST, "Users", "select 11")]).await;
+    assert_eq!((edited.unsent, edited.problem), (0, None));
+    admin.pass().await;
+    assert_eq!(sql(admin, vault, FIRST).as_deref(), Some("select 11"));
+    let shared = publish_connection(admin, vault, connection("Shop", 5432, password())).await;
+    assert_eq!((shared.unsent, shared.problem), (0, None));
+    editor.pass().await;
+    let secrets = editor.sync.team_connection_secrets(vault, id(CONNECTION)).await;
+    assert_eq!(secrets.unwrap().len(), 1);
+}
+
+// The person put them in and compared their words before this device read the version that waits.
+#[tokio::test]
+async fn someone_added_before_the_key_waits_gets_it_once_the_person_took_it() {
+    let world = shared_world().await;
+    let held = &world.viewer;
+    an_admin_and_an_editor(&world).await;
+    world.server.set_role(world.team, held.account, Some(Role::Admin));
+    the_owner_changes_their_key(&world).await;
+    the_admin_confirms_the_owner(&world).await;
+    let account = new_account();
+    world.server.set_role(world.team, account, Some(Role::Editor));
+    let added = joined(&world.server, account, "dev_added", world.dir.path()).await;
+    held.pass().await;
+    let shown = held.keys.fingerprint(account).await.unwrap();
+    held.keys.words_compared(account, shown.ik).await.unwrap();
+    assert!(held.keys.confirm_once_read(world.team, account).await.unwrap());
+    the_owner_rotates(&world).await;
+    assert_eq!(access(held).await, Some(TeamAccess::CompareWords));
+    added.pass().await;
+    assert!(!added.keys.team_keys(world.team).await.unwrap().holder);
+
+    accept_the_owner_s_new_key(&world, held).await;
+    for _ in 0..2 {
+        held.pass().await;
+    }
+    added.pass().await;
+    assert!(added.keys.team_keys(world.team).await.unwrap().holder);
 }
 
 // The backup the server came back from lacks the version the editor can't take yet, and the rotation is due again. One
@@ -2253,7 +2404,9 @@ async fn a_restored_team_s_rotation_waits_for_the_version_behind_the_owner_s_key
         }
         assert_eq!(version(), None, "the editor's device wrote its own: {case}");
         let refused = editor.keys.rotate_team(world.team, Vec::new()).await.unwrap_err();
-        assert_eq!(refused.code(), "sync.not_allowed", "{case}");
+        assert_eq!(refused.code(), "sync.team_library.key_stopped", "{case}");
+        let refused = editor.keys.confirm_member(world.team, admin.account).await.unwrap_err();
+        assert_eq!(refused.code(), "sync.team_library.key_stopped", "{case}");
         assert_eq!(version(), None, "{case}");
 
         for _ in 0..2 {

@@ -1219,6 +1219,15 @@ pub struct TeamKeys {
     // A newer key of the team, or of this account, is of a suite this build does not know: what the rest says is of the
     // older key, and no team key action runs before an update (0051, Key suites).
     pub needs_update: bool,
+    pub next_waits_for: Option<NextVersionWait>,
+}
+
+// Whose changed key the version after the one held waits behind (0152). They may have left the team since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NextVersionWait {
+    pub account: AccountId,
+    // Their words or keys didn't match on one of this account's devices.
+    pub words_differ: bool,
 }
 
 impl TeamKeys {

@@ -73,7 +73,7 @@ pub struct VaultRemovalRiskInfo {
 }
 
 // Everyone in a vault is in its team, whose list has the names.
-fn person(account: AccountId, team: TeamId, names: &Names, me: AccountId) -> VaultPersonInfo {
+pub(crate) fn person_info(account: AccountId, team: TeamId, names: &Names, me: AccountId) -> VaultPersonInfo {
     let person = names.person(team, account);
     VaultPersonInfo {
         account: account.to_wire(),
@@ -89,7 +89,7 @@ pub(crate) fn team_people(team: TeamId, names: &Names, me: AccountId) -> Option<
         members
             .iter()
             .map(|member| TeamPersonInfo {
-                person: person(member.account, team, names, me),
+                person: person_info(member.account, team, names, me),
                 role: member.role.map(TeamRoleTag::from),
                 has_seat: member.has_seat,
             })
@@ -113,13 +113,13 @@ pub(crate) fn vault_info(vault: &Vault, team: TeamId, names: &Names, me: Account
             .people
             .iter()
             .map(|member| VaultMemberInfo {
-                person: person(member.account, team, names, me),
+                person: person_info(member.account, team, names, me),
                 role: member.role.into(),
                 has_seat: member.has_seat,
                 has_keys: member.has_keys,
             })
             .collect(),
-        made_by: made_by.map(|maker| person(maker, team, names, me)),
+        made_by: made_by.map(|maker| person_info(maker, team, names, me)),
         has_key: vault.has_key,
         can_delete: !is_first && (vault.role == Some(Role::Owner) || made_it && vault.unused),
     }
@@ -208,7 +208,7 @@ impl SyncService {
                 confirmers: risk
                     .confirmers
                     .into_iter()
-                    .map(|who| person(who, vault, &names, me))
+                    .map(|who| person_info(who, vault, &names, me))
                     .collect(),
             }))
         })

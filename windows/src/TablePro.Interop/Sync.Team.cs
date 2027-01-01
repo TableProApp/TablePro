@@ -244,7 +244,13 @@ public sealed record TeamKeys(
 
     // A newer key of the team, or of this account, is one only a newer TablePro reads (core ADR 0051, Key suites).
     public bool NeedsUpdate { get; init; }
+
+    public NextVersionWait? NextVersionWaitsFor { get; init; }
 }
+
+// The team's next key waits here until this person's new words are compared. They may no longer be in the team, and
+// comparing gives them no key, so nothing confirms them after it.
+public sealed record NextVersionWait(VaultPerson Person, bool WordsDiffer);
 
 // A secret a member or device that left could read before it left, to change on the server it signs in to (core
 // readable_by_removed). Field is core ADR 0056's name for it; the connection's name and engine are this computer's, null

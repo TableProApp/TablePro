@@ -450,6 +450,12 @@ internal enum TeamKeysFailureText {
                     key has changed.
                     """
             )
+        case "sync.team_library.key_stopped":
+            return String(
+                localized: """
+                    Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs.
+                    """
+            )
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":

@@ -34,10 +34,10 @@ pub(crate) use host::{account_item_filters, account_item_of_target, device_item_
 pub use keys::{
     AccountDeviceInfo, ApprovalRequestInfo, ApprovalSessionInfo, CredentialToRotateInfo, FingerprintInfo,
     FinishOutcomeTag, GenesisOutcomeTag, HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo,
-    KeyVersionStateTag, LockCauseTag, MemberKeyStatusTag, MemberKeysInfo, PendingResetInfo, RecoveryKeyDraftInfo,
-    RemovalReviewInfo, ResetActivatedInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo,
-    RotationDraftInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag,
-    StoppedDeviceInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo,
+    KeyVersionStateTag, LockCauseTag, MemberKeyStatusTag, MemberKeysInfo, NextVersionWaitInfo, PendingResetInfo,
+    RecoveryKeyDraftInfo, RemovalReviewInfo, ResetActivatedInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo,
+    ReviewedMemberInfo, RotationDraftInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag,
+    StopCauseTag, StoppedDeviceInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo,
 };
 pub use legacy::{
     HostLegacyMirror, LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg,

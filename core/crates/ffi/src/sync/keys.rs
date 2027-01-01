@@ -24,6 +24,7 @@ use super::key_records::{
     account_arg, draft_arg, ik_arg, key_device_arg, notice_arg, request_arg, reset_arg, team_arg, team_text, typed_arg,
 };
 use super::service::SyncService;
+use super::vaults::person_info;
 use crate::error::CoreError;
 use crate::runtime::on_runtime;
 
@@ -378,6 +379,18 @@ pub struct TeamKeysInfo {
     pub stopped: Vec<StoppedDeviceInfo>,
     // A newer key is of a kind only a newer app reads: no team key action is offered before an update.
     pub needs_update: bool,
+    // The team's next key waits here until this person's new words are compared. What's written here waits too.
+    pub next_version_waits_for: Option<NextVersionWaitInfo>,
+}
+
+// The person may no longer be in the team, and then `members` doesn't list them. Comparing gives them no key: don't
+// confirm them after it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NextVersionWaitInfo {
+    pub person: VaultPersonInfo,
+    // Their words or keys didn't match on one of this account's devices: `account_fingerprint`, then `words_compared`.
+    // Otherwise `key_change`, then `accept_key_change` as compared.
+    pub words_differ: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -575,15 +588,7 @@ impl SyncService {
 }
 
 pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: AccountId) -> VaultKeyInfo {
-    let person = |account: AccountId| {
-        let person = names.person(vault, account);
-        VaultPersonInfo {
-            account: account.to_wire(),
-            name: person.name,
-            email: person.email,
-            is_self: account == me,
-        }
-    };
+    let person = |account| person_info(account, vault, names, me);
     let all = |people: Vec<AccountId>| people.into_iter().map(person).collect();
     let other = |otherwise| match otherwise {
         VaultKeyElse::AddBack { account } => VaultKeyElseInfo::AddBack {
@@ -661,6 +666,10 @@ pub(crate) fn team_keys_info(keys: TeamKeys, names: &Names, me: AccountId) -> Te
         roster_known: keys.roster_known,
         sole_confirmer: keys.sole_confirmer(me),
         needs_update: keys.needs_update,
+        next_version_waits_for: keys.next_waits_for.map(|waits| NextVersionWaitInfo {
+            person: person_info(waits.account, team, names, me),
+            words_differ: waits.words_differ,
+        }),
         members: keys
             .members
             .into_iter()
