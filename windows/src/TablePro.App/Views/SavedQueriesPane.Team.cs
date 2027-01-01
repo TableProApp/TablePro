@@ -309,7 +309,9 @@ public sealed partial class SavedQueriesPane
             this,
             workbench,
             Strings.Get("DeleteSavedQueryTitle"),
-            Strings.Format("TeamDeleteQueryMessage", query.Name, TeamText.Team(workbench.TeamLibrary.TeamName(query.Team))),
+            Strings.Sentences(
+                Strings.Format("TeamDeleteQueryMessage", query.Name, TeamText.Team(workbench.TeamLibrary.TeamName(query.Team))),
+                Strings.Get(workbench.TeamLibrary.CanRestoreDeleted([query.Team]) ? "TeamDeleteKeepsQuery" : "TeamDeleteForGood")),
             [(query.Team, new TeamItemRef(TeamItemKind.Query, query.Id))]).ConfigureAwait(true);
         _deletion = outcomes.Select(TeamText.Deletion).FirstOrDefault();
         ShowTeams();

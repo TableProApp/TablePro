@@ -51,8 +51,11 @@ public sealed partial class ItemHistoryTests
         Assert.Null(unknown.HistoryOf(Vault));
         Assert.Null(none.HistoryOf(Vault));
         Assert.False(none.CanRestore(Vault));
+        Assert.False(none.CanRestoreDeleted([Vault]));
         Assert.Equal(new ItemHistoryAccess.Available(true, false, false), open.HistoryOf(Vault));
         Assert.True(open.CanRestore(Vault));
+        Assert.True(open.CanRestoreDeleted([Vault]));
+        Assert.False(open.CanRestoreDeleted([Vault, "other"]));
     }
 
     [Fact]
@@ -75,6 +78,7 @@ public sealed partial class ItemHistoryTests
         var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, false));
 
         Assert.False(library.CanRestore(Vault));
+        Assert.False(library.CanRestoreDeleted([Vault]));
         Assert.True(library.HistoryOf(Vault)?.CanClear);
     }
 

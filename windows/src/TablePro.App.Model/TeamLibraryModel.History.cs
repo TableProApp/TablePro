@@ -18,6 +18,9 @@ public sealed partial class TeamLibraryModel
     public bool CanRestore(string team) =>
         HistoryOf(team) is { CanRestore: true } && Team(team) is { TakesChanges: true };
 
+    // A server with history keeps the copy a deletion replaces, with no end date (core ADR 0161).
+    public bool CanRestoreDeleted(IEnumerable<string> teams) => teams.All(CanRestore);
+
     private static async Task<Dictionary<string, ItemHistoryAccess>> HistoriesAsync(
         ITeamCalls calls,
         IReadOnlyList<TeamLibraryTeam> teams)
