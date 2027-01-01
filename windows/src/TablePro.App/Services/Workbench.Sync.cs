@@ -51,6 +51,7 @@ internal sealed partial class Workbench
     private TeamLibraryAccess TeamLibraryAccess => TeamLibraryGate.Of(
         AccountStatus,
         _readAccount?.Access(PlanFeatures.TeamLibrary),
+        _readAccount?.AnswerStandsUntil,
         DateTimeOffset.UtcNow);
 
     // Reads the teams again while they show, and only the conflicts while they do not, since personal ones need just a

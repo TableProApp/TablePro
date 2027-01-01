@@ -13,9 +13,14 @@ public enum TeamLibraryAccess
 
 public static class TeamLibraryGate
 {
-    // Access is the core's answer for team_library. An ended plan shows the library only while the server's last answer
-    // holds, 14 days, as a plan that has it does: a person removed from the team loses it even if they stay offline.
-    public static TeamLibraryAccess Of(AccountStatus status, FeatureAccess? access, DateTimeOffset now)
+    // Access is the core's answer for team_library, and answerStandsUntil how long the server's last answer stands. Past
+    // it nothing shows, whatever the plan: a person removed from the team loses the library even if they stay offline.
+    // Null says only that no answer stands, never that the plan ended.
+    public static TeamLibraryAccess Of(
+        AccountStatus status,
+        FeatureAccess? access,
+        DateTimeOffset? answerStandsUntil,
+        DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(status);
         if (status is not { State: AccountState.SignedIn, SessionId: not null })
@@ -26,9 +31,9 @@ public static class TeamLibraryGate
         return access switch
         {
             FeatureAccess.Available => TeamLibraryAccess.Full,
-            FeatureAccess.NotIncluded when status.Problem is not EntitlementProblem.DeviceLimitReached
-                && status.EntitlementExpiresAt > now => TeamLibraryAccess.ReadOnly,
-            _ => TeamLibraryAccess.Hidden,
+            null or FeatureAccess.SignedOut or FeatureAccess.DeviceLimitReached => TeamLibraryAccess.Hidden,
+            _ when status.Problem is EntitlementProblem.DeviceLimitReached => TeamLibraryAccess.Hidden,
+            _ => answerStandsUntil > now ? TeamLibraryAccess.ReadOnly : TeamLibraryAccess.Hidden,
         };
     }
 }

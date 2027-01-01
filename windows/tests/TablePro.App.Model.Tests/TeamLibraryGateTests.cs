@@ -4,46 +4,38 @@ namespace TablePro.App.Model.Tests;
 
 public sealed class TeamLibraryGateTests
 {
-    private static readonly DateTimeOffset PlanEnded = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
-    private static readonly EntitlementProblem Unreachable =
-        new EntitlementProblem.RefreshFailed("account.unreachable");
+    private static readonly DateTimeOffset Answered = new(2027, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset StandsUntil = Answered.AddDays(14);
 
-    private static AccountStatus Answered(DateTimeOffset at, EntitlementProblem? problem = null) =>
-        AccountStatus.SignedOut with
-        {
-            State = AccountState.SignedIn,
-            SessionId = "session-1",
-            EntitlementExpiresAt = at.AddDays(14),
-            Problem = problem,
-        };
+    private static AccountStatus SignedIn(EntitlementProblem? problem = null) => AccountStatus.SignedOut with
+    {
+        State = AccountState.SignedIn,
+        SessionId = "session-1",
+        Problem = problem,
+    };
+
+    [Theory]
+    // The server said the plan ended.
+    [InlineData(FeatureAccess.NotIncluded, 13, TeamLibraryAccess.ReadOnly)]
+    [InlineData(FeatureAccess.NotIncluded, 15, TeamLibraryAccess.Hidden)]
+    // The plan ended after the last answer, with the computer offline.
+    [InlineData(FeatureAccess.Expired, 5, TeamLibraryAccess.ReadOnly)]
+    [InlineData(FeatureAccess.RefreshFailed, 5, TeamLibraryAccess.ReadOnly)]
+    [InlineData(FeatureAccess.Expired, 15, TeamLibraryAccess.Hidden)]
+    [InlineData(FeatureAccess.RefreshFailed, 15, TeamLibraryAccess.Hidden)]
+    // The plan has the library.
+    [InlineData(FeatureAccess.Available, 13, TeamLibraryAccess.Full)]
+    public void TheLibraryShowsForAsLongAsTheLastAnswerStands(FeatureAccess access, int day, TeamLibraryAccess expected) =>
+        Assert.Equal(expected, TeamLibraryGate.Of(SignedIn(), access, StandsUntil, Answered.AddDays(day)));
 
     [Fact]
-    public void AnEndedPlanShowsTheLibraryToReadForAsLongAsTheLastAnswerHolds()
+    public void BackOnlineAnEndedPlanShowsTheLibraryAgain()
     {
-        var offline = Answered(PlanEnded, Unreachable);
-        var day13 = PlanEnded.AddDays(13);
-        var day15 = PlanEnded.AddDays(15);
+        var day15 = Answered.AddDays(15);
 
-        Assert.Equal(TeamLibraryAccess.ReadOnly, TeamLibraryGate.Of(offline, FeatureAccess.NotIncluded, day13));
-        Assert.Equal(TeamLibraryAccess.Hidden, TeamLibraryGate.Of(offline, FeatureAccess.NotIncluded, day15));
-        Assert.Equal(TeamLibraryAccess.Hidden, TeamLibraryGate.Of(offline, FeatureAccess.RefreshFailed, day15));
-        // A start on day 15 reads the kept answer as run out.
         Assert.Equal(
-            TeamLibraryAccess.Hidden,
-            TeamLibraryGate.Of(Answered(PlanEnded, EntitlementProblem.Expired.Instance), FeatureAccess.Expired, day15));
-
-        Assert.Equal(TeamLibraryAccess.ReadOnly, TeamLibraryGate.Of(Answered(day15), FeatureAccess.NotIncluded, day15));
-    }
-
-    [Fact]
-    public void APlanWithTheLibraryShowsItUntilTheLastAnswerRunsOut()
-    {
-        var offline = Answered(PlanEnded, Unreachable);
-        var day13 = PlanEnded.AddDays(13);
-        var day15 = PlanEnded.AddDays(15);
-
-        Assert.Equal(TeamLibraryAccess.Full, TeamLibraryGate.Of(offline, FeatureAccess.Available, day13));
-        Assert.Equal(TeamLibraryAccess.Hidden, TeamLibraryGate.Of(offline, FeatureAccess.RefreshFailed, day15));
+            TeamLibraryAccess.ReadOnly,
+            TeamLibraryGate.Of(SignedIn(), FeatureAccess.NotIncluded, day15.AddDays(14), day15));
     }
 
     [Theory]
@@ -51,17 +43,15 @@ public sealed class TeamLibraryGateTests
     [InlineData(FeatureAccess.NotIncluded)]
     public void OverTheDeviceLimitNothingShows(FeatureAccess access) => Assert.Equal(
         TeamLibraryAccess.Hidden,
-        TeamLibraryGate.Of(Answered(PlanEnded, new EntitlementProblem.DeviceLimitReached([])), access, PlanEnded));
+        TeamLibraryGate.Of(SignedIn(new EntitlementProblem.DeviceLimitReached([])), access, StandsUntil, Answered));
 
     [Fact]
     public void WithoutASignInOrAnAnswerNothingShows()
     {
         Assert.Equal(
             TeamLibraryAccess.Hidden,
-            TeamLibraryGate.Of(AccountStatus.SignedOut, FeatureAccess.SignedOut, PlanEnded));
-        Assert.Equal(TeamLibraryAccess.Hidden, TeamLibraryGate.Of(Answered(PlanEnded), null, PlanEnded));
-
-        var unanswered = Answered(PlanEnded) with { EntitlementExpiresAt = null };
-        Assert.Equal(TeamLibraryAccess.Hidden, TeamLibraryGate.Of(unanswered, FeatureAccess.NotIncluded, PlanEnded));
+            TeamLibraryGate.Of(AccountStatus.SignedOut, FeatureAccess.SignedOut, StandsUntil, Answered));
+        Assert.Equal(TeamLibraryAccess.Hidden, TeamLibraryGate.Of(SignedIn(), null, StandsUntil, Answered));
+        Assert.Equal(TeamLibraryAccess.Hidden, TeamLibraryGate.Of(SignedIn(), FeatureAccess.NotIncluded, null, Answered));
     }
 }
