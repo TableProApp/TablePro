@@ -6,8 +6,9 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// Export database and Import SQL file, as the Linux app has them: the core writes the dump and runs the file
-// (core/docs/decisions/0011-sql-dump-and-import-in-process.md), one at a time with the window's exports.
+// Export database, Import SQL file, Back up database and Restore database, as the Linux app has them: the core does
+// the work (core/docs/decisions/0011-sql-dump-and-import-in-process.md, core/docs/drivers/sqlite.md), one at a time
+// with the window's exports.
 public sealed partial class WorkspaceView
 {
     // Read again each time, since a Safe Mode saved meanwhile changes what an import may do.
@@ -89,8 +90,8 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        var fileName = Path.GetFileName(path);
-        if (!await ConfirmRestoreAsync(session.Name, fileName).ConfigureAwait(true)
+        var name = Path.GetFileName(path);
+        if (!await ConfirmRestoreAsync(session, name).ConfigureAwait(true)
             || !Holds(session)
             || !CanRestoreDatabase
             || _activity.TryBegin() is not { } run)
@@ -98,47 +99,39 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        bool restored;
-        using (var restoring = run)
+        using var restoring = run;
+        Activity.ShowRunning(Strings.Format("RestoreRunning", name));
+        try
         {
-            Activity.ShowRunning(Strings.Format("RestoreRunning", fileName));
-            try
-            {
-                await session.RestoreFromFileAsync(path, restoring.Token).ConfigureAwait(true);
-                Activity.ShowEnded(InfoBarSeverity.Success, Strings.Format("RestoreDone", fileName));
-                restored = true;
-            }
-            catch (OperationCanceledException)
-            {
-                Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("RestoreStopped"));
-                restored = false;
-            }
-            catch (TableProException exception)
-            {
-                var message = FileBackupPlan.RestoreErrorKey(exception.Error, path) is { } key
-                    ? Strings.Format(key, path)
-                    : Strings.Error(exception.Error);
-                Activity.ShowEnded(InfoBarSeverity.Error, message);
-                restored = false;
-            }
-            catch (ObjectDisposedException)
-            {
-                Activity.Close();
-                restored = false;
-            }
+            await session.RestoreFromFileAsync(path, restoring.Token).ConfigureAwait(true);
+            Activity.ShowEnded(InfoBarSeverity.Success, Strings.Format("RestoreDone", name));
+        }
+        catch (OperationCanceledException)
+        {
+            Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("RestoreStopped"));
+            return;
+        }
+        catch (TableProException exception)
+        {
+            var message = FileBackupPlan.RestoreErrorKey(exception.Error, path) is { } key
+                ? Strings.Format(key, path)
+                : Strings.Error(exception.Error);
+            Activity.ShowEnded(InfoBarSeverity.Error, message);
+            return;
+        }
+        catch (ObjectDisposedException)
+        {
+            Activity.Close();
+            return;
+        }
+        finally
+        {
+            restoring.Dispose();
         }
 
-        if (restored && Holds(session))
+        if (Holds(session))
         {
-            await RefreshAsync().ConfigureAwait(true);
-            foreach (var view in TableViews())
-            {
-                if (_tabManager.FindByContent(view) is not null)
-                {
-                    await view.ForgetCatalogAsync().ConfigureAwait(true);
-                    await view.RefreshRowsAsync().ConfigureAwait(true);
-                }
-            }
+            await ReadEverythingAgainAsync().ConfigureAwait(true);
         }
     }
 
@@ -260,13 +253,23 @@ public sealed partial class WorkspaceView
             return;
         }
 
-        // The file can make, change and drop anything, so the tree and every table tab read the catalog again; a
-        // tab keeps its edits, as after its own Refresh.
+        await ReadEverythingAgainAsync().ConfigureAwait(true);
+    }
+
+    // A SQL file or a restore can change anything, so the tree and every table tab read the catalog again. A tab with
+    // edits asks about them first, and comes forward so that the question is over its own rows.
+    private async Task ReadEverythingAgainAsync()
+    {
         await RefreshAsync().ConfigureAwait(true);
         foreach (var view in TableViews())
         {
-            if (_tabManager.FindByContent(view) is not null)
+            if (_tabManager.FindByContent(view) is { } item)
             {
+                if (view.Model.HasUnsavedChanges)
+                {
+                    _tabManager.SelectedItem = item;
+                }
+
                 await view.ForgetCatalogAsync().ConfigureAwait(true);
                 await view.RefreshRowsAsync().ConfigureAwait(true);
             }
@@ -307,30 +310,20 @@ public sealed partial class WorkspaceView
         return result?.Path;
     }
 
-    private async Task<string?> PickBackupSavePathAsync(string suggestedFileName, DatabaseEngine engine)
+    private async Task<string?> PickBackupSavePathAsync(string fileName, DatabaseEngine engine)
     {
         if (XamlRoot is not { } root)
         {
             return null;
         }
 
-        var defaultExt = FileBackupPlan.DefaultExtension(engine);
-        var extensions = FileBackupPlan.Extensions(engine);
         var picker = new FileSavePicker(root.ContentIslandEnvironment.AppWindowId)
         {
             SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-            SuggestedFileName = suggestedFileName,
+            SuggestedFileName = fileName,
+            DefaultFileExtension = Path.GetExtension(fileName),
         };
-        if (defaultExt is not null)
-        {
-            picker.DefaultFileExtension = defaultExt;
-        }
-
-        if (extensions.Count > 0)
-        {
-            picker.FileTypeChoices.Add(Strings.Get("BackupFileType"), [.. extensions]);
-        }
-
+        picker.FileTypeChoices.Add(engine.DisplayName, [.. FileBackupPlan.Extensions(engine)]);
         var result = await picker.PickSaveFileAsync();
         return result?.Path;
     }
@@ -346,38 +339,30 @@ public sealed partial class WorkspaceView
         {
             SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
         };
-        var extensions = FileBackupPlan.Extensions(engine);
-        if (extensions.Count > 0)
+        foreach (var extension in FileBackupPlan.OpenFilter(engine))
         {
-            foreach (var extension in extensions)
-            {
-                picker.FileTypeFilter.Add(extension);
-            }
-        }
-        else
-        {
-            picker.FileTypeFilter.Add("*");
+            picker.FileTypeFilter.Add(extension);
         }
 
         var result = await picker.PickSingleFileAsync();
         return result?.Path;
     }
 
-    private async Task<bool> ConfirmRestoreAsync(string databaseName, string fileName)
-    {
-        var dialog = new ContentDialog
-        {
-            RequestedTheme = ActualTheme,
-            Title = Strings.Get("RestoreConfirmTitle"),
-            Content = new TextBlock
+    // The whole path, since a connection's name can be that of several files.
+    private async Task<bool> ConfirmRestoreAsync(DatabaseSession session, string backup) =>
+        await WindowDialogs.ShowAsync(
+            new ContentDialog
             {
-                Text = Strings.Format("RestoreConfirmBody", databaseName, fileName),
-                TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                RequestedTheme = ActualTheme,
+                Title = Strings.Format("RestoreConfirmTitle", session.Name),
+                Content = new TextBlock
+                {
+                    Text = Strings.Format("RestoreConfirmBody", session.FilePath ?? session.Name, backup),
+                    TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+                },
+                PrimaryButtonText = Strings.Get("RestoreConfirmAction"),
+                CloseButtonText = Strings.Get("Cancel"),
+                DefaultButton = ContentDialogButton.Close,
             },
-            PrimaryButtonText = Strings.Get("RestoreConfirmAction"),
-            CloseButtonText = Strings.Get("Cancel"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        return await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true) == ContentDialogResult.Primary;
-    }
+            this).ConfigureAwait(true) == ContentDialogResult.Primary;
 }

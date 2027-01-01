@@ -82,10 +82,10 @@ public enum TlsFailure
     Other,
 }
 
+// A missing file and a refused one have codes of their own.
 public enum FileIoError
 {
-    NotFound,
-    PermissionDenied,
     ResourceBusy,
+    StorageFull,
     Other,
 }

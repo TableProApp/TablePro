@@ -41,9 +41,8 @@ internal static partial class Mapping
 
     private static FileIoError FileIoErrorKind(Native.FileIoErrorTag kind) => kind switch
     {
-        Native.FileIoErrorTag.NotFound => FileIoError.NotFound,
-        Native.FileIoErrorTag.PermissionDenied => FileIoError.PermissionDenied,
         Native.FileIoErrorTag.ResourceBusy => FileIoError.ResourceBusy,
+        Native.FileIoErrorTag.StorageFull => FileIoError.StorageFull,
         _ => FileIoError.Other,
     };
 

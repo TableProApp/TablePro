@@ -77,26 +77,28 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void AFileDatabaseOffersBackUpAndRestoreInTheDatabaseMenu(string theme)
+    public void ASqliteDatabaseIsBackedUpAndRestoredAfterAQuestionThatNamesIt(string theme)
     {
         using var app = AppSession.Launch(theme);
         app.OpenSampleFromHelp();
-        app.FindByName("Genre", app.Find("ObjectTree"));
+        var tree = app.Find("ObjectTree");
+        app.FindByName("Genre", tree);
 
         OpenDatabaseMenuItem(app, "MenuBackUpDatabase", () => FileDialog(app) is not null);
-        var save = FileDialog(app) ?? throw new InvalidOperationException("The backup Save As dialog did not appear.");
-        save.SetForeground();
-        Keyboard.Type(VirtualKeyShort.ESCAPE);
-        Assert.True(
-            Retry.WhileFalse(() => FileDialog(app) is null, AppSession.Wait, throwOnTimeout: false).Success,
-            "The backup Save As dialog stayed open.");
+        var written = Path.Combine(app.DataFolder, "copy.db");
+        SaveInFileDialog(app, app.Window, written);
+        app.FindByName("Backed up to copy.db", app.Find("ExportBar"));
+        // A backup renamed to a suffix that isn't SQLite's is still one.
+        var backup = Path.Combine(app.DataFolder, "copy.bak");
+        File.Move(written, backup);
 
         OpenDatabaseMenuItem(app, "MenuRestoreDatabase", () => FileDialog(app) is not null);
-        var open = FileDialog(app) ?? throw new InvalidOperationException("The restore Open dialog did not appear.");
-        open.SetForeground();
-        Keyboard.Type(VirtualKeyShort.ESCAPE);
-        Assert.True(
-            Retry.WhileFalse(() => FileDialog(app) is null, AppSession.Wait, throwOnTimeout: false).Success,
-            "The restore Open dialog stayed open.");
+        OpenInFileDialog(app, backup);
+        app.FindByName("Restore “Chinook (Sample)”?");
+        app.Screenshot("397-restore-database-question");
+        app.PressDialogButton("Restore");
+        app.FindByName("Restored from copy.bak", app.Find("ExportBar"));
+        app.FindByName("Genre", tree);
+        app.Screenshot("398-database-restored");
     }
 }

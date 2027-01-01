@@ -71,7 +71,7 @@ public sealed class DumpPlan
     }
 
     // Windows refuses these characters in a file name, and drops a dot or a space at either end of the stem.
-    private static string Safe(string name, string fallback)
+    internal static string Safe(string name, string fallback)
     {
         var safe = new string([.. name.Select(c => char.IsControl(c) || RefusedInFileName.Contains(c) ? '_' : c)]);
         var trimmed = safe.Trim().Trim('.').Trim();
@@ -193,105 +193,56 @@ public sealed class SqlImportSummary
     }
 }
 
-// File-based backup and restore naming, picker extensions, and path-aware error keys, matching the Linux app.
+// The files Back up database and Restore database ask for, and what their failures say, as the Linux app has them.
 public static class FileBackupPlan
 {
-    private const string RefusedInFileName = "<>:\"/\\|?*";
-
     public static IReadOnlyList<string> Extensions(DatabaseEngine engine)
     {
         ArgumentNullException.ThrowIfNull(engine);
-        return [.. engine.FileSuffixes.Select(NormalizeExtension)];
+        return [.. engine.FileSuffixes.Select(suffix => "." + suffix)];
     }
 
-    public static string? DefaultExtension(DatabaseEngine engine)
-    {
-        ArgumentNullException.ThrowIfNull(engine);
-        return engine.FileSuffixes.Count > 0 ? NormalizeExtension(engine.FileSuffixes[0]) : null;
-    }
+    // Any file too, since a backup can have any name and the core checks what it holds.
+    public static IReadOnlyList<string> OpenFilter(DatabaseEngine engine) => [.. Extensions(engine), "*"];
 
+    // The database's own name and suffix with the date between them.
     public static string FileName(string? sourcePath, string connectionName, DatabaseEngine engine, DateOnly date, string fallback)
     {
         ArgumentNullException.ThrowIfNull(connectionName);
-        ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(fallback);
-        var hasSource = !string.IsNullOrWhiteSpace(sourcePath);
-        var stemSource = hasSource ? Path.GetFileNameWithoutExtension(sourcePath!) : connectionName;
-        var stem = Safe(stemSource, fallback);
-        var name = $"{stem}-{date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
-        var sourceExt = hasSource ? Path.GetExtension(sourcePath!) : string.Empty;
-        var known = !string.IsNullOrEmpty(sourceExt)
-            && engine.FileSuffixes.Any(suffix => string.Equals(NormalizeExtension(suffix), sourceExt, StringComparison.OrdinalIgnoreCase));
-        var ext = known ? sourceExt : DefaultExtension(engine);
-        return ext is null ? name : name + ext;
+        var extensions = Extensions(engine);
+        var own = Path.GetExtension(sourcePath);
+        var extension = extensions.Contains(own, StringComparer.OrdinalIgnoreCase) ? own : extensions.FirstOrDefault();
+        var stem = DumpPlan.Safe(Path.GetFileNameWithoutExtension(sourcePath) ?? connectionName, fallback);
+        return $"{stem}-{date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}{extension}";
     }
 
+    // Null leaves the error to the app's general words: one that names another file is about the database.
     public static string? BackupErrorKey(CoreError error, string destination)
     {
         ArgumentNullException.ThrowIfNull(error);
-        ArgumentNullException.ThrowIfNull(destination);
-        if (error.IoError == FileIoError.ResourceBusy)
+        return (error.Code, error.IoError) switch
         {
-            return "BackupErrorOpenInTablePro";
-        }
-
-        return PathsEqual(error.Path, destination)
-            ? error.Code switch
-            {
-                "driver.file_not_found" => "BackupErrorMissingFolder",
-                "driver.file_access_denied" => "BackupErrorPermissionDenied",
-                _ => null,
-            }
-            : null;
+            (_, FileIoError.ResourceBusy) => "BackupErrorOpenInTablePro",
+            _ when error.Path != destination => null,
+            ("driver.file_not_found", _) => "BackupErrorMissingFolder",
+            ("driver.file_access_denied", _) => "BackupErrorPermissionDenied",
+            (_, FileIoError.StorageFull) => "BackupErrorDiskFull",
+            ("driver.file_io", _) => "BackupErrorNotWritten",
+            _ => null,
+        };
     }
 
     public static string? RestoreErrorKey(CoreError error, string source)
     {
         ArgumentNullException.ThrowIfNull(error);
-        ArgumentNullException.ThrowIfNull(source);
-        if (error.IoError == FileIoError.ResourceBusy)
+        return (error.Code, error.IoError) switch
         {
-            return "BackupErrorOpenInTablePro";
-        }
-
-        return PathsEqual(error.Path, source)
-            ? error.Code switch
-            {
-                "driver.not_a_database" => "RestoreErrorNotADatabase",
-                "driver.file_key_refused" => "RestoreErrorKeyRefused",
-                _ => null,
-            }
-            : null;
-    }
-
-    private static string NormalizeExtension(string suffix) => suffix.StartsWith('.') ? suffix : "." + suffix;
-
-    private static bool PathsEqual(string? left, string right) =>
-        TryGetFullPath(left) is { } a
-        && TryGetFullPath(right) is { } b
-        && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-
-    private static string? TryGetFullPath(string? path)
-    {
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            return null;
-        }
-
-        try
-        {
-            return Path.GetFullPath(path);
-        }
-        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            return null;
-        }
-    }
-
-    private static string Safe(string name, string fallback)
-    {
-        var safe = new string([.. name.Select(c => char.IsControl(c) || RefusedInFileName.Contains(c) ? '_' : c)]);
-        var trimmed = safe.Trim().Trim('.').Trim();
-        return trimmed.Length == 0 ? fallback : trimmed;
+            (_, FileIoError.ResourceBusy) => "BackupErrorOpenInTablePro",
+            _ when error.Path != source => null,
+            ("driver.not_a_database", _) => "RestoreErrorNotADatabase",
+            ("driver.file_key_refused", _) => "RestoreErrorKeyRefused",
+            _ => null,
+        };
     }
 }

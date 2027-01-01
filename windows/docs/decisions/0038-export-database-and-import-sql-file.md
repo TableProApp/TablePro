@@ -26,7 +26,14 @@ The core writes a whole database or schema as one SQL file and runs such a file 
 - The system's open picker for `.sql` and `.gz`, then one ContentDialog for the three stages, as on Linux: the file, where it runs and the options (Stop at first error; Run as one transaction where the engine's DDL rolls back, only with Stop); the bytes read and the statements run and failed, with Stop; then the outcome, a sentence per fact, the first 100 failures by line, and Copy details with every failure the core kept and its statement. The dialog cannot close while the file runs.
 - Safe Mode: where Confirm writes asks, the dialog says so and Import is the answer for the whole file, as on Linux. The core holds the file back until told it was answered and refuses it on a read-only connection (`ImportSqlFileAsync(confirmed:)`), so the gate does not rest on the menu's state. Safe Mode is read when the file starts, as an editor run's is: a level saved as it starts refuses it before the first statement, and one saved while it runs applies to the next import.
 - Copy details carries each failed statement as the file holds it, as on Linux: the file is the user's own, and nothing is copied until they ask.
-- The file runs in the database the window shows, opened there or moved there. Once something may have run, the tree and every table tab read the catalog again; a tab keeps its edits.
+- The file runs in the database the window shows, opened there or moved there. Once something may have run, the tree and every table tab read the catalog again. A tab with edits comes forward and asks about them first.
+
+### Back up and restore a SQLite database
+
+- Database > Back up database... and Restore database..., and the same two in the menu of a file connection's folders, where the engine copies its file (`DatabaseEngine.BacksUpToFile`). Restore is off on a read-only connection and under Safe Mode's Read-only, which the core refuses too.
+- The save picker offers the database's own name with the date. The open picker takes any file, since a backup can have any suffix and the core checks what it holds before it writes.
+- One question before a restore, at every Safe Mode level. It names the connection, the path of the file that is replaced and the backup, and Enter cancels.
+- The backup is written into the open file, so every tab and window stays on it. The tree and every table tab then read again, and a tab with edits comes forward and asks about them.
 
 ## Rationale
 
@@ -36,4 +43,4 @@ The core writes a whole database or schema as one SQL file and runs such a file 
 ## Consequences
 
 - The import's options are the core's two; macOS's encoding choice does not apply, since the core reads UTF-8 and gzip only.
-- macOS's Backup Dump, which runs the engines' own tools, has no Windows counterpart (core 0011).
+- macOS's Back Up Database, which runs the engines' own tools, has a Windows counterpart for SQLite only (core 0011).

@@ -131,7 +131,10 @@ pub struct CertificateFileInfo {
 pub enum FileIoErrorTag {
     NotFound,
     PermissionDenied,
+    // The app has the file open.
     ResourceBusy,
+    // A full disk or a used-up quota.
+    StorageFull,
     Other,
 }
 
@@ -140,6 +143,7 @@ fn file_io_error_tag(kind: std::io::ErrorKind) -> FileIoErrorTag {
         std::io::ErrorKind::NotFound => FileIoErrorTag::NotFound,
         std::io::ErrorKind::PermissionDenied => FileIoErrorTag::PermissionDenied,
         std::io::ErrorKind::ResourceBusy => FileIoErrorTag::ResourceBusy,
+        std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded => FileIoErrorTag::StorageFull,
         _ => FileIoErrorTag::Other,
     }
 }
@@ -829,28 +833,20 @@ mod tests {
 
     #[test]
     fn a_file_io_error_reports_its_kind_and_path() {
-        let error = DriverError::FileIo {
-            path: PathBuf::from("/srv/shop.db"),
-            kind: std::io::ErrorKind::ResourceBusy,
-        };
+        let path = PathBuf::from("/srv/shop.db");
+        for (kind, tag) in [
+            (std::io::ErrorKind::ResourceBusy, FileIoErrorTag::ResourceBusy),
+            (std::io::ErrorKind::StorageFull, FileIoErrorTag::StorageFull),
+            (std::io::ErrorKind::QuotaExceeded, FileIoErrorTag::StorageFull),
+            (std::io::ErrorKind::IsADirectory, FileIoErrorTag::Other),
+        ] {
+            let info = info(DriverError::FileIo { path: path.clone(), kind }.into());
 
-        let info = info(error.into());
-
-        assert_eq!(info.code, "driver.file_io");
-        assert_eq!(info.io_error, Some(FileIoErrorTag::ResourceBusy));
-        assert_eq!(
-            info.path.as_deref(),
-            Some(Path::new("/srv/shop.db").display().to_string().as_str())
-        );
-
-        let other = info_of(DriverError::FileNotFound {
-            path: PathBuf::from("/srv/shop.db"),
-        });
-        assert_eq!(other.io_error, None);
-    }
-
-    fn info_of(error: DriverError) -> ErrorInfo {
-        info(error.into())
+            assert_eq!(info.code, "driver.file_io");
+            assert_eq!(info.io_error, Some(tag), "{kind:?}");
+            assert_eq!(info.path.as_deref(), Some("/srv/shop.db"));
+        }
+        assert_eq!(info(DriverError::FileNotFound { path }.into()).io_error, None);
     }
 
     #[test]

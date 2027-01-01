@@ -3152,6 +3152,9 @@ New fingerprint: {2}</value>
   <data name="Error_ffi_export_bad_path" xml:space="preserve">
     <value>The export needs a full path to a file.</value>
   </data>
+  <data name="Error_ffi_restore_bad_path" xml:space="preserve">
+    <value>The restore needs a full path to a file.</value>
+  </data>
   <data name="Error_ffi_export_needs_table" xml:space="preserve">
     <value>SQL INSERT needs the table the rows came from.</value>
   </data>
@@ -12748,9 +12751,6 @@ New fingerprint: {2}</value>
   <data name="ObjectMenuRestoreDatabase" xml:space="preserve">
     <value>Restore database...</value>
   </data>
-  <data name="BackupFileType" xml:space="preserve">
-    <value>Database file</value>
-  </data>
   <data name="BackupRunning" xml:space="preserve">
     <value>Backing up to {0}...</value>
   </data>
@@ -12761,10 +12761,10 @@ New fingerprint: {2}</value>
     <value>Backup stopped. No file was written.</value>
   </data>
   <data name="RestoreConfirmTitle" xml:space="preserve">
-    <value>Restore database?</value>
+    <value>Restore “{0}”?</value>
   </data>
   <data name="RestoreConfirmBody" xml:space="preserve">
-    <value>Everything in {0} will be replaced with {1}. This can't be undone.</value>
+    <value>Everything in {0} will be replaced with what {1} holds. This can't be undone.</value>
   </data>
   <data name="RestoreConfirmAction" xml:space="preserve">
     <value>Restore</value>
@@ -12776,7 +12776,7 @@ New fingerprint: {2}</value>
     <value>Restored from {0}</value>
   </data>
   <data name="RestoreStopped" xml:space="preserve">
-    <value>Restore stopped.</value>
+    <value>Restore stopped. The database is as it was.</value>
   </data>
   <data name="BackupErrorOpenInTablePro" xml:space="preserve">
     <value>{0} is open in TablePro. Choose another file.</value>
@@ -12786,6 +12786,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="BackupErrorPermissionDenied" xml:space="preserve">
     <value>{0} couldn't be written because permission was denied.</value>
+  </data>
+  <data name="BackupErrorDiskFull" xml:space="preserve">
+    <value>{0} couldn't be written because the disk is full.</value>
+  </data>
+  <data name="BackupErrorNotWritten" xml:space="preserve">
+    <value>{0} couldn't be written.</value>
   </data>
   <data name="RestoreErrorNotADatabase" xml:space="preserve">
     <value>{0} is damaged, encrypted, or not a database file.</value>
@@ -13194,10 +13200,10 @@ New fingerprint: {2}</value>
     <value>I</value>
   </data>
   <data name="MenuBackUpDatabase.AccessKey" xml:space="preserve">
-    <value>B</value>
+    <value>K</value>
   </data>
   <data name="MenuRestoreDatabase.AccessKey" xml:space="preserve">
-    <value>K</value>
+    <value>B</value>
   </data>
   <data name="MenuProcesses.AccessKey" xml:space="preserve">
     <value>P</value>
