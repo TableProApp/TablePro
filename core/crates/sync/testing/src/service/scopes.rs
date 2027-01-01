@@ -148,7 +148,10 @@ impl FakeClient {
             rotation_due,
             members,
             stopped,
-            live_editing: false,
+            live_editing: match scope {
+                ScopeName::Team(team) => state.teams.get(&team).is_some_and(|data| data.live_editing),
+                _ => false,
+            },
             library: match scope {
                 ScopeName::Team(team) if state.sealed_library => {
                     state.teams.get(&team).and_then(|data| Some((data.library?, data)))
