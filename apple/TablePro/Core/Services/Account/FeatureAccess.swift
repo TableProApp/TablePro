@@ -21,6 +21,8 @@ internal struct AccountState: Equatable, Sendable {
     var serverLicense: AccountServerLicense?
     // The core's gate for each feature, as it answered at the last change.
     var features: [ProFeature: ProFeatureAccess] = [:]
+    // The server's last answer still stands, so what a plan that ended left here shows. False says nothing about the plan.
+    var answerStands = false
     // The plan code the server's catalog says unlocks each feature, which a gate names.
     var plans: [ProFeature: String] = [:]
     // When this Mac last heard from the server that the entitlement holds.
@@ -37,6 +39,13 @@ internal struct AccountState: Equatable, Sendable {
     var signedOutBy: AccountSignOutCause?
     // The core's answer, which losing the network, a lapsed plan or the device limit cannot undo.
     var hasPaid = false
+
+    var isPastDeviceLimit: Bool {
+        if case .deviceLimitReached = refresh {
+            return true
+        }
+        return false
+    }
 }
 
 // Whether the person in front of the app has paid, which losing the network cannot undo.
@@ -82,10 +91,7 @@ internal final class FeatureAccess: ObservableObject {
 
     // A licensed account whose 3 slots other devices hold: the gates point at Settings, not at a purchase.
     var isPastDeviceLimit: Bool {
-        if case .deviceLimitReached = state.refresh {
-            return true
-        }
-        return false
+        state.isPastDeviceLimit
     }
 
     var currentEntitlement: Entitlement? {

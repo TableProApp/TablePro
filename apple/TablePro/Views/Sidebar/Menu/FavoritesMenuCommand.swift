@@ -58,6 +58,7 @@ internal enum FavoritesMenuCommand: Equatable {
     case openTeamQuery(id: String)
     case editTeamQuery(id: String)
     case deleteTeamQuery(id: String)
+    case showTeamQueryHistory(id: String)
     case copyTeamItems(teamID: String, items: [QueryItemKey])
 
     case deleteFavorites([SQLFavorite])
@@ -73,6 +74,7 @@ internal enum FavoritesMenuCommand: Equatable {
 // Query > Saved Query in the menu bar, on the rows selected in the sidebar.
 internal enum SavedQueryAction: Equatable {
     case edit
+    case showHistory
     case copyToMyQueries
     case move(QueryPlace)
     case showMoveStatus

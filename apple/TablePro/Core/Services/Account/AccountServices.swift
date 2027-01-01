@@ -56,6 +56,7 @@ internal final class AccountServices: AccountBackendListener {
     private var expiryTask: Task<Void, Never>?
     private var migrationRetryTask: Task<Void, Never>?
     private var policyCancellable: AnyCancellable?
+    private var clockCancellable: AnyCancellable?
     private var policyTask: Task<Void, Never>?
     private var verifiedAt: Date?
     // Whether subscribers know of a session, so a sign-out reaches them once, whether the core's listener or the
@@ -120,6 +121,10 @@ internal final class AccountServices: AccountBackendListener {
         isStarted = true
         loadStoredState()
         Task { await checkNow() }
+        // The core signals nothing when the clock is set, and a gate reads its last answer.
+        clockCancellable = NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.publish() }
         let changes = policyChanges ?? ManagedPolicyCenter.shared.$snapshot.eraseToAnyPublisher()
         // Every reading reaches the core, so one that stops the server is never skipped for a later one.
         let (readings, reader) = AsyncStream.makeStream(of: ManagedPolicySnapshot.self)
@@ -142,6 +147,7 @@ internal final class AccountServices: AccountBackendListener {
         migrationRetryTask?.cancel()
         migrationRetryTask = nil
         policyCancellable = nil
+        clockCancellable = nil
         policyTask?.cancel()
         policyTask = nil
     }
@@ -439,6 +445,8 @@ internal final class AccountServices: AccountBackendListener {
             signedOutBy = nil
         }
         let license = backend.license()
+        let current = now()
+        let standsUntil = backend.answerStandsUntil()
         access.update(AccountState(
             isSignedIn: snapshot.state == .signedIn,
             entitlement: entitlement,
@@ -446,6 +454,7 @@ internal final class AccountServices: AccountBackendListener {
             server: backend.server(),
             serverLicense: license,
             features: features,
+            answerStands: standsUntil.map { current < $0 } ?? false,
             plans: plans,
             verifiedAt: verifiedAt,
             isRestored: isRestored,
@@ -455,13 +464,12 @@ internal final class AccountServices: AccountBackendListener {
             signedOutBy: signedOutBy,
             hasPaid: snapshot.hasPaid
         ))
-        let current = now()
-        let boundaries = [entitlement?.expiresAt, license?.expiresAt, license?.graceEndsAt].compactMap { $0 }
+        let boundaries = [entitlement?.expiresAt, standsUntil, license?.expiresAt, license?.graceEndsAt].compactMap { $0 }
         scheduleExpiry(boundaries.filter { $0 > current }.min())
     }
 
-    // The gate reads what the core answered at the last publish, so one is due when the entitlement lapses, and
-    // when a company server's license enters its grace or leaves it.
+    // The gate reads what the core answered at the last publish, so one is due when the entitlement lapses, when
+    // its answer no longer stands, and when a company server's license enters its grace or leaves it.
     private func scheduleExpiry(_ expiresAt: Date?) {
         expiryTask?.cancel()
         expiryTask = nil

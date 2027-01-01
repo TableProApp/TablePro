@@ -24,6 +24,7 @@ internal struct FavoritesOutlineInput {
     internal var linkedFileGitStates: [UUID: LinkedFileGitState] = [:]
     internal var linkedFolderGitStates: [UUID: LinkedFolderGitMenuState] = [:]
     internal var moveRules = QueryMoveRules()
+    internal var historyVaultIDs: Set<String> = []
     // My Queries keeps its header with no rows, so a team's first query has somewhere to be dropped.
     internal var showsEmptyQueries = false
 }
@@ -123,6 +124,10 @@ internal final class FavoritesNSOutlineView: SidebarOutlineView {
         perform(.edit)
     }
 
+    @objc internal func showSavedQueryHistory(_ sender: Any?) {
+        perform(.showHistory)
+    }
+
     @objc internal func copyToMyQueries(_ sender: Any?) {
         perform(.copyToMyQueries)
     }
@@ -163,6 +168,8 @@ internal final class FavoritesNSOutlineView: SidebarOutlineView {
             return ShareAvailability.isAvailable && favoritesCoordinator?.selectedShareCommand != nil
         case #selector(editSavedQuery(_:)):
             return canPerform(.edit)
+        case #selector(showSavedQueryHistory(_:)):
+            return canPerform(.showHistory)
         case #selector(copyToMyQueries(_:)):
             return canPerform(.copyToMyQueries)
         case #selector(moveSavedQueries(_:)):

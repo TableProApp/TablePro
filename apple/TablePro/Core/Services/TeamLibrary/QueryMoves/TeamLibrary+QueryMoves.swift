@@ -19,7 +19,7 @@ extension TeamLibrary {
             guard await handOverSavedQueries() else { throw SavedQueryFailure.code("sync.adapter.store") }
             let newKeys = request.to.teamID.flatMap { id in writableTeams.first { $0.id == id && $0.createsKeys } }
             let items = request.items.map(\.key.reference)
-            let answer = try await onSavedQueries(for: destination, creatingKeysOf: newKeys) { engine, owner in
+            let answer = try await onEngine(for: destination, creatingKeysOf: newKeys) { engine, owner in
                 try await engine.moveSavedQueries(
                     expectedOwner: owner,
                     from: request.from.tag,
@@ -45,7 +45,7 @@ extension TeamLibrary {
     ) async throws(SavedQueryFailure) -> Bool {
         do {
             guard await handOverSavedQueries() else { throw SavedQueryFailure.code("sync.adapter.store") }
-            let keepsBoth = try await onSavedQueries(for: destination) { engine, owner in
+            let keepsBoth = try await onEngine(for: destination) { engine, owner in
                 try await engine.answerQueryMove(
                     expectedOwner: owner,
                     item: entry.item.reference,
@@ -64,7 +64,7 @@ extension TeamLibrary {
 
     func dismissMove(_ entry: QueryMoveEntry, as destination: TeamLibraryDestination) async throws(SavedQueryFailure) {
         do {
-            try await onSavedQueries(for: destination) { engine, owner in
+            try await onEngine(for: destination) { engine, owner in
                 try await engine.dismissQueryMove(
                     expectedOwner: owner,
                     item: entry.item.reference,
@@ -88,7 +88,7 @@ extension TeamLibrary {
         }
         guard editableTeamIDs.contains(destination.teamID) else { throw .code("sync.team_library.pull_only") }
         do {
-            let publish = try await onSavedQueries(for: destination) { engine, owner in
+            let publish = try await onEngine(for: destination) { engine, owner in
                 try await engine.saveTeamQueries(
                     expectedOwner: owner,
                     teamId: destination.teamID,
@@ -108,7 +108,7 @@ extension TeamLibrary {
     ) async throws(SavedQueryFailure) -> Int {
         do {
             guard await handOverSavedQueries() else { throw SavedQueryFailure.code("sync.adapter.store") }
-            let copies = try await onSavedQueries(for: destination) { engine, owner in
+            let copies = try await onEngine(for: destination) { engine, owner in
                 try await engine.copyTeamItemsToMyQueries(
                     expectedOwner: owner,
                     teamId: destination.teamID,

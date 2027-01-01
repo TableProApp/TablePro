@@ -36,6 +36,9 @@ internal struct TeamLibrarySyncStatusContent: View {
                     .controlSize(.mini)
                     .accessibilityLabel(Text("Syncing the team library"))
                     .accessibilityIdentifier("team-library-status-syncing")
+            // The header says View Only, and nothing failed.
+            case .failed(.licenseExpired):
+                EmptyView()
             case .failed(let failure):
                 Image(systemName: "exclamationmark.arrow.triangle.2.circlepath")
                     .foregroundStyle(.secondary)
@@ -109,6 +112,17 @@ internal enum TeamLibrarySyncDescription {
         String(localized: "Couldn't Sync", comment: "Title over the reason the team library's last sync failed")
     }
 
+    static var viewOnly: String {
+        String(localized: "View Only", comment: "Beside a vault's name once the plan ended")
+    }
+
+    static var pausedNote: String {
+        String(localized: """
+            The team's plan or the server's license no longer covers changes. You can still open and run everything here. Changes that \
+            weren't sent stay on this Mac until it's renewed.
+            """)
+    }
+
     // The header's tooltip, so the time of the last sync is a hover away without taking room in the sidebar.
     static func help(for status: TeamLibrarySyncStatus, now: Date = Date()) -> String? {
         switch status {
@@ -119,6 +133,8 @@ internal enum TeamLibrarySyncDescription {
         case .synced(let date):
             let elapsed = date.formatted(.relative(presentation: .named, unitsStyle: .wide))
             return String(format: String(localized: "Team library updated %@"), elapsed)
+        case .failed(.licenseExpired):
+            return pausedNote
         case .failed(let failure):
             return Self.failure(failure)
         }
@@ -129,6 +145,8 @@ internal enum TeamLibrarySyncDescription {
 internal struct TeamLibraryHeader: View {
     let title: String
     let font: Font
+    // The vault's, or nil for the one list of a library with no second vault.
+    let scopeID: String?
     let systemImage: String?
     let note: String?
     let showsStatus: Bool
@@ -138,6 +156,7 @@ internal struct TeamLibraryHeader: View {
     init(
         title: String,
         font: Font,
+        scopeID: String? = nil,
         systemImage: String? = nil,
         note: String? = nil,
         showsStatus: Bool = true,
@@ -145,6 +164,7 @@ internal struct TeamLibraryHeader: View {
     ) {
         self.title = title
         self.font = font
+        self.scopeID = scopeID
         self.systemImage = systemImage
         self.note = note
         self.showsStatus = showsStatus
@@ -164,7 +184,7 @@ internal struct TeamLibraryHeader: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .accessibilityAddTraits(.isHeader)
-            if let note {
+            if let note = library.isViewOnly(scopeID) ? TeamLibrarySyncDescription.viewOnly : note {
                 Text(note)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -186,7 +206,15 @@ internal struct TeamLibraryFailureNoticeBar: View {
     @ObservedObject private var library = TeamLibrary.shared
 
     var body: some View {
-        if case .failed(let failure) = library.status {
+        if library.status == .failed(.licenseExpired) {
+            NoticeBar(
+                severity: .info,
+                message: TeamLibrarySyncDescription.viewOnly,
+                detail: TeamLibrarySyncDescription.pausedNote,
+                detailLineLimit: 8
+            )
+            .accessibilityIdentifier("team-library-view-only")
+        } else if case .failed(let failure) = library.status {
             NoticeBar(
                 severity: .warning,
                 message: TeamLibrarySyncDescription.failureTitle,

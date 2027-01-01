@@ -86,6 +86,8 @@ internal struct WelcomePresentations: ViewModifier {
             DeeplinkImportSheet(bundle: bundle, onCancel: { vm.activeSheet = nil }) { vm.finishImport($0, from: .fileOrLink) }
         case .teamLibraryConflicts:
             TeamLibraryFieldConflictSheet(model: TeamLibrary.shared.conflicts)
+        case .itemHistory(let target):
+            ItemHistorySheet(target: target)
         case .newProject:
             ProjectNameSheet { name in
                 try vm.createProject(name: name)

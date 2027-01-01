@@ -260,11 +260,26 @@ private struct NewVaultForm: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: VaultText.nameNote)
                         Text(verbatim: VaultText.permissionsNote)
-                        Text(verbatim: VaultText.onlyHolderNote(owner: model.owner))
+                        if let owner = model.knownOwner {
+                            Text(verbatim: VaultText.onlyHolderNote(owner: owner))
+                        }
                     }
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                    if model.missesOwner {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            NoticeLabel(VaultText.unknownOwnerNote)
+                                .accessibilityIdentifier("new-vault-owner-unknown")
+                            // Until the list is read, the people above have this button.
+                            if model.knowsPeople {
+                                Button(String(localized: "Try Again")) { Task { await model.readPeople() } }
+                                    .fixedSize()
+                                    .disabled(model.isWorking)
+                            }
+                        }
+                    }
                 }
 
                 if model.isNameTooLong {
