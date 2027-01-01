@@ -95,6 +95,77 @@ public sealed class NewVaultTests
     }
 
     [Fact]
+    public async Task NoVaultIsMadeBeforeTheOwnerIsKnown()
+    {
+        _calls.Vaults = List() with { TeamPeople = null };
+        var model = Model();
+        model.Name = "Production";
+
+        Assert.Null(model.Owner);
+        Assert.False(model.CanCreate);
+        Assert.False(await model.CreateAsync());
+        Assert.Empty(Sent);
+
+        _calls.Vaults = List();
+        await model.ReadPeopleAsync();
+        Assert.Equal(Ana, model.Owner);
+        Assert.True(model.CanCreate);
+    }
+
+    // The core finds the vault a lost answer hid by its team and name.
+    [Theory]
+    [InlineData("sync.network", true)]
+    [InlineData("sync.server", true)]
+    [InlineData("sync.too_many_vaults", false)]
+    [InlineData("sync.validation_failed", false)]
+    [InlineData("sync.not_found", false)]
+    public async Task OnlyAFailureThatCanHideAVaultKeepsTheNameAndTheTeam(string code, bool kept)
+    {
+        var model = Model(Vaults(Scope(Team), Scope(Beta)), new VaultTeam(Team, null));
+        model.Name = "Production";
+        _calls.Fails["make-vault"] = SyncErrors.Of(code);
+        Assert.False(await model.CreateAsync());
+
+        model.Name = "Staging";
+        model.Pick(model.Teams.First(team => team.Id == Beta));
+
+        Assert.Equal((kept, !kept), (model.MayExist, model.CanChange));
+        Assert.Equal(kept ? ("Production", Team) : ("Staging", Beta), (model.Name, model.Team?.Id));
+    }
+
+    [Fact]
+    public async Task ARefusalAfterALostAnswerStillKeepsTheNameUntilTheTeamTakesNoVault()
+    {
+        var model = Model();
+        model.Name = "Production";
+        foreach (var (code, kept) in new[]
+        {
+            ("sync.network", true), ("sync.rate_limited", true), ("sync.not_found", false),
+        })
+        {
+            _calls.Fails["make-vault"] = SyncErrors.Of(code);
+            Assert.False(await model.CreateAsync());
+            Assert.Equal(kept, model.MayExist);
+        }
+
+        _calls.Fails["make-vault"] = SyncErrors.Of("sync.network");
+        Assert.False(await model.CreateAsync());
+        _calls.Fails.Remove("make-vault");
+        Assert.True(await model.CreateAsync());
+        Assert.False(model.MayExist);
+    }
+
+    [Fact]
+    public void AnEmailTellsApartOnlyPeopleOfOneName()
+    {
+        var other = new VaultPerson("ben2", "ben ", "ben@example.com", false);
+
+        Assert.True(VaultPeople.SharesName(Ben, [Ana, Ben, other]));
+        Assert.True(VaultPeople.SharesName(other, [Ana, Ben, other]));
+        Assert.False(VaultPeople.SharesName(Ben, [Ana, Ben, Cleo]));
+    }
+
+    [Fact]
     public async Task AnotherTeamHasOtherPeopleUntilTheVaultIsMade()
     {
         var model = Model(Vaults(Scope(Team), Scope(Beta)), new VaultTeam(Beta, null));

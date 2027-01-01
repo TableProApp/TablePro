@@ -5,8 +5,26 @@ namespace TablePro.App.Model;
 // New vault: the vault first, then its people. Once it is made, only the people left over are sent again.
 public sealed class NewVaultModel
 {
+    // After these no vault was made. Any other failure can hide one that was.
+    private static readonly HashSet<string> Refusals = new(StringComparer.Ordinal)
+    {
+        "sync.validation_failed",
+        "sync.too_many_vaults",
+        "sync.seat_required",
+        "sync.feature_required",
+        "sync.license_expired",
+        "sync.device_removed",
+        "sync.device_not_approved",
+        "sync.interactive_sign_in_required",
+        "sync.step_up_required",
+        "sync.rate_limited",
+        "sync.server_too_old",
+        "sync.signed_out",
+    };
+
     private readonly TeamVaultsModel _vaults;
     private readonly Func<Task<ITeamCalls>> _calls;
+    private string _name = string.Empty;
 
     public NewVaultModel(VaultTeam? team, TeamVaultsModel vaults, Func<Task<ITeamCalls>> calls)
     {
@@ -24,7 +42,17 @@ public sealed class NewVaultModel
 
     public VaultDraft Draft { get; } = new();
 
-    public string Name { get; set; } = string.Empty;
+    public string Name
+    {
+        get => _name;
+        set
+        {
+            if (CanChange)
+            {
+                _name = value;
+            }
+        }
+    }
 
     // The vault's id once the server has it.
     public string? Made { get; private set; }
@@ -32,7 +60,13 @@ public sealed class NewVaultModel
     // Why there is no vault yet. A person the server refused has a reason of their own in the draft.
     public CoreError? Failure { get; private set; }
 
-    public bool CanCreate => Made is not null || (Team is not null && VaultDraft.IsName(Name));
+    // The answer to Create was lost. Only the same name in the same team leads to the vault it may have made.
+    public bool MayExist { get; private set; }
+
+    public bool CanChange => Made is null && !MayExist;
+
+    // The owner gets into every vault, so none is made before the person sees who that is.
+    public bool CanCreate => Made is not null || (Owner is not null && VaultDraft.IsName(Name));
 
     public bool KnowsPeople => Team is not null && _vaults.KnowsPeople(Team.Id);
 
@@ -44,7 +78,7 @@ public sealed class NewVaultModel
     public void Pick(VaultTeam team)
     {
         ArgumentNullException.ThrowIfNull(team);
-        if (Made is null && team.Id != Team?.Id)
+        if (CanChange && team.Id != Team?.Id)
         {
             Team = team;
             Draft.Clear();
@@ -78,17 +112,12 @@ public sealed class NewVaultModel
         }
 
         Failure = null;
-        try
+        if (Made is null && !await MakeAsync(team.Id).ConfigureAwait(true))
         {
-            Made ??= await (await _calls().ConfigureAwait(true)).MakeVaultAsync(team.Id, Name.Trim()).ConfigureAwait(true);
-        }
-        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
-        {
-            Failure = error;
             return false;
         }
 
-        var everyone = await Draft.PutPeopleAsync(Made, _calls).ConfigureAwait(true);
+        var everyone = await Draft.PutPeopleAsync(Made!, _calls).ConfigureAwait(true);
         try
         {
             await _vaults.LoadAsync(team.Id).ConfigureAwait(true);
@@ -99,5 +128,31 @@ public sealed class NewVaultModel
         }
 
         return everyone;
+    }
+
+    private async Task<bool> MakeAsync(string team)
+    {
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            try
+            {
+                Made = await calls.MakeVaultAsync(team, Name.Trim()).ConfigureAwait(true);
+                MayExist = false;
+                return true;
+            }
+            catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+            {
+                // A later refusal says nothing of the first call, but a team that takes no vault has none waiting.
+                MayExist = error.Code != "sync.not_found" && (MayExist || !Refusals.Contains(error.Code));
+                Failure = error;
+            }
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            Failure = error;
+        }
+
+        return false;
     }
 }

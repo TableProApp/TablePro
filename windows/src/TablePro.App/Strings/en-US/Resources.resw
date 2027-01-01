@@ -13224,6 +13224,15 @@ New fingerprint: {2}</value>
     <value>{0} owns the team, and is in every vault.</value>
     <comment>{0} is the team's owner, with the email address after the name.</comment>
   </data>
+  <data name="NewVaultOwnerUnknown" xml:space="preserve">
+    <value>TablePro can't tell who owns the team, and the owner gets into every vault. You can create the vault once the owner's name shows here.</value>
+  </data>
+  <data name="NewVaultNotTaken" xml:space="preserve">
+    <value>The team takes no new vault, or you're no longer in it.</value>
+  </data>
+  <data name="NewVaultMayExist" xml:space="preserve">
+    <value>The vault may be there already, so its name can't change now. Trying again makes no second one.</value>
+  </data>
   <data name="NewVaultNotEveryone" xml:space="preserve">
     <value>The vault is made, but not everyone is in it yet.</value>
   </data>

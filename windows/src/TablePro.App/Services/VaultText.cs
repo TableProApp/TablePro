@@ -20,6 +20,9 @@ internal static class VaultText
         return VaultPeople.NameOf(person) is null ? Name(person) : TeamText.FullName(new ShownAs(person.Name, person.Email));
     }
 
+    public static string NameAmong(VaultPerson person, IEnumerable<VaultPerson> people) =>
+        VaultPeople.SharesName(person, people) ? FullName(person) : Name(person);
+
     public static string Title(VaultPerson person) => person.IsSelf && VaultPeople.NameOf(person) is { } name
         ? Strings.Format("TeamMemberYou", name)
         : Name(person);
@@ -99,9 +102,20 @@ internal static class VaultText
     }
 
     // Whoever has the vault's key alone is told so when they make it (core ADR 0160).
-    public static string OnlyHolder(VaultPerson? owner) => owner is { IsSelf: false }
-        ? Strings.Format("NewVaultOnlyYouAndOwner", Name(owner))
-        : Strings.Get("NewVaultOnlyYou");
+    public static string OnlyHolder(VaultPerson owner)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        return owner.IsSelf ? Strings.Get("NewVaultOnlyYou") : Strings.Format("NewVaultOnlyYouAndOwner", Name(owner));
+    }
+
+    // Why there is no new vault yet. Not found is the team here, never the vault.
+    public static string MakeFailure(CoreError error, bool mayExist)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return Strings.Sentences(
+            error.Code == "sync.not_found" ? Strings.Get("NewVaultNotTaken") : Failure(error, naming: true),
+            mayExist ? Strings.Get("NewVaultMayExist") : null);
+    }
 
     public static string FailureTitle(VaultFailure failure, string vault)
     {

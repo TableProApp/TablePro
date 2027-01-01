@@ -228,10 +228,10 @@ internal sealed class VaultPeopleEditor
         Element.Children.Clear();
         foreach (var entry in _draft.Entries)
         {
-            AddRow(entry);
+            AddRow(entry, people);
         }
 
-        Element.Children.Add(AddButton(choices));
+        Element.Children.Add(AddButton(choices, people));
         if (IsWorking)
         {
             Element.Children.Add(KeyDialogs.Working(Strings.Get("VaultWorking")));
@@ -261,15 +261,18 @@ internal sealed class VaultPeopleEditor
         }
     }
 
-    private DropDownButton AddButton(IReadOnlyList<TeamPerson> choices)
+    private static string NameAmong(VaultPerson person, IReadOnlyList<TeamPerson> people) =>
+        VaultText.NameAmong(person, people.Select(each => each.Person));
+
+    private DropDownButton AddButton(IReadOnlyList<TeamPerson> choices, IReadOnlyList<TeamPerson> people)
     {
         var menu = new MenuFlyout();
-        void AddItem(string text, IReadOnlyList<TeamPerson> people)
+        void AddItem(string text, IReadOnlyList<TeamPerson> picked)
         {
             var item = new MenuFlyoutItem { Text = text };
             item.Click += (_, _) =>
             {
-                _draft.Add(people);
+                _draft.Add(picked);
                 Show();
             };
             menu.Items.Add(item);
@@ -279,7 +282,7 @@ internal sealed class VaultPeopleEditor
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var person in choices)
         {
-            AddItem(VaultText.Name(person.Person), [person]);
+            AddItem(NameAmong(person.Person, people), [person]);
         }
 
         var button = new DropDownButton
@@ -292,10 +295,10 @@ internal sealed class VaultPeopleEditor
         return button;
     }
 
-    private void AddRow(VaultDraftEntry entry)
+    private void AddRow(VaultDraftEntry entry, IReadOnlyList<TeamPerson> people)
     {
         var account = entry.Person.Account;
-        var name = VaultText.Name(entry.Person);
+        var name = NameAmong(entry.Person, people);
         var row = new Grid { ColumnSpacing = 8 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

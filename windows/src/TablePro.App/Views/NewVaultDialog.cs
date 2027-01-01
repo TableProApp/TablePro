@@ -52,23 +52,26 @@ internal static class NewVaultDialog
             var made = model.Made is not null;
             lead.Visibility = Shown(!made);
             notes.Visibility = Shown(!made);
-            name.IsEnabled = !made && !editor.IsWorking;
+            name.IsEnabled = model.CanChange && !editor.IsWorking;
             tooLong.Visibility = Shown(VaultDialogs.IsTooLong(name.Text));
-            teams.IsEnabled = !made && !editor.IsWorking;
+            teams.IsEnabled = model.CanChange && !editor.IsWorking;
             teams.Visibility = Shown(model.Teams.Count > 1);
             // The owner is in every vault and is never picked. Only the person here can tell that it is the right one.
-            ownerNote.Visibility = Shown(model.Owner is { IsSelf: false });
-            ownerNote.Text = model.Owner is { } boss ? Strings.Format("NewVaultOwner", VaultText.FullName(boss)) : string.Empty;
+            ownerNote.Visibility = Shown(model.Owner is { IsSelf: false } || (model.Owner is null && !made));
+            ownerNote.Text = model.Owner is { } boss
+                ? Strings.Format("NewVaultOwner", VaultText.FullName(boss))
+                : Strings.Get("NewVaultOwnerUnknown");
             notes.Text = Strings.Sentences(
                 Strings.Get("VaultNameNote"),
                 Strings.Get("VaultPermissionsNote"),
-                VaultText.OnlyHolder(model.Owner));
+                model.Owner is { } holder ? VaultText.OnlyHolder(holder) : null);
             dialog.IsPrimaryButtonEnabled = !editor.IsWorking && model.CanCreate;
-            dialog.PrimaryButtonText = Strings.Get(made ? "AccountTryAgain" : "NewVaultCreate");
+            dialog.PrimaryButtonText = Strings.Get(made || model.MayExist ? "AccountTryAgain" : "NewVaultCreate");
             dialog.CloseButtonText = Strings.Get(made ? "NewVaultOpen" : "Cancel");
             var refused = made && model.Draft.Entries.Count > 0;
             notice.Severity = refused ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
-            notice.Message = model.Failure is { } failure ? VaultText.Failure(failure, naming: !made)
+            notice.Message = model.Failure is { } failure ? VaultText.MakeFailure(failure, model.MayExist)
+                : model.MayExist ? Strings.Get("NewVaultMayExist")
                 : refused ? Strings.Get("NewVaultNotEveryone")
                 : string.Empty;
             notice.IsOpen = notice.Message.Length > 0 && !editor.IsWorking;
@@ -98,11 +101,21 @@ internal static class NewVaultDialog
         };
         VaultDialogs.StayWhileWorking(dialog, workbench, editor);
         var session = workbench.SignInSession;
+        // A read in the background can name another owner.
+        void OnVaultsChanged(object? sender, EventArgs e) => Render();
         // The people of the team may be new since the last read.
         name.Loaded += async (_, _) => await editor.WhileReadingAsync(model.ReadPeopleAsync).ConfigureAwait(true);
         dialog.Content = VaultDialogs.Scrolling(body);
         Render();
-        await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+        workbench.TeamVaults.Changed += OnVaultsChanged;
+        try
+        {
+            await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+        }
+        finally
+        {
+            workbench.TeamVaults.Changed -= OnVaultsChanged;
+        }
 
         // The vault is on the server by then, so its page opens with whoever got in.
         if (model is { Made: { } vault, Team: { } its } && workbench.SignInSession == session)

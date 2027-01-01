@@ -23,6 +23,14 @@ public static class VaultPeople
             : null;
     }
 
+    // Whether the name alone doesn't tell this person from another one.
+    public static bool SharesName(VaultPerson person, IEnumerable<VaultPerson> people)
+    {
+        ArgumentNullException.ThrowIfNull(people);
+        return NameOf(person) is { } name && people.Any(other => other.Account != person.Account
+            && string.Equals(NameOf(other)?.Trim(), name.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
+
     public static VaultPerson Of(MemberKeys member)
     {
         ArgumentNullException.ThrowIfNull(member);
