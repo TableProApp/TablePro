@@ -72,5 +72,6 @@ internal static partial class Mapping
         },
         cell.Text,
         cell.Float,
-        cell.Toggle);
+        cell.Toggle,
+        cell.Bytes);
 }

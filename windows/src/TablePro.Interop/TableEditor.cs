@@ -23,7 +23,8 @@ public sealed class TableEditor : IDisposable
             Mapping.Kind(column.Kind),
             column.Labels,
             column.Multiple,
-            column.NeedsOffset))];
+            column.NeedsOffset,
+            column.TakesBytes))];
     }
 
     // Read again on each call, since a reconnect can make the connection read-only.
@@ -239,7 +240,7 @@ public sealed class TableEditor : IDisposable
         [.. overlay.Drafts.Select(draft => (IReadOnlyList<PendingCell>)[.. draft.Cells.Select(CellOf)])]);
 
     private static PendingCell CellOf(Native.PendingCell cell) =>
-        new(PendingKindOf(cell.Kind), cell.Text, cell.Float, cell.Toggle);
+        new(PendingKindOf(cell.Kind), cell.Text, cell.Float, cell.Toggle, cell.Bytes);
 
     private static PendingKind PendingKindOf(Native.PendingKind kind) => kind switch
     {

@@ -47,6 +47,9 @@ public abstract record CellEdit
 
     // What a toggle picked: a boolean even over a cell that holds text, which as Text it would stay.
     public sealed record Toggle(bool Value) : CellEdit;
+
+    // Raw bytes for a binary column, loaded from a file or restored from a pending edit.
+    public sealed record Bytes(ReadOnlyMemory<byte> Value) : CellEdit;
 }
 
 // A saved row's key and a server-filled column lock; Labels: an enum's or a SET's; NeedsOffset: typed times need one.
@@ -62,7 +65,8 @@ public sealed record EditColumn(
     ValueKind Kind = ValueKind.Other,
     IReadOnlyList<string>? Labels = null,
     bool Multiple = false,
-    bool NeedsOffset = false)
+    bool NeedsOffset = false,
+    bool TakesBytes = false)
 {
     public IReadOnlyList<string> Labels { get; init; } = Labels ?? [];
 }
@@ -102,9 +106,9 @@ public enum PendingKind
 }
 
 // Float: a double in a column of no declared type, which only CellEdit.Float puts back as one. Toggle: a boolean in a
-// boolean column, which only CellEdit.Toggle puts back over text.
+// boolean column, which only CellEdit.Toggle puts back over text. Bytes: binary bytes, which only CellEdit.Bytes puts back.
 [SuppressMessage("Naming", "CA1720", Justification = "The name is the SQL value kind, not a .NET type.")]
-public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false, bool Toggle = false);
+public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false, bool Toggle = false, bool Bytes = false);
 
 // One pending cell of a data row, by its place in the result set shown.
 public sealed record OverlayCell(long Row, int Column, PendingCell Cell);

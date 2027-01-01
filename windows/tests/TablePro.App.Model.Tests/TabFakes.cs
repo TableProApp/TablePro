@@ -1406,6 +1406,8 @@ internal sealed class FakeTableEditor : ITableEditor
             new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Value, number.Value, Float: true),
         CellEdit.Toggle flag => new TablePro.Interop.PendingCell(
             TablePro.Interop.PendingKind.Value, flag.Value ? "true" : "false", Toggle: true),
+        CellEdit.Bytes binary => new TablePro.Interop.PendingCell(
+            TablePro.Interop.PendingKind.Value, "0x" + Convert.ToHexStringLower(binary.Value.Span), Bytes: true),
         CellEdit.Null => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Null, string.Empty),
         _ => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Default, string.Empty),
     };
