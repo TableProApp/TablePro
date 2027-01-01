@@ -183,9 +183,8 @@ impl State {
         let mut brought = Brought::default();
         let mut taken = 0;
         while let Some(came) = self.inbox.front() {
-            let waits = word.is_some_and(|word| {
-                taken == 1 || self.session.touches(&came.batch, &came.key, word.clone())
-            });
+            let waits =
+                word.is_some_and(|word| taken == 1 || self.session.touches(&came.batch, &came.key, word.clone()));
             if waits || (self.attached && began.elapsed() > AT_ONCE) {
                 brought.more = taken > 0;
                 break;
@@ -253,16 +252,16 @@ impl State {
         let old = std::mem::replace(&mut self.session, next.session);
         let batches: Vec<Numbered> = next.batches.iter().map(|came| came.batch.clone()).collect();
         let goes_on = self.session.goes_on_from(now, &old, &batches);
-        self.queued_to = batches.last().map_or(self.session.text().position(), |last| last.number);
+        self.queued_to = batches
+            .last()
+            .map_or(self.session.text().position(), |last| last.number);
         (self.inbox, self.end) = (next.batches, Some(next.end));
         self.started = next.started;
         self.people = People::default();
         let attached = std::mem::replace(&mut self.attached, false);
         self.receive(now, None);
         self.attached = attached;
-        if !goes_on
-            && let TakenOver::Both { mine, .. } = self.session.take_over(now, &old, next.had_ended)
-        {
+        if !goes_on && let TakenOver::Both { mine, .. } = self.session.take_over(now, &old, next.had_ended) {
             self.mine = Some(mine);
             self.waits_for_kept = true;
         }

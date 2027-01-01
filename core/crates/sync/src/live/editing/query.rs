@@ -266,7 +266,11 @@ fn smaller(text: &live_text::Session, edits: &[Edit]) -> Option<Vec<Edit>> {
     }
     let units: Vec<u16> = text.text().encode_utf16().collect();
     let replaced = units.get(edit.at as usize..edit.at.checked_add(edit.delete)? as usize)?;
-    let change = Change::between(&String::from_utf16(replaced).ok()?, &String::from_utf16(&edit.insert).ok()?).ok()?;
+    let change = Change::between(
+        &String::from_utf16(replaced).ok()?,
+        &String::from_utf16(&edit.insert).ok()?,
+    )
+    .ok()?;
     Some(
         change
             .edits()

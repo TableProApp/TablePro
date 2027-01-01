@@ -163,7 +163,10 @@ impl Server {
 
     fn count(&self, device: &Device, call: &str) -> usize {
         let calls = self.calls.lock().unwrap();
-        calls.iter().filter(|(id, name)| *id == device.id && *name == call).count()
+        calls
+            .iter()
+            .filter(|(id, name)| *id == device.id && *name == call)
+            .count()
     }
 
     fn batches(&self) -> usize {
@@ -257,7 +260,12 @@ impl LiveTransport for Wire {
             let snapshot = log.snapshot.clone().filter(|_| after.is_none());
             let after = after.or(snapshot.as_ref().map(|(head, _)| head.number)).unwrap_or(0);
             // Two at a time, so that a longer log is read on.
-            let batches: Vec<_> = log.batches.iter().filter(|batch| batch.number > after).cloned().collect();
+            let batches: Vec<_> = log
+                .batches
+                .iter()
+                .filter(|batch| batch.number > after)
+                .cloned()
+                .collect();
             Ok(LogPage {
                 epoch: log.name.epoch,
                 number: log.batches.len() as u64,
@@ -281,7 +289,10 @@ impl LiveTransport for Wire {
         self.call("send")?;
         self.with(log, Some(session), |log| {
             let head = batch.head(AccountId(Uuid::from_u128(self.id)), session);
-            let repeat = log.batches.iter().find(|held| held.head.from == head.from && held.head.count == head.count);
+            let repeat = log
+                .batches
+                .iter()
+                .find(|held| held.head.from == head.from && held.head.count == head.count);
             if let Some(held) = repeat {
                 return Ok((log.name.epoch, held.number));
             }
@@ -414,7 +425,12 @@ impl Device {
                 id,
             }),
             keys: Arc::clone(&keys) as Arc<dyn KeyFlows>,
-            drafts: LiveDrafts::at(&folder, origin(), account, Arc::clone(items) as Arc<dyn HostDeviceStore>),
+            drafts: LiveDrafts::at(
+                &folder,
+                origin(),
+                account,
+                Arc::clone(items) as Arc<dyn HostDeviceStore>,
+            ),
             feed: feed.clone(),
             journal: Journal::new(Wake::new()),
             clock: Arc::new(SystemClock),
@@ -508,7 +524,15 @@ impl World {
     async fn pair(&self) -> (Device, Editor, Device, Editor) {
         let (ana, bo) = (self.device(1), self.device(2));
         let mine = ana.open(&self.server, SAVED).await;
-        until(|| self.server.log.lock().unwrap().as_ref().is_some_and(|log| log.snapshot.is_some())).await;
+        until(|| {
+            self.server
+                .log
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|log| log.snapshot.is_some())
+        })
+        .await;
         let theirs = bo.open(&self.server, SAVED).await;
         (ana, mine, bo, theirs)
     }

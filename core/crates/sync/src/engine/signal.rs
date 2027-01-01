@@ -234,7 +234,9 @@ pub fn listen(
         let listener = Listener {
             transport,
             signal: signal.clone(),
-            followed: live.as_ref().map_or_else(|| watch::Sender::new(Vec::new()).subscribe(), LiveFeed::followed),
+            followed: live
+                .as_ref()
+                .map_or_else(|| watch::Sender::new(Vec::new()).subscribe(), LiveFeed::followed),
             live,
             stop: stop.clone(),
             clock,
@@ -437,7 +439,11 @@ impl Listener {
         tracing::debug!(follows, "sync event stream opened");
         let opened = Instant::now();
         let _open = self.signal.opened();
-        let _heard = self.live.as_ref().filter(|_| follows).map(|live| Follows::opened(live, &wanted));
+        let _heard = self
+            .live
+            .as_ref()
+            .filter(|_| follows)
+            .map(|live| Follows::opened(live, &wanted));
         self.signal.ask(opened, opened);
         let ended = loop {
             let event = tokio::select! {

@@ -234,7 +234,13 @@ impl Run {
             state.session.draft()
         };
         let stored = match draft {
-            Ok(draft) => self.inner.parts.drafts.save(&self.inner.place, &draft).await.map_err(|error| error.code()),
+            Ok(draft) => self
+                .inner
+                .parts
+                .drafts
+                .save(&self.inner.place, &draft)
+                .await
+                .map_err(|error| error.code()),
             Err(error) => Err(error.code()),
         };
         let now = self.inner.now();
@@ -324,7 +330,9 @@ impl Run {
 
     async fn show(&self, name: &Name, sealed: &Sealed) -> Result<(), Refused> {
         let (place, transport, proof) = (&self.inner.place, &self.inner.parts.transport, self.proof().await?);
-        let answer = transport.show_live(place, Some(name.log), name.session, sealed, &proof).await;
+        let answer = transport
+            .show_live(place, Some(name.log), name.session, sealed, &proof)
+            .await;
         self.answered(answer)
     }
 
@@ -406,7 +414,10 @@ impl Run {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if asked.is_none_or(|at| now >= at + PASS_AGAIN) {
             *asked = Some(now);
-            self.inner.parts.journal.pass_soon(crate::api::control::PassReason::Signal);
+            self.inner
+                .parts
+                .journal
+                .pass_soon(crate::api::control::PassReason::Signal);
         }
     }
 
@@ -641,7 +652,13 @@ impl Run {
         if let Some(key) = keys.get(&version) {
             return Arc::clone(key);
         }
-        let key = match self.inner.parts.keys.vault_key_at(self.inner.place.vault, version).await {
+        let key = match self
+            .inner
+            .parts
+            .keys
+            .vault_key_at(self.inner.place.vault, version)
+            .await
+        {
             Ok(key) => Arc::new(key),
             Err(error) => {
                 tracing::debug!(code = error.code(), "a vault key was not read");
