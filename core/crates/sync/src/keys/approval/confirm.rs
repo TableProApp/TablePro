@@ -619,6 +619,7 @@ impl KeyService {
                 && !merged.pins.iter().any(|kept| kept.account == pin.account)
             {
                 txn.delete(&RowKey::KeyPin(pin.account)).await?;
+                txn.delete(&RowKey::ComparedName(pin.account)).await?;
             }
         }
         for pin in &merged.pins {

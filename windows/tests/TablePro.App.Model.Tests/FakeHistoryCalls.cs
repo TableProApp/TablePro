@@ -19,8 +19,8 @@ internal sealed partial class FakeTeamCalls
     public Task<ItemHistory> GetItemVersionsAsync(string vault, TeamItemRef item) =>
         Answer($"versions {vault} {item.Kind} {item.Id}", History);
 
-    public Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest) =>
-        Answer($"restore {vault} {item.Kind} {item.Id} {digest}", Restored);
+    public Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest, string? currentDigest) =>
+        Answer($"restore {vault} {item.Kind} {item.Id} {digest} over {currentDigest ?? "nothing"}", Restored);
 
     public Task ClearItemHistoryAsync(string vault, TeamItemRef item) =>
         Answer($"clear-history {vault} {item.Kind} {item.Id}", true);

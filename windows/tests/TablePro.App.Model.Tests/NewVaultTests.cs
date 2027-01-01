@@ -57,7 +57,7 @@ public sealed class NewVaultTests
 
         Assert.Equal("vault_new", model.Made);
         Assert.Equal(
-            [$"make-vault {Team} Production", "put-person vault_new ben Member", "put-person vault_new cleo Member"],
+            [$"make-vault {Team} Production Ana", "put-person vault_new ben Member", "put-person vault_new cleo Member"],
             Sent);
     }
 
@@ -110,6 +110,40 @@ public sealed class NewVaultTests
         await model.ReadPeopleAsync();
         Assert.Equal(Ana, model.Owner);
         Assert.True(model.CanCreate);
+    }
+
+    [Fact]
+    public async Task AListThatNamesNoOwnerCanBeReadAgain()
+    {
+        _calls.Vaults = List() with { TeamPeople = null };
+        var model = Model();
+        model.Name = "Production";
+        Assert.False(model.MissesOwner);
+
+        _calls.Vaults = List() with { TeamPeople = [new TeamPerson(Ben, TeamRole.Editor, true)] };
+        await model.ReadPeopleAsync();
+        Assert.True(model.MissesOwner);
+        Assert.False(model.CanCreate);
+
+        _calls.Vaults = List();
+        await model.ReadPeopleAsync();
+        Assert.False(model.MissesOwner);
+        Assert.True(model.CanCreate);
+    }
+
+    [Fact]
+    public async Task AnOwnerWithoutANameIsNotKnown()
+    {
+        static TeamVaultList OwnedBy(VaultPerson owner) =>
+            List() with { TeamPeople = [new TeamPerson(owner, TeamRole.Owner, true)] };
+        _calls.Vaults = OwnedBy(new VaultPerson("ana", null, " ", false));
+        var model = Model();
+        model.Name = "Production";
+        Assert.False(model.KnowsOwner || model.CanCreate);
+
+        _calls.Vaults = OwnedBy(new VaultPerson("me", null, null, true));
+        await model.ReadPeopleAsync();
+        Assert.True(model.KnowsOwner && model.CanCreate);
     }
 
     // The core finds the vault a lost answer hid by its team and name.

@@ -17,6 +17,12 @@ struct TeamLibraryDeletionTests {
         TeamLibraryDeletion.Request.Item(teamID: team, reference: TeamLibraryItemRef(kind: kind, id: id))
     }
 
+    private static func unsent(_ id: String) -> UnsentTeamEditInfo {
+        UnsentTeamEditInfo(
+            teamId: TeamLibraryFixture.team, item: TeamLibraryItemRef(kind: .query, id: id), name: nil, deletion: false, state: .pending
+        )
+    }
+
     private static func fixture(answer: Result<TeamPublishInfo, CoreError>? = nil) async throws -> TeamLibraryFixture {
         let acme = TeamLibraryFixture.acme(role: .editor, items: [
             TeamLibraryFixture.connection("A1", name: "Prod"),
@@ -84,7 +90,7 @@ struct TeamLibraryDeletionTests {
     func deletesAQuery() async throws {
         let fixture = try await Self.fixture()
         let query = try #require(fixture.library.content.queries.first)
-        let request = TeamLibraryDeletion.Request.query(query) { _ in "Acme" }
+        let request = TeamLibraryDeletion.Request.query(query, teamName: { _ in "Acme" }, restores: { _ in false })
 
         let outcomes = await TeamLibraryDeletion.delete(request.items, through: fixture.library) { true }
 
@@ -149,14 +155,79 @@ struct TeamLibraryDeletionTests {
         let names = [TeamLibraryFixture.team: "Acme"]
         let acme = connections.filter { $0.teamID == TeamLibraryFixture.team }
 
-        let one = TeamLibraryDeletion.Request.connections([acme[0]]) { names[$0] }
-        let two = TeamLibraryDeletion.Request.connections(acme) { names[$0] }
-        let three = TeamLibraryDeletion.Request.connections(connections) { names[$0] ?? "Zenith" }
+        let one = TeamLibraryDeletion.Request.connections([acme[0]], teamName: { names[$0] }, restores: { _ in false })
+        let two = TeamLibraryDeletion.Request.connections(acme, teamName: { names[$0] }, restores: { _ in false })
+        let three = TeamLibraryDeletion.Request.connections(connections, teamName: { names[$0] ?? "Zenith" }, restores: { _ in false })
 
         #expect(one.title.contains("Prod"))
         #expect(two.title.contains("2"))
         #expect(one.message.contains("everyone in Acme,"))
         #expect(two.message.contains("everyone in Acme,"))
         #expect(three.message.contains("Acme and Zenith"))
+    }
+
+    @Test("The question promises a restore only where every vault keeps deleted items, and never the passwords")
+    func questionSaysWhatComesBack() async throws {
+        let fixture = try await Self.fixture()
+        let all = fixture.library.content.connections
+        let acme = all.filter { $0.teamID == TeamLibraryFixture.team }
+        func message(_ connections: [TeamLibraryConnection], _ restores: (TeamLibraryDeletion.Request.Item) -> Bool) -> String {
+            TeamLibraryDeletion.Request.connections(connections, teamName: { _ in "Acme" }, restores: restores).message
+        }
+
+        #expect(message([acme[0]]) { _ in true }.hasSuffix("It can be restored from the vault’s deleted items, without its passwords."))
+        #expect(message(acme) { _ in true }.hasSuffix("They can be restored from the vault’s deleted items, without their passwords."))
+        #expect(message(all) { _ in true }.hasSuffix("They can be restored from each vault’s deleted items, without their passwords."))
+        #expect(message(acme) { $0.reference.id == "b2" }.hasSuffix("This can’t be undone."))
+        #expect(message(all) { $0.teamID == Self.otherTeam }.hasSuffix("This can’t be undone."))
+        #expect(message([acme[0]]) { _ in false }.hasSuffix("This can’t be undone."))
+    }
+
+    @Test("A query can be restored only by someone who may, while the server has sealed copies and the plan takes changes")
+    func queryComesBackWhereItCan() async throws {
+        let fixture = try await Self.fixture()
+        func encryption(_ state: TeamEncryptionState?, inTheClear: Int = 0) {
+            fixture.engine.encryption.update {
+                $0.statuses[TeamLibraryFixture.team] = TeamEncryptionStatus(state: state, access: .ready, waitingItems: inTheClear)
+            }
+        }
+        encryption(.sealed)
+        func undoable() async throws -> Bool {
+            await fixture.library.refresh()
+            let row = TeamLibraryID.row(teamID: TeamLibraryFixture.team, id: "q1")
+            let message = try #require(TeamLibraryDeletion.Request.query(rowID: row, in: fixture.library)).message
+            let isFinal = message.hasSuffix("This can’t be undone.")
+            #expect(message.hasSuffix("It can be restored from the vault’s deleted items.") != isFinal)
+            return !isFinal
+        }
+
+        #expect(try await undoable())
+        for access: ItemHistoryAccessTag in [.available(canRestore: false, canClear: true, canClearVault: true), .unavailable, .unknown] {
+            fixture.engine.versionBook.update { $0.access = access }
+            #expect(try await !undoable())
+        }
+
+        fixture.engine.versionBook.update { $0.access = .available(canRestore: true, canClear: false, canClearVault: false) }
+        encryption(.sealing)
+        #expect(try await !undoable())
+        encryption(.sealed, inTheClear: 1)
+        #expect(try await !undoable())
+        encryption(.sealed)
+        #expect(try await undoable())
+
+        fixture.engine.hold(unsent: [Self.unsent("Q1")])
+        #expect(try await !undoable())
+        fixture.engine.hold(unsent: [Self.unsent("q2")])
+        #expect(try await undoable())
+        fixture.engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.io"))
+        #expect(try await !undoable())
+        fixture.engine.failUnsentReads(with: nil)
+        #expect(try await undoable())
+
+        fixture.engine.hold(statuses: [TeamScopeStatusInfo(
+            teamId: TeamLibraryFixture.team, lastSyncedMs: nil, pullOnly: true, writeForbidden: false, problem: nil
+        )])
+        await fixture.library.refresh()
+        #expect(!fixture.library.restoresDeleted(TeamLibraryItemRef(kind: .query, id: "q1"), in: TeamLibraryFixture.team))
     }
 }

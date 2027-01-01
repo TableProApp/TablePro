@@ -305,12 +305,15 @@ public sealed partial class SavedQueriesPane
         _deletion = null;
         _saveWaits = null;
         _outcome = null;
+        (string, TeamItemRef) item = (query.Team, new TeamItemRef(TeamItemKind.Query, query.Id));
         var outcomes = await TeamConnectionDialogs.DeleteAsync(
             this,
             workbench,
             Strings.Get("DeleteSavedQueryTitle"),
-            Strings.Format("TeamDeleteQueryMessage", query.Name, TeamText.Team(workbench.TeamLibrary.TeamName(query.Team))),
-            [(query.Team, new TeamItemRef(TeamItemKind.Query, query.Id))]).ConfigureAwait(true);
+            Strings.Sentences(
+                Strings.Format("TeamDeleteQueryMessage", query.Name, TeamText.Team(workbench.TeamLibrary.TeamName(query.Team))),
+                Strings.Get(workbench.TeamLibrary.CanRestoreDeleted([item]) ? "TeamDeleteKeepsQuery" : "TeamDeleteForGood")),
+            [item]).ConfigureAwait(true);
         _deletion = outcomes.Select(TeamText.Deletion).FirstOrDefault();
         ShowTeams();
         if (outcomes.Any(outcome => outcome is TeamPublishOutcome.Conflicts))

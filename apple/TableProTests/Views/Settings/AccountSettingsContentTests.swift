@@ -486,6 +486,22 @@ struct AccountSettingsContentTests {
         #expect(!offline.showsTeams)
     }
 
+    @Test("The Teams row counts the teams, and without one the changes a lost team never took")
+    func teamsValue() {
+        func content(_ memberships: [AccountMembership]?) -> AccountSettingsContent {
+            Self.make(
+                AccountState(isSignedIn: true, entitlement: Self.entitlement(), refresh: .succeeded(Self.now)),
+                profile: memberships.map { AccountProfile(email: "ada@m16.example", name: "Ada", memberships: $0) }
+            )
+        }
+        #expect(content([]).teamsValue(lostChanges: 0) == "None")
+        #expect(content([]).teamsValue(lostChanges: 1) == "1 change not sent")
+        #expect(content([]).teamsValue(lostChanges: 2) == "2 changes not sent")
+        let acme = AccountMembership(teamID: "team_acme", teamName: "Acme", role: "member", hasSeat: true)
+        #expect(content([acme]).teamsValue(lostChanges: 2) == "1")
+        #expect(content(nil).teamsValue(lostChanges: 2) == nil)
+    }
+
     @Test("Only a canceling plan informs; every other notice warns")
     func noticeSeverity() throws {
         let canceling = Self.make(AccountState(

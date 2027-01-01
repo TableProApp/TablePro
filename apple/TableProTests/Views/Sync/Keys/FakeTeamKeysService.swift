@@ -206,7 +206,7 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         try answer("accountWordsDiffer", call: .wordsDiffer(account: account, ik: ik)) { _ in }
     }
 
-    func accountKeyChange(account: String) async throws -> KeyChangeInfo? {
+    func accountKeyChange(account: String, shownAs: ShownAsInfo?) async throws -> KeyChangeInfo? {
         try answer("accountKeyChange") { $0.keyChanges[account] }
     }
 

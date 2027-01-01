@@ -130,6 +130,17 @@ internal struct AccountSettingsContent: Equatable {
         server.isProduction
     }
 
+    // Nil until the teams load. Without a team, nothing else leads to what a lost one never took.
+    func teamsValue(lostChanges: Int) -> String? {
+        guard let teams else { return nil }
+        guard teams.isEmpty else { return teams.count.formatted(.number) }
+        switch lostChanges {
+        case 0: return String(localized: "None")
+        case 1: return String(localized: "1 change not sent")
+        default: return String(format: String(localized: "%lld changes not sent"), Int64(lostChanges))
+        }
+    }
+
     static func make(
         state: AccountState,
         profile: AccountProfile?,

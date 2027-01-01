@@ -300,11 +300,12 @@ public sealed partial class TableProSync
         return CoreCall.RunAsync(() => _service.DismissKeyNotice(notice));
     }
 
-    // The pinned and the offered identity of an account under a key-change notice, null when none is pending.
-    public async Task<KeyChange?> GetKeyChangeAsync(string account)
+    // The pinned and the offered identity of an account under a key-change notice, null when none is pending. The pinned
+    // one says whom the person compared before when that isn't shownAs.
+    public async Task<KeyChange?> GetKeyChangeAsync(string account, ShownAs? shownAs)
     {
         ArgumentException.ThrowIfNullOrEmpty(account);
-        var change = await CoreCall.RunAsync(() => _service.AccountKeyChange(account)).ConfigureAwait(false);
+        var change = await CoreCall.RunAsync(() => _service.AccountKeyChange(account, shownAs?.ToNative())).ConfigureAwait(false);
         return change is null
             ? null
             : new KeyChange(change.Account, Mapping.Fingerprint(change.Pinned), Mapping.Fingerprint(change.Offered), change.OfferedIk);

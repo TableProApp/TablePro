@@ -1,6 +1,9 @@
 namespace TablePro.Interop;
 
-public sealed record VaultPerson(string Account, string? Name, string? Email, bool IsSelf);
+public sealed record VaultPerson(string Account, string? Name, string? Email, bool IsSelf)
+{
+    internal Native.ShownAsInfo ToNativeShownAs() => new ShownAs(Name, Email).ToNative();
+}
 
 // Without a seat the vault is closed to them, and their role stays.
 public sealed record VaultMember(VaultPerson Person, TeamRole Role, bool HasSeat, bool HasKeys);
@@ -73,6 +76,8 @@ public abstract record VaultKeyWait
     public sealed record OwnerWordsDiffer(VaultPerson Owner) : VaultKeyWait;
 
     public sealed record OwnerKeys(VaultPerson Owner) : VaultKeyWait;
+
+    public sealed record OwnerUnknown : VaultKeyWait;
 }
 
 // What comes next for a key this account can't take, or that someone new might not. The core's enum of the same cases
@@ -128,12 +133,12 @@ public sealed partial class TableProSync
         return Mapping.Vaults(await CoreCall.RunAsync(() => _service.TeamVaults(team)).ConfigureAwait(false));
     }
 
-    // The new vault's id. The same name gives the same vault after a lost answer.
-    public Task<string> MakeVaultAsync(string team, string name)
+    // The new vault's id. The same name gives the same vault after a lost answer. owner as shown, null when unknown.
+    public Task<string> MakeVaultAsync(string team, string name, VaultPerson? owner)
     {
         ArgumentException.ThrowIfNullOrEmpty(team);
         ArgumentException.ThrowIfNullOrEmpty(name);
-        return CoreCall.RunAsync(() => _service.MakeVault(team, name));
+        return CoreCall.RunAsync(() => _service.MakeVault(team, name, owner?.ToNativeShownAs()));
     }
 
     public Task RenameVaultAsync(string vault, string name)
@@ -149,7 +154,7 @@ public sealed partial class TableProSync
         ArgumentException.ThrowIfNullOrEmpty(vault);
         ArgumentNullException.ThrowIfNull(person);
         var native = Mapping.Role(role);
-        var shownAs = new ShownAs(person.Name, person.Email).ToNative();
+        var shownAs = person.ToNativeShownAs();
         return CoreCall.RunAsync(() => _service.PutVaultPerson(vault, person.Account, native, shownAs));
     }
 
@@ -191,9 +196,10 @@ public sealed partial class TableProSync
         return key is null ? null : Mapping.Key(key);
     }
 
-    public async Task<VaultKey> RequestVaultKeyAsync(string vault)
+    public async Task<VaultKey> RequestVaultKeyAsync(string vault, VaultPerson? owner)
     {
         ArgumentException.ThrowIfNullOrEmpty(vault);
-        return Mapping.Key(await CoreCall.RunAsync(() => _service.RequestVaultKey(vault)).ConfigureAwait(false));
+        return Mapping.Key(await CoreCall.RunAsync(() => _service.RequestVaultKey(vault, owner?.ToNativeShownAs()))
+            .ConfigureAwait(false));
     }
 }

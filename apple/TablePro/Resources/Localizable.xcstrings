@@ -16153,6 +16153,9 @@
     "%@ owns the team and can open this vault too. Until they or someone you add has its key, only you can open it. If you leave before that, everything in it is lost." : {
 
     },
+    "%@ owns the team and can't open this vault yet. If everyone who can open it leaves or loses their keys, what is in it is lost." : {
+
+    },
     "%@ picks up the change right away." : {
       "localizations" : {
         "fr" : {
@@ -33780,6 +33783,9 @@
         }
       }
     },
+    "%lld changes not sent" : {
+
+    },
     "%lld changes on this Mac aren't uploaded yet." : {
 
     },
@@ -41346,7 +41352,13 @@
         }
       }
     },
+    "1 change not sent" : {
+
+    },
     "1 change on this Mac isn't uploaded yet." : {
+
+    },
+    "1 change you made here wasn't sent. It stays on this Mac until you discard it in Settings > Account > Teams." : {
 
     },
     "1 change you made here wasn't sent. It stays on this Mac with its copy of the vault until you discard it in Settings > Account > Teams." : {
@@ -101582,6 +101594,9 @@
           }
         }
       }
+    },
+    "Changes to a team or vault you no longer have access to can't be uploaded. Find them in Settings > Account > Teams." : {
+
     },
     "Changes to connections and their passwords can't be copied." : {
 
@@ -242462,7 +242477,13 @@
         }
       }
     },
+    "It’s deleted for everyone in %@, along with the passwords shared for it. It can be restored from the vault’s deleted items, without its passwords." : {
+
+    },
     "It’s deleted for everyone in %@, along with the passwords shared for it. This can’t be undone." : {
+
+    },
+    "It’s deleted for everyone in %@. It can be restored from the vault’s deleted items." : {
 
     },
     "It’s deleted for everyone in %@. This can’t be undone." : {
@@ -428255,6 +428276,9 @@
         }
       }
     },
+    "TablePro can't tell who owns the team, or whether the Owner can open this vault. If everyone who can open it leaves or loses their keys, what is in it is lost." : {
+
+    },
     "TablePro can't turn text into a %2$@ value for %1$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -483584,6 +483608,9 @@
         }
       }
     },
+    "The team takes no new vault, or you're no longer in it." : {
+
+    },
     "The team's key is being replaced, so passwords wait. Publish again in a moment." : {
       "localizations" : {
         "fr" : {
@@ -487271,6 +487298,9 @@
     "The vault is made, but not everyone is in it yet." : {
 
     },
+    "The vault may be there already, so its name can't change now. Trying again makes no second one." : {
+
+    },
     "The vault's connections, queries and saved passwords go from your lists, and from your other devices once those sync. You stay in “%@”, and your own connections and queries stay." : {
 
     },
@@ -487993,6 +488023,9 @@
 
     },
     "Their name or email isn't the one you compared words under. Compare the words again." : {
+
+    },
+    "Their newest keys aren't here yet" : {
 
     },
     "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone." : {
@@ -489146,6 +489179,9 @@
           }
         }
       }
+    },
+    "These changes can't be uploaded and are lost when you sign out: %@." : {
+
     },
     "These changes drop %@, the account this connection uses." : {
       "localizations" : {
@@ -490472,6 +490508,9 @@
         }
       }
     },
+    "They stay on this Mac until you discard them in Settings > Account > Teams." : {
+
+    },
     "They stay on this Mac with its copy of the vault until you discard them in Settings > Account > Teams." : {
 
     },
@@ -490514,6 +490553,12 @@
           }
         }
       }
+    },
+    "They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from each vault’s deleted items, without their passwords." : {
+
+    },
+    "They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from the vault’s deleted items, without their passwords." : {
+
     },
     "They’re deleted for everyone in %@, along with the passwords shared for them. This can’t be undone." : {
 
@@ -503644,6 +503689,9 @@
           }
         }
       }
+    },
+    "This Mac can't tell who owns the team, and the Owner has to open “%@” too. Once their name shows under People, create the key." : {
+
     },
     "This Mac can't tell who owns the team, and the Owner has to open the vault too." : {
 
@@ -549601,6 +549649,9 @@
 
     },
     "you no longer have access" : {
+
+    },
+    "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them until you discard them." : {
 
     },
     "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them with its copy of what was shared until you discard them." : {

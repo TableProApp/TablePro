@@ -15,11 +15,13 @@ using Regex = System.Text.RegularExpressions.Regex;
 namespace TablePro.App.UITests;
 
 // The data folder outlives the session, so a test can relaunch the app over it.
-internal sealed class AppSession : IDisposable
+internal sealed partial class AppSession : IDisposable
 {
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
     private const int ElementNotAvailable = unchecked((int)0x80040201);
     private const int OperationTimedOut = unchecked((int)0x80131505);
+    private const uint FailCriticalErrors = 0x0001;
+    private const uint EndSessionMessage = 0x0016;
     private static readonly PackageTestState _packageState = new();
 
     private readonly UIA3Automation _automation = new();
@@ -118,6 +120,8 @@ internal sealed class AppSession : IDisposable
             throw new InvalidOperationException("TABLEPRO_APP must name the built TablePro.exe.");
         }
 
+        // A GitHub runner keeps Windows from dumping the processes under it that crash, and the app would inherit that.
+        _ = SetErrorMode(FailCriticalErrors);
         var start = new ProcessStartInfo(path) { UseShellExecute = false };
         foreach (var argument in arguments)
         {
@@ -132,6 +136,9 @@ internal sealed class AppSession : IDisposable
 
         return start;
     }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint SetErrorMode(uint mode);
 
     // A second launch on this data folder hands its files and links to this app and exits without a window.
     public void HandOver(params string[] arguments) => HandOverFrom(null, arguments);
@@ -831,6 +838,19 @@ internal sealed class AppSession : IDisposable
     }
 
     public bool HasExited => _application.HasExited;
+
+    public int ExitCode => _application.ExitCode;
+
+    // As Restart Manager ends the app for an update, which asks nothing.
+    public void EndSession()
+    {
+        Assert.True(PostMessage(Window.Properties.NativeWindowHandle.Value, EndSessionMessage, 1, 1));
+        Retry.WhileFalse(() => _application.HasExited, Wait, throwOnTimeout: false);
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(IntPtr window, uint message, nuint wParam, nint lParam);
 
     // As a crash, Task Manager or a power cut ends it: nothing runs on the way out.
     public void Kill()

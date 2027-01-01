@@ -398,4 +398,22 @@ public sealed partial class ShellTests
         app.Find("SecondaryButton", edit).AsButton().Invoke();
         app.WaitForClose("Edit connection");
     }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void TheAppEndsCleanlyUnderAFormsOpenQuestion(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Find("NameBox", form).AsTextBox().Text = "Half filled";
+        app.Find("CancelButton", form).AsButton().Invoke();
+        app.FindByName("Do you want to save changes to Half filled?", form);
+
+        app.EndSession();
+
+        Assert.True(app.HasExited);
+        Assert.Equal(0, app.ExitCode);
+    }
 }
