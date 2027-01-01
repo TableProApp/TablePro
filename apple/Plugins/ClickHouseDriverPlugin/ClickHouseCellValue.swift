@@ -82,6 +82,7 @@ nonisolated enum ClickHouseCellValue {
         case .brainFloat: fitsFloat(text, isInfinite: Float(text)?.isInfinite)
         case .date(let range): fitsDate(text, range: range)
         case .moment(let range, let digits): fitsMoment(text, range: range, fractionDigits: digits)
+        case .instant(let zone): fitsInstant(text, in: zone)
         case .duration(let digits): fitsDuration(text, fractionDigits: digits)
         case .uuid: fitsUUID(text)
         case .array, .tuple, .map, .other: true
@@ -127,6 +128,23 @@ nonisolated enum ClickHouseCellValue {
     private static func fitsMoment(_ text: String, range: ClosedRange<String>, fractionDigits: Int) -> Bool {
         let (day, time) = dayAndTime(of: text)
         return fitsDay(day, range: range) && (time.isEmpty || fitsClock(time, hours: 0...23, fractionDigits: fractionDigits))
+    }
+
+    // A DateTime holds the seconds since 1970 that fit 32 bits. Both ends fall on these days in every zone.
+    private static func fitsInstant(_ text: String, in zone: TimeZone) -> Bool {
+        guard fitsMoment(text, range: "1969-12-31"..."2106-02-07", fractionDigits: 0) else { return false }
+        let (day, time) = dayAndTime(of: text)
+        let date = day.split { "-/.".contains($0) }.compactMap { Int($0) }
+        guard date.count == 3, [[1_969, 12, 31], [1_970, 1, 1], [2_106, 2, 6], [2_106, 2, 7]].contains(date) else { return true }
+        let clock = time.split(separator: ".").first.map { $0.split(separator: ":").compactMap { Int($0) } } ?? []
+        let fields = clock + [0, 0, 0]
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let parts = DateComponents(
+            year: date[0], month: date[1], day: date[2], hour: fields[0], minute: fields[1], second: fields[2]
+        )
+        guard let instant = calendar.date(from: parts) else { return true }
+        return (0...Double(UInt32.max)).contains(instant.timeIntervalSince1970)
     }
 
     private static func dayAndTime(of text: String) -> (day: Substring, time: Substring) {

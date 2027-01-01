@@ -1,6 +1,3 @@
-use std::ops::RangeInclusive;
-
-use chrono::NaiveDate;
 use tablepro_core::ServerInfo;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerWidth, SqlExpression, TemporalZone, TextLength,
@@ -23,7 +20,7 @@ use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
 use crate::array_text::{array_text, float_array_json, float_json, read_array};
 use crate::cell_seed::CellPlan;
-use crate::clickhouse_type::{ClickHouseType, day_range};
+use crate::clickhouse_type::{ClickHouseType, HeldRange};
 use crate::instant_key::{InstantKey, reads_as};
 use crate::nested_text::{float_json as nested_float_json, server_text};
 use crate::param_value::param_name;
@@ -127,12 +124,19 @@ impl SqlDialect for ClickHouseDialect {
         ))
     }
 
-    fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
+    fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
         // Before 26.7 the server reads some floats in SQL as the one next to them, as `1.66`.
         let floats = match self.version() < (26, 7) {
             true => FloatSql::Json,
             false => FloatSql::Plain,
         };
+        // One call for the whole array: one for each element makes the file four times as large, and -0 lost its
+        // sign beside them (measured on 26.3).
+        if let (FloatSql::Json, Value::Array(elements), Some(type_sql)) = (floats, value, float_array_type(column))
+            && let Ok(json) = float_array_json(elements)
+        {
+            return Ok(format!("JSONExtract({}, {})", quoted(&json), quoted(type_sql)));
+        }
         literal_with(value, floats)
     }
 
@@ -214,8 +218,8 @@ impl SqlDialect for ClickHouseDialect {
     }
 
     fn refuse_misfit(&self, value: &Value, column: &ColumnType) -> Result<(), EditParseError> {
-        match day_range(&column.name, self.version()) {
-            Some(days) if !holds_days_of(&days, value) => Err(EditParseError::DateOutOfRange),
+        match HeldRange::of(&column.name, self.version()) {
+            Some(range) if !range.holds(value) => Err(EditParseError::DateOutOfRange),
             _ => Ok(()),
         }
     }
@@ -287,16 +291,6 @@ impl ArrayTextDialect for ClickHouseDialect {
     fn read_array(&self, text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
         read_array(text, column)
     }
-}
-
-fn holds_days_of(days: &RangeInclusive<NaiveDate>, value: &Value) -> bool {
-    let day = match value {
-        Value::Array(elements) => return elements.iter().all(|element| holds_days_of(days, element)),
-        Value::Date(date) => date.finite().copied(),
-        Value::Timestamp(stamp) => stamp.finite().map(|stamp| stamp.date()),
-        _ => return true,
-    };
-    day.is_some_and(|day| days.contains(&day))
 }
 
 pub(crate) fn quote(name: &str) -> String {
@@ -383,6 +377,12 @@ fn json_float_type(column: &ColumnInfo) -> Result<Option<String>, BindError> {
         return Ok(None);
     }
     Ok(Some(bind_type(column)?).filter(|type_sql| !type_sql.contains("BFloat16")))
+}
+
+fn float_array_type(column: &ColumnType) -> Option<&str> {
+    let type_sql = column.catalog.as_ref()?.cast_target.as_sql();
+    let is_float_array = matches!(column.kind, ColumnKind::Array { .. }) && holds_floats(&column.kind);
+    (is_float_array && !type_sql.contains("BFloat16")).then_some(type_sql)
 }
 
 fn holds_floats(kind: &ColumnKind) -> bool {
@@ -889,7 +889,22 @@ mod tests {
             (
                 "DateTime('UTC')",
                 ["1970-01-01 00:00:00", "2106-02-07 06:28:15"],
-                ["1960-01-01 00:00:00", "2107-01-01 00:00:00"],
+                ["1969-12-31 23:59:59", "2106-02-07 06:28:16"],
+            ),
+            (
+                "Nullable(DateTime('America/New_York'))",
+                ["1969-12-31 19:00:00", "2106-02-07 01:28:15"],
+                ["1969-12-31 18:59:59", "2106-02-07 01:28:16"],
+            ),
+            (
+                "DateTime('Asia/Tokyo')",
+                ["1970-01-01 09:00:00", "2106-02-07 15:28:15"],
+                ["1970-01-01 08:59:59", "2106-02-07 15:28:16"],
+            ),
+            (
+                "DateTime",
+                ["1969-12-31 12:00:00", "2106-02-07 20:28:15"],
+                ["1969-12-30 23:59:59", "2106-02-08 00:00:00"],
             ),
             (
                 "LowCardinality(Date32)",
@@ -897,9 +912,14 @@ mod tests {
                 ["1899-12-31", "2300-01-01"],
             ),
             (
-                "DateTime64(3, 'UTC')",
-                ["1900-01-01 00:00:00", "2299-12-31 00:00:00"],
-                ["1800-01-01 00:00:00", "2400-01-01 00:00:00"],
+                "DateTime64(3, 'America/New_York')",
+                ["1900-01-01 00:00:00", "2299-12-31 23:59:59.999"],
+                ["1899-12-31 23:59:59", "300000-01-01 00:00:00"],
+            ),
+            (
+                "Array(DateTime('Asia/Tokyo'))",
+                ["['1970-01-01 09:00:00']", "['2106-02-07 15:28:15']"],
+                ["['1970-01-01 00:00:00']", "['2106-02-07 15:28:16']"],
             ),
             (
                 "Array(Date)",
@@ -999,7 +1019,7 @@ mod tests {
             SqlDialect::literal(
                 &ClickHouseDialect::new(&info),
                 &value,
-                &ColumnType::untyped_text("Float64"),
+                &ClickHouseType::parse("Array(Nullable(Float64))").column_type,
             )
             .expect("a literal")
         };
@@ -1017,9 +1037,15 @@ mod tests {
             (Value::Float64(2.0), "2", "2"),
             (Value::Float64(f64::NAN), "nan", "nan"),
             (
-                Value::Array(vec![Value::Float64(1.66), Value::Null]),
-                "[JSONExtract('1.66', 'Float64'), NULL]",
-                "[1.66, NULL]",
+                Value::Array(vec![
+                    Value::Float64(1.66),
+                    Value::Float64(5e9),
+                    Value::Null,
+                    Value::Float64(-0.0),
+                    Value::Float64(f64::NAN),
+                ]),
+                r#"JSONExtract('[1.66, 5000000000.0, null, -0.0, "nan"]', 'Array(Nullable(Float64))')"#,
+                "[1.66, 5000000000, NULL, -0, nan]",
             ),
             (
                 point,

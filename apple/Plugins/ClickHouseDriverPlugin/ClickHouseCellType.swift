@@ -13,6 +13,7 @@ nonisolated struct ClickHouseCellType {
         case brainFloat
         case date(ClosedRange<String>)
         case moment(ClosedRange<String>, fractionDigits: Int)
+        case instant(in: TimeZone)
         case duration(fractionDigits: Int)
         case uuid
         case array(ClickHouseCellType)
@@ -73,7 +74,10 @@ nonisolated struct ClickHouseCellType {
         case "BFloat16": return .brainFloat
         case "Date": return .date("1970-01-01"..."2149-06-06")
         case "Date32": return .date(years(widenedIn: 8))
-        case "DateTime": return .moment("1970-01-01"..."2106-02-07", fractionDigits: 0)
+        case "DateTime":
+            let zone = arguments.first.flatMap { TimeZone(identifier: $0.trimmingCharacters(in: ["'"])) }
+            // The server's own zone is not known here, so these are the days the ends fall on in any zone.
+            return zone.map { .instant(in: $0) } ?? .moment("1969-12-31"..."2106-02-07", fractionDigits: 0)
         case "DateTime64": return .moment(years(widenedIn: 7), fractionDigits: numbers.first ?? 3)
         case "Time": return .duration(fractionDigits: 0)
         case "Time64": return .duration(fractionDigits: numbers.first ?? 3)

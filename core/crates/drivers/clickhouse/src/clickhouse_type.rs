@@ -1,8 +1,10 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate, NaiveDateTime, Timelike};
 use clickhouse_types::data_types::{DataTypeNode, DateTimePrecision};
+use jiff::tz::TimeZone;
+use tablepro_core::Value;
 use tablepro_core::column::{
     BoolStorage, CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, NetworkFamily, ReadForm,
     SqlTypeExpr, TemporalZone, TextLength, TimeRange, classify_type_name, has_dynamic_storage,
@@ -127,32 +129,79 @@ fn value_type(node: &DataTypeNode) -> &DataTypeNode {
     }
 }
 
-/// The days a date or time type, or an array of one, holds. The server
-/// takes a day past them and stores the nearest end (measured on 26.3 and
-/// 26.8), and later releases hold more.
-pub(crate) fn day_range(type_name: &str, version: (u32, u32)) -> Option<RangeInclusive<NaiveDate>> {
-    let node = parse_node(type_name.trim())?;
-    let mut node = &node;
-    while let DataTypeNode::Nullable(inner)
-    | DataTypeNode::LowCardinality(inner)
-    | DataTypeNode::SimpleAggregateFunction(_, inner)
-    | DataTypeNode::Array(inner) = node
-    {
-        node = inner;
+// The server takes a date past a type's range and stores the nearest end or wraps around (measured on 26.3 and 26.8).
+#[derive(Debug, Clone)]
+pub(crate) enum HeldRange {
+    // A DateTime64 goes by the day as written in every zone.
+    Days(RangeInclusive<NaiveDate>),
+    // A DateTime holds the seconds since 1970 that fit 32 bits.
+    Seconds(TimeZone),
+}
+
+impl HeldRange {
+    pub(crate) fn of(type_name: &str, version: (u32, u32)) -> Option<Self> {
+        let node = parse_node(type_name.trim())?;
+        let mut node = &node;
+        while let DataTypeNode::Nullable(inner)
+        | DataTypeNode::LowCardinality(inner)
+        | DataTypeNode::SimpleAggregateFunction(_, inner)
+        | DataTypeNode::Array(inner) = node
+        {
+            node = inner;
+        }
+        let years = |widened_in| match version >= widened_in {
+            true => ((0, 1, 1), (9999, 12, 31)),
+            false => ((1900, 1, 1), (2299, 12, 31)),
+        };
+        let (first, last) = match node {
+            DataTypeNode::Date => ((1970, 1, 1), (2149, 6, 6)),
+            DataTypeNode::DateTime(zone) => {
+                if let Some(zone) = zone.as_deref().and_then(|name| TimeZone::get(name).ok()) {
+                    return Some(Self::Seconds(zone));
+                }
+                // The server's zone is not known here, so these are the days the ends fall on in any zone.
+                ((1969, 12, 31), (2106, 2, 7))
+            }
+            DataTypeNode::Date32 => years((26, 8)),
+            DataTypeNode::DateTime64(..) => years((26, 7)),
+            _ => return None,
+        };
+        let day = |(year, month, day)| NaiveDate::from_ymd_opt(year, month, day);
+        Some(Self::Days(day(first)?..=day(last)?))
     }
-    let years = |widened_in| match version >= widened_in {
-        true => ((0, 1, 1), (9999, 12, 31)),
-        false => ((1900, 1, 1), (2299, 12, 31)),
-    };
-    let (first, last) = match node {
-        DataTypeNode::Date => ((1970, 1, 1), (2149, 6, 6)),
-        DataTypeNode::DateTime(_) => ((1970, 1, 1), (2106, 2, 7)),
-        DataTypeNode::Date32 => years((26, 8)),
-        DataTypeNode::DateTime64(..) => years((26, 7)),
-        _ => return None,
-    };
-    let day = |(year, month, day)| NaiveDate::from_ymd_opt(year, month, day);
-    Some(day(first)?..=day(last)?)
+
+    pub(crate) fn holds(&self, value: &Value) -> bool {
+        match value {
+            Value::Array(elements) => elements.iter().all(|element| self.holds(element)),
+            Value::Date(date) => date.finite().is_some_and(|date| self.holds_moment((*date).into())),
+            Value::Timestamp(stamp) => stamp.finite().is_some_and(|stamp| self.holds_moment(*stamp)),
+            // A year past chrono's last, kept as text.
+            Value::Other(_) => false,
+            _ => true,
+        }
+    }
+
+    fn holds_moment(&self, moment: NaiveDateTime) -> bool {
+        match self {
+            Self::Days(days) => days.contains(&moment.date()),
+            Self::Seconds(zone) => civil(moment)
+                .and_then(|moment| zone.to_timestamp(moment).ok())
+                .is_some_and(|instant| u32::try_from(instant.as_second()).is_ok()),
+        }
+    }
+}
+
+fn civil(moment: NaiveDateTime) -> Option<jiff::civil::DateTime> {
+    jiff::civil::DateTime::new(
+        i16::try_from(moment.year()).ok()?,
+        i8::try_from(moment.month()).ok()?,
+        i8::try_from(moment.day()).ok()?,
+        i8::try_from(moment.hour()).ok()?,
+        i8::try_from(moment.minute()).ok()?,
+        i8::try_from(moment.second()).ok()?,
+        0,
+    )
+    .ok()
 }
 
 fn is_nullable(node: &DataTypeNode) -> bool {
