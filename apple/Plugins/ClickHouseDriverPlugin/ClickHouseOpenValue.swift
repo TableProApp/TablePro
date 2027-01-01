@@ -47,7 +47,7 @@ nonisolated struct ClickHouseOpenValue {
 
     mutating func addDynamic(_ text: String, isList: Bool, isWord: Bool, _ type: ClickHouseCellType) {
         isDynamicText = isDynamicText && !isList && !isWord
-        let texts = isList ? text.matches(of: #/'((?:[^'\\]|\\.)*)'/#).map { String($0.output.1) } : [text]
+        let texts = isList ? ClickHouseCellValue.quoted(in: text) : [text]
         for text in texts {
             let misfit = Misfit(value: text, typeName: type.name)
             if ClickHouseTimeText.isPrintedByDynamic(text) {

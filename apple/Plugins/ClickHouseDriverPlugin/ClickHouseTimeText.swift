@@ -163,20 +163,31 @@ nonisolated extension ClickHouseTimeText {
         return ClickHouseTimeText(text, in: ClickHouseCellType.Moment(days: days, fractionDigits: 9)) != nil
     }
 
-    // A Date is read with its year first, and a DateTime from as little as `5` or `may`.
+    // The server takes any character between the numbers, `2024_02_30` too. It reads a Date with its year first, and a
+    // DateTime from as little as `5` or `may`.
     static func mayBeTime(_ text: String, _ type: ClickHouseCellType) -> Bool {
         switch type.kind {
-        case .date: text.utf8.count > 5 && isDigits(text.prefix(4)) && isMadeOfTimes(text)
-        case .moment: isMadeOfTimes(text) && (text.contains(where: \.isNumber) || text.contains(months.ignoresCase()))
+        case .date:
+            text.wholeMatch(of: #/\d{4}(?:\D\d{1,2}\D\d{1,2}|\d{4})/#) != nil
+        case .moment:
+            if let date = text.prefixMatch(of: #/\d{4}(?:\D\d{1,2}){1,5}/#) {
+                date.range.upperBound == text.endIndex || isMadeOfTimes(String(text[date.range.upperBound...]))
+            } else {
+                isMadeOfTimes(text) && (text.contains(where: \.isNumber) || text.contains(months.ignoresCase()))
+            }
         default: false
         }
     }
 
-    // For a Dynamic the server wants a whole day: two separators, or a month in words.
+    // For a Dynamic the server wants a whole day, `2024:02:30` or `1/5/24`, or a month in words. `555-123-4567` and
+    // `12:34:56` are none.
     static func mayBeDay(_ text: String) -> Bool {
         guard isMadeOfTimes(text) else { return false }
-        let numbers = text.split { !$0.isNumber }.count
-        return text.filter { "-/".contains($0) }.count > 1 || (numbers > 1 && text.contains(months.ignoresCase()))
+        let numbers = text.split { !$0.isNumber }.map(\.count)
+        if text.contains(months.ignoresCase()) { return numbers.count > 1 }
+        let day = numbers.prefix(3)
+        guard day.count == 3, day.allSatisfy({ [1, 2, 4].contains($0) }) else { return false }
+        return text.contains { "-/".contains($0) } || (text.contains(":") && day.contains(4))
     }
 
     // `5 items` and `2024 budget` are not.

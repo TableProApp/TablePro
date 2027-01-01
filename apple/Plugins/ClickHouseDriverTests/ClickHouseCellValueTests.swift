@@ -337,6 +337,67 @@ struct ClickHouseCellValueTests {
         #expect(misfit(text, type) == refused)
     }
 
+    private static let separators = (32...126).map { String(UnicodeScalar(UInt8($0))) }.filter { !"0123456789".contains($0) }
+
+    private func inQuotes(_ text: String) -> String {
+        "'" + text.replacing("\\", with: "\\\\").replacing("'", with: "\\'") + "'"
+    }
+
+    // What 26.3 and 26.8 store as a day, measured with each printable character between its parts.
+    @Test("No character between the parts of a day lets it pass for text in a Dynamic")
+    func separatorsInDynamic() {
+        var missed: [String] = []
+        for first in Self.separators {
+            for second in Self.separators {
+                let isYearFirst = "-/:".contains(first) && "-/:".contains(second)
+                let isDayFirst = "-/".contains(first) && " -/Z".contains(second)
+                for (text, isDay) in [
+                    ("2024\(first)02\(second)30", isYearFirst), ("5\(first)1\(second)2024", isDayFirst), ("1\(first)5\(second)24", isDayFirst)
+                ] where isDay && misfit("[\(inQuotes(text)),7]", "Array(Dynamic)") != text {
+                    missed.append(text)
+                }
+            }
+        }
+        #expect(missed.isEmpty)
+        for text in ["2024:01:05 10:00:00", "2024-02-30 10:00:00", "5 Jan 2024", "5-Jan-2024", "5/Jan/2024", "Jan 5 2024", "2024-02-30T10:00:00Z"] {
+            #expect(misfit("['\(text)',7]", "Array(Dynamic)") == text)
+        }
+        for text in [
+            "10:30", "12:34:56", "192.168.1.1", "555 1234 5678", "555-123-4567", "2024-01 plan", "2024_02_30", "2024.02.30", "2024-01", "5 items", "may 5",
+            "1234 5678 9012 3456", "00:1A:2B:3C"
+        ] {
+            #expect(misfit("['\(text)',7]", "Array(Dynamic)") == nil, "\(text)")
+        }
+    }
+
+    // In a Variant the server takes any one character there, and for a DateTime 26.8 takes `2024_01` too.
+    @Test("No character between the parts of a day lets it pass for text beside a day in a Variant")
+    func separatorsInVariant() {
+        let date = "Array(Variant(Date, String))"
+        let time = "Array(Variant(DateTime, String))"
+        var missed: [String] = []
+        for first in Self.separators {
+            let days = ["2024\(first)1\(first)5"] + Self.separators.map { "2024\(first)02\($0)30" }
+            missed += days.filter { misfit("['2024-01-05',\(inQuotes($0))]", date) != $0 }
+            let times = days + ["2024\(first)01", "2024\(first)02\(first)30 10:00:00", "2024-02-30 10\(first)00\(first)01"]
+            missed += times.filter { misfit("['2024-01-05 10:00:00',\(inQuotes($0))]", time) != $0 }
+        }
+        #expect(missed.isEmpty)
+        for text in ["2024-01 plan", "2024_01_05 backup", "2024-W05", "v2024_01_05", "5 items", "2024 budget", "2024-02-30 x"] {
+            #expect(misfit("['2024-01-05','\(text)']", date) == nil, "\(text)")
+            #expect(misfit("['2024-01-05 10:00:00','\(text)']", time) == nil, "\(text)")
+        }
+    }
+
+    @Test("An escape in a list hides no value", arguments: [
+        ("['2024-01-05','2024\\/02\\/30']", "Array(Variant(Date, String))", "2024/02/30"),
+        ("['\\x32024-02-30',7]", "Array(Dynamic)", "2024-02-30"),
+        ("[['2024\\-02-30']]", "Array(Dynamic)", "2024-02-30")
+    ])
+    func escapes(text: String, type: String, refused: String) {
+        #expect(misfit(text, type) == refused)
+    }
+
     @Test("A Dynamic in a list is read as text where the server would change a date", arguments: [
         ("['2024-02-30',NULL]", "Array(Dynamic)", "CAST(?, 'Array(Nullable(String))')"),
         ("{'a':'1/5/2024'}", "Map(String, Dynamic)", "CAST(?, 'Array(Map(String, Nullable(String)))')[1]"),

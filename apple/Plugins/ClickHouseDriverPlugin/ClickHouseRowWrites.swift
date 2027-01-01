@@ -285,9 +285,8 @@ nonisolated extension ClickHouseRowWrites {
         }
 
         // The grid read every value as the server's text, and a JSON value, a NaN or a Variant compares equal only as
-        // text. The
-        // server takes `toString` of a DateTime for ascending even where the clock goes back, and then skips granules
-        // that hold a match (measured on 24.8, 25.8 and 26.3). `concat` keeps it away from the sorting key.
+        // text. The server takes `toString` of a DateTime for ascending even where the clock goes back, and then skips
+        // granules that hold a match (measured on 24.8, 25.8 and 26.3). `concat` keeps it away from the sorting key.
         func loadedForm(of column: String) -> String {
             let quoted = clickHouseQuotedIdentifier(column)
             let type = typeName(of: column)

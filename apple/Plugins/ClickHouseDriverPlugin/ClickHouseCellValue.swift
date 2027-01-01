@@ -40,6 +40,15 @@ nonisolated enum ClickHouseCellValue {
         }
     }
 
+    // The texts in quotes in a list whose types are not known.
+    static func quoted(in text: String) -> [String] {
+        text.matches(of: #/'(?:[^'\\]|\\.)*'/#).compactMap {
+            var reader = Reader(String($0.output))
+            guard case .text(let text, _) = reader.quoted() else { return nil }
+            return text
+        }
+    }
+
     static func item(_ text: String, of type: ClickHouseCellType) -> Item? {
         switch type.kind {
         case .array, .tuple, .map:
@@ -247,6 +256,10 @@ nonisolated private extension ClickHouseCellValue {
             return rest.isEmpty ? item : nil
         }
 
+        mutating func quoted() -> Item? {
+            take("'") ? string() : nil
+        }
+
         private mutating func item(of type: ClickHouseCellType) -> Item? {
             skipSpace()
             switch type.kind {
@@ -317,7 +330,7 @@ nonisolated private extension ClickHouseCellValue {
             return nil
         }
 
-        // Only a number or a date is read further, and neither has an escape.
+        // As the server reads it: `'2024\/02\/30'` is a date too.
         private mutating func string() -> Item? {
             var text = String.UnicodeScalarView()
             while let scalar = rest.popFirst() {
@@ -327,7 +340,13 @@ nonisolated private extension ClickHouseCellValue {
                     text.append(scalar)
                 case "\\":
                     guard let escaped = rest.popFirst() else { return nil }
-                    text.append(contentsOf: [scalar, escaped])
+                    let code = escaped == "x" ? String(String.UnicodeScalarView(rest.prefix(2))) : ""
+                    if let byte = UInt8(code, radix: 16), code.utf8.count == 2 {
+                        rest.removeFirst(2)
+                        text.append(UnicodeScalar(byte))
+                    } else {
+                        text.append(escaped == "0" ? "\0" : escaped)
+                    }
                 default:
                     text.append(scalar)
                 }
