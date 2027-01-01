@@ -1524,7 +1524,7 @@ public sealed partial class HomeView : UserControl
             catch (TableProException exception)
             {
                 args.Cancel = true;
-                box.Description = Strings.Error(exception.Error);
+                FieldMessage.Show(box, Strings.Error(exception.Error));
             }
             finally
             {
@@ -1852,7 +1852,7 @@ public sealed partial class HomeView : UserControl
     // As macOS's Import from URL, a URL already on the clipboard is filled in.
     private async void OnHomeUrlFlyoutOpened(object sender, object e)
     {
-        HomeUrlBox.Description = null;
+        FieldMessage.Clear(HomeUrlBox);
         HomeUrlBox.Focus(FocusState.Programmatic);
         if (HomeUrlBox.Text.Length == 0 && PastedUrl.In(await ReadClipboardAsync().ConfigureAwait(true)) is { } url
             && HomeUrlBox.Text.Length == 0)
@@ -1877,7 +1877,7 @@ public sealed partial class HomeView : UserControl
     {
         if (StartFromUrl(HomeUrlBox.Text.Trim()) is { } error)
         {
-            HomeUrlBox.Description = error;
+            FieldMessage.Show(HomeUrlBox, error);
             return;
         }
 

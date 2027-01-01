@@ -455,7 +455,7 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
         foreach (var error in errors)
         {
             var field = Field(error.Field);
-            SetError(field, Message(error));
+            FieldMessage.Show(field, Message(error));
             first ??= field;
             if (error.Field is FormField.SshHost or FormField.SshPort or FormField.SshKey or FormField.JumpHosts)
             {
@@ -511,60 +511,27 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
         _ => Strings.Get("FieldPortRange"),
     };
 
-    // The reason sits under the field, where the guidance for input errors puts it.
-    private void SetError(Control field, string message)
-    {
-        var text = new TextBlock
-        {
-            Text = message,
-            TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Root.Resources["FormErrorTextStyle"],
-        };
-        switch (field)
-        {
-            case TextBox box:
-                box.Description = text;
-                break;
-            case PasswordBox box:
-                box.Description = text;
-                break;
-            case ComboBox box:
-                box.Description = text;
-                break;
-            default:
-                break;
-        }
-
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(field, message);
-    }
-
     private void ClearErrors()
     {
-        TextBox[] boxes =
+        Control[] fields =
             [HostBox, PortBox, DatabaseBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, CaFileBox,
-                ClientCertificateBox, ClientKeyBox, TimeoutBox, ConnectTimeoutBox];
-        foreach (var box in boxes)
+                ClientCertificateBox, ClientKeyBox, TimeoutBox, ConnectTimeoutBox, PasswordInput, TlsModeBox];
+        foreach (var field in fields)
         {
-            box.Description = null;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(box, string.Empty);
+            FieldMessage.Clear(field);
         }
-
-        PasswordInput.Description = null;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(PasswordInput, string.Empty);
-        TlsModeBox.Description = null;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(TlsModeBox, string.Empty);
     }
 
     private void SetStatus(string text, bool? success)
     {
         HideFailure();
         StatusText.Text = text;
-        StatusText.Style = (Style)Root.Resources[success switch
+        StatusText.Style = (Style)(success switch
         {
-            true => "FormSuccessTextStyle",
-            false => "FormErrorTextStyle",
-            null => "FormNeutralTextStyle",
-        }];
+            true => Root.Resources["FormSuccessTextStyle"],
+            false => Application.Current.Resources["FieldErrorTextStyle"],
+            null => Root.Resources["FormNeutralTextStyle"],
+        });
         ToolTipService.SetToolTip(StatusText, string.IsNullOrEmpty(text) ? null : text);
     }
 
@@ -951,7 +918,7 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
 
     private void OnUrlFlyoutOpened(object sender, object e)
     {
-        UrlBox.Description = null;
+        FieldMessage.Clear(UrlBox);
         UrlBox.Focus(FocusState.Programmatic);
     }
 
@@ -974,7 +941,7 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
             var engine = _workbench.Engine(parsed.EngineId);
             if (engine is null)
             {
-                UrlBox.Description = Strings.Get("Error_url_unknown_scheme");
+                FieldMessage.Show(UrlBox, Strings.Get("Error_url_unknown_scheme"));
                 return;
             }
 
@@ -982,7 +949,7 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
             // server's TLS file, would come back as another file. The URL is not shown, as it can hold a password.
             if (!Utf8Text.CanEncode(UrlBox.Text))
             {
-                UrlBox.Description = Strings.Get("UrlNotText");
+                FieldMessage.Show(UrlBox, Strings.Get("UrlNotText"));
                 return;
             }
 
@@ -991,7 +958,7 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
         }
         catch (TableProException exception)
         {
-            UrlBox.Description = Strings.Error(exception.Error);
+            FieldMessage.Show(UrlBox, Strings.Error(exception.Error));
         }
     }
 
