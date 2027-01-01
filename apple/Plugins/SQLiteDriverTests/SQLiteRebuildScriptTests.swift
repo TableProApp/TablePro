@@ -295,6 +295,24 @@ struct SQLiteRebuildScriptTests {
         #expect(try await driver.execute(query: "SELECT * FROM tags WHERE id IS NULL").rows.count == 1)
     }
 
+    @Test("An index whose text ends in an open comment refuses the change, and one that ends in `--` is made again")
+    func indexThatEndsInAComment() async throws {
+        try await fill([
+            "CREATE TABLE tags (id INTEGER PRIMARY KEY, v)", "CREATE INDEX tags_v ON tags (v) -- each",
+            "CREATE TABLE marks (id INTEGER PRIMARY KEY, v)", "CREATE INDEX marks_v ON marks (v) /* open"
+        ])
+        let driver = try await connect()
+        defer { driver.disconnect() }
+        let change = PluginTableRespecification(alteredColumns: [PluginColumnAlteration(column: "v", type: "TEXT")])
+
+        #expect(try await driver.generateTableRebuildPlan(table: "marks", schema: nil, respecification: change) == nil)
+        let whole = try await script(change, of: "tags", on: driver).joined(separator: ";\n")
+        let statements = whole.components(separatedBy: "CREATE INDEX tags_v ON tags (v) -- each\n;\n")
+        #expect(statements.count == 2)
+        #expect(await run(try await script(change, of: "tags", on: driver), on: driver) == 0)
+        #expect(try await driver.execute(query: "SELECT name FROM sqlite_master WHERE name = 'tags_v'").rows.count == 1)
+    }
+
     @Test("A column that hides a name of the rowid doesn't stop the rows from keeping theirs", arguments: ["oid", "rowid", "_rowid_"])
     func columnNamedAsTheRowid(name: String) async throws {
         try await fill([

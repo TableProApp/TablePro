@@ -72,7 +72,6 @@ public enum SQLiteTableRebuildPlanner {
         internal var stored: [StoredObject]?
         internal var referencingTables: [String] = []
         internal var neededBy: [String] = []
-        internal var primaryKey: [String] = []
         // A key to columns that aren't unique makes SQLite refuse to check its whole table.
         internal var uncheckableTables: Set<String> = []
 
@@ -170,11 +169,11 @@ public enum SQLiteTableRebuildPlanner {
         let accountedFor = Set(carried.map { $0.sourceName.lowercased() }).union(dropped)
         guard copyable.isSubset(of: accountedFor) else { return nil }
         var targetColumns = carried.map { SQLiteTableDDL.quote($0.name) }
-        let numbered = columnThatBecomesTheRowid(context: context, respecification: respecification)?.lowercased()
+        let numbered = columnThatBecomesTheRowid(from: context.parsed, to: respecified.createTableSQL)?.lowercased()
         var sourceColumns = carried.map { column in
             let quoted = SQLiteTableDDL.quote(column.sourceName)
             // The rowid takes a NULL and gives the row a number, and refuses a text.
-            return column.sourceName.lowercased() == numbered ? "ifnull(\(quoted), 'NULL')" : quoted
+            return column.name.lowercased() == numbered ? "ifnull(\(quoted), 'NULL')" : quoted
         }
 
         if let rowid = rowidName(context: context, respecified: respecified, respecification: respecification) {
@@ -409,21 +408,16 @@ public enum SQLiteTableRebuildPlanner {
     }
 
     // INT PRIMARY KEY is a column of its own and INTEGER PRIMARY KEY is the rowid, unless DESC follows it.
-    private static func columnThatBecomesTheRowid(
-        context: Context,
-        respecification: PluginTableRespecification
-    ) -> String? {
-        guard SQLiteTableDDL.isRowidTable(context.parsed),
-              context.primaryKey.count == 1, let key = context.primaryKey.first?.lowercased(),
-              let altered = respecification.alteredColumns.first(where: { $0.column.lowercased() == key }),
-              altered.type?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "integer",
-              let entry = context.parsed.entries.first(where: { $0.columnName?.lowercased() == key })
+    private static func columnThatBecomesTheRowid(from old: SQLiteTableDDL.Parsed, to createTableSQL: String) -> String? {
+        guard let new = SQLiteTableDDL.parse(createTableSQL: createTableSQL),
+              let column = SQLiteTableDDL.rowidAliasColumn(new), SQLiteTableDDL.rowidAliasColumn(old) == nil,
+              let entry = new.entries.first(where: { $0.columnName?.lowercased() == column.lowercased() })
         else { return nil }
         let keywords = SQLiteTokenizer.tokenize(entry.text).map(\.keyword)
         let descending = zip(keywords, zip(keywords.dropFirst(), keywords.dropFirst(2))).contains { first, rest in
             first == "PRIMARY" && rest.0 == "KEY" && rest.1 == "DESC"
         }
-        return descending ? nil : altered.column
+        return descending ? nil : column
     }
 }
 
@@ -491,9 +485,6 @@ public extension SQLiteTableRebuildPlanner {
             dependentValidationSQL: try await dependentValidationSQL(execute: execute)
         )
         context.stored = [StoredObject(type: "table", name: tableName, sql: createSQL)] + stored
-        context.primaryKey = columns.compactMap { row in
-            (row[safe: 5]?.asText.flatMap { Int($0) } ?? 0) > 0 ? row[safe: 1]?.asText : nil
-        }
         (context.referencingTables, context.neededBy) = try await uses(of: tableName, execute: execute)
         for table in [tableName] + context.referencingTables where await !canCheckKeys(of: table, execute: execute) {
             context.uncheckableTables.insert(table)
