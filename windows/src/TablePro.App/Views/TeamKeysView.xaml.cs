@@ -458,7 +458,7 @@ public sealed partial class TeamKeysView : UserControl
         var status = TeamKeysModel.StatusOf(snapshot, model.Team);
         return status switch
         {
-            TeamKeyStatus.NoKeys when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoKeysCreate"),
+            TeamKeyStatus.NoKeys when model.Team.StartsKeys => Strings.Get("TeamKeyStatus_NoKeysCreate"),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner => Strings.Get("TeamKeyStatus_NoHolderLeftRestart"),
             TeamKeyStatus.Ended when model.Team.IsOwner => Strings.Get("TeamKeyStatus_EndedOwner"),
             // The pass that reads the team failed, as offline.
@@ -498,7 +498,7 @@ public sealed partial class TeamKeysView : UserControl
                 ActionButton("TeamKeysCheckAgain", "KeysCheckAgain", model.CheckAgainAsync),
             TeamKeyStatus.RestartHeld =>
                 ActionButton("TeamKeysCompare", "TeamCompareWords", () => TeamDialogs.HeldRestartAsync(this, _workbench, model)),
-            TeamKeyStatus.NoKeys when model.Team.IsOwner =>
+            TeamKeyStatus.NoKeys when model.Team.StartsKeys =>
                 ActionButton("TeamKeysCreate", "TeamCreateKeys", model.CreateKeysAsync),
             TeamKeyStatus.NoHolderLeft when model.Team.IsOwner =>
                 ActionButton("TeamKeysRestart", "TeamStartOver", () => TeamDialogs.RestartAsync(

@@ -66,7 +66,7 @@ internal final class VaultDraft: ObservableObject {
         var first: String?
         for entry in entries {
             do {
-                _ = try await service.putVaultPerson(vault: vault, account: entry.id, role: entry.role)
+                _ = try await service.putVaultPerson(vault: vault, person: entry.person, role: entry.role)
                 remove(entry.id)
             } catch {
                 let refusal = VaultText.failure(error, person: VaultText.name(entry.person))

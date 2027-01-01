@@ -9,7 +9,7 @@ use tablepro_sync::api::key_flows::Acceptance;
 use tablepro_sync::api::key_flows::{
     AccountDevice, AccountFlows, ApprovalFlows, ApprovalRequest, CancelWith, DeviceFlows, GenesisOutcome, KeyState,
     MemberKeyStatus, RecoveryKeyDraft, ResetFlows, ResetKind, ResetState, ScannedCode, SessionEnd, SessionPhase,
-    StopAction, StopFlows, TeamFlows, TypedBack,
+    ShownAs, StopAction, StopFlows, TeamFlows, TypedBack,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::transport::{RejectedCode, TransportError};
@@ -347,18 +347,20 @@ async fn only_an_owner_or_admin_confirms_and_nothing_goes_to_a_member_under_an_a
     );
     flows.create_team_keys(team).await.unwrap();
 
-    flows.confirm_member(team, ana).await.unwrap();
-    let no_keys = flows.confirm_member(team, bo).await;
+    flows.confirm_member(team, ana, ShownAs::default()).await.unwrap();
+    let no_keys = flows.confirm_member(team, bo, ShownAs::default()).await;
     flows.raise_alert(ana);
-    let under_alert = flows.confirm_member(team, ana).await;
+    let under_alert = flows.confirm_member(team, ana, ShownAs::default()).await;
     let change = flows.key_change(ana).await.unwrap().unwrap();
     let stale = Ed25519Public([9; 32]);
-    let wrong = flows.accept_key_change(ana, stale, Acceptance::Compared).await;
+    let wrong = flows
+        .accept_key_change(ana, stale, Acceptance::Compared, ShownAs::default())
+        .await;
     flows
-        .accept_key_change(ana, change.offered_ik, Acceptance::Compared)
+        .accept_key_change(ana, change.offered_ik, Acceptance::Compared, ShownAs::default())
         .await
         .unwrap();
-    flows.confirm_member(team, ana).await.unwrap();
+    flows.confirm_member(team, ana, ShownAs::default()).await.unwrap();
 
     assert!(no_keys.is_err());
     assert!(under_alert.is_err());
@@ -385,7 +387,7 @@ async fn a_member_rotates_only_while_due_and_an_owner_restarts_only_with_no_hold
         &[(ana, Role::Editor, MemberKeyStatus::AwaitingConfirmation)],
     );
     flows.create_team_keys(team).await.unwrap();
-    flows.confirm_member(team, ana).await.unwrap();
+    flows.confirm_member(team, ana, ShownAs::default()).await.unwrap();
 
     let restart = flows.restart_team(team, vec![ana]).await;
     flows.rotate_team(team, vec![ana]).await.unwrap();
@@ -523,10 +525,16 @@ async fn fingerprints_are_six_words_and_their_qr_compares() {
     assert_eq!(own.words.len(), 6);
     assert!(theirs.qr.starts_with("TPF1:"));
     assert_eq!(
-        flows.compare_qr(ana, theirs.qr.clone()).await.unwrap(),
+        flows
+            .compare_qr(ana, theirs.qr.clone(), ShownAs::default())
+            .await
+            .unwrap(),
         ScannedCode::Matches
     );
-    assert_eq!(flows.compare_qr(ana, own.qr).await.unwrap(), ScannedCode::Own);
+    assert_eq!(
+        flows.compare_qr(ana, own.qr, ShownAs::default()).await.unwrap(),
+        ScannedCode::Own
+    );
 }
 
 #[tokio::test]
@@ -579,6 +587,7 @@ async fn a_refused_push_back_of_a_version_ends_the_team_and_a_refused_confirmati
             record_id: "x".to_owned(),
             base: None,
             op: ChangeOp::Delete,
+            keep_replaced: false,
         }],
         proof: DpopKey(std::sync::Arc::new(
             tablepro_keys::keys::Ed25519Seed::generate().unwrap(),
@@ -754,6 +763,7 @@ async fn a_push_back_that_lacks_a_dependency_waits_instead_of_ending() {
             record_id: "x".to_owned(),
             base: None,
             op: ChangeOp::Delete,
+            keep_replaced: false,
         }],
         proof: DpopKey(std::sync::Arc::new(
             tablepro_keys::keys::Ed25519Seed::generate().unwrap(),

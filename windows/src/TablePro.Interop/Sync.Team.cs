@@ -208,7 +208,10 @@ public sealed record MemberKeys(
     bool IsSelf,
     TeamRole Role,
     MemberKeyStatus Status,
-    bool Holder);
+    bool Holder)
+{
+    public ShownAs ShownAs => new(Name, Email);
+}
 
 // A device a team stopped on, which an owner or admin confirms again by rotating when CanReconfirm. ConfirmedAgain when
 // this account did already, so once more changes nothing.
@@ -428,11 +431,12 @@ public sealed partial class TableProSync
         return CoreCall.RunAsync(() => _service.CreateTeamKeys(team));
     }
 
-    public Task ConfirmMemberAsync(string team, string account)
+    public Task ConfirmMemberAsync(string team, string account, ShownAs shownAs)
     {
+        ArgumentNullException.ThrowIfNull(shownAs);
         ArgumentException.ThrowIfNullOrEmpty(team);
         ArgumentException.ThrowIfNullOrEmpty(account);
-        return CoreCall.RunAsync(() => _service.ConfirmMember(team, account));
+        return CoreCall.RunAsync(() => _service.ConfirmMember(team, account, shownAs.ToNative()));
     }
 
     // Remove names the accounts the new team key leaves out.
@@ -497,18 +501,19 @@ public sealed partial class TableProSync
     public async Task<KeyFingerprint> GetOwnFingerprintAsync() =>
         Mapping.Fingerprint(await CoreCall.RunAsync(() => _service.OwnFingerprint()).ConfigureAwait(false));
 
-    public async Task<KeyFingerprint> GetAccountFingerprintAsync(string account)
+    public async Task<KeyFingerprint> GetAccountFingerprintAsync(string account, ShownAs? shownAs)
     {
         ArgumentException.ThrowIfNullOrEmpty(account);
-        return Mapping.Fingerprint(await CoreCall.RunAsync(() => _service.AccountFingerprint(account)).ConfigureAwait(false));
+        return Mapping.Fingerprint(await CoreCall.RunAsync(() => _service.AccountFingerprint(account, shownAs?.ToNative())).ConfigureAwait(false));
     }
 
     // identityKey is the one of the words the person saw: the core refuses one it no longer has for the account.
-    public Task WordsComparedAsync(string account, string identityKey)
+    public Task WordsComparedAsync(string account, string identityKey, ShownAs shownAs)
     {
+        ArgumentNullException.ThrowIfNull(shownAs);
         ArgumentException.ThrowIfNullOrEmpty(account);
         ArgumentException.ThrowIfNullOrEmpty(identityKey);
-        return CoreCall.RunAsync(() => _service.WordsCompared(account, identityKey));
+        return CoreCall.RunAsync(() => _service.WordsCompared(account, identityKey, shownAs.ToNative()));
     }
 
     // Nothing is shared with that key until a later comparison matches or the account's keys change.

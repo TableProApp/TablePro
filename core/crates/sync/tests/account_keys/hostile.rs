@@ -14,7 +14,7 @@ use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use tablepro_keys::wrap::{Wrap, Wrapper, device_target, scope_key_target};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyNoticeKind, KeyState, LockCause};
+use tablepro_sync::api::key_flows::{AccountFlows, ArrivalOrder, KeyNoticeKind, KeyState, LockCause, ShownAs};
 use tablepro_sync::api::state::{KeyVersionState, Row, RowKey, StoppedCause};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
@@ -112,6 +112,7 @@ async fn an_identity_nothing_endorsed_on_the_own_account_locks_the_device_and_er
             device.account,
             certificate.ik,
             tablepro_sync::api::key_flows::Acceptance::Compared,
+            ShownAs::default(),
         )
         .await
         .unwrap_err();

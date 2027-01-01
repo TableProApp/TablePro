@@ -3,7 +3,8 @@
 
 use tablepro_records::record_id::library_ids_match;
 use tablepro_storage::{
-    TeamLibraryDeparted, TeamLibraryKind, TeamLibraryLedger, TeamLibraryMove, TeamLibraryRef, TeamLibraryStore,
+    TeamLibraryDeparted, TeamLibraryKind, TeamLibraryLedger, TeamLibraryMove, TeamLibraryRef, TeamLibraryRestored,
+    TeamLibraryStore,
 };
 
 use super::super::ServiceSync;
@@ -23,6 +24,8 @@ pub(super) struct Ledger {
     pub(super) settled: Vec<TeamLibraryDeparted>,
     // What came back, as the notice of it.
     pub(super) back: Vec<TeamLibraryMove>,
+    // What a restore says of values in review. `write_planned` writes them, beside the questions.
+    pub(super) restored: Vec<TeamLibraryRestored>,
 }
 
 fn put_there_by_a_move(ledger: &mut TeamLibraryLedger<'_>, team: &str, kind: TeamLibraryKind, id: &str) {

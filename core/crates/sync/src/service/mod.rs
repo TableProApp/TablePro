@@ -240,6 +240,8 @@ struct PassCtx {
     unsealed_server: bool,
     // What each sealed write of this pass sent, until its answer writes the base and the floor.
     sealed_sent: HashMap<RecordKey, sealed::SentPlain>,
+    // The deletions and restores among them, whose replaced copy the server keeps (0161).
+    keep_replaced: HashSet<RecordKey>,
     // Teams whose marker a pull brought in this pass, which the body polled before it may not know of (0152).
     newly_pinned: HashSet<ScopeName>,
     // Teams whose scopes body a push asked for again in this pass, which it does once.
@@ -646,14 +648,8 @@ impl ServiceSync {
     ) -> Result<PassReport, SyncError> {
         self.check_stop()?;
         self.refill_stale_file(session).await?;
-        let teams_wait = self.finish_leaving().await.err();
+        let teams_wait = self.lost_team_left().await;
         self.check_stop()?;
-        if let Some(error) = &teams_wait {
-            tracing::warn!(
-                code = error.code(),
-                "a lost team is still here, so the teams wait for the next pass"
-            );
-        }
         self.finish_saves_before_pass().await?;
         self.count_recovery_wait().await?;
         self.owe_account_choice().await?;
@@ -694,12 +690,13 @@ impl ServiceSync {
             sealing: None,
             unsealed_server: false,
             sealed_sent: HashMap::new(),
+            keep_replaced: HashSet::new(),
             newly_pinned: HashSet::new(),
             asked_again: HashSet::new(),
             refused_plain: HashSet::new(),
             cut_off: Vec::new(),
             read_to_end: HashSet::new(),
-            teams_wait: teams_wait.map(|error| error.code()),
+            teams_wait,
             report: PassReport::default(),
         };
         if let Err(error) = self.keys.settle_held().await {

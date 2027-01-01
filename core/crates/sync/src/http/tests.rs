@@ -267,6 +267,7 @@ async fn a_push_names_its_epoch_key_and_bases_and_reads_each_outcome_in_order() 
             fields: patch.clone(),
             patch: patch.clone(),
         },
+        keep_replaced: false,
     };
     let changes = vec![
         write("A", None),
@@ -453,6 +454,63 @@ async fn each_call_on_a_vault_goes_where_the_server_takes_it() {
     assert!(log[6].header("dpop").is_none());
 }
 
+// 0161. A copy whose writer is gone, or named in a way this version doesn't know, still reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_item_s_versions_are_read_and_cleared_where_the_server_keeps_them() {
+    let vault = TeamId(Uuid::from_u128(2));
+    let answer = format!(
+        r#"{{"versions":[
+            {{"version":9,"updated_at":"2026-12-29T10:00:00.5Z","updated_by":"{ACCOUNT_TYPEID}",
+              "updated_by_name":"Ana","updated_device":"dev_1","fields":{{"kv":1}}}},
+            {{"version":4,"updated_at":"2026-12-28T10:00:00Z","updated_by":"someone","fields":{{}}}}]}}"#
+    );
+    let answers = [
+        answer,
+        String::new(),
+        r#"{"versions":[{"version":-1}]}"#.to_owned(),
+        String::new(),
+    ];
+    let (api, log) = server(move |index, _| ok(answers[index].clone()));
+    let (transport, _) = transport(&api).await;
+
+    let copies = transport
+        .record_versions(vault, Kind::LibraryQuery, "a/b?é-1".to_owned())
+        .await
+        .unwrap();
+    transport
+        .clear_record_versions(vault, Kind::LibraryFolder, "F1".to_owned(), key())
+        .await
+        .unwrap();
+    let malformed = transport
+        .record_versions(vault, Kind::LibraryQuery, "Q1".to_owned())
+        .await;
+    transport.clear_vault_versions(vault, key()).await.unwrap();
+
+    assert_eq!((copies[0].version, copies[0].written_at_ms), (9, 1_798_538_400_500));
+    assert_eq!(copies[0].writer, wire::account(ACCOUNT_TYPEID));
+    assert_eq!(copies[0].writer_name.as_deref(), Some("Ana"));
+    assert_eq!(copies[0].device.as_ref().unwrap().0, "dev_1");
+    assert_eq!((copies[1].writer, copies[1].device.clone()), (None, None));
+    assert!(matches!(malformed.unwrap_err(), TransportError::Server { code, .. } if code == "malformed_answer"));
+    let log = log.lock().unwrap();
+    let records = format!("/v2/sync/scopes/{}/records", ScopeName::Team(vault).wire());
+    assert_eq!(log[0].method, "GET");
+    assert_eq!(
+        log[0].target,
+        format!("{records}/library_query/a%2Fb%3F%C3%A9-1/versions")
+    );
+    assert!(log[0].header("dpop").is_none());
+    assert_eq!(log[1].method, "DELETE");
+    assert_eq!(log[1].target, format!("{records}/library_folder/F1/versions"));
+    assert!(log[1].header("dpop").is_some());
+    assert_eq!(log[3].method, "DELETE");
+    assert_eq!(
+        log[3].target,
+        format!("/v2/sync/scopes/{}/versions", ScopeName::Team(vault).wire())
+    );
+    assert!(log[3].header("dpop").is_some());
+}
+
 // 0152, Turning it on.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() {
@@ -492,6 +550,7 @@ async fn a_team_s_encryption_reads_starts_and_converts_as_the_server_words_it() 
         record_id: "A".to_owned(),
         base: Some(ChangeTag::Service("t0".to_owned())),
         op: ChangeOp::Convert { fields: marker.clone() },
+        keep_replaced: false,
     };
     transport
         .push(PushBatch {
@@ -555,6 +614,7 @@ async fn an_answer_that_does_not_pair_with_what_was_sent_is_refused() {
                 record_id: "A".to_owned(),
                 base: None,
                 op: ChangeOp::Delete,
+                keep_replaced: false,
             }],
             proof: Proof::None,
         })

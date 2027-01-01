@@ -266,6 +266,8 @@ impl ServiceSync {
                     record_id: item.key.record_id.clone(),
                     base: item.tag.clone(),
                     op,
+                    // Of a row still to convert, or one nobody opens, the server keeps nothing anyway.
+                    keep_replaced: false,
                 },
             ));
         }

@@ -14,11 +14,14 @@ use tablepro_records::merge::changes_content;
 use tablepro_records::record_id::{library_id, library_ids_match};
 use tablepro_records::schema::schema;
 use tablepro_records::secret_key::is_secret_key;
-use tablepro_storage::{TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove, TeamLibraryRef};
+use tablepro_storage::{
+    TeamLibraryItem, TeamLibraryKind, TeamLibraryLocal, TeamLibraryMove, TeamLibraryRef, TeamLibraryRestored,
+};
 use uuid::Uuid;
 
 use super::placed::Elsewhere;
 use super::secrets::{SecretTarget, TEAM_SECRETS, applies};
+use crate::adapters::approval;
 use crate::api::state::BaseRow;
 use crate::api::team_library::{
     TeamConnection, TeamEdit, TeamFolder, TeamItemRef, TeamLibraryError, TeamQuery, TeamSecrets,
@@ -48,6 +51,8 @@ pub(super) struct TeamView<'a> {
     pub(super) elsewhere: Elsewhere,
     // The items the team has and this device holds back, as one that waits for approval.
     pub(super) held_back: Vec<TeamItemRef>,
+    // Every value that waits for approval or was refused.
+    pub(super) review: approval::Held,
     // What this device published from My Queries as the publish began, which a deletion the first pass brings lets go of.
     pub(super) published: Vec<TeamLibraryRef>,
     collided: HashSet<(TeamLibraryKind, String)>,
@@ -65,6 +70,7 @@ pub(super) struct Contested {
 pub(super) struct Plan {
     pub(super) writes: Vec<Planned>,
     pub(super) left_out: Vec<TeamItemRef>,
+    pub(super) restored: Vec<TeamLibraryRestored>,
 }
 
 impl From<Vec<Planned>> for Plan {
@@ -200,6 +206,7 @@ impl<'a> TeamView<'a> {
             moving: Vec::new(),
             elsewhere: Elsewhere::default(),
             held_back: Vec::new(),
+            review: approval::Held::default(),
             published: Vec::new(),
             collided,
         }
@@ -225,14 +232,14 @@ impl<'a> TeamView<'a> {
             .find(|item| item.kind == kind && library_ids_match(&item.id, id))
     }
 
-    fn base(&self, kind: TeamLibraryKind, id: &str) -> Option<&BaseRow> {
+    pub(super) fn base(&self, kind: TeamLibraryKind, id: &str) -> Option<&BaseRow> {
         self.bases
             .iter()
             .find(|(held, base)| *held == kind && library_ids_match(&base.key.record_id, id))
             .map(|(_, base)| base)
     }
 
-    fn deleted(&self, kind: TeamLibraryKind, id: &str) -> bool {
+    pub(super) fn deleted(&self, kind: TeamLibraryKind, id: &str) -> bool {
         self.base(kind, id)
             .is_some_and(|base| base.deleted == Some(DeletedReason::User))
     }
@@ -281,7 +288,7 @@ impl<'a> TeamView<'a> {
             && self.declines(TeamLibraryKind::Connection, id, fields)
     }
 
-    fn publishes(&self, kind: TeamLibraryKind, id: &str) -> bool {
+    pub(super) fn publishes(&self, kind: TeamLibraryKind, id: &str) -> bool {
         self.published.iter().any(|held| held.names(kind, id)) || published_by(self.local, kind, id)
     }
 

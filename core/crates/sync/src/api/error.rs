@@ -65,6 +65,10 @@ pub enum SyncError {
     // A confirmation that adds nobody, in a team whose key has to change before anyone is added (0108).
     #[error("the team's key has to change before anyone else is confirmed here")]
     TeamKeyChangeFirst,
+    // The person was compared here under another name or email, or before this device kept them, so the words have to be
+    // compared again (0160).
+    #[error("this person was compared under another name")]
+    NameChanged,
     // Taking this person out of a vault may leave nobody with its key, and the person wasn't asked yet (0160).
     #[error("taking this person out may leave nobody with the vault's key")]
     VaultKeyAtRisk,
@@ -111,6 +115,7 @@ impl SyncError {
             Self::NotAllowed { .. } => "sync.not_allowed",
             Self::TeamNotRead { .. } => "sync.team_not_read",
             Self::TeamKeyChangeFirst => "sync.team_key_change_first",
+            Self::NameChanged => "sync.name_changed",
             Self::VaultKeyAtRisk => "sync.vault_key_at_risk",
             Self::Changed { .. } => "sync.changed",
             Self::Cancelled => "sync.cancelled",

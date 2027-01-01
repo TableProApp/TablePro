@@ -151,6 +151,7 @@ impl From<Fingerprint> for FingerprintInfo {
             ik: b64::encode(&fingerprint.ik.0),
             words: fingerprint.words,
             qr: fingerprint.qr,
+            compared_as: fingerprint.compared_as.map(Into::into),
         }
     }
 }

@@ -9,7 +9,7 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{
     AccountFlows, HeldEnvelope, HeldRestart, KeyApplied, KeyArrival, KeyChangeSet, KeyNoticeKind, KeyState, LockCause,
-    MemberKeyStatus, MemberKeys, OpenedEnvelope, PushBackVerdict, RestoreFlows, Roster, StopAction, StopFlows,
+    MemberKeyStatus, MemberKeys, OpenedEnvelope, PushBackVerdict, RestoreFlows, Roster, ShownAs, StopAction, StopFlows,
     StoppedDevice, TeamFlows, TeamKeys,
 };
 use tablepro_sync::api::scopes::Role;
@@ -107,7 +107,7 @@ impl TeamFlows for FakeKeyFlows {
         team(&mut model, id).map(|_| ())
     }
 
-    async fn confirm_member(&self, id: TeamId, account: AccountId) -> Result<(), SyncError> {
+    async fn confirm_member(&self, id: TeamId, account: AccountId, _: ShownAs) -> Result<(), SyncError> {
         let mut model = self.lock();
         require_approved(&model, "confirm a member")?;
         let held = live_team(&mut model, id)?;

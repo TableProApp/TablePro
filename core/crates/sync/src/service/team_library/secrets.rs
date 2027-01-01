@@ -197,6 +197,25 @@ impl ServiceSync {
             .collect())
     }
 
+    // The team's envelopes this device can't open yet. One has no base, or an older one.
+    pub(super) async fn unopened_envelopes(&self, scope: ScopeName) -> Result<HashSet<String>, SyncError> {
+        let held = begin(&self.state)
+            .await?
+            .scan(&RowRange::Scope(Table::Held, scope))
+            .await?;
+        Ok(held
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Held(row)
+                    if row.key.kind.known() == Some(Kind::SecretEnvelope) && row.record.deleted.is_none() =>
+                {
+                    Some(row.key.record_id)
+                }
+                _ => None,
+            })
+            .collect())
+    }
+
     // "Credentials to rotate" for a team (0056, Teams, Old data): the keys judge each envelope by the copy the server
     // last gave this device and the one this store holds, so a value a removed member read stays listed once it is
     // sealed again under a later version, and until a new value or a removal of it reaches the team (0101).
@@ -408,19 +427,7 @@ impl ServiceSync {
         writes: &mut EnvelopeWrites,
     ) -> Result<bool, SyncError> {
         let mut team_has: HashSet<String> = self.live_envelopes(scope).await?.into_keys().collect();
-        // A copy this device can't open yet has no base.
-        for row in begin(&self.state)
-            .await?
-            .scan(&RowRange::Scope(Table::Held, scope))
-            .await?
-        {
-            if let Row::Held(row) = row
-                && row.key.kind.known() == Some(Kind::SecretEnvelope)
-                && row.record.deleted.is_none()
-            {
-                team_has.insert(row.key.record_id);
-            }
-        }
+        team_has.extend(self.unopened_envelopes(scope).await?);
         let mut done = true;
         for target in targets {
             let moved = target

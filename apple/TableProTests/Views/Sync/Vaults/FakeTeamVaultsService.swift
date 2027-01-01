@@ -146,7 +146,8 @@ final class FakeTeamVaultsService: TeamVaultsService, @unchecked Sendable {
         }
     }
 
-    func putVaultPerson(vault: String, account: String, role: TeamRoleTag) async throws -> VaultAddedTag {
+    func putVaultPerson(vault: String, person: VaultPersonInfo, role: TeamRoleTag) async throws -> VaultAddedTag {
+        let account = person.account
         if let failure = read({ $0.failures["put \(account)"] }) { throw failure }
         await read({ $0.callGates["putVaultPerson"] })?.wait()
         return try answer("putVaultPerson", call: .put(vault: vault, account: account, role: role)) { state in

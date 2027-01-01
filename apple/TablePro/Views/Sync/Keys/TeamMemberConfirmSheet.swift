@@ -41,6 +41,11 @@ internal struct TeamMemberConfirmSheet: View {
                     .accessibilityIdentifier("team-member-confirm-differed")
                 }
 
+                if let before = shown?.comparedAs {
+                    NoticeLabel(TeamKeysPresentation.renamedText(from: before, to: member.shownAs))
+                        .accessibilityIdentifier("team-member-confirm-renamed")
+                }
+
                 Text(String(format: instructions, member.displayName, model.team.pageName))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -160,7 +165,7 @@ internal struct TeamMemberConfirmSheet: View {
     private func loadWords() async {
         guard shown == nil else { return }
         do {
-            let fingerprint = try await model.service.accountFingerprint(account: member.account)
+            let fingerprint = try await model.service.accountFingerprint(account: member.account, shownAs: member.shownAs)
             words = .loaded(fingerprint)
         } catch {
             words = .failed(TeamKeysFailureText.message(error) ?? String(localized: "Couldn't load their words."))

@@ -2,7 +2,7 @@
 // has the current app and keys of their own; Ana made the team's key and confirmed Ben, and Chi waits.
 
 use tablepro_keys::encoding::{AccountId, TeamId};
-use tablepro_sync::api::key_flows::TeamFlows;
+use tablepro_sync::api::key_flows::{ShownAs, TeamFlows};
 use tablepro_sync::api::team_encryption::TeamConversion;
 use tablepro_sync::api::team_library::TeamLibraryControl;
 
@@ -67,7 +67,7 @@ impl Rehearsal {
         owner.pass().await;
         owner
             .keys()
-            .confirm_member(self.team, member.account_id())
+            .confirm_member(self.team, member.account_id(), ShownAs::default())
             .await
             .expect("the member confirmed");
         settle(&[owner, member]).await;

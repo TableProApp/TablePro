@@ -12,8 +12,8 @@ use tablepro_keys::trust::{PinHow, Replaced};
 use super::KeyService;
 use super::pins::seen_replaced;
 use crate::api::error::SyncError;
-use crate::api::key_flows::{Acceptance, Fingerprint, KeyChange, KeyNoticeKind, ScannedCode};
-use crate::api::state::{KeyPinRow, Row, RowRange, StateTxn, Table};
+use crate::api::key_flows::{Acceptance, Fingerprint, KeyChange, KeyNoticeKind, ScannedCode, ShownAs};
+use crate::api::state::{ComparedNameRow, KeyPinRow, Row, RowKey, RowRange, StateTxn, Table};
 
 impl KeyService {
     pub(crate) async fn fingerprint_of_account(&self, account: AccountId) -> Result<Fingerprint, SyncError> {
@@ -24,12 +24,46 @@ impl KeyService {
             .pin(txn.as_mut(), account)
             .await?
             .ok_or(SyncError::Unknown { what: "pin" })?;
-        self.fingerprint_of(account, &pin.ik)
+        Ok(Fingerprint {
+            compared_as: compared_name(txn.as_mut(), account).await?,
+            ..self.fingerprint_of(account, &pin.ik)?
+        })
+    }
+
+    pub(crate) async fn names_compared(&self) -> Result<Vec<(AccountId, ShownAs)>, SyncError> {
+        let _serial = self.serialized().await;
+        let rows = self.begin().await?.scan(&RowRange::Table(Table::ComparedNames)).await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::ComparedName(row) => Some((row.account, row.shown)),
+                _ => None,
+            })
+            .collect())
+    }
+
+    // Whether a comparison of the account stands on this device, but not for what the app shows it as now.
+    pub(crate) async fn compared_under_another_name(
+        &self,
+        txn: &mut dyn StateTxn,
+        account: AccountId,
+        shown_as: &ShownAs,
+    ) -> Result<bool, SyncError> {
+        let compared = (self.pin(txn, account).await?).is_some_and(|pin| pin.how == PinHow::Compared);
+        Ok(compared
+            && !compared_name(txn, account)
+                .await?
+                .is_some_and(|name| name.same_person(shown_as)))
     }
 
     // A scanned `TPF1:` code against the pinned IK, with the answer kept as words read aloud are. A code of someone else
     // is no answer: the person pointed the camera at the wrong screen.
-    pub(crate) async fn compare_scanned(&self, account: AccountId, text: &str) -> Result<ScannedCode, SyncError> {
+    pub(crate) async fn compare_scanned(
+        &self,
+        account: AccountId,
+        text: &str,
+        shown_as: ShownAs,
+    ) -> Result<ScannedCode, SyncError> {
         let _serial = self.serialized().await;
         self.finish_cut_off_sign_out().await?;
         let mut txn = self.begin().await?;
@@ -46,7 +80,7 @@ impl KeyService {
                 return Err(SyncError::Unknown { what: "code shown" });
             }
             if !pin.alert || self.offered_certificate(txn.as_mut(), &pin).await?.is_none() {
-                self.trust_compared(txn, pin).await?;
+                self.trust_compared(txn, pin, shown_as).await?;
             }
             return Ok(ScannedCode::Matches);
         }
@@ -86,7 +120,7 @@ impl KeyService {
         &self,
         account: AccountId,
         shown: Ed25519Public,
-        matched: bool,
+        matched: Option<ShownAs>,
     ) -> Result<(), SyncError> {
         if account == self.account() {
             return Err(SyncError::NotAllowed {
@@ -101,9 +135,9 @@ impl KeyService {
             .await?
             .filter(|pin| pin.ik == shown)
             .ok_or(SyncError::Unknown { what: "words shown" })?;
-        if !matched {
+        let Some(shown_as) = matched else {
             return self.distrust(txn, pin).await;
-        }
+        };
         // A merge can leave a retired IK pinned, which no comparison brings back. While other keys are offered, the person
         // answers those (`reconfirm`).
         if seen_replaced(&pin.replaced, &pin.ik)
@@ -111,12 +145,13 @@ impl KeyService {
         {
             return Err(SyncError::Unknown { what: "words shown" });
         }
-        self.trust_compared(txn, pin).await
+        self.trust_compared(txn, pin, shown_as).await
     }
 
     // The pinned IK isn't the person's. An alert with no other keys on offer says so, which older apps honor too: they
     // wrap nothing to the account. An endorsed replace keeps it, as whoever holds this IK signs that (0056, Pins).
     async fn distrust(&self, mut txn: Box<dyn StateTxn>, pin: KeyPinRow) -> Result<(), SyncError> {
+        txn.delete(&RowKey::ComparedName(pin.account)).await?;
         txn.put(Row::KeyPin(KeyPinRow {
             how: PinHow::FirstUse,
             alert: true,
@@ -127,11 +162,19 @@ impl KeyService {
         Ok(())
     }
 
-    async fn trust_compared(&self, mut txn: Box<dyn StateTxn>, pin: KeyPinRow) -> Result<(), SyncError> {
-        if pin.how == PinHow::Compared && !pin.alert {
-            return Ok(());
-        }
-        let (account, waited) = (pin.account, pin.alert);
+    async fn trust_compared(
+        &self,
+        mut txn: Box<dyn StateTxn>,
+        pin: KeyPinRow,
+        shown_as: ShownAs,
+    ) -> Result<(), SyncError> {
+        let account = pin.account;
+        txn.put(Row::ComparedName(ComparedNameRow {
+            account,
+            shown: shown_as,
+        }))
+        .await?;
+        let waited = pin.alert;
         txn.put(Row::KeyPin(KeyPinRow {
             how: PinHow::Compared,
             alert: false,
@@ -204,6 +247,7 @@ impl KeyService {
         account: AccountId,
         offered: Ed25519Public,
         how: Acceptance,
+        shown_as: ShownAs,
     ) -> Result<(), SyncError> {
         if account == self.account() {
             return Err(SyncError::NotAllowed {
@@ -244,6 +288,16 @@ impl KeyService {
             replaced,
         }))
         .await?;
+        match how {
+            Acceptance::Compared => {
+                txn.put(Row::ComparedName(ComparedNameRow {
+                    account,
+                    shown: shown_as,
+                }))
+                .await?;
+            }
+            Acceptance::WithoutComparing => txn.delete(&RowKey::ComparedName(account)).await?,
+        }
         self.judge_after_alert(txn).await?;
         self.dismiss_keys_changed(account);
         Ok(())
@@ -294,4 +348,11 @@ impl KeyService {
         }
         Ok(newest)
     }
+}
+
+async fn compared_name(txn: &mut dyn StateTxn, account: AccountId) -> Result<Option<ShownAs>, SyncError> {
+    Ok(match txn.get(&RowKey::ComparedName(account)).await? {
+        Some(Row::ComparedName(row)) => Some(row.shown),
+        _ => None,
+    })
 }

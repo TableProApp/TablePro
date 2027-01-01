@@ -8,7 +8,7 @@ use tablepro_sync_host::names::Names;
 
 use super::SyncService;
 use super::key_records::{account_arg, team_arg, team_text};
-use super::keys::{TeamRoleTag, VaultPersonInfo};
+use super::keys::{ShownAsInfo, TeamRoleTag, VaultPersonInfo};
 use crate::error::CoreError;
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -73,7 +73,7 @@ pub struct VaultRemovalRiskInfo {
 }
 
 // Everyone in a vault is in its team, whose list has the names.
-pub(crate) fn person_info(account: AccountId, team: TeamId, names: &Names, me: AccountId) -> VaultPersonInfo {
+pub(super) fn person(account: AccountId, team: TeamId, names: &Names, me: AccountId) -> VaultPersonInfo {
     let person = names.person(team, account);
     VaultPersonInfo {
         account: account.to_wire(),
@@ -89,7 +89,7 @@ pub(crate) fn team_people(team: TeamId, names: &Names, me: AccountId) -> Option<
         members
             .iter()
             .map(|member| TeamPersonInfo {
-                person: person_info(member.account, team, names, me),
+                person: person(member.account, team, names, me),
                 role: member.role.map(TeamRoleTag::from),
                 has_seat: member.has_seat,
             })
@@ -113,13 +113,13 @@ pub(crate) fn vault_info(vault: &Vault, team: TeamId, names: &Names, me: Account
             .people
             .iter()
             .map(|member| VaultMemberInfo {
-                person: person_info(member.account, team, names, me),
+                person: person(member.account, team, names, me),
                 role: member.role.into(),
                 has_seat: member.has_seat,
                 has_keys: member.has_keys,
             })
             .collect(),
-        made_by: made_by.map(|maker| person_info(maker, team, names, me)),
+        made_by: made_by.map(|maker| person(maker, team, names, me)),
         has_key: vault.has_key,
         can_delete: !is_first && (vault.role == Some(Role::Owner) || made_it && vault.unused),
     }
@@ -178,13 +178,20 @@ impl SyncService {
         vault: String,
         account: String,
         role: TeamRoleTag,
+        shown_as: ShownAsInfo,
     ) -> Result<VaultAddedTag, CoreError> {
         let (vault, account) = (team_arg(&vault)?, account_arg(&account)?);
         self.on_engine(move |engine| async move {
-            Ok(match engine.sync.put_vault_person(vault, account, role.into()).await? {
-                VaultAdded::KeyFollows => VaultAddedTag::KeyFollows,
-                VaultAdded::Confirm => VaultAddedTag::Confirm,
-            })
+            Ok(
+                match engine
+                    .sync
+                    .put_vault_person(vault, account, role.into(), shown_as.into())
+                    .await?
+                {
+                    VaultAdded::KeyFollows => VaultAddedTag::KeyFollows,
+                    VaultAdded::Confirm => VaultAddedTag::Confirm,
+                },
+            )
         })
         .await
     }
@@ -208,7 +215,7 @@ impl SyncService {
                 confirmers: risk
                     .confirmers
                     .into_iter()
-                    .map(|who| person_info(who, vault, &names, me))
+                    .map(|who| person(who, vault, &names, me))
                     .collect(),
             }))
         })

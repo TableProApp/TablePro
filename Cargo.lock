@@ -9264,6 +9264,7 @@ dependencies = [
  "chrono",
  "hex",
  "httpdate",
+ "percent-encoding",
  "reqwest",
  "secrecy",
  "serde",
@@ -9281,6 +9282,7 @@ dependencies = [
  "thiserror 2.0.20",
  "tokio",
  "tracing",
+ "unicode-normalization",
  "uuid",
  "zeroize",
 ]

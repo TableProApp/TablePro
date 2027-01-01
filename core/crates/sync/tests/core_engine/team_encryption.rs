@@ -15,7 +15,7 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, NextVersionWait, RecordBody, RecordToOpen, ResetFlows,
-    ResetKind, TeamFlows, VaultKeyAt,
+    ResetKind, ShownAs, TeamFlows, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -24,7 +24,8 @@ use tablepro_sync::api::team_encryption::{
     TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
 use tablepro_sync::api::team_library::{
-    LibraryPlace, QueryMoved, SecretsLeftOut, TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets, UnsentState,
+    LibraryPlace, QueryMoved, SecretsLeftOut, TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets,
+    UnsentState,
 };
 use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
 
@@ -1378,7 +1379,12 @@ async fn turning_it_on_again_asks_about_what_was_edited_since_the_restore() {
         let dir = tempfile::tempdir().unwrap();
         let late = joined(&world.server, account, "dev_late", dir.path()).await;
         world.owner.pass().await;
-        world.owner.keys.confirm_member(world.team, account).await.unwrap();
+        world
+            .owner
+            .keys
+            .confirm_member(world.team, account, ShownAs::default())
+            .await
+            .unwrap();
         late.pass().await;
         late.pass().await;
         assert_eq!(sql(&late, world.team, FIRST).as_deref(), Some("select 1"));
@@ -1449,7 +1455,12 @@ async fn the_item_whose_twin_the_owner_removed_goes_on_everywhere() {
     let dir = tempfile::tempdir().unwrap();
     let late = joined(&world.server, account, "dev_late", dir.path()).await;
     world.owner.pass().await;
-    world.owner.keys.confirm_member(world.team, account).await.unwrap();
+    world
+        .owner
+        .keys
+        .confirm_member(world.team, account, ShownAs::default())
+        .await
+        .unwrap();
     late.pass().await;
     late.pass().await;
     for device in [&world.owner, &world.editor, &world.viewer, &late] {
@@ -2052,7 +2063,7 @@ async fn accept_the_owner_s_new_key(world: &World, device: &Device) {
     let change = device.keys.key_change(owner).await.unwrap().unwrap();
     device
         .keys
-        .accept_key_change(owner, change.offered_ik, Acceptance::Compared)
+        .accept_key_change(owner, change.offered_ik, Acceptance::Compared, ShownAs::default())
         .await
         .unwrap();
 }
@@ -2077,7 +2088,7 @@ async fn restarted_by_a_reset_owner(world: World) -> World {
     world
         .owner
         .keys
-        .confirm_member(world.team, world.editor.account)
+        .confirm_member(world.team, world.editor.account, ShownAs::default())
         .await
         .unwrap();
     world.owner.pass().await;
@@ -2104,7 +2115,11 @@ async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acce
     assert_eq!(writing.code(), "keys.restart_held");
     let rotating = world.editor.keys.rotate_team(world.team, Vec::new()).await.unwrap_err();
     assert_eq!(rotating.code(), "keys.restart_held");
-    let confirming = world.editor.keys.confirm_member(world.team, world.owner.account).await;
+    let confirming = world
+        .editor
+        .keys
+        .confirm_member(world.team, world.owner.account, ShownAs::default())
+        .await;
     assert_eq!(confirming.unwrap_err().code(), "keys.restart_held");
     // The device holds the edit back itself, so it doesn't take a server that refuses it.
     world.server.take_older_versions();
@@ -2204,7 +2219,7 @@ async fn the_admin_confirms_the_owner(world: &World) {
     accept_the_owner_s_new_key(world, admin).await;
     admin
         .keys
-        .confirm_member(world.team, world.owner.account)
+        .confirm_member(world.team, world.owner.account, ShownAs::default())
         .await
         .unwrap();
     admin.pass().await;
@@ -2297,10 +2312,14 @@ async fn a_new_vault_takes_what_the_team_needs_while_a_lost_version_keeps_the_ol
     let vault = admin.sync.make_vault(world.team, "Shared".to_owned()).await.unwrap().id;
     admin.pass().await;
     let shown = admin.keys.fingerprint(editor.account).await.unwrap();
-    admin.keys.words_compared(editor.account, shown.ik).await.unwrap();
+    admin
+        .keys
+        .words_compared(editor.account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
     admin
         .sync
-        .put_vault_person(vault, editor.account, Role::Editor)
+        .put_vault_person(vault, editor.account, Role::Editor, ShownAs::default())
         .await
         .unwrap();
     admin.pass().await;
@@ -2341,8 +2360,16 @@ async fn someone_added_before_the_key_waits_gets_it_once_the_person_took_it() {
     let added = joined(&world.server, account, "dev_added", world.dir.path()).await;
     held.pass().await;
     let shown = held.keys.fingerprint(account).await.unwrap();
-    held.keys.words_compared(account, shown.ik).await.unwrap();
-    assert!(held.keys.confirm_once_read(world.team, account).await.unwrap());
+    held.keys
+        .words_compared(account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
+    assert!(
+        held.keys
+            .confirm_once_read(world.team, account, ShownAs::default())
+            .await
+            .unwrap()
+    );
     the_owner_rotates(&world).await;
     assert_eq!(access(held).await, Some(TeamAccess::CompareWords));
     added.pass().await;
@@ -2370,7 +2397,12 @@ async fn a_restored_team_s_rotation_waits_for_the_version_behind_the_owner_s_key
         let recovery_key = editor.genesis().await;
         editor.pass().await;
         world.owner.pass().await;
-        world.owner.keys.confirm_member(world.team, account).await.unwrap();
+        world
+            .owner
+            .keys
+            .confirm_member(world.team, account, ShownAs::default())
+            .await
+            .unwrap();
         world.viewer = editor;
         let (admin, editor) = (&world.editor, &world.viewer);
         an_admin_and_an_editor(&world).await;
@@ -2405,7 +2437,11 @@ async fn a_restored_team_s_rotation_waits_for_the_version_behind_the_owner_s_key
         assert_eq!(version(), None, "the editor's device wrote its own: {case}");
         let refused = editor.keys.rotate_team(world.team, Vec::new()).await.unwrap_err();
         assert_eq!(refused.code(), "sync.team_library.key_stopped", "{case}");
-        let refused = editor.keys.confirm_member(world.team, admin.account).await.unwrap_err();
+        let refused = editor
+            .keys
+            .confirm_member(world.team, admin.account, ShownAs::default())
+            .await
+            .unwrap_err();
         assert_eq!(refused.code(), "sync.team_library.key_stopped", "{case}");
         assert_eq!(version(), None, "{case}");
 

@@ -9,7 +9,7 @@ use tablepro_keys::keys::{AccountKeys, Ed25519Public, Ed25519Seed};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::trust::{PinHow, Replaced};
 use tablepro_sync::api::ids::{KindName, ScopeName};
-use tablepro_sync::api::key_flows::{Acceptance, AccountFlows, KeyNoticeKind, ScannedCode};
+use tablepro_sync::api::key_flows::{Acceptance, AccountFlows, KeyNoticeKind, ScannedCode, ShownAs};
 use tablepro_sync::api::state::{KeyObjectRow, KeyPinRow, Row, RowKey};
 use tablepro_sync::keys::{IkStanding, PinChange};
 use tablepro_sync_testing::FakeServer;
@@ -93,7 +93,11 @@ async fn device() -> Device {
 
 async fn compared(device: &Device, account: AccountId) {
     let shown = device.service.fingerprint(account).await.unwrap();
-    device.service.words_compared(account, shown.ik).await.unwrap();
+    device
+        .service
+        .words_compared(account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
 }
 
 async fn offer(device: &Device, scope: ScopeName, certificate: &AccountCertificate) -> Result<PinChange, String> {
@@ -279,14 +283,19 @@ async fn an_unendorsed_change_opens_an_alert_that_re_confirming_closes_only_for_
     let someone_else = Ed25519Seed::generate().unwrap().public().unwrap();
     let refused = device
         .service
-        .accept_key_change(member.account, someone_else, Acceptance::Compared)
+        .accept_key_change(member.account, someone_else, Acceptance::Compared, ShownAs::default())
         .await
         .unwrap_err();
     assert_eq!(refused.code(), "sync.unknown");
 
     device
         .service
-        .accept_key_change(member.account, reset.ik.public().unwrap(), Acceptance::WithoutComparing)
+        .accept_key_change(
+            member.account,
+            reset.ik.public().unwrap(),
+            Acceptance::WithoutComparing,
+            ShownAs::default(),
+        )
         .await
         .unwrap();
 
@@ -409,18 +418,24 @@ async fn fingerprints_are_six_words_and_a_qr_code_a_scan_of_which_counts_as_a_co
     assert!(words.qr.starts_with("TPF1:"));
     let own = device.service.own_fingerprint().await.unwrap();
     assert_ne!(own, words);
-    let scanned = device.service.compare_qr(member.account, code_of_no_one()).await;
+    let scanned = device
+        .service
+        .compare_qr(member.account, code_of_no_one(), ShownAs::default())
+        .await;
     assert_eq!(scanned.unwrap(), ScannedCode::Differs);
     let differed = device.pin(member.account).await.unwrap();
     assert_eq!((differed.how, differed.alert), (PinHow::FirstUse, true));
-    let scanned = device.service.compare_qr(member.account, words.qr).await;
+    let scanned = device
+        .service
+        .compare_qr(member.account, words.qr, ShownAs::default())
+        .await;
     assert_eq!(scanned.unwrap(), ScannedCode::Matches);
     let matched = device.pin(member.account).await.unwrap();
     assert_eq!((matched.how, matched.alert), (PinHow::Compared, false));
     assert_eq!(
         device
             .service
-            .compare_qr(member.account, "TPF1:not-base32".to_owned())
+            .compare_qr(member.account, "TPF1:not-base32".to_owned(), ShownAs::default())
             .await
             .unwrap_err()
             .code(),
@@ -628,7 +643,12 @@ async fn a_comparison_goes_on_through_an_endorsed_replace_and_ends_with_an_unend
     let alerted = device.pin(member.account).await.unwrap();
     device
         .service
-        .accept_key_change(member.account, reset.ik.public().unwrap(), Acceptance::WithoutComparing)
+        .accept_key_change(
+            member.account,
+            reset.ik.public().unwrap(),
+            Acceptance::WithoutComparing,
+            ShownAs::default(),
+        )
         .await
         .unwrap();
     let accepted = device.pin(member.account).await.unwrap();
@@ -657,10 +677,17 @@ async fn words_compared_count_only_for_the_key_shown_and_with_no_alert_open() {
     let shown = device.service.fingerprint(member.account).await.unwrap();
     offer(&device, scope, &member.replace(2, &next)).await.unwrap();
 
-    let late = device.service.words_compared(member.account, shown.ik).await;
+    let late = device
+        .service
+        .words_compared(member.account, shown.ik, ShownAs::default())
+        .await;
     let how = device.pin(member.account).await.unwrap().how;
     let shown = device.service.fingerprint(member.account).await.unwrap();
-    device.service.words_compared(member.account, shown.ik).await.unwrap();
+    device
+        .service
+        .words_compared(member.account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
     let compared = device.pin(member.account).await.unwrap().how;
 
     assert_eq!(late.unwrap_err().code(), "sync.unknown");
@@ -674,13 +701,74 @@ async fn words_compared_count_only_for_the_key_shown_and_with_no_alert_open() {
         ik: Ed25519Seed::generate().unwrap(),
     };
     offer(&device, scope, &reset.certificate(2)).await.unwrap();
-    let alerted = device.service.words_compared(other.account, shown.ik).await;
+    let alerted = device
+        .service
+        .words_compared(other.account, shown.ik, ShownAs::default())
+        .await;
     assert_eq!(alerted.unwrap_err().code(), "sync.unknown");
     assert_eq!(device.pin(other.account).await.unwrap().how, PinHow::FirstUse);
 
     let own = device.service.own_fingerprint().await.unwrap();
-    let own = device.service.words_compared(device.account, own.ik).await;
+    let own = device
+        .service
+        .words_compared(device.account, own.ik, ShownAs::default())
+        .await;
     assert_eq!(own.unwrap_err().code(), "sync.not_allowed");
+}
+
+fn ana() -> ShownAs {
+    ShownAs {
+        name: Some("Ana".to_owned()),
+        email: Some("ana@example.com".to_owned()),
+    }
+}
+
+// The name stays with the comparison it was made under: an accepted key change nobody compared, or words that differ,
+// take it away.
+#[tokio::test]
+async fn the_name_someone_was_compared_under_goes_with_the_comparison() {
+    let device = device().await;
+    let scope = team();
+    let member = Member::new();
+    offer(&device, scope, &member.certificate(1)).await.unwrap();
+    let words = device.service.fingerprint(member.account).await.unwrap();
+    assert_eq!(words.compared_as, None);
+
+    let compared_as = async || device.service.fingerprint(member.account).await.unwrap().compared_as;
+    let scan = device.service.compare_qr(member.account, words.qr, ana()).await;
+    assert_eq!(scan.unwrap(), ScannedCode::Matches);
+    assert_eq!(compared_as().await, Some(ana()));
+    let names = device.service.compared_names().await.unwrap();
+    assert_eq!(names, [(member.account, ana())]);
+    device
+        .service
+        .account_words_differ(member.account, words.ik)
+        .await
+        .unwrap();
+    assert_eq!(compared_as().await, None);
+
+    device
+        .service
+        .words_compared(member.account, words.ik, ana())
+        .await
+        .unwrap();
+    for (av, how, kept) in [
+        (2, Acceptance::Compared, Some(ana())),
+        (3, Acceptance::WithoutComparing, None),
+    ] {
+        let reset = Member {
+            account: member.account,
+            ik: Ed25519Seed::generate().unwrap(),
+        };
+        offer(&device, scope, &reset.certificate(av)).await.unwrap();
+        let offered = reset.ik.public().unwrap();
+        device
+            .service
+            .accept_key_change(member.account, offered, how, ana())
+            .await
+            .unwrap();
+        assert_eq!(compared_as().await, kept);
+    }
 }
 
 // The camera was pointed at the wrong screen: that says nothing about the person on the row.
@@ -695,8 +783,16 @@ async fn a_scanned_code_of_this_account_or_of_someone_else_records_nothing() {
     let own = device.service.own_fingerprint().await.unwrap();
     let others = device.service.fingerprint(other.account).await.unwrap();
 
-    let own = device.service.compare_qr(member.account, own.qr).await.unwrap();
-    let someone = device.service.compare_qr(member.account, others.qr).await.unwrap();
+    let own = device
+        .service
+        .compare_qr(member.account, own.qr, ShownAs::default())
+        .await
+        .unwrap();
+    let someone = device
+        .service
+        .compare_qr(member.account, others.qr, ShownAs::default())
+        .await
+        .unwrap();
 
     assert_eq!(own, ScannedCode::Own);
     assert_eq!(someone, ScannedCode::Someone(other.account));
@@ -721,8 +817,14 @@ async fn a_match_never_makes_a_retired_key_compared() {
     device.put(vec![Row::KeyPin(retired.clone())]).await;
     let shown = device.service.fingerprint(member.account).await.unwrap();
 
-    let read = device.service.words_compared(member.account, shown.ik).await;
-    let scanned = device.service.compare_qr(member.account, shown.qr).await;
+    let read = device
+        .service
+        .words_compared(member.account, shown.ik, ShownAs::default())
+        .await;
+    let scanned = device
+        .service
+        .compare_qr(member.account, shown.qr, ShownAs::default())
+        .await;
 
     assert_eq!(read.unwrap_err().code(), "sync.unknown");
     assert_eq!(scanned.unwrap_err().code(), "sync.unknown");
@@ -749,7 +851,10 @@ async fn words_that_differ_keep_the_account_under_an_alert_until_a_comparison_ma
     let change = device.service.key_change(member.account).await.unwrap();
     offer(&device, scope, &member.replace(2, &next)).await.unwrap();
     let replaced = device.pin(member.account).await.unwrap();
-    let late = device.service.words_compared(member.account, shown.ik).await;
+    let late = device
+        .service
+        .words_compared(member.account, shown.ik, ShownAs::default())
+        .await;
     // An approval's merge raises one for each alert it opens. Only the person compared is settled.
     let [settled, other] =
         [member.account, Member::new().account].map(|account| KeyNoticeKind::KeysChanged { account });
@@ -797,11 +902,19 @@ async fn words_that_differ_give_way_to_other_keys_on_offer() {
         .unwrap();
 
     offer(&device, scope, &reset.certificate(2)).await.unwrap();
-    let pinned = device.service.words_compared(member.account, shown.ik).await;
+    let pinned = device
+        .service
+        .words_compared(member.account, shown.ik, ShownAs::default())
+        .await;
     let change = device.service.key_change(member.account).await.unwrap().unwrap();
     device
         .service
-        .accept_key_change(member.account, change.offered_ik, Acceptance::Compared)
+        .accept_key_change(
+            member.account,
+            change.offered_ik,
+            Acceptance::Compared,
+            ShownAs::default(),
+        )
         .await
         .unwrap();
     let accepted = device.pin(member.account).await.unwrap();
@@ -831,7 +944,12 @@ async fn an_accepted_alert_retires_the_old_ik_just_past_what_the_device_pinned()
 
     device
         .service
-        .accept_key_change(member.account, reset.ik.public().unwrap(), Acceptance::Compared)
+        .accept_key_change(
+            member.account,
+            reset.ik.public().unwrap(),
+            Acceptance::Compared,
+            ShownAs::default(),
+        )
         .await
         .unwrap();
     let pin = device.pin(member.account).await.unwrap();

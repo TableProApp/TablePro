@@ -45,11 +45,17 @@ internal sealed partial class Workbench
     // service already open, since the team scopes run whatever the provider.
     public SyncApprovals Approvals => _approvals ??= OpenApprovals();
 
-    // The plan's team_library and a sign-in, which every team view asks first.
-    public bool TeamLibraryAvailable => SignInSession is not null && Gate(PlanFeatures.TeamLibrary) is null;
+    // Which every team view asks first. Once the plan ended the teams stay to read, each of them paused.
+    public bool TeamLibraryAvailable => TeamLibraryAccess != TeamLibraryAccess.Hidden;
 
-    // Reads the teams again while the plan holds them, and only the conflicts while it does not, since personal ones need
-    // just a sign-in (core ADR 0104); another sign-in clears them first. A view opens the service to read; a sync event
+    private TeamLibraryAccess TeamLibraryAccess => TeamLibraryGate.Of(
+        AccountStatus,
+        _readAccount?.Access(PlanFeatures.TeamLibrary),
+        _readAccount?.AnswerStandsUntil,
+        DateTimeOffset.UtcNow);
+
+    // Reads the teams again while they show, and only the conflicts while they do not, since personal ones need just a
+    // sign-in (core ADR 0104); another sign-in clears them first. A view opens the service to read; a sync event
     // reads only from one already open, since a failed open raises another event.
     public void RefreshTeamLibrary(bool open = true)
     {
@@ -72,7 +78,11 @@ internal sealed partial class Workbench
 
     private TeamLibraryModel OpenTeamLibrary()
     {
-        var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession, StepUp);
+        var library = new TeamLibraryModel(
+            () => Sync.GetTeamCallsAsync(),
+            () => SignInSession,
+            StepUp,
+            () => TeamLibraryAccess != TeamLibraryAccess.Full);
         library.Changed += (_, _) =>
         {
             if (library.Owner is not null)

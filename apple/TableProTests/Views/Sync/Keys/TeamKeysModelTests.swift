@@ -141,8 +141,8 @@ struct TeamKeysModelTests {
 
         #expect(confirmed)
         #expect(service.calls == [
-            .wordsMatch(account: F.ana, ik: "their-ik"),
-            .confirm(team: F.teamID, account: F.ana),
+            .wordsMatch(account: F.ana, ik: "their-ik", shownAs: ana.shownAs),
+            .confirm(team: F.teamID, account: F.ana, shownAs: ana.shownAs),
         ])
         #expect(service.read { $0.loads } == loads + 1)
         #expect(model.work == nil)
@@ -157,7 +157,7 @@ struct TeamKeysModelTests {
         let confirmed = await model.confirm(F.member(F.ana, status: .awaitingConfirmation), shown: shown)
 
         #expect(!confirmed)
-        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik")])
+        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik", shownAs: ShownAsInfo(name: nil, email: nil))])
     }
 
     @Test("Words that don't match are saved for the keys shown, and the member is read again")
@@ -173,6 +173,17 @@ struct TeamKeysModelTests {
         #expect(service.read { $0.loads } == loads + 1)
     }
 
+    @Test("Someone compared under another name is shown as both")
+    func namesWhomTheWordsWereComparedWith() {
+        let text = TeamKeysPresentation.renamedText(
+            from: ShownAsInfo(name: "Ana", email: "ana@example.com"),
+            to: ShownAsInfo(name: "Ana", email: "bo@example.com")
+        )
+
+        #expect(text.contains("Ana (ana@example.com)"))
+        #expect(text.contains("Ana (bo@example.com)"))
+    }
+
     @Test("A member who can't share the team key only settles their own comparison")
     func memberOnlySettlesTheWords() async {
         let model = model(role: .member)
@@ -180,7 +191,7 @@ struct TeamKeysModelTests {
 
         await model.confirm(F.member(F.ana, status: .wordsDiffer), shown: shown)
 
-        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik")])
+        #expect(service.calls == [.wordsMatch(account: F.ana, ik: "their-ik", shownAs: ShownAsInfo(name: nil, email: nil))])
     }
 
     @Test("A confirmation another admin made first says so and still reloads")
@@ -207,7 +218,7 @@ struct TeamKeysModelTests {
 
         #expect(service.calls == [
             .accept(account: F.bo, offeredIk: "new-ik", compared: true),
-            .confirm(team: F.teamID, account: F.bo),
+            .confirm(team: F.teamID, account: F.bo, shownAs: bo.shownAs),
         ])
     }
 
