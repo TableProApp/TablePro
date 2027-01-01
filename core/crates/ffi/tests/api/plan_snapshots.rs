@@ -56,10 +56,8 @@ async fn a_plan_finds_the_earlier_ones_of_its_shape_and_keeps_every_line() {
 
     let same = plans_like("SELECT * FROM people, orders WHERE id = 42", Some(second));
     let listed = history.plan_snapshots(session.clone(), same, 50).await.unwrap();
-    assert_eq!(
-        listed.iter().map(|plan| plan.id.clone()).collect::<Vec<_>>(),
-        [first.clone()]
-    );
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, first);
     assert_eq!(
         history.plan_snapshot_raw_text(first).await.unwrap().as_deref(),
         Some(scans)
