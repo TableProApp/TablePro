@@ -24,6 +24,8 @@ pub struct SyncStep {
     pub action: SyncAction,
     pub plan: DdlPlan,
     pub review: ChangeReview,
+    /// Whether the step drops a table that another one points at.
+    pub drops_a_parent: bool,
 }
 
 /// Why a sync leaves a table as it is.
@@ -92,15 +94,11 @@ impl SchemaSyncPlan {
             return String::new();
         }
         let guard = ddl.script_guard();
-        let statements = ddl_plan::script(sync_statements(&self.plans(), guard).iter().map(String::as_str));
+        let statements = ddl_plan::script(sync_statements(&self.steps, guard).iter().map(String::as_str));
         match guard {
             ScriptGuard::Transaction { open, close } => format!("{open}\n\n{statements}\n\n{close}"),
             ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::StatementsAlone => statements,
         }
-    }
-
-    fn plans(&self) -> Vec<&DdlPlan> {
-        self.steps.iter().map(|step| &step.plan).collect()
     }
 
     /// Whether the script undoes all of itself when a statement fails.
@@ -108,7 +106,7 @@ impl SchemaSyncPlan {
         match ddl.script_guard() {
             ScriptGuard::None | ScriptGuard::StatementsAlone => false,
             ScriptGuard::Transaction { .. } => true,
-            ScriptGuard::ForeignKeysOff => is_noted(&self.plans()),
+            ScriptGuard::ForeignKeysOff => is_noted(self.steps.iter().map(|step| &step.plan)),
         }
     }
 }

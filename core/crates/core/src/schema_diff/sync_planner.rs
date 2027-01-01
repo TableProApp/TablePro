@@ -383,6 +383,13 @@ impl<'a> Round<'a> {
                 Ok(plan) => {
                     let review = ChangeReview::drop_table(&current.table, &plan);
                     self.push(&current.table, SyncAction::Drop, plan, review);
+                    let pointed_at = current
+                        .inbound_foreign_keys
+                        .iter()
+                        .any(|key| key.table != current.table);
+                    if let Some(step) = self.steps.last_mut() {
+                        step.drops_a_parent = pointed_at;
+                    }
                     self.record_keys(current, &current.foreign_keys, &[]);
                 }
                 Err(error) => {
@@ -474,6 +481,7 @@ impl<'a> Round<'a> {
             action,
             plan,
             review,
+            drops_a_parent: false,
         });
     }
 

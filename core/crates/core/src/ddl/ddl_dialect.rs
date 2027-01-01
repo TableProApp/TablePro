@@ -12,7 +12,7 @@ use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, ObjectKind, TableRef};
 use crate::write_ledger::WriteAtomicity;
 
-/// What a script says around its statements.
+/// What the script of a schema sync says around its statements.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptGuard {
     None,

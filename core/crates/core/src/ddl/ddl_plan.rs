@@ -90,7 +90,7 @@ impl DdlPlan {
     /// rebuild that is copied and run elsewhere has to bring the
     /// transaction the app gives it.
     pub fn script_statements(&self) -> Vec<String> {
-        super::script_statements(&[self])
+        super::script_statements(self)
     }
 
     /// Schema statements have no row count to prove. The precondition
