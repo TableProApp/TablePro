@@ -101,9 +101,9 @@ public sealed class SyncApprovalItemsTests
 
         Assert.Equal(
             [
-                ApprovalLabel.Type, ApprovalLabel.UserName, ApprovalLabel.Authentication, ApprovalLabel.DatabaseIndex,
-                ApprovalLabel.SshTunnel, ApprovalLabel.SshHost, ApprovalLabel.RemoteFile, ApprovalLabel.TunnelMethod,
-                ApprovalLabel.SsmTarget, ApprovalLabel.Encryption, ApprovalLabel.CaCertificate,
+                ApprovalLabel.Type, ApprovalLabel.Host, ApprovalLabel.UserName, ApprovalLabel.Authentication,
+                ApprovalLabel.DatabaseIndex, ApprovalLabel.SshTunnel, ApprovalLabel.SshHost, ApprovalLabel.RemoteFile,
+                ApprovalLabel.TunnelMethod, ApprovalLabel.SsmTarget, ApprovalLabel.Encryption, ApprovalLabel.CaCertificate,
             ],
             item.Rows.Select(row => row.Label));
     }
