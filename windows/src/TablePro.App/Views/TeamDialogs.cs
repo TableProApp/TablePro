@@ -266,8 +266,10 @@ internal static class TeamDialogs
         dialog.CloseButtonText = Strings.Get("Cancel");
         if (!question.CanUpload)
         {
-            dialog.Content = KeyDialogs.Paragraph(Strings.Get("TeamSignOutUnreadable"));
-            dialog.PrimaryButtonText = Strings.Get("TeamSignOutDiscard");
+            dialog.Content = KeyDialogs.Paragraph(question.Names is { } lost
+                ? Strings.Format("TeamSignOutLost", Strings.ListAnd(lost))
+                : Strings.Get("TeamSignOutUnreadable"));
+            dialog.PrimaryButtonText = Strings.Get(question.AreLost ? "AccountSignOut" : "TeamSignOutDiscard");
             dialog.DefaultButton = ContentDialogButton.Close;
             return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
                 ? TeamSignOutAnswer.Discard

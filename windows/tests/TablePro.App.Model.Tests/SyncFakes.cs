@@ -621,7 +621,7 @@ internal sealed partial class FakeTeamCalls : ITeamCalls
         Owner ??= OwnerAfterSyncNow;
         if (answer.IsCompletedSuccessfully && UploadSends)
         {
-            Unsent.Clear();
+            Unsent.RemoveAll(edit => !TeamLibraryModel.IsLost(edit));
         }
 
         return answer;

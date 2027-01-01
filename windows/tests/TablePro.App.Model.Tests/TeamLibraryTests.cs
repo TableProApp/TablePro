@@ -219,6 +219,29 @@ public sealed class TeamLibraryTests
     }
 
     [Fact]
+    public async Task SignOutUploadsWhatATeamCanTakeAndThenAsksAboutTheLostOnes()
+    {
+        var item = new TeamItemRef(TeamItemKind.Connection, "C-1");
+        _calls.Unsent.Add(new UnsentTeamEdit("lost", item, "Shop", false, UnsentTeamEditState.Refused,
+            "sync.team_library.unknown_team"));
+        _calls.Unsent.Add(new UnsentTeamEdit(Team, item, "Orders", false, UnsentTeamEditState.Pending, null));
+        var asked = new List<TeamSignOutQuestion>();
+        var answers = new Queue<TeamSignOutAnswer>([TeamSignOutAnswer.Upload, TeamSignOutAnswer.Cancel]);
+
+        var proceed = await TeamSignOut.SettleUnsentAsync(_calls, _calls.Owner!, question =>
+        {
+            asked.Add(question);
+            return Task.FromResult(answers.Dequeue());
+        });
+
+        Assert.False(proceed);
+        Assert.Equal([true, false], asked.Select(question => question.CanUpload));
+        Assert.Equal(["Shop"], asked[1].Names!);
+        Assert.True(asked[1].AreLost);
+        Assert.Null(asked[1].UploadFailure);
+    }
+
+    [Fact]
     public async Task ADiscardChosenUnderOneOwnerDiscardsNothingOnceAnotherShows()
     {
         var library = Library();
