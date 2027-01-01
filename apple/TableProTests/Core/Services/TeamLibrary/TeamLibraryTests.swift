@@ -357,6 +357,30 @@ struct TeamLibraryTests {
         #expect(fixture.library.editableTeamIDs.isEmpty == lastAnswer.isEmpty)
     }
 
+    @Test("A plan that ended while this Mac was offline leaves the library to read until the 14 days are over, also after a restart")
+    func endedWhileOffline() async throws {
+        let start = Date()
+        let clock = OSAllocatedUnfairLock(initialState: start)
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
+        let fixture = try await TeamLibraryFixture(engine: engine, now: { clock.withLock { $0 } })
+        try await fixture.start()
+        await fixture.account.server.set { $0.entitlementLifetime = 4 * 24 * 60 * 60 }
+        _ = await fixture.account.services.refreshEntitlement()
+        await fixture.account.server.set { $0.isOffline = true }
+
+        clock.withLock { $0 = start.addingTimeInterval(6 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        fixture.relaunch()
+        fixture.library.start()
+        try await waitUntil { !fixture.library.content.connections.isEmpty }
+        #expect(fixture.library.editableTeamIDs.isEmpty)
+
+        clock.withLock { $0 = start.addingTimeInterval(15 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { fixture.library.content == .empty }
+        #expect(engine.deletes == 0)
+    }
+
     @Test("After the plan ended a team this account left shows nothing, though its unsent edit is kept and listed")
     func endedPlanHidesALeftTeam() async throws {
         let fixture = try await endedPlan()

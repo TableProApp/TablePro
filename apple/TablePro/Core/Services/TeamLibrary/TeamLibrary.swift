@@ -759,8 +759,8 @@ internal final class TeamLibrary: ObservableObject {
         switch access {
         case .available: true
         // A Mac over the device limit reads as one without the feature, though no plan ended.
-        case .notIncluded: state.entitlement != nil && !state.isPastDeviceLimit
-        case .expired, .refreshFailed, .signedOut, .interactiveSignInRequired: false
+        case .notIncluded, .expired, .refreshFailed: state.answerStands && !state.isPastDeviceLimit
+        case .signedOut, .interactiveSignInRequired: false
         }
     }
 

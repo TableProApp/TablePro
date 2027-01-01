@@ -21,6 +21,8 @@ internal struct AccountState: Equatable, Sendable {
     var serverLicense: AccountServerLicense?
     // The core's gate for each feature, as it answered at the last change.
     var features: [ProFeature: ProFeatureAccess] = [:]
+    // The server's last answer still stands, so what a plan that ended left here shows. False says nothing about the plan.
+    var answerStands = false
     // The plan code the server's catalog says unlocks each feature, which a gate names.
     var plans: [ProFeature: String] = [:]
     // When this Mac last heard from the server that the entitlement holds.
