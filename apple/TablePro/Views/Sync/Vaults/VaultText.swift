@@ -815,7 +815,7 @@ internal enum VaultText {
     }
 
     // Of a new vault. Not found is the team here, never the vault.
-    static func makeFailure(_ error: any Error, mayExist: Bool) -> String? {
+    @MainActor static func makeFailure(_ error: any Error, mayExist: Bool) -> String? {
         var reason = failure(error, naming: true)
         if case .Failed(let info)? = error as? CoreError, info.code == "sync.not_found" {
             reason = String(localized: "The team takes no new vault, or you're no longer in it.")
