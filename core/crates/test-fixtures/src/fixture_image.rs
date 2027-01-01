@@ -161,12 +161,12 @@ impl FixtureImage {
     };
 
     pub const ETCD: Self = Self {
-        name: "bitnami/etcd",
-        tag: "3.6",
+        name: "quay.io/coreos/etcd",
+        tag: "v3.6.18",
     };
     pub const ETCD_3_5: Self = Self {
-        name: "bitnami/etcd",
-        tag: "3.5",
+        name: "quay.io/coreos/etcd",
+        tag: "v3.5.37",
     };
     pub const KAFKA: Self = Self {
         name: "apache/kafka",

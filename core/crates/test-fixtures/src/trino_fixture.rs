@@ -103,7 +103,15 @@ impl TrinoFixture {
         loop {
             let attempt = info(&self.host, self.http_port);
             let last_reply = match tokio::time::timeout(READY_ATTEMPT, attempt).await {
-                Ok(Ok(reply)) if started(&reply) => return Ok(()),
+                Ok(Ok(reply)) if started(&reply) => {
+                    // A started coordinator is not enough: a catalog query fails
+                    // with "No nodes available" until a worker has registered.
+                    match tokio::time::timeout(READY_ATTEMPT, query_runs(&self.host, self.http_port)).await {
+                        Ok(true) => return Ok(()),
+                        Ok(false) => "the coordinator started, but no worker runs a query yet".to_owned(),
+                        Err(_) => format!("no query answer within {} seconds", READY_ATTEMPT.as_secs()),
+                    }
+                }
                 Ok(Ok(reply)) => reply_summary(&reply),
                 Ok(Err(error)) => error.to_string(),
                 Err(_) => format!("no reply within {} seconds", READY_ATTEMPT.as_secs()),
@@ -132,11 +140,73 @@ async fn not_ready(container: &ContainerAsync<GenericImage>, reason: String, las
 
 async fn info(host: &str, port: u16) -> std::io::Result<String> {
     let request = format!("GET /v1/info HTTP/1.0\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    round_trip(host, port, &request).await
+}
+
+/// A query that needs a worker: count over a tpch catalog, which a
+/// coordinator cannot answer alone. The table is tiny and always there.
+const READY_QUERY: &str = "SELECT count(*) FROM tpch.tiny.nation";
+/// A cap on statement polls, so a stuck query never loops forever.
+const READY_QUERY_POLLS: usize = 60;
+
+/// Whether `READY_QUERY` runs to the end without an error, over the
+/// Trino statement protocol. The coordinator builds each `nextUri` from
+/// the `Host` header below, so every follow-up is reached on the same
+/// port the fixture mapped.
+async fn query_runs(host: &str, port: u16) -> bool {
+    let post = format!(
+        "POST /v1/statement HTTP/1.0\r\nHost: {host}:{port}\r\nX-Trino-User: {USER}\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{READY_QUERY}",
+        READY_QUERY.len()
+    );
+    let Ok(mut reply) = round_trip(host, port, &post).await else {
+        return false;
+    };
+    for _ in 0..READY_QUERY_POLLS {
+        if has_error(&reply) {
+            return false;
+        }
+        let Some(path) = next_uri_path(&reply) else {
+            return true;
+        };
+        let get =
+            format!("GET {path} HTTP/1.0\r\nHost: {host}:{port}\r\nX-Trino-User: {USER}\r\nConnection: close\r\n\r\n");
+        reply = match round_trip(host, port, &get).await {
+            Ok(reply) => reply,
+            Err(_) => return false,
+        };
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+async fn round_trip(host: &str, port: u16, request: &str) -> std::io::Result<String> {
     let mut stream = TcpStream::connect((host, port)).await?;
     stream.write_all(request.as_bytes()).await?;
     let mut reply = Vec::new();
     stream.read_to_end(&mut reply).await?;
     Ok(String::from_utf8_lossy(&reply).into_owned())
+}
+
+/// The path of a reply's `nextUri`, without scheme or host, so it is
+/// fetched on the port the fixture reached rather than the address the
+/// coordinator advertises. `None` once the query has no next step.
+fn next_uri_path(reply: &str) -> Option<String> {
+    let after_key = &reply[reply.find("\"nextUri\"")? + "\"nextUri\"".len()..];
+    let after_colon = after_key[after_key.find(':')? + 1..].trim_start();
+    if after_colon.starts_with("null") {
+        return None;
+    }
+    let value = &after_colon[after_colon.find('"')? + 1..];
+    let url = &value[..value.find('"')?];
+    let authority = &url[url.find("://")? + 3..];
+    Some(authority[authority.find('/')?..].to_owned())
+}
+
+/// Whether a statement reply carries a query error, such as "No nodes
+/// available to run query".
+fn has_error(reply: &str) -> bool {
+    reply.contains("\"error\"")
 }
 
 /// `/v1/info` carries `"starting":false` once the coordinator takes
@@ -183,6 +253,23 @@ mod tests {
         assert!(started("HTTP/1.0 200 OK\r\n\r\n{\"starting\": false}"));
         assert!(!started("HTTP/1.0 200 OK\r\n\r\n{\"starting\":true}"));
         assert!(!started("HTTP/1.0 503 Service Unavailable\r\n\r\n"));
+    }
+
+    #[test]
+    fn the_next_uri_path_drops_scheme_and_host() {
+        let reply =
+            "HTTP/1.1 200 OK\r\n\r\n{\"id\":\"q\",\"nextUri\":\"http://127.0.0.1:8080/v1/statement/queued/q/1\"}";
+        assert_eq!(next_uri_path(reply).as_deref(), Some("/v1/statement/queued/q/1"));
+        assert_eq!(next_uri_path("{\"stats\":{\"state\":\"FINISHED\"}}"), None);
+        assert_eq!(next_uri_path("{\"nextUri\":null}"), None);
+    }
+
+    #[test]
+    fn an_error_reply_is_seen() {
+        assert!(has_error(
+            "{\"error\":{\"message\":\"No nodes available to run query\"}}"
+        ));
+        assert!(!has_error("{\"stats\":{\"state\":\"FINISHED\"},\"data\":[[25]]}"));
     }
 
     #[test]
