@@ -394,7 +394,7 @@ impl ServiceSync {
         let local = self.team_local(scope).await?;
         unsent.retain(|envelope| {
             let mut left = local.left_passwords.iter().flat_map(|password| &password.envelopes);
-            !left.any(|left| left.id == envelope.id)
+            !left.any(|left| left.id == envelope.id && left.fields == envelope.fields)
         });
         if unsent.is_empty() {
             return Ok(());

@@ -21,6 +21,7 @@ use super::super::{ServiceSync, begin};
 use super::left::follow_reseal;
 use super::plan::changes_secrets;
 use super::publish::Writer;
+use super::writes;
 use crate::adapters::envelopes::team_envelope_of;
 use crate::api::control::ConflictChoice;
 use crate::api::error::SyncError;
@@ -632,7 +633,8 @@ impl ServiceSync {
         if self.readable().is_err() {
             return Ok(());
         }
-        self.settle_left_passwords(scope, true).await?;
+        let role = self.scope_row(scope).await?.and_then(|row| row.role);
+        self.settle_left_passwords(scope, writes(role)).await?;
         self.settle_unsent_envelopes(scope, None).await?;
         let held = self.team_envelopes(scope).await?;
         if held.is_empty() {
