@@ -1235,6 +1235,25 @@ mod tests {
         assert_eq!(status.feature_access(FEATURE, Utc::now()), FeatureAccess::Available);
     }
 
+    // A plan that ends inside the 14 days: the app still shows what it left until they are over.
+    #[tokio::test]
+    async fn a_restart_after_a_plan_ended_early_still_knows_how_long_the_answer_stands() {
+        let dir = tempfile::tempdir().expect("a temporary directory");
+        let issued = Utc::now() - TimeDelta::days(6);
+        let mut claims = claims(issued, TimeDelta::days(4), &[FEATURE]);
+        claims.mid = machine().as_str().to_owned();
+        keep(dir.path(), Some(sign(&claims))).await;
+        let account = account(dir.path(), Keyring::holding(Some("refresh")));
+
+        account.restore().await;
+
+        let status = account.status().borrow().clone();
+        let now = Utc::now();
+        assert_eq!(status.feature_access(FEATURE, now), FeatureAccess::Expired);
+        let until = status.answer_stands_until(now).map(|at| at.timestamp());
+        assert_eq!(until, Some((issued + TimeDelta::days(14)).timestamp()));
+    }
+
     #[tokio::test]
     async fn a_kept_entitlement_that_expired_restores_as_expired() {
         let dir = tempfile::tempdir().expect("a temporary directory");

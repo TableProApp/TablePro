@@ -259,6 +259,16 @@ impl AccountService {
         self.status.borrow().feature_access(&feature, Utc::now()).into()
     }
 
+    // Until when an app shows what a plan that ended left on this device: 14 days from the last entitlement the server
+    // gave, covered or not, or an offline file's own end. Asked at each check, as no signal comes when the clock moves.
+    // None is not "ended": it is also a sign-in with no answer yet, or a clock that is behind.
+    pub fn answer_stands_until_secs(&self) -> Option<i64> {
+        self.status
+            .borrow()
+            .answer_stands_until(Utc::now())
+            .map(|at| at.timestamp())
+    }
+
     // The plan code (`starter`, `team`) of the smallest plan the server's catalog says unlocks the feature, for a gate
     // to name. None on a company server, before the catalog is read, or for a code no plan unlocks.
     pub fn plan_for(&self, feature: String) -> Option<String> {

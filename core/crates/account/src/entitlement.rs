@@ -210,8 +210,8 @@ impl Entitlement {
     }
 
     // How long what the server said last stands without another answer. `exp` comes sooner where a plan ends inside that
-    // time, which takes its features and not what they left here. None while the clock is behind the answer, so setting
-    // it back wins no time.
+    // time, which takes its features and not what they left here. None while the clock is more than five minutes behind
+    // the answer. A clock held inside the 14 days isn't noticed, as with `exp`.
     pub fn stands_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
         let issued_at = DateTime::from_timestamp(self.claims.iat, 0).filter(|at| *at <= now + NOT_BEFORE_LEEWAY)?;
         match self.claims.offline {

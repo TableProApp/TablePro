@@ -17,9 +17,6 @@ pub struct AccountStatusInfo {
     pub features: Vec<String>,
     pub licenses: Vec<LicenseInfo>,
     pub entitlement_expires_at_secs: Option<i64>,
-    // Until when an app shows what a plan that ended left on this device: 14 days from the server's last answer, whatever
-    // it said. None without an answer, or while the clock is behind it.
-    pub answer_stands_until_secs: Option<i64>,
     // The entitlement came from an offline file. A signed-in machine can import one too, so the state does not say.
     pub offline_file: bool,
     // The sign-in's id in this process; another sign-in or launch, even of the same account, has another. None signed out.
@@ -293,7 +290,6 @@ impl AccountStatusInfo {
             AccountStatus::Offline(_) => (AccountStateTag::Offline, None),
         };
         let claims = status.entitlement().map(tablepro_account::Entitlement::claims);
-        let now = Utc::now();
         Self {
             state,
             account_id: claims.map(|claims| claims.sub.clone()),
@@ -301,15 +297,11 @@ impl AccountStatusInfo {
             name: claims
                 .map(|claims| claims.account.name.clone())
                 .filter(|name| !name.trim().is_empty()),
-            features: status.features(now),
+            features: status.features(Utc::now()),
             licenses: claims
                 .map(|claims| claims.licenses.iter().map(LicenseInfo::from).collect())
                 .unwrap_or_default(),
             entitlement_expires_at_secs: status.entitlement().map(|it| it.expires_at().timestamp()),
-            answer_stands_until_secs: status
-                .entitlement()
-                .and_then(|it| it.stands_until(now))
-                .map(|at| at.timestamp()),
             offline_file: claims.is_some_and(|claims| claims.offline),
             session_id: signed_in.and_then(|signed_in| signed_in.session_id.clone()),
             problem: signed_in
@@ -486,7 +478,6 @@ mod tests {
         assert_eq!(info.email.as_deref(), Some(claims.account.email.as_str()));
         assert_eq!(info.features, ["shared_links"]);
         assert_eq!(info.entitlement_expires_at_secs, Some(claims.exp));
-        assert_eq!(info.answer_stands_until_secs, Some(claims.iat + 14 * 24 * 60 * 60));
         assert!(!info.offline_file);
         assert_eq!(info.session_id.as_deref(), Some("0123456789abcdef0123456789abcdef"));
         assert_eq!(
