@@ -342,13 +342,8 @@ async fn a_password_alone_that_the_server_no_longer_takes_is_listed_until_it_goe
                 world.server.set_rotation_due(world.team, false);
                 if !gone {
                     everyone_catches_up(&world).await;
-                    eprintln!("DBG {case} {:?}", world.editor.sync.unsent_team_edits().await.unwrap());
-                    eprintln!(
-                        "DBG {:?}",
-                        world.editor.store.as_ref().unwrap().locals_blocking().unwrap()
-                    );
-                    eprintln!("DBG {:?}", world.row("secret_envelope", &envelope()));
-                    assert_eq!(passwords(&world.owner, &world).await, mine, "{case}");
+                    let left = world.editor.sync.unsent_team_edits().await.unwrap();
+                    assert_eq!(passwords(&world.owner, &world).await, mine, "{case}, {left:?}");
                     assert_eq!(unsent(&world.editor).await, 0, "{case}");
                 }
             }
