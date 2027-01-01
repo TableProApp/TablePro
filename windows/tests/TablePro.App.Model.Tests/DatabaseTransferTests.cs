@@ -186,6 +186,44 @@ public sealed class DatabaseTransferTests
         Assert.Equal((unit, count), SqlImportSummary.Elapsed(TimeSpan.FromSeconds(seconds)));
     }
 
+    [Fact]
+    public void FileBackupNamesKeepKnownSuffixAndSanitizeInvalidCharacters()
+    {
+        var sqlite = new DatabaseEngine("sqlite", "SQLite", DataModel.Relational, null, ["db", "sqlite", "sqlite3"])
+        {
+            BacksUpToFile = true,
+        };
+
+        Assert.Equal([".db", ".sqlite", ".sqlite3"], FileBackupPlan.Extensions(sqlite));
+        Assert.Equal(".db", FileBackupPlan.DefaultExtension(sqlite));
+        Assert.Equal("shop-2026-12-11.sqlite", FileBackupPlan.FileName(@"C:\data\shop.sqlite", "Shop", sqlite, Day, "database"));
+        Assert.Equal("shop_eu-2026-12-11.db", FileBackupPlan.FileName(null, "shop:eu", sqlite, Day, "database"));
+        Assert.Equal("my-2026-12-11.db", FileBackupPlan.FileName(@"C:\data\my.custom", "Shop", sqlite, Day, "database"));
+        Assert.Equal("database-2026-12-11.db", FileBackupPlan.FileName(null, " .. ", sqlite, Day, "database"));
+    }
+
+    [Fact]
+    public void FileBackupAndRestoreErrorsMapByTargetPathAndBusyKind()
+    {
+        var target = @"C:\data\backup.db";
+        var other = @"C:\data\shop.db";
+
+        CoreError Error(string code, string? path, FileIoError? io = null) =>
+            new(code, [code], "msg", null, path) { IoError = io };
+
+        Assert.Equal("BackupErrorOpenInTablePro", FileBackupPlan.BackupErrorKey(Error("driver.file_io", other, FileIoError.ResourceBusy), target));
+        Assert.Equal("BackupErrorMissingFolder", FileBackupPlan.BackupErrorKey(Error("driver.file_not_found", target), target));
+        Assert.Null(FileBackupPlan.BackupErrorKey(Error("driver.file_not_found", other), target));
+        Assert.Equal("BackupErrorPermissionDenied", FileBackupPlan.BackupErrorKey(Error("driver.file_access_denied", target), target));
+
+        Assert.Equal("BackupErrorOpenInTablePro", FileBackupPlan.RestoreErrorKey(Error("driver.file_io", other, FileIoError.ResourceBusy), target));
+        Assert.Equal("RestoreErrorNotADatabase", FileBackupPlan.RestoreErrorKey(Error("driver.not_a_database", target), target));
+        Assert.Null(FileBackupPlan.RestoreErrorKey(Error("driver.not_a_database", other), target));
+        Assert.Null(FileBackupPlan.RestoreErrorKey(Error("driver.not_a_database", "   "), target));
+        Assert.Null(FileBackupPlan.RestoreErrorKey(Error("driver.not_a_database", "bad\0path"), target));
+        Assert.Equal("RestoreErrorKeyRefused", FileBackupPlan.RestoreErrorKey(Error("driver.file_key_refused", target), target));
+    }
+
     private static SqlImportReport Report(SqlImportEnd end, TransactionOutcome transaction) => new(
         end,
         Statements: 12,
