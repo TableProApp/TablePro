@@ -419,9 +419,9 @@ public static class SyncApprovalItems
         var isWhole = record.NewRecord || compared;
         if (isConnection && !isWhole && lookup.Held(record.Record) is { } held && Members(held) is { } copy)
         {
-            var fields = new List<FieldApproval>();
-            Walk(copy, Members(CopyOf(record.Fields, held).ToJsonString()), string.Empty, fields);
-            (whole, isWhole) = (record with { Fields = fields }, true);
+            var changes = new List<FieldApproval>();
+            Walk(copy, Members(CopyOf(record.Fields, held).ToJsonString()), string.Empty, changes);
+            (whole, isWhole) = (record with { Fields = changes }, true);
         }
 
         var type = isConnection ? Pulled(whole, "/type") : null;
