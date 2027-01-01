@@ -17,6 +17,12 @@ struct TeamLibraryDeletionTests {
         TeamLibraryDeletion.Request.Item(teamID: team, reference: TeamLibraryItemRef(kind: kind, id: id))
     }
 
+    private static func unsent(_ id: String) -> UnsentTeamEditInfo {
+        UnsentTeamEditInfo(
+            teamId: TeamLibraryFixture.team, item: TeamLibraryItemRef(kind: .query, id: id), name: nil, deletion: false, state: .pending
+        )
+    }
+
     private static func fixture(answer: Result<TeamPublishInfo, CoreError>? = nil) async throws -> TeamLibraryFixture {
         let acme = TeamLibraryFixture.acme(role: .editor, items: [
             TeamLibraryFixture.connection("A1", name: "Prod"),
@@ -165,20 +171,27 @@ struct TeamLibraryDeletionTests {
         let fixture = try await Self.fixture()
         let all = fixture.library.content.connections
         let acme = all.filter { $0.teamID == TeamLibraryFixture.team }
-        func message(_ connections: [TeamLibraryConnection], _ restores: (String) -> Bool) -> String {
+        func message(_ connections: [TeamLibraryConnection], _ restores: (TeamLibraryDeletion.Request.Item) -> Bool) -> String {
             TeamLibraryDeletion.Request.connections(connections, teamName: { _ in "Acme" }, restores: restores).message
         }
 
         #expect(message([acme[0]]) { _ in true }.hasSuffix("It can be restored from the vault’s deleted items, without its passwords."))
         #expect(message(acme) { _ in true }.hasSuffix("They can be restored from the vault’s deleted items, without their passwords."))
         #expect(message(all) { _ in true }.hasSuffix("They can be restored from each vault’s deleted items, without their passwords."))
-        #expect(message(all) { $0 == Self.otherTeam }.hasSuffix("This can’t be undone."))
+        #expect(message(acme) { $0.reference.id == "b2" }.hasSuffix("This can’t be undone."))
+        #expect(message(all) { $0.teamID == Self.otherTeam }.hasSuffix("This can’t be undone."))
         #expect(message([acme[0]]) { _ in false }.hasSuffix("This can’t be undone."))
     }
 
-    @Test("A query can be restored only by someone who may, while the server keeps versions and the plan takes changes")
+    @Test("A query can be restored only by someone who may, while the server has sealed copies and the plan takes changes")
     func queryComesBackWhereItCan() async throws {
         let fixture = try await Self.fixture()
+        func encryption(_ state: TeamEncryptionState?, inTheClear: Int = 0) {
+            fixture.engine.encryption.update {
+                $0.statuses[TeamLibraryFixture.team] = TeamEncryptionStatus(state: state, access: .ready, waitingItems: inTheClear)
+            }
+        }
+        encryption(.sealed)
         func undoable() async throws -> Bool {
             await fixture.library.refresh()
             let row = TeamLibraryID.row(teamID: TeamLibraryFixture.team, id: "q1")
@@ -195,10 +208,26 @@ struct TeamLibraryDeletionTests {
         }
 
         fixture.engine.versionBook.update { $0.access = .available(canRestore: true, canClear: false, canClearVault: false) }
+        encryption(.sealing)
+        #expect(try await !undoable())
+        encryption(.sealed, inTheClear: 1)
+        #expect(try await !undoable())
+        encryption(.sealed)
+        #expect(try await undoable())
+
+        fixture.engine.hold(unsent: [Self.unsent("Q1")])
+        #expect(try await !undoable())
+        fixture.engine.hold(unsent: [Self.unsent("q2")])
+        #expect(try await undoable())
+        fixture.engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.io"))
+        #expect(try await !undoable())
+        fixture.engine.failUnsentReads(with: nil)
+        #expect(try await undoable())
+
         fixture.engine.hold(statuses: [TeamScopeStatusInfo(
             teamId: TeamLibraryFixture.team, lastSyncedMs: nil, pullOnly: true, writeForbidden: false, problem: nil
         )])
         await fixture.library.refresh()
-        #expect(!fixture.library.restoresDeleted(in: TeamLibraryFixture.team))
+        #expect(!fixture.library.restoresDeleted(TeamLibraryItemRef(kind: .query, id: "q1"), in: TeamLibraryFixture.team))
     }
 }

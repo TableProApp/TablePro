@@ -77,7 +77,7 @@ extension WelcomeViewModel {
         let request = TeamLibraryDeletion.Request.connections(
             connections,
             teamName: { library.teamName(of: $0) },
-            restores: { library.restoresDeleted(in: $0) }
+            restores: { library.restoresDeleted($0.reference, in: $0.teamID) }
         )
         TeamLibraryDeletion.run(request, showConflicts: { [weak self] in
             self?.activeSheet = .teamLibraryConflicts
