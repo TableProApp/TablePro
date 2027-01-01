@@ -564,7 +564,7 @@ public sealed partial class TeamKeysView : UserControl
         _keyCards.MemberButton(model, member, model.MustCompare(member.Account)));
 
     // The person can have left the team since, and then comparing gives them no key.
-    private Task CompareNewestAsync(TeamKeysModel model, NextVersionWait waits)
+    private Task<bool> CompareNewestAsync(TeamKeysModel model, NextVersionWait waits)
     {
         var status = waits.WordsDiffer ? MemberKeyStatus.WordsDiffer : MemberKeyStatus.Alert;
         var listed = model.Member(waits.Person.Account);

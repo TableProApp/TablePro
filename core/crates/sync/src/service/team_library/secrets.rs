@@ -14,12 +14,14 @@ use tablepro_keys::envelope::EnvelopeId;
 use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
 use tablepro_records::record_id::{library_ids_match, parse_envelope_id};
-use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind, TeamLibraryLeft};
+use tablepro_storage::{TeamLibraryEnvelope, TeamLibraryKind, TeamLibraryLeft, TeamLibrarySave};
 
 use super::super::scopes::kind_off;
 use super::super::{ServiceSync, begin};
+use super::left::follow_reseal;
 use super::plan::changes_secrets;
 use super::publish::Writer;
+use super::writes;
 use crate::adapters::envelopes::team_envelope_of;
 use crate::api::control::ConflictChoice;
 use crate::api::error::SyncError;
@@ -631,6 +633,8 @@ impl ServiceSync {
         if self.readable().is_err() {
             return Ok(());
         }
+        let role = self.scope_row(scope).await?.and_then(|row| row.role);
+        self.settle_left_passwords(scope, writes(role)).await?;
         self.settle_unsent_envelopes(scope, None).await?;
         let held = self.team_envelopes(scope).await?;
         if held.is_empty() {
@@ -651,7 +655,7 @@ impl ServiceSync {
         let Ok(version) = self.keys.team_writing_version(team).await else {
             return Ok(());
         };
-        let mut puts = Vec::new();
+        let mut resealed = Vec::new();
         for envelope in unsent {
             let behind = envelope
                 .fields
@@ -684,24 +688,35 @@ impl ServiceSync {
                 .seal_team_envelope(team, id, opened.secret, opened.dest, Some(opened.since))
                 .await
             {
-                Ok(fields) => puts.push(TeamLibraryEnvelope {
-                    id: envelope.id.clone(),
-                    fields,
-                }),
+                Ok(fields) => resealed.push((
+                    envelope.clone(),
+                    TeamLibraryEnvelope {
+                        id: envelope.id.clone(),
+                        fields,
+                    },
+                )),
                 Err(error) => tracing::debug!(
                     code = error.code(),
                     "an unsent team envelope waits for keys that seal it"
                 ),
             }
         }
-        self.write_envelopes(
-            scope,
-            &EnvelopeWrites {
-                puts,
-                ..EnvelopeWrites::default()
-            },
-            None,
-        )
+        if resealed.is_empty() {
+            return Ok(());
+        }
+        let team = scope.wire();
+        self.team_commit_check()?;
+        self.store_write(move |store| {
+            let save = TeamLibrarySave {
+                envelopes: resealed.iter().map(|(_, after)| after.clone()).collect(),
+                ..TeamLibrarySave::default()
+            };
+            store.save_blocking(&team, save, |local| {
+                for (before, after) in &resealed {
+                    follow_reseal(&mut local.left_passwords, before, after);
+                }
+            })
+        })
         .await
     }
 

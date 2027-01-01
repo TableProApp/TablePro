@@ -457,9 +457,11 @@ pub trait TeamFlows: Send + Sync {
     }
 
     // The person made this vault here, or pressed Set Up in one without a key: this device starts the key, now or in a
-    // later pass, and remembers that across a restart (0163).
-    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
-        let _ = vault;
+    // later pass, and remembers that across a restart (0163). `owner` is the Owner as the app shows them, None when it
+    // can't say. The key goes to them only if the person compared them as that (0160). The app calls this again once the
+    // words match where this wait asked for them: a comparison made elsewhere says nothing of who the Owner is.
+    async fn request_vault_key(&self, vault: TeamId, owner: Option<ShownAs>) -> Result<VaultKey, SyncError> {
+        let _ = (vault, owner);
         unimplemented("keys.request_vault_key")
     }
 
@@ -889,6 +891,13 @@ pub struct ShownAs {
 }
 
 impl ShownAs {
+    pub fn names_someone(&self) -> bool {
+        [&self.name, &self.email]
+            .into_iter()
+            .flatten()
+            .any(|shown| !shown.trim().is_empty())
+    }
+
     pub fn same_person(&self, other: &Self) -> bool {
         let name = |shown: &Self| shown.name.as_deref().map(|name| name.trim().nfc().collect::<String>());
         let email = |shown: &Self| shown.email.as_deref().map(|email| email.trim().to_lowercase());
@@ -1411,6 +1420,8 @@ pub enum VaultKeyWait {
     OwnerWordsDiffer { owner: AccountId },
     // The vault hasn't got the Owner's newest certificate. The server or the Owner's app brings it.
     OwnerKeys { owner: AccountId },
+    // The server names no Owner, or the app showed one with no name and email. `request_vault_key` with their name goes on.
+    OwnerUnknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1460,6 +1471,7 @@ pub struct Roster {
     // The stop reports, which the server serves to owners and admins only (0051, A stopped device).
     pub stopped: Vec<StopReport>,
     caught_up: bool,
+    writable: bool,
     // The epoch of the body it came from, the last of the scope's lineage (0051, Epochs). A roster decides nothing
     // in another epoch than the one the device synced the team in.
     epoch: Option<EpochId>,
@@ -1488,6 +1500,7 @@ impl Roster {
             rotation_due: scope.rotation_due,
             stopped: scope.stopped.clone(),
             caught_up: pull.is_some_and(|pull| pull.scope == scope.scope),
+            writable: scope.writable,
             epoch: scope.epochs.last().map(|epoch| epoch.id),
             vault: scope.is_vault().then(VaultMaker::default),
         }
@@ -1521,6 +1534,10 @@ impl Roster {
 
     pub fn caught_up(&self) -> bool {
         self.caught_up
+    }
+
+    pub fn writable(&self) -> bool {
+        self.writable
     }
 
     pub fn epoch(&self) -> Option<EpochId> {

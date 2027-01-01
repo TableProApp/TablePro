@@ -35,11 +35,7 @@ internal struct AccountSettingsView: View {
                 }
 
                 if content.showsTeams {
-                    SettingsDrillRow(
-                        route: SettingsRoute.page(.accountTeams),
-                        title: SettingsPage.accountTeams.title,
-                        value: content.teams.map { $0.isEmpty ? String(localized: "None") : $0.count.formatted(.number) }
-                    )
+                    AccountTeamsDrillRow(content: content)
                 }
 
                 if content.showsEncryption {
@@ -57,6 +53,19 @@ internal struct AccountSettingsView: View {
         .formStyle(.grouped)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("settings-pane-account")
+    }
+}
+
+private struct AccountTeamsDrillRow: View {
+    let content: AccountSettingsContent
+    @ObservedObject private var library = TeamLibrary.shared
+
+    var body: some View {
+        SettingsDrillRow(
+            route: SettingsRoute.page(.accountTeams),
+            title: SettingsPage.accountTeams.title,
+            value: content.teamsValue(lostChanges: library.lostCount)
+        )
     }
 }
 
@@ -645,7 +654,12 @@ internal struct AccountDeviceRow: View {
 
 internal struct AccountTeamsPage: View {
     @ObservedObject var model: AccountSettingsModel
-    @StateObject private var keptEdits = KeptEditsModel(library: .shared)
+    @StateObject private var keptEdits: KeptEditsModel
+
+    init(model: AccountSettingsModel, library: TeamLibrary = .shared) {
+        self.model = model
+        _keptEdits = StateObject(wrappedValue: KeptEditsModel(library: library))
+    }
 
     var body: some View {
         let teams = model.content.teams

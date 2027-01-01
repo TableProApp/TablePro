@@ -14,6 +14,7 @@ internal struct TeamMemberConfirmSheet: View {
     let member: TeamMemberKeys
     // The team key opens the team's library, not only its passwords.
     let opensLibrary: Bool
+    var onMatch: @MainActor () async -> Void = {}
 
     // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
     internal static let confirmKeys = DialogFooterKeys(primaryTakesReturn: false)
@@ -94,7 +95,10 @@ internal struct TeamMemberConfirmSheet: View {
             Button(model.sharesKey(with: member) ? String(localized: "Confirm") : String(localized: "Words Match")) {
                 guard let shown else { return }
                 Task {
-                    if await model.confirm(member, shown: shown) { dismiss() }
+                    if await model.confirm(member, shown: shown) {
+                        await onMatch()
+                        dismiss()
+                    }
                 }
             }
             .keyboardShortcut(for: Self.confirmKeys.primary)

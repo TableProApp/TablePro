@@ -219,6 +219,75 @@ public sealed class TeamLibraryTests
     }
 
     [Fact]
+    public async Task SignOutUploadsWhatATeamCanTakeAndThenAsksAboutTheLostOnes()
+    {
+        var item = new TeamItemRef(TeamItemKind.Connection, "C-1");
+        _calls.Unsent.Add(new UnsentTeamEdit("lost", item, "Shop", false, UnsentTeamEditState.Refused,
+            "sync.team_library.unknown_team"));
+        _calls.Unsent.Add(new UnsentTeamEdit(Team, item, "Orders", false, UnsentTeamEditState.Pending, null));
+        var asked = new List<TeamSignOutQuestion>();
+        var answers = new Queue<TeamSignOutAnswer>([TeamSignOutAnswer.Upload, TeamSignOutAnswer.Cancel]);
+
+        var proceed = await TeamSignOut.SettleUnsentAsync(_calls, _calls.Owner!, question =>
+        {
+            asked.Add(question);
+            return Task.FromResult(answers.Dequeue());
+        });
+
+        Assert.False(proceed);
+        Assert.Equal([true, false], asked.Select(question => question.CanUpload));
+        Assert.Equal(["Shop"], asked[1].Names!);
+        Assert.True(asked[1].AreLost);
+        Assert.Null(asked[1].UploadFailure);
+    }
+
+    // None left means the account was back in the team and the pass sent them.
+    [Theory]
+    [InlineData(null, "sync.team_library.unknown_team", false)]
+    [InlineData(null, null, true)]
+    [InlineData("sync.network", "sync.team_library.unknown_team", false)]
+    public async Task SignOutLooksOnceMoreBeforeItSaysEditsAreLost(string? fails, string? code, bool canUpload)
+    {
+        UnsentTeamEdit Edit(string? refused) => new(
+            Team,
+            new TeamItemRef(TeamItemKind.Query, "Q-1"),
+            "Top users",
+            false,
+            refused is null ? UnsentTeamEditState.Waiting : UnsentTeamEditState.Refused,
+            refused);
+        _calls.Unsent.Add(Edit("sync.team_library.unknown_team"));
+        _calls.UnsentAfterSyncNow = [Edit(code)];
+        if (fails is not null)
+        {
+            _calls.Fails["sync"] = SyncErrors.Of(fails);
+        }
+
+        var asked = new List<TeamSignOutQuestion>();
+        var proceed = await TeamSignOut.SettleUnsentAsync(_calls, _calls.Owner!, question =>
+        {
+            asked.Add(question);
+            return Task.FromResult(TeamSignOutAnswer.Cancel);
+        });
+
+        Assert.False(proceed);
+        var question = Assert.Single(asked);
+        Assert.Equal((canUpload, !canUpload), (question.CanUpload, question.AreLost));
+        Assert.Null(question.UploadFailure);
+        Assert.Equal(["unsent", "sync now", "unsent"], _calls.Calls);
+    }
+
+    [Fact]
+    public async Task SignOutAsksNothingOnceThePassSentWhatSeemedLost()
+    {
+        _calls.Unsent.Add(new UnsentTeamEdit(Team, new TeamItemRef(TeamItemKind.Query, "Q-1"), "Top users", false,
+            UnsentTeamEditState.Refused, "sync.team_library.unknown_team"));
+        _calls.UnsentAfterSyncNow = [];
+
+        Assert.True(await TeamSignOut.SettleUnsentAsync(
+            _calls, _calls.Owner!, _ => throw new InvalidOperationException("asked")));
+    }
+
+    [Fact]
     public async Task ADiscardChosenUnderOneOwnerDiscardsNothingOnceAnotherShows()
     {
         var library = Library();

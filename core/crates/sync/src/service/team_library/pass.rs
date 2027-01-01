@@ -16,7 +16,7 @@ use uuid::Uuid;
 use super::super::{PassReport, ServiceSync, Session, begin};
 use super::plan::{Contested, published_by};
 use super::secrets::{connection_of, drop_kept};
-use super::{against_deletion, library_kind, over_removal, team_of};
+use super::{against_deletion, library_kind, over_removal, team_of, writes};
 use crate::adapters::conflict::{contested, settled};
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
@@ -91,6 +91,9 @@ impl ServiceSync {
             // An envelope a policy deleted stays here (0051), and nothing more is sent of it once its connection goes.
             self.drop_removed_envelopes(*scope).await?;
             self.apply_imports(session, *scope).await?;
+            if let Some(info) = session.info(*scope) {
+                self.settle_left_passwords(*scope, writes(info.role)).await?;
+            }
             self.settle_ownership(*scope).await?;
         }
         let pulled: Vec<ScopeName> = teams
@@ -120,32 +123,42 @@ impl ServiceSync {
         Ok(())
     }
 
-    // A team the account lost its seat in goes with what this device held of it, once nothing of it is left unsent. Its
-    // scope row goes first, so a rejoin starts from a snapshot and never resumes a cursor past items no longer here.
+    // A team the account lost its seat in goes, but for what this person made and it never took (0167). A move into or
+    // out of it ends first. The scope row goes with the items, so a rejoin starts from a snapshot.
     async fn drop_unreached(&self, session: &Session, reached: &[ScopeName]) -> Result<(), SyncError> {
+        let moves = self.live_rows().await?;
         for scope in self.known_teams(session).await? {
-            if reached.contains(&scope)
-                || !self.team_diff(scope).await?.is_empty()
-                || !self.unsent_passwords(scope).await?.is_empty()
+            let team = scope.wire();
+            let moving = moves
+                .iter()
+                .any(|row| [&row.from, &row.to].into_iter().flatten().any(|place| *place == team));
+            if reached.contains(&scope) || moving {
+                continue;
+            }
+            let read = team.clone();
+            let seen = self.store_read(move |store| store.team_blocking(&read)).await?;
+            let left = self.leavings(scope).await?;
+            let gone = seen.is_none() && self.scope_row(scope).await?.is_none();
+            if gone && !(left.edits.is_empty() && left.passwords.is_empty()) {
+                continue;
+            }
+            self.check_stop()?;
+            if self
+                .store_write(move |store| store.leave_team_blocking(&team, seen.as_ref(), left))
+                .await?
             {
-                continue;
+                self.drop_rows(scope).await?;
             }
-            if !self.team_local(scope).await?.imports.is_empty() {
-                continue;
-            }
-            self.update_local(scope, |local| local.leaving = true).await?;
-            self.drop_team(scope).await?;
         }
         Ok(())
     }
 
-    async fn drop_team(&self, scope: ScopeName) -> Result<(), SyncError> {
+    async fn drop_rows(&self, scope: ScopeName) -> Result<(), SyncError> {
         self.check_stop()?;
         self.forget_scope(scope).await?;
         self.check_stop()?;
         self.drop_library_rows(&[scope]).await?;
-        let team = scope.wire();
-        self.store_write(move |store| store.remove_team_blocking(&team)).await
+        self.update_local(scope, |local| local.leaving = false).await
     }
 
     // Why a team the account lost is still here.
@@ -155,15 +168,15 @@ impl ServiceSync {
         Some(code)
     }
 
-    // Before anything reads the team scopes: items whose rows are gone read as new ones never sent.
-    async fn finish_leaving(&self) -> Result<(), SyncError> {
+    // Before anything reads the team scopes: rows whose items are gone read as deletions never sent.
+    pub(super) async fn finish_leaving(&self) -> Result<(), SyncError> {
         if self.team_library.attached.get().is_none() || self.team_library_off() {
             return Ok(());
         }
         let locals = self.store_read(TeamLibraryStore::locals_blocking).await?;
         for local in locals.iter().filter(|local| local.leaving) {
             if let Ok(scope) = ScopeName::parse(&local.team_id) {
-                self.drop_team(scope).await?;
+                self.drop_rows(scope).await?;
             }
         }
         Ok(())

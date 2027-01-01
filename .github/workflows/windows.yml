@@ -208,6 +208,16 @@ jobs:
           name: windows-screenshots-${{ matrix.name }}
           path: screenshots
           if-no-files-found: ignore
+      # Most tests are over when the app ends, so none of them sees it crash there.
+      - name: The app left no crash behind
+        if: ${{ !cancelled() && matrix.app }}
+        shell: pwsh
+        run: |
+          $dumps = Get-ChildItem "$env:RUNNER_TEMP/crash-dumps" -Filter 'TablePro.exe.*.dmp' -ErrorAction SilentlyContinue
+          foreach ($dump in $dumps) {
+            "::error::TablePro.exe crashed at $($dump.CreationTimeUtc.ToString('u')). Its dump is in the artifact windows-crashes-${{ matrix.name }}."
+          }
+          if ($dumps) { exit 1 }
       - name: Collect crash diagnostics
         if: failure() && matrix.app
         shell: pwsh

@@ -88,6 +88,7 @@ public sealed partial class ConnectionFormWindow : Window
         AppWindow.Closing += OnClosing;
         Closed += (_, _) =>
         {
+            WindowDialogs.Dismiss(Root.XamlRoot);
             _testing?.Cancel();
             workbench.ScopeChanged -= OnScopeChanged;
         };

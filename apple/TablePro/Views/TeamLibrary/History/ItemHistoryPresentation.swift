@@ -167,12 +167,9 @@ internal enum ItemHistoryPresentation {
 
     // Whether the question the person answered would read otherwise now.
     static func moved(from shown: ItemHistoryRead, to now: ItemHistoryRead, digest: String) -> Bool {
-        switch (shown.info.current, now.info.current) {
-        case (nil, nil): break
-        case let (before?, after?) where areAlike(before, after): break
-        default: return true
-        }
-        guard let version = now.info.versions.first(where: { $0.digest == digest }) else { return true }
+        guard shown.info.currentDigest == now.info.currentDigest,
+              let version = now.info.versions.first(where: { $0.digest == digest })
+        else { return true }
         let askedPassword = shown.info.versions.first { $0.digest == digest }?.asksPassword == true
         return (now.info.unsentEdit && !shown.info.unsentEdit) || (version.asksPassword && !askedPassword)
     }

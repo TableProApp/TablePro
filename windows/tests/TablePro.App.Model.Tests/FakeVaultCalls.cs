@@ -34,7 +34,8 @@ internal sealed partial class FakeTeamCalls
         return list ?? throw new TableProException(SyncErrors.Of("sync.not_found"));
     }
 
-    public Task<string> MakeVaultAsync(string team, string name) => Change($"make-vault {team} {name}", "vault_new");
+    public Task<string> MakeVaultAsync(string team, string name, VaultPerson? owner) =>
+        Change($"make-vault {team} {name} {owner?.Name}", "vault_new");
 
     public Task RenameVaultAsync(string vault, string name) => Change($"rename-vault {vault} {name}", true);
 
@@ -55,8 +56,8 @@ internal sealed partial class FakeTeamCalls
 
     public Task<VaultKey?> GetVaultKeyAsync(string vault) => Answer($"vault-key {vault}", VaultKey);
 
-    public Task<VaultKey> RequestVaultKeyAsync(string vault) =>
-        Change<VaultKey>($"request-key {vault}", new VaultKey.Starting(new VaultKeyWait.Pass()));
+    public Task<VaultKey> RequestVaultKeyAsync(string vault, VaultPerson? owner) =>
+        Change<VaultKey>($"request-key {vault} {owner?.Name}", new VaultKey.Starting(new VaultKeyWait.Pass()));
 
     private Task<T> Change<T>(string call, T value)
     {

@@ -56,6 +56,42 @@ public sealed partial class ItemHistoryTests
     }
 
     [Fact]
+    public async Task ADeletedItemCanComeBackOnlyFromAnEncryptedVaultThatTookAllOfIt()
+    {
+        var access = new ItemHistoryAccess.Available(true, false, false);
+        var q2 = Query with { Id = "q-2" };
+        async Task<bool> ReadAsync(ItemHistoryAccess history, TeamEncryptionState? state, params (string, TeamItemRef)[] items)
+        {
+            _calls.Teams = [_calls.Teams[0] with { Encryption = state is { } known ? new TeamEncryption(known) : null }];
+            return (await OpenedAsync(history)).CanRestoreDeleted(items);
+        }
+
+        Assert.True(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, Query), (Vault, q2)));
+        Assert.False(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, Query), ("other", Query)));
+        Assert.False(await ReadAsync(new ItemHistoryAccess.Unavailable(), TeamEncryptionState.Sealed, (Vault, Query)));
+        foreach (var state in new TeamEncryptionState?[] { null, TeamEncryptionState.Off, TeamEncryptionState.Sealing })
+        {
+            Assert.False(await ReadAsync(access, state, (Vault, Query)));
+        }
+
+        _calls.Teams = [_calls.Teams[0] with { Encryption = new TeamEncryption(TeamEncryptionState.Sealed), WaitingItems = 1 }];
+        Assert.False((await OpenedAsync(access)).CanRestoreDeleted([(Vault, Query)]));
+
+        _calls.Teams = [_calls.Teams[0] with { WaitingItems = 0 }];
+        var stale = await OpenedAsync(access);
+        _calls.Fails["unsent"] = SyncErrors.Of("sync.state_io");
+        await stale.RefreshAsync();
+        Assert.False(stale.CanRestoreDeleted([(Vault, Query)]));
+        _calls.Fails.Clear();
+
+        _calls.Unsent.Add(new UnsentTeamEdit(Vault, Query with { Id = "Q-1" }, "Orders", false, UnsentTeamEditState.Refused,
+            "sync.team_library.too_large"));
+        Assert.False(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, Query)));
+        Assert.False(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, q2), (Vault, Query)));
+        Assert.True(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, q2)));
+    }
+
+    [Fact]
     public async Task AFailedReadOfTheAccessLeavesTheLibraryAsItIs()
     {
         _calls.Fails["history-access"] = SyncErrors.Of("sync.server");
@@ -71,10 +107,12 @@ public sealed partial class ItemHistoryTests
     public async Task AnEndedPlanRestoresNothingAndStillClears()
     {
         _calls.Statuses = [new TeamScopeStatus(Vault, null, true, false, null)];
+        _calls.Teams = [_calls.Teams[0] with { Encryption = new TeamEncryption(TeamEncryptionState.Sealed) }];
 
         var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, false));
 
         Assert.False(library.CanRestore(Vault));
+        Assert.False(library.CanRestoreDeleted([(Vault, Query)]));
         Assert.True(library.HistoryOf(Vault)?.CanClear);
     }
 
@@ -125,7 +163,7 @@ public sealed partial class ItemHistoryTests
 
         Assert.IsType(expected, outcome);
         Assert.Null(refused);
-        Assert.Contains($"restore {Vault} Query q-1 d1", _calls.Calls);
+        Assert.Contains($"restore {Vault} Query q-1 d1 over nothing", _calls.Calls);
     }
 
     // The outcome of an edit words sync.changed as another sign-in, and a restore means another version.
@@ -191,7 +229,24 @@ public sealed partial class ItemHistoryTests
         var (_, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, read, "d1");
 
         Assert.Null(refused);
-        Assert.Contains($"restore {Vault} Query q-1 d1", _calls.Calls);
+        Assert.Contains($"restore {Vault} Query q-1 d1 over nothing", _calls.Calls);
+    }
+
+    // A colleague can write between the read and the restore, and only the core sees that.
+    [Fact]
+    public async Task ARestoreNamesTheCopyThePersonSaw()
+    {
+        var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
+        var now = Item(TeamItemKind.Query, """{"name":"Orders"}""");
+        var version = Version("""{"name":"Old"}""");
+        var shown = new ItemHistoryRead(new ItemHistory(now, false, [version], "c1"), null);
+        _calls.History = shown.History with { CurrentDigest = "c2" };
+        _calls.Fails["restore"] = SyncErrors.Of("sync.changed");
+
+        var (outcome, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, shown, "d1");
+
+        Assert.Contains($"restore {Vault} Query q-1 d1 over c1", _calls.Calls);
+        Assert.Equal(HistoryStep.LoadAgain, ItemVersions.Next(outcome, refused));
     }
 
     [Theory]

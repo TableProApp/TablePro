@@ -24,6 +24,13 @@ internal enum TeamLibraryUnsentChanges {
         return sentences.joined(separator: " ")
     }
 
+    nonisolated static func lost(_ changes: [String]) -> String {
+        String(
+            format: String(localized: "These changes can't be uploaded and are lost when you sign out: %@."),
+            changes.formatted(.list(type: .and))
+        )
+    }
+
     // A refused edit as the unsent list names it.
     nonisolated static func refused(_ name: String, because reason: TeamLibraryFailure) -> String {
         let why: String

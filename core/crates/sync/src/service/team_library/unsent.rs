@@ -282,21 +282,51 @@ impl ServiceSync {
                 Some(_) => session.info(scope).is_some(),
                 None => self.scope_row(scope).await?.is_none_or(|row| listed(&row)),
             };
+            // A lost team has no row either, so only the server's answer says the account is back.
+            let back = session.info(scope).is_some();
             // The team's own copy names nothing to someone who may not open it, and a deletion has no other.
             let hidden = self.team_hidden(scope).await?;
-            let diff = self.team_diff(scope).await?;
+            let local = self.team_local(scope).await?;
+            // Its items are gone and its rows not yet, which reads as deletions.
+            let diff = if local.leaving {
+                Vec::new()
+            } else {
+                self.team_diff(scope).await?
+            };
             let unreadable = if self.problem(scope).as_deref() == Some(TeamLibraryError::ItemUnreadable.code()) {
                 self.edits_on_unreadable(scope).await?
             } else {
                 HashSet::new()
             };
-            for (item, name, state) in self.password_edits(scope, &diff, hidden).await? {
+            let passwords = self.password_edits(scope, &diff, hidden).await?;
+            let sending: Vec<String> = passwords.iter().map(|(item, _, _)| item.id.clone()).collect();
+            for (item, name, state) in passwords {
                 out.push(UnsentTeamEdit {
                     team,
                     item,
                     name,
                     deletion: false,
                     state: if reached { state } else { unreached() },
+                });
+            }
+            for password in &local.left_passwords {
+                let connection =
+                    |kind, id: &str| kind == TeamLibraryKind::Connection && library_ids_match(id, &password.connection);
+                if diff.iter().any(|unsent| connection(unsent.kind, &unsent.key.record_id))
+                    || local.imports.iter().any(|edit| connection(edit.kind, &edit.id))
+                    || sending.iter().any(|id| connection(TeamLibraryKind::Connection, id))
+                {
+                    continue;
+                }
+                out.push(UnsentTeamEdit {
+                    team,
+                    item: TeamItemRef {
+                        kind: TeamLibraryKind::Connection,
+                        id: password.connection.clone(),
+                    },
+                    name: password.name.clone(),
+                    deletion: false,
+                    state: left_state(password.refused.clone(), reached, back),
                 });
             }
             for unsent in diff {
@@ -321,17 +351,13 @@ impl ServiceSync {
                     state: if reached { state } else { unreached() },
                 });
             }
-            for imported in self.team_local(scope).await?.imports {
+            for imported in local.imports {
                 out.push(UnsentTeamEdit {
                     team,
                     name: name_of(imported.fields.as_ref())
                         .or_else(|| name_of(imported.base_fields.as_ref().filter(|_| !hidden))),
                     deletion: imported.fields.is_none(),
-                    state: match imported.refused {
-                        Some(code) => UnsentState::Refused { code },
-                        None if reached => UnsentState::Waiting,
-                        None => unreached(),
-                    },
+                    state: left_state(imported.refused, reached, back),
                     item: TeamItemRef {
                         kind: imported.kind,
                         id: imported.id,
@@ -345,6 +371,8 @@ impl ServiceSync {
     // Every unsent edit of `only`, or of every team, goes: the store takes the team's copy back, a conflict keeps
     // theirs, a refusal is forgotten and 0.88's edits still waiting are dropped. Nothing is sent.
     pub(super) async fn discard(&self, session: &Session, only: Option<ScopeName>) -> Result<(), SyncError> {
+        // The rows of a team on its way out would bring its items back below (0167).
+        self.finish_leaving().await?;
         let scopes = match only {
             Some(scope) => vec![scope],
             None => self.known_teams(session).await?,
@@ -368,6 +396,7 @@ impl ServiceSync {
             self.forget_moves_into(&scope.wire(), &reverted).await?;
             self.update_local(scope, move |local| {
                 local.imports.clear();
+                local.left_passwords.clear();
                 local.kept_envelopes.clear();
                 local.agreed_envelopes.clear();
                 local.set_envelopes.clear();
@@ -491,6 +520,15 @@ impl ServiceSync {
 fn unreached() -> UnsentState {
     UnsentState::Refused {
         code: TeamLibraryError::UnknownTeam.code().to_owned(),
+    }
+}
+
+// The stored loss outlives the return to the team until a pass gets through.
+fn left_state(refused: Option<String>, reached: bool, back: bool) -> UnsentState {
+    match refused.filter(|code| !back || code != TeamLibraryError::UnknownTeam.code()) {
+        Some(code) => UnsentState::Refused { code },
+        None if reached => UnsentState::Waiting,
+        None => unreached(),
     }
 }
 

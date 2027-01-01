@@ -546,6 +546,50 @@ struct AccountSettingsModelTests {
         #expect(model.actionFailure == nil)
     }
 
+    @Test("Changes to a lost team get a pass before the question, which offers Upload again once the account is back")
+    func lostChangesAreReadAgain() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders", state: .refused(code: "sync.team_library.unknown_team"))])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let gate = AsyncGate()
+        engine.holdNextPass(at: gate)
+        let prompt = ScriptedSignOutPrompt([.cancel])
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+
+        let signingOut = Task { await model.signOut() }
+        await gate.arrived(1)
+        #expect(prompt.asked.isEmpty)
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders", state: .refused(code: "too_large"))])
+        await gate.open()
+        await signingOut.value
+
+        let asked = try #require(prompt.asked.first)
+        #expect(asked.asksAboutTeamChanges)
+        #expect(asked.uploadFailure == nil)
+        #expect(asked.teamChanges == [TeamLibraryUnsentChanges.refused("Orders", because: .refused)])
+    }
+
+    @Test("Changes to a team this account lost offer no Upload, also offline, and the question says signing out loses them", arguments: [nil, "sync.network"])
+    func lostChangesOfferNoUpload(passFailure: String?) async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders", state: .refused(code: "sync.team_library.unknown_team"))])
+        engine.answerPasses(with: passFailure.map { TeamConflictFixture.failure($0) })
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([.cancel])
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+
+        await model.signOut()
+
+        let asked = try #require(prompt.asked.first)
+        #expect(!asked.asksAboutTeamChanges)
+        #expect(asked.discardsSomething)
+        #expect(asked.message.contains(TeamLibraryUnsentChanges.lost([TeamLibraryUnsentChanges.refused("Orders", because: .unreadable)])))
+        #expect(engine.passes == 1)
+        #expect(fixture.account.services.isSignedIn)
+    }
+
     @Test("Discard and Sign Out sends nothing and deletes the account's Team Library data once signed out")
     func discardThenSignOut() async throws {
         let engine = FakeTeamLibraryEngine()

@@ -43,6 +43,7 @@ struct VaultTextTests {
         .keysChanged(person: ana), .wordsDiffer(person: ana),
         .starting(wait: .pass), .starting(wait: .compareOwner(owner: mina)), .starting(wait: .ownerKeysChanged(owner: mina)),
         .starting(wait: .ownerWordsDiffer(owner: mina)), .starting(wait: .ownerKeys(owner: mina)),
+        .starting(wait: .ownerUnknown),
     ] + ends.flatMap { [.unconfirmed(ends: $0), .refused(ends: $0), .held(newcomersWait: $0)] }
 
     private static func reader(_ role: TeamRoleTag) -> VaultKeyReader {
@@ -77,6 +78,7 @@ struct VaultTextTests {
         #expect(action(.noKey(by: Self.bo), .admin) == nil)
         #expect(action(.starting(wait: .compareOwner(owner: Self.mina)), .admin) == .compare(Self.mina))
         #expect(action(.starting(wait: .ownerKeysChanged(owner: Self.mina)), .admin) == .compare(Self.mina, keysChanged: true))
+        #expect(action(.starting(wait: .ownerUnknown), .admin) == .start)
         #expect(action(.unconfirmed(ends: .confirm(person: Self.you, by: [Self.mina])), .editor) == .showMyWords)
         #expect(action(.held(newcomersWait: .confirm(person: Self.mina, by: [Self.you])), .admin) == .compare(Self.mina))
         #expect(action(.unconfirmed(ends: .confirm(person: Self.mina, by: [Self.bo])), .editor) == nil)
@@ -165,7 +167,7 @@ struct VaultTextTests {
 
         let last = VaultText.leaving(vault: "Production", unsent: 2, isOnlyHolder: true)
         #expect(last.message.contains("nobody can ever open"))
-        #expect(last.message.contains("2 changes you made here weren't sent. They stay on this Mac with its copy of the vault"))
+        #expect(last.message.contains("2 changes you made here weren't sent. They stay on this Mac until you discard them"))
         #expect(last.message.contains("Settings > Account > Teams"))
         #expect(!last.message.contains("lost"))
         #expect(!last.message.contains("add you again"))
@@ -238,6 +240,24 @@ struct VaultTextTests {
         #expect(member.hasPrefix("Mina owns the team and can open this vault too."))
         #expect(member.contains("If you leave before that, everything in it is lost."))
         #expect(VaultText.onlyHolderNote(owner: TeamVaultFixtures.you).contains("your recovery key"))
+    }
+
+    @Test("An Owner who has keys is never said to have set up none, whatever the server lists")
+    func ownersKeysOnTheWay() {
+        func status(hasKeys: Bool, onTheWay: Bool, _ keys: MemberKeyStatusTag? = nil) -> String? {
+            VaultText.status(
+                of: TeamVaultFixtures.member(TeamVaultFixtures.mina, .owner, hasKeys: hasKeys),
+                keys: keys.map { TeamKeysFixtures.member("mina", name: "Mina", role: .owner, status: $0) },
+                teamName: "Acme",
+                vaultHasKey: true,
+                readerOpensIt: false,
+                keysOnTheWay: onTheWay
+            )
+        }
+        #expect(status(hasKeys: false, onTheWay: true) == "Their newest keys aren't here yet")
+        #expect(status(hasKeys: true, onTheWay: true, .noKeys) == "Their newest keys aren't here yet")
+        #expect(status(hasKeys: true, onTheWay: true) == nil)
+        #expect(status(hasKeys: false, onTheWay: false) == "Hasn't set up their keys")
     }
 
     @Test("Your own row speaks to you")

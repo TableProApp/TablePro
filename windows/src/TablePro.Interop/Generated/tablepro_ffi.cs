@@ -9797,7 +9797,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_restore_item_version(ulong @ptr,RustBuffer @vault,RustBuffer @item,RustBuffer @digest
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_restore_item_version(ulong @ptr,RustBuffer @vault,RustBuffer @item,RustBuffer @digest,RustBuffer @currentDigest
     );
 
     #if NET8_0_OR_GREATER
@@ -9852,7 +9852,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_account_key_change(ulong @ptr,RustBuffer @account
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_account_key_change(ulong @ptr,RustBuffer @account,RustBuffer @shownAs
     );
 
     #if NET8_0_OR_GREATER
@@ -10204,7 +10204,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_request_vault_key(ulong @ptr,RustBuffer @vault
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_request_vault_key(ulong @ptr,RustBuffer @vault,RustBuffer @owner
     );
 
     #if NET8_0_OR_GREATER
@@ -10996,7 +10996,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_make_vault(ulong @ptr,RustBuffer @team,RustBuffer @name
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_make_vault(ulong @ptr,RustBuffer @team,RustBuffer @name,RustBuffer @owner
     );
 
     #if NET8_0_OR_GREATER
@@ -26356,8 +26356,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_restore_item_version();
-            if (checksum != 27399) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_restore_item_version` checksum `27399`, library returned `{checksum}`");
+            if (checksum != 54213) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_restore_item_version` checksum `54213`, library returned `{checksum}`");
             }
         }
         {
@@ -26386,8 +26386,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_account_key_change();
-            if (checksum != 29618) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_account_key_change` checksum `29618`, library returned `{checksum}`");
+            if (checksum != 63293) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_account_key_change` checksum `63293`, library returned `{checksum}`");
             }
         }
         {
@@ -26578,8 +26578,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_request_vault_key();
-            if (checksum != 65244) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_request_vault_key` checksum `65244`, library returned `{checksum}`");
+            if (checksum != 9376) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_request_vault_key` checksum `9376`, library returned `{checksum}`");
             }
         }
         {
@@ -27010,8 +27010,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_make_vault();
-            if (checksum != 29436) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_make_vault` checksum `29436`, library returned `{checksum}`");
+            if (checksum != 44177) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_make_vault` checksum `44177`, library returned `{checksum}`");
             }
         }
         {
@@ -41936,7 +41936,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<ItemHistoryInfo> ItemVersions(string @vault, TeamLibraryItemRef @item);
     /// <exception cref="CoreException"></exception>
-    Task<TeamPublishInfo> RestoreItemVersion(string @vault, TeamLibraryItemRef @item, string @digest);
+    Task<TeamPublishInfo> RestoreItemVersion(string @vault, TeamLibraryItemRef @item, string @digest, string? @currentDigest);
     /// <exception cref="CoreException"></exception>
     Task AcceptKeyChange(string @account, string @offeredIk, bool @compared, ShownAsInfo @shownAs);
     /// <exception cref="CoreException"></exception>
@@ -41946,7 +41946,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<FingerprintInfo> AccountFingerprint(string @account, ShownAsInfo? @shownAs);
     /// <exception cref="CoreException"></exception>
-    Task<KeyChangeInfo?> AccountKeyChange(string @account);
+    Task<KeyChangeInfo?> AccountKeyChange(string @account, ShownAsInfo? @shownAs);
     /// <exception cref="CoreException"></exception>
     Task AccountWordsDiffer(string @account, string @ik);
     /// <exception cref="CoreException"></exception>
@@ -42010,7 +42010,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<string> RequestApproval();
     /// <exception cref="CoreException"></exception>
-    Task<VaultKeyInfo> RequestVaultKey(string @vault);
+    Task<VaultKeyInfo> RequestVaultKey(string @vault, ShownAsInfo? @owner);
     /// <exception cref="CoreException"></exception>
     Task RestartTeamKey(string @team, string[] @confirm);
     /// <exception cref="CoreException"></exception>
@@ -42146,7 +42146,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task DeleteVault(string @vault);
     /// <exception cref="CoreException"></exception>
-    Task<string> MakeVault(string @team, string @name);
+    Task<string> MakeVault(string @team, string @name, ShownAsInfo? @owner);
     /// <exception cref="CoreException"></exception>
     Task<bool> OnlyThisAccountHasVaultKey(string @vault);
     /// <exception cref="CoreException"></exception>
@@ -42352,11 +42352,11 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<TeamPublishInfo> RestoreItemVersion(string @vault, TeamLibraryItemRef @item, string @digest) {
+    public async Task<TeamPublishInfo> RestoreItemVersion(string @vault, TeamLibraryItemRef @item, string @digest, string? @currentDigest) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_restore_item_version(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterTypeTeamLibraryItemRef.INSTANCE.Lower(@item), FfiConverterString.INSTANCE.Lower(@digest));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_restore_item_version(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterTypeTeamLibraryItemRef.INSTANCE.Lower(@item), FfiConverterString.INSTANCE.Lower(@digest), FfiConverterOptionalString.INSTANCE.Lower(@currentDigest));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -42454,11 +42454,11 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<KeyChangeInfo?> AccountKeyChange(string @account) {
+    public async Task<KeyChangeInfo?> AccountKeyChange(string @account, ShownAsInfo? @shownAs) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_account_key_change(thisPtr, FfiConverterString.INSTANCE.Lower(@account));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_account_key_change(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterOptionalTypeShownAsInfo.INSTANCE.Lower(@shownAs));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -43110,11 +43110,11 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<VaultKeyInfo> RequestVaultKey(string @vault) {
+    public async Task<VaultKeyInfo> RequestVaultKey(string @vault, ShownAsInfo? @owner) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_request_vault_key(thisPtr, FfiConverterString.INSTANCE.Lower(@vault));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_request_vault_key(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterOptionalTypeShownAsInfo.INSTANCE.Lower(@owner));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -44477,11 +44477,11 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<string> MakeVault(string @team, string @name) {
+    public async Task<string> MakeVault(string @team, string @name, ShownAsInfo? @owner) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_make_vault(thisPtr, FfiConverterString.INSTANCE.Lower(@team), FfiConverterString.INSTANCE.Lower(@name));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_make_vault(thisPtr, FfiConverterString.INSTANCE.Lower(@team), FfiConverterString.INSTANCE.Lower(@name), FfiConverterOptionalTypeShownAsInfo.INSTANCE.Lower(@owner));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -54428,6 +54428,7 @@ class FfiConverterTypeIndexInput: FfiConverterRustBuffer<IndexInput> {
 
 internal record ItemHistoryInfo (
     TeamLibraryItemInfo? Current, 
+    string? CurrentDigest, 
     bool UnsentEdit, 
     ItemVersionInfo[] Versions
 ) {
@@ -54439,6 +54440,7 @@ class FfiConverterTypeItemHistoryInfo: FfiConverterRustBuffer<ItemHistoryInfo> {
     public override ItemHistoryInfo Read(BigEndianStream stream) {
         return new ItemHistoryInfo(
             Current: FfiConverterOptionalTypeTeamLibraryItemInfo.INSTANCE.Read(stream),
+            CurrentDigest: FfiConverterOptionalString.INSTANCE.Read(stream),
             UnsentEdit: FfiConverterBoolean.INSTANCE.Read(stream),
             Versions: FfiConverterSequenceTypeItemVersionInfo.INSTANCE.Read(stream)
         );
@@ -54447,12 +54449,14 @@ class FfiConverterTypeItemHistoryInfo: FfiConverterRustBuffer<ItemHistoryInfo> {
     public override int AllocationSize(ItemHistoryInfo value) {
         return 0
             + FfiConverterOptionalTypeTeamLibraryItemInfo.INSTANCE.AllocationSize(value.Current)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.CurrentDigest)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.UnsentEdit)
             + FfiConverterSequenceTypeItemVersionInfo.INSTANCE.AllocationSize(value.Versions);
     }
 
     public override void Write(ItemHistoryInfo value, BigEndianStream stream) {
             FfiConverterOptionalTypeTeamLibraryItemInfo.INSTANCE.Write(value.Current, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.CurrentDigest, stream);
             FfiConverterBoolean.INSTANCE.Write(value.UnsentEdit, stream);
             FfiConverterSequenceTypeItemVersionInfo.INSTANCE.Write(value.Versions, stream);
     }
@@ -86641,6 +86645,9 @@ internal record VaultKeyWaitInfo {
         VaultPersonInfo Owner
     ) : VaultKeyWaitInfo {}
     
+    public record OwnerUnknown: VaultKeyWaitInfo {}
+    
+    
 
     
 }
@@ -86670,6 +86677,9 @@ class FfiConverterTypeVaultKeyWaitInfo : FfiConverterRustBuffer<VaultKeyWaitInfo
                 return new VaultKeyWaitInfo.OwnerKeys(
                     FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream)
                 );
+            case 6:
+                return new VaultKeyWaitInfo.OwnerUnknown(
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyWaitInfo.Read()", value));
         }
@@ -86691,6 +86701,8 @@ class FfiConverterTypeVaultKeyWaitInfo : FfiConverterRustBuffer<VaultKeyWaitInfo
             case VaultKeyWaitInfo.OwnerKeys variant_value:
                 return 4
                     + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(variant_value.Owner);
+            case VaultKeyWaitInfo.OwnerUnknown variant_value:
+                return 4;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyWaitInfo.AllocationSize()", value));
         }
@@ -86716,6 +86728,9 @@ class FfiConverterTypeVaultKeyWaitInfo : FfiConverterRustBuffer<VaultKeyWaitInfo
             case VaultKeyWaitInfo.OwnerKeys variant_value:
                 stream.WriteInt(5);
                 FfiConverterTypeVaultPersonInfo.INSTANCE.Write(variant_value.Owner, stream);
+                break;
+            case VaultKeyWaitInfo.OwnerUnknown variant_value:
+                stream.WriteInt(6);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeVaultKeyWaitInfo.Write()", value));

@@ -159,6 +159,12 @@ public sealed class VaultPageModel
             return null;
         }
 
+        // The note says that their keys are on the way, so they have some.
+        if (Key is VaultKey.Starting { Wait: VaultKeyWait.OwnerKeys waits } && waits.Owner.Account == member.Person.Account)
+        {
+            return null;
+        }
+
         var status = Keys?.Member(member.Person.Account)?.Status;
         if (status == MemberKeyStatus.AwaitingConfirmation && !KnowsWaits(member))
         {
@@ -199,7 +205,7 @@ public sealed class VaultPageModel
                     is TeamKeyStatus.RotationDue or TeamKeyStatus.UpdateNeeded or TeamKeyStatus.NewestWaits:
                     return VaultKeyNotes.Of(keys, reader, null);
                 default:
-                    return VaultKeyNotes.Of(Key, reader);
+                    return VaultKeyNotes.Of(Key, reader) ?? VaultKeyNotes.OfOwner(keys, Owner);
             }
         }
     }
@@ -252,7 +258,7 @@ public sealed class VaultPageModel
         }
 
         // No list has their status any more, and only the core knows whether other keys are on offer.
-        var newKeys = act.KeysChanged || await OffersKeysAsync(person.Account).ConfigureAwait(true);
+        var newKeys = act.KeysChanged || await OffersKeysAsync(person).ConfigureAwait(true);
         return new VaultComparison(
             VaultPeople.Keys(
                 person,
@@ -262,12 +268,12 @@ public sealed class VaultPageModel
             VaultPeople.Gone(person, absence));
     }
 
-    private async Task<bool> OffersKeysAsync(string account)
+    private async Task<bool> OffersKeysAsync(VaultPerson person)
     {
         try
         {
             var calls = await _calls().ConfigureAwait(true);
-            return await calls.GetKeyChangeAsync(account).ConfigureAwait(true) is not null;
+            return await calls.GetKeyChangeAsync(person.Account, new ShownAs(person.Name, person.Email)).ConfigureAwait(true) is not null;
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is not null)
         {
@@ -498,8 +504,41 @@ public sealed class VaultPageModel
         return true;
     });
 
-    public Task<bool> CreateKeyAsync() =>
-        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId));
+    public Task<bool> CreateKeyAsync() => CreateKeyAsync(Owner);
+
+    private Task<bool> CreateKeyAsync(VaultPerson? owner) =>
+        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId, owner));
+
+    // The note's button. compare shows the words and answers whether they matched. Only the note says who owns the vault
+    // (core ADR 0160), so words compared from a person's row ask for no key.
+    public async Task CompareAsync(VaultKeyAct.CompareWords act, Func<VaultComparison, Task<bool>> compare)
+    {
+        ArgumentNullException.ThrowIfNull(act);
+        ArgumentNullException.ThrowIfNull(compare);
+        // The list may name another owner by the time the words are compared.
+        var asked = OwnerAsked?.Account == act.Person.Account;
+        var comparison = await AskToCompareAsync(act).ConfigureAwait(true);
+        // Someone on neither list is told that comparing gives them no key. An ended plan makes none.
+        if (await compare(comparison).ConfigureAwait(true) && asked && comparison.Gone is null && !IsPaused)
+        {
+            // Under the name the words were compared for, which is the one the core kept.
+            await CreateKeyAsync(VaultPeople.Of(comparison.Person)).ConfigureAwait(true);
+        }
+        else
+        {
+            await LoadAsync().ConfigureAwait(true);
+        }
+    }
+
+    private VaultPerson? OwnerAsked => Key is VaultKey.Starting { Wait: var wait }
+        ? wait switch
+        {
+            VaultKeyWait.CompareOwner compare => compare.Owner,
+            VaultKeyWait.OwnerKeysChanged changed => changed.Owner,
+            VaultKeyWait.OwnerWordsDiffer differ => differ.Owner,
+            _ => null,
+        }
+        : null;
 
     private async Task<bool> RefusedAtRiskAsync(ITeamCalls calls, string account, bool knowing)
     {

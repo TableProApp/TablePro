@@ -173,7 +173,9 @@ internal final class ItemHistoryModel: ObservableObject {
                 work = nil
                 return
             }
-            let result = try await library.restore(target.item, digest: digest, in: target.vault)
+            let result = try await library.restore(
+                target.item, digest: digest, currentDigest: question.read.info.currentDigest, in: target.vault
+            )
             outcome = ItemHistoryPresentation.outcome(of: result)
             if case .conflicts = result {
                 problem = ItemHistoryProblem(text: TeamKeysFailureText.message(code: "sync.team_library.in_conflict"), step: .conflict)
