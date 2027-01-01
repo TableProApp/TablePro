@@ -259,23 +259,37 @@ internal enum SyncApprovalPresentation {
     // The core tunnels only on the JSON `true`, so an SSH server named without it is never used.
     private static func tunnelOffRow(_ record: RecordApprovalInfo, context: Context) -> SyncApprovalItem.Row? {
         let holdsTunnel = record.fields.contains { path(of: $0.field).first == "ssh_config" && held($0.pulled.flatMap(parse)) != nil }
-        guard holdsTunnel, !isTrue(record.fields.first { $0.field == tunnelSwitch }?.pulled.flatMap(parse)) else { return nil }
+        guard holdsTunnel, !isTrue(pulledValue(tunnelSwitch, in: record)) else { return nil }
         return stated(tunnelSwitch, .text(String(localized: "Off")), context: context)
     }
 
     // The core opens only a kubectl or AWS SSM preset, so its members without a method, or beside a target kind it has no
     // word for, leave the connection direct. Any other method's own row says so.
     private static func unopenedTunnelRow(_ record: RecordApprovalInfo, context: Context) -> SyncApprovalItem.Row? {
-        func value(_ pointer: String) -> Any? { held(record.fields.first { $0.field == pointer }?.pulled.flatMap(parse)) }
-        let holdsTunnel = record.fields.contains { path(of: $0.field).first == "tunnel_command" && value($0.field) != nil }
-        guard holdsTunnel else { return nil }
-        guard let given = value(tunnelMethod), given as? String != "" else {
+        let holdsTunnel = record.fields.contains { path(of: $0.field).first == "tunnel_command" && held($0.pulled.flatMap(parse)) != nil }
+        guard holdsTunnel, !opensPreset(record) else { return nil }
+        let given = pulledValue(tunnelMethod, in: record)
+        let method = given as? String
+        if given == nil || method == "" {
             return stated(tunnelMethod, .text(String(localized: "None")), context: context)
         }
-        guard given as? String == TunnelCommandMethod.awsSSM.rawValue, let kind = value("/tunnelCommand/awsTargetKind"),
-              (kind as? String).flatMap(SSMTargetKind.init(rawValue:)) == nil
-        else { return nil }
+        guard method == TunnelCommandMethod.awsSSM.rawValue else { return nil }
         return stated(tunnelMethod, .text(notUsed(TunnelCommandMethod.awsSSM.displayName)), context: context)
+    }
+
+    private static func opensPreset(_ record: RecordApprovalInfo) -> Bool {
+        switch pulled(tunnelMethod, in: record).flatMap(TunnelCommandMethod.init(rawValue:)) {
+        case .kubectl: return true
+        case .awsSSM:
+            // A target of no kind is an instance.
+            guard let kind = pulledValue("/tunnelCommand/awsTargetKind", in: record) else { return true }
+            return (kind as? String).flatMap(SSMTargetKind.init(rawValue:)) != nil
+        case .custom, nil: return false
+        }
+    }
+
+    private static func opensTunnel(_ record: RecordApprovalInfo) -> Bool {
+        isTrue(pulledValue(tunnelSwitch, in: record)) || opensPreset(record)
     }
 
     // A connection with no tunnel at all has no member to say it with.
@@ -334,7 +348,14 @@ internal enum SyncApprovalPresentation {
         }
         guard context.traits?.supportsSSL != false else { return nil }
         let given = givenMode(of: record)
-        var used = usedMode(given, engine: engine, type: type, host: pulled("/host", in: record) ?? "", fields: fields)
+        var used = usedMode(
+            given,
+            engine: engine,
+            type: type,
+            host: pulled("/host", in: record) ?? "",
+            fields: fields,
+            tunneled: opensTunnel(record)
+        )
         if [.verifyCa, .verifyIdentity].contains(used), engine.flatMap({ skipCheckFields[$0] }).flatMap({ fields[$0] }) == "true" {
             used = .required
         }
@@ -360,7 +381,8 @@ internal enum SyncApprovalPresentation {
         engine: String?,
         type: String?,
         host: String,
-        fields: [String: String]
+        fields: [String: String],
+        tunneled: Bool
     ) -> SSLMode {
         var connection = DatabaseConnection(name: "", host: host, type: DatabaseType(rawValue: type ?? ""))
         connection.sslConfig.mode = given
@@ -371,7 +393,8 @@ internal enum SyncApprovalPresentation {
                 .mode(given, off: .disabled, strictest: .verifyIdentity)
         case "MongoDB" where given == .disabled && connection.usesMongoSrv:
             return .required
-        case "Elasticsearch" where given == .disabled:
+        // A tunnel replaces the host list, so there the given mode decides.
+        case "Elasticsearch" where given == .disabled && !tunneled:
             let nodes = ElasticsearchNodes.nodes(
                 hostList: fields[ElasticsearchNodes.hostsField], host: host, port: 0, useTLS: false
             )
@@ -395,7 +418,11 @@ internal enum SyncApprovalPresentation {
     }
 
     private static func pulled(_ pointer: String, in record: RecordApprovalInfo) -> String? {
-        record.fields.first { $0.field == pointer }?.pulled.flatMap(parse) as? String
+        pulledValue(pointer, in: record) as? String
+    }
+
+    private static func pulledValue(_ pointer: String, in record: RecordApprovalInfo) -> Any? {
+        held(record.fields.first { $0.field == pointer }?.pulled.flatMap(parse))
     }
 
     // MARK: - Record

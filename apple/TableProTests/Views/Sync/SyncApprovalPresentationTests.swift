@@ -468,6 +468,24 @@ struct SyncApprovalPresentationTests {
         #expect(Self.mode(item) == [.text(used.displayLabel)])
     }
 
+    @Test("An Elasticsearch connection that opens a tunnel shows the mode it was given", arguments: [
+        ([("/sshConfig/enabled", "true")], .disabled),
+        ([("/tunnelCommand/method", "\"kubectl\"")], .disabled),
+        ([("/tunnelCommand/method", "\"awsSSM\"")], .disabled),
+        ([("/sshConfig/enabled", "false")], .verifyIdentity),
+        ([("/tunnelCommand/method", "\"custom\"")], .verifyIdentity),
+        ([("/tunnelCommand/method", "\"awsSSM\""), ("/tunnelCommand/awsTargetKind", "\"fleet\"")], .verifyIdentity)
+    ] as [([(String, String)], SSLMode)])
+    func elasticsearchBehindATunnel(tunnel: [(String, String)], used: TableProPluginKit.SSLMode) {
+        let listed = Self.new("Elasticsearch", [(Self.field("esHosts"), "\"https://a.example.com\"")] + tunnel)
+        let typed = Self.new("Elasticsearch", [("/host", "\"https://a.example.com\"")] + tunnel)
+        let required = Self.new("Elasticsearch", [("/host", "\"a\""), ("/sslConfig/mode", "\"Required\"")] + tunnel)
+
+        #expect(Self.mode(listed) == [.text(used.displayLabel)])
+        #expect(Self.mode(typed) == [.text(used.displayLabel)])
+        #expect(Self.mode(required) == [.text(SSLMode.required.displayLabel)])
+    }
+
     @Test("A connection that signs in with a token, or a MongoDB Atlas host, shows the TLS the Mac adds")
     func modeTheMacRaises() {
         let atlas = Self.new("MongoDB", [("/host", "\"shop.example.mongodb.net\"")])
