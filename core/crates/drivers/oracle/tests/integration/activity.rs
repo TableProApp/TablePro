@@ -3,10 +3,12 @@ use std::time::Duration;
 use tablepro_core::admin::{LockWait, ProcessAction, ProcessActivity, ProcessList, ServerProcess, uptime_seconds};
 use tablepro_core::{Connection, DriverError, EditorSession, RowLimit, RunEnd, RunOptions, UserSql, WorkspaceSettings};
 use tablepro_test_fixtures::OracleFixture;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::support::{
-    CALL, Events, connect, dial, fixture_options_as, run, run_ok, scalar, session, start, statement, text, within,
+    CALL, Events, connect, dial, fixture_options_as, run, run_ok, run_with, scalar, session, start, statement, text,
+    within,
 };
 
 async fn administrator(fixture: &OracleFixture) -> std::sync::Arc<dyn Connection> {
@@ -177,6 +179,23 @@ async fn waits(connection: &dyn Connection) -> Result<Vec<LockWait>, DriverError
     Ok(LockWait::read(&result))
 }
 
+// What is waiting once `count` sessions have for a second, or after 15 seconds whatever there is.
+async fn waiting(connection: &dyn Connection, count: usize) -> Vec<LockWait> {
+    let limit = Instant::now() + Duration::from_secs(15);
+    loop {
+        let seen = waits(connection).await.expect("the lock waits");
+        let shown = seen.len() == count && seen.iter().all(|wait| wait.seconds.is_some_and(|waited| waited >= 1));
+        if shown || Instant::now() >= limit {
+            return seen;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn held_up() -> RunOptions {
+    RunOptions::new(CancellationToken::new()).with_deadline(Some(Duration::from_secs(60)))
+}
+
 async fn id_of(session: &dyn EditorSession) -> i64 {
     let answer = run_ok(session, "SELECT SYS_CONTEXT('USERENV', 'SID') FROM dual").await;
     text(&answer.rows()[0][0]).parse().expect("a session id")
@@ -210,24 +229,26 @@ async fn a_wait_names_its_blocker_its_table_and_its_mode() {
     )
     .await;
 
-    let watching = async {
-        let mut seen = Vec::new();
-        for _ in 0..200 {
-            seen = waits(admin.as_ref()).await.expect("the lock waits");
-            if seen.len() == 2 && seen.iter().all(|wait| wait.seconds.is_some_and(|waited| waited >= 1)) {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        run_ok(holding.as_ref(), "ROLLBACK").await;
-        seen
+    // Whoever asks first gets the table first, and LOCK TABLE leaves a transaction open that the UPDATE would wait for.
+    let locked = async {
+        waiting(admin.as_ref(), 1).await;
+        let watching = async {
+            let seen = waiting(admin.as_ref(), 2).await;
+            run_ok(holding.as_ref(), "ROLLBACK").await;
+            seen
+        };
+        tokio::join!(
+            run_with(locking.as_ref(), "LOCK TABLE held IN EXCLUSIVE MODE", held_up()),
+            watching
+        )
     };
-    let (_, _, seen) = tokio::join!(
-        run_ok(updating.as_ref(), "UPDATE held SET note = 2 WHERE id = 1"),
-        run_ok(locking.as_ref(), "LOCK TABLE held IN EXCLUSIVE MODE"),
-        watching
+    let ((updated, _), ((locked, _), seen)) = tokio::join!(
+        run_with(updating.as_ref(), "UPDATE held SET note = 2 WHERE id = 1", held_up()),
+        locked
     );
 
+    assert_eq!(updated.end, RunEnd::Completed, "the UPDATE, after {seen:?}");
+    assert_eq!(locked.end, RunEnd::Completed, "the LOCK TABLE, after {seen:?}");
     assert_eq!(seen.len(), 2, "{seen:?}");
     let of = |id| seen.iter().find(|wait| wait.id == id).expect("the waiting session");
     let (update, lock) = (of(updater), of(locker));
