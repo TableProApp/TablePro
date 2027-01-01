@@ -486,9 +486,11 @@ public sealed class WorkspaceTabsTests
     {
         var edits = new PendingWork(UnsavedChanges: true, HeldTransaction: false);
         var transaction = new PendingWork(UnsavedChanges: false, HeldTransaction: true);
+        var large = edits with { OutgrowsSession = true };
 
         Assert.Equal(edits, PendingWork.None.Combine(edits).Combine(PendingWork.None));
         Assert.Equal(new PendingWork(UnsavedChanges: true, HeldTransaction: true), edits.Combine(transaction));
+        Assert.Equal(new PendingWork(true, true, OutgrowsSession: true), transaction.Combine(large));
     }
 
     [Fact]

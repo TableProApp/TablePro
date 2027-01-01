@@ -4,6 +4,7 @@ namespace TablePro.Interop;
 public enum ExportFormat
 {
     Csv,
+    Tsv,
     Json,
     JsonLines,
     Excel,
@@ -41,7 +42,8 @@ public enum CsvExportDecimal
     Comma,
 }
 
-// The defaults write RFC 4180 CSV as written, with NULL as an empty field. Options are read for CSV only.
+// The defaults write RFC 4180 CSV as written, with NULL as an empty field. Options are read for CSV and for TSV, whose
+// delimiter is always a tab.
 public sealed record CsvExportOptions(
     bool NullToEmpty = true,
     bool LineBreakToSpace = false,

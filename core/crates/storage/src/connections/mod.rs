@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -465,6 +466,25 @@ impl ConnectionStore {
 
     fn ensure_current(&self, state: &mut WriteGuard<'_>) -> Result<ConnectionsDocument, StorageError> {
         self.refresh(state, true)
+    }
+
+    /// The ids of the connections the file holds now, the ones this build
+    /// cannot read included. A file that cannot be read, is missing or is
+    /// blank is an error, so nobody takes a connection for gone.
+    pub(crate) fn ids_on_disk_blocking(&self) -> Result<HashSet<Uuid>, StorageError> {
+        let path = self.inner.path.as_path();
+        let bytes = std::fs::read(path).map_err(|source| StorageError::Io {
+            path: path.to_owned(),
+            source,
+        })?;
+        if bytes.iter().all(u8::is_ascii_whitespace) {
+            return Err(StorageError::Io {
+                path: path.to_owned(),
+                source: std::io::ErrorKind::UnexpectedEof.into(),
+            });
+        }
+        let document = decode(path, Some(&bytes), self.inner.names).map_err(StorageError::DocumentUnavailable)?;
+        Ok(document.connection_ids())
     }
 
     // A file that cannot be read keeps the list for a read and refuses a write, which would land over unseen bytes.

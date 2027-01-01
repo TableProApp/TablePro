@@ -227,7 +227,8 @@ public sealed class ResultTints : IGridTints, IDisposable
             PendingKind.Default => Interop.PendingKind.Default,
             _ => Interop.PendingKind.Value,
         },
-        cell.Text);
+        cell.Text,
+        ByteLength: cell.ByteLength);
 
     private sealed class Block(int generation)
     {

@@ -13,6 +13,38 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
+    public void ALongErrorUnderAFieldWraps(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewFromUrlButton"), () => app.TryFind("HomeUrlBox") is not null);
+        var box = app.Find("HomeUrlBox");
+
+        var plain = box.BoundingRectangle.Height;
+        var oneLine = HeightWithError("not a url", "This isn't a connection URL.", above: plain);
+        // Half of a surrogate pair, which no file name can hold.
+        HeightWithError(
+            "sqlite:///C:/half\uD83D.db",
+            "This connection URL holds text that isn't valid UTF-8, so a file it names can't be read. Fix the URL, then paste it again.",
+            above: oneLine);
+        app.Screenshot("120-url-error-wraps");
+
+        int HeightWithError(string url, string error, int above)
+        {
+            box.AsTextBox().Text = url;
+            app.Find("HomeUrlContinueButton").AsButton().Invoke();
+            Retry.WhileFalse(
+                () => box.Properties.FullDescription.ValueOrDefault == error && box.BoundingRectangle.Height > above,
+                AppSession.Wait,
+                throwOnTimeout: false);
+            Assert.Equal(error, box.Properties.FullDescription.ValueOrDefault);
+            var height = box.BoundingRectangle.Height;
+            Assert.True(height > above, $"The field stayed {height} high.");
+            return height;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
     public void AUrlOnTheConnectionsPageStartsAConnectionFromTheButtonAndFromPaste(string theme)
     {
         using var app = AppSession.Launch(theme);

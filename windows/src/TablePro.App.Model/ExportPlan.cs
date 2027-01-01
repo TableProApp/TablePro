@@ -36,6 +36,7 @@ public sealed class ExportPlan
         ExportFormat[] formats =
         [
             ExportFormat.Csv,
+            ExportFormat.Tsv,
             ExportFormat.Json,
             ExportFormat.JsonLines,
             ExportFormat.Excel,
@@ -55,6 +56,7 @@ public sealed class ExportPlan
     public static string Extension(ExportFormat format) => format switch
     {
         ExportFormat.Csv => ".csv",
+        ExportFormat.Tsv => ".tsv",
         ExportFormat.Json => ".json",
         ExportFormat.JsonLines => ".jsonl",
         ExportFormat.Excel => ".xlsx",
@@ -64,6 +66,8 @@ public sealed class ExportPlan
         ExportFormat.SqlInsert => ".sql",
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
+
+    public static bool TakesCsvOptions(ExportFormat format) => format is ExportFormat.Csv or ExportFormat.Tsv;
 
     // Windows refuses these characters in a file name, and drops a dot or a space at its end.
     private static string FileNameOf(string table, string fallback)

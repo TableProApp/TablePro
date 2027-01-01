@@ -197,6 +197,116 @@ public sealed class TabRecoveryTests
     }
 
     [Fact]
+    public async Task AFileLoadedIntoACellAndANullInOneComeBackAfterARestart()
+    {
+        AddBinaryColumn();
+        var first = Restored(null);
+        await first.ShowAsync();
+        Assert.Null(first.SetBytes(0, 2, new byte[] { 0x0a, 0xff }));
+        Assert.Null(first.SetBytes(1, 2, Array.Empty<byte>()));
+        Assert.Null(first.SetValue(2, 2, CellValueKind.Null));
+        first.AddRow(out var added);
+        Assert.Null(first.SetBytes(added, 2, new byte[] { 0x01 }));
+
+        var tab = Restored(Reopened(first).Edits);
+        Editor.Discard();
+        await tab.ShowAsync();
+
+        Assert.Equal([(4, 0, false)], _view.Recovered);
+        Assert.Equal(new byte[] { 0x0a, 0xff }, BytesAt(tab, 0));
+        Assert.Empty(BytesAt(tab, 1)!);
+        Assert.Equal(CellEdit.Null.Instance, tab.Edits!.GetCell(2, 2));
+        Assert.Equal(new byte[] { 0x01 }, BytesAt(tab, 3));
+    }
+
+    [Fact]
+    public async Task AFileTooLargeForTheSessionFileIsLeftOutAndTheTabSaysSo()
+    {
+        AddBinaryColumn();
+        var first = Restored(null);
+        await first.ShowAsync();
+        first.SetBytes(0, 2, new byte[SavedEdits.MaximumBytes]);
+        first.CommitEdit(1, 1, "goes with its file");
+        Assert.False(first.OutgrowsSession);
+        Assert.Equal(2, first.WithPendingWork(first.Snapshot()).Edits!.Changes);
+
+        // With one row's file filling the session file, no other row that holds one has room, its typed cells included.
+        first.SetBytes(1, 2, new byte[] { 1 });
+        first.AddRow(out var added);
+        first.SetBytes(added, 2, new byte[] { 1 });
+        first.CommitEdit(added, 1, "left out whole");
+
+        Assert.True(first.OutgrowsSession);
+        var saved = Reopened(first);
+        Assert.Equal("r0c0", Assert.Single(saved.Edits!.Rows).Key!["ArtistId"].Text);
+        Assert.Equal(2, saved.Edits.RowsLeftOut);
+
+        first.Edits!.Discard();
+        Assert.False(first.OutgrowsSession);
+        var tab = Restored(saved.Edits);
+        await tab.ShowAsync();
+
+        Assert.Equal([(1, 0, false)], _view.Recovered);
+        Assert.Equal(2, tab.RowsLeftOut);
+        Assert.Null(tab.Edits!.GetCell(1, 1));
+        Assert.Null(tab.Snapshot().Edits);
+    }
+
+    [Fact]
+    public async Task ARowASaveTookWhileTheSessionWasWrittenIsSkippedAndNotCountedAsLost()
+    {
+        AddBinaryColumn();
+        var tab = Restored(null);
+        await tab.ShowAsync();
+        tab.SetBytes(0, 2, new byte[] { 1 });
+        tab.CommitEdit(1, 1, "typed");
+        tab.AddRow(out var added);
+        tab.SetBytes(added, 2, new byte[] { 2 });
+        _ = tab.Edits!.Snapshot();
+        Editor.BeforePendingBytes = () => Editor.Discard();
+
+        var saved = Reopened(tab).Edits!;
+
+        Assert.Equal("typed", Assert.Single(saved.Rows).Cells["Name"].Text);
+        Assert.Equal(0, saved.RowsLeftOut);
+    }
+
+    [Fact]
+    public async Task ALockedTableTellsOfTheRowsLeftOutOnce()
+    {
+        var tab = Restored(new SavedEdits { RowsLeftOut = 2 });
+        Editor.Lock = EditLock.NoPrimaryKey;
+
+        await tab.ShowAsync();
+        await tab.RefreshAsync();
+
+        Assert.Equal([(0, 0, false)], _view.Recovered);
+        Assert.Equal(2, tab.RowsLeftOut);
+        Assert.Null(tab.Snapshot().Edits);
+    }
+
+    [Fact]
+    public async Task ARowLeftOutAloneIsToldAfterARestartWithItsOpenEditorsText()
+    {
+        AddBinaryColumn();
+        var first = Restored(null);
+        await first.ShowAsync();
+        first.SetBytes(1, 2, new byte[SavedEdits.MaximumBytes + 1]);
+        _view.OpenDraft = new CellDraft(1, 1, "typed");
+
+        var saved = Reopened(first);
+        _view.OpenDraft = null;
+        Editor.Discard();
+        Assert.True(saved.HasRecoveredWork);
+        Assert.Empty(saved.Edits!.Rows);
+        var tab = Restored(saved.Edits);
+        await tab.ShowAsync();
+
+        Assert.Equal([(0, 0, false)], _view.Recovered);
+        Assert.Equal(1, tab.RowsLeftOut);
+    }
+
+    [Fact]
     public async Task DiscardDropsOnlyTheWaitingChanges()
     {
         var tab = Restored(new SavedEdits
@@ -453,6 +563,46 @@ public sealed class TabRecoveryTests
         Assert.False(tab.Snapshot().HeldTransaction);
         Assert.True(tab.WithPendingWork(tab.Snapshot()).HeldTransaction);
         Assert.True(tab.WithPendingWork(tab.Snapshot()).HasRecoveredWork);
+    }
+
+    // As the core gives a BLOB column: no text to type, bytes from a file instead.
+    private void AddBinaryColumn()
+    {
+        Editor.Columns =
+        [
+            .. Editor.Columns,
+            Editor.Columns[1] with
+            {
+                Name = "Photo", Editable = false, EditableInNewRow = false, TakesEmpty = false, TakesBytes = true,
+            },
+        ];
+        Editor.Start = (row, column) => column == 2
+            ? EditStart.Locked.Instance
+            : new EditStart.Editable(FakeTableEditor.Stored(row, column), IsNull: false);
+    }
+
+    private static byte[]? BytesAt(TableTab tab, int row) => (tab.Edits!.GetCell(row, 2) as CellEdit.Bytes)?.Value.ToArray();
+
+    // The tab as a relaunch reads it back from the session file.
+    private static SessionTab Reopened(TableTab tab)
+    {
+        var folder = Directory.CreateTempSubdirectory("tablepro-restart-").FullName;
+        try
+        {
+            var store = new SessionStore(Path.Combine(folder, "session.json"));
+            store.Save(new SessionState
+            {
+                Connections =
+                [
+                    new SessionConnection { FilePath = "chinook.sqlite", Tabs = [tab.WithPendingWork(tab.Snapshot())] },
+                ],
+            });
+            return Assert.Single(Assert.Single(store.Load().Connections).Tabs);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     private TableTab Restored(SavedEdits? edits, int? pageSize = null)

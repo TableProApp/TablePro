@@ -1292,6 +1292,24 @@ internal sealed class FakeTableEditor : ITableEditor
         return new PendingOverlay(cells, modified, [.. _deleted], drafts);
     }
 
+    // How much was asked of a pending binary value each time, which a view that shows its start keeps small.
+    public List<long> PendingBytesAsked { get; } = [];
+
+    // What happens as a pending binary value is read, such as a save that lands just before.
+    public Action BeforePendingBytes { get; set; } = () => { };
+
+    public CellBytes? GetPendingBytes(ResultSet? rows, long row, int column, long maxBytes)
+    {
+        BeforePendingBytes();
+        PendingBytesAsked.Add(maxBytes);
+        var edit = row < DataRows
+            ? _cells.GetValueOrDefault((row, column))
+            : _drafts.ElementAtOrDefault((int)(row - DataRows))?.GetValueOrDefault(column);
+        return edit is CellEdit.Bytes { Value: var bytes }
+            ? new CellBytes(bytes[..(int)Math.Min(bytes.Length, maxBytes)], bytes.Length)
+            : null;
+    }
+
     public SavePreview Preview()
     {
         if (PlanFailure is { } failure)
@@ -1406,6 +1424,10 @@ internal sealed class FakeTableEditor : ITableEditor
             new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Value, number.Value, Float: true),
         CellEdit.Toggle flag => new TablePro.Interop.PendingCell(
             TablePro.Interop.PendingKind.Value, flag.Value ? "true" : "false", Toggle: true),
+        CellEdit.Bytes binary => new TablePro.Interop.PendingCell(
+            TablePro.Interop.PendingKind.Value,
+            "0x" + Convert.ToHexStringLower(binary.Value.Span[..Math.Min(binary.Value.Length, 64)]),
+            ByteLength: binary.Value.Length),
         CellEdit.Null => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Null, string.Empty),
         _ => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Default, string.Empty),
     };

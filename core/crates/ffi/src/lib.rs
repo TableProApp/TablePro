@@ -189,7 +189,7 @@ pub use highlight::{
 pub use history::{
     HistoryCursorArg, HistoryEntryInfo, HistoryExportFormat, HistoryFilterArg, HistoryFingerprintArg,
     HistoryOutcomeTag, HistoryPageInfo, HistoryRun, HistoryRunDetails, HistorySourceTag, HistoryStatusTag,
-    PastQueryInfo, QueryHistoryStore, StatementTypeTag,
+    PastQueryInfo, PlanSnapshotArg, PlanSnapshotQueryArg, PlanSnapshotSummaryInfo, QueryHistoryStore, StatementTypeTag,
 };
 pub use history_filter::{
     HistoryPaneFilter, HistoryRangeTag, history_pane_filter_default, history_pane_filter_is_default,
@@ -247,6 +247,11 @@ pub use masking::{
 };
 pub use mcp::{
     McpAppHost, McpListener, McpService, McpStatusTag, McpWriteRequest, SeenClientInfo, mcp_address, mcp_default_port,
+};
+pub use plan::{
+    ExplainVariantInfo, PlanFieldChangeInfo, PlanFieldTag, PlanFieldValueTag, PlanNodeChangeInfo,
+    PlanNodeChangeKindTag, PlanNodeMetricTag, PlanSummaryMetricTag, PlanUnitTag, PlanVerdictTag, QueryPlanDiffInfo,
+    QueryPlanInfo, QueryPlanMissingIndexInfo, QueryPlanNodeInfo, compare_query_plans, parse_query_plan,
 };
 pub use processes::{
     ProcessActionPlan, ProcessActionTag, ProcessActivityTag, ProcessColumnTag, ProcessOutcome, ServerProcessInfo,

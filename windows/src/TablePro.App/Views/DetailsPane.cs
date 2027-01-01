@@ -86,7 +86,7 @@ internal sealed partial class DetailsPane : UserControl
         foreach (var entry in _entries.Where(entry => entry.Changed))
         {
             entry.Box.Text = entry.Field.Text ?? string.Empty;
-            entry.Box.Description = null;
+            FieldMessage.Clear(entry.Box);
         }
 
         _shownRow = -1;
@@ -285,7 +285,7 @@ internal sealed partial class DetailsPane : UserControl
             {
                 e.Handled = true;
                 box.Text = entry.Field.Text ?? string.Empty;
-                box.Description = null;
+                FieldMessage.Clear(box);
             }
             else if (e.Key == VirtualKey.Enter && Microsoft.UI.Input.InputKeyboardSource
                 .GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
@@ -324,7 +324,7 @@ internal sealed partial class DetailsPane : UserControl
     private void ShowMark(FieldEntry entry)
     {
         var edited = _model.Edits is { } edits && !edits.IsAdded(entry.Row)
-            && edits.GetCell(entry.Row, entry.Field.Column) is not null;
+            && edits.IsEdited(entry.Row, entry.Field.Column);
         entry.Type.Text = edited ? Strings.Format("DetailsTypeEdited", entry.Field.TypeName) : entry.Field.TypeName;
         CutText.SetTip(entry.Type, entry.Type.Text);
         entry.Type.Style = (Style)Application.Current.Resources[
@@ -338,7 +338,7 @@ internal sealed partial class DetailsPane : UserControl
         var box = entry.Box;
         if (!entry.Changed)
         {
-            box.Description = null;
+            FieldMessage.Clear(box);
             return true;
         }
 
@@ -351,11 +351,11 @@ internal sealed partial class DetailsPane : UserControl
         var text = entry.Text;
         if (_model.CommitEdit(entry.Row, entry.Field.Column, text) is { } refusal)
         {
-            box.Description = _refusalText(refusal) ?? Strings.Get("EditCellReadOnly");
+            FieldMessage.Show(box, _refusalText(refusal) ?? Strings.Get("EditCellReadOnly"));
             return false;
         }
 
-        box.Description = null;
+        FieldMessage.Clear(box);
         entry.Keep(text);
         ShowMark(entry);
         DraftChanged?.Invoke(this, EventArgs.Empty);

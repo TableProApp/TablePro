@@ -12,6 +12,7 @@ mod touch;
 mod tracker;
 mod tracker_delta;
 mod tracker_edit;
+mod undo_memory;
 mod undo_op;
 
 pub use cell_overlay::{CellMarks, CellOverlay};

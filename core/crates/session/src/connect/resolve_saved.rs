@@ -827,4 +827,36 @@ mod tests {
             }
         ));
     }
+
+    #[test]
+    fn a_tls_only_engine_opens_on_its_default_port_when_the_record_carries_none_even_through_a_tunnel() {
+        let mut drivers = DriverRegistry::new();
+        drivers.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::TLS_ONLY_CAPABILITIES, ConnectionScript::default()).with_id("cloud"),
+        ));
+        let endpoint_of = |saved: &SavedConnection| match saved_request(saved, &drivers).unwrap().target {
+            RequestTarget::Network { endpoint, .. } => endpoint,
+            RequestTarget::File(_) => panic!("expected a server"),
+        };
+
+        let mut direct = saved(None);
+        direct.driver_id = "cloud".to_owned();
+        direct.port = 0;
+        let mut tunnelled = direct.clone();
+        tunnelled.ssh = Some(bastion(SavedSshAuth::Agent));
+
+        assert_eq!(endpoint_of(&direct).to_string(), "db.example.com:443");
+        assert_eq!(endpoint_of(&tunnelled).to_string(), "db.example.com:443");
+    }
+
+    #[test]
+    fn an_engine_whose_port_the_user_chooses_still_refuses_a_record_with_no_port() {
+        let mut zero = saved(None);
+        zero.port = 0;
+
+        assert_eq!(
+            saved_request(&zero, &drivers()).unwrap_err(),
+            ConnectError::Driver(DriverError::Config(ConfigError::InvalidPort))
+        );
+    }
 }

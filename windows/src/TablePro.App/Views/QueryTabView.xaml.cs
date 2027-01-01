@@ -102,6 +102,12 @@ public sealed partial class QueryTabView
             teamView: this,
             live: teamQuery is null ? null : LiveEditing());
         Results.WrapsText = _model.WrapsText;
+        Results.PendingEdits = () => _model.ResultEdits;
+        Results.LoadBytes = (row, column) => _model.CanSetBytes(row, column)
+            ? bytes => _model.SetBytes(row, column, bytes) is { } refusal
+                ? new CellLoad.Refused(RefusalText(refusal) ?? Strings.Get("ValueViewerRowsChanged"))
+                : new CellLoad.Loaded(OutgrowsSession: false)
+            : null;
         SqlText.CompletionSource = new SessionCompletion(share.Session, () => _model.Database, workbench.GetSavedQueriesAsync);
         AutomationProperties.SetName(SqlText, Strings.Format("EditorName", _model.Title));
         ShowDatabase();
@@ -360,8 +366,10 @@ public sealed partial class QueryTabView
             StatusText.Text = Strings.Get("StatusExplaining");
             await using var editor = await _share.Session.OpenEditorAsync(_model.Database, cancel.Token)
                 .ConfigureAwait(true);
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
             var outcome = await QueryPlans.ExplainAsync(editor, variant, statement, cancellationToken: cancel.Token)
                 .ConfigureAwait(true);
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(started);
             if (cancel.IsCancellationRequested || _closed)
             {
                 return;
@@ -370,10 +378,10 @@ public sealed partial class QueryTabView
             switch (outcome)
             {
                 case ExplainOutcome.Parsed parsed:
-                    Results.ShowPlan(parsed.Plan, parsed.Plan.RawText);
+                    ShowPlan(variant, statement, parsed.Plan, parsed.Plan.RawText, elapsed);
                     break;
                 case ExplainOutcome.RawText raw:
-                    Results.ShowPlan(null, raw.Text);
+                    ShowPlan(variant, statement, null, raw.Text, elapsed);
                     break;
                 case ExplainOutcome.Failed failed:
                     Results.ShowError(failed.Error);
@@ -398,6 +406,41 @@ public sealed partial class QueryTabView
             {
                 Results.ShowError(exception.Error);
             }
+        }
+    }
+
+    // The plan shows at once; keeping it for a later comparison goes on behind it.
+    private void ShowPlan(ExplainVariant variant, string statement, QueryPlan? plan, string rawText, TimeSpan elapsed)
+    {
+        var session = _share.Session;
+        var database = _model.Database ?? session.Database ?? session.Name;
+        var capture = new PlanSnapshotCapture(
+            statement, database, null, variant.Id, variant.Format, rawText, elapsed, DateTimeOffset.UtcNow);
+        var context = new QueryPlanContext(
+            statement, database, variant.Id, variant.Format, rawText, SavePlanAsync(session, capture));
+        Results.ShowPlan(plan, context, session);
+    }
+
+    private async Task<PlanSave> SavePlanAsync(DatabaseSession session, PlanSnapshotCapture capture)
+    {
+        try
+        {
+            if (await _workbench.GetHistoryAsync().ConfigureAwait(true) is not { } history)
+            {
+                return new PlanSave(PlanSaveOutcome.Failed);
+            }
+
+            if (!await _workbench.IsSavedAsync(session.Id).ConfigureAwait(true))
+            {
+                return new PlanSave(PlanSaveOutcome.ConnectionNotSaved);
+            }
+
+            var id = await history.RecordPlanSnapshotAsync(session, capture).ConfigureAwait(true);
+            return new PlanSave(id is null ? PlanSaveOutcome.Withheld : PlanSaveOutcome.Saved, id, history);
+        }
+        catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
+        {
+            return new PlanSave(PlanSaveOutcome.Failed);
         }
     }
 
@@ -614,16 +657,8 @@ public sealed partial class QueryTabView
         }
     }
 
-    Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) => FileDialogs.ShowSaveFailedAsync(
-        Owner,
-        path,
-        failure switch
-        {
-            SqlFileEncodingException encoding =>
-                Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding)),
-            SqlFileChangedException => Strings.Get("FileChangedWhileSavingMessage"),
-            _ => failure.Message,
-        });
+    Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) =>
+        FileDialogs.ShowSaveFailedAsync(Owner, path, FileDialogs.SaveFailure(failure));
 
     Task IQueryFileView.ShowReloadFailedAsync(string path, Exception failure) =>
         FileDialogs.ShowReloadFailedAsync(Owner, path, failure.Message);
@@ -684,16 +719,6 @@ public sealed partial class QueryTabView
 
     Task IRowEditView.ShowSaveFailedAsync(CoreError failure, bool incomplete) =>
         RowEditDialogs.ShowSaveFailedAsync(Owner, Strings.Error(failure), incomplete, "ResultEditSaveUnknown");
-
-    private static string EncodingName(SqlFileEncoding encoding) => Strings.Get(encoding switch
-    {
-        SqlFileEncoding.Utf16LittleEndian => "SqlFileEncodingUtf16LittleEndian",
-        SqlFileEncoding.Utf16BigEndian => "SqlFileEncodingUtf16BigEndian",
-        SqlFileEncoding.Utf32LittleEndian => "SqlFileEncodingUtf32LittleEndian",
-        SqlFileEncoding.Utf32BigEndian => "SqlFileEncodingUtf32BigEndian",
-        SqlFileEncoding.Latin1 => "SqlFileEncodingLatin1",
-        _ => "SqlFileEncodingUtf8",
-    });
 
     private FrameworkElement Owner => DialogOwner ?? this;
 

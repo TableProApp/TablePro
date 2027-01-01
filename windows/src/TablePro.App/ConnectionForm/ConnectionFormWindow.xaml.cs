@@ -22,7 +22,7 @@ internal sealed record FormResult(SavedConnection Saved, bool Connect, bool Chan
 internal sealed record TeamEditResult(TeamConnectionRow Row, TeamPublishOutcome Outcome);
 
 // A separate window lets the form stay open while the workspace remains usable.
-public sealed partial class ConnectionFormWindow : Window
+public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
 {
     private static readonly string[] Colors = ["", "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate"];
 
@@ -46,6 +46,8 @@ public sealed partial class ConnectionFormWindow : Window
     private Task _tested = Task.CompletedTask;
     private bool _busy;
     private bool _askingToClose;
+    private Task _closeQuestion = Task.CompletedTask;
+    private bool _closed;
     private bool _fillingTls;
     private TlsRemedy? _remedy;
     // A team's copy, which a save publishes to the team instead of the library, under the sign-in shown when it opened.
@@ -88,6 +90,7 @@ public sealed partial class ConnectionFormWindow : Window
         AppWindow.Closing += OnClosing;
         Closed += (_, _) =>
         {
+            _closed = true;
             WindowDialogs.Dismiss(Root.XamlRoot);
             _testing?.Cancel();
             workbench.ScopeChanged -= OnScopeChanged;
@@ -452,7 +455,7 @@ public sealed partial class ConnectionFormWindow : Window
         foreach (var error in errors)
         {
             var field = Field(error.Field);
-            SetError(field, Message(error));
+            FieldMessage.Show(field, Message(error));
             first ??= field;
             if (error.Field is FormField.SshHost or FormField.SshPort or FormField.SshKey or FormField.JumpHosts)
             {
@@ -508,60 +511,27 @@ public sealed partial class ConnectionFormWindow : Window
         _ => Strings.Get("FieldPortRange"),
     };
 
-    // The reason sits under the field, where the guidance for input errors puts it.
-    private void SetError(Control field, string message)
-    {
-        var text = new TextBlock
-        {
-            Text = message,
-            TextWrapping = TextWrapping.Wrap,
-            Style = (Style)Root.Resources["FormErrorTextStyle"],
-        };
-        switch (field)
-        {
-            case TextBox box:
-                box.Description = text;
-                break;
-            case PasswordBox box:
-                box.Description = text;
-                break;
-            case ComboBox box:
-                box.Description = text;
-                break;
-            default:
-                break;
-        }
-
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(field, message);
-    }
-
     private void ClearErrors()
     {
-        TextBox[] boxes =
+        Control[] fields =
             [HostBox, PortBox, DatabaseBox, FileBox, SshHostBox, SshPortBox, SshKeyBox, SshJumpHostsBox, CaFileBox,
-                ClientCertificateBox, ClientKeyBox, TimeoutBox, ConnectTimeoutBox];
-        foreach (var box in boxes)
+                ClientCertificateBox, ClientKeyBox, TimeoutBox, ConnectTimeoutBox, PasswordInput, TlsModeBox];
+        foreach (var field in fields)
         {
-            box.Description = null;
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(box, string.Empty);
+            FieldMessage.Clear(field);
         }
-
-        PasswordInput.Description = null;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(PasswordInput, string.Empty);
-        TlsModeBox.Description = null;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetFullDescription(TlsModeBox, string.Empty);
     }
 
     private void SetStatus(string text, bool? success)
     {
         HideFailure();
         StatusText.Text = text;
-        StatusText.Style = (Style)Root.Resources[success switch
+        StatusText.Style = (Style)(success switch
         {
-            true => "FormSuccessTextStyle",
-            false => "FormErrorTextStyle",
-            null => "FormNeutralTextStyle",
-        }];
+            true => Root.Resources["FormSuccessTextStyle"],
+            false => Application.Current.Resources["FieldErrorTextStyle"],
+            null => Root.Resources["FormNeutralTextStyle"],
+        });
         ToolTipService.SetToolTip(StatusText, string.IsNullOrEmpty(text) ? null : text);
     }
 
@@ -948,7 +918,7 @@ public sealed partial class ConnectionFormWindow : Window
 
     private void OnUrlFlyoutOpened(object sender, object e)
     {
-        UrlBox.Description = null;
+        FieldMessage.Clear(UrlBox);
         UrlBox.Focus(FocusState.Programmatic);
     }
 
@@ -971,7 +941,7 @@ public sealed partial class ConnectionFormWindow : Window
             var engine = _workbench.Engine(parsed.EngineId);
             if (engine is null)
             {
-                UrlBox.Description = Strings.Get("Error_url_unknown_scheme");
+                FieldMessage.Show(UrlBox, Strings.Get("Error_url_unknown_scheme"));
                 return;
             }
 
@@ -979,7 +949,7 @@ public sealed partial class ConnectionFormWindow : Window
             // server's TLS file, would come back as another file. The URL is not shown, as it can hold a password.
             if (!Utf8Text.CanEncode(UrlBox.Text))
             {
-                UrlBox.Description = Strings.Get("UrlNotText");
+                FieldMessage.Show(UrlBox, Strings.Get("UrlNotText"));
                 return;
             }
 
@@ -988,7 +958,7 @@ public sealed partial class ConnectionFormWindow : Window
         }
         catch (TableProException exception)
         {
-            UrlBox.Description = Strings.Error(exception.Error);
+            FieldMessage.Show(UrlBox, Strings.Error(exception.Error));
         }
     }
 
@@ -1026,14 +996,24 @@ public sealed partial class ConnectionFormWindow : Window
         && _shown is { } shown
         && (PickedGroup != _shownGroup || !shown.HoldsTheSameAs(Fill(BlankLike(shown))));
 
-    // Asks as a tab with unsaved edits does.
-    private async Task CloseAsync()
-    {
-        if (_askingToClose)
-        {
-            return;
-        }
+    public bool HasUnsavedEdits => _askingToClose || LosesEdits;
 
+    // Such as a password a test asks for, which is answered before a quit asks anything.
+    internal bool AsksSomethingElse => !_askingToClose && WindowDialogs.IsOpen(Root.XamlRoot);
+
+    // A quit asks as Cancel does, and waits for the question if it is already open.
+    public async Task<bool> ConfirmCloseAsync()
+    {
+        Activate();
+        await CloseAsync().ConfigureAwait(true);
+        return _closed;
+    }
+
+    private Task CloseAsync() => _askingToClose ? _closeQuestion : _closeQuestion = AskAndCloseAsync();
+
+    // Asks as a tab with unsaved edits does.
+    private async Task AskAndCloseAsync()
+    {
         if (!LosesEdits)
         {
             Close();

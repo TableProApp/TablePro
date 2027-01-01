@@ -74,6 +74,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             SortRequested?.Invoke(this, _sort);
         };
         ResultGrid.FocusedCellChanged += (_, _) => QueueSummary();
+        ResultGrid.CopyStopped += (_, _) => Status(Strings.Get("GridCopyChanged"));
         ResultGrid.SelectedCellsChanged += (_, _) => QueueSummary();
         DisplaySettings.Follow(ResultGrid);
         _waitTimer = DispatcherQueue.CreateTimer();
@@ -221,6 +222,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ResultGrid.Data is { RowCount: > 0, ColumnCount: > 0 } data
         && ResultGrid.FocusedRow < data.RowCount && ResultGrid.FocusedColumn < data.ColumnCount;
 
+    // The edits laid over the rows shown, whose binary values the grid holds only the start of.
+    internal Func<TableEdits?>? PendingEdits { get; set; }
+
+    // Puts a file's bytes in the cell at a row and a column of the set; null where the cell takes none.
+    internal Func<int, int, Func<ReadOnlyMemory<byte>, CellLoad>?>? LoadBytes { get; set; }
+
     // The focused cell's whole value, with its pending edit where a table tab holds one.
     internal async Task ViewValueAsync()
     {
@@ -229,10 +236,14 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             return;
         }
 
+        var row = ResultGrid.FocusedRow;
+        var displayColumn = ResultGrid.FocusedColumn;
+        var source = data is EditedGridData edited ? edited.DataColumn(displayColumn) : displayColumn;
+        var shown = ShownSet;
         CellValue? value;
         try
         {
-            value = CellValue.Read(data, ShownSet, ResultGrid.FocusedRow, ResultGrid.FocusedColumn);
+            value = CellValue.Read(data, shown, row, displayColumn, pendingBytes: PendingBytesAt(row, source));
         }
         catch (TableProException exception)
         {
@@ -242,9 +253,39 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
         if (value is not null)
         {
-            await CellValueViewer.ShowAsync(this, value).ConfigureAwait(true);
+            bool IsCurrent() => ReferenceEquals(shown, ShownSet);
+
+            // A value can be larger than the viewer shows, so the pool reads it once a file is picked for it.
+            async Task<ReadOnlyMemory<byte>?> ReadWholeAsync()
+            {
+                var read = PendingEdits?.Invoke()?.ReadBytes(row, source);
+                if (!IsCurrent() || (read is null && (shown is null || row >= shown.RowCount)))
+                {
+                    return null;
+                }
+
+                try
+                {
+                    return (await Task.Run(read ?? (() => shown!.GetCellBytes(row, source, value.ByteLength)))
+                        .ConfigureAwait(true))?.Bytes;
+                }
+                catch (Exception error) when (error is TableProException or ObjectDisposedException)
+                {
+                    return null;
+                }
+            }
+
+            // The rows can be read again while the file picker is open, and the place then names another row.
+            var load = LoadBytes?.Invoke(row, source);
+            Func<ReadOnlyMemory<byte>, CellLoad>? loadCurrent = load is null
+                ? null
+                : bytes => IsCurrent() ? load(bytes) : new CellLoad.Refused(Strings.Get("ValueViewerRowsChanged"));
+            await CellValueViewer.ShowAsync(this, value, ReadWholeAsync, loadCurrent).ConfigureAwait(true);
         }
     }
+
+    private Func<long, CellBytes?> PendingBytesAt(int row, int column) =>
+        maxBytes => PendingEdits?.Invoke()?.GetBytes(row, column, maxBytes);
 
     // The focused cell as far as a filter by its value reads it: NULL or binary, and its text up to the longest a
     // filter takes. Null when there is no cell or it cannot be read.
@@ -257,8 +298,15 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
         try
         {
+            var (row, column) = (ResultGrid.FocusedRow, ResultGrid.FocusedColumn);
             return CellValue.Read(
-                data, ShownSet, ResultGrid.FocusedRow, ResultGrid.FocusedColumn, CellFilters.MaximumValueLength, 1);
+                data,
+                ShownSet,
+                row,
+                column,
+                CellFilters.MaximumValueLength,
+                1,
+                PendingBytesAt(row, data is EditedGridData edited ? edited.DataColumn(column) : column));
         }
         catch (TableProException)
         {
@@ -447,18 +495,17 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         SelectView(ResultsView.Results);
     }
 
-    // The plan the tab's Explain command built, shown over the results area with its own Tree and Raw modes. A null
+    // The plan the tab's Explain command built, shown over the results area with its own Tree, Raw and Compare modes. A null
     // plan means the output did not parse, so only its raw text shows.
-    internal void ShowPlan(QueryPlan? plan, string rawText)
+    internal void ShowPlan(QueryPlan? plan, QueryPlanContext context, DatabaseSession session)
     {
-        ArgumentNullException.ThrowIfNull(rawText);
         CloseFind(refocus: false);
         ClearErrorActions();
         ErrorBar.IsOpen = false;
         LeaveScript();
         Release();
         _showsPlan = true;
-        _planView.Show(plan, rawText);
+        _planView.Show(plan, context, session);
         ViewBar.Visibility = Visibility.Collapsed;
         ResultsArea.Visibility = Visibility.Visible;
         ShowResultViews();

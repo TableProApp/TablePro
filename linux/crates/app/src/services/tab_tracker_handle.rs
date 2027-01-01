@@ -15,8 +15,14 @@ use crate::workspace::{PendingState, SaveOutcome, SaveRejection, SaveSnapshot};
 /// A browse tab's tracker. Each method borrows only for its own body
 /// and hands back owned data, so a grid bind that runs while the
 /// caller is still applying a delta never meets a held borrow.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct TabTrackerHandle(Rc<RefCell<TabChangeTracker>>);
+
+impl Default for TabTrackerHandle {
+    fn default() -> Self {
+        Self(Rc::new(RefCell::new(TabChangeTracker::in_app())))
+    }
+}
 
 impl TabTrackerHandle {
     // Every change goes through here, so the version moves with each one.
