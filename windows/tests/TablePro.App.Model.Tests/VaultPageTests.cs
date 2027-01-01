@@ -374,7 +374,7 @@ public sealed class VaultPageTests
         Assert.Equal(gone, compare.Gone?.Key);
 
         Assert.True(await page.Keys!.AcceptKeyChangeAsync(compare.Person, "new-ik", compared: true, gone: true));
-        Assert.Contains($"accept change {account} new-ik True", _calls.Calls);
+        Assert.Contains($"accept change {account} new-ik True as Someone", _calls.Calls);
         Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("confirm", StringComparison.Ordinal));
     }
 
