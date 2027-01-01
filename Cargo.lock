@@ -8360,6 +8360,7 @@ dependencies = [
  "clickhouse",
  "clickhouse-types",
  "hyper-util",
+ "jiff 1.1.1",
  "rustls",
  "secrecy",
  "serde",

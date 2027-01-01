@@ -149,6 +149,10 @@ struct ColumnTypeCorpusRunner: Sendable {
                 var problems: [String] = []
                 for text in column.refuse {
                     problems += await refusalProblems(of: text, table: table, page: page, columnInfo: columnInfo)
+                    problems += await importProblems(of: text, storedAs: nil, table: table, page: page)
+                }
+                if corpus.engine == "clickhouse", let text = edit.text {
+                    problems += await importProblems(of: text, storedAs: edit.cell, table: table, page: page)
                 }
                 report.record(column, .edit, problems: problems)
             } catch {
@@ -346,6 +350,34 @@ struct ColumnTypeCorpusRunner: Sendable {
             } catch {
                 return ["reading back after \(text): \(describe(error))"]
             }
+        }
+    }
+
+    // The statement a CSV or JSON import sends for one row, which has to fail where `storedAs` is nil.
+    private func importProblems(of text: String, storedAs cell: String?, table: String, page: Read) async -> [String] {
+        let newID = 1_000
+        let quoted = driver.quoteIdentifier
+        var context = PluginStatementContext()
+        context.parameterTypeNames = [Self.idColumn, Self.valueColumn].map { name in
+            page.columns.firstIndex(of: name).map { page.columnTypeNames[$0] }
+        }
+        let insert = "INSERT INTO \(quoted(table)) (\(quoted(Self.idColumn)), \(quoted(Self.valueColumn))) "
+            + "VALUES (\(placeholder(1)), \(placeholder(2)))"
+        do {
+            _ = try await driver.executeParameterized(
+                query: insert, parameters: [.text(String(newID)), .text(text)], context: context
+            )
+        } catch {
+            guard cell != nil else { return [] }
+            return ["importing \(text): \(describe(error))"]
+        }
+        do {
+            let row = try await browse(table, columnNames: page.columns).rows[newID] ?? []
+            let stored = page.columns.firstIndex(of: Self.valueColumn).flatMap { $0 < row.count ? Self.text(of: row[$0]) : nil }
+            _ = try await driver.execute(query: "ALTER TABLE \(quoted(table)) DELETE WHERE \(quoted(Self.idColumn)) = \(newID) SETTINGS mutations_sync = 1")
+            return cell == nil || stored != cell ? ["importing \(text) stored \(Self.show(stored))"] : []
+        } catch {
+            return ["reading back an imported \(text): \(describe(error))"]
         }
     }
 
