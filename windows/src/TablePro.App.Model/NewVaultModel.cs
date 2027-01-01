@@ -5,11 +5,17 @@ namespace TablePro.App.Model;
 // New vault: the vault first, then its people. Once it is made, only the people left over are sent again.
 public sealed class NewVaultModel
 {
-    // After these no vault was made. Any other failure can hide one that was.
-    private static readonly HashSet<string> Refusals = new(StringComparer.Ordinal)
+    // The server answers these only where no earlier call with the same name made a vault either.
+    private static readonly HashSet<string> NoneMade = new(StringComparer.Ordinal)
     {
+        "sync.not_found",
         "sync.validation_failed",
         "sync.too_many_vaults",
+    };
+
+    // This call made none, and an earlier one may have. Any other failure can hide a vault.
+    private static readonly HashSet<string> Refusals = new(StringComparer.Ordinal)
+    {
         "sync.seat_required",
         "sync.feature_required",
         "sync.license_expired",
@@ -143,8 +149,7 @@ public sealed class NewVaultModel
             }
             catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
             {
-                // A later refusal says nothing of the first call, but a team that takes no vault has none waiting.
-                MayExist = error.Code != "sync.not_found" && (MayExist || !Refusals.Contains(error.Code));
+                MayExist = !NoneMade.Contains(error.Code) && (MayExist || !Refusals.Contains(error.Code));
                 Failure = error;
             }
         }

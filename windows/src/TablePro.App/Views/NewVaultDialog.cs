@@ -101,8 +101,22 @@ internal static class NewVaultDialog
         };
         VaultDialogs.StayWhileWorking(dialog, workbench, editor);
         var session = workbench.SignInSession;
-        // A read in the background can name another owner.
-        void OnVaultsChanged(object? sender, EventArgs e) => Render();
+        var (shown, known) = (model.Candidates, model.KnowsPeople);
+        // A read in the background can name another owner or lose the list. An open menu stays while the people do.
+        void OnVaultsChanged(object? sender, EventArgs e)
+        {
+            var same = known == model.KnowsPeople && shown.SequenceEqual(model.Candidates);
+            (shown, known) = (model.Candidates, model.KnowsPeople);
+            if (same || editor.IsWorking)
+            {
+                Render();
+            }
+            else
+            {
+                editor.Show();
+            }
+        }
+
         // The people of the team may be new since the last read.
         name.Loaded += async (_, _) => await editor.WhileReadingAsync(model.ReadPeopleAsync).ConfigureAwait(true);
         dialog.Content = VaultDialogs.Scrolling(body);
@@ -115,6 +129,11 @@ internal static class NewVaultDialog
         finally
         {
             workbench.TeamVaults.Changed -= OnVaultsChanged;
+        }
+
+        if (model.MayExist && workbench.SignInSession == session)
+        {
+            await model.ReadPeopleAsync().ConfigureAwait(true);
         }
 
         // The vault is on the server by then, so its page opens with whoever got in.

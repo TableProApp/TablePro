@@ -133,14 +133,17 @@ public sealed class NewVaultTests
         Assert.Equal(kept ? ("Production", Team) : ("Staging", Beta), (model.Name, model.Team?.Id));
     }
 
-    [Fact]
-    public async Task ARefusalAfterALostAnswerStillKeepsTheNameUntilTheTeamTakesNoVault()
+    [Theory]
+    [InlineData("sync.not_found")]
+    [InlineData("sync.validation_failed")]
+    [InlineData("sync.too_many_vaults")]
+    public async Task ARefusalAfterALostAnswerKeepsTheNameUntilOneProvesThereIsNoVault(string proof)
     {
         var model = Model();
         model.Name = "Production";
         foreach (var (code, kept) in new[]
         {
-            ("sync.network", true), ("sync.rate_limited", true), ("sync.not_found", false),
+            ("sync.network", true), ("sync.rate_limited", true), ("sync.seat_required", true), (proof, false),
         })
         {
             _calls.Fails["make-vault"] = SyncErrors.Of(code);
