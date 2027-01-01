@@ -502,6 +502,14 @@ public sealed partial class WorkspaceView : UserControl
             index);
     }
 
+    // The tab in front stays there.
+    private void OpenLooseTab(string sql, string title)
+    {
+        var front = _tabManager.SelectedItem;
+        AddQuery(sql, title, null, _database.Default);
+        _tabManager.SelectedItem = front;
+    }
+
     // The tab that edits the query already comes forward, with what the team changed meanwhile.
     private void OpenTeamQuery(TeamQuery query)
     {
@@ -1224,6 +1232,7 @@ public sealed partial class WorkspaceView : UserControl
             query.HistoryRecorded += OnHistoryRecorded;
             query.CanSaveQuery = CanShowSavedQueries;
             query.KeepsQuery = SaveQueryAsync;
+            query.OpensLooseTab = OpenLooseTab;
             query.FollowTeamQuery();
             query.SaveQueryRequested += OnSaveQueryRequested;
             query.OpenFilesRequested += OnOpenFilesRequested;
@@ -1299,6 +1308,7 @@ public sealed partial class WorkspaceView : UserControl
             query.TabCount = static () => 0;
             query.TabCommandRequested -= OnTabCommandRequested;
             query.KeepsQuery = null;
+            query.OpensLooseTab = null;
             DetachAssistant(query);
         }
         else if (view is DefinitionTabView definition)

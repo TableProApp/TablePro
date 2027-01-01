@@ -44,6 +44,7 @@ public sealed partial class MainWindow
         MenuAiOptimize.IsEnabled = canAsk;
         MenuExplainPlan.IsEnabled = workspace?.CanExplainPlan ?? false;
         MenuSaveQuery.IsEnabled = workspace?.CanSaveQuery ?? false;
+        ShowEditTogether(tab as QueryTabView);
         MenuExportResults.IsEnabled = workspace?.CanExport ?? false;
         MenuShareResult.IsEnabled = workspace?.CanShareResult ?? false;
         MenuShareQuery.IsEnabled = workspace?.CanShareQuery ?? false;
@@ -290,6 +291,17 @@ public sealed partial class MainWindow
     private void OnAiOptimize(object sender, RoutedEventArgs e) => Workspace?.AskAssistant(AiAction.Optimize);
 
     private void OnExplainPlan(object sender, RoutedEventArgs e) => Workspace?.ExplainPlan();
+
+    // Nobody without a vault that has live editing meets the command.
+    private void ShowEditTogether(QueryTabView? query)
+    {
+        MenuEditTogether.Visibility = query is { CanEditTogether: true }
+            || _workbench.TeamLibrary.HasLiveEditing ? Visibility.Visible : Visibility.Collapsed;
+        MenuEditTogether.IsEnabled = query is { CanEditTogether: true };
+        MenuEditTogether.IsChecked = query is { IsEditingTogether: true };
+    }
+
+    private void OnEditTogether(object sender, RoutedEventArgs e) => (Workspace?.ActiveTab as QueryTabView)?.ToggleEditTogether();
 
     private async void OnSaveQuery(object sender, RoutedEventArgs e)
     {

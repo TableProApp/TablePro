@@ -259,9 +259,17 @@ internal static class TeamDialogs
         var dialog = KeyDialogs.Dialog(owner, "TeamSignOutDialog");
         dialog.Title = Strings.Get("TeamSignOutTitle");
         dialog.CloseButtonText = Strings.Get("Cancel");
+        var liveTexts = question.LiveTexts switch
+        {
+            null => Strings.Get("LiveSignOutUnlisted"),
+            0 => null,
+            _ => Strings.Get("LiveSignOutUnsent"),
+        };
         if (!question.CanUpload)
         {
-            dialog.Content = KeyDialogs.Paragraph(Strings.Get("TeamSignOutUnreadable"));
+            dialog.Content = KeyDialogs.Paragraph(Strings.Sentences(
+                question.Names is null ? Strings.Get("TeamSignOutUnreadable") : null,
+                liveTexts));
             dialog.PrimaryButtonText = Strings.Get("TeamSignOutDiscard");
             dialog.DefaultButton = ContentDialogButton.Close;
             return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
@@ -273,7 +281,8 @@ internal static class TeamDialogs
             question.UploadFailure is { } code ? Strings.Format("TeamSignOutUploadFailed", SyncText.Code(code)) : null,
             question.Names is { } names
                 ? Strings.Format("TeamSignOutUnsent", Strings.ListAnd(names))
-                : Strings.Get("TeamSignOutUnlisted")));
+                : Strings.Get("TeamSignOutUnlisted"),
+            liveTexts));
         dialog.PrimaryButtonText = Strings.Get("TeamSignOutUpload");
         dialog.SecondaryButtonText = Strings.Get("TeamSignOutDiscard");
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) switch

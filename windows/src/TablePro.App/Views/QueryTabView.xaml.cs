@@ -23,7 +23,7 @@ internal sealed record AssistantRequest(AiAction Action, string Statement, strin
 // The editor over the run's results; the run, the close, the transaction and the result's edits are QueryTab's.
 public sealed partial class QueryTabView
     : UserControl, IPaneContent, IQueryTabView, IQueryFileView, IResultEditView, IShareSource, IExportSource,
-        IFileAccessSource, ITeamQueryView
+        IFileAccessSource, ITeamQueryView, ILiveQueryView
 {
     // In the order macOS lists them, after the editor's own commands.
     private static readonly AiAction[] EditorActions = [AiAction.Review, AiAction.Explain, AiAction.Optimize];
@@ -99,7 +99,8 @@ public sealed partial class QueryTabView
             wrapText: wrapText,
             teamQuery: teamQuery,
             teams: teamQuery is null ? null : workbench.TeamLibrary,
-            teamView: this);
+            teamView: this,
+            live: teamQuery is null ? null : LiveEditing());
         Results.WrapsText = _model.WrapsText;
         SqlText.CompletionSource = new SessionCompletion(share.Session, () => _model.Database, workbench.GetSavedQueriesAsync);
         AutomationProperties.SetName(SqlText, Strings.Format("EditorName", _model.Title));
@@ -154,6 +155,7 @@ public sealed partial class QueryTabView
         if (teamQuery is not null)
         {
             FollowTeamLibrary();
+            FollowLiveEditing();
         }
     }
 

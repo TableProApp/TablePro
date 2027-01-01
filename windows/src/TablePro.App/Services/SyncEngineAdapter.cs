@@ -167,6 +167,17 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task DeleteTeamLibraryDataAsync(TeamLibraryOwner owner) => sync.DeleteTeamLibraryDataAsync(owner);
 
+    public bool CanEditTogether(string vault) => sync.CanEditTogether(vault);
+
+    public Task<ILiveQuery> OpenLiveQueryAsync(string vault, string queryId, string saved, string text, Action changed) =>
+        sync.OpenLiveQueryAsync(vault, queryId, saved, text, changed);
+
+    public Task<IReadOnlyList<UnsentLiveText>> GetUnsentLiveTextsAsync() => sync.GetUnsentLiveTextsAsync();
+
+    public Task DiscardLiveTextAsync(string vault, string queryId) => sync.DiscardLiveTextAsync(vault, queryId);
+
+    public Task StartLiveQueryOverAsync(string vault, string queryId) => sync.StartLiveQueryOverAsync(vault, queryId);
+
     public Task<IReadOnlyList<TeamConflict>> GetConflictsAsync() => sync.GetConflictsAsync();
 
     public Task ResolveConflictAsync(TeamConflict conflict, ConflictChoice keep) => sync.ResolveConflictAsync(conflict, keep);

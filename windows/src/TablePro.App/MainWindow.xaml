@@ -296,6 +296,7 @@
                 <MenuFlyoutItem x:Uid="MenuSaveQuery" x:Name="MenuSaveQuery" Click="OnSaveQuery" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Save" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <ToggleMenuFlyoutItem x:Uid="MenuEditTogether" x:Name="MenuEditTogether" AutomationProperties.AutomationId="MenuEditTogether" Click="OnEditTogether" Visibility="Collapsed" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuAiReview" x:Name="MenuAiReview" Click="OnAiReview" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuAiExplain" x:Name="MenuAiExplain" Click="OnAiExplain" IsEnabled="False" />
