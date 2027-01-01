@@ -9604,6 +9604,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_library_in_conflict" xml:space="preserve">
     <value>This item was changed in two places. Choose which version to keep, then try again.</value>
   </data>
+  <data name="Error_sync_team_library_needs_approval" xml:space="preserve">
+    <value>This connection isn't on this computer yet, because it needs your approval. Review it first, then restore the version.</value>
+  </data>
   <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
     <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>
   </data>
