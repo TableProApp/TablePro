@@ -41,6 +41,7 @@ class FakeSimulators:
         self.booted = set()
         self.on_boot = {}
         self.list_faults = {}
+        self.on_scan = None
         self.now = 0.0
         self.calls = []
 
@@ -103,6 +104,8 @@ class FakeSimulators:
             if effect is not None:
                 effect()
             return subprocess.CompletedProcess(arguments, 0)
+        if arguments == ["xcrun", "simctl", "runtime", "scan-and-mount"] and self.on_scan is not None:
+            self.on_scan()
         if arguments[:3] == ["xcrun", "simctl", "shutdown"]:
             self.booted.discard(arguments[3])
         return subprocess.CompletedProcess(arguments, 0)
@@ -259,6 +262,19 @@ class BootIOSSimulatorTests(unittest.TestCase):
         self.assertEqual((status, udid), (0, "UDID-1"))
         self.assertEqual(self.sims.boots(), ["UDID-1", "UDID-1"])
         self.assertIn("UDID-1 booted, then its runtime was unmounted", err)
+
+    def test_mounts_the_runtime_again_when_none_of_the_sdk_is_listed(self):
+        runtime = self.xcode_27_image()
+        self.sims.runtimes.remove(runtime)
+        self.sims.on_scan = lambda: self.sims.runtimes.append(runtime)
+        self.assertEqual(self.run_script()[:2], (0, "UDID-1"))
+        self.assertEqual(self.sims.creates()[0][2], runtime["identifier"])
+
+    def test_asks_once_to_mount_a_runtime_that_stays_away_and_ends_within_the_budget(self):
+        self.sims.runtimes.remove(self.xcode_27_image())
+        self.assert_fails("No usable iOS 27.1 runtime")
+        self.assertEqual(self.sims.commands().count(["xcrun", "simctl", "runtime", "scan-and-mount"]), 1)
+        self.assertLessEqual(self.sims.now, boot.BUDGET + boot.SIMCTL_TIMEOUT)
 
     def test_creates_a_device_on_the_other_sdk_runtime_when_the_chosen_one_unmounts(self):
         self.sims.runtime("27.1", [IPHONE_DUO])
