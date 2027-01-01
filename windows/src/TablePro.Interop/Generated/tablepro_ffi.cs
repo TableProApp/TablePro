@@ -2965,6 +2965,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -7973,6 +7975,17 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_tableeditor_pending(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_tableeditor_pending_bytes(ulong @ptr,ulong @rows,ulong @row,uint @column,ulong @maxBytes,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -18774,6 +18787,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_tableeditor_pending_bytes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_tableeditor_preview(
     );
 
@@ -25646,6 +25670,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tableeditor_pending();
             if (checksum != 59239) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tableeditor_pending` checksum `59239`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tableeditor_pending_bytes();
+            if (checksum != 28870) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tableeditor_pending_bytes` checksum `28870`, library returned `{checksum}`");
             }
         }
         {
@@ -45111,7 +45141,6 @@ class FfiConverterTypeTableDesigner: FfiConverter<TableDesigner, ulong> {
 
 
 internal interface ITableEditor {
-    CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes);
     /// <exception cref="CoreException"></exception>
     void Check(uint @column, CellEdit @edit, bool @newRow);
     EditColumnInfo[] Columns();
@@ -45129,6 +45158,8 @@ internal interface ITableEditor {
     EditLock? LockFor(ResultSet @rows);
     GridOverlay Overlay(ResultSet @rows);
     PendingSummary Pending();
+    /// <exception cref="CoreException"></exception>
+    CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes);
     /// <exception cref="CoreException"></exception>
     SavePreview Preview();
     PendingSummary Redo();
@@ -45152,7 +45183,6 @@ internal interface ITableEditor {
     PasteRead ReadPaste(PasteSource @source, uint[] @inOrder, bool @atCell);
 }
 internal class TableEditor : ITableEditor, IDisposable {
-    public CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes) => throw new NotImplementedException();
     protected ulong pointer;
     private int _wasDestroyed = 0;
     private long _callCounter = 1;
@@ -45339,6 +45369,15 @@ internal class TableEditor : ITableEditor, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypePendingSummary.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_tableeditor_pending(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeCellBytes.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_tableeditor_pending_bytes(thisPtr, FfiConverterTypeResultSet.INSTANCE.Lower(@rows), FfiConverterUInt64.INSTANCE.Lower(@row), FfiConverterUInt32.INSTANCE.Lower(@column), FfiConverterUInt64.INSTANCE.Lower(@maxBytes), ref _status)
 )));
     }
     
