@@ -175,7 +175,7 @@ enum StructureRebuildPlanRunner {
 
             var completed = 0
             do {
-                let known = await problems(plan.verifications, changesKeys: prepared.changesKeys, driver: driver)
+                let known = try await problems(plan.verifications, changesKeys: prepared.changesKeys, driver: driver)
                 for sql in statements {
                     logger.info("\(operationDescription, privacy: .public): \(sql, privacy: .private)")
                     _ = try await driver.execute(query: sql)
@@ -219,10 +219,14 @@ enum StructureRebuildPlanRunner {
         _ verifications: [PluginPlanVerification],
         changesKeys: Bool,
         driver: any DatabaseDriver
-    ) async -> [[[PluginCellValue]]?] {
+    ) async throws -> [[[PluginCellValue]]?] {
         var problems: [[[PluginCellValue]]?] = changesKeys && !verifications.isEmpty ? [[]] : []
         for verification in verifications.dropFirst(problems.count) {
-            problems.append((try? await driver.execute(query: verification.sql))?.rows)
+            do {
+                problems.append(try await driver.execute(query: verification.sql).rows)
+            } catch where error.localizedDescription.contains("foreign key mismatch") {
+                problems.append(nil)
+            }
         }
         return problems
     }
@@ -303,6 +307,11 @@ enum StructureRebuildPlanRunner {
         let failure: RunError
         if let runError = error as? RunError {
             failure = runError
+        } else if error.localizedDescription.contains("datatype mismatch") {
+            // What SQLite answers when a value can't be the rowid, which an INTEGER primary key is.
+            failure = .executionFailed(
+                String(localized: "The primary key holds NULLs or values that aren't whole numbers, so it can't become INTEGER.")
+            )
         } else {
             failure = .executionFailed(
                 String(format: String(localized: "The change could not be applied: %@"), error.localizedDescription)

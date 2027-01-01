@@ -11,16 +11,21 @@ import Testing
 private final class CheckedDriver: PluginDriverStub, @unchecked Sendable {
     private let lock = NSLock()
     private var found: [[String]?]
+    private let checkError: String
+    private let statementError: String?
 
-    init(found: [[String]?]) {
+    init(found: [[String]?], checkError: String, statementError: String?) {
         self.found = found
+        self.checkError = checkError
+        self.statementError = statementError
     }
 
     var supportsTransactions: Bool { true }
 
     func execute(query: String) async throws -> PluginQueryResult {
+        if query == "REBUILD", let statementError { throw Refusal(errorDescription: statementError) }
         let answer = lock.withLock { query == "CHECK" ? found.removeFirst() : [] }
-        guard let rows = answer else { throw Mismatch() }
+        guard let rows = answer else { throw Refusal(errorDescription: checkError) }
         return PluginQueryResult(
             columns: ["table"],
             columnTypeNames: ["TEXT"],
@@ -32,14 +37,21 @@ private final class CheckedDriver: PluginDriverStub, @unchecked Sendable {
 
     func switchDatabase(to database: String) async throws {}
 
-    private struct Mismatch: Error {}
+    private struct Refusal: LocalizedError {
+        let errorDescription: String?
+    }
 }
 
 @MainActor
 struct StructureRebuildVerificationTests {
-    private func failure(_ found: [[String]?], changesKeys: Bool = false) async -> String? {
+    private func failure(
+        _ found: [[String]?],
+        changesKeys: Bool = false,
+        checkError: String = "foreign key mismatch - \"k\" referencing \"other\"",
+        statementError: String? = nil
+    ) async -> String? {
         let connection = TestFixtures.makeConnection(database: "app")
-        let driver = CheckedDriver(found: found)
+        let driver = CheckedDriver(found: found, checkError: checkError, statementError: statementError)
         var session = ConnectionSession(
             connection: connection, driver: PluginDriverAdapter(connection: connection, pluginDriver: driver)
         )
@@ -85,6 +97,16 @@ struct StructureRebuildVerificationTests {
     func checkThatCantRun() async {
         #expect(await failure([nil, nil]) == nil)
         #expect(await failure([[], nil]) != nil)
+    }
+
+    @Test("A check that fails before the change for any other reason stops it")
+    func checkThatIsRefused() async {
+        #expect(await failure([nil, []], checkError: "database is locked")?.contains("database is locked") == true)
+    }
+
+    @Test("A value that can't be an INTEGER primary key is named, rather than only SQLite's words")
+    func valueThatCantBeTheRowid() async {
+        #expect(await failure([[]], statementError: "datatype mismatch")?.contains("NULL") == true)
     }
 
     @Test("A row that broke the old key doesn't excuse one that breaks the key in its place")

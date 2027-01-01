@@ -233,6 +233,7 @@ struct SQLiteRebuildScriptTests {
         )
 
         #expect(plan.verifications.map(\.sql) == ["PRAGMA foreign_key_check(\"pets\")", "PRAGMA foreign_key_check(\"visits\")"])
+        #expect(plan.caveats.contains { $0.contains(" tags,") })
         #expect(await run(plan.scriptStatements, on: driver) == 0)
     }
 

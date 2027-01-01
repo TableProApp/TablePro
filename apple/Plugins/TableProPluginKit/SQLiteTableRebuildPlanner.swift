@@ -299,6 +299,18 @@ public enum SQLiteTableRebuildPlanner {
         let keyTables = concerned.filter { table in
             !context.uncheckableTables.contains(table) || (table == tableName && respecification.touchesForeignKeys)
         }
+        let unchecked = concerned.filter { !keyTables.contains($0) }
+        if !unchecked.isEmpty {
+            caveats.append(String(
+                format: String(
+                    localized: """
+                        SQLite can't check the foreign keys of %@, because one of them points at columns that aren't \
+                        unique. Rows there may no longer match after this change.
+                        """
+                ),
+                unchecked.joined(separator: ", ")
+            ))
+        }
 
         let temporary = SQLiteRebuildScript.literal(temporaryName(for: tableName))
         return PluginColumnReorderPlan(
