@@ -41,6 +41,7 @@ use super::team_library_sealed::{
     sealed_world, shared_world, sql, unsealed_world, unsent, v,
 };
 use super::team_recovers::Lost;
+use super::vaults::mina;
 
 const THIRD: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A3;
 const DAY_US: i64 = 24 * 60 * 60 * 1_000_000;
@@ -2313,7 +2314,12 @@ async fn a_new_vault_takes_what_the_team_needs_while_a_lost_version_keeps_the_ol
         assert_eq!(sql(device, world.team, FIRST).as_deref(), Some("select 1"));
     }
 
-    let vault = admin.sync.make_vault(world.team, "Shared".to_owned()).await.unwrap().id;
+    let vault = admin
+        .sync
+        .make_vault(world.team, "Shared".to_owned(), Some(mina()))
+        .await
+        .unwrap()
+        .id;
     admin.pass().await;
     let shown = admin.keys.fingerprint(editor.account).await.unwrap();
     admin

@@ -73,7 +73,7 @@ async fn accept(device: &Device, account: AccountId) {
     let change = device.keys.key_change(account).await.unwrap().unwrap();
     device
         .keys
-        .accept_key_change(account, change.offered_ik, Acceptance::Compared, ShownAs::default())
+        .accept_key_change(account, change.offered_ik, Acceptance::Compared, mina())
         .await
         .unwrap();
 }
@@ -129,12 +129,18 @@ async fn a_vault_s_version_behind_the_new_key_of_someone_who_left_is_taken_once_
     let t = team().await;
     compare(&t.maker, t.owner.account).await;
     compare(&t.maker, t.other.account).await;
-    let vault = t.maker.sync.make_vault(t.id, "Payments".to_owned()).await.unwrap().id;
+    let vault = t
+        .maker
+        .sync
+        .make_vault(t.id, "Payments".to_owned(), Some(mina()))
+        .await
+        .unwrap()
+        .id;
     t.maker.pass().await;
     let put = t
         .maker
         .sync
-        .put_vault_person(vault, t.other.account, Role::Editor, ShownAs::default());
+        .put_vault_person(vault, t.other.account, Role::Editor, mina());
     assert_eq!(put.await.unwrap(), VaultAdded::KeyFollows);
     for device in [&t.maker, &t.other, &t.owner] {
         device.pass().await;
@@ -146,11 +152,7 @@ async fn a_vault_s_version_behind_the_new_key_of_someone_who_left_is_taken_once_
         device.pass().await;
     }
     accept(&t.owner, left).await;
-    t.owner
-        .keys
-        .confirm_member(vault, left, ShownAs::default())
-        .await
-        .unwrap();
+    t.owner.keys.confirm_member(vault, left, mina()).await.unwrap();
     t.maker.pass().await;
     t.maker.keys.rotate_team(vault, Vec::new()).await.unwrap();
     t.maker.sync.remove_vault_person(vault, left, false).await.unwrap();
