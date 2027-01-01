@@ -541,7 +541,8 @@ fn a_mongodb_mechanism_no_driver_here_has_is_refused() {
 // Until then the record says TLS in a place the Mac does not look, and the Mac connects without it.
 #[test]
 fn the_first_edit_of_a_record_without_the_mac_s_field_writes_it() {
-    let edits: [(&str, fn(&mut SavedConnection)); 4] = [
+    type Edit = fn(&mut SavedConnection);
+    let edits: [(&str, Edit); 4] = [
         ("name", |saved| saved.name = "Store".to_owned()),
         ("host", |saved| saved.host = "other".to_owned()),
         ("port", |saved| saved.port = 9999),

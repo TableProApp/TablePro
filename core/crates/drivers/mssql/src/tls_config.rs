@@ -187,6 +187,8 @@ fn recognise(text: &str) -> Option<TlsFailure> {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use tablepro_core::{CertificateFileProblem, ErrorCategory};
     use tablepro_test_fixtures::{PkiFile, TestPki};
 
@@ -452,8 +454,8 @@ mod tests {
         };
 
         assert_eq!(
-            TlsPlan::new(&tls),
-            Err(DriverError::Config(ConfigError::ClientIdentityUnsupported))
+            TlsPlan::new(&tls).unwrap_err(),
+            DriverError::Config(ConfigError::ClientIdentityUnsupported)
         );
     }
 }
