@@ -518,7 +518,8 @@ public sealed class VaultPageModel
         // The list may name another owner by the time the words are compared.
         var asked = OwnerAsked?.Account == act.Person.Account;
         var comparison = await AskToCompareAsync(act).ConfigureAwait(true);
-        if (await compare(comparison).ConfigureAwait(true) && asked)
+        // Someone on neither list is told that comparing gives them no key.
+        if (await compare(comparison).ConfigureAwait(true) && asked && comparison.Gone is null)
         {
             // Under the name the words were compared for, which is the one the core kept.
             await CreateKeyAsync(VaultPeople.Of(comparison.Person)).ConfigureAwait(true);

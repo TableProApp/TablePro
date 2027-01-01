@@ -488,6 +488,26 @@ public sealed class VaultPageTests
     }
 
     [Fact]
+    public async Task AnOwnerOnNeitherListIsComparedAndGetsNoKey()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+        var vault = Vault() with { People = [Member(Me, TeamRole.Admin)] };
+        var page = await OpenAsync(vault);
+        _calls.Vaults = List(vault) with { TeamPeople = [new TeamPerson(Me, TeamRole.Editor, true)] };
+        await page.LoadAsync();
+        VaultLine? gone = null;
+
+        await page.CompareAsync(Asked(page), comparison =>
+        {
+            gone = comparison.Gone;
+            return Task.FromResult(true);
+        });
+
+        Assert.Equal("VaultPersonGone_Team", gone?.Key);
+        Assert.Empty(Changes);
+    }
+
+    [Fact]
     public async Task NewKeysTheVaultHangsOnAreComparedAndNeverOnlyAccepted()
     {
         _calls.VaultKey = new VaultKey.KeysChanged(Ana);
