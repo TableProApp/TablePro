@@ -298,10 +298,8 @@ private struct VaultContent: View {
             Task { await model.startKey() }
         case .createTeamKeys:
             Task { await keys.createKeys() }
-        case .compare(let account, let keysChanged):
-            guard let member = member(account) else { return }
-            let isChange = member.status == .alert || (keysChanged && member.status != .wordsDiffer)
-            keys.sheet = isChange ? .keyChange(member) : .confirm(member)
+        case .compare(let person, let keysChanged):
+            Task { await model.askToCompare(person, keysChanged: keysChanged) }
         case .showMyWords:
             keys.sheet = .ownWords
         case .checkAgain:
@@ -310,21 +308,6 @@ private struct VaultContent: View {
             keys.sheet = .heldRestart
         case .changeKeyWithoutThem:
             keys.asksRotationWithoutThem = true
-        }
-    }
-
-    // The team's list can come after the vault's, and the words are read by account alone.
-    private func member(_ account: String) -> TeamMemberKeys? {
-        keys.snapshot?.member(account) ?? vault.people.first { $0.person.account == account }.map {
-            TeamMemberKeys(
-                account: account,
-                name: $0.person.name,
-                email: $0.person.email,
-                isYou: $0.person.isSelf,
-                role: $0.role,
-                status: .awaitingConfirmation,
-                isHolder: false
-            )
         }
     }
 }

@@ -75,12 +75,12 @@ struct VaultTextTests {
         }
         #expect(action(.noKey(by: Self.you), .admin) == .start)
         #expect(action(.noKey(by: Self.bo), .admin) == nil)
-        #expect(action(.starting(wait: .compareOwner(owner: Self.mina)), .admin) == .compare(account: "mina"))
-        #expect(action(.starting(wait: .ownerKeysChanged(owner: Self.mina)), .admin) == .compare(account: "mina", keysChanged: true))
+        #expect(action(.starting(wait: .compareOwner(owner: Self.mina)), .admin) == .compare(Self.mina))
+        #expect(action(.starting(wait: .ownerKeysChanged(owner: Self.mina)), .admin) == .compare(Self.mina, keysChanged: true))
         #expect(action(.unconfirmed(ends: .confirm(person: Self.you, by: [Self.mina])), .editor) == .showMyWords)
-        #expect(action(.held(newcomersWait: .confirm(person: Self.mina, by: [Self.you])), .admin) == .compare(account: "mina"))
+        #expect(action(.held(newcomersWait: .confirm(person: Self.mina, by: [Self.you])), .admin) == .compare(Self.mina))
         #expect(action(.unconfirmed(ends: .confirm(person: Self.mina, by: [Self.bo])), .editor) == nil)
-        #expect(action(.unconfirmed(ends: .compare(with: Self.bo)), .owner) == .compare(account: Self.bo.account))
+        #expect(action(.unconfirmed(ends: .compare(with: Self.bo)), .owner) == .compare(Self.bo))
         #expect(action(.unconfirmed(ends: .compare(with: Self.bo)), .admin) == nil)
         #expect(action(.unconfirmed(ends: .compare(with: Self.you)), .editor) == .showMyWords)
         #expect(action(.unconfirmed(ends: .confirmFirst(people: [Self.bo, Self.ana])), .admin) == nil)
@@ -138,6 +138,21 @@ struct VaultTextTests {
         #expect(text(Self.ana, .editor).contains("someone with “Can manage” has to remove them"))
         #expect(text(Self.mina, .admin).contains("replace their recovery key"))
         #expect(!text(Self.mina, .admin).contains("remove"))
+    }
+
+    @Test("Nobody is told to take out someone who is gone, or someone who may be the Owner")
+    func wordsOfSomeoneGone() {
+        func text(_ reader: VaultKeyReader) -> String {
+            VaultText.note(.unconfirmed(ends: .settleAlert(person: Self.ana)), for: reader)?.fullText ?? ""
+        }
+        var reader = Self.reader(.admin)
+        reader.absence = .team
+        #expect(text(reader).contains("Ana is no longer in the team"))
+        #expect(!text(reader).contains("never match"))
+
+        let unknown = text(VaultKeyReader(vaultName: "Production", role: .admin))
+        #expect(unknown.contains("First compare Ana's words"))
+        #expect(!unknown.contains("never match"))
     }
 
     @Test("Leaving says what goes, what stays, what was never sent, and that the last key goes with its only holder")

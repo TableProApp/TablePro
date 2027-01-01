@@ -12963,6 +12963,12 @@
         }
       }
     },
+    "%@ is no longer in the team. Comparing their words doesn't give them any key." : {
+
+    },
+    "%@ is no longer in this vault. Comparing their words doesn't give them its key." : {
+
+    },
     "%@ is not a consistency level this connection can use. Pick one in the connection's Consistency setting." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -20648,6 +20654,9 @@
       }
     },
     "%@'s words don't match" : {
+
+    },
+    "%@'s Words Don't Match" : {
 
     },
     "%@'s words match" : {
@@ -79990,6 +79999,9 @@
         }
       }
     },
+    "Ask %@ to check their own six words, then compare them with these." : {
+
+    },
     "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these." : {
       "localizations" : {
         "en" : {
@@ -81195,6 +81207,9 @@
           }
         }
       }
+    },
+    "Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the person who runs your TablePro server." : {
+
     },
     "Ask with Face ID or Passcode" : {
       "extractionState" : "manual",
@@ -100579,6 +100594,9 @@
         }
       }
     },
+    "Changed connection in %@" : {
+      "comment" : "A vault"
+    },
     "Changed credential profile" : {
       "localizations" : {
         "fr" : {
@@ -100698,6 +100716,9 @@
           }
         }
       }
+    },
+    "Changed item in %@" : {
+      "comment" : "A vault"
     },
     "Changed settings" : {
       "localizations" : {
@@ -278904,6 +278925,9 @@
         }
       }
     },
+    "New connection in %@" : {
+      "comment" : "A vault"
+    },
     "New Connection…" : {
       "localizations" : {
         "fr" : {
@@ -279628,6 +279652,9 @@
           }
         }
       }
+    },
+    "New item in %@" : {
+      "comment" : "A vault"
     },
     "New Jump Host" : {
       "localizations" : {
@@ -464772,6 +464799,9 @@
     "The owner" : {
       "comment" : "The owner of a team whose name isn't known, at the start of a sentence"
     },
+    "The owner hasn't made this vault's key yet." : {
+
+    },
     "The owner is encrypting this library." : {
 
     },
@@ -475185,6 +475215,9 @@
         }
       }
     },
+    "The server refused this change as it stands." : {
+
+    },
     "The server rejected TablePro's credential." : {
       "localizations" : {
         "fr" : {
@@ -483498,10 +483531,16 @@
     "The team's owner is in every vault and keeps their role." : {
 
     },
+    "The team's plan or the server's license no longer covers changes, so nobody can change this query until it's renewed." : {
+
+    },
     "The team's plan or the server's license no longer covers changes, so nobody can make a vault until it's renewed." : {
 
     },
     "The team's plan or the server's license no longer covers changes. Until it's renewed, nobody can add people here, change what they can do or rename the vault. You can still remove people." : {
+
+    },
+    "The team's plan or the server's license no longer covers changes. You can still open and run everything here. Changes that weren't sent stay on this Mac until it's renewed." : {
 
     },
     "The team's plan takes no changes to vaults right now. Nothing in them is lost." : {
@@ -487868,6 +487907,9 @@
       }
     },
     "Their words or keys didn't match on one of your devices" : {
+
+    },
+    "Their words or keys didn't match on one of your devices." : {
 
     },
     "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do." : {
@@ -511363,6 +511405,9 @@
         }
       }
     },
+    "This team has no keys yet. You can create them once its plan or the server's license is renewed." : {
+
+    },
     "This team's keys ended on this Mac. An owner needs to create a new team and share its connections again." : {
       "localizations" : {
         "fr" : {
@@ -511846,6 +511891,9 @@
           }
         }
       }
+    },
+    "This vault has no key yet." : {
+
     },
     "This vault isn't there anymore, or you're no longer in it." : {
 
@@ -538816,6 +538864,9 @@
           }
         }
       }
+    },
+    "View Only" : {
+      "comment" : "Beside a vault's name once the plan ended"
     },
     "View Options" : {
       "localizations" : {

@@ -128,6 +128,10 @@ internal final class TeamKeysModel: ObservableObject {
         snapshot.map { TeamKeysPresentation.canWrapCurrentVersion($0, team: team) } ?? false
     }
 
+    func sharesKey(with member: TeamMemberKeys) -> Bool {
+        member.absence == nil && canWrapCurrentVersion
+    }
+
     func action(for member: TeamMemberKeys) -> TeamMemberAction? {
         snapshot.flatMap { TeamKeysPresentation.action(for: member, in: $0, team: team) }
     }
@@ -204,7 +208,7 @@ internal final class TeamKeysModel: ObservableObject {
     // Whoever can't share the team key only settles their own comparison.
     @discardableResult
     func confirm(_ member: TeamMemberKeys, shown: FingerprintInfo) async -> Bool {
-        let shares = canWrapCurrentVersion
+        let shares = sharesKey(with: member)
         return await perform(
             .confirming(member.account),
             failureTitle: String(format: String(localized: "Couldn't Confirm %@"), member.displayName)
@@ -230,7 +234,7 @@ internal final class TeamKeysModel: ObservableObject {
     // Re-confirming).
     @discardableResult
     func acceptKeyChange(_ member: TeamMemberKeys, offeredIk: String, compared: Bool) async -> Bool {
-        let reconfirms = canWrapCurrentVersion
+        let reconfirms = sharesKey(with: member)
         return await perform(
             .accepting(member.account),
             failureTitle: String(format: String(localized: "Couldn't Accept %@'s New Keys"), member.displayName)

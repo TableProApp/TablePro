@@ -448,7 +448,7 @@ struct VaultPageModelTests {
         let fixture = Fixture()
         fixture.service.update { $0.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.mina)) }
         await fixture.model.load()
-        #expect(fixture.model.note?.action == .compare(account: "mina"))
+        #expect(fixture.model.note?.action == .compare(TeamVaultFixtures.mina))
 
         fixture.service.update { state in
             state.key = .starting(wait: .pass)
@@ -468,7 +468,7 @@ struct VaultPageModelTests {
         let fixture = Fixture()
         fixture.service.update { $0.key = .keysChanged(person: TeamVaultFixtures.ana) }
         await fixture.model.load()
-        #expect(fixture.model.note?.action == .compare(account: TeamKeysFixtures.ana, keysChanged: true))
+        #expect(fixture.model.note?.action == .compare(TeamVaultFixtures.ana, keysChanged: true))
         #expect(fixture.model.mustCompare(TeamKeysFixtures.ana))
         #expect(!fixture.model.mustCompare(TeamKeysFixtures.bo))
 
@@ -477,12 +477,99 @@ struct VaultPageModelTests {
         #expect(!fixture.model.mustCompare(TeamKeysFixtures.ana))
     }
 
+    // Bo is still in the team, and Dan left it.
+    @Test("Someone taken out since is still compared, and gets no key", arguments: [
+        (TeamVaultFixtures.bo, TeamAbsence.vault), (TeamVaultFixtures.person("dan", "Dan"), .team),
+    ])
+    func comparesSomeoneTakenOut(person: VaultPersonInfo, absence: TeamAbsence) async throws {
+        let fixture = Fixture()
+        fixture.service.update { state in
+            state.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list(
+                [TeamVaultFixtures.production()],
+                team: [TeamVaultFixtures.teamPerson(TeamVaultFixtures.bo, .member)]
+            )
+            state.key = .keysChanged(person: person)
+        }
+        fixture.keys.update { $0.snapshot = TeamKeysFixtures.snapshot(members: []) }
+        await fixture.model.load()
+
+        let note = try #require(fixture.model.note)
+        #expect(note.fullText.contains(TeamKeysPresentation.absenceText(VaultText.name(person), from: absence)))
+        #expect(note.action == .compare(person, keysChanged: true))
+
+        let keys = try #require(fixture.model.keys)
+        #expect(keys.canWrapCurrentVersion)
+        await fixture.model.askToCompare(person, keysChanged: true)
+        guard case .keyChange(let member) = keys.sheet else {
+            Issue.record("no sheet compares the new keys")
+            return
+        }
+        #expect(member.account == person.account)
+        #expect(member.displayName == VaultText.name(person))
+        #expect(member.absence == absence)
+        #expect(!keys.sharesKey(with: member))
+
+        #expect(await keys.acceptKeyChange(member, offeredIk: "new-ik", compared: true))
+        #expect(await keys.confirm(member, shown: FingerprintInfo(ik: "ik", words: TeamKeysFixtures.words, qr: TeamKeysFixtures.qr)))
+        #expect(fixture.keys.calls == [
+            .accept(account: person.account, offeredIk: "new-ik", compared: true),
+            .wordsMatch(account: person.account, ik: "ik", shownAs: member.shownAs),
+        ])
+    }
+
+    @Test("The core says whether someone taken out has other keys to compare, and nobody is told to take them out", arguments: [true, false])
+    func comparesWhatTheCoreOffers(offers: Bool) async throws {
+        let fixture = Fixture()
+        fixture.service.update { $0.key = .held(newcomersWait: .settleAlert(person: TeamVaultFixtures.bo)) }
+        if offers {
+            let words = FingerprintInfo(ik: "ik", words: TeamKeysFixtures.words, qr: TeamKeysFixtures.qr)
+            fixture.keys.update {
+                $0.keyChanges[TeamKeysFixtures.bo] = KeyChangeInfo(
+                    account: TeamKeysFixtures.bo,
+                    pinned: words,
+                    offered: words,
+                    offeredIk: "new-ik"
+                )
+            }
+        }
+        await fixture.model.load()
+        #expect(fixture.model.note?.fullText.contains("never match") == false)
+
+        await fixture.model.askToCompare(TeamVaultFixtures.bo, keysChanged: false)
+        switch fixture.model.keys?.sheet {
+        case .keyChange(let member):
+            #expect(offers && member.status == .alert)
+        case .confirm(let member):
+            #expect(!offers && member.status == .wordsDiffer)
+        default:
+            Issue.record("no sheet compares the words")
+        }
+    }
+
+    @Test("Whoever is still in the vault, and the Owner, is never said to be gone")
+    func absence() async {
+        let fixture = Fixture([TeamVaultFixtures.first(), TeamVaultFixtures.production(people: [
+            TeamVaultFixtures.member(TeamVaultFixtures.you, .admin), TeamVaultFixtures.member(TeamVaultFixtures.ana, .editor),
+        ])])
+        #expect(fixture.model.absence(of: TeamVaultFixtures.bo) == nil)
+        fixture.service.update { $0.key = .keysChanged(person: TeamVaultFixtures.ana) }
+        await fixture.model.load()
+        #expect(fixture.model.absence(of: TeamVaultFixtures.ana) == nil)
+        #expect(fixture.model.absence(of: TeamVaultFixtures.you) == nil)
+        #expect(fixture.model.absence(of: TeamVaultFixtures.mina) == nil)
+        #expect(fixture.model.absence(of: TeamVaultFixtures.bo) == .vault)
+        #expect(fixture.model.note?.fullText.contains("no longer") == false)
+
+        await fixture.model.askToCompare(TeamVaultFixtures.ana, keysChanged: true)
+        #expect(fixture.model.keys?.sheet.map { $0.id } == "key-change-\(TeamKeysFixtures.ana)")
+    }
+
     @Test("Changes that wait on a key change come before what only holds up a newcomer")
     func waitingChangesComeFirst() async {
         let fixture = Fixture()
         fixture.service.update { $0.key = .held(newcomersWait: .confirm(person: TeamVaultFixtures.mina, by: [TeamVaultFixtures.you])) }
         await fixture.model.load()
-        #expect(fixture.model.note?.action == .compare(account: "mina"))
+        #expect(fixture.model.note?.action == .compare(TeamVaultFixtures.mina))
 
         fixture.keys.update { $0.snapshot = TeamKeysFixtures.snapshot(rotationDue: true) }
         await fixture.model.load()

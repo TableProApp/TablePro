@@ -310,9 +310,46 @@ internal enum TeamKeysPresentation {
         )
     }
 
+    static func absenceText(_ name: String, from absence: TeamAbsence) -> String {
+        let text = switch absence {
+        case .vault: String(localized: "%@ is no longer in this vault. Comparing their words doesn't give them its key.")
+        case .team: String(localized: "%@ is no longer in the team. Comparing their words doesn't give them any key.")
+        }
+        return String(format: text, name)
+    }
+
+    static func differedText(_ member: TeamMemberKeys) -> String {
+        member.absence == nil
+            ? String(localized: "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do.")
+            : String(localized: "Their words or keys didn't match on one of your devices.")
+    }
+
+    // Someone out of the team has no page of it, so no place is named for their words.
+    static func compareInstructions(_ member: TeamMemberKeys, page: String) -> String {
+        if member.absence == .team {
+            return String(format: String(localized: "Ask %@ to check their own six words, then compare them with these."), member.displayName)
+        }
+        let text = member.status == .wordsDiffer
+            ? String(localized: "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these.")
+            : String(localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these.")
+        return String(format: text, member.displayName, page)
+    }
+
+    static func mismatchTitle(_ member: TeamMemberKeys) -> String {
+        member.absence == nil
+            ? String(format: String(localized: "Don't Confirm “%@”"), member.displayName)
+            : String(format: String(localized: "%@'s Words Don't Match"), member.displayName)
+    }
+
     // Another owner or admin, and this account's other devices, know nothing of it.
-    static var mismatchText: String {
-        String(localized: """
+    static func mismatchText(_ member: TeamMemberKeys? = nil) -> String {
+        guard member?.absence == nil else {
+            return String(localized: """
+                Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: \
+                tell the person who runs your TablePro server.
+                """)
+        }
+        return String(localized: """
             This Mac won't give them the key of any team you share until their words match. Another owner or admin still can. Ask them \
             to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the \
             person who runs your TablePro server.

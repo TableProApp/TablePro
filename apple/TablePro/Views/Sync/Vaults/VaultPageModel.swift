@@ -149,7 +149,7 @@ internal final class VaultPageModel: ObservableObject {
 
     private var keyNote: VaultKeyNote? {
         guard let vault, vault.role != nil, hasSeat else { return nil }
-        let reader = VaultKeyReader(vaultName: title, role: vault.role, owner: owner)
+        let reader = VaultKeyReader(vaultName: title, role: vault.role, owner: owner, absence: waitsForWordsOf.flatMap { absence(of: $0) })
         let status = keys?.status
         guard let keyState else {
             return vault.isFirst ? status.flatMap { VaultText.note($0, for: reader, firstVaultOf: team.name) } : nil
@@ -168,6 +168,58 @@ internal final class VaultPageModel: ObservableObject {
         default:
             return VaultText.note(keyState, for: reader)
         }
+    }
+
+    private var waitsForWordsOf: VaultPersonInfo? {
+        switch keyState {
+        case .keysChanged(let person), .wordsDiffer(let person),
+             .unconfirmed(.settleAlert(let person)), .refused(.settleAlert(let person)), .held(.settleAlert(let person)?):
+            person
+        default:
+            nil
+        }
+    }
+
+    // Nil for whoever is still in the vault. The Owner opens every vault, listed or not.
+    func absence(of person: VaultPersonInfo) -> TeamAbsence? {
+        guard let vault, !person.isSelf, !vault.people.contains(where: { $0.person.account == person.account }) else { return nil }
+        guard let found = vaults.people(of: team.id).first(where: { $0.person.account == person.account }) else {
+            return knowsPeople ? .team : .vault
+        }
+        return found.role == .owner ? nil : .vault
+    }
+
+    func askToCompare(_ person: VaultPersonInfo, keysChanged: Bool) async {
+        guard let keys else { return }
+        guard let absence = absence(of: person) else {
+            let member = keys.snapshot?.member(person.account) ?? memberKeys(of: person, status: .awaitingConfirmation)
+            let isChange = member.status == .alert || (keysChanged && member.status != .wordsDiffer)
+            keys.sheet = isChange ? .keyChange(member) : .confirm(member)
+            return
+        }
+        // No list has their status any more, and only the core knows whether other keys are on offer. The sheet meets the
+        // same failure and says it.
+        var isChange = keysChanged
+        if !isChange {
+            isChange = (try? await keys.service.accountKeyChange(account: person.account)) != nil
+        }
+        guard keys === self.keys, keys.sheet == nil else { return }
+        var member = memberKeys(of: person, status: isChange ? .alert : .wordsDiffer)
+        member.absence = absence
+        keys.sheet = isChange ? .keyChange(member) : .confirm(member)
+    }
+
+    // The team's keys can come after the vault's list, and the words are read by account.
+    private func memberKeys(of person: VaultPersonInfo, status: MemberKeyStatusTag) -> TeamMemberKeys {
+        TeamMemberKeys(
+            account: person.account,
+            name: person.name,
+            email: person.email,
+            isYou: person.isSelf,
+            role: vault?.people.first { $0.person.account == person.account }?.role ?? .member,
+            status: status,
+            isHolder: false
+        )
     }
 
     // The vault's key hangs on this person's new keys, so they are compared, never only accepted.

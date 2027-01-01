@@ -11,7 +11,7 @@ internal enum VaultKeyAction: Equatable {
     // The first vault's key is the team's.
     case createTeamKeys
     // `keysChanged`: the new key is accepted first, which is another sheet than the words of a key never compared.
-    case compare(account: String, keysChanged: Bool = false)
+    case compare(VaultPersonInfo, keysChanged: Bool = false)
     case showMyWords
     case checkAgain
     case compareRestart
@@ -44,7 +44,10 @@ internal struct VaultKeyNote: Equatable {
 internal struct VaultKeyReader: Equatable {
     var vaultName: String
     var role: TeamRoleTag?
+    // Nil where the vault's people aren't known, as above the library's lists.
     var owner: VaultPersonInfo?
+    // Of whoever's words the key waits for, when they were taken out since.
+    var absence: TeamAbsence?
 
     var isOwner: Bool { role == .owner }
     var manages: Bool { role == .owner || role == .admin }
@@ -123,9 +126,9 @@ internal enum VaultText {
                     name(person),
                     vault
                 ),
-                detail: newestKeyWaits,
+                detail: joined(newestKeyWaits, absent(person, reader)),
                 severity: .warning,
-                action: .compare(account: person.account, keysChanged: true)
+                action: .compare(person, keysChanged: true)
             )
         case .wordsDiffer(let person):
             return VaultKeyNote(
@@ -137,9 +140,9 @@ internal enum VaultText {
                     name(person),
                     vault
                 ),
-                detail: newestKeyWaits,
+                detail: joined(newestKeyWaits, absent(person, reader)),
                 severity: .warning,
-                action: .compare(account: person.account)
+                action: .compare(person)
             )
         case .refused(let ends):
             let (text, action) = end(ends, for: reader)
@@ -188,7 +191,7 @@ internal enum VaultText {
                     vault
                 ),
                 severity: .warning,
-                action: .compare(account: owner.account)
+                action: .compare(owner)
             )
         case .ownerKeysChanged(let owner):
             return VaultKeyNote(
@@ -198,7 +201,7 @@ internal enum VaultText {
                     vault
                 ),
                 severity: .warning,
-                action: .compare(account: owner.account, keysChanged: true)
+                action: .compare(owner, keysChanged: true)
             )
         case .ownerWordsDiffer(let owner):
             return VaultKeyNote(
@@ -211,7 +214,7 @@ internal enum VaultText {
                     vault
                 ),
                 severity: .warning,
-                action: .compare(account: owner.account)
+                action: .compare(owner)
             )
         case .ownerKeys(let owner):
             return VaultKeyNote(
@@ -247,8 +250,10 @@ internal enum VaultText {
             )
         case .settleAlert(let person):
             return (
-                String(format: String(localized: "First compare %@'s words, because their keys changed or didn't match."), name(person))
-                    + " " + neverMatch(person, reader),
+                joined(
+                    String(format: String(localized: "First compare %@'s words, because their keys changed or didn't match."), name(person)),
+                    absent(person, reader) ?? neverMatch(person, reader)
+                ),
                 compare(person)
             )
         case .confirmFirst(let people):
@@ -378,8 +383,18 @@ internal enum VaultText {
         String(localized: "Until then you don't see what others change in it, and your own changes wait on this Mac. Nothing is lost.")
     }
 
-    private static func neverMatch(_ person: VaultPersonInfo, _ reader: VaultKeyReader) -> String {
-        if person.account == reader.owner?.account {
+    private static func joined(_ first: String, _ second: String?) -> String {
+        [first, second].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private static func absent(_ person: VaultPersonInfo, _ reader: VaultKeyReader) -> String? {
+        reader.absence.map { TeamKeysPresentation.absenceText(name(person), from: $0) }
+    }
+
+    // It differs for the Owner, and there is nobody to take out once they are gone, so it waits for the vault's people.
+    private static func neverMatch(_ person: VaultPersonInfo, _ reader: VaultKeyReader) -> String? {
+        guard let owner = reader.owner else { return nil }
+        if person.account == owner.account {
             return String(localized: "If the words never match, they have to replace their recovery key, and you compare again.")
         }
         return reader.manages
@@ -446,7 +461,7 @@ internal enum VaultText {
     }
 
     private static func compare(_ person: VaultPersonInfo) -> VaultKeyAction? {
-        person.isSelf ? nil : .compare(account: person.account)
+        person.isSelf ? nil : .compare(person)
     }
 
     // What `team_keys` says of a key this Mac had: the vault's own state doesn't tell why it stopped, or that it is due a
