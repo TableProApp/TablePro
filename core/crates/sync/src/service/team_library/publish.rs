@@ -133,7 +133,7 @@ impl ServiceSync {
         }
         let second = self.run_pass(PassReason::Person).await;
         let session = self.session.lock().await;
-        let pull_only = session.info(scope).is_some_and(|info| !info.writable);
+        let pull_only = self.pull_only(scope, session.body.as_ref()).await?;
         let unsent = self.team_diff(scope).await?;
         let waiting = self.envelopes_waiting(scope, &envelopes).await?;
         let waits = second
