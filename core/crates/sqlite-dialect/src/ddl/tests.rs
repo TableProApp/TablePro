@@ -1561,6 +1561,24 @@ fn every_offered_catalog_operation_plans_and_no_other() {
     );
 }
 
+/// D1 refuses a count that reads the keys of its own tables.
+#[test]
+fn a_drop_or_a_truncate_on_d1_counts_the_keys_of_the_users_tables() {
+    let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+    let orders = TableRef::unqualified("orders");
+    let probes = |dialect: &SqliteDialect| {
+        [
+            dialect.plan_drop_table(&orders, DropTableOptions::default()),
+            dialect.plan_truncate_table(&orders, &TruncateTableOptions::default()),
+        ]
+        .map(|plan| plan.unwrap().precondition.unwrap().probe.sql().to_owned())
+    };
+
+    let left_out = " AND m.name NOT LIKE '!_cf!_%' ESCAPE '!'";
+    assert!(probes(&d1).iter().all(|probe| probe.contains(left_out)));
+    assert!(probes(&dialect()).iter().all(|probe| !probe.contains("_cf")));
+}
+
 #[test]
 fn d1_offers_and_plans_no_rebuild() {
     let (orders, d1) = (orders(), SqliteDialect::d1(SqliteVersion::new(3, 46, 0)));

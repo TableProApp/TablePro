@@ -11,7 +11,7 @@ use tablepro_core::dump::{
 use tablepro_core::meta::TableRef;
 use tablepro_core::{DriverError, UnsupportedFeature};
 
-use crate::catalog::MAIN_SCHEMA;
+use crate::catalog::{MAIN_SCHEMA, except_d1_tables};
 use crate::catalog_reader::{CatalogQuery, CatalogReader, CatalogRow, integer, text};
 use crate::dialect::SqliteDialect;
 use crate::metadata::has_table;
@@ -36,14 +36,15 @@ impl DumpDialect for SqliteDialect {
 /// `sqlite_schema` in the order the objects were made, each table with
 /// what `table_list` calls it, so a virtual table and its shadow tables
 /// can be told from the rest. An automatic index has no text.
-fn objects_sql() -> String {
+fn objects_sql(is_d1: bool) -> String {
     format!(
         "SELECT m.type AS type, m.name AS name, {}, coalesce(l.type, '') AS kind \
          FROM \"main\".sqlite_schema AS m \
          LEFT JOIN pragma_table_list AS l ON m.type = 'table' AND l.schema = ?1 AND l.name = m.name \
-         WHERE m.sql IS NOT NULL AND m.name NOT LIKE 'sqlite!_%' ESCAPE '!' \
+         WHERE m.sql IS NOT NULL AND m.name NOT LIKE 'sqlite!_%' ESCAPE '!'{} \
          ORDER BY m.rowid",
-        capped("m.sql")
+        capped("m.sql"),
+        except_d1_tables(is_d1, "m.name")
     )
 }
 
@@ -69,10 +70,13 @@ pub async fn read_dump_catalog(reader: &mut dyn CatalogReader, scope: &DumpScope
     }
     let mut entries = Vec::new();
     reader
-        .read(CatalogQuery::new(objects_sql()).text(MAIN_SCHEMA), &mut |row| {
-            entries.push(schema_entry(row)?);
-            Ok(())
-        })
+        .read(
+            CatalogQuery::new(objects_sql(reader.is_d1())).text(MAIN_SCHEMA),
+            &mut |row| {
+                entries.push(schema_entry(row)?);
+                Ok(())
+            },
+        )
         .await?;
     let mut counters = Vec::new();
     if has_table(reader, "\"main\"", "sqlite_sequence").await? {

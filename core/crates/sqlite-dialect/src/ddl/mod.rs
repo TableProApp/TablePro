@@ -31,7 +31,7 @@ pub(crate) use self::create_table_source::{
     foreign_key_list_bytes, generated_expression_texts,
 };
 use self::declared_shape::readable;
-use crate::catalog::MAIN_SCHEMA;
+use crate::catalog::{MAIN_SCHEMA, except_d1_tables};
 use crate::dialect::{SqliteDialect, SqliteHost};
 
 /// A change ALTER TABLE cannot make rebuilds the table, so every change
@@ -353,10 +353,11 @@ impl SqliteDialect {
         };
         let name = literal(&table.name)?;
         let schema = literal(schema.as_deref().unwrap_or(MAIN_SCHEMA))?;
+        let others = except_d1_tables(self.host() == SqliteHost::D1, "m.name");
         let mut builder = StatementBuilder::new();
         builder.push_sql(&format!(
             "SELECT count(*) FROM {catalogue} m, pragma_foreign_key_list(m.name, {schema}) f WHERE m.type = \
-             'table' AND f.\"table\" = {name} COLLATE NOCASE AND m.name <> {name} COLLATE NOCASE"
+             'table'{others} AND f.\"table\" = {name} COLLATE NOCASE AND m.name <> {name} COLLATE NOCASE"
         ));
         Ok(builder.finish())
     }
