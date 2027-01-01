@@ -218,6 +218,7 @@ public static class SyncApprovalItems
     private const string TargetKindMember = "/tunnelCommand/awsTargetKind";
 
     private const string HostMember = "/host";
+    private const string SafeModeMember = "/safeModeLevel";
 
     // Every member of a connection, so one a newer build adds to a team's copy still reads in the form's place.
     private static readonly string[] Order =
@@ -265,7 +266,7 @@ public static class SyncApprovalItems
 
         var record = new RecordApproval(
             new SyncRecord(string.Empty, kind, string.Empty), null, from is null, string.Empty, fields);
-        return Item(record, lookup, everyField).Rows;
+        return Item(record, lookup, compared: true, everyField).Rows;
     }
 
     // As the core walks a record: into an object either copy holds, and any other value whole.
@@ -379,7 +380,9 @@ public static class SyncApprovalItems
 
     private static bool IsPicture(Rune rune) => rune.Value is (>= 0x2600 and <= 0x27BF) or (>= 0x1F300 and <= 0x1FAFF);
 
-    private static ApprovalItem Item(RecordApproval record, ApprovalLookup lookup, bool everyField = false)
+    // Compared: the fields are two whole copies, so one that is missing is in neither.
+    private static ApprovalItem Item(
+        RecordApproval record, ApprovalLookup lookup, bool compared = false, bool everyField = false)
     {
         var kind = record.Record.Kind;
         var recordKind = KindOf(kind);
@@ -405,7 +408,7 @@ public static class SyncApprovalItems
             {
                 ChangedOutOfSight = from is not null && Same(from, to),
                 LeavesOut = LeavesOut(field.Pulled, path, Naming(path, fileEngine, lookup)),
-                Unused = isConnection ? Unused(record, field, path, to, engine, lookup) : null,
+                Unused = isConnection ? Unused(record, field, path, to, engine, lookup, compared) : null,
             };
         }
 
@@ -413,37 +416,9 @@ public static class SyncApprovalItems
         // Nobody decides a record that shows nothing, so one that sets or changes nothing shows all it sent.
         var fields = named.Where(Matters).ToList() is { Count: > 0 } matter ? matter : named;
         var rows = fields.Select(Row).ToList();
-        if (isConnection && (record.NewRecord || everyField))
+        if (isConnection && (record.NewRecord || compared))
         {
-            // Settings of a tunnel that never opens read as one without these.
-            if (rows.Any(row => IsIn(row.Id, "/sshConfig")) && !OpensSsh(record))
-            {
-                Say(rows, SshEnabledMember, ApprovalLabel.SshTunnel, ApprovalWord.Off);
-            }
-
-            if (rows.Any(row => IsIn(row.Id, "/tunnelCommand")) && !OpensPreset(record))
-            {
-                SayNoPreset(rows);
-            }
-
-            if (ConnectsInTheClear(record, type, engine))
-            {
-                Say(rows, TlsModeMember, ApprovalLabel.Encryption, ApprovalWord.TlsDisable);
-            }
-            else if (engine is not { SupportedTlsModes.Count: 0 } && HoldsTls(record) && Pulled(record, TlsModeMember) is null)
-            {
-                // The core takes SSL/TLS settings without a mode for full verification.
-                Say(rows, TlsModeMember, ApprovalLabel.Encryption, ApprovalWord.TlsVerifyFull);
-            }
-        }
-
-        // The core reads a team's blank host as localhost.
-        if (isConnection && everyField && engine is not { DefaultPort: null }
-            && string.IsNullOrWhiteSpace(Pulled(record, HostMember)))
-        {
-            var from = rows.Find(row => row.Id == HostMember)?.From;
-            rows.RemoveAll(row => row.Id == HostMember);
-            rows.Add(new ApprovalRow(HostMember, ApprovalLabel.Host, HostMember, from, Word(ApprovalWord.Localhost)));
+            SayWhatItOpens(rows, record, lookup, everyField);
         }
 
         return new ApprovalItem(record, Title(record.Name), recordKind, record.NewRecord, Distinct(Ordered(rows, kind), kind));
@@ -452,13 +427,112 @@ public static class SyncApprovalItems
     private static bool IsIn(string field, string member) =>
         field == member || field.StartsWith(member + "/", StringComparison.Ordinal);
 
-    private static void Say(List<ApprovalRow> rows, string field, ApprovalLabel label, ApprovalWord word)
+    // What the core makes of members a whole copy leaves out. A new record and EveryField say all of it, and a plain
+    // comparison only what changes.
+    private static void SayWhatItOpens(
+        List<ApprovalRow> rows, RecordApproval record, ApprovalLookup lookup, bool everyField)
     {
-        rows.RemoveAll(row => row.Id == field);
-        var group = field[..field.LastIndexOf('/')];
-        var first = rows.FindIndex(row => IsIn(row.Id, group));
-        rows.Insert(first < 0 ? rows.Count : first, new ApprovalRow(field, label, field, null, Word(word)));
+        var before = record.NewRecord
+            ? null
+            : record with { Fields = [.. record.Fields.Select(field => field with { Pulled = field.Current })] };
+        var saysAll = record.NewRecord || everyField;
+        bool Shows(string field) => rows.Exists(row => row.Id == field);
+
+        var host = HostOf(record, lookup);
+        var oldHost = before is null ? null : HostOf(before, lookup);
+        if ((saysAll || Shows(HostMember)) && (IsLocalhost(host) || IsLocalhost(oldHost)))
+        {
+            Settle(rows, HostMember, ApprovalLabel.Host, oldHost, host);
+        }
+
+        if (everyField || Shows(SafeModeMember))
+        {
+            Settle(
+                rows,
+                SafeModeMember,
+                ApprovalLabel.SafeMode,
+                before is null ? null : PulledValue(before, SafeModeMember, lookup),
+                PulledValue(record, SafeModeMember, lookup));
+        }
+
+        // Settings of a tunnel that never opens read as one without these.
+        if (saysAll && !OpensSsh(record)
+            && (rows.Exists(row => IsIn(row.Id, "/sshConfig")) || (everyField && !OpensPreset(record))))
+        {
+            var was = before is null ? null : Word(OpensSsh(before) ? ApprovalWord.On : ApprovalWord.Off);
+            Settle(rows, SshEnabledMember, ApprovalLabel.SshTunnel, was, Word(ApprovalWord.Off));
+        }
+
+        if (saysAll && rows.Exists(row => IsIn(row.Id, "/tunnelCommand")) && !OpensPreset(record))
+        {
+            SayNoPreset(rows);
+        }
+
+        var mode = ModeOf(record, lookup);
+        var oldMode = before is null ? null : ModeOf(before, lookup);
+        if ((mode ?? oldMode) is not null && (saysAll || Shows(TlsModeMember) || mode != oldMode))
+        {
+            var none = Word(ApprovalWord.NotSet);
+            var was = before is null ? null : oldMode ?? none;
+            Settle(rows, TlsModeMember, ApprovalLabel.Encryption, was, mode ?? none);
+        }
     }
+
+    // One row for the member, with no old value when it reads like the new one.
+    private static void Settle(
+        List<ApprovalRow> rows, string field, ApprovalLabel label, ApprovalValue? from, ApprovalValue to)
+    {
+        var at = rows.FindIndex(row => row.Id == field);
+        var row = (at < 0 ? new ApprovalRow(field, label, field, null, to) : rows[at]) with
+        {
+            From = from == to ? null : from,
+            To = to,
+            ChangedOutOfSight = false,
+        };
+        if (at >= 0 && rows[at].To == to)
+        {
+            rows[at] = row;
+            return;
+        }
+
+        rows.RemoveAll(each => each.Id == field);
+        var group = field[..field.LastIndexOf('/')];
+        var first = rows.FindIndex(each => IsIn(each.Id, group));
+        rows.Insert(first < 0 ? rows.Count : first, row);
+    }
+
+    // The core reads a team's blank host as localhost. A file has no host, and libSQL takes its own from its URL.
+    private static ApprovalValue HostOf(RecordApproval record, ApprovalLookup lookup)
+    {
+        var type = Pulled(record, "/type");
+        return type is not null && !IsLibSql(type) && lookup.Engine(type) is { DefaultPort: not null }
+            && string.IsNullOrWhiteSpace(Pulled(record, HostMember))
+            ? Word(ApprovalWord.Localhost)
+            : PulledValue(record, HostMember, lookup);
+    }
+
+    private static bool IsLocalhost(ApprovalValue? value) =>
+        value is ApprovalValue.Word { Value: ApprovalWord.Localhost };
+
+    // The mode the connection opens with, null where none says so.
+    private static ApprovalValue? ModeOf(RecordApproval record, ApprovalLookup lookup)
+    {
+        var type = Pulled(record, "/type");
+        var engine = type is null ? null : lookup.Engine(type);
+        return ConnectsInTheClear(record, type, engine) ? Word(ApprovalWord.TlsDisable)
+            : Pulled(record, TlsModeMember) is not null ? PulledValue(record, TlsModeMember, lookup)
+            // The core takes SSL/TLS settings without a mode for full verification.
+            : engine is not { SupportedTlsModes.Count: 0 } && HoldsTls(record) ? Word(ApprovalWord.TlsVerifyFull)
+            : null;
+    }
+
+    private static ApprovalValue PulledValue(RecordApproval record, string field, ApprovalLookup lookup) => ValueOf(
+        record.Fields.FirstOrDefault(sent => sent.Field == field)?.Pulled,
+        PathOf(field, record.Record.Kind),
+        fileEngine: false,
+        lookup);
+
+    private static bool IsLibSql(string? type) => type?.ToUpperInvariant() is "LIBSQL" or "TURSO";
 
     // A method with words of its own against a team already says it isn't used.
     private static void SayNoPreset(List<ApprovalRow> rows)
@@ -466,7 +540,7 @@ public static class SyncApprovalItems
         var method = rows.FindIndex(row => row.Id == TunnelMethodMember);
         if (method < 0)
         {
-            Say(rows, TunnelMethodMember, ApprovalLabel.TunnelMethod, ApprovalWord.None);
+            Settle(rows, TunnelMethodMember, ApprovalLabel.TunnelMethod, null, Word(ApprovalWord.None));
         }
         else if (rows[method].To is ApprovalValue.Word { Value: ApprovalWord.TunnelAwsSsm })
         {
@@ -492,9 +566,9 @@ public static class SyncApprovalItems
             : TargetKind.Instance;
 
     // A changed record names its method and target kind only when they change, and another value says nothing then.
-    private static bool TunnelIgnores(RecordApproval record, string member)
+    private static bool TunnelIgnores(RecordApproval record, string member, bool compared)
     {
-        bool Knows(string field) => record.NewRecord || record.Fields.Any(sent => sent.Field == field);
+        bool Knows(string field) => record.NewRecord || compared || record.Fields.Any(sent => sent.Field == field);
         var tunnel = TunnelOf(Pulled(record, TunnelMethodMember) ?? string.Empty);
         if (Knows(TunnelMethodMember) && tunnel is not (Tunnel.Kubectl or Tunnel.AwsSsm))
         {
@@ -521,7 +595,8 @@ public static class SyncApprovalItems
         IReadOnlyList<string> path,
         ApprovalValue to,
         DatabaseEngine? engine,
-        ApprovalLookup lookup)
+        ApprovalLookup lookup,
+        bool compared)
     {
         if (to is ApprovalValue.NotFromTeam or ApprovalValue.NotRecognized || field.Field == SshEnabledMember)
         {
@@ -534,7 +609,7 @@ public static class SyncApprovalItems
             return ApprovalUnused.FromTeam;
         }
 
-        if (SetsSomething(field.Pulled) && TunnelIgnores(record, field.Field))
+        if (SetsSomething(field.Pulled) && TunnelIgnores(record, field.Field, compared))
         {
             return ApprovalUnused.ByTunnel;
         }
@@ -546,7 +621,7 @@ public static class SyncApprovalItems
     // says, and with no URL goes without it only through a tunnel.
     private static bool ConnectsInTheClear(RecordApproval record, string? type, DatabaseEngine? engine)
     {
-        if (type?.ToUpperInvariant() is "LIBSQL" or "TURSO")
+        if (IsLibSql(type))
         {
             var url = Pulled(record, "/additionalFields/databaseUrl")?.Trim();
             if (!string.IsNullOrEmpty(url))

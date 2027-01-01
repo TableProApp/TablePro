@@ -1162,19 +1162,25 @@
   <data name="HistoryList" xml:space="preserve">
     <value>Versions, newest first</value>
   </data>
-  <data name="HistoryVersion" xml:space="preserve">
-    <value>{0}, {1:g}</value>
-    <comment>{0} is who wrote the version, {1} when.</comment>
+  <data name="HistoryBy" xml:space="preserve">
+    <value>By {0}</value>
+    <comment>{0} is who wrote the version.</comment>
+  </data>
+  <data name="HistoryByThisComputer" xml:space="preserve">
+    <value>On this computer, by {0}</value>
+    <comment>{0} is who wrote the version.</comment>
+  </data>
+  <data name="HistoryByDevice" xml:space="preserve">
+    <value>On "{0}", by {1}</value>
+    <comment>{0} is the name of the device that wrote the version, {1} who wrote it.</comment>
+  </data>
+  <data name="HistoryWhen" xml:space="preserve">
+    <value>{0:g}.</value>
+    <comment>{0} is when the version was written.</comment>
   </data>
   <data name="HistoryDeletedAccount" xml:space="preserve">
-    <value>Someone whose account was deleted</value>
-  </data>
-  <data name="HistoryThisComputer" xml:space="preserve">
-    <value>From this computer.</value>
-  </data>
-  <data name="HistoryDevice" xml:space="preserve">
-    <value>From {0}.</value>
-    <comment>{0} is the name of the device that wrote the version.</comment>
+    <value>someone whose account was deleted</value>
+    <comment>Stands after "By" in the line that says who wrote a version.</comment>
   </data>
   <data name="HistoryCurrent" xml:space="preserve">
     <value>The vault has it like this now.</value>
@@ -1281,6 +1287,12 @@
   </data>
   <data name="HistoryCleared" xml:space="preserve">
     <value>The history is cleared.</value>
+  </data>
+  <data name="HistoryRestoreChanged" xml:space="preserve">
+    <value>This changed while you were deciding, so nothing was restored. Look again, then choose.</value>
+  </data>
+  <data name="HistoryRestorePlanEnded" xml:space="preserve">
+    <value>The team's plan has ended, so nothing was restored.</value>
   </data>
   <data name="HistoryNeedsNetwork" xml:space="preserve">
     <value>Version history needs a connection to the server. Try again once you're online.</value>

@@ -1,8 +1,10 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
 using TablePro.Interop;
 
 namespace TablePro.App.Model.Tests;
 
-public sealed class ItemHistoryTests
+public sealed partial class ItemHistoryTests
 {
     private const string Vault = "team_shop";
 
@@ -371,6 +373,100 @@ public sealed class ItemHistoryTests
         Assert.Equal(changes ? new ApprovalValue.Text("db.one") : null, host.From);
     }
 
+    [Theory]
+    [InlineData("""{"enabled":true,"host":"bastion"}""", ApprovalWord.On)]
+    [InlineData("""{"enabled":false}""", null)]
+    public void TheRestoreQuestionSaysWhenNoTunnelIsLeft(string ssh, ApprovalWord? was)
+    {
+        var rows = Question(
+            $$"""{"type":"PostgreSQL","host":"db","sshConfig":{{ssh}}}""", """{"type":"PostgreSQL","host":"db"}""");
+
+        var tunnel = Assert.Single(rows, row => row.Id == "/sshConfig/enabled");
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Off), tunnel.To);
+        Assert.Equal(was is { } word ? new ApprovalValue.Word(word) : null, tunnel.From);
+    }
+
+    [Fact]
+    public void AVersionWithATunnelPresetIsNotWithoutATunnel()
+    {
+        const string Preset = """{"type":"PostgreSQL","host":"db","tunnelCommand":{"method":"kubectl"}}""";
+
+        Assert.DoesNotContain(Question(Preset, Preset), row => row.Id == "/sshConfig/enabled");
+    }
+
+    [Theory]
+    [InlineData("""{"type":"PostgreSQL"}""", """{"type":"PostgreSQL"}""", null)]
+    [InlineData("""{"type":"PostgreSQL","safeModeLevel":"silent"}""", """{"type":"PostgreSQL"}""", null)]
+    [InlineData(
+        """{"type":"PostgreSQL","safeModeLevel":"readOnly"}""", """{"type":"PostgreSQL"}""", ApprovalWord.SafeModeReadOnly)]
+    public void TheRestoreQuestionSaysThatNoSafeModeIsOff(string now, string then, ApprovalWord? was)
+    {
+        var mode = Assert.Single(Question(now, then), row => row.Id == "/safeModeLevel");
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.SafeModeOff), mode.To);
+        Assert.Equal(was is { } word ? new ApprovalValue.Word(word) : null, mode.From);
+    }
+
+    // No mode is off, and settings without one are checked in full.
+    [Theory]
+    [InlineData(null, """{"mode":"Disabled"}""", null, ApprovalWord.TlsDisable)]
+    [InlineData("""{"mode":"Verify Identity"}""", """{"caCertificatePath":"/ca"}""", null, ApprovalWord.TlsVerifyFull)]
+    [InlineData(
+        """{"caCertificatePath":"/ca"}""", """{"mode":"Disabled"}""", ApprovalWord.TlsVerifyFull, ApprovalWord.TlsDisable)]
+    [InlineData(null, """{"caCertificatePath":"/ca"}""", ApprovalWord.TlsDisable, ApprovalWord.TlsVerifyFull)]
+    public void AnEncryptionRowComparesWhatEachCopyOpensWith(
+        string? now, string then, ApprovalWord? was, ApprovalWord expected)
+    {
+        static string Copy(string? tls) => $$"""{"type":"PostgreSQL","host":"db","sslConfig":{{tls ?? "null"}}}""";
+        var version = Version(Copy(then), TeamItemKind.Connection);
+
+        foreach (var rows in new[]
+        {
+            Question(Copy(now), Copy(then)), Rows(Read(Item(TeamItemKind.Connection, Copy(now)), version), version),
+        })
+        {
+            var mode = rows.SingleOrDefault(row => row.Id == "/sslConfig/mode");
+            Assert.Equal(new ApprovalValue.Word(expected), mode?.To);
+            Assert.Equal(was is { } word ? new ApprovalValue.Word(word) : null, mode?.From);
+            Assert.False(mode?.ChangedOutOfSight);
+        }
+    }
+
+    [Fact]
+    public void AFieldOnlyTheVaultsCopyHasAndThisBuildDoesNotKnowStaysAsItIs()
+    {
+        const string Now = """{"type":"PostgreSQL","host":"db","newer":{"a":1},"color":"Red"}""";
+        var version = Version("""{"type":"PostgreSQL","host":"db"}""", TeamItemKind.Connection);
+        var read = Read(Item(TeamItemKind.Connection, Now), version);
+        var same = Version("""{"type":"PostgreSQL","host":"db","color":"Red"}""", TeamItemKind.Connection);
+
+        Assert.Equal(["/color"], Rows(read, version).Select(row => row.Id));
+        var kept = Assert.Single(Question(Now, version.Item!.FieldsJson), row => row.Id == "/newer/a");
+        Assert.Null(kept.From);
+        Assert.Equal(new ApprovalValue.Text("1"), kept.To);
+        Assert.True(ItemVersions.IsCurrent(read, same));
+        Assert.False(ItemVersions.CanRestore(read, same));
+    }
+
+    [Theory]
+    [InlineData(TeamItemKind.Connection, "LIBRARY_CONNECTION")]
+    [InlineData(TeamItemKind.Folder, "LIBRARY_FOLDER")]
+    [InlineData(TeamItemKind.Query, "LIBRARY_QUERY")]
+    public void TheKnownMembersAreTheCoresSchema(TeamItemKind kind, string schema)
+    {
+        var sources = typeof(ItemHistoryTests).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .Single(attribute => attribute.Key == "Sources").Value!;
+        var text = File.ReadAllText(
+            Path.Combine(sources, "..", "..", "core", "crates", "records", "src", "schema", "team.rs"));
+        var list = text[text.IndexOf($"const {schema}: ", StringComparison.Ordinal)..];
+        list = list[..list.IndexOf("\n];", StringComparison.Ordinal)];
+
+        Assert.Equal(
+            SchemaField().Matches(list).Select(match => match.Groups["name"].Value)
+                .Order(StringComparer.Ordinal),
+            ItemVersions.KnownMembers(kind).Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     public void TheRestoreQuestionSaysWhenAConnectionGoesWithoutTls()
     {
@@ -483,7 +579,7 @@ public sealed class ItemHistoryTests
             TeamItemKind.Connection,
             """
             {"name":"Prod","startupCommands":"SET x = 1","localOnly":true,
-             "tunnelCommand":{"method":"custom","command":"ssh"}}
+             "tunnelCommand":{"method":"custom","command":"ssh","executablePath":"/bin/ssh"}}
             """);
         var local = Item(TeamItemKind.Connection, """{"name":"Prod","tunnelCommand":{"method":"custom"}}""");
 
@@ -503,7 +599,17 @@ public sealed class ItemHistoryTests
     public void ALongNameIsCutShort() =>
         Assert.Equal(new string('a', 80) + "...", SyncApprovalItems.Title(new string('a', 81)));
 
+    [GeneratedRegex("""(?:field|placed)\(\s*"(?<name>[^"]+)""")]
+    private static partial Regex SchemaField();
+
     private static ItemHistoryRead Shown => new(new ItemHistory(null, false, []), null);
+
+    private static IReadOnlyList<ApprovalRow> Question(string now, string then)
+    {
+        var version = Version(then, TeamItemKind.Connection);
+        return ItemVersions.Rows(
+            Read(Item(TeamItemKind.Connection, now), version), version.Item!, Lookup, _ => null, everyField: true);
+    }
 
     private static IReadOnlyList<ApprovalRow> Rows(ItemHistoryRead read, ItemVersion version) =>
         ItemVersions.Rows(read, version.Item!, Lookup, _ => null);

@@ -336,7 +336,7 @@ internal static class ItemHistoryDialogs
         var step = ItemVersions.Next(outcome, refused);
         if (refused is not null)
         {
-            return new Said(ItemHistoryText.Failure(refused), InfoBarSeverity.Error, step);
+            return new Said(ItemHistoryText.RestoreFailure(refused), InfoBarSeverity.Error, step);
         }
 
         return new Said(
@@ -472,7 +472,12 @@ internal static class ItemHistoryDialogs
         AutomationProperties.SetName(list, Strings.Get("HistoryList"));
         foreach (var version in read.History.Versions)
         {
-            list.Items.Add(Row(ItemHistoryText.Writer(version), ItemHistoryText.Detail(version, ItemVersions.IsCurrent(read, version))));
+            var writer = ItemHistoryText.Writer(version);
+            var detail = ItemHistoryText.Detail(version, ItemVersions.IsCurrent(read, version));
+            var row = Row(writer, detail);
+            // Spoken in one go, the app's own words go before a name someone typed.
+            AutomationProperties.SetName(row, Strings.Sentences(detail, writer));
+            list.Items.Add(row);
         }
 
         list.SelectedIndex = picked;

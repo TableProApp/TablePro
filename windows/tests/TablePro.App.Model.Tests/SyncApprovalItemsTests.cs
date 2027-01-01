@@ -144,6 +144,48 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Theory]
+    [InlineData("PostgreSQL", null, true)]
+    [InlineData("PostgreSQL", "\" \"", true)]
+    [InlineData("PostgreSQL", "5", true)]
+    [InlineData("PostgreSQL", "\"db\"", false)]
+    [InlineData("libSQL", null, false)]
+    [InlineData("Turso", null, false)]
+    [InlineData("SQLite", null, false)]
+    [InlineData("An engine to come", null, false)]
+    public void ANewConnectionWithoutAHostSaysThatItOpensLocalhost(string type, string? host, bool says)
+    {
+        var item = Item(Record(
+            "new", newRecord: true, Field("/type", null, $"\"{type}\""), Field("/host", null, host)));
+
+        Assert.Equal(
+            says ? 1 : 0, item.Rows.Count(row => row.To == new ApprovalValue.Word(ApprovalWord.Localhost)));
+        Assert.Equal(says || host is not null ? 1 : 0, item.Rows.Count(row => row.Label == ApprovalLabel.Host));
+    }
+
+    // No driver of the core reads these, so the host still decides.
+    [Theory]
+    [InlineData("mongoHosts")]
+    [InlineData("esHosts")]
+    [InlineData("kafkaBootstrapServers")]
+    public void AListOfServersDoesNotStandInForTheHost(string id)
+    {
+        var item = Item(Record(
+            "new", newRecord: true, Field("/type", null, "\"PostgreSQL\""), Driver(id, null, "db.example.com:1")));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Localhost), Row(item, ApprovalLabel.Host).To);
+    }
+
+    [Fact]
+    public void LongFieldNamesThatStartAlikeStayApart()
+    {
+        var start = new string('a', 80);
+        var item = Item(Record(
+            "new", newRecord: true, Driver(start + "One", null, "1"), Driver(start + "Two", null, "2")));
+
+        Assert.Equal([start + "One", start + "Two"], item.Rows.Where(row => row.Label is null).Select(row => row.Key));
+    }
+
+    [Theory]
     [InlineData("/sslConfigNote", true)]
     [InlineData("/sslConfig/serverName", false)]
     public void OnlyAMemberOfTheTlsSettingsSpeaksForThem(string field, bool says)
@@ -997,8 +1039,8 @@ public sealed class SyncApprovalItemsTests
 
         Assert.Equal(
             [
-                ApprovalLabel.Type, ApprovalLabel.TunnelMethod, ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTagKey,
-                ApprovalLabel.SsmTagValue, ApprovalLabel.AwsProfile, ApprovalLabel.AwsRegion,
+                ApprovalLabel.Type, ApprovalLabel.Host, ApprovalLabel.TunnelMethod, ApprovalLabel.SsmTargetKind,
+                ApprovalLabel.SsmTagKey, ApprovalLabel.SsmTagValue, ApprovalLabel.AwsProfile, ApprovalLabel.AwsRegion,
                 ApprovalLabel.Encryption,
             ],
             item.Rows.Select(row => row.Label));

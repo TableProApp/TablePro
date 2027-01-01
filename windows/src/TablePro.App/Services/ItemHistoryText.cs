@@ -6,25 +6,24 @@ namespace TablePro.App.Services;
 // A vault item's earlier versions in words.
 internal static class ItemHistoryText
 {
+    // The name comes last and a device's in quotes, so neither reads as this computer's own line.
     public static string Writer(ItemVersion version)
     {
         ArgumentNullException.ThrowIfNull(version);
-        return Strings.Format(
-            "HistoryVersion",
-            version.WrittenBy is { } person ? Name(VaultText.Name(person)) : Strings.Get("HistoryDeletedAccount"),
-            version.WrittenAt.LocalDateTime);
+        var writer = version.WrittenBy is { } person
+            ? Name(VaultText.Name(person))
+            : Strings.Get("HistoryDeletedAccount");
+        return version.ThisDevice ? Strings.Format("HistoryByThisComputer", writer)
+            : version.DeviceName is { Length: > 0 } device ? Strings.Format("HistoryByDevice", Name(device), writer)
+            : Strings.Format("HistoryBy", writer);
     }
 
-    // Which device wrote it, then what it is beside the vault's copy.
+    // When it was written, then what it is beside the vault's copy.
     public static string Detail(ItemVersion version, bool isCurrent)
     {
         ArgumentNullException.ThrowIfNull(version);
         return Strings.Sentences(
-            version.ThisDevice
-                ? Strings.Get("HistoryThisComputer")
-                : version.DeviceName is { Length: > 0 } device
-                    ? Strings.Format("HistoryDevice", Name(device))
-                    : null,
+            Strings.Format("HistoryWhen", version.WrittenAt.LocalDateTime),
             version.State != ItemVersionState.Readable
                 ? Strings.Get("HistoryState_" + version.State)
                 : isCurrent ? Strings.Get("HistoryCurrent") : null);
@@ -58,6 +57,17 @@ internal static class ItemHistoryText
             "sync.not_found" => Strings.Get("HistoryNotFound"),
             "sync.license_expired" or "sync.feature_required" => Strings.Get("VaultError_NoChanges"),
             _ => TeamText.Failure(error),
+        };
+    }
+
+    public static string RestoreFailure(CoreError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Code switch
+        {
+            "sync.changed" => Strings.Get("HistoryRestoreChanged"),
+            "sync.license_expired" or "sync.feature_required" => Strings.Get("HistoryRestorePlanEnded"),
+            _ => Failure(error),
         };
     }
 

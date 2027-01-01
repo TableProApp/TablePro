@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using TablePro.Interop;
 
 namespace TablePro.App.Model;
@@ -51,7 +52,8 @@ public static class ItemVersions
     {
         ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(version);
-        return read is { MayBeOld: false, History.Current: { } current } && version.Item is { } item && Alike(current, item);
+        return read is { MayBeOld: false, History.Current: { } current } && version.Item is { } item
+            && Alike(current, Restored(current, item));
     }
 
     // Where the version the person looked at stands in a list read again, which may have a new one on top.
@@ -123,7 +125,7 @@ public static class ItemVersions
         var rows = SyncApprovalItems.Compare(
             Kind(version.Kind),
             whole ? null : read.History.Current?.FieldsJson,
-            version.FieldsJson,
+            whole ? version.FieldsJson : Restored(read.History.Current, version).FieldsJson,
             lookup,
             everyField && version.Kind == TeamItemKind.Connection);
         return version.Kind == TeamItemKind.Connection
@@ -189,7 +191,50 @@ public static class ItemVersions
 
     // What a team's copy may hold and no computer takes from it.
     private static bool NeverComesHere(string member) =>
-        member is "/startupCommands" or "/localOnly" or "/tunnelCommand/command";
+        member is "/startupCommands" or "/localOnly" or "/tunnelCommand/command" or "/tunnelCommand/executablePath";
+
+    // A restore leaves what this build doesn't know as the vault has it, where the version has nothing to say of it.
+    private static TeamItem Restored(TeamItem? current, TeamItem version)
+    {
+        if (Members(current?.FieldsJson) is not { } held || Members(version.FieldsJson) is not { } fields)
+        {
+            return version;
+        }
+
+        var known = KnownMembers(version.Kind);
+        var kept = held.Where(member => !known.Contains(member.Key) && !fields.ContainsKey(member.Key)).ToList();
+        foreach (var (name, value) in kept)
+        {
+            fields[name] = value?.DeepClone();
+        }
+
+        return kept.Count == 0 ? version : version with { FieldsJson = fields.ToJsonString() };
+    }
+
+    private static JsonObject? Members(string? fields)
+    {
+        try
+        {
+            return fields is null ? null : JsonNode.Parse(fields) as JsonObject;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // The members the core's schema names (tablepro-records, schema/team.rs).
+    public static IReadOnlyList<string> KnownMembers(TeamItemKind kind) => kind switch
+    {
+        TeamItemKind.Connection =>
+        [
+            "name", "type", "host", "port", "database", "username", "sshConfig", "sslConfig", "color", "iconName",
+            "sshProfileId", "safeModeLevel", "aiPolicy", "connectTimeoutSeconds", "queryTimeoutSeconds",
+            "additionalFields", "redisDatabase", "tunnelCommand", "startupCommands", "localOnly",
+        ],
+        TeamItemKind.Folder => ["name", "parent_client_id", "sort_order"],
+        _ => ["name", "query", "keyword", "folder_client_id", "connection_client_id", "sort_order"],
+    };
 
     private static bool Alike(TeamItem one, TeamItem other) =>
         SyncApprovalItems.Compare(Kind(one.Kind), one.FieldsJson, other.FieldsJson, ApprovalLookup.None).Count == 0;
