@@ -1159,7 +1159,7 @@
   <data name="HistoryNoVersions" xml:space="preserve">
     <value>There are no earlier versions yet.</value>
   </data>
-  <data name="HistoryList" xml:space="preserve">
+  <data name="VaultHistoryList" xml:space="preserve">
     <value>Versions, newest first</value>
   </data>
   <data name="HistoryBy" xml:space="preserve">

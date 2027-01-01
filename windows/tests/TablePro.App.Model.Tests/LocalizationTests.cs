@@ -13,6 +13,9 @@ public sealed partial class LocalizationTests
         .GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(attribute => attribute.Key == "Sources").Value!;
 
+    private static readonly string StringsFile =
+        Path.Combine(Sources, "TablePro.App", "Strings", "en-US", "Resources.resw");
+
     private static readonly string[] UiProjects = ["TablePro.App", "TablePro.Editor", "TablePro.DataGrid", "TablePro.Terminal"];
 
     private static readonly HashSet<string> ShownAttributes = new(StringComparer.Ordinal)
@@ -71,6 +74,36 @@ public sealed partial class LocalizationTests
         }
 
         Assert.Empty(found);
+    }
+
+    // MakePri refuses both, and only a build on Windows runs it.
+    [Fact]
+    public void NoStringTakesTheNameOfAnotherOrOfAUid()
+    {
+        var names = XDocument.Load(StringsFile).Root!.Elements("data")
+            .Select(data => data.Attribute("name")!.Value).ToList();
+        var twice = names.GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key);
+        var scopes = names.SelectMany(ScopesOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var clashes = names.Where(scopes.Contains);
+
+        Assert.Empty(twice);
+        Assert.Empty(clashes);
+        Assert.Equal("A", ScopesOf("A.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name").First());
+    }
+
+    // Every part before a dot, but the dots of a namespace in brackets.
+    private static IEnumerable<string> ScopesOf(string name)
+    {
+        var depth = 0;
+        for (var at = 0; at < name.Length; at++)
+        {
+            depth += name[at] switch { '[' => 1, ']' => -1, _ => 0 };
+            if (name[at] == '.' && depth == 0)
+            {
+                yield return name[..at];
+            }
+        }
     }
 
     [Fact]
@@ -406,7 +439,7 @@ public sealed partial class LocalizationTests
             .Any(part => part is "bin" or "obj"));
 
     private static Dictionary<string, string> ReadStrings() => XDocument
-        .Load(Path.Combine(Sources, "TablePro.App", "Strings", "en-US", "Resources.resw"))
+        .Load(StringsFile)
         .Root!.Elements("data")
         .ToDictionary(
             data => data.Attribute("name")!.Value,

@@ -469,7 +469,7 @@ internal static class ItemHistoryDialogs
     {
         var list = new ListView { SelectionMode = ListViewSelectionMode.Single, MaxHeight = 220 };
         AutomationProperties.SetAutomationId(list, "ItemHistoryList");
-        AutomationProperties.SetName(list, Strings.Get("HistoryList"));
+        AutomationProperties.SetName(list, Strings.Get("VaultHistoryList"));
         foreach (var version in read.History.Versions)
         {
             var writer = ItemHistoryText.Writer(version);
