@@ -73,18 +73,22 @@ pub async fn list_objects(reader: &mut dyn CatalogReader, scope: &ObjectScope) -
     };
     let mut budget = CatalogBudget::default();
     let mut objects = Vec::new();
+    let is_d1 = reader.is_d1();
     for schema in schemas {
         reader
-            .read(CatalogQuery::new(catalog::objects_sql(&quote(&schema))), &mut |row| {
-                let name = budget.keep(text(row, "name")?)?;
-                let schema = budget.keep_optional(qualifier(&schema))?;
-                objects.push(match row.text("type")? {
-                    Some("trigger") => ObjectInfo::trigger(schema, name, budget.keep(text(row, "tbl_name")?)?),
-                    Some("view") => ObjectInfo::new(schema, name, ObjectKind::View),
-                    _ => ObjectInfo::new(schema, name, ObjectKind::Table),
-                });
-                Ok(())
-            })
+            .read(
+                CatalogQuery::new(catalog::objects_sql(&quote(&schema), is_d1)),
+                &mut |row| {
+                    let name = budget.keep(text(row, "name")?)?;
+                    let schema = budget.keep_optional(qualifier(&schema))?;
+                    objects.push(match row.text("type")? {
+                        Some("trigger") => ObjectInfo::trigger(schema, name, budget.keep(text(row, "tbl_name")?)?),
+                        Some("view") => ObjectInfo::new(schema, name, ObjectKind::View),
+                        _ => ObjectInfo::new(schema, name, ObjectKind::Table),
+                    });
+                    Ok(())
+                },
+            )
             .await?;
     }
     Ok(objects)
@@ -445,7 +449,7 @@ async fn inbound_keys(
     let mut keys = small_children_keys(reader, &parent, budget).await?;
     let schema_sql = quote(schema_of(table));
     let mut large = Vec::new();
-    let query = CatalogQuery::new(catalog::large_tables_sql(&schema_sql))
+    let query = CatalogQuery::new(catalog::large_tables_sql(&schema_sql, reader.is_d1()))
         .text(&table.name)
         .text(schema_of(table))
         .integer(catalog_bytes());
@@ -486,7 +490,7 @@ async fn small_children_keys(
     budget: &mut CatalogBudget,
 ) -> Result<Vec<InboundForeignKey>, DriverError> {
     let schema_sql = quote(schema_of(parent.table));
-    let query = CatalogQuery::new(catalog::small_children_keys_sql(&schema_sql))
+    let query = CatalogQuery::new(catalog::small_children_keys_sql(&schema_sql, reader.is_d1()))
         .text(&parent.table.name)
         .text(schema_of(parent.table))
         .integer(catalog_bytes());
@@ -749,9 +753,14 @@ pub async fn table_estimate(reader: &mut dyn CatalogReader, table: &TableRef) ->
 /// A table that is not there keeps nothing a column's type depends on.
 pub async fn table_storage(reader: &mut dyn CatalogReader, table: &TableRef) -> Result<TableStorage, DriverError> {
     let schema = table.schema.as_deref().filter(|schema| !schema.is_empty());
-    let query = CatalogQuery::new(catalog::TABLE_STORAGE_SQL)
-        .text(&table.name)
-        .optional_text(schema);
+    let query = match reader.is_d1() {
+        true => CatalogQuery::new(catalog::TABLE_LIST_SQL)
+            .text(&table.name)
+            .text(MAIN_SCHEMA),
+        false => CatalogQuery::new(catalog::TABLE_STORAGE_SQL)
+            .text(&table.name)
+            .optional_text(schema),
+    };
     let strict = first(reader, query, |row| integer(row, "strict")).await?;
     Ok(TableStorage {
         strict: strict.is_some_and(|strict| strict != 0),
@@ -1064,6 +1073,10 @@ pub(crate) async fn has_table(
 }
 
 async fn schema_names(reader: &mut dyn CatalogReader) -> Result<Vec<String>, DriverError> {
+    // D1 refuses the list, and has no ATTACH to add to it.
+    if reader.is_d1() {
+        return Ok(vec![MAIN_SCHEMA.to_owned()]);
+    }
     let mut names = Vec::new();
     reader
         .read(CatalogQuery::new(catalog::DATABASE_LIST_SQL), &mut |row| {

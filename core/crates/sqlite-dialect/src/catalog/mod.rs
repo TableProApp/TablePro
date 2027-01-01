@@ -67,11 +67,22 @@ pub(crate) type ListedKeyColumn = (i64, String, Option<String>);
 // Not the table and parent names, which repeat on every row that breaks a key.
 pub(crate) const FOREIGN_KEY_CHECK_SQL: &str = "SELECT rowid, fkid FROM pragma_foreign_key_check(?1, ?2)";
 
+/// Goes after a WHERE. D1 keeps tables of its own among the user's, by
+/// names it lets nobody else take, and refuses a whole statement that
+/// asks for their columns, keys or rows.
+pub(crate) fn except_d1_tables(is_d1: bool, name: &str) -> String {
+    match is_d1 {
+        true => format!(" AND {name} NOT LIKE '!_cf!_%' ESCAPE '!'"),
+        false => String::new(),
+    }
+}
+
 /// `sqlite_schema` of one schema, which has to be named in the FROM.
-pub(crate) fn objects_sql(schema_sql: &str) -> String {
+pub(crate) fn objects_sql(schema_sql: &str, is_d1: bool) -> String {
     format!(
         "SELECT name, type, tbl_name FROM {schema_sql}.sqlite_schema \
-         WHERE type IN ('table', 'view', 'trigger') AND name NOT LIKE 'sqlite!_%' ESCAPE '!' ORDER BY name"
+         WHERE type IN ('table', 'view', 'trigger') AND name NOT LIKE 'sqlite!_%' ESCAPE '!'{} ORDER BY name",
+        except_d1_tables(is_d1, "name")
     )
 }
 
@@ -109,11 +120,12 @@ pub(crate) fn dependents_sql(schema_sql: &str) -> String {
 // `small`: at most 64 KiB, with a key list SQLite cannot compile past ?3 bytes: no more key columns than REFERENCES
 // and commas, each with three names no longer than the text and 512 bytes of opcodes. Only a small one's text is read:
 // counting a longer one would copy it whole, a stored tail with it.
-fn sized_tables(schema_sql: &str) -> String {
+fn sized_tables(schema_sql: &str, is_d1: bool) -> String {
     let bytes = byte_length("sql");
+    let others = except_d1_tables(is_d1, "name");
     format!(
         "WITH tables AS (SELECT rowid, name, {bytes} AS bytes, CASE WHEN {bytes} <= 65536 THEN sql END AS sql \
-           FROM {schema_sql}.sqlite_schema WHERE type = 'table' AND sql IS NOT NULL), \
+           FROM {schema_sql}.sqlite_schema WHERE type = 'table' AND sql IS NOT NULL{others}), \
          sized AS (SELECT rowid, name, sql, \
            CASE WHEN bytes <= 65536 THEN \
              ((length(sql) - length(replace(lower(sql), 'references', ''))) / 10 \
@@ -124,7 +136,7 @@ fn sized_tables(schema_sql: &str) -> String {
 
 // Every key of every small table, unsorted so the rows stream, a child's together: the child's keys are counted as
 // they pass, and only those pointing here carry their names and the child's CREATE TABLE.
-pub(crate) fn small_children_keys_sql(schema_sql: &str) -> String {
+pub(crate) fn small_children_keys_sql(schema_sql: &str, is_d1: bool) -> String {
     format!(
         "{} SELECT m.name AS child, f.id AS id, f.seq AS seq, \
            CASE WHEN f.\"table\" = ?1 COLLATE NOCASE THEN m.sql END AS sql, \
@@ -132,14 +144,14 @@ pub(crate) fn small_children_keys_sql(schema_sql: &str) -> String {
            CASE WHEN f.\"table\" = ?1 COLLATE NOCASE THEN f.\"to\" END AS \"to\", \
            f.\"table\" = ?1 COLLATE NOCASE AS points_here \
          FROM sized m, pragma_foreign_key_list(m.name, ?2) f WHERE m.small",
-        sized_tables(schema_sql)
+        sized_tables(schema_sql, is_d1)
     )
 }
 
-pub(crate) fn large_tables_sql(schema_sql: &str) -> String {
+pub(crate) fn large_tables_sql(schema_sql: &str, is_d1: bool) -> String {
     format!(
         "{} SELECT rowid, name FROM sized WHERE NOT small ORDER BY name",
-        sized_tables(schema_sql)
+        sized_tables(schema_sql, is_d1)
     )
 }
 
@@ -432,6 +444,14 @@ fn number_value(number: &SqlDecimal) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_d1_leaves_out_the_tables_it_keeps_for_itself() {
+        for sql in [objects_sql, small_children_keys_sql, large_tables_sql] {
+            assert!(sql("\"main\"", true).contains(" AND name NOT LIKE '!_cf!_%' ESCAPE '!'"));
+            assert!(!sql("\"main\"", false).contains("_cf"));
+        }
+    }
 
     #[test]
     fn a_table_adds_its_indexes_and_a_view_has_no_sizes() {
