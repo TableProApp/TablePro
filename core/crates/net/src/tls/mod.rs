@@ -1,6 +1,7 @@
 mod ca_bundle;
 mod certificate_request;
 mod chain_only;
+mod chosen_certificate;
 mod classify;
 mod client_config;
 mod fixed_name;

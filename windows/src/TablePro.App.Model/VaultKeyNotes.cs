@@ -34,8 +34,11 @@ public abstract record VaultKeyAct
 
     public sealed record CreateKey : VaultKeyAct;
 
+    // A first vault opens with the team's keys, which only the team's owner makes.
+    public sealed record CreateTeamKeys : VaultKeyAct;
+
     // KeysChanged: the new key is accepted first, in another dialog than the words of a key never compared.
-    public sealed record CompareWords(string Account, bool KeysChanged = false) : VaultKeyAct;
+    public sealed record CompareWords(VaultPerson Person, bool KeysChanged = false) : VaultKeyAct;
 
     public sealed record ShowMyWords : VaultKeyAct;
 
@@ -57,7 +60,8 @@ public enum VaultNoteTone
 public sealed record VaultKeyNote(VaultNoteTone Tone, IReadOnlyList<VaultLine> Lines, VaultKeyAct? Act = null);
 
 // Who reads the note: it says "you" where the reader is the one to act, and names the owner otherwise.
-public sealed record VaultReader(TeamRole? Role, VaultPerson? Owner)
+// Absence tells who was taken out since: a key can still wait for their words.
+public sealed record VaultReader(TeamRole? Role, VaultPerson? Owner, Func<VaultPerson, VaultAbsence?>? Absence = null)
 {
     public bool IsOwner => Role == TeamRole.Owner;
 
@@ -81,11 +85,19 @@ public static class VaultKeyNotes
             VaultKey.Unconfirmed unconfirmed => Ending("VaultKey_Closed", unconfirmed.Ends, reader),
             VaultKey.KeysChanged changed => new VaultKeyNote(
                 VaultNoteTone.Warning,
-                [new VaultLine("VaultKey_KeysChanged", Who(changed.Person)), new VaultLine("VaultKey_NewestWaits")],
+                [
+                    new VaultLine("VaultKey_KeysChanged", Who(changed.Person)),
+                    new VaultLine("VaultKey_NewestWaits"),
+                    .. Absent(changed.Person, reader),
+                ],
                 Compare(changed.Person, keysChanged: true)),
             VaultKey.WordsDiffer differ => new VaultKeyNote(
                 VaultNoteTone.Warning,
-                [new VaultLine("VaultKey_WordsDiffer", Who(differ.Person)), new VaultLine("VaultKey_NewestWaits")],
+                [
+                    new VaultLine("VaultKey_WordsDiffer", Who(differ.Person)),
+                    new VaultLine("VaultKey_NewestWaits"),
+                    .. Absent(differ.Person, reader),
+                ],
                 Compare(differ.Person)),
             VaultKey.Refused refused => Ending("VaultKey_Refused", refused.Ends, reader),
             VaultKey.Held { NewcomersWait: { } ends } =>
@@ -105,6 +117,9 @@ public static class VaultKeyNotes
         {
             null or TeamKeyStatus.Holder => null,
             TeamKeyStatus.ReadingKeys => Info("VaultKey_Reading"),
+            TeamKeyStatus.NoKeys when firstVaultOf is not null => reader.IsOwner
+                ? Info("VaultKey_FirstNoKeyYou") with { Act = new VaultKeyAct.CreateTeamKeys() }
+                : Info("VaultKey_FirstNoKey"),
             TeamKeyStatus.NoKeys or TeamKeyStatus.NoHolderLeft or TeamKeyStatus.AwaitingAnotherAdmin =>
                 firstVaultOf is { } team
                     ? Warning("VaultKey_FirstClosed", new VaultWord.Text(team))
@@ -173,7 +188,12 @@ public static class VaultKeyNotes
                     : ([new VaultLine("VaultEnd_Opens", Any(opens.People))], null);
             case VaultKeyEnd.SettleAlert settle:
                 return (
-                    [new VaultLine("VaultEnd_SettleAlert", Who(settle.Person)), NeverMatch(settle.Person, reader)],
+                    [
+                        new VaultLine("VaultEnd_SettleAlert", Who(settle.Person)),
+                        .. Absent(settle.Person, reader) is { Count: > 0 } absent
+                            ? absent
+                            : [NeverMatch(settle.Person, reader)],
+                    ],
                     Compare(settle.Person));
             case VaultKeyEnd.ConfirmFirst first:
                 return (
@@ -220,6 +240,9 @@ public static class VaultKeyNotes
                     null);
         }
     }
+
+    private static IReadOnlyList<VaultLine> Absent(VaultPerson person, VaultReader reader) =>
+        reader.Absence?.Invoke(person) is { } absence ? [VaultPeople.Gone(person, absence)] : [];
 
     private static VaultLine NeverMatch(VaultPerson person, VaultReader reader) => new(
         person.Account == reader.Owner?.Account ? "VaultEnd_NeverMatchOwner"
@@ -270,7 +293,7 @@ public static class VaultKeyNotes
     }
 
     private static VaultKeyAct.CompareWords? Compare(VaultPerson person, bool keysChanged = false) =>
-        person.IsSelf ? null : new VaultKeyAct.CompareWords(person.Account, keysChanged);
+        person.IsSelf ? null : new VaultKeyAct.CompareWords(person, keysChanged);
 
     private static VaultKeyNote Info(string key, params IReadOnlyList<VaultWord> words) =>
         new(VaultNoteTone.Info, [new VaultLine(key, words)]);

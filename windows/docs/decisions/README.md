@@ -73,3 +73,4 @@ The Status line of each page says what later decisions changed.
 | [0063](0063-team-library-encryption-screens.md) | Team Library encryption screens |
 | [0064](0064-moving-saved-queries.md) | Moving saved queries between My Queries and a team |
 | [0065](0065-team-vaults-in-the-lists.md) | Team vaults in the lists |
+| [0066](0066-a-page-for-each-vault.md) | A page for each vault |

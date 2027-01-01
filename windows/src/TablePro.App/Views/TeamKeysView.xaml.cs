@@ -15,6 +15,7 @@ public sealed partial class TeamKeysView : UserControl
 {
     private readonly Workbench _workbench;
     private readonly IShell _shell;
+    private readonly TeamKeyCards _keyCards;
     private readonly Dictionary<string, TeamKeysModel> _models = new(StringComparer.Ordinal);
     private readonly Dictionary<string, TeamEncryptionModel> _encryption = new(StringComparer.Ordinal);
 
@@ -30,6 +31,7 @@ public sealed partial class TeamKeysView : UserControl
     {
         _workbench = workbench;
         _shell = shell;
+        _keyCards = new TeamKeyCards(this, workbench, ActionButton);
         InitializeComponent();
         _session = workbench.SignInSession;
         _pass = new SharedKeysPass(CallsFor(_session));
@@ -37,12 +39,17 @@ public sealed partial class TeamKeysView : UserControl
         {
             _workbench.TeamLibraryChanged -= OnTeamsChanged;
             _workbench.TeamLibraryChanged += OnTeamsChanged;
+            _workbench.TeamVaults.Changed -= OnVaultsChanged;
+            _workbench.TeamVaults.Changed += OnVaultsChanged;
             _workbench.SyncKeysChanged -= OnKeysChanged;
             _workbench.SyncKeysChanged += OnKeysChanged;
+            // The page left took the keyboard's place with it, and the rows below are drawn again as they are read.
+            ShowMyWordsButton.Focus(FocusState.Programmatic);
         };
         Unloaded += (_, _) =>
         {
             _workbench.TeamLibraryChanged -= OnTeamsChanged;
+            _workbench.TeamVaults.Changed -= OnVaultsChanged;
             _workbench.SyncKeysChanged -= OnKeysChanged;
         };
         Render();
@@ -64,7 +71,33 @@ public sealed partial class TeamKeysView : UserControl
             _ = model.OpenAsync();
         }
 
+        foreach (var team in _workbench.TeamVaults.Teams)
+        {
+            _ = ReadVaultsAsync(team.Id);
+        }
+
         _workbench.RefreshTeamLibrary();
+    }
+
+    // The section shows why a read failed.
+    private async Task ReadVaultsAsync(string team)
+    {
+        try
+        {
+            await _workbench.TeamVaults.LoadAsync(team).ConfigureAwait(true);
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
+        {
+            CrashLog.Note("team vaults", error.Code);
+        }
+    }
+
+    private void OnVaultsChanged(object? sender, EventArgs e)
+    {
+        if (Shown() != _shown)
+        {
+            Render();
+        }
     }
 
     private void OnTeamsChanged(object? sender, EventArgs e)
@@ -110,10 +143,13 @@ public sealed partial class TeamKeysView : UserControl
         Render();
     }
 
+    // Every later vault has a page of its own, which the rows below lead to.
+    private IEnumerable<TeamView> KeyTeams => _workbench.TeamLibrary.Teams.Where(team => team.VaultOf is null);
+
     // A model per team the library reads now; a team whose role changed starts over with the new one.
     private void FollowTeams()
     {
-        IReadOnlyList<TeamView> teams = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Teams : [];
+        IReadOnlyList<TeamView> teams = _workbench.TeamLibraryAvailable ? [.. KeyTeams] : [];
         var ids = teams.Select(team => team.TeamId).ToHashSet(StringComparer.Ordinal);
         foreach (var gone in _models.Keys.Where(id => !ids.Contains(id)).ToList())
         {
@@ -182,8 +218,11 @@ public sealed partial class TeamKeysView : UserControl
                 team.Encryption,
                 team.UnreadableItems,
                 TeamLibraryNotices.Of(team))),
+            .. _workbench.TeamVaults.Teams.SelectMany(VaultRows),
+            .. library.Kept.Select(kept =>
+                $"{kept.Scope}\t{library.IsCopied(kept)}\t{string.Join('\t', kept.Edits.Select(edit => edit.Item.Id))}"),
             .. _models.Values.SelectMany(model =>
-                model.ToRotate.Select(credential => TeamCopyName(model.Team.Id, credential) ?? string.Empty)),
+                model.ToRotate.Select(credential => _keyCards.CopyName(model.Team.Id, credential) ?? string.Empty)),
         ]);
     }
 
@@ -221,7 +260,9 @@ public sealed partial class TeamKeysView : UserControl
             return;
         }
 
-        if (_models.Count == 0)
+        AddKept();
+        AddVaults();
+        if (_models.Count == 0 && !_workbench.TeamVaults.Teams.SelectMany(VaultRows).Any())
         {
             TeamsHost.Children.Add(library.LoadFailure is { } failure
                 ? Card(
@@ -242,7 +283,7 @@ public sealed partial class TeamKeysView : UserControl
             TeamsHost.Children.Add(EncryptionBar(InfoBarSeverity.Error, string.Empty, Strings.Error(signIn)));
         }
 
-        foreach (var team in library.Teams)
+        foreach (var team in KeyTeams)
         {
             if (_models.TryGetValue(team.TeamId, out var model))
             {
@@ -298,7 +339,7 @@ public sealed partial class TeamKeysView : UserControl
 
         foreach (var notice in model.Notices)
         {
-            card.Items.Add(NoticeCard(model, notice));
+            card.Items.Add(_keyCards.Notice(model, notice));
         }
 
         if (model.Snapshot is { } snapshot && model.Team.ManagesKeys)
@@ -310,21 +351,13 @@ public sealed partial class TeamKeysView : UserControl
 
             foreach (var device in snapshot.Stopped)
             {
-                card.Items.Add(StoppedCard(model, device));
+                card.Items.Add(_keyCards.Stopped(model, device));
             }
         }
 
-        if (model.ToRotate.Count > 0)
+        foreach (var credential in _keyCards.ToRotate(model))
         {
-            card.Items.Add(Card("TeamKeysToRotate", Strings.Get("TeamToRotateTitle"), Strings.Get("TeamToRotateExplain"), null));
-            foreach (var credential in model.ToRotate)
-            {
-                card.Items.Add(Card(
-                    "TeamKeysToRotateItem",
-                    credential.ConnectionName ?? TeamCopyName(model.Team.Id, credential) ?? Strings.Get("TeamToRotateUnnamed"),
-                    TeamText.SecretName(credential.Field),
-                    null));
-            }
+            card.Items.Add(credential);
         }
 
         TeamsHost.Children.Add(card);
@@ -442,12 +475,6 @@ public sealed partial class TeamKeysView : UserControl
         }
     }
 
-    // A team's copy is named by that team's library, which this computer never saves; another team's copy of the same
-    // connection keeps its id and may carry another name.
-    private string? TeamCopyName(string team, CredentialToRotate credential) => _workbench.TeamLibrary.Connections
-        .FirstOrDefault(row => row.Team == team
-            && string.Equals(row.Id, credential.ParentId, StringComparison.OrdinalIgnoreCase))?.Name;
-
     private static string Describe(TeamKeysModel model)
     {
         if (model.Snapshot is not { } snapshot)
@@ -511,110 +538,17 @@ public sealed partial class TeamKeysView : UserControl
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys && model.RotationWaitsFor is { Count: > 0 } waits =>
                 ActionButton("TeamKeysRotateWithout", "TeamRotateWithout", () => RotateWithoutAsync(model, waits)),
             TeamKeyStatus.RotationDue when model.Team.ManagesKeys =>
-                ActionButton("TeamKeysRotate", "TeamRotate", () => RotateAsync(model, "TeamRotateTitle", "TeamRotateMessage")),
+                ActionButton("TeamKeysRotate", "TeamRotate", () =>
+                    _keyCards.RotateAsync(model, "TeamRotateTitle", "TeamRotateMessage")),
             _ => null,
         };
     }
 
-    private SettingsCard NoticeCard(TeamKeysModel model, TeamKeyNotice notice)
-    {
-        var member = notice.Account is { } account ? model.Member(account) : null;
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        if (notice.Kind == TeamKeyNoticeKind.KeysChanged && member is { Status: MemberKeyStatus.Alert })
-        {
-            actions.Children.Add(ActionButton(
-                "TeamNoticeCompare",
-                "TeamCompare",
-                () => TeamDialogs.KeyChangeAsync(this, _workbench, model, member)));
-        }
-        else if (notice.Kind == TeamKeyNoticeKind.KeysChanged && member is { Status: MemberKeyStatus.WordsDiffer })
-        {
-            actions.Children.Add(ActionButton(
-                "TeamNoticeCompare",
-                "TeamCompare",
-                () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)));
-        }
-        else if (notice.Kind == TeamKeyNoticeKind.RestartHeld)
-        {
-            actions.Children.Add(ActionButton(
-                "TeamNoticeCompare",
-                "TeamCompare",
-                () => TeamDialogs.HeldRestartAsync(this, _workbench, model)));
-        }
-
-        actions.Children.Add(ActionButton("TeamNoticeDismiss", "TeamDismiss", () => model.DismissAsync(notice)));
-        return Card("TeamKeyNotice", TeamText.Notice(notice, member), null, actions);
-    }
-
-    private SettingsCard MemberCard(TeamKeysModel model, MemberKeys member)
-    {
-        var name = TeamText.MemberName(member);
-        Button? action = model.ActionFor(member) switch
-        {
-            TeamMemberAction.Confirm => ActionButton(
-                "TeamMemberConfirm",
-                "TeamConfirmEllipsis",
-                () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)),
-            TeamMemberAction.CompareAgain => ActionButton(
-                "TeamMemberCompareAgain",
-                "TeamCompareWords",
-                () => TeamDialogs.ConfirmMemberAsync(this, _workbench, model, member)),
-            TeamMemberAction.CompareKeyChange => ActionButton(
-                "TeamMemberCompare",
-                "TeamCompare",
-                () => TeamDialogs.KeyChangeAsync(this, _workbench, model, member)),
-            _ => null,
-        };
-        if (action is not null)
-        {
-            AutomationProperties.SetName(action, Strings.Format(
-                model.ActionFor(member) == TeamMemberAction.Confirm ? "TeamConfirmName" : "TeamCompareName",
-                name));
-        }
-
-        return Card(
-            "TeamMember",
-            name,
-            Strings.List([TeamText.Role(member.Role), TeamText.MemberStatus(member.Status)]),
-            action);
-    }
-
-    // A device the team stopped on: an owner or admin who held its version confirms it again by rotating.
-    private SettingsCard StoppedCard(TeamKeysModel model, StoppedDevice device)
-    {
-        var who = device.IsSelf
-            ? Strings.Get("TeamStoppedOwnDevice")
-            : Strings.Format("TeamStoppedDevice", device.Name ?? device.Email ?? Strings.Get("KeysUnnamedTeammate"));
-        var action = device.CanReconfirm && model.Snapshot is { NeedsUpdate: false }
-            ? ActionButton("TeamStoppedConfirm", "TeamConfirmAgain", () =>
-                RotateAsync(model, "TeamReconfirmTitle", "TeamReconfirmMessage"))
-            : null;
-        return Card(
-            "TeamStoppedDevice",
-            who,
-            Strings.Format(
-                device switch
-                {
-                    { CanReconfirm: true } => "TeamStoppedAt",
-                    { ConfirmedAgain: true } => "TeamStoppedConfirmedAgain",
-                    _ => "TeamStoppedAtOthers",
-                },
-                device.Version),
-            action);
-    }
-
-    private async Task RotateAsync(TeamKeysModel model, string title, string message)
-    {
-        if (await KeyDialogs.ConfirmAsync(
-                this,
-                Strings.Get(title),
-                Strings.Get(message),
-                Strings.Get("TeamRotateButton"),
-                "TeamRotateDialog").ConfigureAwait(true))
-        {
-            await model.RotateAsync([]).ConfigureAwait(true);
-        }
-    }
+    private SettingsCard MemberCard(TeamKeysModel model, MemberKeys member) => Card(
+        "TeamMember",
+        TeamText.MemberName(member),
+        Strings.List([TeamText.Role(member.Role), TeamText.MemberStatus(member.Status)]),
+        _keyCards.MemberButton(model, member));
 
     private async Task RotateWithoutAsync(TeamKeysModel model, IReadOnlyList<MemberKeys> waits)
     {
@@ -662,22 +596,8 @@ public sealed partial class TeamKeysView : UserControl
         return button;
     }
 
-    private static SettingsCard Card(string automationId, string header, string? description, object? content)
-    {
-        var card = new SettingsCard { Header = header };
-        if (description is not null)
-        {
-            card.Description = description;
-        }
-
-        if (content is not null)
-        {
-            card.Content = content;
-        }
-
-        AutomationProperties.SetAutomationId(card, automationId);
-        return card;
-    }
+    private static SettingsCard Card(string automationId, string header, string? description, object? content) =>
+        TeamKeyCards.Card(automationId, header, description, content);
 
     private static ProgressRing Ring() => new() { Width = 20, Height = 20, IsActive = true };
 }

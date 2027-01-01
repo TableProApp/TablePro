@@ -240,6 +240,10 @@ hyper = { version = "1", default-features = false, features = ["client", "http1"
 httpdate = "1"
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 rustls-pki-types = { version = "1", features = ["std"] }
+# The version rustls builds on, to tell its refusals apart.
+rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
+# Reads a certificate's dates and purpose; already in the tree through tokio-postgres-rustls.
+x509-cert = { version = "0.2", default-features = false }
 gtk4 = { version = "0.11", features = ["gnome_50"] }
 # The PNG and SVG surfaces the ER diagram exports through; the crate is
 # already in the tree through gtk4.

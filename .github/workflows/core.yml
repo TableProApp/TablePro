@@ -162,8 +162,9 @@ jobs:
         run: |
           cargo test --locked --target "$TARGET" -p tablepro-driver-mysql -p tablepro-driver-mongodb \
             -p tablepro-driver-cassandra --lib
-          # The rest of net's tests read how Linux handles a full listen backlog.
-          cargo test --locked --target "$TARGET" -p tablepro-net --lib -- loopback private_ client_relay
+          # The rest of net's tests read how Linux handles a full listen backlog. A chosen certificate goes through each
+          # platform's own verifier.
+          cargo test --locked --target "$TARGET" -p tablepro-net --lib -- loopback private_ client_relay chosen_certificate
           cargo test --locked --target "$TARGET" --features tablepro-ssh/in-process -p tablepro-ssh --lib in_process
           # A shell over the in-process transport, against a russh server in the test.
           cargo test --locked --target "$TARGET" --features tablepro-ssh/in-process -p tablepro-ssh --test in_process_shell

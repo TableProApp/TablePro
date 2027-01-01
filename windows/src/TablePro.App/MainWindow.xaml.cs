@@ -53,6 +53,7 @@ public sealed partial class MainWindow : Window, IShell, IWorkspaceHost
     private KeyboardShortcutsView? _keyboard;
     private AccountKeysView? _keys;
     private TeamKeysView? _teamKeys;
+    private VaultView? _vault;
     private SyncApprovalsView? _approvalsPage;
     private OpenConnection? _front;
 
