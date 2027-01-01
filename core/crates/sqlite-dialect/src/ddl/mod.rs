@@ -17,8 +17,8 @@ use tablepro_core::ddl::ddl_sql::{column_list, default_sql, index_keys_sql, pare
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
     DdlOperation, DdlPlan, DdlPrecondition, DraftColumn, DropTableOptions, GeneratedStorage, MaintenanceInfo,
-    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, TableChanges, TableDefinition,
-    TableDraft, TruncateTableOptions, refuse_options,
+    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, ScriptGuard, TableChanges,
+    TableDefinition, TableDraft, TruncateTableOptions, refuse_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, TableRef};
@@ -32,7 +32,7 @@ pub(crate) use self::create_table_source::{
 };
 use self::declared_shape::readable;
 use crate::catalog::MAIN_SCHEMA;
-use crate::dialect::SqliteDialect;
+use crate::dialect::{SqliteDialect, SqliteHost};
 
 /// A change ALTER TABLE cannot make rebuilds the table, so every change
 /// is offered. The rebuild needs the table's stored CREATE TABLE, and
@@ -80,10 +80,17 @@ impl DdlDialect for SqliteDialect {
         self
     }
 
-    /// Without a readable CREATE TABLE no rebuild runs, so no foreign key
+    fn script_guard(&self) -> ScriptGuard {
+        match self.host() {
+            SqliteHost::Library => ScriptGuard::ForeignKeysOff,
+            SqliteHost::LibSqlServer | SqliteHost::D1 => ScriptGuard::StatementsAlone,
+        }
+    }
+
+    /// On D1 and without a readable CREATE TABLE no rebuild runs, so no foreign key
     /// is added or dropped and the key stays where it is.
     fn table_capabilities(&self, table: &TableDefinition) -> DdlCapabilities {
-        match readable(table) {
+        match self.rebuilds() && readable(table) {
             true => CAPABILITIES,
             false => DdlCapabilities {
                 alter_primary_key: false,
@@ -99,7 +106,8 @@ impl DdlDialect for SqliteDialect {
     /// loses the expression.
     fn column_capabilities(&self, table: &TableDefinition, column: &ColumnDefinition) -> ColumnCapabilities {
         let mut permissions = ColumnCapabilities::standard(&CAPABILITIES, table, column);
-        let rebuildable = Permission::unless(readable(table), RefusalReason::UnreadableDefinition);
+        let rebuildable = Permission::unless(self.rebuilds(), RefusalReason::EngineUnsupported)
+            .and(|| Permission::unless(readable(table), RefusalReason::UnreadableDefinition));
         let rebuild = || rebuildable.clone();
         permissions.alter_type = rebuild();
         permissions.alter_nullability = rebuild();
@@ -184,6 +192,13 @@ impl DdlDialect for SqliteDialect {
             native_change_rules::check_native_drops(original, source.as_ref().ok(), changes)?;
             return self.native_plan(original, changes);
         };
+        if !self.rebuilds() {
+            return Err(BuildDdlError::Refused {
+                column: change.column,
+                operation: change.operation,
+                reason: RefusalReason::EngineUnsupported,
+            });
+        }
         let source = source.map_err(|error| {
             tracing::debug!(%error, table = %original.table.name, "the stored CREATE TABLE could not be read");
             BuildDdlError::Refused {
@@ -316,6 +331,13 @@ impl DdlDialect for SqliteDialect {
 }
 
 impl SqliteDialect {
+    /// D1 enforces foreign keys whatever a PRAGMA says, so the DROP TABLE
+    /// of a rebuild would delete the rows that point at the table, and it
+    /// has no transaction to take that back.
+    fn rebuilds(&self) -> bool {
+        self.host() != SqliteHost::D1
+    }
+
     /// A count of the foreign keys on other tables of the schema that
     /// point at `table`. A key of the table on itself goes with it.
     /// SQLite matches table names without regard to ASCII case.

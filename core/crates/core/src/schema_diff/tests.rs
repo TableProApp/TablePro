@@ -517,7 +517,7 @@ fn matching_schemas_produce_no_difference_and_an_empty_plan() {
     assert_eq!(diff.tables[0].notes, []);
     let plan = planned(&diff);
     assert_eq!(plan, SchemaSyncPlan::default());
-    assert_eq!(plan.script(), "");
+    assert_eq!(plan.script(&StubDdlDialect::pg_like()), "");
     assert!(!plan.requires_confirmation(WriteAtomicity::StatementByStatement));
 }
 
