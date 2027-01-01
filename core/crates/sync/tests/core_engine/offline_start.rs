@@ -21,8 +21,8 @@ use super::envelope_life::{
 };
 use super::team_encryption::{pushes, settle, turn_on};
 use super::team_library_sealed::{
-    CONNECTION, FIRST, QUERY, SECOND, World, connection, id, mover, moving, problem, publish, publish_connection,
-    query, shared_world, sql, unsealed_world, unsent,
+    CONNECTION, FIRST, QUERY, SECOND, World, approve_all, connection, id, mover, moving, problem, publish,
+    publish_connection, query, shared_world, sql, unsealed_world, unsent,
 };
 
 async fn started_offline(device: Device) -> Device {
@@ -341,6 +341,12 @@ async fn a_password_alone_that_the_server_no_longer_takes_is_listed_until_it_goe
                     .set_role(world.team, world.editor.account, Some(Role::Editor));
                 world.server.set_rotation_due(world.team, false);
                 if !gone {
+                    // Back after a removal the connection is new here. Its password stays listed until it's approved.
+                    if refusal == Refusal::Removed {
+                        world.editor.pass().await;
+                        assert_eq!(unsent(&world.editor).await, 1, "{case}");
+                        approve_all(&world.editor).await;
+                    }
                     everyone_catches_up(&world).await;
                     let left = world.editor.sync.unsent_team_edits().await.unwrap();
                     assert_eq!(passwords(&world.owner, &world).await, mine, "{case}, {left:?}");
