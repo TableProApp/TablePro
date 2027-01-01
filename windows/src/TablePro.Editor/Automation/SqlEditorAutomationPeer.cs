@@ -57,6 +57,13 @@ internal sealed partial class SqlEditorAutomationPeer(SqlEditor editor) : Framew
         }
     }
 
+    // Who came and went while a query is edited together.
+    internal void AnnounceQuietly(string text) => RaiseNotificationEvent(
+        AutomationNotificationKind.Other,
+        AutomationNotificationProcessing.MostRecent,
+        text,
+        "TableProPeople");
+
     // The completion list never takes focus, so the editor speaks for the row it selects.
     internal void Announce(string text)
     {
