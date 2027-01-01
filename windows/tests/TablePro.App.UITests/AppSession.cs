@@ -15,11 +15,12 @@ using Regex = System.Text.RegularExpressions.Regex;
 namespace TablePro.App.UITests;
 
 // The data folder outlives the session, so a test can relaunch the app over it.
-internal sealed class AppSession : IDisposable
+internal sealed partial class AppSession : IDisposable
 {
     public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
     private const int ElementNotAvailable = unchecked((int)0x80040201);
     private const int OperationTimedOut = unchecked((int)0x80131505);
+    private const uint FailCriticalErrors = 0x0001;
     private static readonly PackageTestState _packageState = new();
 
     private readonly UIA3Automation _automation = new();
@@ -118,6 +119,8 @@ internal sealed class AppSession : IDisposable
             throw new InvalidOperationException("TABLEPRO_APP must name the built TablePro.exe.");
         }
 
+        // A GitHub runner keeps Windows from dumping the processes under it that crash, and the app would inherit that.
+        _ = SetErrorMode(FailCriticalErrors);
         var start = new ProcessStartInfo(path) { UseShellExecute = false };
         foreach (var argument in arguments)
         {
@@ -132,6 +135,9 @@ internal sealed class AppSession : IDisposable
 
         return start;
     }
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint SetErrorMode(uint mode);
 
     // A second launch on this data folder hands its files and links to this app and exits without a window.
     public void HandOver(params string[] arguments) => HandOverFrom(null, arguments);
