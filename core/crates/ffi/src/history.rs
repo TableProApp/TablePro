@@ -1,14 +1,16 @@
 use std::collections::HashSet;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tablepro_core::dialect::SqlDialect;
+use tablepro_core::plan::sql_shape_hash;
 use tablepro_core::sql_syntax::HistoryRecording;
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
-    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_QUERY_BYTES, NewEntry, Outcome,
-    PastQuery, RunDetails, RunSource, StatementType, StatusFilter,
+    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_PLAN_SNAPSHOT_BYTES, MAX_QUERY_BYTES,
+    NewEntry, NewPlanSnapshot, Outcome, PastQuery, PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary,
+    RunDetails, RunSource, StatementType, StatusFilter, held_connections_blocking,
 };
 use tablepro_storage::{ConnectionStore, QueryHistory, StoragePaths};
 use uuid::Uuid;
@@ -25,6 +27,9 @@ pub struct QueryHistoryStore {
     pub(crate) tasks: Tasks,
     // Read to turn a project into its connections; None for a core with no library.
     connections: Option<ConnectionStore>,
+    paths: StoragePaths,
+    // The sessions that kept a plan. A file opened without saving it has an id no library knows.
+    planned: Mutex<Vec<Weak<Session>>>,
 }
 
 // A run as the editor saw it end. Instants are milliseconds from the Unix epoch, which the store keeps as whole
@@ -186,11 +191,29 @@ impl QueryHistoryStore {
             history,
             tasks,
             connections,
+            paths,
+            planned: Mutex::default(),
         }))
     }
 }
 
 impl QueryHistoryStore {
+    fn remember(&self, session: &Arc<Session>) {
+        let mut planned = self.planned.lock().unwrap_or_else(PoisonError::into_inner);
+        planned.retain(|known| known.upgrade().is_some_and(|known| !Arc::ptr_eq(&known, session)));
+        planned.push(Arc::downgrade(session));
+    }
+
+    fn open_connections(&self) -> HashSet<Uuid> {
+        let planned = self.planned.lock().unwrap_or_else(PoisonError::into_inner);
+        planned
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|session| session.server_info().is_some())
+            .map(|session| session.metadata().id)
+            .collect()
+    }
+
     // A statement an MCP client ran, under the editor's rules.
     pub(crate) async fn record_entry(&self, entry: NewEntry, dialect: Arc<dyn SqlDialect>) {
         if withheld(entry.connection_id, &entry.query, dialect.as_ref()) {
@@ -334,8 +357,8 @@ impl QueryHistoryStore {
         on_runtime(&self.tasks, async move { Ok(history.set_fingerprints(&pairs).await?) }).await
     }
 
-    // Drops unpinned entries older than `retention_days` (0 keeps every age), then the oldest past `max_entries`
-    // (0 keeps the store's own cap). Returns how many went.
+    // Drops unpinned entries and saved plans older than `retention_days` (0 keeps every age), then the oldest past `max_entries`
+    // (0 keeps the store's own cap). Returns how many entries went.
     pub async fn prune(&self, retention_days: u32, max_entries: u32) -> Result<u64, CoreError> {
         let history = self.history.clone();
         on_runtime(&self.tasks, async move {
@@ -348,10 +371,105 @@ impl QueryHistoryStore {
         .await
     }
 
-    pub async fn clear(&self) -> Result<(), CoreError> {
+    // Keeps a plan to compare a later one with. None when it is kept out: the history would withhold the statement, the
+    // plan may hold a secret, or it is over the store's size.
+    pub async fn record_plan_snapshot(
+        &self,
+        session: Arc<DatabaseSession>,
+        snapshot: PlanSnapshotArg,
+    ) -> Result<Option<String>, CoreError> {
+        let history = self.history.clone();
+        let session = session.session().clone();
+        self.remember(&session);
+        on_runtime(&self.tasks, async move {
+            let dialect = session.known_dialect();
+            if snapshot.raw_plan.len() > MAX_PLAN_SNAPSHOT_BYTES {
+                return Ok(None);
+            }
+            if withheld(session.metadata().id, &snapshot.subject_sql, dialect.as_ref())
+                || plan_withheld(&snapshot.raw_plan, dialect.as_ref())
+            {
+                return Ok(None);
+            }
+            let identity = plan_snapshot_identity(
+                &session,
+                &snapshot.subject_sql,
+                snapshot.database_name,
+                snapshot.schema_name,
+                snapshot.variant_id,
+                snapshot.format,
+            );
+            let id = Uuid::new_v4();
+            let capture = NewPlanSnapshot {
+                id,
+                identity,
+                subject_sql: snapshot.subject_sql,
+                raw_plan: snapshot.raw_plan,
+                execution_time_us: snapshot.execution_time_us,
+                captured_at: from_millis(snapshot.captured_at_ms),
+            };
+            let saved = history.record_plan_snapshot(&capture).await?;
+            Ok(saved.then(|| id.to_string()))
+        })
+        .await
+    }
+
+    // The plans kept of this statement's shape on this connection, pinned first, then newest.
+    pub async fn plan_snapshots(
+        &self,
+        session: Arc<DatabaseSession>,
+        query: PlanSnapshotQueryArg,
+        limit: u32,
+    ) -> Result<Vec<PlanSnapshotSummaryInfo>, CoreError> {
+        let history = self.history.clone();
+        let session = session.session().clone();
+        let limit = usize::try_from(limit).unwrap_or(50);
+        on_runtime(&self.tasks, async move {
+            let identity = plan_snapshot_identity(
+                &session,
+                &query.subject_sql,
+                query.database_name,
+                query.schema_name,
+                query.variant_id,
+                query.format,
+            );
+            let excluding = optional_id(query.excluding_id.as_deref())?;
+            let rows = history.plan_snapshots(&identity, excluding, limit).await?;
+            Ok(rows.into_iter().map(PlanSnapshotSummaryInfo::from).collect())
+        })
+        .await
+    }
+
+    pub async fn plan_snapshot_raw_text(&self, id: String) -> Result<Option<String>, CoreError> {
+        let parsed = optional_id(Some(id.as_str()))?.ok_or_else(|| CoreError::failed("ffi.bad_id", "missing id"))?;
+        let history = self.history.clone();
+        on_runtime(
+            &self.tasks,
+            async move { Ok(history.plan_snapshot_raw_text(parsed).await?) },
+        )
+        .await
+    }
+
+    pub async fn set_plan_snapshot_pinned(&self, id: String, pinned: bool) -> Result<bool, CoreError> {
+        let parsed = optional_id(Some(id.as_str()))?.ok_or_else(|| CoreError::failed("ffi.bad_id", "missing id"))?;
         let history = self.history.clone();
         on_runtime(&self.tasks, async move {
+            Ok(history.set_plan_snapshot_pinned(parsed, pinned).await?)
+        })
+        .await
+    }
+
+    pub async fn clear(&self) -> Result<(), CoreError> {
+        let history = self.history.clone();
+        let (paths, library, tasks) = (self.paths.clone(), self.connections.clone(), self.tasks.clone());
+        let open = self.open_connections();
+        on_runtime(&self.tasks, async move {
             history.clear_all().await?;
+            if let Some(library) = library
+                && let Err(error) = delete_plans_of_gone_connections(&history, paths, library, open, &tasks).await
+            {
+                tracing::warn!(%error, "pinned plans stay, since the connections could not be read");
+            }
             Ok(())
         })
         .await
@@ -675,6 +793,106 @@ impl std::fmt::Debug for QueryHistoryStore {
             .field("path", &self.history.path())
             .finish_non_exhaustive()
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanSnapshotArg {
+    pub subject_sql: String,
+    pub database_name: String,
+    pub schema_name: Option<String>,
+    pub variant_id: String,
+    pub format: String,
+    pub raw_plan: String,
+    pub execution_time_us: i64,
+    pub captured_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanSnapshotQueryArg {
+    pub subject_sql: String,
+    pub database_name: String,
+    pub schema_name: Option<String>,
+    pub variant_id: String,
+    pub format: String,
+    pub excluding_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanSnapshotSummaryInfo {
+    pub id: String,
+    pub subject_sql: String,
+    pub execution_time_us: i64,
+    pub captured_at_ms: i64,
+    pub is_pinned: bool,
+    pub byte_count: u64,
+}
+
+impl From<PlanSnapshotSummary> for PlanSnapshotSummaryInfo {
+    fn from(summary: PlanSnapshotSummary) -> Self {
+        Self {
+            id: summary.id.to_string(),
+            subject_sql: summary.subject_sql,
+            execution_time_us: summary.execution_time_us,
+            captured_at_ms: millis(summary.captured_at),
+            is_pinned: summary.is_pinned,
+            byte_count: summary.byte_count as u64,
+        }
+    }
+}
+
+fn plan_snapshot_identity(
+    session: &Session,
+    subject_sql: &str,
+    database_name: String,
+    schema_name: Option<String>,
+    variant_id: String,
+    format: String,
+) -> PlanSnapshotIdentity {
+    let grammar = session.known_dialect().grammar();
+    let shape_hash = sql_shape_hash(subject_sql, grammar);
+    let metadata = session.metadata();
+    PlanSnapshotIdentity {
+        shape_hash,
+        scope: PlanSnapshotScope {
+            connection_id: metadata.id,
+            driver_id: metadata.driver_id.clone(),
+            database_name,
+            schema_name,
+        },
+        variant_key: variant_id,
+        format,
+    }
+}
+
+// Pinned plans no screen shows any more. The plans are read first: a connection saved after that has none of them.
+async fn delete_plans_of_gone_connections(
+    history: &QueryHistory,
+    paths: StoragePaths,
+    library: ConnectionStore,
+    open: HashSet<Uuid>,
+    tasks: &Tasks,
+) -> Result<(), CoreError> {
+    let named = history.connections_with_plans().await?;
+    if named.is_empty() {
+        return Ok(());
+    }
+    let held = tasks
+        .spawn_blocking_task(move || held_connections_blocking(&paths, &library))
+        .await
+        .map_err(|failure| CoreError::failed("ffi.panicked", failure.to_string()))??;
+    for connection in named.into_iter().filter(|id| !held.contains(id) && !open.contains(id)) {
+        history.delete_plans_for_connection(connection).await?;
+    }
+    Ok(())
+}
+
+// A plan can say more than its statement: a view's definition, with the key or login in it, is written out in the plan.
+fn plan_withheld(raw_plan: &str, dialect: &dyn SqlDialect) -> bool {
+    let HistoryRecording::Withhold(reason) = dialect.grammar().plan_recording(raw_plan) else {
+        return false;
+    };
+    tracing::debug!(?reason, "a plan that may hold a secret was not kept");
+    true
 }
 
 fn withheld(connection: Uuid, sql: &str, dialect: &dyn SqlDialect) -> bool {

@@ -25,6 +25,7 @@ mod order_by;
 mod outside_reach;
 mod parse_expression;
 mod parse_type;
+mod plan_credentials;
 mod read_write_mode;
 pub mod redis;
 mod reserved_words;

@@ -794,3 +794,63 @@ fn a_move_and_a_team_s_waiting_passwords_keep_each_other() {
     };
     assert_eq!(reopened.moves_blocking().expect("read"), [row]);
 }
+
+#[test]
+fn every_owners_connections_are_held_until_a_delete_marks_the_owner() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let (mine, theirs) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let stores: Vec<TeamLibraryStore> = [("acct_1", mine), ("acct_2", theirs)]
+        .into_iter()
+        .map(|(account, connection)| {
+            let store = TeamLibraryStore::new(&paths(&root), owner("https://api.tablepro.app/v2", account));
+            let items = vec![
+                item(
+                    TeamLibraryKind::Connection,
+                    &connection.to_string().to_uppercase(),
+                    "prod",
+                ),
+                item(TeamLibraryKind::Query, &Uuid::from_u128(3).to_string(), "top"),
+            ];
+            store.put_items_blocking("team_a", items).expect("put");
+            store
+        })
+        .collect();
+    assert_eq!(
+        connection_ids_blocking(&paths(&root)).expect("read"),
+        HashSet::from([mine, theirs])
+    );
+
+    stores[1].delete_blocking().expect("delete");
+    assert_eq!(
+        connection_ids_blocking(&paths(&root)).expect("read"),
+        HashSet::from([mine])
+    );
+
+    std::fs::write(stores[0].path(), b"{").expect("damage");
+    assert!(connection_ids_blocking(&paths(&root)).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_marker_that_cannot_be_checked_says_nothing_about_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("https://api.tablepro.app/v2", "acct_1"));
+    let items = vec![item(
+        TeamLibraryKind::Connection,
+        &Uuid::from_u128(1).to_string(),
+        "prod",
+    )];
+    store.put_items_blocking("team_a", items).expect("put");
+    let folder = store.path().parent().expect("a folder").to_owned();
+    // Its names can be listed and nothing in it looked at.
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o400)).expect("close");
+    let closed = std::fs::symlink_metadata(store.path()).is_err();
+
+    let read = connection_ids_blocking(&paths(&root));
+
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o700)).expect("open");
+    // Root looks at it anyway.
+    assert_eq!(read.is_err(), closed);
+}

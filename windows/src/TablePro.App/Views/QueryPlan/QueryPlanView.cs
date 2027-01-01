@@ -8,8 +8,8 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// A parsed EXPLAIN plan as a tree of nodes with a per-metric magnitude bar, or the engine's raw output. Diagram and
-// Compare modes are macOS's and not ported yet (ROADMAP S-17).
+// A parsed EXPLAIN plan as a tree of nodes with a per-metric magnitude bar, raw output, or comparison against an
+// earlier saved plan. Diagram mode is macOS's and not ported yet (ROADMAP S-17).
 internal sealed partial class QueryPlanView : UserControl
 {
     private const double BarWidth = 140;
@@ -99,26 +99,36 @@ internal sealed partial class QueryPlanView : UserControl
         root.Children.Add(bar);
         root.Children.Add(_tree);
         root.Children.Add(_raw);
+        InitializeCompare(bar, root);
         Content = root;
     }
 
     // For the Edit menu's Copy and Select All while the raw text shows.
-    internal TextBox? ShownText => ShowsTree ? null : _raw;
+    internal TextBox? ShownText => ShowsTree || ShowsCompare ? null : _raw;
 
     private bool ShowsTree => ReferenceEquals(_modes.SelectedItem, _treeItem);
 
     // A null plan means the format had no parser or the text did not parse: only the raw output is shown.
-    public void Show(QueryPlan? plan, string rawText)
+    public void Show(QueryPlan? plan, QueryPlanContext context, DatabaseSession session)
     {
-        ArgumentNullException.ThrowIfNull(rawText);
+        ArgumentNullException.ThrowIfNull(context);
         _plan = plan;
-        _raw.Text = rawText;
+        _raw.Text = context.RawText;
         _treeItem.IsEnabled = plan is not null;
         _summary.Text = plan is null ? string.Empty : SummaryText(plan);
         _summary.Visibility = _summary.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         FillMetrics(plan);
-        _modes.SelectedItem = plan is null ? _rawItem : _treeItem;
-        ShowMode();
+        // Compare stays chosen from one run to the next, as it is what an index is added and tried again for.
+        var target = ShowsCompare ? _compareItem : plan is null ? _rawItem : _treeItem;
+        SetCompareContext(context, session);
+        if (ReferenceEquals(_modes.SelectedItem, target))
+        {
+            ShowMode();
+        }
+        else
+        {
+            _modes.SelectedItem = target;
+        }
     }
 
     public void Clear()
@@ -127,6 +137,7 @@ internal sealed partial class QueryPlanView : UserControl
         _rows.Children.Clear();
         _raw.Text = string.Empty;
         _summary.Text = string.Empty;
+        ClearCompare();
     }
 
     private void FillMetrics(QueryPlan? plan)
@@ -151,9 +162,11 @@ internal sealed partial class QueryPlanView : UserControl
     private void ShowMode()
     {
         var tree = ShowsTree;
+        var compare = ShowsCompare;
         _tree.Visibility = tree ? Visibility.Visible : Visibility.Collapsed;
-        _raw.Visibility = tree ? Visibility.Collapsed : Visibility.Visible;
+        _raw.Visibility = !tree && !compare ? Visibility.Visible : Visibility.Collapsed;
         _metric.Visibility = tree && _metric.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCompareVisibility(compare);
         if (tree)
         {
             BuildTree();

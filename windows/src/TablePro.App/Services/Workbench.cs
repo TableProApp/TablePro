@@ -531,7 +531,16 @@ internal sealed partial class Workbench : IDisposable
         }
     }
 
-    // Every connection's runs, pinned ones too, as Settings' Clear history asks. False when the store could not open.
+    // Whether the library or a team holds the connection, so it comes back under the same id.
+    public async Task<bool> IsSavedAsync(Guid connectionId)
+    {
+        var snapshot = await Library.GetSnapshotAsync().ConfigureAwait(true);
+        return snapshot.Connections.Any(connection => connection.Id == connectionId)
+            || TeamLibrary.Connections.Any(row => row.Connection.Id == connectionId);
+    }
+
+    // Every connection's runs, pinned ones too, and the saved plans that are not pinned, as Settings' Clear history
+    // asks. False when the store could not open.
     public async Task<bool> ClearHistoryAsync()
     {
         if (await GetHistoryAsync().ConfigureAwait(true) is not { } history)
@@ -560,18 +569,19 @@ internal sealed partial class Workbench : IDisposable
         }
     }
 
-    // A deleted connection's saved queries, folders and favourites go with it, and its runs when the user asked, as
-    // on Linux. A store that did not open is counted in the cleanup, so the page says what stayed.
+    // A deleted connection's saved queries, folders, favourites and saved plans go with it, and its runs when the user
+    // asked, as on Linux. A store that did not open is counted in the cleanup, so the page says what stayed.
     public async Task PurgeDeletedAsync(Guid connectionId, bool deleteHistory, DeletedConnectionCleanup cleanup)
     {
         ArgumentNullException.ThrowIfNull(cleanup);
         var savedQueries = await GetSavedQueriesAsync().ConfigureAwait(true);
-        var history = deleteHistory ? await GetHistoryAsync().ConfigureAwait(true) : null;
+        var history = await GetHistoryAsync().ConfigureAwait(true);
         await cleanup.PurgeAsync(
             connectionId,
             deleteHistory,
             savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
-            history is null ? null : id => history.DeleteForConnectionAsync(id)).ConfigureAwait(true);
+            history is null ? null : id => history.DeleteForConnectionAsync(id),
+            history is null ? null : id => history.DeletePlansForConnectionAsync(id)).ConfigureAwait(true);
         HighlightRules.ForgetConnection(TableFilterMemory.ConnectionKey(connectionId, null));
         if (deleteHistory && history is not null)
         {

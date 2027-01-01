@@ -61,7 +61,7 @@ impl HostSecrets for NoSecrets {
     }
 }
 
-fn core(dir: &Path) -> Arc<Core> {
+pub(super) fn core(dir: &Path) -> Arc<Core> {
     Core::new(
         HostConfig {
             client_version: "test".to_owned(),
@@ -136,7 +136,7 @@ fn project_of<'a>(snapshot: &'a LibrarySnapshot, id: &str) -> Option<&'a str> {
         .as_deref()
 }
 
-async fn connected(core: &Core, dir: &Path, name: &str, project: Option<&str>) -> Arc<DatabaseSession> {
+pub(super) async fn connected(core: &Core, dir: &Path, name: &str, project: Option<&str>) -> Arc<DatabaseSession> {
     let path = dir.join(format!("{name}.sqlite"));
     let request = FileOpenRequest {
         path: path.display().to_string(),
