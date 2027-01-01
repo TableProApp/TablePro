@@ -343,6 +343,7 @@ final class MainContentCoordinator: ObservableObject {
     var displayFormatsCache: [UUID: DisplayFormatsCacheEntry] = [:]
     // One editor serves every query tab of the window, so each tab's undo history waits here while another is shown.
     let editorUndoHistories = EditorUndoHistories()
+    lazy var liveQueries = makeLiveQueries()
     // Here rather than in the plan view: the inspector reads the selected step while the plan is on screen.
     let queryPlanViewStates = QueryPlanViewStateStore()
     // One per tab, so a chart's options outlive the view and the inspector edits the tab it shows.
@@ -1091,10 +1092,13 @@ final class MainContentCoordinator: ObservableObject {
             guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
             // The offset lets each result point back at its statement. Both paths pass untrimmed text and let the scanner trim.
             let resolved = editorText(for: target, in: tab.content.query)
-            executeResolvedSQL(
-                resolved.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
-                sourceOffset: resolved.offset, extraCapabilities: extraCapabilities
-            )
+            let range = NSRange(location: resolved.offset, length: (resolved.sql as NSString).length)
+            confirmLiveRun(onTab: tabId, of: range) { [weak self] in
+                self?.executeResolvedSQL(
+                    resolved.sql, onTab: tabId, bypassRowLimit: bypassRowLimit,
+                    sourceOffset: resolved.offset, extraCapabilities: extraCapabilities
+                )
+            }
         }
     }
 
@@ -1112,7 +1116,11 @@ final class MainContentCoordinator: ObservableObject {
         var started = false
         confirmRunDiscard(onTab: tabId) { [weak self] in
             guard let self else { return }
-            started = executeResolvedSQL(sql, onTab: tabId, bypassRowLimit: false, sourceOffset: sourceOffset)
+            let range = sourceOffset.map { NSRange(location: $0, length: (sql as NSString).length) }
+            confirmLiveRun(onTab: tabId, of: range) { [weak self] in
+                guard let self else { return }
+                started = executeResolvedSQL(sql, onTab: tabId, bypassRowLimit: false, sourceOffset: sourceOffset)
+            }
         }
         return started
     }
@@ -1124,9 +1132,11 @@ final class MainContentCoordinator: ObservableObject {
             guard let self else { return }
             flushEditorText(forTab: tabId)
             guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
-            executeResolvedSQL(
-                tab.content.query, onTab: tabId, bypassRowLimit: false, extraCapabilities: extraCapabilities
-            )
+            confirmLiveRun(onTab: tabId, of: nil) { [weak self] in
+                self?.executeResolvedSQL(
+                    tab.content.query, onTab: tabId, bypassRowLimit: false, extraCapabilities: extraCapabilities
+                )
+            }
         }
     }
 

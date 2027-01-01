@@ -57,6 +57,19 @@ struct VaultMenuTests {
             == VaultMenuTarget(id: TeamVaultFixtures.vault, name: "Production", teamID: TeamLibraryFixture.team))
     }
 
+    @Test("Edit Together is there once a vault offers it, and dims where the tab is no query of one")
+    func editTogether() async throws {
+        let vaults = try await vaults([TeamVaultFixtures.first()], canMake: true)
+        let menu = NSMenu()
+        VaultMenuDelegate(vaults: { vaults }, offersEditTogether: { true }).menuNeedsUpdate(menu)
+        let item = try #require(menu.items.first { $0.title == "Edit Together" })
+        #expect(item.action == #selector(MainSplitViewController.toggleEditTogether(_:)))
+        var context = MenuValidationContext()
+        #expect(!MainSplitViewController.isEnabled(#selector(MainSplitViewController.toggleEditTogether(_:)), context: context))
+        context.canEditTogether = true
+        #expect(MainSplitViewController.isEnabled(#selector(MainSplitViewController.toggleEditTogether(_:)), context: context))
+    }
+
     @Test("A team at its limit says so, and one that can make another doesn't")
     func limit() {
         let twenty = (0..<20).map { _ in TeamVaultFixtures.production() }

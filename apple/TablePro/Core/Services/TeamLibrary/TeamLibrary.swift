@@ -93,6 +93,10 @@ internal final class TeamLibrary: ObservableObject {
     @Published private(set) var editableTeamIDs: Set<String> = []
     // Of those, the ones that take a move now: nothing of theirs waits for a key, an approval or an update.
     @Published private(set) var moveTeams: [TeamLibraryTeam] = []
+    // The vaults whose queries this account can edit together with others.
+    @Published private(set) var liveVaultIDs: Set<String> = []
+    // What was typed with others in a vault this account lost, and never reached them.
+    @Published private(set) var keptLiveTexts: [UnsentLiveTextInfo] = []
     private(set) var ownedTeamIDs: Set<String> = []
     // False from a change of the library until a read of it commits, so nobody takes the text from before for news.
     private(set) var isContentCurrent = false
@@ -204,6 +208,15 @@ internal final class TeamLibrary: ObservableObject {
         return value
     }
 
+    func liveEngine() async throws -> any LiveEditingEngine {
+        try await source.engine()
+    }
+
+    func discardLiveText(_ kept: UnsentLiveTextInfo) async throws {
+        try await source.engine().discardLiveText(vault: kept.vault, queryId: kept.queryId)
+        keptLiveTexts.removeAll { $0 == kept }
+    }
+
     func discardUnsent(team teamID: String) async throws {
         guard let owner else { throw TeamLibraryFailure.signedOut }
         try await source.engine().discardTeamEdits(expectedOwner: owner, teamId: teamID)
@@ -265,7 +278,11 @@ internal final class TeamLibrary: ObservableObject {
             for vault in teams where vault.vaultOf != nil {
                 vaultKeys[vault.teamId] = try? await engine.vaultKey(vault: vault.teamId)
             }
+            let keptLiveTexts = (try? await engine.unsentLiveTexts())?.filter(\.vaultLost) ?? self.keptLiveTexts
             guard started == generation, session == shownSession else { return }
+            let liveVaultIDs = Set(teams.map(\.teamId).filter { (try? engine.canEditTogether(vault: $0)) == true })
+            if liveVaultIDs != self.liveVaultIDs { self.liveVaultIDs = liveVaultIDs }
+            if keptLiveTexts != self.keptLiveTexts { self.keptLiveTexts = keptLiveTexts }
             commit(
                 teams: teams,
                 statuses: statuses,
@@ -631,6 +648,17 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
+    // What was typed with others and never reached them. Nil when it could not be read.
+    func unsentLiveTextCount() async -> Int? {
+        guard owner != nil else { return 0 }
+        do {
+            return try await source.engine().unsentLiveTexts().count
+        } catch {
+            Self.logger.error("Listing the unsent live texts failed: \(error.publicLogShape, privacy: .public)")
+            return nil
+        }
+    }
+
     // Upload: one pass now. What the team has still not taken comes back, with why.
     func upload() async -> (unsent: Result<[String], TeamLibraryFailure>, failure: TeamLibraryFailure?) {
         var failure: TeamLibraryFailure?
@@ -798,6 +826,8 @@ internal final class TeamLibrary: ObservableObject {
         vaults = []
         vaultScopes = []
         ownedTeamIDs = []
+        liveVaultIDs = []
+        keptLiveTexts = []
         roles = [:]
         readFailure = nil
         unsentFailure = nil

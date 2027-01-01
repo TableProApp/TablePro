@@ -28,9 +28,14 @@ internal enum VaultMenuGroup {
 @MainActor
 internal final class VaultMenuDelegate: NSObject, NSMenuDelegate {
     private let vaults: @MainActor () -> TeamVaults
+    private let offersEditTogether: @MainActor () -> Bool
 
-    internal init(vaults: @escaping @MainActor () -> TeamVaults = { .shared }) {
+    internal init(
+        vaults: @escaping @MainActor () -> TeamVaults = { .shared },
+        offersEditTogether: @escaping @MainActor () -> Bool = { !TeamLibrary.shared.liveVaultIDs.isEmpty }
+    ) {
         self.vaults = vaults
+        self.offersEditTogether = offersEditTogether
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -42,6 +47,13 @@ internal final class VaultMenuDelegate: NSObject, NSMenuDelegate {
             keyEquivalent: ""
         )
         menu.addItem(new)
+        if offersEditTogether() {
+            menu.addItem(NSMenuItem(
+                title: String(localized: "Edit Together"),
+                action: #selector(MainSplitViewController.toggleEditTogether(_:)),
+                keyEquivalent: ""
+            ))
+        }
         let offered = vaults.teams.filter { vaults.offersVaults($0.id) }
         guard !offered.isEmpty else { return }
         menu.addItem(.separator())

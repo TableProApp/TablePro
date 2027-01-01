@@ -1,0 +1,192 @@
+//
+//  LiveQueries.swift
+//  TablePro
+//
+
+import Combine
+import Foundation
+import os
+import TableProFFI
+import TableProTextEngine
+
+internal struct LiveQueryOrigin: Equatable {
+    let vaultID: String
+    let queryID: String
+    // As this Mac's library has it, sent or not.
+    let saved: String
+}
+
+internal struct LiveEditingEnd: Equatable {
+    let code: String
+    // False when it never began.
+    let hadJoined: Bool
+}
+
+// The tabs of one window that edit their query together.
+@MainActor
+internal final class LiveQueries: ObservableObject {
+    private static let logger = Logger(subsystem: "com.TablePro", category: "LiveEditing")
+
+    @Published private(set) var sessions: [UUID: LiveQuerySession] = [:]
+    @Published private(set) var joining: Set<UUID> = []
+    // Those whose queries can be edited together.
+    @Published var vaultIDs: Set<String> = []
+    // A tab that is out of it keeps its last one until the person joins again or closes it.
+    @Published private(set) var notices: [UUID: LiveNotice] = [:]
+
+    // After `sessions` changed, for the editor.
+    let sessionsChanged = PassthroughSubject<Void, Never>()
+    weak var tabs: (any LiveQueryTab)?
+
+    private let engine: @MainActor () async throws -> any LiveEditingEngine
+    private let peopleChanged: @MainActor (LiveQuerySession, [LivePersonInfo]) -> Void
+    private let left: @MainActor (UUID) -> Void
+    private var observers: [UUID: Set<AnyCancellable>] = [:]
+
+    init(
+        engine: @escaping @MainActor () async throws -> any LiveEditingEngine,
+        peopleChanged: @escaping @MainActor (LiveQuerySession, [LivePersonInfo]) -> Void = { _, _ in },
+        left: @escaping @MainActor (UUID) -> Void = { _ in }
+    ) {
+        self.engine = engine
+        self.peopleChanged = peopleChanged
+        self.left = left
+    }
+
+    func session(for tabId: UUID?) -> LiveQuerySession? {
+        tabId.flatMap { sessions[$0] }
+    }
+
+    func join(_ tabId: UUID, _ origin: LiveQueryOrigin) async {
+        guard sessions[tabId] == nil, !joining.contains(tabId), let tabs else { return }
+        tabs.flushLiveTab(tabId)
+        guard let sent = tabs.liveTabText(tabId) else { return }
+        joining.insert(tabId)
+        notices[tabId] = nil
+        defer { joining.remove(tabId) }
+        let link = SessionLink()
+        do {
+            let handle = try await engine().openLiveEditing(
+                vault: origin.vaultID,
+                queryId: origin.queryID,
+                saved: origin.saved,
+                text: sent,
+                listener: LiveQuerySignal { link.session?.sync() }
+            )
+            // Closed while it joined.
+            tabs.flushLiveTab(tabId)
+            guard let typed = tabs.liveTabText(tabId) else {
+                try? await handle.leave()
+                return
+            }
+            let session = LiveQuerySession(tabId: tabId, vaultID: origin.vaultID, handle: handle, tab: tabs)
+            link.session = session
+            let shared = handle.attach()
+            if Self.isSame(shared, Self.plain(sent)) {
+                session.adopt(Self.plain(typed))
+            } else if !Self.isSame(typed, origin.saved), !Self.isSame(Self.plain(typed), shared) {
+                // The others have another text. This person's own is not poured into it.
+                tabs.keepInLooseTab(typed, from: tabId)
+                session.movedText()
+            }
+            begin(session)
+        } catch {
+            Self.logger.notice("Editing together did not start: \(error.publicLogShape, privacy: .public)")
+            notices[tabId] = .ended(Self.failure(error))
+        }
+    }
+
+    func startOver(_ tabId: UUID, _ origin: LiveQueryOrigin) async {
+        do {
+            try await engine().startLiveQueryOver(vault: origin.vaultID, queryId: origin.queryID)
+        } catch {
+            Self.logger.notice("Starting over failed: \(error.publicLogShape, privacy: .public)")
+            notices[tabId] = .ended(Self.failure(error))
+            return
+        }
+        await join(tabId, origin)
+    }
+
+    func leave(_ tabId: UUID) {
+        let session = remove(tabId)
+        notices[tabId] = nil
+        guard let session else { return }
+        Task { await session.leave() }
+    }
+
+    func acknowledge(_ notice: LiveNotice, in tabId: UUID) {
+        if case .ended = notice {
+            notices[tabId] = nil
+        } else {
+            sessions[tabId]?.acknowledge(notice)
+        }
+    }
+
+    var tabIds: Set<UUID> {
+        Set(sessions.keys).union(notices.keys)
+    }
+
+    private func begin(_ session: LiveQuerySession) {
+        session.onPeopleChange = { [weak self, weak session] people in
+            guard let self, let session else { return }
+            peopleChanged(session, people)
+        }
+        sessions[session.tabId] = session
+        let tabId = session.tabId
+        var held: Set<AnyCancellable> = []
+        session.$state
+            .sink { [weak self, weak session] state in
+                guard let session, case .stopped(let code, false) = state.phase else { return }
+                Task { @MainActor in self?.end(session, LiveEditingEnd(code: code, hadJoined: true)) }
+            }
+            .store(in: &held)
+        session.notice
+            .sink { [weak self] notice in
+                // Once for each new notice, or each cursor that moves would draw the whole tab again.
+                if self?.notices[tabId] != notice { self?.notices[tabId] = notice }
+            }
+            .store(in: &held)
+        observers[tabId] = held
+        peopleChanged(session, session.state.people)
+        sessionsChanged.send()
+        session.beginHidden()
+    }
+
+    private func end(_ session: LiveQuerySession, _ end: LiveEditingEnd) {
+        guard sessions[session.tabId] === session, remove(session.tabId) != nil else { return }
+        notices[session.tabId] = .ended(end)
+        Task { await session.leave() }
+    }
+
+    private func remove(_ tabId: UUID) -> LiveQuerySession? {
+        observers[tabId] = nil
+        guard let session = sessions.removeValue(forKey: tabId) else { return nil }
+        // Before the editor saves what it leaves for the tab.
+        session.close()
+        left(tabId)
+        sessionsChanged.send()
+        return session
+    }
+
+    private static func failure(_ error: any Error) -> LiveEditingEnd {
+        guard case .Failed(let info)? = error as? CoreError else { return LiveEditingEnd(code: "", hadJoined: false) }
+        return LiveEditingEnd(code: info.code, hadJoined: false)
+    }
+
+    private static func isSame(_ left: String, _ right: String) -> Bool {
+        (left as NSString).isEqual(to: right)
+    }
+
+    // The line ends of the shared text.
+    static func plain(_ text: String) -> String {
+        guard text.utf16.contains(0x0D) else { return text }
+        return (text as NSString)
+            .replacingOccurrences(of: "\r\n", with: "\n", options: .literal, range: NSRange(location: 0, length: (text as NSString).length))
+            .replacingOccurrences(of: "\r", with: "\n", options: .literal)
+    }
+}
+
+@MainActor
+private final class SessionLink {
+    weak var session: LiveQuerySession?
+}

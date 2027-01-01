@@ -574,6 +574,7 @@ struct MainContentView: View {
             tabManager: tabManager,
             coordinator: coordinator,
             selectedEdits: selectedEdits,
+            liveQueries: coordinator.liveQueries,
             catalogSnapshot: catalogSnapshot,
             connection: connection,
             windowId: windowId,

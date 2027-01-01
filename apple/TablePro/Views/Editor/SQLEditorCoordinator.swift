@@ -125,6 +125,8 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
     var onAIAction: ((AIQueryAction, AIQueryTarget) -> Void)?
     var onSaveAsFavorite: ((String) -> Void)?
     var onShareQuery: ((String) -> Void)?
+    // The tab in front is edited together with others.
+    weak var liveEditor: LiveEditorAdapter?
     var databaseType: DatabaseType?
     var tabID: UUID?
     var connectionId: UUID?
@@ -260,6 +262,7 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
         }
 
         if !isRemote { uppercaseKeywordIfNeeded(textView: textView, range: range, string: string) }
+        liveEditor?.textChanged()
         statementRunController.scheduleControlsRefresh(in: controller)
         refreshDiagnostics(in: controller, isLargeDocument: isLargeDocument)
     }
@@ -271,6 +274,7 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
     func textViewDidReplaceDocument(controller: TextViewController) {
         vimEngine?.invalidateLineCache()
         vimEngine?.documentDidReplace()
+        liveEditor?.documentReplaced()
         pendingVimDocumentMarks = nil
         foldPreview.dismiss()
         inlineSuggestionManager?.dismissSuggestion()
@@ -292,7 +296,10 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
 
     func textViewDidChangeSelection(controller: TextViewController, newPositions: [CursorPosition]) {
         let isRemote = controller.textView.isApplyingRemoteEdits
-        if !isRemote { inlineSuggestionManager?.handleSelectionChange() }
+        if !isRemote {
+            inlineSuggestionManager?.handleSelectionChange()
+            liveEditor?.selectionChanged()
+        }
         vimEngine?.selectionDidChange()
         vimCursorManager?.updatePosition()
         statementRunController.refreshHighlight(in: controller)
