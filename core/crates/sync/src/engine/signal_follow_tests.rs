@@ -166,3 +166,32 @@ async fn a_query_the_server_refuses_takes_the_stream_from_nobody_else() {
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(asked(&server)[before], ["kept".to_owned(), "lost".to_owned()]);
 }
+
+// Only the query someone works on with others holds the stream while the app is behind.
+#[tokio::test(start_paused = true)]
+async fn in_the_background_the_stream_is_open_while_a_query_is_followed_and_no_longer() {
+    let server = Arc::new(Server::default());
+    let keys: Arc<dyn KeyFlows> = Arc::new(Keys);
+    let feed = LiveFeed::new(Arc::downgrade(&keys));
+    let signal = ChangeSignal::new(Wake::new());
+    signal.offer(true, false);
+    let _task = listen(
+        Arc::clone(&server) as Arc<dyn ServiceTransport>,
+        signal.clone(),
+        Some(feed.clone()),
+        StopSignal::new(),
+        Arc::new(SystemClock),
+    );
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert!(asked(&server).is_empty());
+
+    let (following, _heard) = feed.follow(&query("kept"));
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(asked(&server), [["kept".to_owned()]]);
+    assert!(signal.is_open());
+
+    drop(following);
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert!(!signal.is_open());
+    assert_eq!(asked(&server).len(), 1);
+}

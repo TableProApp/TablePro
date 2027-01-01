@@ -6,6 +6,7 @@
 mod applied;
 mod events;
 mod history;
+mod live;
 mod pull;
 mod push;
 mod scopes;

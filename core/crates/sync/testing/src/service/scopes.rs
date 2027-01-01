@@ -1,6 +1,7 @@
 // `GET /v2/sync/scopes`, the calls beyond pull and push, and the transport traits over them.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -23,7 +24,7 @@ use tablepro_sync::api::transport::{
     RowKeyDevice, ServiceTransport, StepUpChallenge, Transport, TransportError,
 };
 use tablepro_sync::api::vaults::{TeamVaults, Vault, VaultPerson, VaultRefusal};
-use tablepro_sync::live::Follow;
+use tablepro_sync::live::{Follow, LiveTransport};
 
 use super::{
     Approval, FakeClient, ScopeData, ScopeOwner, State, StoredRecord, Team, begin_sealing, keep, planted, sealed,
@@ -404,6 +405,10 @@ impl Transport for FakeClient {
 
 #[async_trait]
 impl ServiceTransport for FakeClient {
+    fn live(self: Arc<Self>) -> Option<Arc<dyn LiveTransport>> {
+        Some(self)
+    }
+
     async fn scopes(&self, if_none_match: Option<String>, proof: Proof) -> Result<ScopesAnswer, TransportError> {
         let mut state = self.server.lock();
         self.admit(&mut state, None)?;
