@@ -25,7 +25,9 @@ Dropping the rest and leaving the edits in the library isn't safe. The library a
 ### Back in the team
 
 - An edit goes up when the team's item is still the version it was made on, and a new item when its id is free. Otherwise the person is asked, Keep Mine or Keep Theirs, as for any edit both sides made.
-- A password goes up when the team's is still the one it replaces. Otherwise it stays listed until it is discarded. Keep Mine or Keep Theirs needs two versions a person can tell apart, and both are sealed values the app never shows.
+- A password goes up only when the team's sealed copy is still the one it replaces, byte for byte. A key change leaves that copy as it is (0056, Old data), so a removal alone doesn't stop it. A teammate who saves the password again under a newer key seals it anew, the same value too. This device can't tell the two apart, so the password stays listed.
+- Nothing of a listed password is sent until the person saves the connection's password again, which takes the listed one's place, or discards it. Keep Mine or Keep Theirs needs two versions a person can tell apart, and both are sealed values the app never shows.
+- The digest is of the sealed copy, never of the password. A digest that survived a new seal would have to be made from the password, and would be one more thing to protect.
 - A role that only reads takes none. They stay listed.
 
 ## Consequences

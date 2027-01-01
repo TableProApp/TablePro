@@ -716,7 +716,7 @@ internal enum VaultText {
                 passwords again.
                 """))
         }
-        // Not "leave this Mac": its copy stays while a change is unsent.
+        // Not "leave this Mac": a change never sent stays.
         let gone = String(localized: """
             Its connections, queries and saved passwords leave your lists now and your other devices at their next sync.
             """)

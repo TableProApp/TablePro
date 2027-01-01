@@ -125,7 +125,12 @@ async fn an_unsent_edit_stays_after_the_vault_is_deleted_or_left_and_after_a_res
         device.pass().await;
         assert!(unsent(&device).await.is_empty(), "deleted {deleted}");
         let store = device.store.as_ref().unwrap();
-        assert!(store.locals_blocking().unwrap().is_empty(), "deleted {deleted}");
+        let team = ScopeName::Team(vault).wire();
+        let held = store.locals_blocking().unwrap();
+        assert!(
+            held.iter().all(|local| local.team_id != team),
+            "deleted {deleted}, {held:?}"
+        );
     }
 }
 

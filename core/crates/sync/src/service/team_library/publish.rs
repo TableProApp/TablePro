@@ -303,6 +303,11 @@ impl ServiceSync {
                 // Keep Mine brings back no secret the person cleared or set.
                 local.kept_envelopes.retain(|envelope| !own.contains(&envelope.id));
                 local.agreed_envelopes.retain(|agreed| !own.contains(&agreed.id));
+                // One set or cleared since is the person's latest, so the one left from before (0167) goes.
+                for password in &mut local.left_passwords {
+                    password.envelopes.retain(|envelope| !own.contains(&envelope.id));
+                }
+                local.left_passwords.retain(|password| !password.envelopes.is_empty());
                 local.left_envelopes.retain(|held| {
                     ![&own, &settled].iter().any(|ids| ids.contains(&held.id))
                         && !left.iter().any(|left| left.id == held.id)

@@ -13,8 +13,8 @@ use tablepro_sync_testing::service::Policies;
 
 use super::device::Device;
 use super::envelope_life::{
-    SAVED_PORT, answer, clearing, everyone_catches_up, everyone_has, held_here, passwords, setting, shop_world,
-    untouched,
+    SAVED_PORT, answer, clearing, envelope, everyone_catches_up, everyone_has, held_here, passwords, setting,
+    shop_world, untouched,
 };
 use super::team_encryption::{pushes, settle, turn_on};
 use super::team_library_sealed::{
@@ -277,6 +277,12 @@ async fn a_password_alone_that_the_server_no_longer_takes_is_listed_until_it_goe
                 world.server.set_rotation_due(world.team, false);
                 if !gone {
                     everyone_catches_up(&world).await;
+                    eprintln!("DBG {case} {:?}", world.editor.sync.unsent_team_edits().await.unwrap());
+                    eprintln!(
+                        "DBG {:?}",
+                        world.editor.store.as_ref().unwrap().locals_blocking().unwrap()
+                    );
+                    eprintln!("DBG {:?}", world.row("secret_envelope", &envelope()));
                     assert_eq!(passwords(&world.owner, &world).await, mine, "{case}");
                     assert_eq!(unsent(&world.editor).await, 0, "{case}");
                 }
@@ -425,6 +431,59 @@ async fn a_waiting_password_saved_again_stays_listed_and_outlives_a_removal() {
 
             assert_eq!(unsent(&world.editor).await, 1, "{case}");
             assert_eq!(library_file(&world), (0, 0, 1), "{case}");
+        }
+    }
+}
+
+// The removal changed the key, which leaves the team's envelopes as they were. A teammate who saves the password again
+// seals it anew, and this device can't tell whether it is still the one the person replaced.
+#[tokio::test]
+async fn a_password_left_goes_up_after_a_key_change_only_over_the_one_it_replaces() {
+    for encrypted in [false, true] {
+        for saved in [None, Some("s3cret"), Some("newer")] {
+            let case = format!("encrypted {encrypted}, saved {saved:?}");
+            let world = shop_world(encrypted).await;
+            let (owner, editor) = (&world.owner, &world.editor);
+            editor.wire.cut_next_push();
+            publish_connection(editor, world.team, connection("Shop", 5432, setting("typed"))).await;
+            refuse(&world, Refusal::Removed);
+            editor.pass().await;
+            assert_eq!(library_file(&world), (0, 0, 1), "{case}");
+
+            let sealed = world.row("secret_envelope", &envelope()).fields;
+            for _ in 0..2 {
+                owner.pass().await;
+            }
+            let version = owner.keys.team_keys(world.team).await.unwrap().version;
+            assert_eq!(version.map(|version| version.get()), Some(2), "{case}");
+            assert_eq!(world.row("secret_envelope", &envelope()).fields, sealed, "{case}");
+            if let Some(value) = saved {
+                publish_connection(owner, world.team, connection("Shop", 5432, setting(value))).await;
+            }
+            world.server.set_role(world.team, editor.account, Some(Role::Editor));
+            owner.pass().await;
+            owner.keys.confirm_member(world.team, editor.account).await.unwrap();
+            for _ in 0..2 {
+                everyone_catches_up(&world).await;
+            }
+
+            let Some(value) = saved else {
+                assert_eq!(passwords(owner, &world).await, ["typed"], "{case}");
+                assert_eq!(unsent(editor).await, 0, "{case}");
+                continue;
+            };
+            assert_eq!(passwords(owner, &world).await, [value], "{case}");
+            let edits = editor.sync.unsent_team_edits().await.unwrap();
+            let refused = UnsentState::Refused {
+                code: "sync.team_library.item_differs".to_owned(),
+            };
+            let states: Vec<&UnsentState> = edits.iter().map(|edit| &edit.state).collect();
+            assert_eq!(states, [&refused], "{case}");
+
+            publish_connection(editor, world.team, connection("Shop", 5432, setting("again"))).await;
+            everyone_catches_up(&world).await;
+            assert_eq!(passwords(owner, &world).await, ["again"], "{case}");
+            assert_eq!(unsent(editor).await, 0, "{case}");
         }
     }
 }
