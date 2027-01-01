@@ -283,7 +283,7 @@ targetTemplates:
       - Plugins/SharedSpill
     dependencies:
       - package: TableProCore
-        products: [TableProNumberFormatting, TableProSQLGrammar, TableProTLSClientIdentity, TableProWireIO]
+        products: [TableProHTTP, TableProNumberFormatting, TableProSQLGrammar, TableProTLSClientIdentity, TableProWireIO]
 
   # The SAP HANA driver runs go-hdb in tablepro-hana-helper, which scripts/build-hana.sh builds.
   # The plugin looks it up in Contents/MacOS, and the copy there signs it with the plugin's identity.
@@ -935,8 +935,6 @@ targets:
         product: TableProTestSupport
       - package: TableProCore
         product: TableProTLSTestFixtures
-      - package: TableProCore
-        product: TableProHTTP
 
   # The eleven bundled format plugins in one bundle: none links a C library, and no two declare the
   # same top-level name. SQLiteLinkage is for the round-trip tests, which need the SQLite the driver ships.
@@ -1499,6 +1497,8 @@ targets:
     sources:
       - Plugins/SharedTLS
     dependencies:
+      - package: TableProCore
+        product: TableProHTTP
       - package: TableProCore
         product: TableProInfluxDBCore
       - package: TableProCore

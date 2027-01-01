@@ -53,6 +53,25 @@ private func openFiles(prefix: String) -> [(nlink: UInt16, mode: mode_t)] {
     }
 }
 
+@Test func spoolGivesBackWhatWasReadWhileMoreWaits() async throws {
+    try await withScratchDirectory { directory in
+        let spool = try SpoolFile(directory: directory)
+        let record: (Int) -> [UInt8] = { [UInt8](repeating: UInt8($0), count: 1_000_000) }
+        for index in 0..<8 { try spool.append(record(index)) }
+        let full = spool.byteCount
+        for index in 0..<4 { #expect(try spool.next() == record(index)) }
+        #expect(spool.byteCount < full - 3_000_000)
+        #expect(spool.byteCount >= 4 * 1_000_008)
+
+        try spool.append(record(8))
+        for index in 4..<9 { #expect(try spool.next() == record(index)) }
+        #expect(try spool.next() == nil)
+        #expect(spool.byteCount == 0)
+        try spool.append(record(9))
+        #expect(try spool.next() == record(9))
+    }
+}
+
 @Test func spoolReadsWhileAnotherThreadAppends() async throws {
     try await withScratchDirectory { directory in
         let spool = try SpoolFile(directory: directory)
