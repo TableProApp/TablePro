@@ -56,9 +56,9 @@ internal static class NewVaultDialog
             tooLong.Visibility = Shown(VaultDialogs.IsTooLong(name.Text));
             teams.IsEnabled = !made && !editor.IsWorking;
             teams.Visibility = Shown(model.Teams.Count > 1);
-            // The owner is in every vault and is never picked.
+            // The owner is in every vault and is never picked. Only the person here can tell that it is the right one.
             ownerNote.Visibility = Shown(model.Owner is { IsSelf: false });
-            ownerNote.Text = model.Owner is { } boss ? Strings.Format("NewVaultOwner", VaultText.Name(boss)) : string.Empty;
+            ownerNote.Text = model.Owner is { } boss ? Strings.Format("NewVaultOwner", VaultText.FullName(boss)) : string.Empty;
             notes.Text = Strings.Sentences(
                 Strings.Get("VaultNameNote"),
                 Strings.Get("VaultPermissionsNote"),
@@ -68,7 +68,7 @@ internal static class NewVaultDialog
             dialog.CloseButtonText = Strings.Get(made ? "NewVaultOpen" : "Cancel");
             var refused = made && model.Draft.Entries.Count > 0;
             notice.Severity = refused ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
-            notice.Message = model.Failure is { } failure ? VaultText.Failure(failure)
+            notice.Message = model.Failure is { } failure ? VaultText.Failure(failure, naming: !made)
                 : refused ? Strings.Get("NewVaultNotEveryone")
                 : string.Empty;
             notice.IsOpen = notice.Message.Length > 0 && !editor.IsWorking;

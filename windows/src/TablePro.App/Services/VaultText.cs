@@ -13,6 +13,13 @@ internal static class VaultText
             ?? (person.IsSelf ? Strings.Get("VaultYou") : Strings.Format("VaultUnknownPerson", VaultPeople.ShortId(person)));
     }
 
+    // With the email too, where the person here has to tell who it really is.
+    public static string FullName(VaultPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        return VaultPeople.NameOf(person) is null ? Name(person) : TeamText.FullName(new ShownAs(person.Name, person.Email));
+    }
+
     public static string Title(VaultPerson person) => person.IsSelf && VaultPeople.NameOf(person) is { } name
         ? Strings.Format("TeamMemberYou", name)
         : Name(person);

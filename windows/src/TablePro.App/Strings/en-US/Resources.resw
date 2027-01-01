@@ -12983,7 +12983,7 @@ New fingerprint: {2}</value>
   </data>
   <data name="NewVaultOwner" xml:space="preserve">
     <value>{0} owns the team, and is in every vault.</value>
-    <comment>{0} is the team's owner.</comment>
+    <comment>{0} is the team's owner, with the email address after the name.</comment>
   </data>
   <data name="NewVaultNotEveryone" xml:space="preserve">
     <value>The vault is made, but not everyone is in it yet.</value>
