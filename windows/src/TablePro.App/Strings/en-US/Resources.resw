@@ -15327,6 +15327,9 @@ New fingerprint: {2}</value>
   <data name="ScriptNeedsNoTransaction" xml:space="preserve">
     <value>This script runs in its own transaction, and another one is open in this tab. Commit or roll back first, then run the script again.</value>
   </data>
+  <data name="ScriptNotUndone" xml:space="preserve">
+    <value>The script stopped, but this tab's connection couldn't be put back as it was, so foreign keys may still be off. Close the tab and use a new one.</value>
+  </data>
   <data name="ScriptUndone" xml:space="preserve">
     <value>The script stopped and was rolled back. Nothing has changed.</value>
   </data>

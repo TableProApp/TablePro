@@ -488,6 +488,8 @@ public sealed partial class QueryTabView
 
     void IQueryTabView.ShowScriptUndone() => StatusText.Text = Strings.Get("ScriptUndone");
 
+    void IQueryTabView.ShowScriptNotUndone() => StatusText.Text = Strings.Get("ScriptNotUndone");
+
     void IQueryTabView.ShowSessionLost(SessionLoss loss) => Results.ShowError(SessionLossText.Stopped(loss));
 
     void IQueryTabView.ShowSessionLeft(string database, IReadOnlyList<SessionStateKind> kinds) =>

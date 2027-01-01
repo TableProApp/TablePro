@@ -39,6 +39,9 @@ public interface IQueryTabView
     // The script stopped halfway and the tab rolled it back.
     void ShowScriptUndone();
 
+    // The script stopped, and the tab's connection is not as it was before.
+    void ShowScriptNotUndone();
+
     // The script was not sent: its own rollback would take the person's open transaction along.
     void ShowScriptNeedsNoTransaction();
 
@@ -1158,7 +1161,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
     }
 
-    // A script that turned the foreign keys off and stopped halfway would leave them off for what runs here next.
+    // A script that stopped halfway would leave its settings for what runs here next. These are the ones a connection
+    // opens with (core/crates/drivers/sqlite/src/open.rs).
     private async Task UndoUnfinishedAsync(
         ITabEditor editor, ScriptPlan plan, bool held, CancellationToken cancellationToken)
     {
@@ -1169,16 +1173,35 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         using var undo = editor.RunScript(
-            [new ScriptBatch("ROLLBACK"), new ScriptBatch("PRAGMA foreign_keys = ON")],
+            [
+                new ScriptBatch("ROLLBACK"),
+                new ScriptBatch("PRAGMA foreign_keys = ON"),
+                new ScriptBatch("PRAGMA legacy_alter_table = OFF"),
+            ],
             BatchErrorPolicy.ContinueNextBatch,
             RunOptions(_settings()),
             cancellationToken);
-        await foreach (var _ in undo.ReadEventsAsync(cancellationToken).ConfigureAwait(true))
+        // The ROLLBACK fails where SQLite or the script had already rolled back, so the state says whether one is open.
+        var settingsBack = 0;
+        ScriptEvent.Finished? end = null;
+        await foreach (var step in undo.ReadEventsAsync(cancellationToken).ConfigureAwait(true))
         {
+            settingsBack += step is ScriptEvent.Batch { BatchIndex: > 0, Verdict: BatchVerdict.Completed } ? 1 : 0;
+            end = step as ScriptEvent.Finished;
         }
 
-        ShowTransaction(TransactionState.Idle);
-        if (held)
+        if (end is not { Lost: false } || _work.IsClosed)
+        {
+            return;
+        }
+
+        ShowTransaction(end.Transaction);
+        // SQLite ignores the foreign key setting inside a transaction, and says nothing.
+        if (settingsBack < 2 || end.Transaction is not TransactionState.Idle)
+        {
+            _view.ShowScriptNotUndone();
+        }
+        else if (held)
         {
             _view.ShowScriptUndone();
         }

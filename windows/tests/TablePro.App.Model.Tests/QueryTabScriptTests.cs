@@ -328,8 +328,8 @@ public sealed class QueryTabScriptTests
     {
         _settings = new AppSettings { ScriptErrorPolicy = setting };
         _view.WholeText = "PRAGMA foreign_keys = OFF;BEGIN;insert bad;DROP TABLE t;COMMIT;PRAGMA foreign_keys = ON";
-        _session.Scripted = (batches, _) => batches.Count == 2
-            ? FakeScriptRun.Commands(2)
+        _session.Scripted = (batches, _) => batches.Count == 3
+            ? FakeScriptRun.Commands(3)
             : new FakeScriptRun(
             [
                 FakeScriptRun.Batch(0, BatchVerdict.Completed, new ScriptEntry.Command(0)),
@@ -347,12 +347,44 @@ public sealed class QueryTabScriptTests
             var others => throw new InvalidOperationException($"{others.Count} scripts ran"),
         };
         Assert.Equal(BatchErrorPolicy.StopScript, script.Policy);
-        Assert.Equal<string>(["ROLLBACK", "PRAGMA foreign_keys = ON"], [.. undo.Batches.Select(batch => batch.Text)]);
+        Assert.Equal<string>(
+            ["ROLLBACK", "PRAGMA foreign_keys = ON", "PRAGMA legacy_alter_table = OFF"],
+            [.. undo.Batches.Select(batch => batch.Text)]);
         Assert.Equal(BatchErrorPolicy.ContinueNextBatch, undo.Policy);
         Assert.Equal(TransactionState.Idle, tab.Transaction);
         Assert.Contains("script undone", _view.Shown);
         Assert.NotNull(tab.LastFailure);
         Assert.True(tab.Snapshot().StopsAtError);
+    }
+
+    [Theory]
+    [InlineData(BatchVerdict.Failed, BatchVerdict.Completed, BatchVerdict.Completed, TransactionState.Idle, "script undone")]
+    [InlineData(BatchVerdict.Completed, BatchVerdict.Failed, BatchVerdict.Completed, TransactionState.Idle, "script not undone")]
+    [InlineData(BatchVerdict.Completed, BatchVerdict.Completed, BatchVerdict.Failed, TransactionState.Idle, "script not undone")]
+    [InlineData(BatchVerdict.Failed, BatchVerdict.Completed, BatchVerdict.Completed, TransactionState.InTransaction, "script not undone")]
+    public async Task ATabSaysWhenItsConnectionIsNotAsItWas(
+        BatchVerdict rollback, BatchVerdict keys, BatchVerdict alter, TransactionState left, string said)
+    {
+        _view.WholeText = "PRAGMA foreign_keys = OFF;BEGIN;insert bad;COMMIT;PRAGMA foreign_keys = ON";
+        _session.Scripted = (batches, _) => batches.Count == 3
+            ? new FakeScriptRun(
+            [
+                FakeScriptRun.Batch(0, rollback),
+                FakeScriptRun.Batch(1, keys),
+                FakeScriptRun.Batch(2, alter),
+                FakeScriptRun.Finished(left),
+            ])
+            : new FakeScriptRun(
+            [
+                FakeScriptRun.Batch(2, BatchVerdict.Failed, new ScriptEntry.Failed(Errors.Of("driver.constraint"), ErrorChar: null)),
+                FakeScriptRun.Finished(TransactionState.InTransaction),
+            ]);
+        var tab = ComparesTab();
+
+        await tab.RunAsync();
+
+        Assert.Equal(said, Assert.Single(_view.Shown, shown => shown.EndsWith("undone", StringComparison.Ordinal)));
+        Assert.Equal(left, tab.Transaction);
     }
 
     [Fact]
