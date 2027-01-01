@@ -49,6 +49,7 @@ impl TeamFlows for FakeKeyFlows {
         let held = team(&mut model, id)?;
         Ok(TeamKeys {
             needs_update: false,
+            next_waits_for: None,
             team: id,
             version: held.version,
             state: match (held.ended, held.stopped_cause) {
