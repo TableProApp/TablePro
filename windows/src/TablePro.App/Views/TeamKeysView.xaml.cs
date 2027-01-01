@@ -217,7 +217,8 @@ public sealed partial class TeamKeysView : UserControl
                 team.Role,
                 team.Encryption,
                 team.UnreadableItems,
-                TeamLibraryNotices.Of(team))),
+                TeamLibraryNotices.Of(team),
+                library.HistoryOf(team.TeamId))),
             .. _workbench.TeamVaults.Teams.SelectMany(VaultRows),
             .. library.Kept.Select(kept =>
                 $"{kept.Scope}\t{library.IsCopied(kept)}\t{string.Join('\t', kept.Edits.Select(edit => edit.Item.Id))}"),
@@ -358,6 +359,13 @@ public sealed partial class TeamKeysView : UserControl
         foreach (var credential in _keyCards.ToRotate(model))
         {
             card.Items.Add(credential);
+        }
+
+        // A team whose vaults have pages shows it there.
+        if (!_workbench.TeamVaults.Offers(model.Team.Id)
+            && ItemHistoryDialogs.Card(_workbench, _shell, this, model.Team.Id, ActionButton) is { } history)
+        {
+            card.Items.Add(history);
         }
 
         TeamsHost.Children.Add(card);

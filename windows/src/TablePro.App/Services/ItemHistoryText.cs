@@ -1,0 +1,73 @@
+using TablePro.App.Model;
+using TablePro.Interop;
+
+namespace TablePro.App.Services;
+
+// A vault item's earlier versions in words.
+internal static class ItemHistoryText
+{
+    public static string Writer(ItemVersion version)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        return Strings.Format(
+            "HistoryVersion",
+            version.WrittenBy is { } person ? VaultText.Name(person) : Strings.Get("HistoryDeletedAccount"),
+            version.WrittenAt.LocalDateTime);
+    }
+
+    // Which device wrote it, then what it is beside the vault's copy.
+    public static string Detail(ItemVersion version, bool isCurrent)
+    {
+        ArgumentNullException.ThrowIfNull(version);
+        return Strings.Sentences(
+            version.ThisDevice
+                ? Strings.Get("HistoryThisComputer")
+                : version.DeviceName is { Length: > 0 } device
+                    ? Strings.Format("HistoryDevice", SyncApprovalItems.Visible(device))
+                    : null,
+            version.State != ItemVersionState.Readable
+                ? Strings.Get("HistoryState_" + version.State)
+                : isCurrent ? Strings.Get("HistoryCurrent") : null);
+    }
+
+    public static string Kind(TeamItemKind kind) => Strings.Get("HistoryKind_" + kind);
+
+    public static string Name(TeamItem? item) => ItemVersions.Name(item) ?? Strings.Get("SyncApprovalUnnamed");
+
+    // A row of the approval review, with the names this app has for what the review never asks about.
+    public static ApprovalRow Row(ApprovalRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.Label is null && row.Id.LastIndexOf('/') == 0 ? row with { Key = TeamText.Field(row.Id[1..]) } : row;
+    }
+
+    public static string Failure(CoreError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Code switch
+        {
+            "sync.network" => Strings.Get("HistoryNeedsNetwork"),
+            "sync.not_found" => Strings.Get("HistoryNotFound"),
+            _ => TeamText.Failure(error),
+        };
+    }
+
+    public static string Restored(TeamPublishOutcome outcome) => outcome switch
+    {
+        TeamPublishOutcome.Unchanged => Strings.Get("HistoryAlreadyLikeThis"),
+        TeamPublishOutcome.Published => Strings.Get("HistoryRestored"),
+        TeamPublishOutcome.Queued => Strings.Get("HistoryRestoreQueued"),
+        _ => TeamText.Outcome(outcome),
+    };
+
+    public static string Note(RestoreNote note) => Strings.Get("HistoryNote_" + note);
+
+    public static string? StepButton(HistoryStep step) => step switch
+    {
+        HistoryStep.Review => Strings.Get("HistoryReviewButton"),
+        HistoryStep.Conflict => Strings.Get("HistoryResolveButton"),
+        HistoryStep.SignIn => Strings.Get("AccountSignIn"),
+        HistoryStep.ApproveDevice => Strings.Get("HistoryApproveDevice"),
+        _ => null,
+    };
+}

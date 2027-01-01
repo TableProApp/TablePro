@@ -215,6 +215,49 @@ public static class SyncApprovalItems
         return [.. records.Select(record => Item(record, lookup))];
     }
 
+    // Two copies of one team item, told apart in the review's own rows; From null shows what To sets, as for a new record.
+    public static IReadOnlyList<ApprovalRow> Compare(string kind, string? from, string to, ApprovalLookup lookup)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(lookup);
+        var fields = new List<FieldApproval>();
+        Walk(Members(from), Members(to), string.Empty, fields);
+        return from is not null && fields.All(field => Unchanged(field.Current, field.Pulled, PathOf(field.Field, kind)))
+            ? []
+            : Item(new RecordApproval(new SyncRecord(string.Empty, kind, string.Empty), null, from is null, string.Empty, fields), lookup)
+                .Rows;
+    }
+
+    // As the core walks a record: into an object either copy holds, and any other value whole.
+    private static void Walk(JsonElement? left, JsonElement? right, string prefix, List<FieldApproval> fields)
+    {
+        var names = new[] { left, right }.OfType<JsonElement>()
+            .SelectMany(side => side.EnumerateObject().Select(member => member.Name))
+            .Distinct(StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            var (a, b) = (MemberOf(left, name), MemberOf(right, name));
+            var pointer = prefix + "/" + name.Replace("~", "~0", StringComparison.Ordinal).Replace("/", "~1", StringComparison.Ordinal);
+            if ((a ?? b) is not null && (a is null || IsObject(a)) && (b is null || IsObject(b)))
+            {
+                Walk(a, b, pointer, fields);
+            }
+            else
+            {
+                fields.Add(new FieldApproval(pointer, a?.GetRawText(), b?.GetRawText(), string.Empty));
+            }
+        }
+    }
+
+    private static JsonElement? Members(string? json) => Parse(json) is { ValueKind: JsonValueKind.Object } members ? members : null;
+
+    private static bool IsObject(JsonElement? value) => value is { ValueKind: JsonValueKind.Object };
+
+    private static JsonElement? MemberOf(JsonElement? side, string name) =>
+        side is { } members && members.TryGetProperty(name, out var value) ? Held(value) : null;
+
     // In the order the lists show the vaults, and each vault's items as they came.
     public static IReadOnlyList<ApprovalGroup> Groups(IReadOnlyList<ApprovalItem> items, IReadOnlyList<TeamVaultRow> vaults)
     {
@@ -603,7 +646,7 @@ public static class SyncApprovalItems
     {
         ApprovalWord? word = key switch
         {
-            "startup_commands" or "ai_rules" => null,
+            "startup_commands" or "ai_rules" or "query" => null,
             "safe_mode_level" => SafeModeWord(text),
             "ai_policy" => text switch
             {
@@ -650,7 +693,7 @@ public static class SyncApprovalItems
 
         return key switch
         {
-            "startup_commands" or "ai_rules" => new ApprovalValue.Code(Visible(text, keepLineBreaks: true)),
+            "startup_commands" or "ai_rules" or "query" => new ApprovalValue.Code(Visible(text, keepLineBreaks: true)),
             "tunnel_command/method" => new ApprovalValue.NotFromTeam(Visible(text)),
             // A team syncs no profiles, so the profile is another device's.
             "ssh_profile_id" or "credential_profile_id" => Word(ApprovalWord.ProfileFromAnotherDevice),

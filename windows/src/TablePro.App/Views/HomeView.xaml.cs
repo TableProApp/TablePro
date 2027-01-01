@@ -802,6 +802,17 @@ public sealed partial class HomeView : UserControl
                 AddItem(menu, "MenuEdit", Symbol.Edit, () => _shell.EditTeamConnection(row));
             }
 
+            if (targets.Count == 1 && _workbench.TeamLibrary.HistoryOf(row.Team) is not null)
+            {
+                AddItem(menu, "MenuVersionHistory", Symbol.Clock, async () => await ItemHistoryDialogs.ShowAsync(
+                    this,
+                    _workbench,
+                    _shell,
+                    row.Team,
+                    new TeamItemRef(TeamItemKind.Connection, row.Id),
+                    row.Name).ConfigureAwait(true));
+            }
+
             if (!mixed && TeamConnections.CanDelete(targets))
             {
                 menu.Items.Add(new MenuFlyoutSeparator());

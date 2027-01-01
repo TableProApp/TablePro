@@ -216,6 +216,17 @@ public sealed partial class LocalizationTests
     }
 
     [Fact]
+    public void EveryStateOfAnItemsHistoryHasItsWords()
+    {
+        var names = Enum.GetValues<RestoreNote>().Select(note => "HistoryNote_" + note)
+            .Concat(Enum.GetValues<TeamItemKind>().Select(kind => "HistoryKind_" + kind))
+            .Concat(new[] { ItemVersionState.Deleted, ItemVersionState.Unreadable }
+                .SelectMany(state => new[] { "HistoryState_" + state, "HistoryDetail_" + state }));
+
+        Assert.All(names, name => Assert.Contains(name, s_strings.Value.Keys));
+    }
+
+    [Fact]
     public void EveryCodeTheCoresSyncKeysAndAccountReturnIsWorded()
     {
         var crates = Path.Combine(Sources, "..", "..", "core", "crates");

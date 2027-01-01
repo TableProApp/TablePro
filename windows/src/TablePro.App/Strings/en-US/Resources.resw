@@ -1131,6 +1131,191 @@
   <data name="MenuEdit" xml:space="preserve">
     <value>Edit...</value>
   </data>
+  <data name="MenuVersionHistory" xml:space="preserve">
+    <value>Version history...</value>
+  </data>
+  <data name="HistoryTitle" xml:space="preserve">
+    <value>Versions of {0}</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="HistoryExplain" xml:space="preserve">
+    <value>{0} keeps the last 10 versions of each item, for everyone in it. Passwords aren't kept.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryLoading" xml:space="preserve">
+    <value>Loading...</value>
+  </data>
+  <data name="HistoryWorking" xml:space="preserve">
+    <value>Saving...</value>
+  </data>
+  <data name="HistoryReviewButton" xml:space="preserve">
+    <value>Review...</value>
+    <comment>Opens the changes waiting for approval, after a restored version has to be approved.</comment>
+  </data>
+  <data name="HistoryResolveButton" xml:space="preserve">
+    <value>Resolve...</value>
+    <comment>Opens the items you and a teammate both changed, after a restored version conflicts with a change.</comment>
+  </data>
+  <data name="HistoryNoVersions" xml:space="preserve">
+    <value>There are no earlier versions yet.</value>
+  </data>
+  <data name="HistoryList" xml:space="preserve">
+    <value>Versions, newest first</value>
+  </data>
+  <data name="HistoryVersion" xml:space="preserve">
+    <value>{0}, {1:g}</value>
+    <comment>{0} is who wrote the version, {1} when.</comment>
+  </data>
+  <data name="HistoryDeletedAccount" xml:space="preserve">
+    <value>Someone whose account was deleted</value>
+  </data>
+  <data name="HistoryThisComputer" xml:space="preserve">
+    <value>From this computer.</value>
+  </data>
+  <data name="HistoryDevice" xml:space="preserve">
+    <value>From {0}.</value>
+    <comment>{0} is the name of the device that wrote the version.</comment>
+  </data>
+  <data name="HistoryCurrent" xml:space="preserve">
+    <value>The vault has it like this now.</value>
+  </data>
+  <data name="HistoryState_Deleted" xml:space="preserve">
+    <value>The item was deleted here.</value>
+  </data>
+  <data name="HistoryState_Unreadable" xml:space="preserve">
+    <value>Can't be read on this computer.</value>
+  </data>
+  <data name="HistoryDetail_Deleted" xml:space="preserve">
+    <value>Someone deleted the item at this point, and it came back later.</value>
+  </data>
+  <data name="HistoryDetail_Unreadable" xml:space="preserve">
+    <value>This computer has no key for this version, or a newer TablePro wrote it.</value>
+  </data>
+  <data name="HistoryNothingChanges" xml:space="preserve">
+    <value>This version is the same as the one in the vault now.</value>
+  </data>
+  <data name="HistoryChangesHeading" xml:space="preserve">
+    <value>What restoring changes</value>
+  </data>
+  <data name="HistoryWholeHeading" xml:space="preserve">
+    <value>What this version has</value>
+  </data>
+  <data name="HistoryRestoreEllipsis" xml:space="preserve">
+    <value>Restore...</value>
+  </data>
+  <data name="HistoryRestore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="HistoryRestoreTitle" xml:space="preserve">
+    <value>Restore this version of {0}?</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="HistoryRestoreMessage" xml:space="preserve">
+    <value>It replaces the one in {0} for everyone in it. The one there now stays in the history.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryRestoreDeletedMessage" xml:space="preserve">
+    <value>It comes back to {0} for everyone in it.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryNote_AsksPassword" xml:space="preserve">
+    <value>Its password doesn't come back with it. Someone has to type it again.</value>
+  </data>
+  <data name="HistoryNote_UnsentEditGivesWay" xml:space="preserve">
+    <value>Your change on this computer that isn't sent yet is dropped.</value>
+  </data>
+  <data name="HistoryNote_AnswersReview" xml:space="preserve">
+    <value>Changes to this item wait for your approval. Restoring answers them: what this version has applies on this computer too.</value>
+  </data>
+  <data name="HistoryRestored" xml:space="preserve">
+    <value>The version is restored.</value>
+  </data>
+  <data name="HistoryAlreadyLikeThis" xml:space="preserve">
+    <value>The vault already has it like this.</value>
+  </data>
+  <data name="HistoryRestoreQueued" xml:space="preserve">
+    <value>The version is restored on this computer. The vault gets it once this computer is online.</value>
+  </data>
+  <data name="HistoryClearEllipsis" xml:space="preserve">
+    <value>Clear history...</value>
+  </data>
+  <data name="HistoryClear" xml:space="preserve">
+    <value>Clear history</value>
+  </data>
+  <data name="HistoryClearTitle" xml:space="preserve">
+    <value>Clear the history of {0}?</value>
+    <comment>{0} is an item or a vault.</comment>
+  </data>
+  <data name="HistoryClearMessage" xml:space="preserve">
+    <value>Its earlier versions are deleted for everyone in {0}, and nobody can restore them.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryClearStays" xml:space="preserve">
+    <value>The item itself stays as it is.</value>
+  </data>
+  <data name="HistoryClearDeleted" xml:space="preserve">
+    <value>The item stays deleted and can't come back.</value>
+  </data>
+  <data name="HistoryClearPassword" xml:space="preserve">
+    <value>If a password was ever in the query, change that password too: someone may have copied it.</value>
+  </data>
+  <data name="HistoryClearVaultMessage" xml:space="preserve">
+    <value>The earlier versions of every item in {0}, deleted ones too, are deleted for everyone, and nobody can restore them. The items stay as they are, and deleted ones can't come back. If a password was ever in a query, change that password too: someone may have copied it.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryCleared" xml:space="preserve">
+    <value>The history is cleared.</value>
+  </data>
+  <data name="HistoryNeedsNetwork" xml:space="preserve">
+    <value>Version history needs a connection to the server. Try again once you're online.</value>
+  </data>
+  <data name="HistoryNotFound" xml:space="preserve">
+    <value>The server has no version history for this.</value>
+  </data>
+  <data name="HistoryApproveDevice" xml:space="preserve">
+    <value>Approve this computer...</value>
+  </data>
+  <data name="HistoryCard" xml:space="preserve">
+    <value>Version history</value>
+  </data>
+  <data name="HistoryCardDescription" xml:space="preserve">
+    <value>The last 10 versions of each item are kept, and deleted items can be restored from them.</value>
+  </data>
+  <data name="HistoryDeletedEllipsis" xml:space="preserve">
+    <value>Deleted items...</value>
+  </data>
+  <data name="HistoryDeletedTitle" xml:space="preserve">
+    <value>Deleted from {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryDeletedExplain" xml:space="preserve">
+    <value>Show an item's versions to restore it.</value>
+  </data>
+  <data name="HistoryDeletedEmpty" xml:space="preserve">
+    <value>Nothing is deleted from this vault.</value>
+  </data>
+  <data name="HistoryDeletedList" xml:space="preserve">
+    <value>Deleted items</value>
+  </data>
+  <data name="HistoryShowVersions" xml:space="preserve">
+    <value>Show versions</value>
+  </data>
+  <data name="HistoryNeverHere" xml:space="preserve">
+    <value>This computer never had it, so its name isn't known here.</value>
+  </data>
+  <data name="HistoryKind_Connection" xml:space="preserve">
+    <value>Connection.</value>
+  </data>
+  <data name="HistoryKind_Query" xml:space="preserve">
+    <value>Query.</value>
+  </data>
+  <data name="HistoryKind_Folder" xml:space="preserve">
+    <value>Folder.</value>
+  </data>
+  <data name="QueryMoveLeavesVersions" xml:space="preserve">
+    <value>Earlier versions stay in {0}.</value>
+    <comment>{0} is the vault the query leaves.</comment>
+  </data>
   <data name="MenuAddFavorite" xml:space="preserve">
     <value>Add to Favorites</value>
   </data>

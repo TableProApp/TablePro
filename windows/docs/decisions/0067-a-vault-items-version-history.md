@@ -1,0 +1,24 @@
+# 0067: A vault item's version history
+
+- **Status**: Accepted; builds on [0031](0031-team-library-and-team-keys.md), [0046](0046-reviewing-changes-that-wait-for-approval.md) and [0066](0066-a-page-for-each-vault.md)
+- **Date**: 2027-01-01
+
+## Context
+
+A server can keep earlier versions of a vault's connections, queries and folders ([core 0161](../../../core/docs/decisions/0161-the-server-keeps-the-sealed-copies-a-write-replaces.md)). The core says per vault whether there is a history and what this account may do with it. A restore is an edit: it goes out as any other, and can wait, conflict or be refused.
+
+## Decision
+
+- **Nothing shows without a clear yes.** `TeamLibraryModel.HistoryOf` is null while the access is unknown or unavailable, and the menus, the cards and the dialogs leave it out then.
+- **One dialog for an item's versions.** It opens from the menu of a team connection or query, and from a vault's deleted items. It shows what differs from the vault's copy, or the whole version when there is no copy to compare with.
+- **The fields are the approval review's.** `SyncApprovalItems.Compare` makes the same rows, so a field added to the review shows here too.
+- **A restore asks once.** The question says whether a password has to be typed again, whether an edit not sent yet gives way, and whether the restore answers a waiting review.
+- **A refusal leads to what settles it.** `ItemVersions.Next` maps each code to a step, and the dialog offers it as a button.
+- **Clearing is a question of its own.** It is offered only where the access allows it. It says that it can't be undone, and that a password in a query has to be changed too.
+- **An ended plan reads and clears.** Restoring is an edit, so it stops with the others.
+- **The vault's page holds the rest.** Deleted items and clearing the whole history stand on one card there, and on the team's card in Team keys while the team has no vault page.
+
+## Consequences
+
+- The writer, the device and the time of a version are what the server says.
+- A deleted item this computer never had is listed without a name.

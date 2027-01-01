@@ -250,7 +250,7 @@ public sealed partial class SyncApprovalsView : UserControl
         await _workbench.Approvals.ApproveAllAsync(_shown).ConfigureAwait(true);
 
     // One element per value, its name and change together, as a screen reader reads it.
-    private static SettingsCard Field(ApprovalRow row)
+    internal static SettingsCard Field(ApprovalRow row)
     {
         var card = new SettingsCard { Header = ApprovalText.Label(row), Description = Change(row) };
         AutomationProperties.SetAutomationId(card, "SyncApprovalField");
