@@ -284,9 +284,9 @@ mod linked_engines {
 mod tests {
     use super::*;
 
-    // Engines gated off the default build (core ADR 0165): the cloud ones, and Neo4j (a scaffold that can't connect yet).
-    // Linked only when `engines-unvalidated` turns them on.
-    const UNVALIDATED: [&str; 8] = [
+    // Linked only when `engines-unvalidated` turns them on (core ADR 0165), as are the four below. A Mac has no TLS mode
+    // to choose for the cloud ones, and Neo4j is a scaffold that can't connect yet.
+    const CLOUD_AND_NEO4J: [&str; 8] = [
         "bigquery",
         "bigtable",
         "cloudflared1",
@@ -296,6 +296,7 @@ mod tests {
         "snowflake",
         "spanner",
     ];
+    const NOT_RUN_AGAINST_A_SERVER: [&str; 4] = ["elasticsearch", "hana", "kingbasees", "starrocks"];
 
     #[test]
     fn every_engine_is_linked_in() {
@@ -307,12 +308,9 @@ mod tests {
             "cassandra",
             "clickhouse",
             "duckdb",
-            "elasticsearch",
             "etcd",
-            "hana",
             "influxdb",
             "kafka",
-            "kingbasees",
             "libsql",
             "memcached",
             "mongodb",
@@ -323,14 +321,14 @@ mod tests {
             "qdrant",
             "redis",
             "sqlite",
-            "starrocks",
             "surrealdb",
             "trino",
             "typesense",
             "weaviate",
         ];
         if cfg!(feature = "engines-unvalidated") {
-            expected.extend(UNVALIDATED);
+            expected.extend(CLOUD_AND_NEO4J);
+            expected.extend(NOT_RUN_AGAINST_A_SERVER);
         }
         expected.sort_unstable();
 
@@ -347,44 +345,28 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in [
-            "hana",
-            "kingbasees",
-            "libsql",
-            "mssql",
-            "mysql",
-            "oracle",
-            "postgres",
-            "sqlite",
-        ] {
+        for id in ["libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
-        for id in [
-            "elasticsearch",
-            "mongodb",
-            "qdrant",
-            "surrealdb",
-            "typesense",
-            "weaviate",
-        ] {
+        for id in ["mongodb", "qdrant", "surrealdb", "typesense", "weaviate"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
         }
         for id in ["etcd", "kafka", "memcached", "redis"] {
             assert_eq!(category(id), Some(EngineCategoryTag::KeyValue), "{id}");
         }
-        for id in ["clickhouse", "duckdb", "influxdb", "starrocks", "trino"] {
+        for id in ["clickhouse", "duckdb", "influxdb", "trino"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
         }
         assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
         if cfg!(feature = "engines-unvalidated") {
-            for id in ["cloudflared1", "cloudflarer2sql", "spanner"] {
+            for id in ["cloudflared1", "cloudflarer2sql", "hana", "kingbasees", "spanner"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
             }
             // Neo4j has no graph model yet, so it lists as a document store (docs/drivers/neo4j.md).
-            for id in ["firestore", "neo4j"] {
+            for id in ["elasticsearch", "firestore", "neo4j"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
             }
-            for id in ["bigquery", "snowflake"] {
+            for id in ["bigquery", "snowflake", "starrocks"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
             }
             assert_eq!(category("bigtable"), Some(EngineCategoryTag::WideColumn));
@@ -483,7 +465,7 @@ mod tests {
 
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());
-            if info.supported_tls_modes.is_empty() || UNVALIDATED.contains(&driver.id()) {
+            if info.supported_tls_modes.is_empty() || CLOUD_AND_NEO4J.contains(&driver.id()) {
                 continue;
             }
             let mac = tablepro_storage::MAC_TLS
