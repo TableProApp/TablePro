@@ -1,3 +1,4 @@
+use chrono::{Datelike, Timelike};
 use tablepro_core::ServerInfo;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerWidth, SqlExpression, TemporalZone, TextLength,
@@ -20,9 +21,9 @@ use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
 use crate::array_text::{array_text, float_array_json, float_json, read_array};
 use crate::cell_seed::CellPlan;
-use crate::clickhouse_type::ClickHouseType;
+use crate::clickhouse_type::{ClickHouseType, HeldRange};
 use crate::instant_key::{InstantKey, reads_as};
-use crate::nested_text::server_text;
+use crate::nested_text::{float_json as nested_float_json, server_text};
 use crate::param_value::param_name;
 
 /// The characters ClickHouse's lexer reads a backslash before, inside a
@@ -124,8 +125,22 @@ impl SqlDialect for ClickHouseDialect {
         ))
     }
 
-    fn literal(&self, value: &Value, _column: &ColumnType) -> Result<String, LiteralError> {
-        literal(value)
+    fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
+        let written = with_fraction(value, column);
+        let value = written.as_ref().unwrap_or(value);
+        // Before 26.7 the server reads some floats in SQL as the one next to them, as `1.66`.
+        let floats = match self.version() < (26, 7) {
+            true => FloatSql::Json,
+            false => FloatSql::Plain,
+        };
+        // One call for the whole array: one for each element makes the file four times as large, and -0 lost its
+        // sign beside them (measured on 26.3).
+        if let (FloatSql::Json, Value::Array(elements), Some(type_sql)) = (floats, value, float_array_type(column))
+            && let Ok(json) = float_array_json(elements)
+        {
+            return Ok(format!("JSONExtract({}, {})", quoted(&json), quoted(type_sql)));
+        }
+        literal_with(value, floats)
     }
 
     fn escape_like_text(&self, text: &str) -> String {
@@ -203,6 +218,13 @@ impl SqlDialect for ClickHouseDialect {
 
     fn array_text(&self) -> Option<&dyn ArrayTextDialect> {
         Some(self)
+    }
+
+    fn refuse_misfit(&self, value: &Value, column: &ColumnType) -> Result<(), EditParseError> {
+        match HeldRange::of(&column.name, self.version()) {
+            Some(range) if !range.holds(value) => Err(EditParseError::DateOutOfRange),
+            _ => Ok(()),
+        }
     }
 
     fn ddl(&self) -> Option<&dyn DdlDialect> {
@@ -304,10 +326,49 @@ fn bind_type(column: &ColumnInfo) -> Result<String, BindError> {
         })
 }
 
+// The server reads a whole second as 1970 where its zone, west of UTC, is already in the next UTC year: 26.3 on
+// 2299-12-31, and a typed parameter on 9999-12-31 in 26.8. With a fraction it stores the time as written.
+fn with_fraction(value: &Value, column: &ColumnType) -> Option<Value> {
+    let mut kind = &column.kind;
+    while let ColumnKind::Array { element } = kind {
+        kind = element;
+    }
+    let has_fraction = matches!(kind, ColumnKind::Timestamp { fractional_digits: Some(digits), .. } if *digits > 0);
+    (has_fraction && ends_in_next_utc_year(value)).then(|| fractioned(value))
+}
+
+fn ends_in_next_utc_year(value: &Value) -> bool {
+    match value {
+        Value::Array(elements) => elements.iter().any(ends_in_next_utc_year),
+        Value::Timestamp(Temporal::Finite(stamp)) => {
+            stamp.nanosecond() == 0 && stamp.ordinal() == 365 && [2299, 9999].contains(&stamp.year())
+        }
+        _ => false,
+    }
+}
+
+fn fractioned(value: &Value) -> Value {
+    match value {
+        Value::Array(elements) => Value::Array(elements.iter().map(fractioned).collect()),
+        Value::Timestamp(Temporal::Finite(stamp)) if ends_in_next_utc_year(value) => {
+            Value::Text(stamp.format("%Y-%m-%d %H:%M:%S.0").to_string())
+        }
+        other => other.clone(),
+    }
+}
+
 // For a float, an array, a Map or a Tuple. As a parameter of the type itself, a float can be rounded, an array takes no
 // quoted number and a Map no JSON.
 fn text_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Option<(String, String)>, BindError> {
     let marker = format!("{{{}:String}}", param_name(ordinal));
+    let written = with_fraction(value, &column.column_type);
+    if let Some(Value::Text(text)) = written {
+        return Ok(Some((
+            format!("{{{}:{}}}", param_name(ordinal), bind_type(column)?),
+            text,
+        )));
+    }
+    let value = written.as_ref().unwrap_or(value);
     let other = match value {
         Value::Float32(_) | Value::Float64(_) => {
             let Some(type_sql) = json_float_type(column)? else {
@@ -337,6 +398,9 @@ fn text_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Opti
     };
     let type_sql = bind_type(column)?;
     if let Some(text) = server_text(&other.type_name, &other.text) {
+        if let Some(json) = nested_float_json(&other.type_name, &text) {
+            return Ok(Some((format!("JSONExtract({marker}, {})", quoted(&type_sql)), json)));
+        }
         return Ok(Some((cast_one(&marker, &type_sql), format!("[{text}]"))));
     }
     if type_sql == "JSON" || type_sql.starts_with("JSON(") {
@@ -349,12 +413,18 @@ fn text_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Opti
     })
 }
 
-// Up to 26.3 a parameter or a cast rounds some very large and very small floats. JSONExtract reads all but a BFloat16.
+// Before 26.7 a parameter or a cast reads some floats as the one next to them, as `1.66`. JSONExtract reads all but a BFloat16.
 fn json_float_type(column: &ColumnInfo) -> Result<Option<String>, BindError> {
     if !holds_floats(&column.column_type.kind) {
         return Ok(None);
     }
     Ok(Some(bind_type(column)?).filter(|type_sql| !type_sql.contains("BFloat16")))
+}
+
+fn float_array_type(column: &ColumnType) -> Option<&str> {
+    let type_sql = column.catalog.as_ref()?.cast_target.as_sql();
+    let is_float_array = matches!(column.kind, ColumnKind::Array { .. }) && holds_floats(&column.kind);
+    (is_float_array && !type_sql.contains("BFloat16")).then_some(type_sql)
 }
 
 fn holds_floats(kind: &ColumnKind) -> bool {
@@ -436,7 +506,17 @@ fn column_param_type(column: &ColumnInfo, value: &Value) -> Result<ParamType, Bi
     })
 }
 
+#[derive(Clone, Copy)]
+enum FloatSql {
+    Plain,
+    Json,
+}
+
 pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
+    literal_with(value, FloatSql::Plain)
+}
+
+fn literal_with(value: &Value, floats: FloatSql) -> Result<String, LiteralError> {
     Ok(match value {
         Value::Null => "NULL".to_owned(),
         Value::Bool(flag) => flag.to_string(),
@@ -444,8 +524,8 @@ pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
         Value::Int(int) => int.to_string(),
         Value::UInt(int) => int.to_string(),
         Value::WideInt(int) => int.to_string(),
-        Value::Float32(float) => float_literal(f64::from(*float)).unwrap_or_else(|| float.to_string()),
-        Value::Float64(float) => float_literal(*float).unwrap_or_else(|| float.to_string()),
+        Value::Float32(float) => float_sql(f64::from(*float), float.to_string(), value, "Float32", floats),
+        Value::Float64(float) => float_sql(*float, float.to_string(), value, "Float64", floats),
         Value::Decimal(decimal) if decimal.is_finite() => decimal.to_string(),
         Value::Bytes(bytes) => unhex(bytes),
         Value::Text(text)
@@ -456,7 +536,10 @@ pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
             unhex(text.as_bytes())
         }
         Value::Array(values) => {
-            let items = values.iter().map(literal).collect::<Result<Vec<_>, _>>()?;
+            let items = values
+                .iter()
+                .map(|value| literal_with(value, floats))
+                .collect::<Result<Vec<_>, _>>()?;
             format!("[{}]", items.join(", "))
         }
         Value::Date(Temporal::Infinity | Temporal::NegInfinity)
@@ -473,10 +556,22 @@ pub(crate) fn literal(value: &Value) -> Result<String, LiteralError> {
         }
         // A Variant, Dynamic or JSON value is the JSON the server wrote,
         // which a string of it does not cast back from.
-        Value::Other(other) if is_raw(&other.type_name) => match server_text(&other.type_name, &other.text) {
-            Some(text) => cast_one(&literal(&Value::Text(format!("[{text}]")))?, &other.type_name),
-            None => format!("JSONExtract({}, {})", quoted(&other.text), quoted(&other.type_name)),
-        },
+        Value::Other(other) if is_raw(&other.type_name) => {
+            let text = server_text(&other.type_name, &other.text);
+            let json = match (&text, floats) {
+                (Some(text), FloatSql::Json) => nested_float_json(&other.type_name, text),
+                (Some(_), FloatSql::Plain) => None,
+                (None, _) => Some(other.text.clone()),
+            };
+            match (json, text) {
+                (None, Some(text)) => cast_one(&literal(&Value::Text(format!("[{text}]")))?, &other.type_name),
+                (json, _) => format!(
+                    "JSONExtract({}, {})",
+                    quoted(&json.unwrap_or_default()),
+                    quoted(&other.type_name)
+                ),
+            }
+        }
         Value::Other(other) => quoted(&other.text),
         other => match value_to_text(other) {
             Some(text) => quoted(&text),
@@ -503,6 +598,16 @@ pub(crate) fn quoted(text: &str) -> String {
 /// cover, written as hex so no byte depends on how a string is lexed.
 fn unhex(bytes: &[u8]) -> String {
     format!("unhex('{}')", tablepro_core::hex::encode_lower(bytes))
+}
+
+// A whole number is read exactly either way.
+fn float_sql(wide: f64, plain: String, value: &Value, type_name: &str, floats: FloatSql) -> String {
+    let is_whole = wide.fract() == 0.0 && wide.abs() < 1e15;
+    match (float_literal(wide), floats, float_json(value)) {
+        (Some(word), _, _) => word,
+        (None, FloatSql::Json, Some(json)) if !is_whole => format!("JSONExtract('{json}', '{type_name}')"),
+        _ => plain,
+    }
 }
 
 /// The words ClickHouse uses for the non-finite floats.
@@ -587,6 +692,51 @@ mod tests {
         let wide = bind(1, Value::UInt(7), "UInt64").expect("an unsigned value");
         assert_eq!(wide.sql, "{p1:UInt64}");
         assert_eq!(wide.param.as_ref().map(BoundParam::param_type), Some(&ParamType::Int64));
+    }
+
+    // Measured on 26.8: in New York, 9999-12-31 23:59:59 in a DateTime64(3) parameter was stored as 1978.
+    #[test]
+    fn a_whole_second_on_the_last_day_is_written_with_a_fraction() {
+        let stamp = |year, second_fraction| {
+            let day = chrono::NaiveDate::from_ymd_opt(year, 12, 31).expect("a day");
+            Value::Timestamp(Temporal::Finite(
+                day.and_hms_milli_opt(23, 59, 59, second_fraction).expect("a time"),
+            ))
+        };
+        let bound = |value: Value, type_text: &str| {
+            let placeholder = bind(0, value, type_text).expect("a time");
+            (placeholder.sql, placeholder.param.expect("a parameter").value().clone())
+        };
+        let text = |text: &str| Value::Text(text.to_owned());
+        let marker = "{p0:DateTime64(3, 'America/New_York')}".to_owned();
+        for type_text in [
+            "DateTime64(3, 'America/New_York')",
+            "Nullable(DateTime64(3, 'America/New_York'))",
+        ] {
+            for year in [2299, 9999] {
+                assert_eq!(
+                    bound(stamp(year, 0), type_text),
+                    (marker.clone(), text(&format!("{year}-12-31 23:59:59.0")))
+                );
+            }
+        }
+        for (value, type_text) in [
+            (stamp(9999, 999), "DateTime64(3)"),
+            (stamp(2024, 0), "DateTime64(3)"),
+            (stamp(9999, 0), "DateTime64(0)"),
+        ] {
+            assert_eq!(bound(value.clone(), type_text).1, value, "{type_text}");
+        }
+        let times = Value::Array(vec![stamp(2299, 0), Value::Null, stamp(2024, 0)]);
+        assert_eq!(
+            bound(times.clone(), "Array(Nullable(DateTime64(3)))").1,
+            text("['2299-12-31 23:59:59.0', NULL, '2024-12-31 23:59:59']")
+        );
+        let column = column("Array(Nullable(DateTime64(3)))").column_type;
+        assert_eq!(
+            SqlDialect::literal(&dialect(), &times, &column).expect("a literal"),
+            "['2299-12-31 23:59:59.0', NULL, '2024-12-31 23:59:59']"
+        );
     }
 
     fn condition(value: Value, type_text: &str) -> String {
@@ -809,6 +959,80 @@ mod tests {
     }
 
     #[test]
+    fn a_date_the_server_would_move_is_refused() {
+        use tablepro_core::edit::{EditContext, parse_edit_text_with};
+
+        let read = |type_name: &str, minor, text: &str| {
+            let dialect = ClickHouseDialect { major: 26, minor };
+            parse_edit_text_with(text, &column(type_name), EditContext::UpdateRow, None, Some(&dialect)).map(drop)
+        };
+        for (type_name, held, moved) in [
+            ("Date", ["1970-01-01", "2149-06-06"], ["1969-12-31", "2149-06-07"]),
+            (
+                "Nullable(Date)",
+                ["1970-01-01", "2149-06-06"],
+                ["1960-01-01", "infinity"],
+            ),
+            (
+                "DateTime('UTC')",
+                ["1970-01-01 00:00:00", "2106-02-07 06:28:15"],
+                ["1969-12-31 23:59:59", "2106-02-07 06:28:16"],
+            ),
+            (
+                "Nullable(DateTime('America/New_York'))",
+                ["1969-12-31 19:00:00", "2106-02-07 01:28:15"],
+                ["1969-12-31 18:59:59", "2106-02-07 01:28:16"],
+            ),
+            (
+                "DateTime('Asia/Tokyo')",
+                ["1970-01-01 09:00:00", "2106-02-07 15:28:15"],
+                ["1970-01-01 08:59:59", "2106-02-07 15:28:16"],
+            ),
+            (
+                "DateTime",
+                ["1969-12-31 12:00:00", "2106-02-07 20:28:15"],
+                ["1969-12-30 23:59:59", "2106-02-08 00:00:00"],
+            ),
+            (
+                "LowCardinality(Date32)",
+                ["1900-01-01", "2299-12-31"],
+                ["1899-12-31", "2300-01-01"],
+            ),
+            (
+                "DateTime64(3, 'America/New_York')",
+                ["1900-01-01 00:00:00", "2299-12-31 23:59:59.999"],
+                ["1899-12-31 23:59:59", "300000-01-01 00:00:00"],
+            ),
+            (
+                "Array(DateTime('Asia/Tokyo'))",
+                ["['1970-01-01 09:00:00']", "['2106-02-07 15:28:15']"],
+                ["['1970-01-01 00:00:00']", "['2106-02-07 15:28:16']"],
+            ),
+            (
+                "Array(Date)",
+                ["['1970-01-01']", "[]"],
+                ["['2024-01-01', '1960-01-01']", r#"["1960-01-01"]"#],
+            ),
+        ] {
+            for text in held {
+                assert_eq!(read(type_name, 3, text), Ok(()), "{type_name} {text}");
+            }
+            for text in moved {
+                assert_eq!(
+                    read(type_name, 3, text),
+                    Err(EditParseError::DateOutOfRange),
+                    "{type_name} {text}"
+                );
+            }
+        }
+        assert_eq!(read("DateTime64(3)", 7, "0001-01-01 00:00:00"), Ok(()));
+        assert!(read("DateTime64(3)", 7, "0000-12-31 00:00:00").is_err());
+        assert_eq!(read("Date32", 8, "0000-01-01"), Ok(()));
+        assert!(read("Date32", 7, "1800-01-01").is_err());
+        assert_eq!(read("Date32", 8, "1800-01-01"), Ok(()));
+    }
+
+    #[test]
     fn a_string_that_is_not_utf8_binds_as_its_bytes() {
         let placeholder = bind(0, Value::Bytes(vec![0xff, 0x41]), "String").expect("bytes for a String");
 
@@ -874,6 +1098,53 @@ mod tests {
             literal(&Value::Array(vec![Value::Int(1), Value::Text("a".to_owned())])),
             Ok("[1, 'a']".to_owned())
         );
+    }
+
+    // Measured on 26.3: `1.66` in SQL is stored as 1.6600000000000001.
+    #[test]
+    fn a_float_literal_is_exact_on_a_server_that_rounds_one() {
+        let written = |version: (u32, u32), value: Value| {
+            let info = ServerInfo::new("ClickHouse", "", version.0, version.1, 0);
+            SqlDialect::literal(
+                &ClickHouseDialect::new(&info),
+                &value,
+                &ClickHouseType::parse("Array(Nullable(Float64))").column_type,
+            )
+            .expect("a literal")
+        };
+        let point = Value::Other(Box::new(tablepro_core::value::OtherValue {
+            type_name: "Point".to_owned(),
+            text: "[1.66,2]".to_owned(),
+        }));
+        for (value, exact, plain) in [
+            (Value::Float64(1.66), "JSONExtract('1.66', 'Float64')", "1.66"),
+            (
+                Value::Float32(1e-20),
+                "JSONExtract('1e-20', 'Float32')",
+                "0.00000000000000000001",
+            ),
+            (Value::Float64(2.0), "2", "2"),
+            (Value::Float64(f64::NAN), "nan", "nan"),
+            (
+                Value::Array(vec![
+                    Value::Float64(1.66),
+                    Value::Float64(5e9),
+                    Value::Null,
+                    Value::Float64(-0.0),
+                    Value::Float64(f64::NAN),
+                ]),
+                r#"JSONExtract('[1.66, 5000000000.0, null, -0.0, "nan"]', 'Array(Nullable(Float64))')"#,
+                "[1.66, 5000000000, NULL, -0, nan]",
+            ),
+            (
+                point,
+                "JSONExtract('[1.66,2.0]', 'Point')",
+                r"CAST('[(1.66,2)]', 'Array(Point)')[1]",
+            ),
+        ] {
+            assert_eq!(written((26, 6), value.clone()), exact);
+            assert_eq!(written((26, 7), value), plain);
+        }
     }
 
     #[test]

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use super::driver_names::EngineNames;
 use super::list::ConnectionList;
 use super::profiles::{CredentialProfile, SshProfile};
 use super::saved_connection::SavedConnection;
@@ -44,6 +45,9 @@ pub(super) struct ConnectionsDocument {
     // every list written here carries it (core ADR 0146, Upgrades).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) file_access_kept: bool,
+    // The app's, never the file's.
+    #[serde(skip)]
+    pub(super) names: EngineNames,
 }
 
 fn is_empty_list<T>(list: &Lenient<T>) -> bool {
@@ -59,15 +63,16 @@ impl ConnectionsDocument {
             let mut named = HashSet::with_capacity(connection.tags.len());
             connection.tags.retain(|id| named.insert(*id));
             connection.open_mac_file();
-            connection.settle_libsql_server();
+            connection.settle_recorded_server(self.names);
         }
         self.tidy_library();
     }
 
     // A document as a file holds it: what its records name is read, never written over by the rest of the entry.
-    pub(super) fn open_recorded(&mut self) {
+    pub(super) fn open_recorded(&mut self, names: EngineNames) {
+        self.names = names;
         for connection in self.connections.iter_mut() {
-            connection.open_libsql_server();
+            connection.open_recorded_server(self.names);
         }
         self.tidy();
     }
@@ -237,12 +242,19 @@ impl crate::document::VersionedDocument for ConnectionsDocument {
 }
 
 // No file is an empty list, not a problem: a first run has none.
-pub(super) fn decode(path: &Path, bytes: Option<&[u8]>) -> Result<ConnectionsDocument, DocumentProblem> {
+pub(super) fn decode(
+    path: &Path,
+    bytes: Option<&[u8]>,
+    names: EngineNames,
+) -> Result<ConnectionsDocument, DocumentProblem> {
     let Some(bytes) = bytes.filter(|bytes| !bytes.iter().all(u8::is_ascii_whitespace)) else {
-        return Ok(ConnectionsDocument::default());
+        return Ok(ConnectionsDocument {
+            names,
+            ..ConnectionsDocument::default()
+        });
     };
     let mut document = crate::document::decode_document::<ConnectionsDocument>(path, bytes)?;
-    document.open_recorded();
+    document.open_recorded(names);
     Ok(document)
 }
 

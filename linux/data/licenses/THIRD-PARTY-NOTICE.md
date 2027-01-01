@@ -8841,12 +8841,12 @@ SOFTWARE.
 
 Used by:
 
-- zbus 5.19.2
-- zbus 6.11.0
-- zbus_macros 5.19.2
-- zbus_macros 6.11.0
+- zbus 5.19.3
+- zbus 6.12.0
+- zbus_macros 5.19.3
+- zbus_macros 6.12.0
 - zbus_names 4.3.4
-- zbus_utils 6.2.1
+- zbus_utils 6.3.0
 - zvariant 5.15.2
 - zvariant_derive 5.15.0
 
@@ -8981,8 +8981,8 @@ DEALINGS IN THE SOFTWARE.
 
 Used by:
 
-- zgvariant 2.0.0
-- zgvariant_derive 2.0.0
+- zgvariant 2.1.0
+- zgvariant_derive 2.1.0
 
 ~~~~text
 Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors

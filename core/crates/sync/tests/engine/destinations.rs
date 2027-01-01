@@ -10,11 +10,12 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::{Value, json};
+use tablepro_core::TlsMode;
 use tablepro_keys::encoding::Version;
 use tablepro_keys::envelope::EnvelopeId;
 use tablepro_records::Kind;
 use tablepro_records::envelope::{SecretKind, destination};
-use tablepro_storage::{ConnectionStore, SavedConnection, StoragePaths};
+use tablepro_storage::{ConnectionStore, EngineNames, SavedConnection, StoragePaths};
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
 use tablepro_sync::adapters::library::{DriverNames, Provider, adapters};
 use tablepro_sync::api::adapter::{LocalChange, LocalRecords, RecordAdapter, StoreStamp};
@@ -951,7 +952,12 @@ struct StoreDevice {
 impl StoreDevice {
     async fn new(server: &Arc<FakeServer>, row: &str, names: DriverNames) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let store = ConnectionStore::new(&StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro"));
+        let engines = match names {
+            DriverNames::Mac => EngineNames::Mac,
+            DriverNames::Core => EngineNames::Core,
+        };
+        let paths = StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+        let store = ConnectionStore::naming(&paths, engines);
         let state = MemoryStateFiles::new().open(identity(row)).await.unwrap();
         let vault = Arc::new(Vault::default());
         let secrets = Arc::clone(&vault) as Arc<dyn DeviceSecrets>;
@@ -1016,6 +1022,89 @@ async fn a_password_sealed_for_mariadb_or_scylladb_opens_on_a_mac_and_on_a_devic
             (kind.to_owned(), "db2.internal".to_owned())
         );
     }
+}
+
+// Opening etcd with the Mac's own TLS mode leaves the record, and so what its password is sealed for, as it was. An edit
+// that writes the field seals the password again for the record as it is then.
+#[tokio::test]
+async fn a_password_still_opens_on_both_sides_when_an_edit_writes_the_mac_s_tls_field() {
+    let server = FakeServer::new();
+    let mac = StoreDevice::new(&server, "dev_mac", DriverNames::Mac).await;
+    let windows = StoreDevice::new(&server, "dev_windows", DriverNames::Core).await;
+    let record = Uuid::from_u128(0xE8);
+    let made = serde_json::from_value(json!({
+        "id": record, "name": "Config", "driver_id": "etcd", "host": "etcd.internal", "port": 2379, "database": "",
+        "username": "root", "tls": {"mode": "disable"}, "safe_mode": "silent", "external_access": "read_only",
+        "ai_policy": "ask", "additional_fields": {"etcdTlsMode": "Required"},
+    }))
+    .unwrap();
+    mac.store.upsert_blocking(made).unwrap();
+    mac.vault.set(record, "hunter2");
+    mac.device.sync().await;
+    windows.device.sync().await;
+    let landed = windows.vault.password(record);
+
+    windows
+        .store
+        .update_blocking(record, |saved| saved.name = "Config 2".to_owned())
+        .unwrap();
+    windows.device.sync().await;
+    mac.device.sync().await;
+    let after_a_rename = mac.vault.password(record);
+    windows
+        .store
+        .update_blocking(record, |saved| saved.tls.mode = TlsMode::VerifyFull)
+        .unwrap();
+    windows.device.sync().await;
+    windows.device.sync().await;
+    mac.device.sync().await;
+
+    assert_eq!(landed.as_deref(), Some("hunter2"));
+    assert_eq!(after_a_rename.as_deref(), Some("hunter2"));
+    assert_eq!(windows.vault.password(record).as_deref(), Some("hunter2"));
+    assert_eq!(mac.vault.password(record).as_deref(), Some("hunter2"));
+    assert_eq!(
+        mac.connection()
+            .details
+            .additional_fields
+            .get("etcdTlsMode")
+            .map(String::as_str),
+        Some("VerifyIdentity")
+    );
+}
+
+// A record no Mac wrote gets the field with its first edit, and its password is sealed for the record as it then is.
+#[tokio::test]
+async fn a_password_still_opens_on_both_sides_when_a_first_rename_writes_the_missing_tls_field() {
+    let server = FakeServer::new();
+    let mac = StoreDevice::new(&server, "dev_mac", DriverNames::Mac).await;
+    let windows = StoreDevice::new(&server, "dev_windows", DriverNames::Core).await;
+    let record = Uuid::from_u128(0xE9);
+    let made = serde_json::from_value(json!({
+        "id": record, "name": "Config", "driver_id": "etcd", "host": "etcd.internal", "port": 2379, "database": "",
+        "username": "root", "tls": {"mode": "require"}, "safe_mode": "silent", "external_access": "read_only",
+        "ai_policy": "ask",
+    }))
+    .unwrap();
+    mac.store.upsert_blocking(made).unwrap();
+    mac.vault.set(record, "hunter2");
+    mac.device.sync().await;
+    windows.device.sync().await;
+    let landed = windows.connection();
+
+    windows
+        .store
+        .update_blocking(record, |saved| saved.name = "Config 2".to_owned())
+        .unwrap();
+    windows.device.sync().await;
+    windows.device.sync().await;
+    mac.device.sync().await;
+
+    let tls_field = |saved: &SavedConnection| saved.details.additional_fields.get("etcdTlsMode").cloned();
+    assert_eq!(tls_field(&landed), None);
+    assert_eq!(tls_field(&mac.connection()).as_deref(), Some("Required"));
+    assert_eq!(windows.vault.password(record).as_deref(), Some("hunter2"));
+    assert_eq!(mac.vault.password(record).as_deref(), Some("hunter2"));
 }
 
 // A device whose connections' secrets sync through the engine from `vault`.

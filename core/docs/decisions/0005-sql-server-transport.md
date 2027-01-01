@@ -1,6 +1,6 @@
 # 0005: SQL Server on tiberius everywhere, with Kerberos added and ODBC as a Windows option
 
-- **Status**: Accepted
+- **Status**: Accepted; the fork also takes the driver's certificate verifier since [0169](0169-every-driver-checks-a-server-with-the-core-s-verifier.md)
 - **Date**: 2026-11-02
 
 ## Context

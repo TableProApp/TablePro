@@ -186,6 +186,67 @@ public sealed class DatabaseTransferTests
         Assert.Equal((unit, count), SqlImportSummary.Elapsed(TimeSpan.FromSeconds(seconds)));
     }
 
+    private static readonly DatabaseEngine s_sqlite =
+        new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite3", "sqlite", "db", "db3"]) { BacksUpToFile = true };
+
+    [Theory]
+    [InlineData("shop.db", "shop-2026-12-11.db")]
+    [InlineData("shop.SQLite", "shop-2026-12-11.SQLite")]
+    [InlineData("shop.data", "shop-2026-12-11.sqlite3")]
+    [InlineData("shop", "shop-2026-12-11.sqlite3")]
+    public void ABackupIsNamedAfterTheDatabaseFileAndTheDay(string file, string expected) =>
+        Assert.Equal(expected, FileBackupPlan.FileName(Path.Combine(Path.GetTempPath(), file), "Shop", s_sqlite, Day, "database"));
+
+    [Theory]
+    [InlineData("shop:eu", "shop_eu-2026-12-11.sqlite3")]
+    [InlineData(" .. ", "database-2026-12-11.sqlite3")]
+    public void ABackupWithNoFileToNameItTakesTheConnectionsName(string connection, string expected) =>
+        Assert.Equal(expected, FileBackupPlan.FileName(null, connection, s_sqlite, Day, "database"));
+
+    [Fact]
+    public void ARestoreTakesABackupWithAnySuffix() =>
+        Assert.Equal([".sqlite3", ".sqlite", ".db", ".db3", "*"], FileBackupPlan.OpenFilter(s_sqlite));
+
+    [Theory]
+    [InlineData("driver.file_io", FileIoError.ResourceBusy, "BackupErrorOpenInTablePro")]
+    [InlineData("driver.file_io", FileIoError.StorageFull, "BackupErrorDiskFull")]
+    [InlineData("driver.file_io", FileIoError.Other, "BackupErrorNotWritten")]
+    [InlineData("driver.file_not_found", null, "BackupErrorMissingFolder")]
+    [InlineData("driver.file_access_denied", null, "BackupErrorPermissionDenied")]
+    [InlineData("driver.busy", null, null)]
+    public void ABackupThatFailedSaysWhatIsWrongWithItsFile(string code, FileIoError? io, string? key) =>
+        Assert.Equal(key, FileBackupPlan.BackupErrorKey(Failure(code, "backup.db", io), "backup.db"));
+
+    [Theory]
+    [InlineData("driver.file_io", FileIoError.ResourceBusy, "BackupErrorOpenInTablePro")]
+    [InlineData("driver.file_io", FileIoError.Other, null)]
+    [InlineData("driver.not_a_database", null, "RestoreErrorNotADatabase")]
+    [InlineData("driver.file_key_refused", null, "RestoreErrorKeyRefused")]
+    public void ARestoreThatFailedSaysWhatIsWrongWithTheBackup(string code, FileIoError? io, string? key) =>
+        Assert.Equal(key, FileBackupPlan.RestoreErrorKey(Failure(code, "backup.db", io), "backup.db"));
+
+    [Fact]
+    public void TheRestoreQuestionSaysWhatIsDiscardedOnlyWhenSomethingWaits()
+    {
+        Assert.Empty(FileBackupPlan.RestoreDiscardKeys(tableChanges: false, objectChanges: false));
+        Assert.Equal(
+            ["RestoreDiscardsTableChanges", "RestoreDiscardsObjectChanges"],
+            FileBackupPlan.RestoreDiscardKeys(tableChanges: true, objectChanges: true));
+        Assert.Equal(
+            ["RestoreDiscardsObjectChanges"],
+            FileBackupPlan.RestoreDiscardKeys(tableChanges: false, objectChanges: true));
+    }
+
+    [Fact]
+    public void AFailureThatNamesTheDatabaseIsNotSaidOfTheBackup()
+    {
+        Assert.Null(FileBackupPlan.BackupErrorKey(Failure("driver.file_not_found", "shop.db"), "backup.db"));
+        Assert.Null(FileBackupPlan.RestoreErrorKey(Failure("driver.not_a_database", "shop.db"), "backup.db"));
+    }
+
+    private static CoreError Failure(string code, string path, FileIoError? io = null) =>
+        new(code, [code], "message", null, path) { IoError = io };
+
     private static SqlImportReport Report(SqlImportEnd end, TransactionOutcome transaction) => new(
         end,
         Statements: 12,

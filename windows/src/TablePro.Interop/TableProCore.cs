@@ -94,6 +94,21 @@ public sealed class TableProCore : IDisposable
         return Native.CoreMethods.ConnectionFieldNamesDestination(key);
     }
 
+    // What a connect from a team's copy opens, by the copy's fields as TeamItem.FieldsJson gives them. Null for fields the
+    // core can't read.
+    public static TeamCopyServer? TeamCopyServer(string fieldsJson)
+    {
+        ArgumentNullException.ThrowIfNull(fieldsJson);
+        try
+        {
+            return Mapping.Server(CoreCall.Run(() => Native.CoreMethods.TeamCopyServer(fieldsJson)));
+        }
+        catch (TableProException)
+        {
+            return null;
+        }
+    }
+
     // Whether a connection made from a team's copy uses the member a FieldApproval names, with this JSON value.
     public static bool TeamCopyReads(string field, string json)
     {

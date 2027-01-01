@@ -44,6 +44,7 @@ impl From<CredentialError> for ConnectError {
         match error {
             CredentialError::Keyring(error) => Self::Keyring(error),
             CredentialError::Cancelled => Self::Cancelled,
+            CredentialError::SignIn(error) => Self::Driver(error.into()),
         }
     }
 }

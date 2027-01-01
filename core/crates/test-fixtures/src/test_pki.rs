@@ -10,10 +10,19 @@ use tempfile::TempDir;
 
 use crate::{FixtureError, PkiAlgorithm, PkiFile};
 
+// How the server's certificate is signed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ServerSigner {
+    Ca,
+    // Marked as an authority, as `openssl req -x509` marks what it makes.
+    Itself,
+    ItselfAsLeaf,
+}
+
 pub struct TestPki {
     dir: TempDir,
     algorithm: PkiAlgorithm,
-    self_signed: bool,
+    signer: ServerSigner,
 }
 
 impl TestPki {
@@ -25,19 +34,25 @@ impl TestPki {
     }
 
     pub fn generate_with(algorithm: PkiAlgorithm) -> Result<Self, FixtureError> {
-        Self::build(algorithm, false)
+        Self::build(algorithm, ServerSigner::Ca)
     }
 
-    /// A server certificate signed with its own key, which nothing vouches
+    /// A server certificate signed with its own key and marked as an
+    /// authority, as `openssl req -x509` makes one, which nothing vouches
     /// for until a client trusts that certificate itself. The CA still
     /// issues the client certificate. `ca.pem` holds the CA certificate
     /// and then the server's, so a server that checks its peers or itself
     /// against it trusts both.
     pub fn generate_self_signed() -> Result<Self, FixtureError> {
-        Self::build(PkiAlgorithm::default(), true)
+        Self::build(PkiAlgorithm::default(), ServerSigner::Itself)
     }
 
-    fn build(algorithm: PkiAlgorithm, self_signed: bool) -> Result<Self, FixtureError> {
+    /// `generate_self_signed` without the mark, as other tools make one.
+    pub fn generate_self_signed_leaf() -> Result<Self, FixtureError> {
+        Self::build(PkiAlgorithm::default(), ServerSigner::ItselfAsLeaf)
+    }
+
+    fn build(algorithm: PkiAlgorithm, signer: ServerSigner) -> Result<Self, FixtureError> {
         let (ca_pem, ca) = certificate_authority("TablePro Test CA", algorithm)?;
         let (unrelated_ca_pem, _) = certificate_authority("Unrelated Test CA", algorithm)?;
 
@@ -46,9 +61,13 @@ impl TestPki {
         server.distinguished_name = common_name(Self::SERVER_NAMES[0]);
         server.key_usages = leaf_key_usages(algorithm);
         server.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-        let server_pem = match self_signed {
-            true => server.self_signed(&server_key)?.pem(),
-            false => server.signed_by(&server_key, &ca)?.pem(),
+        if signer == ServerSigner::Itself {
+            server.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+            server.key_usages.push(KeyUsagePurpose::KeyCertSign);
+        }
+        let server_pem = match signer {
+            ServerSigner::Itself | ServerSigner::ItselfAsLeaf => server.self_signed(&server_key)?.pem(),
+            ServerSigner::Ca => server.signed_by(&server_key, &ca)?.pem(),
         };
 
         let client_key = KeyPair::generate_for(algorithm.signature_algorithm())?;
@@ -58,15 +77,15 @@ impl TestPki {
         client.extended_key_usages = vec![ExtendedKeyUsagePurpose::ClientAuth];
         let client_certificate = client.signed_by(&client_key, &ca)?;
 
-        let trusted = match self_signed {
-            true => format!("{ca_pem}{server_pem}"),
-            false => ca_pem,
+        let trusted = match signer {
+            ServerSigner::Itself | ServerSigner::ItselfAsLeaf => format!("{ca_pem}{server_pem}"),
+            ServerSigner::Ca => ca_pem,
         };
 
         let pki = Self {
             dir: tempfile::tempdir()?,
             algorithm,
-            self_signed,
+            signer,
         };
         pki.write(PkiFile::Ca, trusted.as_bytes())?;
         pki.write(PkiFile::UnrelatedCa, unrelated_ca_pem.as_bytes())?;
@@ -86,7 +105,7 @@ impl TestPki {
     }
 
     pub fn is_self_signed(&self) -> bool {
-        self.self_signed
+        self.signer != ServerSigner::Ca
     }
 
     pub fn path(&self, file: PkiFile) -> PathBuf {
@@ -224,9 +243,9 @@ mod tests {
     }
 
     #[test]
-    fn a_self_signed_server_certificate_verifies_only_against_itself() {
+    fn a_self_signed_leaf_verifies_only_against_itself() {
         for algorithm in PkiAlgorithm::ALL {
-            let pki = TestPki::build(algorithm, true).unwrap();
+            let pki = TestPki::build(algorithm, ServerSigner::ItselfAsLeaf).unwrap();
             for name in TestPki::SERVER_NAMES {
                 for trusted in [PkiFile::ServerCertificate, PkiFile::Ca] {
                     verify(&pki, trusted, name).unwrap_or_else(|error| panic!("{algorithm:?} {trusted:?}: {error}"));
@@ -237,6 +256,19 @@ mod tests {
             assert!(is_unknown_issuer(&outcome), "{algorithm:?}: {outcome:?}");
             let outcome = verify(&pki, PkiFile::UnrelatedCa, "localhost");
             assert!(is_unknown_issuer(&outcome), "{algorithm:?}: {outcome:?}");
+        }
+    }
+
+    // What the drivers' TLS has to get past, so the conformance suite's self-signed case is about it.
+    #[test]
+    fn webpki_alone_refuses_a_self_signed_certificate_marked_as_an_authority() {
+        for algorithm in PkiAlgorithm::ALL {
+            let pki = TestPki::build(algorithm, ServerSigner::Itself).unwrap();
+            let refused = verify(&pki, PkiFile::ServerCertificate, "localhost").unwrap_err();
+            assert!(
+                format!("{refused:?}").contains("CaUsedAsEndEntity"),
+                "{algorithm:?}: {refused:?}"
+            );
         }
     }
 

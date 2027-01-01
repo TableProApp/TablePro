@@ -24,7 +24,8 @@ nonisolated internal enum ClickHouseParameterBinding {
     // A `{p1:String}` parameter is text, so bytes are inlined as `unhex('...')` instead of compared as hex characters,
     // and NULL, which a String parameter cannot hold, is inlined as NULL. Text too long for the URL is written into the
     // statement, which travels in the POST body.
-    static func bind(query: String, parameters: [PluginCellValue]) -> Bound {
+    // A form is what goes in for a value's `?`, around one `?` of its own.
+    static func bind(query: String, parameters: [PluginCellValue], forms: [String]? = nil) -> Bound {
         let escaped = parameters.map { value -> String? in
             guard case .text(let text) = value else { return nil }
             return escapedParameterValue(text)
@@ -71,6 +72,8 @@ nonisolated internal enum ClickHouseParameterBinding {
                 converted.append(unit)
                 continue
             }
+            let form = (forms?[consumed] ?? "?").split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+            converted.append(contentsOf: form[0].utf16)
             if fitsURL, let value = escaped[consumed] {
                 namedCount += 1
                 let name = "p\(namedCount)"
@@ -79,6 +82,7 @@ nonisolated internal enum ClickHouseParameterBinding {
             } else {
                 converted.append(contentsOf: literal(for: parameters[consumed], isInsertData: isInsertData).utf16)
             }
+            converted.append(contentsOf: form[1].utf16)
             consumed += 1
         }
 

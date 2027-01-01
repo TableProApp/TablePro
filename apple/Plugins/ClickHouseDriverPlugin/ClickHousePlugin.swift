@@ -409,7 +409,13 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         parameters: [PluginCellValue],
         context: PluginStatementContext
     ) async throws -> PluginQueryResult {
-        try await runStatement(query, parameters: parameters, readOnly: ClickHouseReadOnlyReason(context))
+        let values = try context.parameterTypeNames.map {
+            try ClickHouseTypedValue.values(parameters, typeNames: $0, server: parsedServerVersion)
+        }
+        return try await runStatement(
+            query, parameters: values?.map(\.parameter) ?? parameters, forms: values?.map(\.sql),
+            readOnly: ClickHouseReadOnlyReason(context)
+        )
     }
 
     // A capped read-only read with no parameters is the bounded stream, which ends on the server one row past the cap.
@@ -441,6 +447,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
     private func runStatement(
         _ query: String,
         parameters: [PluginCellValue],
+        forms: [String]? = nil,
         readOnly: ClickHouseReadOnlyReason?
     ) async throws -> PluginQueryResult {
         let startTime = Date()
@@ -449,7 +456,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
         if parameters.isEmpty {
             result = try await executeRaw(query, queryId: queryId, readOnly: readOnly)
         } else {
-            let bound = ClickHouseParameterBinding.bind(query: query, parameters: parameters)
+            let bound = ClickHouseParameterBinding.bind(query: query, parameters: parameters, forms: forms)
             result = try await executeRawWithParams(bound.query, params: bound.params, queryId: queryId, readOnly: readOnly)
         }
         let executionTime = Date().timeIntervalSince(startTime)
@@ -553,7 +560,7 @@ nonisolated final class ClickHousePluginDriver: PluginDatabaseDriver, @unchecked
             // The server held each of these values, so one that seems not to fit goes back as it was read.
             let write = ClickHouseRowWrites.insert(
                 into: target, columns: columns, values: row, expressions: [], rowIndex: index,
-                bind: { (try? matcher.typed($0, for: $1, rowIndex: index)) ?? ClickHouseRowWrites.BoundCell($0) }
+                bind: { (try? matcher.typed($0, for: $1, rowIndex: index)) ?? ClickHouseTypedValue($0) }
             )
             return (write.statement, write.parameters)
         }

@@ -11,12 +11,42 @@ nonisolated enum ClickHouseCellValue {
     struct Misfit: Error, Equatable {
         let value: String
         let typeName: String
+
+        var shownValue: String { String(value.prefix(100)) }
     }
 
     indirect enum Item {
-        case text(String)
+        // In a list with the range it is written at, quotes included.
+        case text(String, at: Range<String.Index>? = nil)
+        // A list in a Variant or a Dynamic, which the server prints without quotes.
+        case open(String, at: Range<String.Index>? = nil)
         case null
         case list([Item])
+    }
+
+    // The times to put into the text, and what the values of its open types need.
+    private struct Found {
+        let source: String
+        let isInVariant: Bool
+        var times: [(text: String, at: Range<String.Index>?)] = []
+        var open = ClickHouseOpenValue()
+
+        func isWord(_ range: Range<String.Index>?) -> Bool {
+            range.map { source[$0].first != "'" } ?? false
+        }
+
+        mutating func add(_ time: String, at range: Range<String.Index>?, isList: Bool = false) {
+            times.append((range == nil || isList ? time : "'\(time)'", range))
+        }
+    }
+
+    // The texts in quotes in a list whose types are not known.
+    static func quoted(in text: String) -> [String] {
+        text.matches(of: #/'(?:[^'\\]|\\.)*'/#).compactMap {
+            var reader = Reader(String($0.output))
+            guard case .text(let text, _) = reader.quoted() else { return nil }
+            return text
+        }
     }
 
     static func item(_ text: String, of type: ClickHouseCellType) -> Item? {
@@ -24,26 +54,91 @@ nonisolated enum ClickHouseCellValue {
         case .array, .tuple, .map:
             var reader = Reader(text)
             return reader.whole(of: type)
+        case .variant where text.first.map("[({".contains) == true:
+            return .open(text)
         default:
             return .text(text)
         }
     }
 
-    static func misfit(in item: Item, of type: ClickHouseCellType) -> Misfit? {
+    // The text to send for `item`, read from `text`: a date or a time in the form every server reads the same way, and
+    // all else as written.
+    static func sent(
+        _ text: String,
+        as item: Item,
+        of type: ClickHouseCellType,
+        isInVariant: Bool = false
+    ) throws(Misfit) -> (text: String, isBestEffort: Bool, readAs: String?) {
+        if case .text(let value, _) = item, case .moment(let moment) = type.kind {
+            let trimmed = value.trimmingCharacters(in: .whitespaces)
+            switch ClickHouseTimeText(trimmed, in: moment) {
+            case .canonical(let time): return (time, false, nil)
+            case .bestEffort(let time): return (time, true, nil)
+            case nil: throw Misfit(value: trimmed, typeName: type.name)
+            }
+        }
+        var found = Found(source: text, isInVariant: isInVariant)
+        try check(item, of: type, &found)
+        let readAs = try found.open.readAs(type)
+        switch item {
+        case .text, .open: return (found.times.first?.text ?? text, false, readAs)
+        case .null, .list: break
+        }
+        var sent = ""
+        var end = text.startIndex
+        for case (let time, let range?) in found.times {
+            sent += text[end..<range.lowerBound] + time
+            end = range.upperBound
+        }
+        return (sent + text[end...], false, readAs)
+    }
+
+    private static func check(
+        _ item: Item,
+        of type: ClickHouseCellType,
+        _ found: inout Found
+    ) throws(Misfit) {
         switch (item, type.kind) {
         case (.null, _):
-            return type.isNullable ? nil : Misfit(value: "NULL", typeName: type.name)
+            guard type.takesNull else { throw Misfit(value: "NULL", typeName: type.name) }
         case (.list(let items), .array(let element)):
-            return items.lazy.compactMap { misfit(in: $0, of: element) }.first
+            for item in items { try check(item, of: element, &found) }
         case (.list(let items), .tuple(let fields)):
-            return zip(items, fields).lazy.compactMap { misfit(in: $0, of: $1) }.first
+            for (item, field) in zip(items, fields) { try check(item, of: field, &found) }
         case (.list(let items), .map(let key, let value)):
-            return items.enumerated().lazy.compactMap { misfit(in: $1, of: $0.isMultiple(of: 2) ? key : value) }.first
-        case (.text(let text), _):
+            for (index, item) in items.enumerated() {
+                try check(item, of: index.isMultiple(of: 2) ? key : value, &found)
+            }
+        case (.text(let text, let range), .variant(let types)):
+            let time = try found.open.addVariant(text, isList: false, isWord: found.isWord(range), type, types)
+            if let time { found.add(time, at: range) }
+        case (.open(let text, let range), .variant(let types)):
+            let list = try found.open.addVariant(text, isList: true, isWord: false, type, types)
+            if let list { found.add(list, at: range, isList: true) }
+        // A Dynamic column of its own is cast from a String, which keeps its text.
+        case (.text(let text, let range?), .dynamic):
+            found.open.addDynamic(text, isList: false, isWord: found.isWord(range), type)
+        case (.open(let text, _), .dynamic):
+            found.open.addDynamic(text, isList: true, isWord: false, type)
+        case (.text(let text, let range), _):
             let trimmed = text.trimmingCharacters(in: .whitespaces)
-            return fits(trimmed, type.kind) ? nil : Misfit(value: trimmed, typeName: type.name)
-        case (.list, _):
-            return nil
+            if let time = found.isInVariant ? ClickHouseTimeText.printed(text, type) : time(trimmed, type.kind) {
+                found.add(time, at: range)
+            } else if !fits(trimmed, type.kind) {
+                throw Misfit(value: trimmed, typeName: type.name)
+            }
+        case (.list, _), (.open, _):
+            break
+        }
+    }
+
+    private static func time(_ text: String, _ kind: ClickHouseCellType.Kind) -> String? {
+        switch kind {
+        case .date(let range): return ClickHouseTimeText.date(text, in: range)
+        case .moment(let moment):
+            guard case .canonical(let time) = ClickHouseTimeText(text, in: moment) else { return nil }
+            return time
+        default: return nil
         }
     }
 
@@ -52,7 +147,7 @@ nonisolated enum ClickHouseCellValue {
         switch (item, type.kind) {
         case (.null, .float):
             return "null"
-        case (.text(let text), .float(let isDouble)):
+        case (.text(let text, _), .float(let isDouble)):
             let trimmed = text.trimmingCharacters(in: .whitespaces)
             guard !trimmed.contains(where: { "xXpP(".contains($0) }),
                   let wide = Double(trimmed), let narrow = Float(trimmed) else { return nil }
@@ -61,6 +156,9 @@ nonisolated enum ClickHouseCellValue {
             return isDouble ? wide.description : narrow.description
         case (.list(let items), .array(let element)):
             let texts = items.compactMap { floatJSON(of: $0, element) }
+            return texts.count == items.count ? "[\(texts.joined(separator: ","))]" : nil
+        case (.list(let items), .tuple(let fields)) where items.count == fields.count:
+            let texts = zip(items, fields).compactMap { floatJSON(of: $0, $1) }
             return texts.count == items.count ? "[\(texts.joined(separator: ","))]" : nil
         default:
             return nil
@@ -75,11 +173,10 @@ nonisolated enum ClickHouseCellValue {
         case .decimal(let precision, let scale): fitsDecimal(text, precision: precision, scale: scale)
         case .float(let isDouble): fitsFloat(text, isInfinite: isDouble ? Double(text)?.isInfinite : Float(text)?.isInfinite)
         case .brainFloat: fitsFloat(text, isInfinite: Float(text)?.isInfinite)
-        case .date(let range): fitsDate(text, range: range)
-        case .moment(let range, let digits): fitsMoment(text, range: range, fractionDigits: digits)
+        case .date, .moment: false
         case .duration(let digits): fitsDuration(text, fractionDigits: digits)
         case .uuid: fitsUUID(text)
-        case .array, .tuple, .map, .other: true
+        case .array, .tuple, .map, .variant, .dynamic, .other: true
         }
     }
 
@@ -98,6 +195,8 @@ nonisolated enum ClickHouseCellValue {
         let halves = unsigned.split(maxSplits: 1, omittingEmptySubsequences: false) { $0 == "e" || $0 == "E" }
         let parts = halves[0].split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         let written = parts.joined()
+        // The server reads `.`, `-` and `e5` as 0.
+        guard !written.isEmpty else { return text.isEmpty }
         guard isDigits(written[...]), let exponent = halves.count > 1 ? Int(halves[1]) : 0 else { return true }
         let digits = written.drop { $0 == "0" }
         let significant = digits.reversed().drop { $0 == "0" }.count
@@ -108,43 +207,8 @@ nonisolated enum ClickHouseCellValue {
     }
 
     private static func fitsFloat(_ text: String, isInfinite: Bool?) -> Bool {
-        isInfinite != true || !text.contains(where: \.isNumber)
-    }
-
-    private static func fitsDate(_ text: String, range: ClosedRange<String>) -> Bool {
-        if text.count == 8, isDigits(text[...]) {
-            return isDay(text.prefix(4), text.dropFirst(4).prefix(2), text.suffix(2), in: range) ?? true
-        }
-        let (day, time) = dayAndTime(of: text)
-        return fitsDay(day, range: range) && !time.contains { ("1"..."9").contains($0) }
-    }
-
-    private static func fitsMoment(_ text: String, range: ClosedRange<String>, fractionDigits: Int) -> Bool {
-        let (day, time) = dayAndTime(of: text)
-        return fitsDay(day, range: range) && (time.isEmpty || fitsClock(time, hours: 0...23, fractionDigits: fractionDigits))
-    }
-
-    private static func dayAndTime(of text: String) -> (day: Substring, time: Substring) {
-        let parts = text.split(maxSplits: 1) { $0 == " " || $0 == "T" }
-        return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
-    }
-
-    private static func fitsDay(_ text: Substring, range: ClosedRange<String>) -> Bool {
-        let fields = text.split(omittingEmptySubsequences: false) { "-/.".contains($0) }
-        guard fields.count == 3, fields[0].count == 4 else { return true }
-        return isDay(fields[0], fields[1], fields[2], in: range) ?? true
-    }
-
-    private static func isDay(
-        _ year: Substring,
-        _ month: Substring,
-        _ day: Substring,
-        in range: ClosedRange<String>
-    ) -> Bool? {
-        guard [year, month, day].allSatisfy({ $0.count <= 4 && isDigits($0) }),
-              let year = Int(year), let month = Int(month), let day = Int(day) else { return nil }
-        return (1...12).contains(month) && (1...daysInMonth(month, of: year)).contains(day)
-            && range.contains(String(format: "%04d-%02d-%02d", year, month, day))
+        // Before 26.8 the server reads `.` as 0.
+        signAndRest(of: text).rest != "." && (isInfinite != true || !text.contains(where: \.isNumber))
     }
 
     // 26.3 reads any 36 characters.
@@ -157,7 +221,7 @@ nonisolated enum ClickHouseCellValue {
         fitsClock(signAndRest(of: text).rest, hours: 0...999, fractionDigits: fractionDigits)
     }
 
-    private static func fitsClock(_ text: Substring, hours: ClosedRange<Int>, fractionDigits: Int) -> Bool {
+    static func fitsClock(_ text: Substring, hours: ClosedRange<Int>, fractionDigits: Int) -> Bool {
         let halves = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         let fields = halves[0].split(separator: ":", omittingEmptySubsequences: false)
         let fraction = halves.count > 1 ? halves[1] : "0"
@@ -165,14 +229,6 @@ nonisolated enum ClickHouseCellValue {
               let hour = Int(fields[0]) else { return true }
         return hours.contains(hour) && fields.dropFirst().allSatisfy { (Int($0) ?? 60) < 60 }
             && fraction.reversed().drop { $0 == "0" }.count <= fractionDigits
-    }
-
-    private static func daysInMonth(_ month: Int, of year: Int) -> Int {
-        switch month {
-        case 2: (year.isMultiple(of: 4) && !year.isMultiple(of: 100)) || year.isMultiple(of: 400) ? 29 : 28
-        case 4, 6, 9, 11: 30
-        default: 31
-        }
     }
 
     private static func signAndRest(of text: String) -> (isNegative: Bool, rest: Substring) {
@@ -200,6 +256,10 @@ nonisolated private extension ClickHouseCellValue {
             return rest.isEmpty ? item : nil
         }
 
+        mutating func quoted() -> Item? {
+            take("'") ? string() : nil
+        }
+
         private mutating func item(of type: ClickHouseCellType) -> Item? {
             skipSpace()
             switch type.kind {
@@ -210,7 +270,14 @@ nonisolated private extension ClickHouseCellValue {
             case .tuple(let fields):
                 return list(from: "(", to: ")") { $0 < fields.count ? fields[$0] : nil }
             default:
-                return take("'") ? string() : word()
+                let start = rest.startIndex
+                let isOpen = type.isOpen && rest.first.map("[({".unicodeScalars.contains) == true
+                guard let item = isOpen ? nested() : take("'") ? string() : word() else { return nil }
+                switch item {
+                case .text(let text, _): return .text(text, at: start..<rest.startIndex)
+                case .open(let text, _): return .open(text, at: start..<rest.startIndex)
+                case .null, .list: return item
+                }
             }
         }
 
@@ -227,13 +294,43 @@ nonisolated private extension ClickHouseCellValue {
             while let element = type(items.count), let next = item(of: element) {
                 items.append(next)
                 skipSpace()
-                if take(close) { return .list(items) }
-                guard take(separator(items.count)) else { return nil }
+                let next = separator(items.count)
+                if next == ",", take(close) { return .list(items) }
+                guard take(next) else { return nil }
+                // The server takes one comma before the end: `[1,]`, `{'a':1,}`, and `(1,)` for a tuple of one.
+                skipSpace()
+                if next == ",", open != "(" || (items.count == 1 && type(1) == nil), take(close) { return .list(items) }
             }
             return nil
         }
 
-        // Only a number or a date is read further, and neither has an escape.
+        // What a Variant or a Dynamic holds may be a list of its own, which the server prints bare.
+        private mutating func nested() -> Item? {
+            var text = String.UnicodeScalarView()
+            var open: [Unicode.Scalar] = []
+            var quote: Unicode.Scalar?
+            while let scalar = rest.popFirst() {
+                text.append(scalar)
+                switch scalar {
+                case "\\":
+                    guard let escaped = rest.popFirst() else { return nil }
+                    text.append(escaped)
+                case "'", "\"":
+                    quote = quote == nil ? scalar : quote == scalar ? nil : quote
+                case "[" where quote == nil: open.append("]")
+                case "(" where quote == nil: open.append(")")
+                case "{" where quote == nil: open.append("}")
+                case "]" where quote == nil, ")" where quote == nil, "}" where quote == nil:
+                    guard open.popLast() == scalar else { return nil }
+                    if open.isEmpty { return .open(String(text)) }
+                default:
+                    break
+                }
+            }
+            return nil
+        }
+
+        // As the server reads it: `'2024\/02\/30'` is a date too.
         private mutating func string() -> Item? {
             var text = String.UnicodeScalarView()
             while let scalar = rest.popFirst() {
@@ -243,7 +340,13 @@ nonisolated private extension ClickHouseCellValue {
                     text.append(scalar)
                 case "\\":
                     guard let escaped = rest.popFirst() else { return nil }
-                    text.append(contentsOf: [scalar, escaped])
+                    let code = escaped == "x" ? String(String.UnicodeScalarView(rest.prefix(2))) : ""
+                    if let byte = UInt8(code, radix: 16), code.utf8.count == 2 {
+                        rest.removeFirst(2)
+                        text.append(UnicodeScalar(byte))
+                    } else {
+                        text.append(escaped == "0" ? "\0" : escaped)
+                    }
                 default:
                     text.append(scalar)
                 }

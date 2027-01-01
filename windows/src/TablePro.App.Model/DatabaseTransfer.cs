@@ -71,7 +71,7 @@ public sealed class DumpPlan
     }
 
     // Windows refuses these characters in a file name, and drops a dot or a space at either end of the stem.
-    private static string Safe(string name, string fallback)
+    internal static string Safe(string name, string fallback)
     {
         var safe = new string([.. name.Select(c => char.IsControl(c) || RefusedInFileName.Contains(c) ? '_' : c)]);
         var trimmed = safe.Trim().Trim('.').Trim();
@@ -189,6 +189,67 @@ public sealed class SqlImportSummary
             0 => (ElapsedUnit.UnderASecond, 0),
             < 60 => (ElapsedUnit.Seconds, seconds),
             _ => (ElapsedUnit.Minutes, seconds / 60),
+        };
+    }
+}
+
+// The files Back up database and Restore database ask for, and what their failures say, as the Linux app has them.
+public static class FileBackupPlan
+{
+    public static IReadOnlyList<string> Extensions(DatabaseEngine engine)
+    {
+        ArgumentNullException.ThrowIfNull(engine);
+        return [.. engine.FileSuffixes.Select(suffix => "." + suffix)];
+    }
+
+    // Any file too, since a backup can have any name and the core checks what it holds.
+    public static IReadOnlyList<string> OpenFilter(DatabaseEngine engine) => [.. Extensions(engine), "*"];
+
+    // The database's own name and suffix with the date between them.
+    public static string FileName(string? sourcePath, string connectionName, DatabaseEngine engine, DateOnly date, string fallback)
+    {
+        ArgumentNullException.ThrowIfNull(connectionName);
+        ArgumentNullException.ThrowIfNull(fallback);
+        var extensions = Extensions(engine);
+        var own = Path.GetExtension(sourcePath);
+        var extension = extensions.Contains(own, StringComparer.OrdinalIgnoreCase) ? own : extensions[0];
+        var stem = DumpPlan.Safe(Path.GetFileNameWithoutExtension(sourcePath) ?? connectionName, fallback);
+        return $"{stem}-{date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}{extension}";
+    }
+
+    // Null leaves the error to the app's general words: one that names another file is about the database.
+    public static string? BackupErrorKey(CoreError error, string destination)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return (error.Code, error.IoError) switch
+        {
+            (_, FileIoError.ResourceBusy) => "BackupErrorOpenInTablePro",
+            _ when error.Path != destination => null,
+            ("driver.file_not_found", _) => "BackupErrorMissingFolder",
+            ("driver.file_access_denied", _) => "BackupErrorPermissionDenied",
+            (_, FileIoError.StorageFull) => "BackupErrorDiskFull",
+            ("driver.file_io", _) => "BackupErrorNotWritten",
+            _ => null,
+        };
+    }
+
+    // What the restore question says is discarded; none when nothing waits.
+    public static IReadOnlyList<string> RestoreDiscardKeys(bool tableChanges, bool objectChanges) =>
+    [
+        .. tableChanges ? ["RestoreDiscardsTableChanges"] : Array.Empty<string>(),
+        .. objectChanges ? ["RestoreDiscardsObjectChanges"] : Array.Empty<string>(),
+    ];
+
+    public static string? RestoreErrorKey(CoreError error, string source)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return (error.Code, error.IoError) switch
+        {
+            (_, FileIoError.ResourceBusy) => "BackupErrorOpenInTablePro",
+            _ when error.Path != source => null,
+            ("driver.not_a_database", _) => "RestoreErrorNotADatabase",
+            ("driver.file_key_refused", _) => "RestoreErrorKeyRefused",
+            _ => null,
         };
     }
 }

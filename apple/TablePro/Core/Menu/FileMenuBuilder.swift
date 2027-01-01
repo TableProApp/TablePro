@@ -61,6 +61,7 @@ enum FileMenuBuilder {
                 String(localized: "Rename"),
                 action: #selector(WelcomeWindowController.renameConnectionListSelection(_:))
             ),
+            ItemHistoryMenuGroup.item(),
             MenuItemFactory.item(.copyPath, action: #selector(FavoritesNSOutlineView.copyPath(_:)), keyboard: keyboard),
             MenuItemFactory.item(
                 .copyRelativePath,

@@ -1282,3 +1282,118 @@ async fn file_access_is_shared_for_its_file_and_ends_when_a_released_build_moves
     assert_eq!(held(&library).database, "/srv/other.duckdb");
     assert!(!held(&library).allows_file_access());
 }
+
+fn mac_record(kind: &str, port: u16, fields: Value) -> Value {
+    json!({"name": "Shop", "type": kind, "host": "db.internal", "port": port, "database": "", "username": "app",
+        "ssl_config": {"mode": "Disabled", "ca_certificate_path": "", "client_certificate_path": "",
+            "client_key_path": ""},
+        "additional_fields": fields, "future_member": {"kept": true}})
+}
+
+#[tokio::test]
+async fn a_connection_a_mac_made_opens_here_with_the_tls_its_own_fields_ask_for_and_nothing_goes_back() {
+    let field = |id: &str, value: &str| json!([{"id": id, "value": value}]);
+    for (kind, port, fields, opened) in [
+        (
+            "MongoDB",
+            27017,
+            field("mongoUseSrv", "true"),
+            ("mongodb", TlsMode::Require, "app"),
+        ),
+        (
+            "Kafka",
+            9092,
+            field("kafkaSecurityProtocol", "SASL_SSL"),
+            ("kafka", TlsMode::VerifyFull, "app"),
+        ),
+        (
+            "etcd",
+            2379,
+            field("etcdTlsMode", "Required"),
+            ("etcd", TlsMode::Require, "app"),
+        ),
+        (
+            "Elasticsearch",
+            443,
+            field("esHosts", "https://db.internal"),
+            ("elasticsearch", TlsMode::VerifyFull, "app"),
+        ),
+        (
+            "MariaDB",
+            3306,
+            field("awsAuth", "profile"),
+            ("mysql", TlsMode::Require, "app"),
+        ),
+    ] {
+        let server = FakeServer::new();
+        let library = Library::new().await;
+        let windows = library.core_device(&server, "dev_windows").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        mac.connections.put(&id, mac_record(kind, port, fields));
+        mac.sync().await;
+        let written = stored_personal(&server, "connection", &id).unwrap().fields;
+
+        let first = windows.sync().await.pushed;
+        let without_base = library
+            .core_device(&server, "dev_windows_again")
+            .await
+            .sync()
+            .await
+            .pushed;
+        let saved = held(&library);
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| saved.name = "Shop 2".to_owned())
+            .unwrap();
+        windows.sync().await;
+
+        assert_eq!(
+            (saved.driver_id.as_str(), saved.tls.mode, saved.username.as_str()),
+            opened,
+            "{kind}"
+        );
+        assert_eq!((first, without_base), (0, 0), "{kind}");
+        let mut renamed = written.unwrap();
+        renamed["name"] = json!("Shop 2");
+        assert_eq!(
+            stored_personal(&server, "connection", &id).unwrap().fields,
+            Some(renamed),
+            "{kind}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn tls_chosen_here_reaches_the_field_the_mac_reads() {
+    for (kind, port, was, now) in [
+        ("etcd", 2379, ("etcdTlsMode", "Disabled"), "VerifyIdentity"),
+        ("Kafka", 9092, ("kafkaSecurityProtocol", "SASL_PLAINTEXT"), "SASL_SSL"),
+    ] {
+        let server = FakeServer::new();
+        let library = Library::new().await;
+        let windows = library.core_device(&server, "dev_windows").await;
+        let mac = Device::new(&server, "dev_mac").await;
+        let id = uuid_id(Uuid::from_u128(CONNECTION));
+        mac.connections
+            .put(&id, mac_record(kind, port, json!([{"id": was.0, "value": was.1}])));
+        mac.sync().await;
+        windows.sync().await;
+
+        library
+            .store
+            .update_blocking(Uuid::from_u128(CONNECTION), |saved| {
+                saved.tls.mode = TlsMode::VerifyFull
+            })
+            .unwrap();
+        windows.sync().await;
+
+        let fields = stored_personal(&server, "connection", &id).unwrap().fields.unwrap();
+        assert_eq!(
+            fields["additional_fields"],
+            json!([{"id": was.0, "value": now}]),
+            "{kind}"
+        );
+        assert_eq!(fields["type"], json!(kind));
+    }
+}

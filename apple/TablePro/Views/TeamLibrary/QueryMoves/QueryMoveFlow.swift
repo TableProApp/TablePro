@@ -72,7 +72,12 @@ internal final class QueryMoveFlow {
         let createsKeys = library.writableTeams.contains { $0.id == request.to.teamID && $0.createsKeys }
         let isConfirmed = await presenter.confirm(
             QueryMoveText.question(request, names: names),
-            QueryMoveText.consequence(request, createsKeys: createsKeys, names: names),
+            QueryMoveText.consequence(
+                request,
+                createsKeys: createsKeys,
+                leavesVersions: request.from.teamID.map(library.historyVaultIDs.contains) ?? false,
+                names: names
+            ),
             String(localized: "Move"),
             window
         )

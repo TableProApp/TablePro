@@ -12,18 +12,31 @@ nonisolated struct ClickHouseCellType {
         case float(isDouble: Bool)
         case brainFloat
         case date(ClosedRange<String>)
-        case moment(ClosedRange<String>, fractionDigits: Int)
+        case moment(Moment)
         case duration(fractionDigits: Int)
         case uuid
         case array(ClickHouseCellType)
         case map(ClickHouseCellType, ClickHouseCellType)
         case tuple([ClickHouseCellType])
+        case variant([ClickHouseCellType])
+        case dynamic
         case other
     }
 
+    struct Moment {
+        let days: ClosedRange<String>
+        let fractionDigits: Int
+        // A DateTime, which holds the seconds since 1970 that fit 32 bits.
+        var isSeconds = false
+        var zone: TimeZone?
+    }
+
+    // As the table has it, and without the wrappers.
+    let declared: String
     let name: String
     let isNullable: Bool
     let kind: Kind
+    let insertsTypesInMaps: Bool
 
     init(_ declared: String, server: ClickHouseServerVersion?) {
         var name = declared.trimmingCharacters(in: .whitespaces)
@@ -33,17 +46,54 @@ nonisolated struct ClickHouseCellType {
             isNullable = isNullable || wrapper == "Nullable"
             name = inner
         }
+        self.declared = declared
         self.name = name
         self.isNullable = isNullable
         kind = Self.kind(of: name, server: server)
+        insertsTypesInMaps = server?.isAtLeast(major: 26, minor: 8) ?? true
+    }
+
+    // In a list. A Variant and a Dynamic hold NULL without a Nullable.
+    var takesNull: Bool {
+        switch kind {
+        case .variant, .dynamic: true
+        default: isNullable
+        }
+    }
+
+    // Its values may be lists, which the type does not tell.
+    var isOpen: Bool {
+        switch kind {
+        case .variant, .dynamic, .other: true
+        default: false
+        }
     }
 
     var holdsFloats: Bool {
         switch kind {
         case .float: true
         case .array(let element): element.holdsFloats
+        case .tuple(let fields): !fields.isEmpty && fields.allSatisfy(\.holdsFloats)
         default: false
         }
+    }
+
+    // A Variant or a Dynamic, whose type the server picks from the text.
+    var holdsGuessedTypes: Bool {
+        switch kind {
+        case .variant, .dynamic: true
+        case .array(let element): element.holdsGuessedTypes
+        case .map(let key, let value): key.holdsGuessedTypes || value.holdsGuessedTypes
+        case .tuple(let fields): fields.contains(where: \.holdsGuessedTypes)
+        default: false
+        }
+    }
+
+    // The server's own reader of free text, and never by a setting as its casts are.
+    var bestEffortCall: String {
+        let isPrecise = name.hasPrefix("DateTime64")
+        let arguments = Self.call(name)?.arguments ?? (isPrecise ? ["3"] : [])
+        return "parseDateTime\(isPrecise ? "64" : "")BestEffort(\((["?"] + arguments).joined(separator: ", ")))"
     }
 
     // The first value past the range, by the bits that hold its magnitude.
@@ -58,9 +108,9 @@ nonisolated struct ClickHouseCellType {
     private static func kind(of name: String, server: ClickHouseServerVersion?) -> Kind {
         func inner(_ name: String) -> ClickHouseCellType { ClickHouseCellType(name, server: server) }
         // Measured on 26.3 and 26.8: the older one moves a date past its range to the end of it.
-        func years(widenedIn release: Int) -> ClosedRange<String> {
+        func years(widenedIn release: Int, from first: String) -> ClosedRange<String> {
             let isWide = server?.isAtLeast(major: 26, minor: release) ?? true
-            return isWide ? "0000-01-01"..."9999-12-31" : "1900-01-01"..."2299-12-31"
+            return isWide ? first..."9999-12-31" : "1900-01-01"..."2299-12-31"
         }
         let (base, arguments) = call(name) ?? (name, [])
         let numbers = arguments.compactMap { Int($0) }
@@ -71,15 +121,27 @@ nonisolated struct ClickHouseCellType {
         case "Float32": return .float(isDouble: false)
         case "BFloat16": return .brainFloat
         case "Date": return .date("1970-01-01"..."2149-06-06")
-        case "Date32": return .date(years(widenedIn: 8))
-        case "DateTime": return .moment("1970-01-01"..."2106-02-07", fractionDigits: 0)
-        case "DateTime64": return .moment(years(widenedIn: 7), fractionDigits: numbers.first ?? 3)
+        case "Date32": return .date(years(widenedIn: 8, from: "0000-01-01"))
+        case "DateTime":
+            // The days both ends fall on in any zone.
+            return .moment(Moment(
+                days: "1969-12-31"..."2106-02-07",
+                fractionDigits: 0,
+                isSeconds: true,
+                zone: arguments.first.flatMap { TimeZone(identifier: $0.trimmingCharacters(in: ["'"])) }
+            ))
+        // The year 0 is stored as 1970 or as this year (measured on 26.8).
+        case "DateTime64":
+            return .moment(Moment(days: years(widenedIn: 7, from: "0001-01-01"), fractionDigits: numbers.first ?? 3))
         case "Time": return .duration(fractionDigits: 0)
         case "Time64": return .duration(fractionDigits: numbers.first ?? 3)
         case "UUID": return .uuid
         case "Array": return arguments.first.map { .array(inner($0)) } ?? .other
         case "Map": return arguments.count == 2 ? .map(inner(arguments[0]), inner(arguments[1])) : .other
         case "Tuple": return .tuple(arguments.map { inner(withoutFieldName($0)) })
+        case "Variant": return .variant(arguments.map(inner))
+        case "Dynamic": return .dynamic
+        case "Nested": return .array(inner("Tuple(\(arguments.joined(separator: ", ")))"))
         case "Point": return .tuple([inner("Float64"), inner("Float64")])
         case "Ring", "LineString": return .array(inner("Point"))
         case "Polygon", "MultiLineString": return .array(inner("Ring"))

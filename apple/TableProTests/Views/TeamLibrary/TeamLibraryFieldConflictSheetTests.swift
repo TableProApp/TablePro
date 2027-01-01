@@ -16,6 +16,26 @@ import Testing
 struct TeamLibraryFieldConflictSheetTests {
     private typealias Presentation = TeamLibraryFieldConflictPresentation
 
+    @Test("The known fields of each kind are the ones the core's schema has, since a restore keeps every other field", arguments: [
+        ("library_connection", "LIBRARY_CONNECTION"), ("library_query", "LIBRARY_QUERY"), ("library_folder", "LIBRARY_FOLDER")
+    ])
+    func knownFieldsAreTheCores(kind: String, constant: String) throws {
+        var root = URL(fileURLWithPath: #filePath)
+        while root.lastPathComponent != "apple", root.path != "/" {
+            root = root.deletingLastPathComponent()
+        }
+        let file = root.deletingLastPathComponent().appendingPathComponent("core/crates/records/src/schema/team.rs")
+        let schema = try String(contentsOf: file, encoding: .utf8)
+        let start = try #require(schema.range(of: "pub const \(constant): &[Field] = &["))
+        let end = try #require(schema.range(of: "\n];", range: start.upperBound..<schema.endIndex))
+        let fields = schema[start.upperBound..<end.lowerBound]
+            .matches(of: /(?:field|placed)\(\s*"([^"]+)"/)
+            .map { String($0.output.1) }
+
+        #expect(fields.count >= 3)
+        #expect(Presentation.knownOrder(of: kind).sorted() == fields.sorted())
+    }
+
     @Test("Only the fields both sides changed show, in the editor's order, with the SQL as code")
     func queryConflictShowsTheContestedFields() {
         let presentation = Presentation(

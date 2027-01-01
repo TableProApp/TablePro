@@ -141,6 +141,7 @@ impl ConnectionStore {
             secrets_to_delete: Lenient::default(),
             store: Some(StoreIdentity::fresh()),
             file_access_kept: true,
+            names: self.inner.names,
         };
         self.commit_as(&mut state, document, Reported::ToCaller)?;
         Ok(Rebuilt {

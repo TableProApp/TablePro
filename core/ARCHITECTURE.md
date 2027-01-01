@@ -279,16 +279,18 @@ A CA file works only with `VerifyFull` and `Strict`. With `Require` the connecti
 | PostgreSQL | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
 | ClickHouse | The system store (rustls-platform-verifier), plus the CA file | Yes, as the login, with no password sent | The rustls error |
 | libSQL | The system store (rustls-platform-verifier), plus the CA file | Yes, beside the token | The rustls error |
-| MySQL, MariaDB | The system store and the CA file as one PEM bundle (`tablepro_net::tls::ca_bundle_pem`), plus the Mozilla roots compiled into sqlx | Yes | The rustls error |
+| MySQL, MariaDB | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
 | Redis | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
-| MongoDB, direct | The system store and the CA file as one PEM bundle (`ca_bundle_pem`), written to a private file the mongodb crate reads once as its only roots | Yes | The rustls error |
-| MongoDB, through SSH | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
-| SQL Server | The system store (loaded by tiberius), plus the CA file | No | rustls's message text, because tiberius keeps nothing else |
+| MongoDB, through SSH, or one host with a CA file | The system store (rustls-platform-verifier), plus the CA file | Yes | The rustls error |
+| MongoDB, otherwise | The system store and the CA file as one PEM bundle (`tablepro_net::tls::ca_bundle_pem`), written to a private file the mongodb crate reads once as its only roots | Yes | The rustls error |
+| SQL Server | The system store (rustls-platform-verifier), plus the CA file | No | rustls's message text, because tiberius keeps nothing else |
 | Oracle | The system store (rustls-platform-verifier), plus the CA file, checked against the server name and not the relay's address | Yes, beside the password | The rustls error |
 | Cassandra, ScyllaDB | The system store (rustls-platform-verifier), plus the CA file, checked against the server name and not the relay's address (`FixedNameVerifier`) | Yes, with the password login | The rustls error |
 | SAP HANA | In its helper program (`apple/Native/HanaBridge/internal/hana/tls.go`): the system store, or only the CA file if there is one | Yes | The helper's answer |
 | SQLite | No TLS | | |
 | DuckDB | No TLS | | |
+
+A server whose own certificate is in the CA file is trusted, even when the certificate is marked as an authority, as `openssl req -x509` marks one. Only MongoDB with other hosts, a replica set or a seed list refuses that one ([0169](docs/decisions/0169-every-driver-checks-a-server-with-the-core-s-verifier.md)).
 
 Except on SAP HANA, a CA file adds to the trusted roots and doesn't replace them, and TLS is rustls with aws-lc-rs ([Linux 0009](../linux/docs/decisions/0009-crypto-provider-and-sources.md)). What each TLS failure means: [docs/error-handling.md](docs/error-handling.md#tlsfailure-and-its-remedies).
 

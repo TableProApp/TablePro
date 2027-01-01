@@ -824,7 +824,7 @@ mod tests {
             ("duckdb", "DuckDB"),
             ("etcd", "etcd"),
             ("influxdb", "InfluxDB"),
-            ("kafka", "Apache Kafka"),
+            ("kafka", "Kafka"),
             ("libsql", "libSQL"),
             ("memcached", "Memcached"),
             ("mongodb", "MongoDB"),

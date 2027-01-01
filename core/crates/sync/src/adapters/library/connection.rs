@@ -13,8 +13,8 @@ use tablepro_core::{
 use tablepro_records::cloudkit::library::{color_name, icon_for_symbol, symbol_for_icon};
 use tablepro_records::schema::{core_driver, opens_a_file, wire_type};
 use tablepro_storage::{
-    ConnectionDetails, ConnectionOrigin, DeviceOnly, KnownOrigin, SavedConnection, SavedSshConfig, SshProfile,
-    login_mode_of,
+    ConnectionDetails, ConnectionOrigin, DeviceOnly, EngineNames, KnownOrigin, SavedConnection, SavedSshConfig,
+    SshProfile, login_mode_of,
 };
 use uuid::Uuid;
 
@@ -82,6 +82,13 @@ pub enum DriverNames {
 }
 
 impl DriverNames {
+    pub(super) fn engine_names(self) -> EngineNames {
+        match self {
+            Self::Mac => EngineNames::Mac,
+            Self::Core => EngineNames::Core,
+        }
+    }
+
     fn wire_name(self, saved: &SavedConnection) -> &str {
         let driver = saved.driver_id.as_str();
         match self {
@@ -521,7 +528,7 @@ pub(super) fn model(id: Uuid, fields: &Value, held: Option<Held<'_>>, names: Dri
         keep(&mut saved, &mut favorite, fields, held, names);
     }
     saved.open_mac_file();
-    saved.open_libsql_server();
+    saved.open_recorded_server(names.engine_names());
     (saved, favorite)
 }
 

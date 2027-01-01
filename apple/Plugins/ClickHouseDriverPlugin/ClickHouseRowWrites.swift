@@ -81,7 +81,7 @@ nonisolated enum ClickHouseRowWrites {
         defaults: Set<Int> = [],
         serverOwned: Set<String> = [],
         rowIndex: Int,
-        bind: (_ value: PluginCellValue, _ column: String) throws -> BoundCell
+        bind: (_ value: PluginCellValue, _ column: String) throws -> ClickHouseTypedValue
     ) rethrows -> PluginRowWrite {
         var names: [String] = []
         var placeholders: [String] = []
@@ -180,16 +180,6 @@ nonisolated enum ClickHouseRowWrites {
         )
     }
 
-    struct BoundCell {
-        let sql: String
-        let parameter: PluginCellValue
-
-        init(_ parameter: PluginCellValue, sql: String = "?") {
-            self.sql = sql
-            self.parameter = parameter
-        }
-    }
-
     // Swift's String equality is canonical, so "é" and "e\u{301}" are equal here and different rows to ClickHouse.
     enum ExactCell: Equatable {
         case null
@@ -227,26 +217,18 @@ nonisolated extension ClickHouseRowWrites {
             return row
         }
 
-        func typed(_ value: PluginCellValue, for column: String, rowIndex: Int) throws -> BoundCell {
-            let type = ClickHouseCellType(declaredType(of: column), server: server)
-            guard case .text(let text) = value, let item = ClickHouseCellValue.item(text, of: type) else {
-                return BoundCell(value)
-            }
-            if let misfit = ClickHouseCellValue.misfit(in: item, of: type) {
+        func typed(_ value: PluginCellValue, for column: String, rowIndex: Int) throws -> ClickHouseTypedValue {
+            do {
+                return try ClickHouseTypedValue(value, for: ClickHouseCellType(declaredType(of: column), server: server))
+            } catch {
                 throw PluginRowWriteRefusal(
                     rowIndex: rowIndex,
                     reason: String(
                         format: String(localized: "%1$@ does not fit the type %2$@ in the column %3$@."),
-                        String(misfit.value.prefix(100)), misfit.typeName, column
+                        error.shownValue, error.typeName, column
                     )
                 )
             }
-            // Up to 26.3 a cast rounds some very large and very small floats.
-            if type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) {
-                return BoundCell(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")
-            }
-            // Into a Nullable type the server casts text it cannot read as NULL. Into the type inside, it fails.
-            return type.isNullable && type.name != "String" ? BoundCell(value, sql: "CAST(? AS \(type.name))") : BoundCell(value)
         }
 
         func predicate(for row: [PluginCellValue], rowIndex: Int) throws -> (sql: String, parameters: [PluginCellValue]) {
@@ -302,9 +284,9 @@ nonisolated extension ClickHouseRowWrites {
             )
         }
 
-        // The grid read every value as the server's text, and a JSON value or a NaN compares equal only as text. The
-        // server takes `toString` of a DateTime for ascending even where the clock goes back, and then skips granules
-        // that hold a match (measured on 24.8, 25.8 and 26.3). `concat` keeps it away from the sorting key.
+        // The grid read every value as the server's text, and a JSON value, a NaN or a Variant compares equal only as
+        // text. The server takes `toString` of a DateTime for ascending even where the clock goes back, and then skips
+        // granules that hold a match (measured on 24.8, 25.8 and 26.3). `concat` keeps it away from the sorting key.
         func loadedForm(of column: String) -> String {
             let quoted = clickHouseQuotedIdentifier(column)
             let type = typeName(of: column)
@@ -313,15 +295,12 @@ nonisolated extension ClickHouseRowWrites {
         }
 
         // The value typed is compared as the column stores it, read by the server: 1.50 is the 1.5 a float holds, NaN
-        // the nan it holds, and JSON key order and spacing do not count. A String does not cast to a Map, which
-        // compares as typed (measured on 25.8).
-        func storedMatch(of column: String, _ bound: BoundCell) -> String {
+        // the nan it holds, and JSON key order and spacing do not count.
+        func storedMatch(of column: String, _ bound: ClickHouseTypedValue) -> String {
             let quoted = clickHouseQuotedIdentifier(column)
             guard bound.sql == "?" else { return "toString(\(quoted)) = toString(\(bound.sql))" }
             let declared = declaredType(of: column)
-            guard !declared.isEmpty, !ClickHousePluginDriver.unwrapTypeWrappers(declared).hasPrefix("Map(") else {
-                return "\(quoted) = ?"
-            }
+            guard !declared.isEmpty else { return "\(quoted) = ?" }
             return "toString(\(quoted)) = toString(CAST(? AS \(declared)))"
         }
 
@@ -339,8 +318,9 @@ nonisolated extension ClickHouseRowWrites {
             type.hasPrefix("AggregateFunction(")
         }
 
-        static func matchesAsText(_ type: String) -> Bool {
-            isDocument(type) || type == "BFloat16" || ClickHouseCellType(type, server: nil).holdsFloats
+        static func matchesAsText(_ name: String) -> Bool {
+            let type = ClickHouseCellType(name, server: nil)
+            return isDocument(name) || name == "BFloat16" || type.holdsFloats || type.holdsGuessedTypes
         }
 
         static func isDocument(_ type: String) -> Bool {

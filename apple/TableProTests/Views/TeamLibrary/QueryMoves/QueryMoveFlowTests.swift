@@ -488,6 +488,19 @@ struct QueryMoveFlowTests {
         #expect(text.hasSuffix(sentence ?? "12 queries go with the folder."))
     }
 
+    @Test("A move out of a vault that keeps versions says they stay there")
+    func versionsStay() {
+        let names = QueryMoveText.Names { _ in "Acme" }
+        let query = Self.request([QueryMoveFixture.item("q1", .query, count: 0)])
+        let folder = Self.request([QueryMoveFixture.item("f1", .folder, count: 2)])
+
+        #expect(QueryMoveText.consequence(query, createsKeys: false, leavesVersions: true, names: names)
+            .contains("Its earlier versions stay in"))
+        #expect(QueryMoveText.consequence(folder, createsKeys: false, leavesVersions: true, names: names)
+            .contains("Their earlier versions stay in"))
+        #expect(!QueryMoveText.consequence(query, createsKeys: false, names: names).contains("versions"))
+    }
+
     @Test("Someone who isn't the owner is sent to the owner for keys, and everyone reads words about a move")
     func reasonsFitTheReader() {
         let owner = QueryMoveText.reason(code: "sync.team_library.no_team_key", isOwner: true)

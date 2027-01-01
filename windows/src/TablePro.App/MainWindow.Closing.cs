@@ -271,6 +271,7 @@ public sealed partial class MainWindow
         _workbench.LibraryChanged -= OnLibraryChanged;
         _workbench.LibraryPulled -= OnLibraryChanged;
         _workbench.TeamLibraryChanged -= OnTeamLibraryChanged;
+        _workbench.TeamVaults.Changed -= OnVaultsChanged;
         _workbench.ProjectChanged -= OnProjectChanged;
         _workbench.ScopeChanged -= OnProjectChanged;
         _workbench.ScopeReadFailed -= OnScopeReadFailed;
