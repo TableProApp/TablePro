@@ -8,19 +8,28 @@ struct ClickHouseHTTPChunksTests {
     func keepsGoingForAReaderThatKeepsUp() {
         var backlog = Backlog()
         for _ in 0 ..< 1_000 {
-            #expect(!backlog.received(85_000))
-            #expect(!backlog.finishedReading(85_000))
+            let pauses = backlog.received(85_000)
+            let resumes = backlog.finishedReading(85_000)
+            #expect(!pauses)
+            #expect(!resumes)
         }
     }
 
     @Test("A download pauses once for a reader far behind, and goes on when it has caught up")
     func pausesFarBehind() {
         var backlog = Backlog()
-        #expect(!backlog.received(Backlog.pauseByteCount - 1))
-        #expect(backlog.received(1))
-        #expect(!backlog.received(100))
-        #expect(!backlog.finishedReading(Backlog.pauseByteCount - Backlog.resumeByteCount))
-        #expect(backlog.finishedReading(100))
-        #expect(!backlog.finishedReading(Backlog.resumeByteCount))
+        let pauses = [
+            backlog.received(Backlog.pauseByteCount - 1),
+            backlog.received(1),
+            backlog.received(100)
+        ]
+        #expect(pauses == [false, true, false])
+
+        let resumes = [
+            backlog.finishedReading(Backlog.pauseByteCount - Backlog.resumeByteCount),
+            backlog.finishedReading(100),
+            backlog.finishedReading(Backlog.resumeByteCount)
+        ]
+        #expect(resumes == [false, true, false])
     }
 }
