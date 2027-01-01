@@ -154,12 +154,6 @@ impl LiveSession {
         Some(self.going.last.filter(|_| !at_once).map_or(0, |last| last + every))
     }
 
-    pub(super) fn adoption_at(&self) -> Option<Millis> {
-        let adopting = self.adopting.as_ref().filter(|adopting| !adopting.conflict)?;
-        let has_seen_the_last = adopting.last == 0 || (adopting.last <= self.text.position() && self.text.matched());
-        has_seen_the_last.then_some(adopting.at)
-    }
-
     // Its place is in a numbered text, so none goes out while typing of ours has no number.
     fn cursor_at(&self) -> Option<Millis> {
         if self.cursor.gone || self.text.delivery() != Delivery::UpToDate || self.sending.is_some() {

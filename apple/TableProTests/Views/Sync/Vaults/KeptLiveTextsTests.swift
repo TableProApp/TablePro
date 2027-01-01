@@ -10,7 +10,7 @@ import Testing
 
 @MainActor
 struct KeptLiveTextsTests {
-    private static let lost = UnsentLiveTextInfo(vault: "v1", queryId: "q1", text: "\n  select 1\nfrom t", vaultLost: true)
+    private static let lost = UnsentLiveTextInfo(vault: "v1", queryId: "q1", text: "\n  select 1\nfrom t", blocked: .vaultLost)
 
     private func library(_ texts: [UnsentLiveTextInfo]) async throws -> TeamLibraryFixture {
         let engine = FakeTeamLibraryEngine()
@@ -20,12 +20,17 @@ struct KeptLiveTextsTests {
         return fixture
     }
 
-    @Test("Only text of a vault this account lost is offered; the rest still goes out")
+    @Test("Each text that can't go out any more is offered with its reason; the rest still goes out")
     func lists() async throws {
-        let waiting = UnsentLiveTextInfo(vault: "v2", queryId: "q2", text: "select 2", vaultLost: false)
-        let fixture = try await library([Self.lost, waiting])
-        #expect(fixture.library.keptLiveTexts == [Self.lost])
-        #expect(await fixture.library.unsentLiveTextCount() == 2)
+        let reasons: [LiveTextBlockInfo] = [.vaultLost, .readOnly, .turnedOff, .queryDeleted]
+        let blocked = reasons.enumerated().map { index, reason in
+            UnsentLiveTextInfo(vault: "v1", queryId: "q\(index)", text: "select \(index)", blocked: reason)
+        }
+        let waiting = UnsentLiveTextInfo(vault: "v2", queryId: "waits", text: "select 2", blocked: nil)
+        let fixture = try await library(blocked + [waiting])
+        #expect(fixture.library.keptLiveTexts == blocked)
+        #expect(Set(reasons.map(KeptLiveTextsModel.reason)).count == reasons.count)
+        #expect(await fixture.library.unsentLiveTextCount() == 5)
         #expect(KeptLiveTextsModel.title(Self.lost) == "select 1")
     }
 

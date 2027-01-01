@@ -57,7 +57,7 @@ extension MainContentCoordinator {
             guard await AlertHelper.confirm(
                 title: String(format: String(localized: "Start Over With “%@”?"), name),
                 message: String(
-                    localized: "Editing together ends for everyone who has this query open. Each of them keeps the text in their tab."
+                    localized: "Everyone who has this query open goes on from the text in their tab. If nobody has, editing together starts again from the saved query, and what wasn't saved is lost."
                 ),
                 confirmButton: String(localized: "Start Over"),
                 window: contentWindow

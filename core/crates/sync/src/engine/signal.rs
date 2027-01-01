@@ -278,6 +278,8 @@ async fn pass_on(signal: &ChangeSignal, stop: &StopSignal) {
 enum Ended {
     // Another query is to be followed, which takes a new stream.
     Follows,
+    // One of these may be the reason, and the rest of the app needs a stream all the same.
+    QueriesRefused(Vec<QueryPlace>),
     Closed(CloseReason),
     Lost,
     NotOpened(NoStream),
@@ -296,6 +298,7 @@ impl Listener {
     async fn run(self) {
         let mut failures = RETRY;
         let mut replaced = false;
+        let mut refused: Option<Vec<QueryPlace>> = None;
         let mut open_at = Instant::now();
         loop {
             self.allowed().await;
@@ -317,14 +320,21 @@ impl Listener {
                     open_at = Instant::now() + draw(ALONE);
                     continue;
                 }
-                ended = self.hear() => ended,
+                ended = self.hear(refused.as_deref()) => ended,
             };
+            refused = None;
             if lasted {
                 failures.succeeded();
             }
             let now = Instant::now();
             let (poll_in, reopen_in, floor_ms) = match &ended {
                 Ended::Follows => {
+                    open_at = now;
+                    continue;
+                }
+                Ended::QueriesRefused(queries) => {
+                    tracing::debug!("no sync event stream for these queries");
+                    refused = Some(queries.clone());
                     open_at = now;
                     continue;
                 }
@@ -413,27 +423,32 @@ impl Listener {
         }
     }
 
-    // A stream that follows more than it has to stays, since each new one is a read of every log and a pass.
-    async fn follows_another(&self, open: &[QueryPlace]) {
+    // A stream that follows more than it has to stays, since each new one is a read of every log and a pass. One that
+    // follows none of `open` is for as long as all of them are wanted.
+    async fn follows_another(&self, open: &[QueryPlace], follows: bool) {
         let changed = |wanted: &Vec<QueryPlace>| {
-            let nobody_any_more = wanted.is_empty() && !open.is_empty();
-            nobody_any_more || wanted.iter().any(|query| !open.contains(query))
+            let fewer = wanted.len() < open.len() && (wanted.is_empty() || !follows);
+            fewer || wanted.iter().any(|query| !open.contains(query))
         };
         if self.followed.clone().wait_for(changed).await.is_err() {
             std::future::pending::<()>().await;
         }
     }
 
-    // One stream from its request to its end, and whether it held long enough to count as one that works.
-    async fn hear(&self) -> (Ended, bool) {
+    // One stream from its request to its end, and whether it held long enough to count as one that works. It follows
+    // no query while the wanted ones are those `refused`.
+    async fn hear(&self, refused: Option<&[QueryPlace]>) -> (Ended, bool) {
         let wanted = self.followed.borrow().clone();
         let follow = match &self.live {
-            Some(live) => live.asks(&wanted).await,
-            None => None,
+            Some(live) if refused != Some(wanted.as_slice()) => live.asks(&wanted).await,
+            _ => None,
         };
         let follows = follow.is_some();
         let mut stream = match self.transport.events(FIRST_COMMENT, follow).await {
             Ok(stream) => stream,
+            Err(NoStream::Refused(error)) if follows && self.signal.0.gate.borrow().in_front && is_final(&error) => {
+                return (Ended::QueriesRefused(wanted), false);
+            }
             Err(none) => return (Ended::NotOpened(none), false),
         };
         tracing::debug!(follows, "sync event stream opened");
@@ -449,7 +464,7 @@ impl Listener {
             let event = tokio::select! {
                 biased;
                 event = self.next(stream.as_mut()) => event,
-                () = self.follows_another(&wanted) => break Ended::Follows,
+                () = self.follows_another(&wanted, follows) => break Ended::Follows,
             };
             match event {
                 Some(ServerEvent::Comment) => {}
@@ -484,6 +499,23 @@ impl Listener {
                 return None;
             }
         }
+    }
+}
+
+// Whether it is an answer about what was asked, and not about the sign-in, the device's row or the moment.
+fn is_final(error: &TransportError) -> bool {
+    match error {
+        TransportError::NotFound
+        | TransportError::SeatRequired
+        | TransportError::FeatureRequired
+        | TransportError::LicenseExpired
+        | TransportError::Vault(_)
+        | TransportError::DeviceNotApproved
+        | TransportError::InteractiveSignInRequired
+        | TransportError::StepUpRequired(_)
+        | TransportError::ValidationFailed => true,
+        TransportError::Server { status, .. } => (400..500).contains(status),
+        _ => false,
     }
 }
 
@@ -548,3 +580,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "signal_follow_tests.rs"]
+mod follow_tests;

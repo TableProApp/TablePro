@@ -46,7 +46,7 @@ pub use legacy::{
 };
 pub use live::{
     LiveEditInfo, LivePersonInfo, LivePhaseInfo, LiveQueryListener, LiveRangeInfo, LiveSelectionInfo, LiveStateInfo,
-    LiveStepInfo, LiveTakenInfo, LiveUndoStepTag, UnsentLiveTextInfo, VaultLiveQuery,
+    LiveStepInfo, LiveTakenInfo, LiveTextBlockInfo, LiveUndoStepTag, UnsentLiveTextInfo, VaultLiveQuery,
 };
 pub use query_moves::{
     QueryCopyInfo, QueryMoveInfo, QueryMoveKeepTag, QueryMoveSeenArg, QueryMoveStateTag, QueryMoveStatusInfo,

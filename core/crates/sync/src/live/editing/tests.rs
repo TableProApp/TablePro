@@ -26,6 +26,7 @@ const SAVED: &str = "SELECT 1";
 fn texts(tab: &str) -> OpenTexts<'_> {
     OpenTexts {
         saved: SAVED,
+        change_tag: "first",
         waiting: None,
         tab,
     }
@@ -83,6 +84,10 @@ struct Server {
     calls: Mutex<Vec<(u128, &'static str)>>,
     offline: Mutex<HashSet<u128>>,
     refuses: Mutex<Option<NotTaken>>,
+    // Who gets no answer to a batch.
+    hangs: Mutex<HashSet<u128>>,
+    // What the next join says is the log's last number, as if the rest came right after it.
+    joins_at: Mutex<Option<u64>>,
 }
 
 impl Server {
@@ -94,6 +99,8 @@ impl Server {
             calls: Mutex::default(),
             offline: Mutex::default(),
             refuses: Mutex::default(),
+            hangs: Mutex::default(),
+            joins_at: Mutex::default(),
         });
         server.new_key(1);
         server
@@ -167,6 +174,13 @@ impl Server {
         let mut log = self.log.lock().unwrap();
         let log = log.as_mut().unwrap();
         log.ended = log.sessions.keys().copied().collect();
+    }
+
+    fn end_session(&self, device: &Device) {
+        let mut log = self.log.lock().unwrap();
+        let log = log.as_mut().unwrap();
+        let theirs = log.sessions.iter().filter(|(_, of)| of.0.as_u128() == device.id);
+        log.ended.extend(theirs.map(|(session, _)| *session));
     }
 
     fn count(&self, device: &Device, call: &str) -> usize {
@@ -250,7 +264,13 @@ impl LiveTransport for Wire {
         Ok(Joined {
             name: log.name,
             state,
-            number: log.batches.len() as u64,
+            number: self
+                .server
+                .joins_at
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap_or(log.batches.len() as u64),
             mark: 0,
             had_ended,
         })
@@ -295,6 +315,9 @@ impl LiveTransport for Wire {
         _: &DpopKey,
     ) -> Result<(EpochId, u64), NotTaken> {
         self.call("send")?;
+        if self.server.hangs.lock().unwrap().contains(&self.id) {
+            std::future::pending::<()>().await;
+        }
         self.with(log, Some(session), |log| {
             let head = batch.head(AccountId(Uuid::from_u128(self.id)), session);
             let repeat = log
@@ -454,7 +477,11 @@ impl Device {
     }
 
     async fn open(&self, server: &Server, text: &str) -> Editor {
-        let query = self.editing.open(place(), texts(text), Arc::new(Silent)).await.unwrap();
+        self.open_with(server, texts(text)).await
+    }
+
+    async fn open_with(&self, server: &Server, texts: OpenTexts<'_>) -> Editor {
+        let query = self.editing.open(place(), texts, Arc::new(Silent)).await.unwrap();
         server.stream(self, true);
         let text = query.attach().encode_utf16().collect();
         Editor { query, text }
@@ -649,9 +676,8 @@ async fn after_a_log_ended_everyone_goes_on_in_the_next_one() {
     assert!(mine.take().mine.is_none() && theirs.take().mine.is_none());
 }
 
-#[tokio::test]
-async fn another_text_in_the_log_is_shown_and_nothing_goes_out_before_the_person_s_own_is_kept() {
-    let world = World::new();
+// Ana has typed `, 2` offline, and the log that is there when she comes back never had her text.
+async fn apart(world: &World) -> (Device, Editor, Device, Editor) {
     let (ana, mut mine, bo, mut theirs) = world.pair().await;
     world.server.goes_offline(&ana, true);
     until(|| mine.phase() == LivePhase::Offline).await;
@@ -680,7 +706,13 @@ async fn another_text_in_the_log_is_shown_and_nothing_goes_out_before_the_person
     .await;
     assert_eq!(kept.as_deref(), Some("SELECT 1, 2"));
     assert_eq!(mine.text(), "-- b\nSELECT 1");
+    (ana, mine, bo, theirs)
+}
 
+#[tokio::test]
+async fn another_text_in_the_log_is_shown_and_nothing_goes_out_before_the_person_s_own_is_kept() {
+    let world = World::new();
+    let (ana, mut mine, bo, mut theirs) = apart(&world).await;
     let before = world.server.count(&ana, "send");
     mine.type_at(0, "x");
     tokio::time::sleep(Duration::from_millis(800)).await;
@@ -745,7 +777,7 @@ async fn an_open_word_of_an_input_method_holds_back_only_what_touches_it() {
 #[tokio::test]
 async fn a_person_who_may_not_edit_any_more_keeps_the_text() {
     let world = World::new();
-    let (_ana, mut mine, _bo, _theirs) = world.pair().await;
+    let (ana, mut mine, _bo, _theirs) = world.pair().await;
     *world.server.refuses.lock().unwrap() = Some(refused(Refused::Over(Over::Person)));
     mine.type_at(8, ", 2");
     let stopped = LivePhase::Stopped {
@@ -753,6 +785,8 @@ async fn a_person_who_may_not_edit_any_more_keeps_the_text() {
         again: true,
     };
     until(|| mine.phase() == stopped).await;
+    // The server refuses the one stream of the sign-in for this query.
+    assert!(ana.feed.followed().borrow().is_empty());
     mine.take();
     assert_eq!(mine.text(), "SELECT 1, 2");
 
@@ -763,6 +797,7 @@ async fn a_person_who_may_not_edit_any_more_keeps_the_text() {
         mine.phase() == LivePhase::Together
     })
     .await;
+    assert_eq!(*ana.feed.followed().borrow(), [place()]);
 }
 
 #[tokio::test]
@@ -780,6 +815,8 @@ async fn a_batch_under_a_key_this_device_has_not_yet_waits_for_it() {
     })
     .await;
     assert_eq!(mine.text(), SAVED);
+    // No event comes from here on, and it is looked for all the same.
+    world.server.ears.lock().unwrap().retain(|(id, _)| *id != ana.id);
     *ana.keys.misses.lock().unwrap() = None;
     same(&mut mine, &mut theirs, "SELECT 1, 2").await;
 }
@@ -826,4 +863,219 @@ async fn an_idle_query_asks_the_server_180_times_an_hour() {
     let after = world.server.calls.lock().unwrap().len() - before;
     assert!((178..=182).contains(&after), "{after}");
     drop(mine);
+}
+
+const MINA: &str = "SELECT 9";
+
+fn saved_by_mina(tab: &str) -> OpenTexts<'_> {
+    OpenTexts {
+        saved: MINA,
+        change_tag: "mina's",
+        waiting: None,
+        tab,
+    }
+}
+
+async fn asked(mine: &mut Editor, text: &str) {
+    until(|| {
+        mine.take();
+        mine.query.state().conflict
+    })
+    .await;
+    assert_eq!(mine.query.conflict().as_deref(), Some(MINA));
+    assert_eq!(mine.text(), text);
+}
+
+#[tokio::test]
+async fn a_text_saved_while_nobody_was_there_is_shown_to_whoever_opens_the_query() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    mine.query.leave().await;
+    theirs.query.leave().await;
+
+    let mut mine = ana.open_with(&world.server, saved_by_mina(MINA)).await;
+    asked(&mut mine, "SELECT 1, 2").await;
+
+    let edits = mine.query.settle_conflict(true);
+    apply(&mut mine.text, &edits);
+    let cleo = world.device(3);
+    let sent = |query: &Editor| !query.query.state().unsent && !query.query.state().conflict;
+    until(|| {
+        mine.take();
+        sent(&mine) && world.server.batches() == 2
+    })
+    .await;
+    let mut hers = cleo.open_with(&world.server, saved_by_mina(MINA)).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    hers.take();
+    assert_eq!((hers.text().as_str(), hers.query.state().conflict), (MINA, false));
+}
+
+#[tokio::test]
+async fn a_text_saved_outside_is_not_forgotten_over_a_restart_or_another_session() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    mine.query.saved_copy("mina's".to_owned(), MINA);
+    asked(&mut mine, "SELECT 1, 2").await;
+
+    world.server.end_session(&ana);
+    mine.type_at(11, ", 3");
+    same(&mut mine, &mut theirs, "SELECT 1, 2, 3").await;
+    asked(&mut mine, "SELECT 1, 2, 3").await;
+
+    world.server.goes_offline(&ana, true);
+    mine.type_at(14, ", 4");
+    ana.editing.close().await;
+    drop(mine);
+    drop(ana);
+    let ana = world.device(1);
+    world.server.goes_offline(&ana, false);
+    let mut mine = ana.open_with(&world.server, saved_by_mina(MINA)).await;
+    asked(&mut mine, "SELECT 1, 2, 3, 4").await;
+}
+
+fn hers() -> UnsentText {
+    UnsentText {
+        place: place(),
+        text: Some("SELECT 1, 2".to_owned()),
+    }
+}
+
+// Until `kept`, the file has the only copy that outlives the app.
+#[tokio::test]
+async fn the_person_s_own_text_stays_on_the_disk_until_it_is_in_a_tab() {
+    let world = World::new();
+    let (ana, mine, _bo, _theirs) = apart(&world).await;
+    until(|| mine.query.inner.lock().is_stored()).await;
+    assert_eq!(ana.editing.unsent().await.unwrap(), [hers()]);
+
+    // Nobody says `kept` any more.
+    let left = tokio::time::timeout(Duration::from_secs(1), mine.query.leave()).await;
+    assert!(left.is_ok(), "leaving waits for nothing here");
+    assert_eq!(ana.editing.unsent().await.unwrap(), [hers()]);
+    drop(mine);
+    ana.editing.close().await;
+    drop(ana);
+    assert_eq!(world.device(1).editing.unsent().await.unwrap(), [hers()]);
+}
+
+#[tokio::test]
+async fn closing_keeps_the_person_s_own_text_too_and_once_it_is_kept_it_goes() {
+    let world = World::new();
+    let (ana, mine, _bo, _theirs) = apart(&world).await;
+    ana.editing.close().await;
+    assert_eq!(ana.editing.unsent().await.unwrap(), [hers()]);
+    drop((mine, ana));
+
+    let world = World::new();
+    let (ana, mine, _bo, _theirs) = apart(&world).await;
+    mine.query.kept();
+    until(|| mine.query.inner.lock().is_stored()).await;
+    assert!(ana.editing.unsent().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn leaving_ends_also_when_the_server_never_answers() {
+    let world = World::new();
+    let (ana, mut mine, _bo, _theirs) = world.pair().await;
+    world.server.hangs.lock().unwrap().insert(ana.id);
+    mine.type_at(8, ", 2");
+    until(|| world.server.count(&ana, "send") == 1).await;
+    let left = tokio::time::timeout(Duration::from_secs(10), mine.query.leave()).await;
+    assert!(left.is_ok());
+    assert_eq!(ana.editing.unsent().await.unwrap(), [hers()]);
+}
+
+// Ana's typing that never went out, in a draft this build can't go on from.
+async fn with_draft(world: &World, change: impl FnOnce(&mut Draft)) -> Device {
+    let (ana, mut mine, _bo, _theirs) = world.pair().await;
+    world.server.goes_offline(&ana, true);
+    mine.type_at(8, ", 2");
+    ana.editing.close().await;
+    drop((mine, ana));
+    let ana = world.device(1);
+    let drafts = &ana.editing.parts.drafts;
+    let Stored::Draft(mut draft) = drafts.load(&place()).await.unwrap() else {
+        panic!("a draft");
+    };
+    change(&mut draft);
+    drafts.save(&place(), &draft).await.unwrap();
+    world.server.goes_offline(&ana, false);
+    ana
+}
+
+#[tokio::test]
+async fn a_draft_whose_session_doesn_t_go_on_gives_its_text_to_the_person() {
+    let world = World::new();
+    let ana = with_draft(&world, |draft| draft.chain.clear()).await;
+    let mut mine = ana.open(&world.server, SAVED).await;
+    assert_eq!(mine.text(), SAVED);
+    assert_eq!(mine.take().mine, hers().text);
+    assert_eq!(ana.editing.unsent().await.unwrap(), [hers()]);
+    mine.query.kept();
+    until(|| mine.query.inner.lock().is_stored()).await;
+    assert!(ana.editing.unsent().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_draft_of_a_later_version_is_left_as_it_is() {
+    let world = World::new();
+    let ana = with_draft(&world, |draft| draft.state[0] += 1).await;
+    let refused = ana.editing.open(place(), texts(SAVED), Arc::new(Silent)).await;
+    let code = refused.err().map(|error| error.code());
+    assert_eq!(code, Some(SyncError::from(StateError::NewerFormat).code()));
+    let text = None;
+    assert_eq!(
+        ana.editing.unsent().await.unwrap(),
+        [UnsentText { place: place(), text }]
+    );
+}
+
+// Someone typed between the join and the read of the log.
+#[tokio::test]
+async fn typing_goes_on_in_the_next_session_whatever_came_right_after_the_join() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    until(|| world.server.count(&ana, "show") > 0).await;
+    world.server.stream(&ana, false);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    theirs.type_at(0, "-- b\n");
+    until(|| world.server.batches() == 1).await;
+    *world.server.joins_at.lock().unwrap() = Some(0);
+    world.server.end_session(&ana);
+    mine.type_at(8, ", 2");
+    let mut kept = None;
+    until(|| {
+        kept = kept.take().or(mine.take().mine);
+        theirs.take();
+        kept.is_some() || theirs.text() == "-- b\nSELECT 1, 2"
+    })
+    .await;
+    assert_eq!(kept, None);
+    same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
+}
+
+#[tokio::test]
+async fn nothing_writes_a_draft_after_sign_out() {
+    let world = World::new();
+    let (ana, mut mine, _bo, _theirs) = world.pair().await;
+    ana.editing.close().await;
+    ana.editing.erase().await.unwrap();
+
+    mine.query.join_again();
+    mine.type_at(8, ", 2");
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(
+        mine.phase(),
+        LivePhase::Stopped {
+            code: CLOSED,
+            again: false
+        }
+    );
+    assert!(!ana.editing.parts.drafts.path().exists());
+    assert!(world.items.0.lock().unwrap().is_empty());
 }

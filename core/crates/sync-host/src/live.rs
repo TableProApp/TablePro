@@ -6,6 +6,7 @@ use std::sync::{Arc, Weak};
 use tablepro_keys::encoding::{Origin, TeamId};
 use tablepro_sync::SyncError;
 use tablepro_sync::api::key_flows::{AccountFlows, KeyFlows, SignOutOutcome};
+use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::{HostDeviceStore, ServiceTransport, TransportError};
 use tablepro_sync::engine::{Journal, SystemClock};
 use tablepro_sync::keys::KeyService;
@@ -53,22 +54,17 @@ impl LiveHost {
     }
 }
 
-// The saved copy the session knows, which the next one is compared with.
-struct Saved {
-    change_tag: String,
-    text: String,
-}
-
 pub struct VaultLiveQuery {
     pub live: LiveQuery,
     // Not held: the app's query outlives a service it closed.
     engine: Weak<ServiceEngine>,
     place: QueryPlace,
-    saved: Mutex<Saved>,
+    // The change tag of the saved copy the session had last.
+    saved: Mutex<String>,
 }
 
 impl VaultLiveQuery {
-    // After the vault's queries changed here. A copy someone saved outside the session goes into it.
+    // After the vault's queries changed here. The session looks whether the log has this copy.
     pub async fn saved_changed(&self) -> Result<(), SyncError> {
         let engine = self.engine.upgrade().ok_or(SyncError::Cancelled)?;
         let mut known = self.saved.lock().await;
@@ -76,17 +72,10 @@ impl VaultLiveQuery {
             .sync
             .saved_vault_query(self.place.vault, &self.place.record_id)
             .await?;
-        let Some(copy) = copy.filter(|copy| copy.change_tag != known.change_tag) else {
-            return Ok(());
-        };
-        if copy.text != known.text {
-            self.live
-                .saved_outside(copy.change_tag.clone(), &known.text, &copy.text);
+        if let Some(copy) = copy.filter(|copy| copy.change_tag != *known) {
+            self.live.saved_copy(copy.change_tag.clone(), &copy.text);
+            *known = copy.change_tag;
         }
-        *known = Saved {
-            change_tag: copy.change_tag,
-            text: copy.text,
-        };
         Ok(())
     }
 }
@@ -96,8 +85,20 @@ pub struct UnsentLiveText {
     pub place: QueryPlace,
     // None for a draft of a later version of the app.
     pub text: Option<String>,
-    // This account is in the vault no more, so the text can't go out from here.
-    pub vault_lost: bool,
+    // None when it can go out from here once the query is opened.
+    pub blocked: Option<LiveTextBlock>,
+}
+
+// Why a text that never went out can't go on. The app offers it to the person then, since opening the query won't.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveTextBlock {
+    // This account is in the vault no more.
+    VaultLost,
+    // The role in the vault only reads.
+    ReadOnly,
+    // The vault takes no writes, or has no live editing any more.
+    TurnedOff,
+    QueryDeleted,
 }
 
 impl ServiceEngine {
@@ -129,6 +130,7 @@ impl ServiceEngine {
         };
         let texts = OpenTexts {
             saved: &copy.text,
+            change_tag: &copy.change_tag,
             waiting: (saved != copy.text).then_some(saved),
             tab,
         };
@@ -137,10 +139,7 @@ impl ServiceEngine {
             live,
             engine: Arc::downgrade(&self),
             place,
-            saved: Mutex::new(Saved {
-                change_tag: copy.change_tag,
-                text: copy.text,
-            }),
+            saved: Mutex::new(copy.change_tag),
         })
     }
 
@@ -153,15 +152,22 @@ impl ServiceEngine {
         let listed = !self.sync.scopes_seen().is_empty();
         let lost = |vault| listed && self.sync.vault_editing(vault).is_none();
         live.hub.forget_sent(lost).await?;
-        let unsent = live.hub.unsent().await?;
-        Ok(unsent
-            .into_iter()
-            .map(|unsent| UnsentLiveText {
-                vault_lost: lost(unsent.place.vault),
+        let mut texts = Vec::new();
+        for unsent in live.hub.unsent().await? {
+            let blocked = if listed {
+                let QueryPlace { vault, record_id } = &unsent.place;
+                let saved = self.sync.saved_vault_query(*vault, record_id).await?;
+                blocks(self.sync.vault_editing(*vault), saved.is_some())
+            } else {
+                None
+            };
+            texts.push(UnsentLiveText {
                 place: unsent.place,
                 text: unsent.text,
-            })
-            .collect())
+                blocked,
+            });
+        }
+        Ok(texts)
     }
 
     pub async fn discard_live_text(&self, place: &QueryPlace) -> Result<(), SyncError> {
@@ -200,5 +206,33 @@ impl ServiceEngine {
             tracing::warn!(code = error.code(), "the live drafts were not deleted");
         }
         Ok(outcome)
+    }
+}
+
+fn blocks(editing: Option<VaultEditing>, has_query: bool) -> Option<LiveTextBlock> {
+    match editing {
+        None => Some(LiveTextBlock::VaultLost),
+        Some(editing) if editing.role == Role::Member => Some(LiveTextBlock::ReadOnly),
+        Some(editing) if !editing.together => Some(LiveTextBlock::TurnedOff),
+        Some(_) => (!has_query).then_some(LiveTextBlock::QueryDeleted),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_that_can_t_go_out_says_why() {
+        let editing = |role, together| Some(VaultEditing { role, together });
+        for (editing, has_query, expected) in [
+            (None, false, Some(LiveTextBlock::VaultLost)),
+            (editing(Role::Member, false), true, Some(LiveTextBlock::ReadOnly)),
+            (editing(Role::Editor, false), true, Some(LiveTextBlock::TurnedOff)),
+            (editing(Role::Editor, true), false, Some(LiveTextBlock::QueryDeleted)),
+            (editing(Role::Editor, true), true, None),
+        ] {
+            assert_eq!(blocks(editing, has_query), expected, "{editing:?} {has_query}");
+        }
     }
 }

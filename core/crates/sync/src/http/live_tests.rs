@@ -389,6 +389,8 @@ fn an_event_it_can_t_read_asks_for_the_log_and_one_of_nothing_it_knows_is_left_o
     assert_eq!((batch.epoch, batch.log), (Some(epoch_id), Some(LiveLogId(LOG))));
     assert!(matches!(batch.news, LiveNews::Batch(Numbered { number: 4, .. })));
     assert_eq!(about(json!({"batch": unreadable})).unwrap().news, moved);
+    let nameless = about(json!({"batch": batch_value(4), "log": null})).unwrap();
+    assert_eq!(nameless.news, moved, "it may be another log's");
     assert_eq!(about(json!({})).unwrap().news, LiveNews::Moved { number: Some(4) });
     assert_eq!(about(json!({"ended": true})).unwrap().news, LiveNews::Ended);
     assert!(about(json!({"presence": {"account": "nobody"}})).is_none());

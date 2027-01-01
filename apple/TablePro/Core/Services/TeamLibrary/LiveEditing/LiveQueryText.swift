@@ -124,7 +124,7 @@ internal enum LiveQueryText {
     private static func reason(_ end: LiveEditingEnd, canStartOver: Bool) -> String {
         let why: String? = switch end.code {
         case "sync.live.snapshot" where canStartOver:
-            String(localized: "This Mac can't read the shared text. Start Over ends it for everyone who has the query open, and each keeps the text in their tab.")
+            String(localized: "This Mac can't read the shared text. With Start Over, everyone who has the query open goes on from the text in their tab.")
         case "sync.live.snapshot":
             String(localized: "This Mac can't read the shared text. Ask somebody who can manage the vault to start over.")
         case "sync.live.split":

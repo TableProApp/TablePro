@@ -11,7 +11,6 @@ use tablepro_keys::live::{Sender, SnapshotHead};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
-use super::CLOSED;
 use super::query::{Inner, LiveListener};
 use super::state::Came;
 use crate::api::error::SyncError;
@@ -20,7 +19,7 @@ use crate::api::key_flows::VaultKeyAt;
 use crate::api::transport::{DpopKey, TransportError};
 use crate::engine::offline;
 use crate::live::calls::{LiveEvent, LiveNews, LogPage, NotTaken, Shown};
-use crate::live::feed::{Following, Heard};
+use crate::live::feed::Heard;
 use crate::live::{Due, Here, Millis, Numbered, Out, Over, Refused, SentBatch};
 
 // Without a stream that follows the query.
@@ -30,7 +29,7 @@ const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LAST_WAIT: Duration = Duration::from_secs(60);
 const PASS_AGAIN: Millis = 15_000;
 const STORE_AGAIN: Millis = 5_000;
-const LEAVES_WITHIN: Millis = 8_000;
+const LEAVES_WITHIN: Duration = Duration::from_secs(8);
 // A log or a session that ends again and again is the server's doing or someone's, and the person decides then.
 const REJOINS: usize = 3;
 const REJOINS_WITHIN: Millis = 10 * 60_000;
@@ -48,6 +47,7 @@ struct Done(Arc<Inner>);
 
 impl Drop for Done {
     fn drop(&mut self) {
+        self.0.lock().following = None;
         self.0.done.send_replace(true);
     }
 }
@@ -83,19 +83,20 @@ impl Run {
         }
     }
 
-    pub(super) async fn run(
-        self,
-        listener: Arc<dyn LiveListener>,
-        following: Following,
-        heard: mpsc::UnboundedReceiver<Heard>,
-    ) {
-        let _following = following;
+    pub(super) async fn run(self, listener: Arc<dyn LiveListener>, heard: mpsc::UnboundedReceiver<Heard>) {
         let _done = Done(Arc::clone(&self.inner));
         tokio::select! {
             () = self.sending() => {}
             () = self.reading(heard) => {}
             () = self.telling(listener.as_ref()) => {}
+            () = self.left_too_long() => self.finish().await,
         }
+    }
+
+    // Whatever it waits for then: an answer, the app, a key.
+    async fn left_too_long(&self) {
+        self.leaves().await;
+        tokio::time::sleep(LEAVES_WITHIN).await;
     }
 
     // No foreign call runs under a lock (core ADR 0002).
@@ -158,9 +159,9 @@ impl Run {
             self.inner.tell();
         }
         let silent_at = state.people.goes_at();
-        if let Some(since) = state.leaving {
+        if state.leaving {
             let over = state.session.over().is_some() || state.stopped.is_some() || state.next.is_some();
-            if over || state.session.has_left() || now >= since + LEAVES_WITHIN {
+            if over || state.waits_for_kept || state.session.has_left() {
                 return Step::Done;
             }
         }
@@ -169,7 +170,11 @@ impl Run {
         }
         // The app has to take the new session or put the old text somewhere first.
         if state.waits_for_kept || state.next.is_some() {
-            return Step::Wait(silent_at);
+            let store_at = state.stays.as_ref().and_then(|mine| mine.store_at);
+            if store_at.is_some_and(|at| at <= now) {
+                return Step::Store;
+            }
+            return Step::Wait([silent_at, store_at].into_iter().flatten().min());
         }
         if state.session.is_caught_up() && state.session.asks_for_end() && !state.wants_read {
             state.wants_read = true;
@@ -197,11 +202,10 @@ impl Run {
                 Over::Person => state.person_code.unwrap_or("sync.live.refused"),
                 Over::Session | Over::Log | Over::OldDraft => "sync.live.ended",
             };
-            state.stopped = Some((code, true));
+            state.stop(code, true);
             self.inner.tell();
         }
-        let leaves_at = state.leaving.map(|since| since + LEAVES_WITHIN);
-        Step::Wait([silent_at, wakes_at, leaves_at].into_iter().flatten().min())
+        Step::Wait([silent_at, wakes_at].into_iter().flatten().min())
     }
 
     // Nothing of theirs waits, so the row goes. Otherwise it has the typing for the next time.
@@ -209,7 +213,7 @@ impl Run {
         let waits = {
             let state = self.inner.lock();
             // `close` stored it, and another `LiveEditing` may have the file by now.
-            if state.stopped.is_some_and(|(code, _)| code == CLOSED) {
+            if state.is_closed() {
                 return;
             }
             state.session.text().delivery() != live_text::Delivery::UpToDate || state.waits_for_kept
@@ -219,6 +223,7 @@ impl Run {
             self.store().await;
             Ok(())
         } else {
+            let _one = self.inner.storing.lock().await;
             drafts.discard(&self.inner.place).await
         };
         if let Err(error) = ended {
@@ -226,16 +231,11 @@ impl Run {
         }
     }
 
-    pub(super) fn is_stored(&self) -> bool {
-        self.inner.lock().session.is_stored()
-    }
-
     // True once it is on the disk.
     pub(super) async fn store(&self) -> bool {
-        let draft = {
-            let mut state = self.inner.lock();
-            state.session.stored();
-            state.session.draft()
+        let _one = self.inner.storing.lock().await;
+        let Some(draft) = self.inner.lock().to_store() else {
+            return true;
         };
         let stored = match draft {
             Ok(draft) => self
@@ -251,7 +251,7 @@ impl Run {
         let mut state = self.inner.lock();
         let code = stored.err();
         if code.is_some() {
-            state.session.not_stored(now + STORE_AGAIN);
+            state.not_stored(now + STORE_AGAIN);
         }
         if state.not_stored != code {
             state.not_stored = code;
@@ -261,9 +261,13 @@ impl Run {
     }
 
     async fn send_again(&self) {
-        let stored = self.is_stored() || self.store().await;
+        let is_stored = self.inner.lock().is_stored();
+        let stored = is_stored || self.store().await;
         let taken = {
             let mut state = self.inner.lock();
+            if state.waits_for_kept {
+                return;
+            }
             let name = name(&state.session);
             state.session.take_again().map(|(_, sent)| (name, sent))
         };
@@ -288,10 +292,18 @@ impl Run {
         let now = self.inner.now();
         let (name, out, wants_key) = {
             let mut state = self.inner.lock();
+            // The app may have taken another session while the key was read.
+            if state.waits_for_kept {
+                return;
+            }
             if key.version() > state.session.newest() {
                 state.session.newest_key(now, key.version());
             }
+            let asked = state.session.conflict().is_some();
             let out = state.session.take(now, &key);
+            if state.session.conflict().is_some() != asked {
+                self.inner.tell();
+            }
             (name(&state.session), out, state.session.wants_key().is_some())
         };
         if wants_key {
@@ -456,7 +468,9 @@ impl Run {
                 },
                 () = self.inner.read.notified() => {
                     // A server that fails is not asked sooner because someone types.
-                    read_at = Some(read_at.unwrap_or_else(Instant::now));
+                    let failed = std::mem::take(&mut self.inner.lock().read_failed);
+                    let soon = if failed { FIRST_WAIT } else { Duration::ZERO };
+                    read_at = Some(read_at.unwrap_or_else(|| Instant::now() + soon));
                 }
                 () = pin!(due) => {
                     self.inner.lock().wants_read = false;
@@ -617,6 +631,9 @@ impl Run {
         let mut state = self.inner.lock();
         if !state.attached {
             state.receive(now, None);
+            if state.wants_read {
+                self.inner.read.notify_one();
+            }
         }
     }
 

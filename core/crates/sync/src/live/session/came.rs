@@ -7,14 +7,10 @@ use live_text::{Batch, Edit, Incoming, Presence, Writer};
 use tablepro_keys::KeysError;
 use tablepro_keys::encoding::Version;
 use tablepro_keys::envelope::Sealed;
-use tablepro_keys::live::{Adoption, BatchHead, Empty, Opened, Sender, VaultKey, open_presence};
+use tablepro_keys::live::{BatchHead, Empty, Opened, Sender, VaultKey, open_presence};
 
-use super::out::ADOPT_AGAIN;
-use super::plan::SPREAD;
 use super::{LiveError, LiveSession, Millis, Over, writer};
 use crate::api::key_flows::VaultKeyAt;
-
-const MOST_SAVING: usize = live_text::limits::MAX_SAVING;
 
 // A batch as the server shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,12 +96,10 @@ impl LiveSession {
                 self.came_back(now);
             }
         }
-        self.look_at_adoption(now, came, applied.saving);
+        self.saw_adoption(now, came);
         if let Some(hash) = applied.saving {
-            self.saving.retain(|saved| *saved != hash);
-            self.saving.push(hash);
-            let over = self.saving.len().saturating_sub(MOST_SAVING);
-            self.saving.drain(..over);
+            self.save.take_if(|save| *save == hash);
+            self.has_saved(hash);
         }
         if came.head.mark {
             self.marks = super::Marks {
@@ -122,6 +116,7 @@ impl LiveSession {
         }
         self.heard(now, from);
         self.look_for_mark(now);
+        self.look_at_copies(now);
         Ok(Received::Taken {
             edits: applied.edits,
             counted: applied.counted,
@@ -176,22 +171,6 @@ impl LiveSession {
             batch: Batch::read(&plaintext).ok(),
         };
         self.text.touches(&incoming, range)
-    }
-
-    // The next try names the number of the last one, and everyone sees that.
-    fn look_at_adoption(&mut self, now: Millis, came: &Numbered, saving: Option<[u8; 32]>) {
-        if saving.is_some() && self.save == saving {
-            self.save = None;
-        }
-        let Some(adopting) = &mut self.adopting else {
-            return;
-        };
-        if saving == Some(adopting.hash) {
-            self.adopting = None;
-        } else if came.head.adopts == Some(Adoption::new(&adopting.saved.change_tag, adopting.last)) {
-            adopting.last = came.number;
-            adopting.at = now + ADOPT_AGAIN + (self.dice)(SPREAD);
-        }
     }
 
     // One that doesn't open or read, or is under an older key, says nothing: anyone who can send could make it.

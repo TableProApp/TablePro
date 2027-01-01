@@ -18,9 +18,10 @@ use uuid::Uuid;
 use self::query::Inner;
 pub use self::query::{LiveListener, LiveQuery};
 use self::run::Run;
-use self::state::State;
 pub use self::state::{LivePerson, LivePhase, LiveState, LiveTaken};
+use self::state::{Mine, State};
 use super::calls::LiveTransport;
+use super::draft::Draft;
 use super::feed::LiveFeed;
 use super::session::{LiveError, LiveSession, Millis};
 use super::store::{LiveDrafts, QueryPlace, Stored};
@@ -67,8 +68,9 @@ impl Parts {
 
 #[derive(Debug, Clone, Copy)]
 pub struct OpenTexts<'a> {
-    // The query as the server has it.
+    // The query as the server has it, and its change tag.
     pub saved: &'a str,
+    pub change_tag: &'a str,
     // As it was saved on this device, when that has not gone up yet.
     pub waiting: Option<&'a str>,
     pub tab: &'a str,
@@ -135,20 +137,29 @@ impl LiveEditing {
             Stored::Draft(draft) => Some(draft),
             Stored::Newer => return Err(SyncError::from(StateError::NewerFormat).into()),
         };
+        let saved = with_plain_line_ends(texts.saved);
+        let mut left = None;
         let restored = match draft {
             Some(draft) => {
                 let newest = parts.keys()?.vault_sealing_key(place.vault).await?.version();
-                let restored = LiveSession::restore(&parts.origin, &place, parts.account, &draft, newest, dice);
-                restored
-                    .inspect_err(|error| tracing::warn!(code = error.code(), "a live draft does not go on"))
-                    .ok()
+                match LiveSession::restore(&parts.origin, &place, parts.account, &draft, newest, dice) {
+                    Ok(session) => Some(session),
+                    Err(LiveError::Draft(live_text::StateError::UnknownFormat)) => {
+                        return Err(SyncError::from(StateError::NewerFormat).into());
+                    }
+                    Err(error) => {
+                        tracing::warn!(code = error.code(), "a live draft does not go on");
+                        left = typing_in(*draft);
+                        None
+                    }
+                }
             }
             None => None,
         };
-        let state = match restored {
+        let mut state = match restored {
             Some(session) => State::new(place.vault, session, false),
             None => {
-                let mut state = join::first(parts, &place, &with_plain_line_ends(texts.saved)).await?;
+                let mut state = join::first(parts, &place, &saved).await?;
                 if state.started {
                     let (session, now) = (&mut state.session, parts.now());
                     if let Some(waiting) = texts.waiting.map(with_plain_line_ends) {
@@ -160,6 +171,12 @@ impl LiveEditing {
                 state
             }
         };
+        state
+            .session
+            .saved_copy(parts.now(), texts.change_tag.to_owned(), &saved);
+        if let Some((text, draft)) = left.filter(|(text, _)| *text != state.session.text().text()) {
+            state.keeps(text, Some(Mine { draft, store_at: None }));
+        }
         let inner = Arc::new(Inner::new(Arc::clone(parts), place, state));
         {
             let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
@@ -167,7 +184,8 @@ impl LiveEditing {
             open.push(Arc::downgrade(&inner));
         }
         let (following, heard) = parts.feed.follow(&inner.place);
-        let run = Run::new(Arc::clone(&inner)).run(listener, following, heard);
+        inner.lock().following = Some(following);
+        let run = Run::new(Arc::clone(&inner)).run(listener, heard);
         let task = tokio::spawn(run).abort_handle();
         Ok(LiveQuery { inner, task })
     }
@@ -175,9 +193,12 @@ impl LiveEditing {
     // What Sign Out and the loss of a vault ask about: the typing that never went out.
     pub async fn unsent(&self) -> Result<Vec<UnsentText>, SyncError> {
         for inner in self.running() {
-            let run = Run::new(inner);
-            if !run.is_stored() {
-                run.store().await;
+            let stored = {
+                let state = inner.lock();
+                state.is_stored() || state.is_closed()
+            };
+            if !stored {
+                Run::new(inner).store().await;
             }
         }
         let drafts = &self.parts.drafts;
@@ -211,8 +232,8 @@ impl LiveEditing {
         self.parts.drafts.discard(place).await
     }
 
-    // For the vault's Owner and Admins, when the log's snapshot opens for nobody: this log ends for everyone, and the
-    // next `open` starts one from the saved text.
+    // For the vault's Owner and Admins, when the log's snapshot opens for nobody new. Whoever has the query open goes on
+    // in the next log from their own text. If nobody has, the next `open` starts one from the saved text.
     pub async fn start_over(&self, place: &QueryPlace) -> Result<(), LiveError> {
         join::start_over(&self.parts, place).await
     }
@@ -221,10 +242,10 @@ impl LiveEditing {
     pub async fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
         for inner in self.running() {
-            let run = Run::new(Arc::clone(&inner));
-            run.store().await;
-            inner.lock().stopped = Some((CLOSED, false));
+            inner.lock().stop(CLOSED, false);
+            Run::new(Arc::clone(&inner)).store().await;
             inner.tell();
+            inner.kick.notify_one();
         }
         self.parts.drafts.close().await;
     }
@@ -244,6 +265,12 @@ impl LiveEditing {
     pub async fn erase(&self) -> Result<(), SyncError> {
         self.parts.drafts.erase().await
     }
+}
+
+// Of a draft no session goes on from.
+fn typing_in(draft: Draft) -> Option<(String, Draft)> {
+    let text = draft.text().filter(|_| draft.unsent)?;
+    Some((text, draft))
 }
 
 fn type_the_rest(session: &mut LiveSession, now: Millis, text: &str) -> Result<(), LiveError> {

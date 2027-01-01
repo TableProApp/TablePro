@@ -11,7 +11,7 @@ use tokio::task::AbortHandle;
 
 use super::Parts;
 use super::state::{LiveState, LiveTaken, State, difference};
-use crate::live::{Millis, QueryPlace, SavedOutside};
+use crate::live::{Millis, QueryPlace};
 
 // From here on a replacement is looked through for what stays, so that formatting a query doesn't take it from under
 // everyone's caret. In UTF-16 units.
@@ -31,6 +31,9 @@ pub(super) struct Inner {
     pub(super) read: Notify,
     pub(super) raised: Notify,
     told: AtomicBool,
+    // One draft at a time, so that an older one never comes after a newer one.
+    pub(super) storing: tokio::sync::Mutex<()>,
+    pub(super) left: watch::Sender<bool>,
     pub(super) done: watch::Sender<bool>,
 }
 
@@ -44,6 +47,8 @@ impl Inner {
             read: Notify::new(),
             raised: Notify::new(),
             told: AtomicBool::new(false),
+            storing: tokio::sync::Mutex::default(),
+            left: watch::Sender::new(false),
             done: watch::Sender::new(false),
         }
     }
@@ -104,7 +109,7 @@ impl LiveQuery {
         let fixes = match state.session.typed(now, smaller.as_deref().unwrap_or(edits), &[], step) {
             Ok(fixes) => fixes,
             Err(error) => {
-                state.stopped = Some((error.code(), false));
+                state.stop(error.code(), false);
                 state.attached = false;
                 drop(state);
                 self.inner.tell();
@@ -164,7 +169,8 @@ impl LiveQuery {
 
     // The text of `LiveTaken::mine` is in a tab of its own.
     pub fn kept(&self) {
-        self.inner.lock().waits_for_kept = false;
+        let now = self.inner.now();
+        self.inner.lock().kept(now);
         self.inner.look_again();
     }
 
@@ -189,31 +195,25 @@ impl LiveQuery {
         self.inner.look_again();
     }
 
-    // The saved query has another text than before, under this change tag. If it came from this session, the log has
-    // its hash and nothing happens.
-    pub fn saved_outside(&self, change_tag: String, base: &str, text: &str) {
+    // The saved query, each time it has another change tag. If the save came from this log, nothing happens.
+    pub fn saved_copy(&self, change_tag: String, text: &str) {
         let now = self.inner.now();
-        self.inner.lock().session.saved_outside(
-            now,
-            SavedOutside {
-                change_tag,
-                base: with_plain_line_ends(base).into_owned(),
-                text: with_plain_line_ends(text).into_owned(),
-            },
-        );
+        let text = with_plain_line_ends(text);
+        self.inner.lock().session.saved_copy(now, change_tag, &text);
+        self.inner.tell();
         self.inner.look_again();
     }
 
-    // The text someone saved outside that changed the same lines as this one.
+    // The saved text, where someone saved it outside and it can't go in by itself.
     pub fn conflict(&self) -> Option<String> {
-        Some(self.inner.lock().session.conflict()?.text.clone())
+        self.inner.lock().session.conflict().map(str::to_owned)
     }
 
     // The person picked. Returns what the editor has to change.
     pub fn settle_conflict(&self, take_the_saved: bool) -> Vec<Edit> {
         let now = self.inner.now();
         let mut state = self.inner.lock();
-        let Some(saved) = state.session.conflict().map(|saved| saved.text.clone()) else {
+        let Some(saved) = state.session.conflict().map(str::to_owned) else {
             return Vec::new();
         };
         let mut edits = Vec::new();
@@ -223,7 +223,7 @@ impl LiveQuery {
                 return Vec::new();
             }
         }
-        state.session.conflict_settled();
+        state.session.conflict_settled(now);
         drop(state);
         self.inner.tell();
         self.inner.look_again();
@@ -233,7 +233,11 @@ impl LiveQuery {
     // After `LivePhase::Stopped` with `again`. The editor stays as it is meanwhile.
     pub fn join_again(&self) {
         let mut state = self.inner.lock();
+        if state.is_closed() {
+            return;
+        }
         state.stopped = None;
+        state.follow(true);
         state.asked_again = true;
         state.rejoined.clear();
         drop(state);
@@ -247,11 +251,11 @@ impl LiveQuery {
         {
             let mut state = self.inner.lock();
             state.attached = false;
-            if state.leaving.is_none() {
-                state.leaving = Some(self.inner.now());
+            if !std::mem::replace(&mut state.leaving, true) {
                 state.session.leave();
             }
         }
+        self.inner.left.send_replace(true);
         self.inner.look_again();
         let mut done = self.inner.done.subscribe();
         let _ = done.wait_for(|done| *done).await;

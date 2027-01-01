@@ -8,6 +8,7 @@ use tablepro_session::runtime::Tasks;
 use tablepro_sync::live::{
     Edit, LiveError, LiveListener, LivePerson, LivePhase, LiveState, LiveTaken, QueryPlace, Selection, UndoStep,
 };
+use tablepro_sync_host::live::LiveTextBlock;
 
 use super::key_records::{team_arg, team_text};
 use super::service::{SyncFailureInfo, SyncService};
@@ -111,14 +112,35 @@ pub struct UnsentLiveTextInfo {
     pub query_id: String,
     // None when a later version of the app wrote it.
     pub text: Option<String>,
+    // None when it goes out once the query is open again.
+    pub blocked: Option<LiveTextBlockInfo>,
+}
+
+// Why it can't go out from here, so the app offers the text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum LiveTextBlockInfo {
     // This account is in the vault no more.
-    pub vault_lost: bool,
+    VaultLost,
+    // The role in the vault only reads.
+    ReadOnly,
+    // The vault takes no writes, or has no live editing any more.
+    TurnedOff,
+    QueryDeleted,
 }
 
 // Told that `take` has something, on a runtime thread. It only schedules a call on the app's own thread.
 #[uniffi::export(callback_interface)]
 pub trait LiveQueryListener: Send + Sync {
     fn live_query_changed(&self);
+}
+
+fn block_info(block: LiveTextBlock) -> LiveTextBlockInfo {
+    match block {
+        LiveTextBlock::VaultLost => LiveTextBlockInfo::VaultLost,
+        LiveTextBlock::ReadOnly => LiveTextBlockInfo::ReadOnly,
+        LiveTextBlock::TurnedOff => LiveTextBlockInfo::TurnedOff,
+        LiveTextBlock::QueryDeleted => LiveTextBlockInfo::QueryDeleted,
+    }
 }
 
 struct Listener(Box<dyn LiveQueryListener>);
@@ -382,7 +404,7 @@ impl SyncService {
         .await
     }
 
-    // What Sign Out asks about, and what is offered once a vault is lost.
+    // What Sign Out asks about. Those that are `blocked` are offered before that.
     pub async fn unsent_live_texts(&self) -> Result<Vec<UnsentLiveTextInfo>, CoreError> {
         self.on_engine(move |engine| async move {
             let unsent = engine.unsent_live_texts().await?;
@@ -392,7 +414,7 @@ impl SyncService {
                     vault: team_text(unsent.place.vault),
                     query_id: unsent.place.record_id,
                     text: unsent.text,
-                    vault_lost: unsent.vault_lost,
+                    blocked: unsent.blocked.map(block_info),
                 })
                 .collect())
         })
@@ -409,8 +431,9 @@ impl SyncService {
             .await
     }
 
-    // For the vault's Owner and Admins, after `sync.live.snapshot`: what was typed since the last save is lost for
-    // everyone, and the next `open_live_query` starts from the saved text.
+    // For the vault's Owner and Admins, after `sync.live.snapshot`. Everyone who has the query open goes on in a new log
+    // by themselves, from the text in their editor. If nobody has, the next `open_live_query` starts from the saved
+    // text, and what was typed since the last save is lost.
     pub async fn start_live_query_over(&self, vault: String, query_id: String) -> Result<(), CoreError> {
         let vault = team_arg(&vault)?;
         let slot = Arc::clone(self.host.slot());

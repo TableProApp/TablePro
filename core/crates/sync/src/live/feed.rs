@@ -10,7 +10,7 @@ use super::store::QueryPlace;
 use crate::api::key_flows::KeyFlows;
 
 #[derive(Debug)]
-pub(super) enum Heard {
+pub(crate) enum Heard {
     // From here on. What came before is in the log.
     Opened,
     Event(Box<LiveEvent>),
@@ -21,6 +21,8 @@ struct Ear {
     id: u64,
     query: QueryPlace,
     to: mpsc::UnboundedSender<Heard>,
+    // The stream needn't follow it. What still comes is heard.
+    rests: bool,
 }
 
 #[derive(Default)]
@@ -47,7 +49,7 @@ impl LiveFeed {
         }))
     }
 
-    pub(super) fn follow(&self, query: &QueryPlace) -> (Following, mpsc::UnboundedReceiver<Heard>) {
+    pub(crate) fn follow(&self, query: &QueryPlace) -> (Following, mpsc::UnboundedReceiver<Heard>) {
         let (to, heard) = mpsc::unbounded_channel();
         let mut ears = self.ears();
         ears.last += 1;
@@ -56,6 +58,7 @@ impl LiveFeed {
             id,
             query: query.clone(),
             to,
+            rests: false,
         });
         self.tell(&ears);
         drop(ears);
@@ -103,7 +106,7 @@ impl LiveFeed {
     // The ones past the most a stream takes read their log every few seconds instead.
     fn tell(&self, ears: &Ears) {
         let mut queries: Vec<QueryPlace> = Vec::new();
-        for ear in &ears.all {
+        for ear in ears.all.iter().filter(|ear| !ear.rests) {
             if queries.len() < MOST_FOLLOWED && !queries.contains(&ear.query) {
                 queries.push(ear.query.clone());
             }
@@ -116,9 +119,19 @@ impl LiveFeed {
     }
 }
 
-pub(super) struct Following {
+pub(crate) struct Following {
     feed: LiveFeed,
     id: u64,
+}
+
+impl Following {
+    pub(crate) fn follow(&self, follows: bool) {
+        let mut ears = self.feed.ears();
+        for ear in ears.all.iter_mut().filter(|ear| ear.id == self.id) {
+            ear.rests = !follows;
+        }
+        self.feed.tell(&ears);
+    }
 }
 
 impl Drop for Following {

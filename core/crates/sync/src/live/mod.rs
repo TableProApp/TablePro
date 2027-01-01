@@ -19,7 +19,6 @@ pub use editing::{
 pub use feed::LiveFeed;
 pub use live_text::{Edit, Selection, UndoStep};
 pub use session::{
-    Dice, Due, Here, LiveError, LiveSession, LogName, Millis, Numbered, Out, Over, Received, Refused, SavedOutside,
-    TakenOver,
+    Dice, Due, Here, LiveError, LiveSession, LogName, Millis, Numbered, Out, Over, Received, Refused, TakenOver,
 };
 pub use store::{HeldDraft, LiveDrafts, QueryPlace, Stored};

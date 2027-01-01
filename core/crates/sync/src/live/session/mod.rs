@@ -3,6 +3,7 @@
 // chain move together or not at all.
 
 mod came;
+mod copies;
 mod error;
 mod out;
 mod plan;
@@ -16,6 +17,7 @@ use tablepro_keys::live::{BatchHead, LiveChain, LiveLog, Sender, SnapshotHead, o
 use tablepro_records::Kind;
 
 pub use self::came::{Here, Numbered, Received};
+use self::copies::Copies;
 pub use self::error::LiveError;
 use self::out::Going;
 pub use self::out::{Out, Refused};
@@ -70,26 +72,6 @@ pub enum TakenOver {
     Both { mine: String, theirs: String },
 }
 
-// A query that was saved outside the log.
-#[derive(Clone, PartialEq, Eq)]
-pub struct SavedOutside {
-    pub change_tag: String,
-    // The saved text both were made from.
-    pub base: String,
-    pub text: String,
-}
-
-struct Adopting {
-    saved: SavedOutside,
-    hash: [u8; 32],
-    // The number of the last batch that adopted it, 0 for none.
-    last: u64,
-    tries: u32,
-    at: Millis,
-    // Both changed the same lines.
-    conflict: bool,
-}
-
 pub struct LiveSession {
     me: Sender,
     name: LogName,
@@ -116,7 +98,7 @@ pub struct LiveSession {
     too_long: bool,
     leaving: bool,
     save: Option<[u8; 32]>,
-    adopting: Option<Adopting>,
+    copies: Copies,
     marks: Marks,
     snapshot: Option<KeptSnapshot>,
     cursor: CursorClock,
@@ -129,13 +111,19 @@ pub struct LiveSession {
 }
 
 impl LiveSession {
-    // For whoever makes the log. The snapshot at 0 is due at once: nobody else can join before.
+    // For whoever makes the log. The snapshot at 0 is due at once: nobody else can join before. `saving` are the hashes
+    // of saved texts this one has in it, as the log before said.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each is another thing the server or the device says"
+    )]
     pub fn start(
         origin: &Origin,
         query: &QueryPlace,
         name: LogName,
         me: Sender,
         text: &str,
+        saving: &[[u8; 32]],
         newest: Version,
         dice: Dice,
     ) -> Result<Self, LiveError> {
@@ -143,6 +131,10 @@ impl LiveSession {
         let chain = LiveChain::start(live_log(origin, query, name)?, text, newest)?;
         let mut started = Self::over_log(me, name, session, chain, newest, dice);
         started.caught_up = true;
+        started.has_saved(sha256(text.as_bytes()));
+        for hash in saving {
+            started.has_saved(*hash);
+        }
         started.older_keys_until = Some(0);
         started.cursor.now = true;
         started.keep_snapshot(0, true);
@@ -214,6 +206,7 @@ impl LiveSession {
         let mut restored = Self::over_log(me, name, session, chain, newest, dice);
         restored.restored = true;
         restored.saving.clone_from(&draft.saving);
+        restored.save = draft.save;
         restored.sending.clone_from(&draft.sending);
         restored.going.again();
         restored.counted = counted;
@@ -244,7 +237,7 @@ impl LiveSession {
             too_long: false,
             leaving: false,
             save: None,
-            adopting: None,
+            copies: Copies::default(),
             marks,
             snapshot: None,
             cursor: CursorClock::default(),
@@ -334,38 +327,12 @@ impl LiveSession {
     // The text is about to be saved. What was typed goes first, with the hash of the saved text, and then a mark. The
     // save waits for neither.
     pub fn saves(&mut self, now: Millis, text: &str) {
-        self.save = Some(sha256(text.as_bytes()));
+        let hash = sha256(text.as_bytes());
+        self.save = Some(hash);
+        self.copies.saved_here(hash);
+        self.unstored.get_or_insert(now);
         self.marks.after_save = true;
         self.look_for_mark(now);
-    }
-
-    // Any device may bring it in, and the server takes one. So each waits a moment that is its own.
-    pub fn saved_outside(&mut self, now: Millis, saved: SavedOutside) {
-        let hash = sha256(saved.text.as_bytes());
-        if self.saving.contains(&hash) || self.adopting.as_ref().is_some_and(|adopting| adopting.saved == saved) {
-            return;
-        }
-        self.adopting = Some(Adopting {
-            saved,
-            hash,
-            last: 0,
-            tries: 0,
-            at: now + (self.dice)(plan::SPREAD),
-            conflict: false,
-        });
-    }
-
-    // The one that changed the same lines as the log. The person picks, their text goes in with `typed`, and
-    // `conflict_settled` says that the log has the saved one now.
-    pub fn conflict(&self) -> Option<&SavedOutside> {
-        let adopting = self.adopting.as_ref().filter(|adopting| adopting.conflict)?;
-        Some(&adopting.saved)
-    }
-
-    pub fn conflict_settled(&mut self) {
-        if let Some(adopting) = self.adopting.take_if(|adopting| adopting.conflict) {
-            self.save = Some(adopting.hash);
-        }
     }
 
     // Somebody else has the query open, or nobody does any more.
@@ -412,6 +379,7 @@ impl LiveSession {
             self.caught_up = true;
             self.cursor.now = true;
             self.look_for_mark(now);
+            self.look_at_copies(now);
         }
     }
 
@@ -459,7 +427,8 @@ impl LiveSession {
 
     // Nothing of theirs waits here, so the row in the draft file can go.
     pub fn has_left(&self) -> bool {
-        self.leaving && self.text.delivery() == Delivery::UpToDate && (self.cursor.gone || self.over.is_some())
+        let said_all = self.cursor.gone && self.save.is_none();
+        self.leaving && self.text.delivery() == Delivery::UpToDate && (said_all || self.over.is_some())
     }
 
     // Written before anything that `take` made goes out, and when `Due::Store` says so.
@@ -474,6 +443,7 @@ impl LiveSession {
             state: state.write(),
             chain: self.chain.to_bytes()?,
             saving: self.saving.clone(),
+            save: self.save.or(self.going.saves),
             sending: self.sending.clone(),
         })
     }
@@ -549,6 +519,18 @@ impl LiveSession {
         self.typed(now, &typing.edits(), &[], UndoStep::New).is_ok()
     }
 
+    // This text has all of that saved one.
+    fn has_saved(&mut self, hash: [u8; 32]) {
+        self.saving.retain(|saved| *saved != hash);
+        self.saving.push(hash);
+        let over = self.saving.len().saturating_sub(live_text::limits::MAX_SAVING);
+        self.saving.drain(..over);
+    }
+
+    pub(in crate::live) fn saving(&self) -> &[[u8; 32]] {
+        &self.saving
+    }
+
     fn head(&self, sent: &SentBatch) -> BatchHead {
         sent.head(self.me.account, self.me.session)
     }
@@ -562,14 +544,6 @@ impl std::fmt::Debug for LiveSession {
             .field("position", &self.text.position())
             .field("caught_up", &self.caught_up)
             .field("over", &self.over)
-            .finish_non_exhaustive()
-    }
-}
-
-impl std::fmt::Debug for SavedOutside {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SavedOutside")
-            .field("change_tag", &self.change_tag)
             .finish_non_exhaustive()
     }
 }

@@ -25,7 +25,6 @@ const AGAIN: Millis = 2_000;
 // A session that has read its log to the end, with what it read.
 struct Fresh {
     next: Next,
-    number: u64,
     // Who has the query open, each with their cursor message.
     shown: Vec<crate::live::Shown>,
 }
@@ -62,8 +61,9 @@ struct Opening<'a> {
 }
 
 impl Opening<'_> {
-    // `text` is what a new log starts from. Every batch read has its key here, so what it returns can be taken at once.
-    async fn join(&self, text: &str, replaces: Option<LiveSessionId>) -> Result<Fresh, NotJoined> {
+    // `text` is what a new log starts from, and `saving` the saved texts it has in it. Every batch read has its key here,
+    // so what it returns can be taken at once.
+    async fn join(&self, text: &str, saving: &[[u8; 32]], replaces: Option<LiveSessionId>) -> Result<Fresh, NotJoined> {
         let (place, transport) = (self.place, &self.parts.transport);
         let me = Sender {
             account: self.parts.account,
@@ -90,14 +90,14 @@ impl Opening<'_> {
             session,
             batches,
             end,
+            number: joined.number,
             had_ended: joined.had_ended,
             started,
         };
         if joined.state == LogState::New {
-            let session = LiveSession::start(origin, place, joined.name, me, text, newest, dice)?;
+            let session = LiveSession::start(origin, place, joined.name, me, text, saving, newest, dice)?;
             return Ok(Fresh {
                 next: made(session, VecDeque::new(), (0, newest), true),
-                number: joined.number,
                 shown: Vec::new(),
             });
         }
@@ -140,7 +140,6 @@ impl Opening<'_> {
         }
         Ok(Fresh {
             next: made(session, batches, (page.number, newest), false),
-            number: joined.number,
             shown: page.shown,
         })
     }
@@ -209,7 +208,7 @@ fn into_error(not: NotJoined) -> LiveError {
 // The first time, with no session from before.
 pub(super) async fn first(parts: &Parts, place: &QueryPlace, saved: &str) -> Result<State, LiveError> {
     let opening = Opening { parts, place };
-    let fresh = opening.join(saved, None).await.map_err(into_error)?;
+    let fresh = opening.join(saved, &[], None).await.map_err(into_error)?;
     let now = parts.now();
     let Next {
         session,
@@ -236,18 +235,19 @@ pub(super) async fn first(parts: &Parts, place: &QueryPlace, saved: &str) -> Res
 impl Run {
     // A new session that names the old one, which the server ends first. The app switches to it with its next `take`.
     pub(super) async fn rejoin(&self) {
-        let (old, text, name) = {
+        let (old, text, saving, name) = {
             let mut state = self.inner.lock();
             state.asked_again = false;
             let session = &state.session;
-            (me(session), session.text().state().text, session.name())
+            let saving = session.saving().to_vec();
+            (me(session), session.text().state().text, saving, session.name())
         };
         let opening = Opening {
             parts: &self.inner.parts,
             place: &self.inner.place,
         };
         let joined = tokio::select! {
-            joined = opening.join(&text, Some(old.session)) => joined,
+            joined = opening.join(&text, &saving, Some(old.session)) => joined,
             () = self.leaves() => return,
         };
         let now = self.inner.now();
@@ -258,6 +258,9 @@ impl Run {
         let other_log = fresh.next.session.name() != name;
         let reads_to = {
             let mut state = self.inner.lock();
+            if state.is_closed() {
+                return;
+            }
             state.away = false;
             state.rejoined.push(now);
             if other_log {
@@ -268,7 +271,7 @@ impl Run {
                 state.inbox.clear();
                 state.needs_key = None;
             }
-            reads_on.then_some((state.queued_to, fresh.number))
+            reads_on.then_some((state.queued_to, fresh.next.number))
         };
         if let Some((from, to)) = reads_to {
             self.old_reads(name.log, from, to).await;
@@ -320,7 +323,7 @@ impl Run {
             // The log was gone by the time it was read.
             Refused::Over(Over::Log) => AGAIN,
             _ => {
-                self.inner.lock().stopped = Some((code, true));
+                self.inner.lock().stop(code, true);
                 self.inner.tell();
                 return;
             }
@@ -341,13 +344,10 @@ impl Run {
     }
 
     // Once the person leaves.
-    async fn leaves(&self) {
-        loop {
-            let kicked = self.inner.kick.notified();
-            if self.inner.lock().leaving.is_some() {
-                return;
-            }
-            kicked.await;
+    pub(super) async fn leaves(&self) {
+        let mut left = self.inner.left.subscribe();
+        if left.wait_for(|left| *left).await.is_err() {
+            std::future::pending::<()>().await;
         }
     }
 }

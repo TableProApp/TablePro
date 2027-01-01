@@ -272,6 +272,9 @@ pub(super) fn event(data: &str) -> Option<LiveEvent> {
         LiveNews::Ended
     } else if let Some(presence) = event.presence {
         LiveNews::Shown(shown(presence)?)
+    } else if event.batch.is_some() && event.log.is_none() {
+        // It may be another log's, and would count as empty in this one.
+        LiveNews::Moved { number: None }
     } else if let Some(raw) = event.batch {
         serde_json::from_str(raw.get())
             .map_err(|_| Malformed)

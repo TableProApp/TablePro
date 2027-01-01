@@ -278,7 +278,7 @@ internal final class TeamLibrary: ObservableObject {
             for vault in teams where vault.vaultOf != nil {
                 vaultKeys[vault.teamId] = try? await engine.vaultKey(vault: vault.teamId)
             }
-            let keptLiveTexts = (try? await engine.unsentLiveTexts())?.filter(\.vaultLost) ?? self.keptLiveTexts
+            let keptLiveTexts = (try? await engine.unsentLiveTexts())?.filter { $0.blocked != nil } ?? self.keptLiveTexts
             guard started == generation, session == shownSession else { return }
             let liveVaultIDs = Set(teams.map(\.teamId).filter { (try? engine.canEditTogether(vault: $0)) == true })
             if liveVaultIDs != self.liveVaultIDs { self.liveVaultIDs = liveVaultIDs }

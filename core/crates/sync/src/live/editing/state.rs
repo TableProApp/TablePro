@@ -10,9 +10,11 @@ use live_text::{Change, Delivery, Edit, Selection};
 use tablepro_keys::encoding::{AccountId, LiveSessionId, TeamId, Version};
 use tablepro_keys::live::Sender;
 
+use super::CLOSED;
 use super::people::{People, colors};
 use crate::api::key_flows::VaultKeyAt;
-use crate::live::{LiveSession, Millis, Numbered, Over, Received, TakenOver};
+use crate::live::feed::Following;
+use crate::live::{Draft, LiveError, LiveSession, Millis, Numbered, Over, Received, TakenOver};
 
 // The app's thread gets the rest with the next signal.
 const AT_ONCE: Duration = Duration::from_millis(30);
@@ -87,8 +89,17 @@ pub(super) struct Next {
     pub(super) session: LiveSession,
     pub(super) batches: VecDeque<Came>,
     pub(super) end: (u64, Version),
+    // The log's last number when the server made it, and ended the one before.
+    pub(super) number: u64,
     pub(super) had_ended: Option<bool>,
     pub(super) started: bool,
+}
+
+// The session the text of `LiveTaken::mine` is from. It stays on the disk until the app has that text in a tab.
+pub(super) struct Mine {
+    pub(super) draft: Draft,
+    // None once it is there.
+    pub(super) store_at: Option<Millis>,
 }
 
 pub(super) struct State {
@@ -101,10 +112,14 @@ pub(super) struct State {
     // The log's end as the last read said it, with the newest key from before.
     pub(super) end: Option<(u64, Version)>,
     pub(super) wants_read: bool,
+    // What the last read brought was no good, so the next one waits.
+    pub(super) read_failed: bool,
     pub(super) needs_key: Option<Version>,
     // Whether the stream follows the query, and whether the last call got no answer.
     pub(super) up: bool,
     pub(super) away: bool,
+    pub(super) following: Option<Following>,
+    // `stop` sets it.
     pub(super) stopped: Option<(&'static str, bool)>,
     pub(super) person_code: Option<&'static str>,
     pub(super) asked_again: bool,
@@ -113,8 +128,9 @@ pub(super) struct State {
     pub(super) fixes: Vec<Vec<Edit>>,
     pub(super) mine: Option<String>,
     pub(super) waits_for_kept: bool,
+    pub(super) stays: Option<Mine>,
     pub(super) attached: bool,
-    pub(super) leaving: Option<Millis>,
+    pub(super) leaving: bool,
     pub(super) typed_while_away: bool,
     pub(super) not_stored: Option<&'static str>,
     pub(super) started: bool,
@@ -138,9 +154,11 @@ impl State {
             inbox: VecDeque::new(),
             end: None,
             wants_read: false,
+            read_failed: false,
             needs_key: None,
             up: false,
             away: false,
+            following: None,
             stopped: None,
             person_code: None,
             asked_again: false,
@@ -149,8 +167,9 @@ impl State {
             fixes: Vec::new(),
             mine: None,
             waits_for_kept: false,
+            stays: None,
             attached: false,
-            leaving: None,
+            leaving: false,
             typed_while_away: false,
             not_stored: None,
             started,
@@ -177,12 +196,73 @@ impl State {
         self.wants_read = true;
     }
 
+    // The app is done with the sign-in, and another session may have the draft by now. Nothing changes that.
+    pub(super) fn is_closed(&self) -> bool {
+        self.stopped.is_some_and(|(code, _)| code == CLOSED)
+    }
+
+    // One stream is for every query, and the server refuses it for one this person lost. So it follows this one no more.
+    pub(super) fn stop(&mut self, code: &'static str, again: bool) {
+        if !self.is_closed() {
+            self.stopped = Some((code, again));
+            self.follow(false);
+        }
+    }
+
+    pub(super) fn follow(&self, follows: bool) {
+        if let Some(following) = &self.following {
+            following.follow(follows);
+        }
+    }
+
+    pub(super) fn keeps(&mut self, mine: String, draft: Option<Mine>) {
+        self.mine = Some(mine);
+        self.waits_for_kept = true;
+        self.stays = draft;
+    }
+
+    pub(super) fn kept(&mut self, now: Millis) {
+        if std::mem::take(&mut self.waits_for_kept) {
+            self.stays = None;
+            self.session.not_stored(now);
+        }
+    }
+
+    pub(super) fn is_stored(&self) -> bool {
+        if self.waits_for_kept {
+            self.stays.as_ref().is_none_or(|mine| mine.store_at.is_none())
+        } else {
+            self.session.is_stored()
+        }
+    }
+
+    // What belongs on the disk now and isn't there.
+    pub(super) fn to_store(&mut self) -> Option<Result<Draft, LiveError>> {
+        if self.waits_for_kept {
+            let mine = self.stays.as_mut()?;
+            return mine.store_at.take().map(|_| Ok(mine.draft.clone()));
+        }
+        self.session.stored();
+        Some(self.session.draft())
+    }
+
+    pub(super) fn not_stored(&mut self, again_at: Millis) {
+        match &mut self.stays {
+            Some(mine) => mine.store_at = Some(again_at),
+            None => self.session.not_stored(again_at),
+        }
+    }
+
     // With a word open in an input method, `word` is its place. One batch at a time then, since each moves it.
     pub(super) fn receive(&mut self, now: Millis, word: Option<&RangeInclusive<u32>>) -> Brought {
+        self.receive_to(u64::MAX, now, word)
+    }
+
+    fn receive_to(&mut self, last: u64, now: Millis, word: Option<&RangeInclusive<u32>>) -> Brought {
         let began = Instant::now();
         let mut brought = Brought::default();
         let mut taken = 0;
-        while let Some(came) = self.inbox.front() {
+        while let Some(came) = self.inbox.front().filter(|came| came.batch.number <= last) {
             let waits =
                 word.is_some_and(|word| taken == 1 || self.session.touches(&came.batch, &came.key, word.clone()));
             if waits || (self.attached && began.elapsed() > AT_ONCE) {
@@ -204,6 +284,8 @@ impl State {
                 }
                 Ok(Received::Known) => {}
                 Ok(Received::NeedsKey(version)) => {
+                    // Only a read looks for it.
+                    self.wants_read |= self.needs_key != Some(version);
                     self.needs_key = Some(version);
                     break;
                 }
@@ -217,6 +299,7 @@ impl State {
                 }
                 Err(error) => {
                     tracing::warn!(code = error.code(), "a live batch was not taken");
+                    self.read_failed = true;
                     self.read_from_here();
                     break;
                 }
@@ -240,7 +323,7 @@ impl State {
     }
 
     pub(super) fn can_switch(&self) -> bool {
-        self.next.is_some() && self.inbox.is_empty() && self.needs_key.is_none()
+        self.next.is_some() && self.inbox.is_empty() && self.needs_key.is_none() && !self.is_closed()
     }
 
     // The new session goes on with the typing of the old one. Returns what the editor has to change.
@@ -259,11 +342,29 @@ impl State {
         self.started = next.started;
         self.people = People::default();
         let attached = std::mem::replace(&mut self.attached, false);
+        if old.over() == Some(Over::Session) {
+            // Here both have read the same, so what is typing in the old one goes in and the rest comes after it.
+            let read = next.number.max(old.text().position());
+            self.receive_to(read, now, None);
+        } else {
+            self.receive(now, None);
+        }
+        let mine = if goes_on {
+            TakenOver::Typing
+        } else {
+            self.session.take_over(now, &old, next.had_ended)
+        };
         self.receive(now, None);
         self.attached = attached;
-        if !goes_on && let TakenOver::Both { mine, .. } = self.session.take_over(now, &old, next.had_ended) {
-            self.mine = Some(mine);
-            self.waits_for_kept = true;
+        self.session
+            .goes_on_with_copies(now, &old, !matches!(mine, TakenOver::Both { .. }));
+        if let TakenOver::Both { mine, .. } = mine {
+            let draft = old.draft().ok().map(|draft| Mine {
+                // Without typing it is still what the person had and the log doesn't.
+                draft: Draft { unsent: true, ..draft },
+                store_at: Some(now),
+            });
+            self.keeps(mine, draft);
         }
         self.wants_read = true;
         difference(&before, &self.session.text().text())

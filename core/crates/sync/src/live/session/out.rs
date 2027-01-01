@@ -1,6 +1,6 @@
 // What goes out, and what the server answers.
 
-use live_text::{Change, Outgoing, Presence, Purpose, Refusal, SendError, Session, merge_texts};
+use live_text::{Outgoing, Presence, Purpose, Refusal, SendError, Session};
 use tablepro_keys::encoding::Version;
 use tablepro_keys::envelope::Sealed;
 use tablepro_keys::live::{BatchHead, SnapshotHead, seal_presence};
@@ -12,7 +12,6 @@ use crate::api::key_flows::HeldVaultKey;
 const FIRST_RETRY: Millis = 1_000;
 const LAST_RETRY: Millis = 60_000;
 pub(super) const ADOPT_AGAIN: Millis = 10_000;
-const MOST_ADOPTIONS: u32 = 3;
 
 #[derive(Debug)]
 pub enum Out {
@@ -54,7 +53,7 @@ pub(super) struct Going {
     // The version the server asked for, if it is past the one the last batch was under.
     pub(super) wants: Option<Version>,
     // The hash of a saved text in the one on its way.
-    saves: Option<[u8; 32]>,
+    pub(super) saves: Option<[u8; 32]>,
 }
 
 impl Going {
@@ -114,22 +113,6 @@ impl LiveSession {
         self.put_on_its_way(now, key, None, |text| text.send(purpose))
     }
 
-    fn adopt(&mut self, now: Millis, key: &HeldVaultKey) -> Result<Option<Out>, LiveError> {
-        let Some(adopting) = &mut self.adopting else {
-            return Ok(None);
-        };
-        let numbered = self.text.state().text;
-        let merged = merge_texts(&adopting.saved.base, &numbered, &adopting.saved.text);
-        let Ok(Some(merged)) = merged else {
-            adopting.conflict = true;
-            return Ok(None);
-        };
-        let change = Change::between(&numbered, &merged).map_err(LiveError::Text)?;
-        let (hash, last) = (adopting.hash, adopting.last);
-        let adopts = Some((adopting.saved.change_tag.clone(), last));
-        self.put_on_its_way(now, key, adopts, |text| text.adopt(&change, hash, last))
-    }
-
     // On a copy, so a seal that fails leaves the session where it was.
     fn put_on_its_way(
         &mut self,
@@ -146,7 +129,7 @@ impl LiveSession {
                 return Ok(None);
             }
             Err(SendError::TooLong) if adopts.is_some() => {
-                self.adopting = None;
+                self.too_long_to_adopt();
                 return Ok(None);
             }
             Err(error) => {
@@ -273,14 +256,7 @@ impl LiveSession {
         if sent.mark {
             self.marks.due_at = (why == Refused::MarkTooSoon).then_some(now + MARKS_APART);
         }
-        if let Some(adopting) = self.adopting.as_mut().filter(|_| sent.adopts.is_some()) {
-            adopting.at = now + ADOPT_AGAIN;
-            match why {
-                Refused::Adopted { number } => adopting.last = number,
-                _ => adopting.tries += 1,
-            }
-            self.adopting.take_if(|adopting| adopting.tries == MOST_ADOPTIONS);
-        }
+        self.not_adopted(now, &sent, why);
     }
 
     // Its text is typing again, and so is the hash that was to go with it.

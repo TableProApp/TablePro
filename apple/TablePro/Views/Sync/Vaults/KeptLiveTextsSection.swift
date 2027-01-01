@@ -54,7 +54,20 @@ internal final class KeptLiveTextsModel: ObservableObject {
         }
     }
 
-    // The query's name went with the vault.
+    static func reason(_ blocked: LiveTextBlockInfo) -> String {
+        switch blocked {
+        case .vaultLost:
+            String(localized: "You no longer have access to the vault.")
+        case .readOnly:
+            String(localized: "You can no longer change queries in the vault.")
+        case .turnedOff:
+            String(localized: "The vault doesn't take changes right now.")
+        case .queryDeleted:
+            String(localized: "The query was deleted.")
+        }
+    }
+
+    // The query's name may be gone with the vault.
     static func title(_ kept: UnsentLiveTextInfo) -> String {
         guard let text = kept.text else { return String(localized: "Written by a newer TablePro") }
         let line = text.split(whereSeparator: \.isNewline)
@@ -64,7 +77,7 @@ internal final class KeptLiveTextsModel: ObservableObject {
     }
 }
 
-// Text typed while editing together in a vault this account lost, which never reached the others (core ADR 0164).
+// Text typed while editing together that never reached the others and can't any more (core ADR 0164).
 internal struct KeptLiveTextsSection: View {
     @ObservedObject var model: KeptLiveTextsModel
     @ObservedObject var library: TeamLibrary
@@ -88,13 +101,16 @@ internal struct KeptLiveTextsSection: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .help(kept.text ?? "")
+                        if let blocked = kept.blocked {
+                            Text(verbatim: KeptLiveTextsModel.reason(blocked))
+                        }
                     }
                 }
             } header: {
                 Text("Typed Together, Not Sent")
             } footer: {
                 FormFooter {
-                    Text("You no longer have access to the vault, so what you typed there can't reach the others. This Mac keeps it until you move or discard it.")
+                    Text("What you typed here never reached the others. This Mac keeps it until you move or discard it.")
                 }
             }
         }

@@ -57,6 +57,8 @@ struct Server {
     snapshots: Vec<(SnapshotHead, Sealed)>,
     cursors: Vec<(Sender, Sealed)>,
     last_mark: u64,
+    // The last batch that adopted each saved version.
+    adopted: BTreeMap<String, u64>,
     now: Millis,
 }
 
@@ -68,6 +70,7 @@ impl Server {
             snapshots: Vec::new(),
             cursors: Vec::new(),
             last_mark: 0,
+            adopted: BTreeMap::new(),
             now: 0,
         };
         server.new_key(1);
@@ -100,7 +103,7 @@ impl Server {
     }
 
     fn starts(&self, id: u128) -> LiveSession {
-        LiveSession::start(&origin(), &query(), name(), person(id), TEXT, v(1), no_dice).unwrap()
+        LiveSession::start(&origin(), &query(), name(), person(id), TEXT, &[], v(1), no_dice).unwrap()
     }
 
     fn joins(&self, id: u128) -> LiveSession {
@@ -134,14 +137,23 @@ impl Server {
             .log
             .iter()
             .any(|batch| batch.head.from == head.from && batch.head.count == head.count);
+        let adopted = sent.adopts.as_ref().map(|(tag, before)| {
+            let last = self.adopted.get(tag).copied().unwrap_or(0);
+            (tag.clone(), *before, last)
+        });
         if known {
             session.numbered(head.count);
+        } else if let Some((_, _, number)) = adopted.as_ref().filter(|(_, before, last)| before != last) {
+            session.refused(self.now, head.count, Refused::Adopted { number: *number });
         } else if head.after < self.last_mark {
             session.refused(self.now, head.count, Refused::Behind { from: self.last_mark });
         } else {
             let number = self.log.len() as u64 + 1;
             if head.mark {
                 self.last_mark = number;
+            }
+            if let Some((tag, ..)) = adopted {
+                self.adopted.insert(tag, number);
             }
             self.log.push(Numbered {
                 number,
@@ -722,20 +734,37 @@ fn nothing_goes_out_over_a_text_from_an_older_key_before_the_person_decided() {
     assert!(server.log[0].head.mark);
 }
 
+fn saves_outside(server: &Server, sessions: &mut [&mut LiveSession], tag: &str, text: &str) {
+    for session in sessions {
+        session.saved_copy(server.now, tag.to_owned(), text);
+    }
+}
+
+// Everything each of them has to say gets to the others, until nothing is left.
+fn settles(server: &mut Server, sessions: &mut [&mut LiveSession]) {
+    for _ in 0..4 {
+        server.later(20_000);
+        for session in &mut *sessions {
+            server.sends(session);
+        }
+        for session in &mut *sessions {
+            server.shows(session);
+        }
+        server.shows_cursors(sessions);
+    }
+}
+
 #[test]
 fn a_text_saved_outside_comes_in_once() {
     let mut server = Server::new();
     let (mut ana, mut ben) = server.two();
     server.later(1_000);
-    let saved = SavedOutside {
-        change_tag: "a tag".to_owned(),
-        base: TEXT.to_owned(),
-        text: "SELECT 1\nFROM t".to_owned(),
-    };
-    for session in [&mut ana, &mut ben] {
-        session.saved_outside(server.now, saved.clone());
-    }
+    saves_outside(&server, &mut [&mut ana, &mut ben], "first", TEXT);
+    saves_outside(&server, &mut [&mut ana, &mut ben], "a tag", "SELECT 1\nFROM t");
+    server.sends(&mut ana);
+    assert_eq!(batches(&server), 0, "its own batch may be on its way");
 
+    server.later(2_000);
     server.sends(&mut ana);
     let Some(Out::Batch(head, _)) = ben.take(server.now, &server.key(v(1))).unwrap() else {
         panic!("a batch");
@@ -750,10 +779,12 @@ fn a_text_saved_outside_comes_in_once() {
     assert_eq!(batches(&server), 1);
     for session in [&ana, &ben] {
         assert_eq!(session.text().text(), "SELECT 1\nFROM t");
-        assert!(session.conflict().is_none());
+        assert_eq!(session.conflict(), None);
     }
-    ana.saved_outside(server.now, saved);
-    assert!(ana.adopting.is_none());
+    saves_outside(&server, &mut [&mut ana], "renamed", "SELECT 1\nFROM t");
+    server.later(HOUR);
+    server.sends(&mut ana);
+    assert_eq!(batches(&server), 1);
 }
 
 #[test]
@@ -764,21 +795,159 @@ fn a_text_saved_outside_that_changed_the_same_line_is_the_person_s_to_pick_from(
     types(&mut ana, server.now, 8, ", 2");
     server.sends(&mut ana);
     server.shows(&mut ana);
-    let saved = SavedOutside {
-        change_tag: "a tag".to_owned(),
-        base: TEXT.to_owned(),
-        text: "SELECT 9".to_owned(),
-    };
+    saves_outside(&server, &mut [&mut ana], "first", TEXT);
+    saves_outside(&server, &mut [&mut ana], "a tag", "SELECT 9");
 
-    ana.saved_outside(server.now, saved.clone());
     server.sends(&mut ana);
-    assert_eq!(ana.conflict(), Some(&saved));
+    assert_eq!(ana.conflict(), None, "its own batch may be on its way");
+    server.later(2_000);
+    server.sends(&mut ana);
+    assert_eq!(ana.conflict(), Some("SELECT 9"));
     assert_eq!(batches(&server), 1);
 
-    ana.conflict_settled();
+    ana.conflict_settled(server.now);
+    assert_eq!(ana.conflict(), None);
     server.sends(&mut ana);
     server.shows(&mut ana);
-    assert_eq!(ana.saving, [sha256(b"SELECT 9")]);
+    assert_eq!(ana.saving, [sha256(TEXT.as_bytes()), sha256(b"SELECT 9")]);
+}
+
+// The log lives on for days after the last one left, and an app without live editing saves over it.
+#[test]
+fn a_text_saved_outside_while_nobody_was_there_is_shown_to_whoever_comes_next() {
+    let mut server = Server::new();
+    let (mut ana, mut ben) = server.two();
+    server.later(1_000);
+    types(&mut ana, server.now, 8, ", 2");
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+    let draft = ana.draft().unwrap();
+    server.later(HOUR);
+
+    for (who, mut session) in [("joins", server.joins(3)), ("goes on", server.restores(1, &draft))] {
+        saves_outside(&server, &mut [&mut session], "mina's", "SELECT 9");
+        assert_eq!(session.conflict(), None, "{who}: what it still has to read may have it");
+        server.shows(&mut session);
+        assert_eq!(session.conflict(), Some("SELECT 9"), "{who}");
+        assert_eq!(session.text().text(), "SELECT 1, 2", "{who}");
+    }
+
+    let mut same = server.joins(4);
+    saves_outside(&server, &mut [&mut same], "first", TEXT);
+    server.shows(&mut same);
+    assert_eq!(same.conflict(), None, "the log began with this one");
+}
+
+#[test]
+fn a_second_text_saved_outside_does_not_hide_what_the_first_one_changed() {
+    let first = "SELECT 9\nFROM t\nLIMIT 1";
+    let second = "SELECT 9\nFROM t\nLIMIT 2";
+    let mut server = Server::new();
+    let (mut ana, mut ben) = server.two();
+    server.later(1_000);
+    saves_outside(&server, &mut [&mut ana, &mut ben], "first", TEXT);
+    types(&mut ana, server.now, 8, ", 2");
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+
+    saves_outside(&server, &mut [&mut ana, &mut ben], "one", first);
+    server.later(2_000);
+    server.sends(&mut ana);
+    assert_eq!(ana.conflict(), Some(first));
+    saves_outside(&server, &mut [&mut ana, &mut ben], "two", second);
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+    for session in [&ana, &ben] {
+        assert_eq!(session.conflict(), Some(second));
+        assert_eq!(session.text().text(), "SELECT 1, 2");
+    }
+
+    // One of them picks for both.
+    ana.conflict_settled(server.now);
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+    assert_eq!((ana.conflict(), ben.conflict()), (None, None));
+}
+
+#[test]
+fn texts_saved_outside_one_after_the_other_come_in_one_after_the_other() {
+    let mut server = Server::new();
+    let (mut ana, mut ben) = server.two();
+    server.later(1_000);
+    saves_outside(&server, &mut [&mut ana, &mut ben], "first", TEXT);
+    types(&mut ben, server.now, 0, "-- b\n");
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+    saves_outside(&server, &mut [&mut ana, &mut ben], "one", "SELECT 1\nFROM t");
+    saves_outside(&server, &mut [&mut ana, &mut ben], "two", "SELECT 1\nFROM t\nLIMIT 2");
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+
+    for session in [&ana, &ben] {
+        assert_eq!(session.text().text(), "-- b\nSELECT 1\nFROM t\nLIMIT 2");
+        assert_eq!(session.conflict(), None);
+    }
+}
+
+#[test]
+fn what_was_saved_here_is_nobody_else_s_text() {
+    let mut server = Server::new();
+    let (mut ana, mut ben) = server.two();
+    server.later(1_000);
+    saves_outside(&server, &mut [&mut ana, &mut ben], "first", TEXT);
+    // The second save takes the place of the first before that one went out.
+    types(&mut ana, server.now, 8, ", 2");
+    ana.saves(server.now, "SELECT 1, 2");
+    types(&mut ana, server.now, 11, ", 3");
+    ana.saves(server.now, "SELECT 1, 2, 3");
+    saves_outside(&server, &mut [&mut ana], "one", "SELECT 1, 2");
+    saves_outside(&server, &mut [&mut ana], "two", "SELECT 1, 2, 3");
+    // Ben gets the saved copy before the batch that names it.
+    saves_outside(&server, &mut [&mut ben], "two", "SELECT 1, 2, 3");
+    server.sends(&mut ben);
+    server.sends(&mut ana);
+    server.shows(&mut ben);
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+
+    assert_eq!(batches(&server), 1);
+    for session in [&ana, &ben] {
+        assert_eq!(session.text().text(), "SELECT 1, 2, 3");
+        assert_eq!(session.conflict(), None);
+    }
+}
+
+#[test]
+fn going_back_to_an_older_saved_text_outside_is_asked_about() {
+    let mut server = Server::new();
+    let (mut ana, mut ben) = server.two();
+    server.later(1_000);
+    saves_outside(&server, &mut [&mut ana, &mut ben], "first", TEXT);
+    types(&mut ana, server.now, 8, ", 2");
+    ana.saves(server.now, "SELECT 1, 2");
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+    saves_outside(&server, &mut [&mut ana, &mut ben], "one", "SELECT 1, 2");
+
+    saves_outside(&server, &mut [&mut ana, &mut ben], "restored", TEXT);
+    settles(&mut server, &mut [&mut ana, &mut ben]);
+    for session in [&ana, &ben] {
+        assert_eq!(session.conflict(), Some(TEXT));
+        assert_eq!(session.text().text(), "SELECT 1, 2");
+    }
+}
+
+// A crash between the save and its batch.
+#[test]
+fn a_saved_text_the_log_was_not_told_of_is_named_after_a_restart() {
+    let mut server = Server::new();
+    let (mut ana, _) = server.two();
+    server.later(1_000);
+    types(&mut ana, server.now, 8, ", 2");
+    ana.saves(server.now, "SELECT 1, 2");
+    for sealed in [false, true] {
+        if sealed {
+            ana.take(server.now, &server.key(v(1))).unwrap();
+        }
+        let draft = Draft::read(1, &ana.draft().unwrap().write().unwrap()).unwrap();
+        let mut again = server.restores(1, &draft);
+        saves_outside(&server, &mut [&mut again], "hers", "SELECT 1, 2");
+        server.shows(&mut again);
+        assert_eq!(again.conflict(), None, "{sealed}");
+        assert_eq!(again.save, Some(sha256(b"SELECT 1, 2")), "{sealed}");
+    }
 }
 
 #[test]
@@ -934,7 +1103,7 @@ fn a_log_of_another_epoch_ends_and_a_new_one_from_the_same_text_takes_the_typing
 
     let mut same = server.starts(3);
     assert_eq!(same.take_over(server.now, &ana, Some(false)), TakenOver::Typing);
-    let other = LiveSession::start(&origin(), &query(), name(), person(4), "SELECT 2", v(1), no_dice);
+    let other = LiveSession::start(&origin(), &query(), name(), person(4), "SELECT 2", &[], v(1), no_dice);
     let both = other.unwrap().take_over(server.now, &ana, Some(false));
     assert!(matches!(both, TakenOver::Both { .. }));
 }
