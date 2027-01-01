@@ -72989,6 +72989,7 @@ class FfiConverterTypeErrorCategoryTag: FfiConverterRustBuffer<ErrorCategoryTag>
 
 internal enum ExportFormatTag: int {
     Csv,
+    Tsv,
     Json,
     JsonLines,
     Excel,
@@ -73005,13 +73006,14 @@ class FfiConverterTypeExportFormatTag: FfiConverterRustBuffer<ExportFormatTag> {
         var value = stream.ReadInt();
         switch (value) {
             case 1: return ExportFormatTag.Csv;
-            case 2: return ExportFormatTag.Json;
-            case 3: return ExportFormatTag.JsonLines;
-            case 4: return ExportFormatTag.Excel;
-            case 5: return ExportFormatTag.Markdown;
-            case 6: return ExportFormatTag.Html;
-            case 7: return ExportFormatTag.Xml;
-            case 8: return ExportFormatTag.SqlInsert;
+            case 2: return ExportFormatTag.Tsv;
+            case 3: return ExportFormatTag.Json;
+            case 4: return ExportFormatTag.JsonLines;
+            case 5: return ExportFormatTag.Excel;
+            case 6: return ExportFormatTag.Markdown;
+            case 7: return ExportFormatTag.Html;
+            case 8: return ExportFormatTag.Xml;
+            case 9: return ExportFormatTag.SqlInsert;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeExportFormatTag.Read()", value));
         }
     }
@@ -73023,13 +73025,14 @@ class FfiConverterTypeExportFormatTag: FfiConverterRustBuffer<ExportFormatTag> {
     public override void Write(ExportFormatTag value, BigEndianStream stream) {
         switch (value) {
             case ExportFormatTag.Csv: stream.WriteInt(1); break;
-            case ExportFormatTag.Json: stream.WriteInt(2); break;
-            case ExportFormatTag.JsonLines: stream.WriteInt(3); break;
-            case ExportFormatTag.Excel: stream.WriteInt(4); break;
-            case ExportFormatTag.Markdown: stream.WriteInt(5); break;
-            case ExportFormatTag.Html: stream.WriteInt(6); break;
-            case ExportFormatTag.Xml: stream.WriteInt(7); break;
-            case ExportFormatTag.SqlInsert: stream.WriteInt(8); break;
+            case ExportFormatTag.Tsv: stream.WriteInt(2); break;
+            case ExportFormatTag.Json: stream.WriteInt(3); break;
+            case ExportFormatTag.JsonLines: stream.WriteInt(4); break;
+            case ExportFormatTag.Excel: stream.WriteInt(5); break;
+            case ExportFormatTag.Markdown: stream.WriteInt(6); break;
+            case ExportFormatTag.Html: stream.WriteInt(7); break;
+            case ExportFormatTag.Xml: stream.WriteInt(8); break;
+            case ExportFormatTag.SqlInsert: stream.WriteInt(9); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeExportFormatTag.Write()", value));
         }
     }

@@ -13,6 +13,7 @@ public sealed class ExportPlanTests
         Assert.Equal<ExportFormat>(
             [
                 ExportFormat.Csv,
+                ExportFormat.Tsv,
                 ExportFormat.Json,
                 ExportFormat.JsonLines,
                 ExportFormat.Excel,
@@ -34,6 +35,7 @@ public sealed class ExportPlanTests
         Assert.Equal<ExportFormat>(
             [
                 ExportFormat.Csv,
+                ExportFormat.Tsv,
                 ExportFormat.Json,
                 ExportFormat.JsonLines,
                 ExportFormat.Excel,
@@ -48,6 +50,7 @@ public sealed class ExportPlanTests
 
     [Theory]
     [InlineData(ExportFormat.Csv, ".csv")]
+    [InlineData(ExportFormat.Tsv, ".tsv")]
     [InlineData(ExportFormat.Json, ".json")]
     [InlineData(ExportFormat.JsonLines, ".jsonl")]
     [InlineData(ExportFormat.Excel, ".xlsx")]
@@ -65,4 +68,12 @@ public sealed class ExportPlanTests
     [InlineData("...", "Results")]
     public void ATableNameWindowsRefusesInAFileNameIsMadeSafe(string table, string fileName) =>
         Assert.Equal(fileName, ExportPlan.For(new TableName(null, table), "Results").FileName);
+
+    [Fact]
+    public void CsvAndTsvAloneTakeTheCsvOptions()
+    {
+        Assert.Equal<ExportFormat>(
+            [ExportFormat.Csv, ExportFormat.Tsv],
+            Enum.GetValues<ExportFormat>().Where(ExportPlan.TakesCsvOptions));
+    }
 }
