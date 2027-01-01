@@ -17,6 +17,11 @@ extension TeamLibrary {
         )
     }
 
+    // Whether what this account deletes from the vault now can come back from its deleted items.
+    func restoresDeleted(in vaultID: String) -> Bool {
+        historyAccess(of: vaultID)?.canRestore == true
+    }
+
     var historyVaultIDs: Set<String> {
         Set(history.keys.filter { historyAccess(of: $0) != nil })
     }

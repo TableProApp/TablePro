@@ -242473,7 +242473,13 @@
         }
       }
     },
+    "It’s deleted for everyone in %@, along with the passwords shared for it. It can be restored from the vault’s deleted items, without its passwords." : {
+
+    },
     "It’s deleted for everyone in %@, along with the passwords shared for it. This can’t be undone." : {
+
+    },
+    "It’s deleted for everyone in %@. It can be restored from the vault’s deleted items." : {
 
     },
     "It’s deleted for everyone in %@. This can’t be undone." : {
@@ -490543,6 +490549,12 @@
           }
         }
       }
+    },
+    "They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from each vault’s deleted items, without their passwords." : {
+
+    },
+    "They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from the vault’s deleted items, without their passwords." : {
+
     },
     "They’re deleted for everyone in %@, along with the passwords shared for them. This can’t be undone." : {
 
