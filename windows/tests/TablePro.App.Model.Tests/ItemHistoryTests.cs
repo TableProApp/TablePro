@@ -414,6 +414,8 @@ public sealed partial class ItemHistoryTests
     [InlineData(
         """{"caCertificatePath":"/ca"}""", """{"mode":"Disabled"}""", ApprovalWord.TlsVerifyFull, ApprovalWord.TlsDisable)]
     [InlineData(null, """{"caCertificatePath":"/ca"}""", ApprovalWord.TlsDisable, ApprovalWord.TlsVerifyFull)]
+    [InlineData(
+        """{"mode":"Required"}""", """{"caCertificatePath":"/ca"}""", ApprovalWord.TlsRequire, ApprovalWord.TlsVerifyFull)]
     public void AnEncryptionRowComparesWhatEachCopyOpensWith(
         string? now, string then, ApprovalWord? was, ApprovalWord expected)
     {
