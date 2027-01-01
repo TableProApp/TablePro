@@ -34,6 +34,7 @@ internal static class ItemHistoryDialogs
         ItemHistoryRead? read = null;
         List<Said> said = [];
         var picked = 0;
+        string? digest = null;
         while (workbench.SignInSession == destination.Session && library.Team(vault) is not null)
         {
             var dialog = Dialog(owner, "ItemHistoryDialog", Strings.Format("HistoryTitle", shownName));
@@ -71,7 +72,12 @@ internal static class ItemHistoryDialogs
                     return;
                 }
 
-                picked = Math.Min(picked, shown.History.Versions.Count - 1);
+                if (shown.MayBeOld)
+                {
+                    body.Children.Add(KeyDialogs.Paragraph(Strings.Get("HistoryMayBeOld")));
+                }
+
+                picked = ItemVersions.Place(shown.History, digest, picked);
                 var details = new StackPanel { Spacing = 4 };
                 var list = Versions(shown, picked);
                 list.SelectionChanged += (_, _) =>
@@ -86,6 +92,7 @@ internal static class ItemHistoryDialogs
                 void Pick()
                 {
                     var version = shown.History.Versions[picked];
+                    digest = version.Digest;
                     dialog.PrimaryButtonText = library.CanRestore(vault) ? Strings.Get("HistoryRestoreEllipsis") : string.Empty;
                     dialog.IsPrimaryButtonEnabled = ItemVersions.CanRestore(shown, version);
                     details.Children.Clear();
@@ -364,6 +371,11 @@ internal static class ItemHistoryDialogs
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format(
             read.History.Current is null ? "HistoryRestoreDeletedMessage" : "HistoryRestoreMessage",
             VaultName(workbench, vault))));
+        if (read.MayBeOld)
+        {
+            body.Children.Add(KeyDialogs.Paragraph(Strings.Get("HistoryMayBeOld")));
+        }
+
         foreach (var note in ItemVersions.Notes(read, version, vault, workbench.Approvals.Records))
         {
             body.Children.Add(KeyDialogs.Paragraph(ItemHistoryText.Note(note)));
@@ -371,7 +383,7 @@ internal static class ItemHistoryDialogs
 
         if (version.Item is { Kind: TeamItemKind.Connection })
         {
-            AddDetails(body, workbench, vault, read, version, wholeAddress: true);
+            AddDetails(body, workbench, vault, read, version, everyField: true);
         }
 
         dialog.Content = Scroller(body);
@@ -492,7 +504,7 @@ internal static class ItemHistoryDialogs
         string vault,
         ItemHistoryRead read,
         ItemVersion version,
-        bool wholeAddress = false)
+        bool everyField = false)
     {
         if (version.Item is not { } item)
         {
@@ -501,16 +513,17 @@ internal static class ItemHistoryDialogs
         }
 
         var rows = ItemVersions.Rows(
-            read, item, TeamDialogs.Lookup(workbench), named => NameOf(workbench, vault, named), wholeAddress);
+            read, item, TeamDialogs.Lookup(workbench), named => NameOf(workbench, vault, named), everyField);
         if (rows.Count == 0)
         {
-            body.Children.Add(KeyDialogs.Paragraph(Strings.Get("HistoryNothingChanges")));
+            body.Children.Add(KeyDialogs.Paragraph(
+                Strings.Get(read.MayBeOld ? "HistoryNothingChangesHere" : "HistoryNothingChanges")));
             return;
         }
 
         body.Children.Add(KeyDialogs.Heading(Strings.Get(
             ItemVersions.ShowsWhole(read, item) ? "HistoryWholeHeading"
-            : wholeAddress ? "HistoryAddressHeading"
+            : everyField ? "HistoryEveryFieldHeading"
             : "HistoryChangesHeading")));
         foreach (var row in rows)
         {

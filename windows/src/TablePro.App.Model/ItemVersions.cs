@@ -46,12 +46,34 @@ public static class ItemVersions
         _ => HistoryStep.None,
     };
 
-    // Whether the vault already has the item like this.
+    // Whether the vault already has the item like this, which an old copy of it can't say.
     public static bool IsCurrent(ItemHistoryRead read, ItemVersion version)
     {
         ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(version);
-        return read.History.Current is { } current && version.Item is { } item && Alike(current, item);
+        return read is { MayBeOld: false, History.Current: { } current } && version.Item is { } item && Alike(current, item);
+    }
+
+    // Where the version the person looked at stands in a list read again, which may have a new one on top.
+    public static int Place(ItemHistory history, string? digest, int before)
+    {
+        ArgumentNullException.ThrowIfNull(history);
+        var versions = history.Versions;
+        var at = Math.Clamp(before, 0, Math.Max(0, versions.Count - 1));
+        if (digest is null || versions.Count == 0 || versions[at].Digest == digest)
+        {
+            return at;
+        }
+
+        for (var index = 0; index < versions.Count; index++)
+        {
+            if (versions[index].Digest == digest)
+            {
+                return index;
+            }
+        }
+
+        return at;
     }
 
     // Whether the question the person answered would read otherwise now.
@@ -87,14 +109,14 @@ public static class ItemVersions
     }
 
     // The rows of the approval review, so a restore asks about a connection in the same words and leaves out nothing it
-    // would ask about. NameOf gives a folder's or a connection's name by its id. WholeAddress, as the restore question
-    // asks: the version's address shows whether it changes or not.
+    // would ask about. NameOf gives a folder's or a connection's name by its id. EveryField, as the restore question
+    // asks: what a connection's version sets shows whether it changes or not.
     public static IReadOnlyList<ApprovalRow> Rows(
         ItemHistoryRead read,
         TeamItem version,
         ApprovalLookup lookup,
         Func<TeamItemRef, string?> nameOf,
-        bool wholeAddress = false)
+        bool everyField = false)
     {
         ArgumentNullException.ThrowIfNull(nameOf);
         var whole = ShowsWhole(read, version);
@@ -103,7 +125,7 @@ public static class ItemVersions
             whole ? null : read.History.Current?.FieldsJson,
             version.FieldsJson,
             lookup,
-            wholeAddress && version.Kind == TeamItemKind.Connection);
+            everyField && version.Kind == TeamItemKind.Connection);
         return version.Kind == TeamItemKind.Connection
             ? rows
             : [.. rows.Where(row => !whole || row.Id != "/sort_order").Select(row => Named(row, nameOf))];
@@ -129,8 +151,11 @@ public static class ItemVersions
             notes.Add(RestoreNote.UnsentEditGivesWay);
         }
 
-        // A value refused earlier is in no list, and only tells this computer's copy from the vault's.
-        var differs = read is { Local: { } local, History.Current: { } current } && !Alike(current, local);
+        // A value refused earlier is in no list, and only tells this computer's copy from the vault's. An unsent edit
+        // does too, and has its own note.
+        var differs = read is { Local: { } local, History: { UnsentEdit: false, Current: { } current } }
+            && SyncApprovalItems.Compare(Kind(current.Kind), current.FieldsJson, local.FieldsJson, ApprovalLookup.None)
+                .Any(row => !NeverComesHere(row.Id));
         if (version.Item is { } item && (differs || waiting.Any(approval => approval.Record.Scope == vault
             && approval.Record.Kind == Kind(item.Kind)
             && string.Equals(approval.Record.RecordId, item.Id, StringComparison.OrdinalIgnoreCase))))
@@ -161,6 +186,10 @@ public static class ItemVersions
             return null;
         }
     }
+
+    // What a team's copy may hold and no computer takes from it.
+    private static bool NeverComesHere(string member) =>
+        member is "/startupCommands" or "/localOnly" or "/tunnelCommand/command";
 
     private static bool Alike(TeamItem one, TeamItem other) =>
         SyncApprovalItems.Compare(Kind(one.Kind), one.FieldsJson, other.FieldsJson, ApprovalLookup.None).Count == 0;

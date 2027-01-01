@@ -148,17 +148,56 @@ public sealed class ItemHistoryTests
     public async Task WithoutTheServerNoVersionShowsAndNoneIsRestored()
     {
         var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
-        _calls.Fails["sync"] = SyncErrors.Of("sync.network");
+        void Offline() => _calls.Fails["sync"] = _calls.Fails["versions"] = SyncErrors.Of("sync.network");
 
+        Offline();
         var (read, failure) = await library.ReadHistoryAsync(library.Destination(Vault), Query);
-        _calls.Fails["sync"] = SyncErrors.Of("sync.network");
+        Offline();
         var (_, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, Shown, "d1");
 
         Assert.Null(read);
         Assert.Equal("sync.network", failure?.Code);
         Assert.Equal("sync.network", refused?.Code);
-        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("versions", StringComparison.Ordinal)
-            || call.StartsWith("restore", StringComparison.Ordinal));
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("restore", StringComparison.Ordinal));
+    }
+
+    // A pass answers the first failure of any scope, which may be none of this vault's.
+    [Fact]
+    public async Task AFailedSyncStillShowsTheVersionsAndRestores()
+    {
+        var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
+        var version = Version("""{"name":"Orders"}""");
+        _calls.History = new ItemHistory(version.Item, false, [version]);
+
+        _calls.Fails["sync"] = SyncErrors.Of("sync.server");
+        var (read, failure) = await library.ReadHistoryAsync(library.Destination(Vault), Query);
+
+        Assert.Null(failure);
+        Assert.NotNull(read);
+        Assert.True(read.MayBeOld);
+        Assert.False(ItemVersions.IsCurrent(read, version));
+        Assert.True(ItemVersions.CanRestore(read, version));
+        Assert.True(ItemVersions.IsCurrent(read with { MayBeOld = false }, version));
+
+        _calls.Fails["sync"] = SyncErrors.Of("sync.server");
+        var (_, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, read, "d1");
+
+        Assert.Null(refused);
+        Assert.Contains($"restore {Vault} Query q-1 d1", _calls.Calls);
+    }
+
+    [Theory]
+    [InlineData("d2", 1, 2)]
+    [InlineData("d1", 1, 1)]
+    [InlineData("gone", 1, 1)]
+    [InlineData(null, 9, 2)]
+    public void TheListReadAgainKeepsTheVersionThePersonLookedAt(string? digest, int before, int expected)
+    {
+        ItemVersion Of(string each) => Version("""{"name":"Orders"}""") with { Digest = each };
+        var history = new ItemHistory(null, false, [Of("d0"), Of("d1"), Of("d2")]);
+
+        Assert.Equal(expected, ItemVersions.Place(history, digest, before));
+        Assert.Equal(0, ItemVersions.Place(new ItemHistory(null, false, []), digest, before));
     }
 
     [Theory]
@@ -284,27 +323,49 @@ public sealed class ItemHistoryTests
     }
 
     [Fact]
-    public void TheRestoreQuestionShowsTheWholeAddressWhateverChanges()
+    public void TheRestoreQuestionShowsAllTheVersionSetsWhateverChanges()
     {
         const string Now = """
             {"name":"Prod","type":"PostgreSQL","host":"db.one","port":5432,"username":"app","database":"shop",
              "color":"Red","sshConfig":{"enabled":true,"host":"bastion"},"additionalFields":{"databaseUrl":"postgres://db.one/shop"},
-             "sslConfig":{"mode":"Required"},"safeModeLevel":"silent"}
+             "sslConfig":{"mode":"Required"},"safeModeLevel":"silent",
+             "aiPolicy":"alwaysAllow","newerField":"x","iconName":"bolt","queryTimeoutSeconds":30,
+             "connectTimeoutSeconds":5}
             """;
         var version = Version(Now.Replace("silent", "readOnly", StringComparison.Ordinal), TeamItemKind.Connection);
         var read = Read(Item(TeamItemKind.Connection, Now), version);
 
-        var rows = ItemVersions.Rows(read, version.Item!, Lookup, _ => null, wholeAddress: true);
+        var rows = ItemVersions.Rows(read, version.Item!, Lookup, _ => null, everyField: true);
 
         Assert.Equal(["/safeModeLevel"], Rows(read, version).Select(row => row.Id));
         Assert.Equal(
             [
                 "/type", "/host", "/port", "/database", "/username", "/additionalFields/databaseUrl",
                 "/sshConfig/enabled", "/sshConfig/host", "/sslConfig/mode", "/safeModeLevel",
+                "/aiPolicy", "/newerField",
             ],
             rows.Select(row => row.Id));
         Assert.Equal(["/safeModeLevel"], rows.Where(row => row.From is not null).Select(row => row.Id));
         Assert.Equal(new ApprovalValue.Text("db.one"), rows[1].To);
+    }
+
+    [Theory]
+    [InlineData("""{"type":"PostgreSQL","color":"Blue"}""", false)]
+    [InlineData("""{"type":"PostgreSQL","color":"Blue","host":" "}""", false)]
+    [InlineData("""{"type":"PostgreSQL","host":""}""", true)]
+    public void TheRestoreQuestionSaysThatABlankHostIsLocalhost(string then, bool changes)
+    {
+        var now = changes
+            ? """{"type":"PostgreSQL","host":"db.one"}"""
+            : then.Replace("Blue", "Red", StringComparison.Ordinal);
+        var version = Version(then, TeamItemKind.Connection);
+
+        var rows = ItemVersions.Rows(
+            Read(Item(TeamItemKind.Connection, now), version), version.Item!, Lookup, _ => null, everyField: true);
+
+        var host = Assert.Single(rows, row => row.Id == "/host");
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Localhost), host.To);
+        Assert.Equal(changes ? new ApprovalValue.Text("db.one") : null, host.From);
     }
 
     [Fact]
@@ -314,7 +375,7 @@ public sealed class ItemHistoryTests
         var version = Version(Now.Replace("Red", "Blue", StringComparison.Ordinal), TeamItemKind.Connection);
 
         var rows = ItemVersions.Rows(
-            Read(Item(TeamItemKind.Connection, Now), version), version.Item!, Lookup, _ => null, wholeAddress: true);
+            Read(Item(TeamItemKind.Connection, Now), version), version.Item!, Lookup, _ => null, everyField: true);
 
         Assert.Equal(
             new ApprovalValue.Word(ApprovalWord.TlsDisable), Assert.Single(rows, row => row.Id == "/sslConfig/mode").To);
@@ -406,6 +467,25 @@ public sealed class ItemHistoryTests
 
         Assert.Equal([RestoreNote.AnswersReview], ItemVersions.Notes(read, version, Vault, []));
         Assert.Empty(ItemVersions.Notes(read with { Local = read.History.Current }, version, Vault, []));
+        Assert.Equal(
+            [RestoreNote.UnsentEditGivesWay],
+            ItemVersions.Notes(read with { History = read.History with { UnsentEdit = true } }, version, Vault, []));
+    }
+
+    [Fact]
+    public void WhatNoComputerTakesFromATeamIsNoDifference()
+    {
+        var version = Version("""{"name":"Prod"}""", TeamItemKind.Connection);
+        var current = Item(
+            TeamItemKind.Connection,
+            """
+            {"name":"Prod","startupCommands":"SET x = 1","localOnly":true,
+             "tunnelCommand":{"method":"custom","command":"ssh"}}
+            """);
+        var local = Item(TeamItemKind.Connection, """{"name":"Prod","tunnelCommand":{"method":"custom"}}""");
+
+        Assert.Empty(ItemVersions.Notes(
+            new ItemHistoryRead(new ItemHistory(current, false, [version]), local), version, Vault, []));
     }
 
     [Theory]

@@ -2,8 +2,9 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// Local is this computer's copy, null when it has none: one never taken, or an item that is deleted.
-public sealed record ItemHistoryRead(ItemHistory History, TeamItem? Local);
+// Local is this computer's copy, null when it has none: one never taken, or an item that is deleted. MayBeOld: the sync
+// before the read failed, so the vault's copy in it may be an earlier one.
+public sealed record ItemHistoryRead(ItemHistory History, TeamItem? Local, bool MayBeOld = false);
 
 public sealed partial class TeamLibraryModel
 {
@@ -38,12 +39,22 @@ public sealed partial class TeamLibraryModel
     }
 
     // After a pass: the versions come from the server and the copy beside them from this computer, which the next poll
-    // alone would bring up to date.
+    // alone would bring up to date. A pass also fails over what this vault has no part in, so the versions show
+    // all the same.
     public Task<(ItemHistoryRead? Read, CoreError? Failure)> ReadHistoryAsync(
         TeamDestination vault,
         TeamItemRef item) => AskAsync(vault, async (calls, owner) =>
         {
-            await calls.SyncNowAsync().ConfigureAwait(true);
+            var failed = false;
+            try
+            {
+                await calls.SyncNowAsync().ConfigureAwait(true);
+            }
+            catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+            {
+                failed = true;
+            }
+
             if (vault.Session != _session())
             {
                 throw new TableProException(KeyErrors.Changed);
@@ -53,7 +64,7 @@ public sealed partial class TeamLibraryModel
             var teams = await calls.GetTeamLibraryAsync(owner).ConfigureAwait(true);
             var local = teams.FirstOrDefault(team => team.TeamId == vault.TeamId)?.Items.FirstOrDefault(each =>
                 each.Kind == item.Kind && string.Equals(each.Id, item.Id, StringComparison.OrdinalIgnoreCase));
-            return new ItemHistoryRead(history, local);
+            return new ItemHistoryRead(history, local, failed);
         });
 
     public Task<(IReadOnlyList<DeletedVaultItem>? Items, CoreError? Failure)> ReadDeletedItemsAsync(TeamDestination vault) =>

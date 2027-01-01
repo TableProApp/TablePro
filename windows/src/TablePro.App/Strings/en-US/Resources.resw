@@ -1197,8 +1197,14 @@
   <data name="HistoryChangesHeading" xml:space="preserve">
     <value>What restoring changes</value>
   </data>
-  <data name="HistoryAddressHeading" xml:space="preserve">
-    <value>What restoring changes, and the whole address it connects to</value>
+  <data name="HistoryEveryFieldHeading" xml:space="preserve">
+    <value>What this version sets, with the old value where it changes</value>
+  </data>
+  <data name="HistoryNothingChangesHere" xml:space="preserve">
+    <value>This version is the same as the vault's copy on this computer.</value>
+  </data>
+  <data name="HistoryMayBeOld" xml:space="preserve">
+    <value>The last sync didn't finish, so the vault's copy on this computer may be out of date.</value>
   </data>
   <data name="HistoryWholeHeading" xml:space="preserve">
     <value>What this version has</value>
@@ -9162,6 +9168,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_NotSet" xml:space="preserve">
     <value>Not set</value>
+  </data>
+  <data name="SyncApprovalWord_Localhost" xml:space="preserve">
+    <value>localhost, since no host is set</value>
   </data>
   <data name="SyncApprovalWord_Empty" xml:space="preserve">
     <value>Empty</value>
