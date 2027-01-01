@@ -378,13 +378,14 @@ struct SyncApprovalPresentationTests {
 
     // MARK: - SSL/TLS
 
+    // `@Test` can't name a type the app has an alias for, so the parameter says which module it is from.
     @Test("A new connection that names no SSL mode says in one row what it connects with", arguments: [
         (nil, SSLMode.disabled),
         ("/sslConfig", .verifyIdentity),
         ("/sslConfig/serverName", .verifyIdentity),
         ("/sslConfigNote", .disabled)
     ] as [(String?, SSLMode)])
-    func newConnectionWithoutTLS(member: String?, mode: SSLMode) {
+    func newConnectionWithoutTLS(member: String?, mode: TableProPluginKit.SSLMode) {
         let extra = member.map { [($0, nil, "\"x\"") as (String, String?, String?)] } ?? []
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -451,7 +452,7 @@ struct SyncApprovalPresentationTests {
         ("Elasticsearch", [("esHosts", "https://a.example.com"), ("esSkipTLSVerify", "true")], nil, .required),
         ("Elasticsearch", [("esHosts", "https://a.example.com,b.example.com")], nil, .disabled)
     ] as [(String, [(String, String)], String?, SSLMode)])
-    func modeTheDriverUses(type: String, fields: [(String, String)], given: String?, used: SSLMode) {
+    func modeTheDriverUses(type: String, fields: [(String, String)], given: String?, used: TableProPluginKit.SSLMode) {
         let item = Self.new(
             type,
             [("/host", "\"db.example.com\"")]
