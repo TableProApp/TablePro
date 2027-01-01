@@ -137,6 +137,9 @@ nonisolated internal protocol AccountBackend: AnyObject, Sendable {
     func status() -> AccountSnapshot
     // By the entitlement's feature code, ProFeature's raw value on the Mac.
     func featureAccess(code: String) -> ProFeatureAccess
+    // How long the server's last answer stands without another one. Nil isn't an ended plan: no answer came yet, or the
+    // clock is behind it.
+    func answerStandsUntil() -> Date?
     // The plan code the server's catalog says unlocks the feature, for a gate to name; nil on a company server, before
     // the catalog is read, or for a code no plan unlocks.
     func planFor(code: String) -> String?

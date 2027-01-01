@@ -16,7 +16,8 @@ struct SavedQueryMenuTests {
         let items = menu.items.filter { !$0.isSeparatorItem }
 
         #expect(items.map(\.title) == [
-            "Edit…", "Copy to My Queries", "Move to My Queries", "Move to Acme", "Move to Beta", "Show Move Status…", "Cancel Move"
+            "Edit…", "Show History", "Copy to My Queries", "Move to My Queries", "Move to Acme", "Move to Beta",
+            "Show Move Status…", "Cancel Move",
         ])
         #expect(items.allSatisfy { $0.target == nil && $0.action != nil })
         #expect(items.compactMap { ($0.representedObject as? SavedQueryDestination)?.place } == [

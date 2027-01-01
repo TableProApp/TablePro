@@ -128,7 +128,8 @@ internal final class TeamKeysLiveService: TeamKeysService {
             soleConfirmer: info.soleConfirmer,
             holdersKnown: info.holdersKnown,
             rosterKnown: info.rosterKnown,
-            needsUpdate: info.needsUpdate
+            needsUpdate: info.needsUpdate,
+            newestKeyWait: info.nextVersionWaitsFor.map { TeamNewestKeyWait(person: $0.person, wordsDiffer: $0.wordsDiffer) }
         )
     }
 }

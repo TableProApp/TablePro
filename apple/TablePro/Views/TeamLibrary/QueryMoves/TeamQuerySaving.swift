@@ -89,6 +89,7 @@ internal enum TeamQuerySaving {
         case .signedOut: String(localized: "Sign in to your TablePro account to save this query.")
         case .noSeat: String(localized: "You need a seat on this team to save this query.")
         case .viewer: String(localized: "You can view this query, not change it.")
+        case .paused: String(localized: "The team's plan or the server's license no longer covers changes, so nobody can change this query until it's renewed.")
         case .unread(let failure): TeamLibraryPublishing.failureText(failure)
         }
     }

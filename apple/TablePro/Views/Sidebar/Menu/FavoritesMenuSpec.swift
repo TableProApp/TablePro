@@ -24,6 +24,8 @@ internal struct FavoritesMenuContext {
     internal let linkedFolderGitStates: [UUID: LinkedFolderGitMenuState]
     internal let sharesLinks: Bool
     internal let moveRules: QueryMoveRules
+    // The vaults whose server keeps earlier versions.
+    internal let historyVaultIDs: Set<String>
 
     internal init(
         clicked: FavoritesOutlineNode.Kind?,
@@ -36,7 +38,8 @@ internal struct FavoritesMenuContext {
         linkedFileGitStates: [UUID: LinkedFileGitState] = [:],
         linkedFolderGitStates: [UUID: LinkedFolderGitMenuState] = [:],
         sharesLinks: Bool = true,
-        moveRules: QueryMoveRules = QueryMoveRules()
+        moveRules: QueryMoveRules = QueryMoveRules(),
+        historyVaultIDs: Set<String> = []
     ) {
         self.clicked = clicked
         self.selected = selected
@@ -49,6 +52,7 @@ internal struct FavoritesMenuContext {
         self.linkedFolderGitStates = linkedFolderGitStates
         self.sharesLinks = sharesLinks
         self.moveRules = moveRules
+        self.historyVaultIDs = historyVaultIDs
     }
 
     internal var rows: [FavoritesOutlineNode.Kind] {
@@ -96,6 +100,9 @@ internal enum FavoritesMenuSpec {
         var edits: [FavoritesMenuItem] = [.command(String(localized: "Copy Query"), .copyText(query.query))]
         if node.canEdit {
             edits.append(.command(String(localized: "Edit…"), .editTeamQuery(id: query.rowID)))
+        }
+        if context.historyVaultIDs.contains(query.teamID) {
+            edits.append(.command(String(localized: "Show History"), .showTeamQueryHistory(id: query.rowID)))
         }
         return [
             FavoritesMenuSection([.command(String(localized: "Open in New Tab"), .openTeamQuery(id: query.rowID))]),
@@ -169,6 +176,13 @@ internal enum FavoritesMenuSpec {
             if case .query(let node) = row { return node.asFavorite.map(FavoritesMenuCommand.editFavorite) }
             guard case .team(let node) = row, node.canEdit, let query = node.query else { return nil }
             return .editTeamQuery(id: query.rowID)
+        case .showHistory:
+            guard context.rows.count == 1, let row = context.rows.first else { return nil }
+            if case .query(let node) = row { return node.asFavorite.map(FavoritesMenuCommand.showFavoriteHistory) }
+            guard case .team(let node) = row, let query = node.query, context.historyVaultIDs.contains(query.teamID) else {
+                return nil
+            }
+            return .showTeamQueryHistory(id: query.rowID)
         case .copyToMyQueries:
             guard let selection = context.selection, let teamID = selection.place.teamID else { return nil }
             return .copyTeamItems(teamID: teamID, items: selection.items.map(\.key))

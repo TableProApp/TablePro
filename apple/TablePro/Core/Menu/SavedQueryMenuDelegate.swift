@@ -27,6 +27,10 @@ internal final class SavedQueryMenuDelegate: NSObject, NSMenuDelegate {
         menu.items = [
             MenuItemFactory.item(String(localized: "Edit…"), action: #selector(FavoritesNSOutlineView.editSavedQuery(_:))),
             MenuItemFactory.item(
+                String(localized: "Show History"),
+                action: #selector(FavoritesNSOutlineView.showSavedQueryHistory(_:))
+            ),
+            MenuItemFactory.item(
                 String(localized: "Copy to My Queries"),
                 action: #selector(FavoritesNSOutlineView.copyToMyQueries(_:))
             ),

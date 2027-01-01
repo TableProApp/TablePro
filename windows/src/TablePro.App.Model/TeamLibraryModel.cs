@@ -410,6 +410,7 @@ public sealed partial class TeamLibraryModel
             var unsent = await calls.GetUnsentTeamEditsAsync(owner).ConfigureAwait(true);
             var conflicts = await calls.GetConflictsAsync().ConfigureAwait(true);
             var moves = await calls.GetQueryMovesAsync(owner).ConfigureAwait(true);
+            var histories = await HistoriesAsync(calls, teams).ConfigureAwait(true);
             if (generation != _generation)
             {
                 return;
@@ -420,6 +421,7 @@ public sealed partial class TeamLibraryModel
             Statuses = statuses;
             Unsent = unsent;
             _moves = moves;
+            _histories = histories;
             LoadFailure = null;
             if (read == _conflictReads)
             {
@@ -649,6 +651,7 @@ public sealed partial class TeamLibraryModel
         Unsent = [];
         Conflicts = [];
         _moves = [];
+        _histories = [];
         LoadFailure = null;
         ConflictFailure = null;
         ForgetKept();

@@ -5,6 +5,7 @@
 
 import Combine
 import Foundation
+import os
 @testable import TablePro
 import TableProFFI
 import TableProTestSupport
@@ -254,15 +255,162 @@ struct TeamLibraryTests {
         #expect(fixture.source.keptOwners == [TeamLibraryFixture.owner, other])
     }
 
-    @Test("Losing team_library hides the library like an involuntary sign-out")
-    func lostFeatureHidesTheLibrary() async throws {
+    private func endedPlan() async throws -> TeamLibraryFixture {
         let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
 
         await fixture.account.server.set { $0.features = [] }
         _ = await fixture.account.services.refreshEntitlement()
+        return fixture
+    }
 
+    @Test("Once the plan ended the library shows on and takes no change, also after a restart no team has answered yet")
+    func endedPlanOnlyReads() async throws {
+        let fixture = try await endedPlan()
+        try await waitUntil { fixture.library.editableTeamIDs.isEmpty }
+        await fixture.library.refresh()
+        #expect(fixture.library.content.connections.map(\.connection.name) == ["Prod"])
+
+        fixture.relaunch()
+        fixture.library.start()
+        try await waitUntil { !fixture.library.content.connections.isEmpty }
+        #expect(fixture.library.editableTeamIDs.isEmpty)
+        #expect(fixture.library.moveTeams.isEmpty)
+        #expect(fixture.library.publishableTeams.isEmpty)
+        #expect(fixture.library.isViewOnly(nil))
+        #expect(fixture.library.vaultScopes.map(\.isPaused) == [true])
+        #expect(fixture.library.status == .failed(.licenseExpired))
+
+        await #expect(throws: TeamLibraryPublishError.failed(.licenseExpired)) {
+            try await fixture.library.publishConnections(
+                [DatabaseConnection(name: "New", type: .postgresql)],
+                to: fixture.library.destination(TeamLibraryFixture.team)
+            )
+        }
+        #expect(fixture.engine.connectionPublishes.isEmpty)
+
+        await fixture.account.server.set { $0.features = ["team_library"] }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { fixture.library.editableTeamIDs == [TeamLibraryFixture.team] }
+        #expect(fixture.library.vaultScopes.map(\.isPaused) == [false])
+    }
+
+    @Test("Signed out after the plan ended, or signed in to another account, nothing of the library shows")
+    func endedPlanShowsOnlyItsOwner() async throws {
+        let fixture = try await endedPlan()
+        await fixture.library.refresh()
+        try #require(!fixture.library.content.connections.isEmpty)
+
+        try await fixture.refuseRefresh()
+        try await waitUntil { fixture.library.content == .empty }
+        #expect(fixture.library.vaultScopes.isEmpty)
+
+        fixture.relaunch()
+        fixture.library.start()
+        await fixture.library.refresh()
+        #expect(fixture.library.content == .empty)
+
+        // The core refuses a call for another owner than the one whose data it holds.
+        await fixture.account.server.set { $0.accountID = "acct_other" }
+        try await fixture.account.signIn()
+        let other = TeamLibraryOwnerArg(apiOrigin: TeamLibraryFixture.owner.apiOrigin, accountId: "acct_other")
+        try await waitUntil { fixture.source.keptOwners.last == other }
+        await fixture.library.refresh()
+        #expect(fixture.library.content == .empty)
+        #expect(fixture.library.vaultScopes.isEmpty)
+        #expect(fixture.library.status == .idle)
+    }
+
+    @Test("14 days without an answer hide the library, whatever the last one said, and the next answer shows it again", arguments: [
+        [String](), ["team_library"]
+    ])
+    func tooLongOffline(lastAnswer: [String]) async throws {
+        let start = Date()
+        let clock = OSAllocatedUnfairLock(initialState: start)
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
+        let fixture = try await TeamLibraryFixture(engine: engine, now: { clock.withLock { $0 } })
+        try await fixture.start()
+        await fixture.account.server.set { $0.features = lastAnswer }
+        _ = await fixture.account.services.refreshEntitlement()
+        await fixture.account.server.set { $0.isOffline = true }
+
+        clock.withLock { $0 = start.addingTimeInterval(13 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        fixture.relaunch()
+        fixture.library.start()
+        try await waitUntil { !fixture.library.content.connections.isEmpty }
+        #expect(fixture.library.editableTeamIDs.isEmpty == lastAnswer.isEmpty)
+
+        clock.withLock { $0 = start.addingTimeInterval(15 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { fixture.library.content == .empty }
+        fixture.relaunch()
+        fixture.library.start()
+        await fixture.library.refresh()
+        #expect(fixture.library.content == .empty)
+        #expect(engine.deletes == 0)
+
+        await fixture.account.server.set { $0.isOffline = false }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { !fixture.library.content.connections.isEmpty }
+        #expect(fixture.library.editableTeamIDs.isEmpty == lastAnswer.isEmpty)
+    }
+
+    @Test("A plan that ended while this Mac was offline leaves the library to read until the 14 days are over, also after a restart")
+    func endedWhileOffline() async throws {
+        let start = Date()
+        let clock = OSAllocatedUnfairLock(initialState: start)
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
+        let fixture = try await TeamLibraryFixture(engine: engine, now: { clock.withLock { $0 } })
+        try await fixture.start()
+        await fixture.account.server.set { $0.entitlementLifetime = 4 * 24 * 60 * 60 }
+        _ = await fixture.account.services.refreshEntitlement()
+        await fixture.account.server.set { $0.isOffline = true }
+
+        clock.withLock { $0 = start.addingTimeInterval(6 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        fixture.relaunch()
+        fixture.library.start()
+        try await waitUntil { !fixture.library.content.connections.isEmpty }
+        #expect(fixture.library.editableTeamIDs.isEmpty)
+
+        clock.withLock { $0 = start.addingTimeInterval(15 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { fixture.library.content == .empty }
+        #expect(engine.deletes == 0)
+    }
+
+    @Test("After the plan ended a team this account left shows nothing, though its unsent edit is kept and listed")
+    func endedPlanHidesALeftTeam() async throws {
+        let fixture = try await endedPlan()
+        fixture.engine.hold(
+            teams: [TeamLibraryFixture.acme(role: nil, canWrite: false, items: [TeamLibraryFixture.connection("c1", name: "Prod")])]
+        )
+        await fixture.library.refresh()
+        #expect(fixture.library.content == .empty)
+        #expect(fixture.library.vaultScopes.isEmpty)
+        #expect(fixture.library.status == .idle)
+        #expect(fixture.engine.deletes == 0)
+    }
+
+    @Test("A Mac over the device limit shows nothing of the library once its entitlement ran out, since no plan ended")
+    func deviceLimitHidesTheLibrary() async throws {
+        let start = Date()
+        let clock = OSAllocatedUnfairLock(initialState: start)
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
+        let fixture = try await TeamLibraryFixture(engine: engine, now: { clock.withLock { $0 } })
+        try await fixture.start()
+        await fixture.account.server.set { $0.entitlementLifetime = 4 * 24 * 60 * 60 }
+        _ = await fixture.account.services.refreshEntitlement()
+
+        await fixture.account.server.set { $0.deviceLimitReached = true }
+        _ = await fixture.account.services.refreshEntitlement()
+        #expect(!fixture.library.content.connections.isEmpty)
+
+        clock.withLock { $0 = start.addingTimeInterval(6 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        #expect(fixture.account.access.state.answerStands)
         try await waitUntil { fixture.library.content == .empty }
         #expect(engine.deletes == 0)
     }
@@ -493,15 +641,15 @@ struct TeamLibraryTests {
         #expect(answer.failure != nil)
     }
 
-    @Test("Sign Out lists the edits the engine holds even when a lost team_library hides the library")
-    func signOutListsHiddenEdits() async throws {
+    @Test("Sign Out lists the edits the engine holds once the plan ended")
+    func signOutListsEditsOfAnEndedPlan() async throws {
         let engine = FakeTeamLibraryEngine()
         engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         await fixture.account.server.set { $0.features = [] }
         _ = await fixture.account.services.refreshEntitlement()
-        try await waitUntil { fixture.library.writableTeams.isEmpty }
+        try await waitUntil { fixture.library.editableTeamIDs.isEmpty }
 
         #expect((try? await fixture.library.unsentChanges().get()) == ["Orders"])
 

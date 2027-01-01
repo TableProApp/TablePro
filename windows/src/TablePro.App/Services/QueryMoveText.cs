@@ -54,6 +54,9 @@ internal static class QueryMoveText
                 QueryMoveWords.HiddenAlone => Strings.Get(QueryMoveWords.HiddenAlone),
                 var key => Strings.Plural(key, hidden, hidden),
             },
+            request.From.TeamId is { } from && library.HistoryOf(from) is not null
+                ? Strings.Format("QueryMoveLeavesVersions", Place(library, request.From))
+                : null,
             createsKeys ? Strings.Get("QueryMoveCreatesKeys") : null);
     }
 

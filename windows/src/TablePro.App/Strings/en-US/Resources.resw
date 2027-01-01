@@ -1131,6 +1131,219 @@
   <data name="MenuEdit" xml:space="preserve">
     <value>Edit...</value>
   </data>
+  <data name="MenuVersionHistory" xml:space="preserve">
+    <value>Version history...</value>
+  </data>
+  <data name="HistoryTitle" xml:space="preserve">
+    <value>Versions of "{0}"</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="HistoryExplain" xml:space="preserve">
+    <value>{0} keeps the last 10 versions of each item, for everyone in it. Saved passwords aren't kept, but one typed into a query, a URL or a startup command is.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryLoading" xml:space="preserve">
+    <value>Loading...</value>
+  </data>
+  <data name="HistoryWorking" xml:space="preserve">
+    <value>Saving...</value>
+  </data>
+  <data name="HistoryReviewButton" xml:space="preserve">
+    <value>Review...</value>
+    <comment>Opens the changes waiting for approval, after a restored version has to be approved.</comment>
+  </data>
+  <data name="HistoryResolveButton" xml:space="preserve">
+    <value>Resolve...</value>
+    <comment>Opens the items you and a teammate both changed, after a restored version conflicts with a change.</comment>
+  </data>
+  <data name="HistoryNoVersions" xml:space="preserve">
+    <value>There are no earlier versions yet.</value>
+  </data>
+  <data name="VaultHistoryList" xml:space="preserve">
+    <value>Versions, newest first</value>
+  </data>
+  <data name="HistoryBy" xml:space="preserve">
+    <value>By {0}</value>
+    <comment>{0} is who wrote the version.</comment>
+  </data>
+  <data name="HistoryByThisComputer" xml:space="preserve">
+    <value>On this computer, by {0}</value>
+    <comment>{0} is who wrote the version.</comment>
+  </data>
+  <data name="HistoryByDevice" xml:space="preserve">
+    <value>On "{0}", by {1}</value>
+    <comment>{0} is the name of the device that wrote the version, {1} who wrote it.</comment>
+  </data>
+  <data name="HistoryWhen" xml:space="preserve">
+    <value>{0:g}.</value>
+    <comment>{0} is when the version was written.</comment>
+  </data>
+  <data name="HistoryDeletedAccount" xml:space="preserve">
+    <value>someone whose account was deleted</value>
+    <comment>Stands after "By" in the line that says who wrote a version.</comment>
+  </data>
+  <data name="HistoryCurrent" xml:space="preserve">
+    <value>The vault has it like this now.</value>
+  </data>
+  <data name="HistoryState_Deleted" xml:space="preserve">
+    <value>The item was deleted here.</value>
+  </data>
+  <data name="HistoryState_Unreadable" xml:space="preserve">
+    <value>Can't be read on this computer.</value>
+  </data>
+  <data name="HistoryDetail_Deleted" xml:space="preserve">
+    <value>Someone deleted the item at this point, and it came back later.</value>
+  </data>
+  <data name="HistoryDetail_Unreadable" xml:space="preserve">
+    <value>This computer has no key for this version, or a newer TablePro wrote it.</value>
+  </data>
+  <data name="HistoryNothingChanges" xml:space="preserve">
+    <value>This version is the same as the one in the vault now.</value>
+  </data>
+  <data name="HistoryChangesHeading" xml:space="preserve">
+    <value>What restoring changes</value>
+  </data>
+  <data name="HistoryEveryFieldHeading" xml:space="preserve">
+    <value>What this version sets, with the old value where it changes</value>
+  </data>
+  <data name="HistoryNothingChangesHere" xml:space="preserve">
+    <value>This version is the same as the vault's copy on this computer.</value>
+  </data>
+  <data name="HistoryMayBeOld" xml:space="preserve">
+    <value>The last sync didn't finish, so the vault's copy on this computer may be out of date.</value>
+  </data>
+  <data name="HistoryWholeHeading" xml:space="preserve">
+    <value>What this version has</value>
+  </data>
+  <data name="HistoryRestoreEllipsis" xml:space="preserve">
+    <value>Restore...</value>
+  </data>
+  <data name="HistoryRestore" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="HistoryRestoreTitle" xml:space="preserve">
+    <value>Restore this version of "{0}"?</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="HistoryRestoreMessage" xml:space="preserve">
+    <value>It replaces the one in {0} for everyone in it. The one there now stays in the history.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryRestoreDeletedMessage" xml:space="preserve">
+    <value>It comes back to {0} for everyone in it.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryNote_AsksPassword" xml:space="preserve">
+    <value>Its password doesn't come back with it. Someone has to type it again.</value>
+  </data>
+  <data name="HistoryNote_UnsentEditGivesWay" xml:space="preserve">
+    <value>Your change on this computer that isn't sent yet is dropped.</value>
+  </data>
+  <data name="HistoryNote_AnswersReview" xml:space="preserve">
+    <value>Changes to this item wait for your approval, or this computer kept its own values. Restoring answers only the ones it changes: what this version has there applies on this computer too.</value>
+  </data>
+  <data name="HistoryRestored" xml:space="preserve">
+    <value>The version is restored.</value>
+  </data>
+  <data name="HistoryAlreadyLikeThis" xml:space="preserve">
+    <value>The vault already has it like this.</value>
+  </data>
+  <data name="HistoryRestoreQueued" xml:space="preserve">
+    <value>The version is restored on this computer. The vault gets it once this computer is online.</value>
+  </data>
+  <data name="HistoryClearEllipsis" xml:space="preserve">
+    <value>Clear history...</value>
+  </data>
+  <data name="HistoryClear" xml:space="preserve">
+    <value>Clear history</value>
+  </data>
+  <data name="HistoryClearTitle" xml:space="preserve">
+    <value>Clear the history of "{0}"?</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="HistoryClearVaultTitle" xml:space="preserve">
+    <value>Clear the history of {0}?</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryClearMessage" xml:space="preserve">
+    <value>Its earlier versions are deleted for everyone in {0}. This can't be undone.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryClearStays" xml:space="preserve">
+    <value>The item itself stays as it is.</value>
+  </data>
+  <data name="HistoryClearDeleted" xml:space="preserve">
+    <value>The item stays deleted and can't come back. Computers that had it still keep its last version.</value>
+  </data>
+  <data name="HistoryClearPassword_Query" xml:space="preserve">
+    <value>If a password was ever in the query, change that password too: someone may have copied it.</value>
+  </data>
+  <data name="HistoryClearPassword_Connection" xml:space="preserve">
+    <value>If a password was ever typed into its URL or a command, change that password too: someone may have copied it.</value>
+  </data>
+  <data name="HistoryClearVaultMessage" xml:space="preserve">
+    <value>The earlier versions of every item in {0}, deleted ones too, are deleted for everyone. This can't be undone. The items stay as they are, and deleted ones can't come back. Computers that had a deleted item still keep its last version. If a password was ever typed into a query, a URL or a command, change that password too: someone may have copied it.</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryCleared" xml:space="preserve">
+    <value>The history is cleared.</value>
+  </data>
+  <data name="HistoryRestoreChanged" xml:space="preserve">
+    <value>This changed while you were deciding, so nothing was restored. Look again, then choose.</value>
+  </data>
+  <data name="HistoryRestorePlanEnded" xml:space="preserve">
+    <value>The team's plan has ended, so nothing was restored.</value>
+  </data>
+  <data name="HistoryNeedsNetwork" xml:space="preserve">
+    <value>Version history needs a connection to the server. Try again once you're online.</value>
+  </data>
+  <data name="HistoryNotFound" xml:space="preserve">
+    <value>The server has no version history for this.</value>
+  </data>
+  <data name="HistoryApproveDevice" xml:space="preserve">
+    <value>Approve this computer...</value>
+  </data>
+  <data name="HistoryCard" xml:space="preserve">
+    <value>Version history</value>
+  </data>
+  <data name="HistoryCardDescription" xml:space="preserve">
+    <value>The last 10 versions of each item are kept, and deleted items can be restored from them.</value>
+  </data>
+  <data name="HistoryDeletedEllipsis" xml:space="preserve">
+    <value>Deleted items...</value>
+  </data>
+  <data name="HistoryDeletedTitle" xml:space="preserve">
+    <value>Deleted from {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="HistoryDeletedExplain" xml:space="preserve">
+    <value>Show an item's versions to restore it.</value>
+  </data>
+  <data name="HistoryDeletedEmpty" xml:space="preserve">
+    <value>Nothing is deleted from this vault.</value>
+  </data>
+  <data name="HistoryDeletedList" xml:space="preserve">
+    <value>Deleted items</value>
+  </data>
+  <data name="HistoryShowVersions" xml:space="preserve">
+    <value>Show versions</value>
+  </data>
+  <data name="HistoryNeverHere" xml:space="preserve">
+    <value>This computer never had it, so its name isn't known here.</value>
+  </data>
+  <data name="HistoryKind_Connection" xml:space="preserve">
+    <value>Connection.</value>
+  </data>
+  <data name="HistoryKind_Query" xml:space="preserve">
+    <value>Query.</value>
+  </data>
+  <data name="HistoryKind_Folder" xml:space="preserve">
+    <value>Folder.</value>
+  </data>
+  <data name="QueryMoveLeavesVersions" xml:space="preserve">
+    <value>Earlier versions stay in {0}.</value>
+    <comment>{0} is the vault the query leaves.</comment>
+  </data>
   <data name="MenuAddFavorite" xml:space="preserve">
     <value>Add to Favorites</value>
   </data>
@@ -8974,6 +9187,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalWord_NotSet" xml:space="preserve">
     <value>Not set</value>
   </data>
+  <data name="SyncApprovalWord_Localhost" xml:space="preserve">
+    <value>localhost, since no host is set</value>
+  </data>
   <data name="SyncApprovalWord_Empty" xml:space="preserve">
     <value>Empty</value>
   </data>
@@ -11003,6 +11219,17 @@ New fingerprint: {2}</value>
   <data name="TeamKeyStatus_RestartHeld" xml:space="preserve">
     <value>The team key was started over. Compare the words of the owner who did it before this computer uses it.</value>
   </data>
+  <data name="TeamKeyStatus_NewestWaits" xml:space="preserve">
+    <value>The keys of {0} changed. Compare their words before this computer uses the team's newest key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="TeamKeyStatus_NewestWaitsWords" xml:space="preserve">
+    <value>The words or keys of {0} didn't match on one of your devices. Compare them again before this computer uses the team's newest key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="TeamKeysKeyStopped" xml:space="preserve">
+    <value>The key wasn't shared or changed, because this computer doesn't use the newest one yet.</value>
+  </data>
   <data name="TeamKeyStatus_NoKeys" xml:space="preserve">
     <value>The team's owner hasn't set up its keys yet.</value>
   </data>
@@ -12970,6 +13197,70 @@ New fingerprint: {2}</value>
   </data>
   <data name="VaultKeptKind_Query" xml:space="preserve">
     <value>Query</value>
+  </data>
+  <data name="MenuVault.Text" xml:space="preserve">
+    <value>Vault</value>
+  </data>
+  <data name="MenuVault.AccessKey" xml:space="preserve">
+    <value>B</value>
+  </data>
+  <data name="MenuNewVault" xml:space="preserve">
+    <value>New vault...</value>
+  </data>
+  <data name="MenuVaultSettings" xml:space="preserve">
+    <value>{0} settings</value>
+    <comment>{0} is a vault, or a vault and its team.</comment>
+  </data>
+  <data name="NewVaultTitle" xml:space="preserve">
+    <value>New vault</value>
+  </data>
+  <data name="NewVaultMessage" xml:space="preserve">
+    <value>A vault shares connections, queries and saved passwords with the people you choose.</value>
+  </data>
+  <data name="NewVaultCreate" xml:space="preserve">
+    <value>Create vault</value>
+  </data>
+  <data name="NewVaultOpen" xml:space="preserve">
+    <value>Open vault</value>
+  </data>
+  <data name="NewVaultTeam" xml:space="preserve">
+    <value>Team</value>
+  </data>
+  <data name="NewVaultOwner" xml:space="preserve">
+    <value>{0} owns the team, and is in every vault.</value>
+    <comment>{0} is the team's owner, with the email address after the name.</comment>
+  </data>
+  <data name="NewVaultOwnerUnknown" xml:space="preserve">
+    <value>TablePro can't tell who owns the team, and the owner gets into every vault. You can create the vault once the owner's name shows here.</value>
+  </data>
+  <data name="NewVaultNotTaken" xml:space="preserve">
+    <value>The team takes no new vault, or you're no longer in it.</value>
+  </data>
+  <data name="NewVaultMayExist" xml:space="preserve">
+    <value>The vault may be there already, so its name can't change now. Trying again makes no second one.</value>
+  </data>
+  <data name="NewVaultNotEveryone" xml:space="preserve">
+    <value>The vault is made, but not everyone is in it yet.</value>
+  </data>
+  <data name="NewVaultOnlyYou" xml:space="preserve">
+    <value>Until someone you add can open the vault, you're the only one with its key. If you lose your computers and your recovery key, what is in it is lost.</value>
+  </data>
+  <data name="NewVaultOnlyYouAndOwner" xml:space="preserve">
+    <value>{0} can open this vault too. Until they or someone you add has its key, only you can open it. If you leave before that, everything in it is lost.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="NewVaultCard" xml:space="preserve">
+    <value>New vault</value>
+  </data>
+  <data name="NewVaultButton" xml:space="preserve">
+    <value>New vault...</value>
+  </data>
+  <data name="VaultLimitNote" xml:space="preserve">
+    <value>{0} has {1:N0} vaults, the most a team can have.</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="VaultListPausedNote" xml:space="preserve">
+    <value>The team's plan or the server's license no longer covers changes, so nobody can make a vault until it's renewed.</value>
   </data>
   <data name="VaultNoticeTitle_Closed" xml:space="preserve">
     <value>You can't open this vault yet</value>

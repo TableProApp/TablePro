@@ -74,6 +74,13 @@ internal static class TeamText
     public static string Failure(CoreError error) =>
         TeamProblems.TextKey(error.Code) is { } key ? Strings.Get(key) : Strings.Error(error);
 
+    // What a press on one of a key's buttons met. The code's own text speaks of edits, which no button here sends.
+    public static string KeysFailure(CoreError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Code == "sync.team_library.key_stopped" ? Strings.Get("TeamKeysKeyStopped") : Strings.Error(error);
+    }
+
     public static string Unsent(UnsentTeamEdit edit)
     {
         ArgumentNullException.ThrowIfNull(edit);
@@ -104,7 +111,7 @@ internal static class TeamText
     // A field's label where this app names it; the key as the record holds it otherwise.
     public static string Field(string field) => Strings.Get("TeamField_" + field) is { Length: > 0 } label
         ? label
-        : field;
+        : SyncApprovalItems.Visible(field);
 
     public static string Value(string? value) => value switch
     {
@@ -150,7 +157,7 @@ internal static class TeamText
         return Strings.Format("TeamComparedAs", FullName(before), FullName(now));
     }
 
-    private static string FullName(ShownAs shown) => shown switch
+    public static string FullName(ShownAs shown) => shown switch
     {
         { Name: { } name, Email: { } email } => $"{name} ({email})",
         _ => shown.Name ?? shown.Email ?? Strings.Get("KeysUnnamedTeammate"),
