@@ -929,6 +929,29 @@ fn going_back_to_an_older_saved_text_outside_is_asked_about() {
     }
 }
 
+#[test]
+fn a_new_log_that_has_the_newest_saved_text_asks_about_none_before_it() {
+    let mut server = Server::new();
+    let (mut old, _) = server.two();
+    saves_outside(&server, &mut [&mut old], "only in the old log", "SELECT 7");
+    saves_outside(&server, &mut [&mut old], "newest", TEXT);
+
+    let mut next = server.joins(3);
+    server.shows(&mut next);
+    next.goes_on_with_copies(server.now, &old, true);
+    assert_eq!(next.conflict(), None);
+    saves_outside(&server, &mut [&mut next], "mina's", "SELECT 9");
+    server.later(HOUR);
+    server.sends(&mut next);
+    assert_eq!(next.text().state().text, TEXT);
+    server.shows(&mut next);
+    assert_eq!(
+        next.text().text(),
+        "SELECT 9",
+        "it is merged from the newest one the log has"
+    );
+}
+
 // A crash between the save and its batch.
 #[test]
 fn a_saved_text_the_log_was_not_told_of_is_named_after_a_restart() {

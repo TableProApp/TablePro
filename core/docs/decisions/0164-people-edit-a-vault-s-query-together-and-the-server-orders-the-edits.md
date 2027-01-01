@@ -26,7 +26,7 @@ This record covers the merge, which is the crate `core/crates/live-text`, the en
 - **A device has one batch on its way at a time,** and sends the same bytes again until it is answered. It counts its batches, and the count is sealed in and goes to the server too.
 - **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone but its owner. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
 - **The server looks for a repeat before anything else.** A session's last batch gets its number again, also after a mark. If the server refused the second copy, the text would go in twice. An older count is refused with `live_count_used`, also with the same bytes. So a session never has two batches on their way, and a device that starts again reads the log to its end before it sends the stored batch. It never answers "repeat" for a count it has not numbered, since the device would then wait for a batch that never comes.
-- **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET, and so does an event the device can't read. With no stream the app polls. A sign-in has one stream, so the app opens it again to follow another query, and then with a DPoP proof.
+- **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET, and so does an event the device can't read. With no stream the app polls. A sign-in has one stream, so the app opens it again to follow another query, and then with a DPoP proof. The server refuses the whole stream for one query the person can't reach any more. So the app stops following a query whose session stopped, and after such a refusal it opens the stream without any, until it wants to follow others.
 
 ### When something goes out
 
@@ -273,6 +273,11 @@ The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts
 
 - **The hash says so only when its batch counted.** `Applied::saving` leaves it out otherwise, and so does the list in a snapshot.
 - **The server numbers one adoption for each saved version,** by the saved record's change tag, which stands beside the sealed batch as `mark` does. If it numbered two, the text would be in twice. The device that was too late drops its batch. It never put the change in its own text, so there is nothing to undo.
+- **The log's first text has its hash there too,** in the snapshot at 0. So the list says from the start which saved texts this log has.
+- **Each device looks at the saved query when it opens it, goes on after a restart or joins again,** once it has read the log to its end. The log lives on for days after the last one left, and an app without live editing can save meanwhile. If the hash isn't in the list and the texts differ, there is nothing to merge from, so the person picks. Without this their next Save would take the other change out of the query.
+- **Saved texts come in one after the other,** each merged from the one before it. A newer one never takes the place of one that still waits: it was made over that one, and its own difference doesn't show what that one changed. Once the person has to pick, they pick between the log and the newest.
+- **A device waits 2 to 4 seconds before it brings one in.** A save from this log and the batch that names it come over two ways, and the batch may be the later one.
+- **A saved text whose hash is further back than that of the newest saved one** means that someone went back to it, as with a version from the history. The person picks. At opening this can't be told from a device that is a little behind, so nothing is asked then.
 - **An adoption counts as its content says.** The tag beside it changes nothing about that. Its writer may have left out the hash, named another one, or sent a mark, and then the batch is an ordinary edit or a mark that has used up the tag.
 - **An adoption that did not bring in the saved text can be sent again,** whatever the reason: the last one for that tag has its number, and the saved text's hash did not count with it. The server can't see that, so the next one for the same tag names the number of the one before, and the server takes it only if that is still the last one. Of two devices that try again, one gets in. Every device sees the tag and that number, and both are authenticated and in the chain. A device tries again only after it has seen that of the last one, and once its text has matched someone's. `adopt` gives nothing before that.
 
@@ -351,6 +356,12 @@ AAD = LP("tablepro/v1/live-draft") || LP("tp1") || LP(origin) || LP(account) || 
 - **A row moved to another query, account or server doesn't open.** Someone who can write to the disk can still put back an older row, or delete the file.
 
 **What can't be opened is no draft.** That goes for a lost key, a changed row and a file that is no database. The query opens, the log gives the text, and typing that had no number is gone. A changed row takes no other with it. After a lost key or a broken file the next draft starts a new file. A key store that is only locked or away is an error, and nothing is written over.
+
+**A draft that opens but doesn't go on is not thrown away.** If a later build wrote its state, the query doesn't open here and the row stays. If its session can't go on for another reason, the query opens from the log and the person gets the text with their typing in it, in a tab of its own.
+
+**While the person's text waits for a tab of its own,** the row keeps the old session, with that text. The new session is stored only after the app says that the text is kept. Leaving, closing the app and the question at Sign Out go by the old one until then.
+
+**Typing that can't go out any more is offered,** not only before Sign Out: when the vault is lost, the role only reads now, the vault takes no writes or has no live editing any more, or the query was deleted. Opening the query is refused then, so nobody would see it.
 
 **When a draft goes:**
 

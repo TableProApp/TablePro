@@ -140,6 +140,11 @@ impl LiveSession {
         if let Some(asked) = asked.filter(|at| self.copies.all[*at].in_log) {
             self.copies.settled(asked);
         }
+        // The log of a session before this one may have had other saved texts. What one here was made over is in it.
+        let known = self.copies.all.iter().position(|copy| copy.in_log);
+        if let Some(known) = known.filter(|_| !self.copies.conflict) {
+            self.copies.settled(known);
+        }
         let first = self.copies.all.iter().position(|copy| !copy.in_log);
         let done = first.unwrap_or(self.copies.all.len()).saturating_sub(1);
         if done > 0 {
