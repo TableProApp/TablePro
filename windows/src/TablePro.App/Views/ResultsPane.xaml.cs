@@ -74,6 +74,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             SortRequested?.Invoke(this, _sort);
         };
         ResultGrid.FocusedCellChanged += (_, _) => QueueSummary();
+        ResultGrid.CopyStopped += (_, _) => Status(Strings.Get("GridCopyChanged"));
         ResultGrid.SelectedCellsChanged += (_, _) => QueueSummary();
         DisplaySettings.Follow(ResultGrid);
         _waitTimer = DispatcherQueue.CreateTimer();
@@ -221,9 +222,11 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ResultGrid.Data is { RowCount: > 0, ColumnCount: > 0 } data
         && ResultGrid.FocusedRow < data.RowCount && ResultGrid.FocusedColumn < data.ColumnCount;
 
-    internal Func<int, int, CellEdit?>? PendingCellEdit { get; set; }
+    // The edits laid over the rows shown, whose binary values the grid holds only the start of.
+    internal Func<TableEdits?>? PendingEdits { get; set; }
 
-    internal Func<int, int, Func<bool>, Func<ReadOnlyMemory<byte>, string?>?>? BinaryEdit { get; set; }
+    // Puts a file's bytes in the cell at a row and a column of the set; null where the cell takes none.
+    internal Func<int, int, Func<ReadOnlyMemory<byte>, CellLoad>?>? LoadBytes { get; set; }
 
     // The focused cell's whole value, with its pending edit where a table tab holds one.
     internal async Task ViewValueAsync()
@@ -240,12 +243,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         CellValue? value;
         try
         {
-            value = CellValue.Read(
-                data,
-                shown,
-                row,
-                displayColumn,
-                pendingEdit: PendingCellEdit?.Invoke(row, source));
+            value = CellValue.Read(data, shown, row, displayColumn, pendingBytes: PendingBytesAt(row, source));
         }
         catch (TableProException exception)
         {
@@ -256,16 +254,20 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         if (value is not null)
         {
             bool IsCurrent() => ReferenceEquals(shown, ShownSet);
-            ReadOnlyMemory<byte>? ReadWhole()
+
+            // A value can be larger than the viewer shows, so the pool reads it once a file is picked for it.
+            async Task<ReadOnlyMemory<byte>?> ReadWholeAsync()
             {
-                if (!IsCurrent() || shown is null || row >= shown.RowCount)
+                var read = PendingEdits?.Invoke()?.ReadBytes(row, source);
+                if (!IsCurrent() || (read is null && (shown is null || row >= shown.RowCount)))
                 {
                     return null;
                 }
 
                 try
                 {
-                    return shown.GetCellBytes(row, source, value.ByteLength)?.Bytes;
+                    return (await Task.Run(read ?? (() => shown!.GetCellBytes(row, source, value.ByteLength)))
+                        .ConfigureAwait(true))?.Bytes;
                 }
                 catch (Exception error) when (error is TableProException or ObjectDisposedException)
                 {
@@ -273,10 +275,17 @@ public sealed partial class ResultsPane : UserControl, IResultsView
                 }
             }
 
-            await CellValueViewer.ShowAsync(this, value, ReadWhole, BinaryEdit?.Invoke(row, source, IsCurrent))
-                .ConfigureAwait(true);
+            // The rows can be read again while the file picker is open, and the place then names another row.
+            var load = LoadBytes?.Invoke(row, source);
+            Func<ReadOnlyMemory<byte>, CellLoad>? loadCurrent = load is null
+                ? null
+                : bytes => IsCurrent() ? load(bytes) : new CellLoad.Refused(Strings.Get("ValueViewerRowsChanged"));
+            await CellValueViewer.ShowAsync(this, value, ReadWholeAsync, loadCurrent).ConfigureAwait(true);
         }
     }
+
+    private Func<long, CellBytes?> PendingBytesAt(int row, int column) =>
+        maxBytes => PendingEdits?.Invoke()?.GetBytes(row, column, maxBytes);
 
     // The focused cell as far as a filter by its value reads it: NULL or binary, and its text up to the longest a
     // filter takes. Null when there is no cell or it cannot be read.
@@ -289,8 +298,15 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
         try
         {
+            var (row, column) = (ResultGrid.FocusedRow, ResultGrid.FocusedColumn);
             return CellValue.Read(
-                data, ShownSet, ResultGrid.FocusedRow, ResultGrid.FocusedColumn, CellFilters.MaximumValueLength, 1);
+                data,
+                ShownSet,
+                row,
+                column,
+                CellFilters.MaximumValueLength,
+                1,
+                PendingBytesAt(row, data is EditedGridData edited ? edited.DataColumn(column) : column));
         }
         catch (TableProException)
         {

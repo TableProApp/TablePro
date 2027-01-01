@@ -34,7 +34,7 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
         int column,
         int maxCharacters = MaximumShownCharacters,
         long maxBytes = MaximumPictureBytes,
-        CellEdit? pendingEdit = null)
+        Func<long, CellBytes?>? pendingBytes = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         if (row < 0 || row >= data.RowCount || column < 0 || column >= data.ColumnCount)
@@ -58,9 +58,9 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
         }
 
         var pending = (state & (CellState.Modified | CellState.Inserted)) != 0;
-        if (pending && pendingEdit is CellEdit.Bytes pendingBytes)
+        if (pending && pendingBytes?.Invoke(maxBytes) is { } loaded)
         {
-            return new CellValue(name, null, false, pendingBytes.Value, pendingBytes.Value.Length, IsDefault: false);
+            return new CellValue(name, null, false, loaded.Bytes, loaded.Length, IsDefault: false);
         }
 
         if (pending || rows is null || row >= rows.RowCount)
@@ -242,9 +242,60 @@ public abstract record BinaryFileRead
     public sealed record Failed(string Message) : BinaryFileRead;
 }
 
-// Bounded read and whole-byte write for binary cell files chosen in the value viewer.
+// The files the value viewer saves a binary value to and loads one from.
 public static class CellBinaryFile
 {
+    public const string UnknownExtension = ".bin";
+
+    // The name's extension for a picture of a format the viewer shows, by the bytes each format starts with.
+    public static string Extension(ReadOnlySpan<byte> bytes)
+    {
+        foreach (var (start, extension) in Starts)
+        {
+            if (bytes.StartsWith(start))
+            {
+                return extension;
+            }
+        }
+
+        // RIFF and ISO media files name their format after a length.
+        if (bytes.Length < 12)
+        {
+            return UnknownExtension;
+        }
+
+        // Two letters alone are no sign of a bitmap; the four zeros its header keeps are.
+        if (bytes.StartsWith("BM"u8) && bytes[6..10].IndexOfAnyExcept((byte)0) < 0)
+        {
+            return ".bmp";
+        }
+
+        if (bytes.StartsWith("RIFF"u8) && bytes[8..].StartsWith("WEBP"u8))
+        {
+            return ".webp";
+        }
+
+        if (!bytes[4..].StartsWith("ftyp"u8))
+        {
+            return UnknownExtension;
+        }
+
+        var brand = bytes.Slice(8, 4);
+        return brand.StartsWith("avi"u8) ? ".avif"
+            : brand.StartsWith("hei"u8) || brand.StartsWith("hev"u8) || brand.SequenceEqual("mif1"u8) ? ".heic"
+            : UnknownExtension;
+    }
+
+    private static readonly (byte[] Start, string Extension)[] Starts =
+    [
+        ([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], ".png"),
+        ([0xff, 0xd8, 0xff], ".jpg"),
+        ("GIF8"u8.ToArray(), ".gif"),
+        ([0x49, 0x49, 0x2a, 0x00], ".tif"),
+        ([0x4d, 0x4d, 0x00, 0x2a], ".tif"),
+        ([0x00, 0x00, 0x01, 0x00], ".ico"),
+    ];
+
     public static BinaryFileRead Read(string path, int maxBytes = CellValue.MaximumPictureBytes)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -281,10 +332,11 @@ public static class CellBinaryFile
         }
     }
 
+    // Written beside the file, then moved over it, so a failed write leaves the old file whole.
     public static void Write(string path, ReadOnlySpan<byte> bytes)
     {
-        ArgumentNullException.ThrowIfNull(path);
-        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
-        stream.Write(bytes);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var full = SqlFile.Target(path);
+        SqlFile.WriteBeside(full, [], bytes, SqlFile.Stamp(full));
     }
 }

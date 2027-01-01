@@ -169,11 +169,56 @@ public sealed class CellValueTests
         var restoredEmpty = Assert.IsType<TablePro.Interop.CellEdit.Bytes>(empty.ToEdit());
 
         Assert.Equal("Bytes", saved.Kind);
-        Assert.Equal("0x0aff", saved.Text);
+        Assert.Equal("Cv8=", saved.Text);
         Assert.Equal(new byte[] { 0x0a, 0xff }, restored.Value.ToArray());
-        Assert.Equal("0x", empty.Text);
+        Assert.Equal(string.Empty, empty.Text);
         Assert.Empty(restoredEmpty.Value.ToArray());
-        Assert.Null(new SavedCell { Kind = "Bytes", Text = "0xzz" }.ToEdit());
-        Assert.Null(new SavedCell { Kind = "Bytes", Text = "not-hex" }.ToEdit());
+        Assert.Null(new SavedCell { Kind = "Bytes", Text = "not base64" }.ToEdit());
     }
+
+    [Fact]
+    public void AFileIsReplacedWholeAndAFailedSaveLeavesNothingBehind()
+    {
+        var directory = Directory.CreateTempSubdirectory("tablepro-bin-").FullName;
+        try
+        {
+            var path = Path.Combine(directory, "photo.png");
+            File.WriteAllBytes(path, [1, 2, 3, 4, 5]);
+
+            CellBinaryFile.Write(path, [9]);
+
+            Assert.Equal([9], File.ReadAllBytes(path));
+            Assert.Equal([path], Directory.GetFileSystemEntries(directory));
+
+            // A folder at the name takes the move no more than a file another program holds does.
+            var taken = Path.Combine(directory, "taken.bin");
+            Directory.CreateDirectory(taken);
+            Assert.ThrowsAny<Exception>(() => CellBinaryFile.Write(taken, [9]));
+            Assert.Equal([path, taken], Directory.GetFileSystemEntries(directory).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("89504e470d0a1a0a0000000d", ".png")]
+    [InlineData("ffd8ffe000104a464946", ".jpg")]
+    [InlineData("474946383961", ".gif")]
+    [InlineData("424d36000000000000003600", ".bmp")]
+    [InlineData("49492a0008000000", ".tif")]
+    [InlineData("4d4d002a00000008", ".tif")]
+    [InlineData("00000100010010100000", ".ico")]
+    [InlineData("524946462400000057454250", ".webp")]
+    [InlineData("000000186674797068656963", ".heic")]
+    [InlineData("0000001c6674797061766966", ".avif")]
+    [InlineData("0000001c6674797069736f6d", ".bin")]
+    [InlineData("424d2061207465787420", ".bin")]
+    [InlineData("424d206120746578742061", ".bin")]
+    [InlineData("424d2061207465787420616e64", ".bin")]
+    [InlineData("0102", ".bin")]
+    [InlineData("", ".bin")]
+    public void ASavedFileIsNamedByTheFormatItHolds(string hex, string extension) =>
+        Assert.Equal(extension, CellBinaryFile.Extension(Convert.FromHexString(hex)));
 }

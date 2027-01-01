@@ -235,7 +235,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         // reads with the filter it last had, as macOS restores and applies it.
         Filter = restore is null ? filters?.Recall(table) : restore.Filter?.ToFilter();
         _shownFilter = Filter;
-        _recovered = restore?.Edits is { Changes: > 0 } recovered ? recovered : null;
+        _recovered = restore?.Edits is { Changes: > 0 } or { RowsLeftOut: > 0 } ? restore.Edits : null;
         _structure = new KeptRead<TableStructure>(
             _work,
             token => _session.GetStructureAsync(Table, ObjectKind, token),
@@ -625,8 +625,14 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         return snapshot with { Edits = SavedEdits.Join(_recovered, pending) };
     }
 
+    // Files loaded into cells that the session file leaves out, which only a save keeps past a restart.
+    public bool OutgrowsSession => Edits is { HasChanges: true } edits && SavedEdits.LeavesOut(edits);
+
     // Recovered changes no page has taken yet, which the tab's bar counts and offers to discard.
     public int WaitingChanges => _recovered?.Changes ?? 0;
+
+    // Rows the session file had no room for, which the tab's bar tells of once after a relaunch.
+    public int RowsLeftOut { get; private set; }
 
     // Only the waiting changes go, without a question: the bar that offers this names them.
     public void DiscardWaiting()
@@ -637,6 +643,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         }
 
         _recovered = null;
+        RowsLeftOut = 0;
         _view.ShowRecovered(0, 0, _rowEditing.SaveBlocked && _recoveredBlock);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -850,20 +857,25 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         {
             var info = columns[column];
             var editable = CanEdit && edits is not null && CellRefusal(edits, row, column) is null;
+            if (edits?.GetBytes(row, column, BytesShown(maxCharacters)) is { } loaded)
+            {
+                fields.Add(BinaryField(column, info, loaded, edited: !edits.IsAdded(row)));
+                continue;
+            }
+
             if (edits?.GetCell(row, column) is { } pending)
             {
                 var edited = !edits.IsAdded(row);
-                (string? Text, bool IsDefault, bool HexCut) shown = pending switch
+                (string? Text, bool IsDefault) shown = pending switch
                 {
-                    CellEdit.Text typed => (typed.Value, false, false),
-                    CellEdit.Bytes binary => (FormatHexHead(binary.Value.Span, maxCharacters, out var hexCut), false, hexCut),
-                    CellEdit.ServerDefault => (null, true, false),
-                    _ => (null, false, false),
+                    CellEdit.Text typed => (typed.Value, false),
+                    CellEdit.ServerDefault => (null, true),
+                    _ => (null, false),
                 };
                 // A duplicated row's copy of a value is pending text: one with a NUL, or past maxCharacters, is shown
                 // as the stored value would be, read only.
-                var cut = shown.HexCut || (shown.Text is { } whole && whole.Length > maxCharacters);
-                var text = shown.HexCut || !cut ? shown.Text : Head(shown.Text!, maxCharacters);
+                var cut = shown.Text is { } whole && whole.Length > maxCharacters;
+                var text = cut ? Head(shown.Text!, maxCharacters) : shown.Text;
                 var canEdit = editable && !cut && text?.Contains('\0', StringComparison.Ordinal) != true;
                 fields.Add(new RowField(
                     column, info.Name, info.TypeName, text, cut, shown.IsDefault, edited, canEdit));
@@ -890,6 +902,18 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
     private static string Head(string text, int length) =>
         text[..(length > 0 && char.IsHighSurrogate(text[length - 1]) ? length - 1 : length)];
 
+    private static int BytesShown(int maxCharacters) => Math.Clamp(maxCharacters / 2, 1, CellValue.MaximumHexBytes);
+
+    private static RowField BinaryField(int column, ResultColumn info, CellBytes binary, bool edited) => new(
+        column,
+        info.Name,
+        info.TypeName,
+        "0x" + Convert.ToHexStringLower(binary.Bytes.Span),
+        TextCut: binary.Bytes.Length < binary.Length,
+        IsDefault: false,
+        IsEdited: edited,
+        CanEdit: false);
+
     private static RowField StoredField(ResultSet? rows, int row, int column, ResultColumn info, int maxCharacters)
     {
         if (rows is null || row >= rows.RowCount)
@@ -899,11 +923,9 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
         try
         {
-            if (rows.GetCellBytes(row, column, Math.Clamp(maxCharacters / 2, 1, CellValue.MaximumHexBytes)) is { } binary)
+            if (rows.GetCellBytes(row, column, BytesShown(maxCharacters)) is { } binary)
             {
-                var hex = "0x" + Convert.ToHexStringLower(binary.Bytes.Span);
-                var cut = binary.Bytes.Length < binary.Length;
-                return new RowField(column, info.Name, info.TypeName, hex, cut, false, false, false);
+                return BinaryField(column, info, binary, edited: false);
             }
 
             return rows.GetCellTextHead(row, column, maxCharacters) is { } head
@@ -921,14 +943,6 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
     // What a type's editor picked.
     public EditRefusal? CommitEdit(int row, int column, CellEdit edit) => _rowEditing.CommitEdit(row, column, edit);
-
-    private static string FormatHexHead(ReadOnlySpan<byte> bytes, int maxCharacters, out bool cut)
-    {
-        var maxBytes = Math.Max(0, (maxCharacters - 2) / 2);
-        cut = bytes.Length > maxBytes;
-        var shown = cut ? bytes[..maxBytes] : bytes;
-        return "0x" + Convert.ToHexStringLower(shown);
-    }
 
     public bool CanSetValue(int row, int column, CellValueKind kind) => _rowEditing.CanSetValue(row, column, kind);
 
@@ -1446,15 +1460,26 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
             return;
         }
 
+        if (recovered.RowsLeftOut > 0)
+        {
+            RowsLeftOut = recovered.RowsLeftOut;
+        }
+
         if (Lock is not null)
         {
+            // The rows left out are told once: nothing of them waits for the lock to end.
+            if (recovered.RowsLeftOut > 0)
+            {
+                _recovered = recovered.Changes > 0 ? recovered with { RowsLeftOut = 0 } : null;
+            }
+
             _view.ShowRecovered(0, recovered.Changes, saveBlocked: false);
             return;
         }
 
         var rows = Rows(edits);
         var (restored, uncertain, waiting) = recovered.RestoreTo(edits, ReadStoredValues, (row, column, edit) =>
-            (edits.IsAdded(row) || CellRefusal(edits, row, column) is null) && rows.Apply(row, column, edit) is null);
+            (edits.IsAdded(row) || EditedRows.TakesBack(edits, row, column, edit)) && rows.Apply(row, column, edit) is null);
         _recovered = waiting;
         // Changes a save may have written wait for a reload or a discard before the next save, as here after one.
         if (uncertain)
@@ -1477,6 +1502,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         if (_recoveredBlock)
         {
             _recoveredBlock = false;
+            RowsLeftOut = 0;
             _view.ShowRecovered(0, WaitingChanges, saveBlocked: false);
         }
     }
@@ -1574,7 +1600,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         {
             if (string.Equals(_results.Columns[column].Name, name, StringComparison.Ordinal))
             {
-                return edits.GetCell(row, column) is not null;
+                return edits.IsEdited(row, column);
             }
         }
 

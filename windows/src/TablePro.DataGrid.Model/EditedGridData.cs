@@ -274,7 +274,7 @@ public sealed class EditedGridData : IGridData
                     block.AddDefault(marks);
                     break;
                 default:
-                    block.AddTyped(pending.Text, marks);
+                    block.AddTyped(pending.Text, marks, pending.ReadWhole is not null);
                     break;
             }
         }
@@ -283,7 +283,7 @@ public sealed class EditedGridData : IGridData
         {
             PendingKind.Null => null,
             PendingKind.Default => string.Empty,
-            _ => pending.Text ?? string.Empty,
+            _ => pending.ReadWhole?.Invoke() ?? pending.Text ?? string.Empty,
         };
 
         // One more per typed cell for a cut mark.

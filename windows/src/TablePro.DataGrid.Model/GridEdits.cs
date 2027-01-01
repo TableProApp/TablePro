@@ -15,8 +15,14 @@ public enum PendingKind : byte
     Default,
 }
 
-// Text is "" unless Kind is Value.
-public readonly record struct PendingCell(PendingKind Kind, string Text);
+// Text is "" unless Kind is Value. Where ReadWhole is set, Text is only the value's start, which the grid marks as cut;
+// ReadWhole gives all of it on any thread, and throws PendingValueChangedException once the cell holds another value.
+// ByteLength is the whole length of a binary value, whose Text is hex that no find or rule reads as text.
+public readonly record struct PendingCell(
+    PendingKind Kind, string Text, Func<string>? ReadWhole = null, long? ByteLength = null);
+
+public sealed class PendingValueChangedException(Exception? inner = null)
+    : OperationCanceledException("The cell holds another value.", inner);
 
 // Immutable, so readers on any thread see one state. Data rows count from the data, new rows from the first new row.
 public sealed class GridEdits

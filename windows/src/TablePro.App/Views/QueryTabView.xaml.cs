@@ -101,19 +101,11 @@ public sealed partial class QueryTabView
             teams: teamQuery is null ? null : workbench.TeamLibrary,
             teamView: this);
         Results.WrapsText = _model.WrapsText;
-        Results.PendingCellEdit = (row, column) => _model.ResultEdits?.GetCell(row, column);
-        Results.BinaryEdit = (row, column, isCurrent) => _model.CanSetBytes(row, column)
-            ? bytes =>
-            {
-                if (!isCurrent())
-                {
-                    return Strings.Get("EditCellReadOnly");
-                }
-
-                var refusal = _model.SetBytes(row, column, bytes);
-                ShowCellRefusal(refusal);
-                return refusal is null ? null : RefusalText(refusal) ?? Strings.Get("EditCellReadOnly");
-            }
+        Results.PendingEdits = () => _model.ResultEdits;
+        Results.LoadBytes = (row, column) => _model.CanSetBytes(row, column)
+            ? bytes => _model.SetBytes(row, column, bytes) is { } refusal
+                ? new CellLoad.Refused(RefusalText(refusal) ?? Strings.Get("ValueViewerRowsChanged"))
+                : new CellLoad.Loaded(OutgrowsSession: false)
             : null;
         SqlText.CompletionSource = new SessionCompletion(share.Session, () => _model.Database, workbench.GetSavedQueriesAsync);
         AutomationProperties.SetName(SqlText, Strings.Format("EditorName", _model.Title));
@@ -626,16 +618,8 @@ public sealed partial class QueryTabView
         }
     }
 
-    Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) => FileDialogs.ShowSaveFailedAsync(
-        Owner,
-        path,
-        failure switch
-        {
-            SqlFileEncodingException encoding =>
-                Strings.Format("FileEncodingFailedMessage", encoding.Character, EncodingName(encoding.FileEncoding)),
-            SqlFileChangedException => Strings.Get("FileChangedWhileSavingMessage"),
-            _ => failure.Message,
-        });
+    Task IQueryFileView.ShowSaveFailedAsync(string path, Exception failure) =>
+        FileDialogs.ShowSaveFailedAsync(Owner, path, FileDialogs.SaveFailure(failure));
 
     Task IQueryFileView.ShowReloadFailedAsync(string path, Exception failure) =>
         FileDialogs.ShowReloadFailedAsync(Owner, path, failure.Message);
@@ -696,16 +680,6 @@ public sealed partial class QueryTabView
 
     Task IRowEditView.ShowSaveFailedAsync(CoreError failure, bool incomplete) =>
         RowEditDialogs.ShowSaveFailedAsync(Owner, Strings.Error(failure), incomplete, "ResultEditSaveUnknown");
-
-    private static string EncodingName(SqlFileEncoding encoding) => Strings.Get(encoding switch
-    {
-        SqlFileEncoding.Utf16LittleEndian => "SqlFileEncodingUtf16LittleEndian",
-        SqlFileEncoding.Utf16BigEndian => "SqlFileEncodingUtf16BigEndian",
-        SqlFileEncoding.Utf32LittleEndian => "SqlFileEncodingUtf32LittleEndian",
-        SqlFileEncoding.Utf32BigEndian => "SqlFileEncodingUtf32BigEndian",
-        SqlFileEncoding.Latin1 => "SqlFileEncodingLatin1",
-        _ => "SqlFileEncodingUtf8",
-    });
 
     private FrameworkElement Owner => DialogOwner ?? this;
 

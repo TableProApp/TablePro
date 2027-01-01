@@ -13,6 +13,19 @@ using Windows.Storage.Streams;
 
 namespace TablePro.App.Views;
 
+// What came of a file put in a cell. OutgrowsSession: the change is too large for the session file, so only a save keeps
+// it past a restart.
+internal abstract record CellLoad
+{
+    private CellLoad()
+    {
+    }
+
+    public sealed record Loaded(bool OutgrowsSession) : CellLoad;
+
+    public sealed record Refused(string Message) : CellLoad;
+}
+
 // One cell's whole value: a picture where the system decodes the bytes, JSON laid out, the text, or a binary value's
 // hex dump, with Save to file and Load from file for binary cells.
 internal static class CellValueViewer
@@ -38,15 +51,15 @@ internal static class CellValueViewer
     public static async Task ShowAsync(
         FrameworkElement owner,
         CellValue value,
-        Func<ReadOnlyMemory<byte>?>? readWholeBytes = null,
-        Func<ReadOnlyMemory<byte>, string?>? setBytes = null)
+        Func<Task<ReadOnlyMemory<byte>?>>? readWhole = null,
+        Func<ReadOnlyMemory<byte>, CellLoad>? setBytes = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(value);
         var current = value;
-        var hasLoadedReplacement = false;
         var closed = false;
         var updatingBar = false;
+        var shownCut = false;
         Picture? picture = current.IsWholeBinary && current.Bytes is { Length: > 0 } initialBytes
             ? await DecodeAsync(initialBytes.ToArray()).ConfigureAwait(true)
             : null;
@@ -122,43 +135,89 @@ internal static class CellValueViewer
                     Copy(copied ?? current.CopyText() ?? string.Empty, notice);
                 }
             };
+            // What the bar said of the view goes along with what it says next.
+            string WithCut(string message) => shownCut ? message + " " + Strings.Get("ValueViewerCut") : message;
+
+            // One file at a time, and a picker already open takes no second one.
+            void SetWorking(bool working)
+            {
+                saveFile.IsEnabled = !working && current.Bytes is not null;
+                loadFile.IsEnabled = !working;
+            }
+
             saveFile.Click += async (_, _) =>
             {
-                if (owner.XamlRoot is not { } root || current.Bytes is null)
+                if (owner.XamlRoot is not { } root || current.Bytes is not { } shownBytes)
                 {
                     return;
                 }
 
-                var whole = current.IsWholeBinary || hasLoadedReplacement
+                SetWorking(true);
+                try
+                {
+                    var extension = CellBinaryFile.Extension(shownBytes.Span);
+                    var picker = new FileSavePicker(root.ContentIslandEnvironment.AppWindowId)
+                    {
+                        SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                        SuggestedFileName = Strings.Get("ValueViewerDefaultFileName") + extension,
+                    };
+                    if (extension != CellBinaryFile.UnknownExtension)
+                    {
+                        picker.FileTypeChoices.Add(
+                            Strings.Format("ValueViewerPictureFile", extension[1..].ToUpperInvariant()), [extension]);
+                    }
+
+                    picker.FileTypeChoices.Add(
+                        Strings.Get("ValueViewerBinaryFile"), [CellBinaryFile.UnknownExtension]);
+                    if (await picker.PickSaveFileAsync() is not { Path: { } path })
+                    {
+                        return;
+                    }
+
+                    var failure = await SaveAsync(path).ConfigureAwait(true);
+                    if (!closed)
+                    {
+                        Tell(
+                            notice,
+                            failure is null ? InfoBarSeverity.Success : InfoBarSeverity.Warning,
+                            WithCut(failure ?? Strings.Format("ValueViewerSaved", Path.GetFileName(path))));
+                    }
+                    else if (failure is not null)
+                    {
+                        await FileDialogs.ShowSaveFailedAsync(owner, path, failure).ConfigureAwait(true);
+                    }
+                }
+                finally
+                {
+                    SetWorking(false);
+                }
+            };
+
+            // Null once the file holds the whole value, otherwise why it doesn't.
+            async Task<string?> SaveAsync(string path)
+            {
+                var whole = current.IsWholeBinary || readWhole is null
                     ? current.Bytes
-                    : readWholeBytes?.Invoke();
-                if (whole is not { } bytesToSave)
+                    : await readWhole().ConfigureAwait(true);
+                if (whole is not { } bytes || bytes.Length != current.ByteLength)
                 {
-                    ShowWarning(notice, Strings.Get("ValueViewerSaveUnavailable"));
-                    return;
-                }
-
-                var picker = new FileSavePicker(root.ContentIslandEnvironment.AppWindowId)
-                {
-                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                    SuggestedFileName = Strings.Get("ValueViewerDefaultFileName"),
-                };
-                picker.FileTypeChoices.Add(Strings.Get("ValueViewerAllFiles"), [".bin"]);
-                var picked = await picker.PickSaveFileAsync();
-                if (picked is null)
-                {
-                    return;
+                    return Strings.Get("ValueViewerSaveUnavailable");
                 }
 
                 try
                 {
-                    CellBinaryFile.Write(picked.Path, bytesToSave.Span);
+                    await Task.Run(() => CellBinaryFile.Write(path, bytes.Span)).ConfigureAwait(true);
+                    return null;
                 }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
-                    ShowWarning(notice, Strings.Get("ValueViewerSaveFailed"));
+                    return FileDialogs.SaveFailure(error);
                 }
-            };
+                catch (Exception error) when (error is InvalidOperationException or NotSupportedException)
+                {
+                    return Strings.Get("ValueViewerSaveFailed");
+                }
+            }
 
             void Show(Mode mode)
             {
@@ -186,6 +245,7 @@ internal static class CellValueViewer
                 notice.Severity = InfoBarSeverity.Informational;
                 notice.Message = Strings.Get("ValueViewerCut");
                 notice.IsOpen = cut;
+                shownCut = cut;
             }
 
             void RebuildModes()
@@ -231,59 +291,81 @@ internal static class CellValueViewer
                     return;
                 }
 
-                var picker = new FileOpenPicker(root.ContentIslandEnvironment.AppWindowId)
+                SetWorking(true);
+                try
                 {
-                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                };
-                picker.FileTypeFilter.Add("*");
-                var picked = await picker.PickSingleFileAsync();
-                if (picked is null || closed)
+                    var picker = new FileOpenPicker(root.ContentIslandEnvironment.AppWindowId)
+                    {
+                        SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                    };
+                    picker.FileTypeFilter.Add("*");
+                    if (await picker.PickSingleFileAsync() is not { Path: { } path } || closed)
+                    {
+                        return;
+                    }
+
+                    var read = await Task.Run(() => CellBinaryFile.Read(path)).ConfigureAwait(true);
+                    if (closed)
+                    {
+                        return;
+                    }
+
+                    switch (read)
+                    {
+                        case BinaryFileRead.TooLarge tooLarge:
+                            Tell(
+                                notice,
+                                InfoBarSeverity.Warning,
+                                Strings.Format("ValueViewerFileTooLarge", tooLarge.LimitBytes / (1024 * 1024)));
+                            break;
+                        case BinaryFileRead.Ok ok:
+                            await LoadAsync(ok.Bytes, Path.GetFileName(path)).ConfigureAwait(true);
+                            break;
+                        default:
+                            Tell(notice, InfoBarSeverity.Warning, Strings.Get("ValueViewerLoadFailed"));
+                            break;
+                    }
+                }
+                finally
                 {
+                    SetWorking(false);
+                }
+            };
+
+            async Task LoadAsync(ReadOnlyMemory<byte> bytes, string file)
+            {
+                var load = setBytes(bytes);
+                if (load is CellLoad.Refused refused)
+                {
+                    Tell(notice, InfoBarSeverity.Warning, refused.Message);
                     return;
                 }
 
-                var read = CellBinaryFile.Read(picked.Path);
-                switch (read)
+                var decoded = bytes.Length > 0 ? await DecodeAsync(bytes.ToArray()).ConfigureAwait(true) : null;
+                if (closed)
                 {
-                    case BinaryFileRead.TooLarge tooLarge:
-                        ShowWarning(
-                            notice,
-                            Strings.Format("ValueViewerFileTooLarge", tooLarge.LimitBytes / (1024 * 1024)));
-                        return;
-                    case BinaryFileRead.Failed:
-                        ShowWarning(notice, Strings.Get("ValueViewerLoadFailed"));
-                        return;
-                    case BinaryFileRead.Ok ok:
-                        if (setBytes(ok.Bytes) is { } refusal)
-                        {
-                            ShowWarning(notice, refusal);
-                            return;
-                        }
-
-                        var decoded = ok.Bytes.Length > 0 ? await DecodeAsync(ok.Bytes.ToArray()).ConfigureAwait(true) : null;
-                        if (closed)
-                        {
-                            decoded?.Dispose();
-                            return;
-                        }
-
-                        var previous = picture;
-                        picture = decoded;
-                        current = new CellValue(current.Column, null, false, ok.Bytes, ok.Bytes.Length, IsDefault: false);
-                        hasLoadedReplacement = true;
-                        json = null;
-                        text.PlaceholderText = string.Empty;
-                        image.Source = picture?.Source;
-                        image.MaxWidth = picture?.Width ?? 0;
-                        image.MaxHeight = Math.Min(ViewerHeight, picture?.Height ?? 0);
-                        previous?.Dispose();
-                        copy.IsEnabled = current.CanCopy;
-                        saveFile.Visibility = Visibility.Visible;
-                        saveFile.IsEnabled = true;
-                        RebuildModes();
-                        return;
+                    decoded?.Dispose();
+                    return;
                 }
-            };
+
+                var previous = picture;
+                picture = decoded;
+                current = new CellValue(current.Column, null, false, bytes, bytes.Length, IsDefault: false);
+                json = null;
+                text.PlaceholderText = string.Empty;
+                image.Source = picture?.Source;
+                image.MaxWidth = picture?.Width ?? 0;
+                image.MaxHeight = Math.Min(ViewerHeight, picture?.Height ?? 0);
+                previous?.Dispose();
+                copy.IsEnabled = current.CanCopy;
+                saveFile.Visibility = Visibility.Visible;
+                RebuildModes();
+                var outgrows = load is CellLoad.Loaded { OutgrowsSession: true };
+                Tell(
+                    notice,
+                    outgrows ? InfoBarSeverity.Warning : InfoBarSeverity.Success,
+                    WithCut(Strings.Format(outgrows ? "ValueViewerLoadedOutgrown" : "ValueViewerLoaded", file)));
+            }
 
             bar.SelectionChanged += (sender, _) =>
             {
@@ -361,11 +443,14 @@ internal static class CellValueViewer
         }
     }
 
-    private static void ShowCopyFailed(InfoBar notice) => ShowWarning(notice, Strings.Get("ValueViewerCopyFailed"));
+    private static void ShowCopyFailed(InfoBar notice) =>
+        Tell(notice, InfoBarSeverity.Warning, Strings.Get("ValueViewerCopyFailed"));
 
-    private static void ShowWarning(InfoBar notice, string message)
+    // Closed first, since Narrator reads the bar as it opens and not when its message changes.
+    private static void Tell(InfoBar notice, InfoBarSeverity severity, string message)
     {
-        notice.Severity = InfoBarSeverity.Warning;
+        notice.IsOpen = false;
+        notice.Severity = severity;
         notice.Message = message;
         notice.IsOpen = true;
     }

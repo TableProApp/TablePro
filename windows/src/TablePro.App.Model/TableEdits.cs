@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using TablePro.Interop;
 using Grid = TablePro.DataGrid.Model;
 
@@ -11,7 +12,16 @@ public sealed class TableEdits
     private ResultSet? _source;
     private EditSummary _summary;
     private Grid.GridEdits? _snapshot;
-    private Dictionary<(int Row, int Column), PendingCell>? _binaryCells;
+    private const string HexPrefix = "0x";
+
+    // Every cell, and every column of a row, in _touched.
+    private const int All = -1;
+
+    // How often each cell was written, for a read on the pool that must not take the next value for the one it was
+    // asked for. Counted before the editor changes, so a read that sees the new value sees the count too.
+    private readonly ConcurrentDictionary<(int Row, int Column), long> _touched = new();
+
+    private Dictionary<(int Row, int Column), long> _byteLengths = [];
 
     public TableEdits(ITableEditor editor, ResultSet? source, int dataRows)
     {
@@ -48,15 +58,44 @@ public sealed class TableEdits
 
     public bool IsDeleted(int row) => Snapshot().IsDeleted(row);
 
-    // The pending edit on a cell, or null when it shows what was read, for the cell editor's start text.
-    public CellEdit? GetCell(int row, int column)
+    // What the pending binary values hold in all, files loaded into cells among them.
+    public long PendingByteCount
+    {
+        get
+        {
+            _ = Snapshot();
+            return _byteLengths.Values.Sum();
+        }
+    }
+
+    // A new row's cell, or one with a pending edit, without reading what it holds.
+    public bool IsEdited(int row, int column) =>
+        IsAdded(row) || (!IsDeleted(row) && Snapshot().TryGetCell(row, column, out _));
+
+    // A pending binary value's first maxBytes and its whole length; null for a cell with none.
+    public CellBytes? GetBytes(int row, int column, long maxBytes)
     {
         _ = Snapshot();
-        if (_binaryCells is { } binary
-            && binary.TryGetValue((row, column), out var raw)
-            && SavedCell.TryHexBytes(raw.Text) is { } bytes)
+        return _byteLengths.ContainsKey((row, column)) ? _editor.GetPendingBytes(_source, row, column, maxBytes) : null;
+    }
+
+    // Taken on the UI thread as a copy is; the read runs on the pool, since a value can be large.
+    public Func<CellBytes?>? ReadBytes(int row, int column)
+    {
+        _ = Snapshot();
+        var (editor, source) = (_editor, _source);
+        return _byteLengths.TryGetValue((row, column), out var length)
+            ? () => editor.GetPendingBytes(source, row, column, length)
+            : null;
+    }
+
+    // The pending edit on a cell, or null when it shows what was read, for the cell editor's start text. A binary value
+    // comes whole, so a caller that shows a part of it asks GetBytes.
+    public CellEdit? GetCell(int row, int column)
+    {
+        if (GetBytes(row, column, long.MaxValue) is { } binary)
         {
-            return new CellEdit.Bytes(bytes);
+            return new CellEdit.Bytes(binary.Bytes);
         }
 
         if (IsAdded(row))
@@ -74,7 +113,7 @@ public sealed class TableEdits
         ArgumentNullException.ThrowIfNull(edit);
         try
         {
-            Record(_editor.SetCell(_source, row, column, edit));
+            Record(Change([(row, column)], () => _editor.SetCell(_source, row, column, edit)));
             return null;
         }
         catch (TableProException exception)
@@ -101,26 +140,30 @@ public sealed class TableEdits
     public void DeleteRows(IEnumerable<int> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        Record(_editor.DeleteRows(_source, Places(rows)));
+        int[] picked = [.. rows];
+        // The new rows after a deleted one move up.
+        (int, int)[] touched = picked.Any(IsAdded) ? [(All, All)] : [.. picked.Select(row => (row, All))];
+        Record(Change(touched, () => _editor.DeleteRows(_source, Places(picked))));
     }
 
     public void RestoreRows(IEnumerable<int> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        Record(_editor.RestoreRows(_source, Places(rows)));
+        int[] picked = [.. rows];
+        Record(Change([.. picked.Select(row => (row, All))], () => _editor.RestoreRows(_source, Places(picked))));
     }
 
-    public void Discard() => Record(_editor.Discard());
+    public void Discard() => Record(Change([(All, All)], _editor.Discard));
 
     public EditSummary Undo()
     {
-        Record(_editor.Undo());
+        Record(Change([(All, All)], _editor.Undo));
         return _summary;
     }
 
     public EditSummary Redo()
     {
-        Record(_editor.Redo());
+        Record(Change([(All, All)], _editor.Redo));
         return _summary;
     }
 
@@ -128,17 +171,17 @@ public sealed class TableEdits
     public void Rebind(ResultSet? source, int dataRows)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(dataRows);
+        Count([(All, All)], 1);
         _source = source;
         DataRows = dataRows;
         _summary = _editor.Pending;
         _snapshot = null;
-        _binaryCells = null;
         Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     // The same object until the next change, so the grid swaps its edits only when something moved.
-    public Grid.GridEdits Snapshot() => _snapshot ??= Build(_editor.Overlay(_source), out _binaryCells);
+    public Grid.GridEdits Snapshot() => _snapshot ??= Build(_editor.Overlay(_source));
 
     // The pending edits by place, which the session file serializes for recovery.
     public PendingOverlay Overlay() => _editor.Overlay(_source);
@@ -191,11 +234,37 @@ public sealed class TableEdits
         return outcome;
     }
 
+    private EditSummary Change((int Row, int Column)[] touched, Func<EditSummary> change)
+    {
+        Count(touched, 1);
+        try
+        {
+            return change();
+        }
+        catch
+        {
+            // Nothing changed, and the grid goes on reading the edits it has.
+            Count(touched, -1);
+            throw;
+        }
+    }
+
+    private void Count((int Row, int Column)[] touched, int by)
+    {
+        foreach (var place in touched)
+        {
+            _touched.AddOrUpdate(place, by, (_, count) => count + by);
+        }
+    }
+
+    private long TouchedAt(int row, int column) =>
+        _touched.GetValueOrDefault((All, All)) + _touched.GetValueOrDefault((row, All))
+        + _touched.GetValueOrDefault((row, column));
+
     private void Record(EditSummary summary)
     {
         _summary = summary;
         _snapshot = null;
-        _binaryCells = null;
         Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -210,43 +279,66 @@ public sealed class TableEdits
         return (_editor, _source, Places(rows), [.. columns]);
     }
 
-    private Grid.GridEdits Build(PendingOverlay overlay, out Dictionary<(int Row, int Column), PendingCell>? binary)
+    private Grid.GridEdits Build(PendingOverlay overlay)
     {
+        _byteLengths = [];
+        Grid.PendingCell Held(int row, int column, PendingCell cell)
+        {
+            if (cell.ByteLength is { } length)
+            {
+                _byteLengths[(row, column)] = length;
+            }
+
+            return new(Kind(cell.Kind), cell.Text, WholeOf(row, column, cell), cell.ByteLength);
+        }
+
         var cells = new Dictionary<(int Row, int Column), Grid.PendingCell>();
-        binary = null;
         foreach (var cell in overlay.Cells)
         {
-            var key = (checked((int)cell.Row), cell.Column);
-            cells[key] = Pending(cell.Cell);
-            if (cell.Cell.Bytes)
-            {
-                (binary ??= [])[key] = cell.Cell;
-            }
+            var row = checked((int)cell.Row);
+            cells[(row, cell.Column)] = Held(row, cell.Column, cell.Cell);
         }
 
         var deleted = new HashSet<int>(overlay.DeletedRows.Select(row => checked((int)row)));
-        var added = new List<IReadOnlyList<Grid.PendingCell>>(overlay.Drafts.Count);
-        for (var draftIndex = 0; draftIndex < overlay.Drafts.Count; draftIndex++)
-        {
-            var draft = overlay.Drafts[draftIndex];
-            var rowCells = new List<Grid.PendingCell>(draft.Count);
-            for (var column = 0; column < draft.Count; column++)
-            {
-                var cell = draft[column];
-                rowCells.Add(Pending(cell));
-                if (cell.Bytes)
-                {
-                    (binary ??= [])[(DataRows + draftIndex, column)] = cell;
-                }
-            }
-
-            added.Add(rowCells);
-        }
-
+        var added = overlay.Drafts
+            .Select((draft, index) => (IReadOnlyList<Grid.PendingCell>)
+                [.. draft.Select((cell, column) => Held(DataRows + index, column, cell))])
+            .ToList();
         return new Grid.GridEdits(cells, deleted, added);
     }
 
-    private static Grid.PendingCell Pending(PendingCell cell) => new(Kind(cell.Kind), cell.Text);
+    // The rest of a long binary value, which the overlay carries the start of.
+    private Func<string>? WholeOf(int row, int column, PendingCell cell)
+    {
+        if (cell.ByteLength is not { } length || cell.Text.Length >= HexPrefix.Length + (2 * length))
+        {
+            return null;
+        }
+
+        var (editor, source, touched) = (_editor, _source, TouchedAt(row, column));
+        // A save that lands drops the new rows it wrote, which moves the others up before this hears of it.
+        long added = IsAdded(row) ? AddedRows : 0;
+        return () =>
+        {
+            CellBytes? binary;
+            try
+            {
+                binary = editor.GetPendingBytes(source, row, column, length);
+                if (added > 0 && editor.Pending.AddedRows < added)
+                {
+                    binary = null;
+                }
+            }
+            catch (Exception error) when (error is ObjectDisposedException or TableProException)
+            {
+                throw new Grid.PendingValueChangedException(error);
+            }
+
+            return binary is not null && binary.Length == length && TouchedAt(row, column) == touched
+                ? HexPrefix + Convert.ToHexStringLower(binary.Bytes.Span)
+                : throw new Grid.PendingValueChangedException();
+        };
+    }
 
     private static Grid.PendingKind Kind(PendingKind kind) => kind switch
     {

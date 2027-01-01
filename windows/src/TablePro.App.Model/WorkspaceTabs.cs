@@ -31,6 +31,9 @@ public interface IWorkspaceTab
     // For the session's own writes alone: what an end without a close would lose, which a relaunch brings back.
     SessionTab WithPendingWork(SessionTab snapshot);
 
+    // Some of its pending changes are too large for the session file.
+    bool OutgrowsSession => false;
+
     // Once only, however often it is asked for: the tab lets go of its session exactly once.
     Task CloseAsync();
 }
@@ -194,7 +197,8 @@ public sealed class WorkspaceTabs<TItem>
         var tabs = _view.Items.Select(_view.ContentOf).OfType<IWorkspaceTab>().ToList();
         return new PendingWork(
             tabs.Any(tab => tab.HasUnsavedChanges),
-            tabs.Any(tab => WorkspaceNotices.Holds(tab.Transaction)));
+            tabs.Any(tab => WorkspaceNotices.Holds(tab.Transaction)),
+            tabs.Any(tab => tab.OutgrowsSession));
     }
 
     // Each tab shows before its question, since the question names it.
