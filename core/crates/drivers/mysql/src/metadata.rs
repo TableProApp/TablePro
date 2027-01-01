@@ -141,16 +141,39 @@ SELECT CONVERT(TRIGGER_SCHEMA USING utf8mb4) COLLATE utf8mb4_bin, CONVERT(TRIGGE
 FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA NOT IN ('mysql', 'information_schema', 'performance_schema', 'sys')
 ORDER BY 1, 2, 4";
 
+// StarRocks has no stored routines or triggers, and its parser rejects `CONVERT(... USING ...)`, so it reads tables
+// and views straight from information_schema.tables.
+const STARROCKS_OBJECTS_IN_SCHEMA_SQL: &str = "\
+SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, NULL
+FROM information_schema.tables WHERE TABLE_SCHEMA = COALESCE(?, DATABASE())
+ORDER BY 1, 2";
+const STARROCKS_ALL_OBJECTS_SQL: &str = "\
+SELECT TABLE_SCHEMA, TABLE_NAME, TABLE_TYPE, NULL
+FROM information_schema.tables WHERE TABLE_SCHEMA NOT IN ('information_schema', 'sys', '_statistics_')
+ORDER BY 1, 2";
+
+/// The objects query and how many schema placeholders it binds: one for a
+/// single schema, none for all schemas.
+fn objects_query(flavour: MySqlFlavour, scope: &ObjectScope) -> (&'static str, usize) {
+    match (flavour.is_starrocks(), scope) {
+        (true, ObjectScope::AllSchemas) => (STARROCKS_ALL_OBJECTS_SQL, 0),
+        (true, _) => (STARROCKS_OBJECTS_IN_SCHEMA_SQL, 1),
+        (false, ObjectScope::AllSchemas) => (ALL_OBJECTS_SQL, 0),
+        (false, _) => (OBJECTS_IN_SCHEMA_SQL, 3),
+    }
+}
+
 pub(crate) async fn list_objects(
     connection: &mut MySqlConnection,
     flavour: MySqlFlavour,
     scope: &ObjectScope,
 ) -> Result<Vec<ObjectInfo>, DriverError> {
-    let (sql, binds) = match scope {
-        ObjectScope::DefaultSchema => (OBJECTS_IN_SCHEMA_SQL, vec![None; 3]),
-        ObjectScope::Schema(name) => (OBJECTS_IN_SCHEMA_SQL, vec![Some(name.as_str()); 3]),
-        ObjectScope::AllSchemas => (ALL_OBJECTS_SQL, Vec::new()),
+    let (sql, placeholders) = objects_query(flavour, scope);
+    let bind = match scope {
+        ObjectScope::Schema(name) => Some(name.as_str()),
+        _ => None,
     };
+    let binds = vec![bind; placeholders];
     let mut objects = Vec::new();
     for row in catalog_rows(connection, flavour, sql, "TABLES", &binds).await? {
         let kind = match row.text(2)?.as_deref() {
@@ -935,6 +958,32 @@ mod tests {
     use tablepro_core::column::{ColumnDefault, ColumnType};
 
     use super::*;
+
+    #[test]
+    fn starrocks_objects_query_skips_mysql_only_syntax() {
+        for scope in [
+            ObjectScope::DefaultSchema,
+            ObjectScope::Schema("s".to_owned()),
+            ObjectScope::AllSchemas,
+        ] {
+            let (sql, _) = objects_query(MySqlFlavour::StarRocks, &scope);
+            assert!(
+                !sql.contains("CONVERT"),
+                "StarRocks object SQL still uses CONVERT(... USING ...)"
+            );
+            assert!(!sql.contains("ROUTINES"), "StarRocks has no stored routines");
+            assert!(!sql.contains("TRIGGERS"), "StarRocks has no triggers");
+        }
+        assert_eq!(
+            objects_query(MySqlFlavour::StarRocks, &ObjectScope::Schema("s".to_owned())).1,
+            1
+        );
+        assert_eq!(
+            objects_query(MySqlFlavour::MySql, &ObjectScope::Schema("s".to_owned())).1,
+            3
+        );
+        assert_eq!(objects_query(MySqlFlavour::MySql, &ObjectScope::AllSchemas).1, 0);
+    }
 
     #[test]
     fn a_converted_default_keeps_the_digits_the_column_declares() {
