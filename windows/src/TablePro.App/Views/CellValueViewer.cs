@@ -95,7 +95,7 @@ internal static class CellValueViewer
         var copy = new Button { Content = Strings.Get("ValueViewerCopy"), IsEnabled = value.CanCopy };
         AutomationProperties.SetAutomationId(copy, "ValueViewerCopy");
         // Copy takes what the chosen view shows, so the clipboard matches its layout and what it says was cut; a
-        // picture copies as one.
+        // picture copies as one, and a dump as plain hex.
         string? copied = null;
         copy.Click += async (_, _) =>
         {
@@ -114,19 +114,24 @@ internal static class CellValueViewer
             var (shown, cut) = mode switch
             {
                 Mode.Json => json!.Value,
-                Mode.Hex => value.HexDump(),
+                Mode.Hex => value.Dump(),
                 Mode.Text => (value.Text ?? string.Empty, value.TextCut),
                 _ => (string.Empty, false),
             };
-            var isHex = mode == Mode.Hex;
-            text.TextWrapping = isHex ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            // A wrapped line would break the dump's columns.
+            var columns = mode == Mode.Hex;
+            text.TextWrapping = columns ? TextWrapping.NoWrap : TextWrapping.Wrap;
             ScrollViewer.SetHorizontalScrollBarVisibility(
-                text,
-                isHex ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+                text, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
             image.Visibility = mode == Mode.Image ? Visibility.Visible : Visibility.Collapsed;
             text.Visibility = mode == Mode.Image ? Visibility.Collapsed : Visibility.Visible;
             text.Text = shown;
-            copied = mode == Mode.Image ? null : shown;
+            copied = mode switch
+            {
+                Mode.Image => null,
+                Mode.Hex => value.CopyText(),
+                _ => shown,
+            };
             notice.Severity = InfoBarSeverity.Informational;
             notice.Message = Strings.Get("ValueViewerCut");
             notice.IsOpen = cut;

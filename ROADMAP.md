@@ -245,6 +245,6 @@ Answered by the maintainer on 2026-11-13, D-08 on 2026-11-14, D-06 amended on 20
 
 ADRs and code comments name these. Each is done.
 
-- **C-05** structure through the FFI, **C-08** completion context in the core, **C-10** pending row edits keyed by primary key in the core, **C-11** hex dump through the FFI, **C-12** highlight rules and find in grid in the core, **C-13** Open Quickly in the core, **C-14** ER diagram model in the core, **C-18** MCP server through the FFI, **C-21** query-result editing through the FFI
+- **C-05** structure through the FFI, **C-08** completion context in the core, **C-10** pending row edits keyed by primary key in the core, **C-12** highlight rules and find in grid in the core, **C-13** Open Quickly in the core, **C-14** ER diagram model in the core, **C-18** MCP server through the FFI, **C-21** query-result editing through the FFI
 - **W-05** connect timeout field, **W-08** production cue, **W-11** database switcher, **W-33** replace and regular expressions, **W-34** .sql files, **W-48** Redis key tab, **W-50** Cassandra paging, **W-51** Open Quickly, **W-52** settings pages
 - **T-01** the sync design ADR (core ADR 0044), **T-03** the sync engine in the core (core ADR 0054)

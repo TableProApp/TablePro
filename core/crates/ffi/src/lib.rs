@@ -332,7 +332,7 @@ pub use terminal::{
     terminal_cli_route, terminal_sweep_credentials,
 };
 pub use ui_model::{
-    ChangeSummaryInfo, DurationDisplayInfo, HexDumpInfo, PaneReadArg, PaneStateInfo, PaneUnavailableTag, RunEndTag,
+    ChangeSummaryInfo, DurationDisplayInfo, PaneReadArg, PaneStateInfo, PaneUnavailableTag, RunEndTag,
     RunOutcomeSummaryInfo, SafeModeAxes, SafeModeTileTag, TableAutoRefreshDecisionInfo, TableAutoRefreshGateArg,
     TableAutoRefreshIntervalTag, TableAutoRefreshPauseTag, TransferItemStateArg, TransferOutcomeInfo,
     TransferOverallTag, duration_display, evaluate_table_auto_refresh, hex_dump, resolve_pane_state, safe_mode_axes,

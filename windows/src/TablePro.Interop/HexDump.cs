@@ -1,12 +1,7 @@
 namespace TablePro.Interop;
 
-// Thin pass-through to the shared Rust core's xxd-style hex dump formatter.
+// Bytes as the core lays them out: an offset, 16 bytes in hex and their printable text on each line.
 public static class HexDump
 {
-    public static (string Text, long LeftOut) Format(ReadOnlySpan<byte> bytes, int editBudget)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(editBudget);
-        var info = Native.CoreMethods.HexDump(bytes.ToArray(), (ulong)editBudget);
-        return (info.Text, (long)info.LeftOut);
-    }
+    public static string Format(ReadOnlySpan<byte> bytes) => Native.CoreMethods.HexDump(bytes.ToArray());
 }
