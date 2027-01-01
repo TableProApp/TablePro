@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 use tablepro_core::{ConfigError, TlsMode};
 
-use crate::{ConnectionStore, EngineNames, LibraryChange, SavedConnection, StoragePaths};
+use crate::{ConnectionStore, EngineNames, LibraryChange, SavedConnection, StorageError, StoragePaths};
 
 const ID: uuid::Uuid = uuid::Uuid::from_u128(7);
 
@@ -322,8 +322,8 @@ fn a_mongodb_cluster_s_name_is_a_seed_list_and_a_server_s_is_not() {
         (atlas, json!({"mongoUseSrv": "false"}), true, TlsMode::Require),
         ("db.example.com", json!({"mongoUseSrv": "true"}), true, TlsMode::Require),
         ("db.example.com", json!({}), false, TlsMode::Disable),
-        ("shop-shard-00-00.ab1cd.mongodb.net", json!({}), false, TlsMode::Disable),
-        ("data.a.query.mongodb.net", json!({}), false, TlsMode::Disable),
+        ("shop-shard-00-00.ab1cd.mongodb.net", json!({}), false, TlsMode::Require),
+        ("data.a.query.mongodb.net", json!({}), false, TlsMode::Require),
     ] {
         let saved = opened(record("mongodb", host, 27017, "disable", fields.clone()));
 
@@ -336,14 +336,14 @@ fn a_mongodb_cluster_s_name_is_a_seed_list_and_a_server_s_is_not() {
 }
 
 #[test]
-fn network_options_of_its_own_win_over_a_mongodb_host_s_name() {
+fn network_options_of_its_own_and_a_tunnel_keep_an_atlas_host_from_being_looked_up_but_not_its_tls() {
     let mut set = record("mongodb", "shop.ab1cd.mongodb.net", 27017, "disable", json!({}));
     set.options.replica_set = Some("rs0".to_owned());
     let tunnelled = over_ssh(record("mongodb", "shop.ab1cd.mongodb.net", 27017, "disable", json!({})));
 
     for saved in [opened(set), opened(tunnelled)] {
         assert!(!saved.options.dns_seed_list);
-        assert_eq!(saved.tls.mode, TlsMode::Disable);
+        assert_eq!(saved.tls.mode, TlsMode::Require);
     }
 }
 
@@ -481,6 +481,36 @@ fn an_iam_sign_in_asks_for_tls_on_the_engines_that_have_one() {
             "{driver} {method}"
         );
     }
+}
+
+#[test]
+fn a_form_that_turns_tls_off_for_an_iam_record_is_refused() {
+    let iam = opened(record("postgres", "db", 5432, "disable", json!({"awsAuth": "profile"})));
+    let form = |mode| {
+        let mut form = iam.clone();
+        form.tls.mode = mode;
+        iam.with_form(form, None)
+    };
+    let mut proxied = iam.clone();
+    proxied.device.cloud_sql_proxy = Some(
+        serde_json::from_value(json!({
+            "instance_connection_name": "p:r:i", "auth_mode": "application_default", "use_iam_auth": true,
+            "use_private_ip": false, "binary_path": "",
+        }))
+        .unwrap(),
+    );
+    proxied.tls.mode = TlsMode::Disable;
+    let plain = record("postgres", "db", 5432, "disable", json!({"awsAuth": "off"}));
+
+    for mode in [TlsMode::Disable, TlsMode::Prefer] {
+        assert!(
+            matches!(form(mode), Err(StorageError::IamNeedsTls { id }) if id == ID),
+            "{mode:?}"
+        );
+    }
+    assert!(form(TlsMode::Require).is_ok());
+    assert!(proxied.refuse_iam_without_tls().is_ok());
+    assert!(plain.refuse_iam_without_tls().is_ok());
 }
 
 #[test]

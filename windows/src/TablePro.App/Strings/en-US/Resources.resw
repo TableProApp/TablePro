@@ -1659,6 +1659,9 @@
   <data name="Error_storage_connection_file_moved" xml:space="preserve">
     <value>This connection no longer opens that file, so nothing was changed.</value>
   </data>
+  <data name="Error_storage_iam_needs_tls" xml:space="preserve">
+    <value>This connection signs in with AWS or Google Cloud IAM on your Mac, which needs encryption. Choose one of the required SSL/TLS modes.</value>
+  </data>
   <data name="Error_group_name_empty" xml:space="preserve">
     <value>Enter a name.</value>
   </data>

@@ -5,6 +5,7 @@ use tablepro_core::{ConfigError, NetworkEndpoint, NetworkOptions, TlsMode};
 
 use super::recorded_server::{NamedServer, RecordedServer};
 use super::{EngineNames, SavedConnection};
+use crate::error::StorageError;
 
 const MONGO_SEED_LIST: &str = "mongoUseSrv";
 const MONGO_HOSTS: &str = "mongoHosts";
@@ -71,9 +72,7 @@ impl MacEngine {
             Self::Elasticsearch => saved.open_elasticsearch(tunnelled),
             // A token is never sent in the clear. The Cloud SQL proxy's own hop is encrypted and takes no TLS.
             Self::Iam => {
-                if saved.device.cloud_sql_proxy.is_none()
-                    && matches!(saved.tls.mode, TlsMode::Disable | TlsMode::Prefer)
-                {
+                if saved.may_send_an_iam_login_in_the_clear() {
                     saved.tls.mode = TlsMode::Require;
                 }
             }
@@ -131,6 +130,14 @@ impl SavedConnection {
         }
     }
 
+    /// A form's TLS mode that the next read would raise again without a word.
+    pub fn refuse_iam_without_tls(&self) -> Result<(), StorageError> {
+        match self.names_iam_sign_in() && self.may_send_an_iam_login_in_the_clear() {
+            true => Err(StorageError::IamNeedsTls { id: self.id }),
+            false => Ok(()),
+        }
+    }
+
     /// Whether the record says its server takes no login, so no password is read or asked for.
     pub fn signs_in_with_nothing(&self) -> bool {
         match self.driver_id.as_str() {
@@ -154,6 +161,10 @@ impl SavedConnection {
         }
     }
 
+    fn may_send_an_iam_login_in_the_clear(&self) -> bool {
+        self.device.cloud_sql_proxy.is_none() && matches!(self.tls.mode, TlsMode::Disable | TlsMode::Prefer)
+    }
+
     fn names_mongo_mechanism(&self, name: &str) -> bool {
         self.field(MONGO_MECHANISM)
             .is_some_and(|mechanism| mechanism.eq_ignore_ascii_case(name))
@@ -172,8 +183,9 @@ impl SavedConnection {
         let lists_the_host = servers.iter().any(|server| self.is_at(server));
         let asked = self.field(MONGO_SEED_LIST) == Some("true");
         let found = servers.len() <= 1 && !tunnelled && self.options.is_default() && is_atlas_seed_list(&self.host);
-        let atlas = is_atlas_seed_list(&self.host) && self.options.dns_seed_list;
-        if (asked || found || atlas) && self.tls.mode == TlsMode::Disable {
+        // No server of Atlas takes a plain connection, the ones that are not looked up included.
+        let atlas = self.host.trim().ends_with(ATLAS);
+        if (asked || atlas) && self.tls.mode == TlsMode::Disable {
             self.tls.mode = TlsMode::Require;
         }
         if asked || found {

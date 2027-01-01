@@ -18,7 +18,11 @@ Three client libraries did TLS of their own. sqlx took trust only as PEM and add
 ## Consequences
 
 - On Windows, Windows itself decides which servers MySQL, MariaDB and SQL Server trust, as it does for PostgreSQL. It fetches a root it lacks and refuses a certificate the system blocks, so some servers change sides.
-- MySQL and MariaDB no longer trust a root only Mozilla's list holds.
+- MySQL and MariaDB no longer trust a root only Mozilla's list holds. With `VerifyFull` and no CA file, a server on a public CA is now refused on a Linux where:
+  - `SSL_CERT_FILE` or `SSL_CERT_DIR` names a company's CA only;
+  - the `ca-certificates` package is missing, as in a slim container;
+  - the system's store is too old to hold the server's root.
+- Apple's verifier refuses a server certificate that is valid for more than 825 days or has no server purpose, even with its CA chosen. No Apple app opens MySQL, MariaDB, SQL Server or MongoDB through the core (`apple/scripts/build-core.sh`), so check this before one does.
 - MongoDB with other hosts, a replica set or a seed list still refuses a chosen certificate marked as an authority. Its members are found by name while the client runs, and a relay leads to one server.
 - tiberius still keeps only the text of a TLS failure, so SQL Server's failures are told apart by it.
 - A terminal client opened from a MySQL, MariaDB or SQL Server session on Windows is refused while `SSL_CERT_FILE` or `SSL_CERT_DIR` is set, as for PostgreSQL ([0133](0133-a-session-opens-its-own-client-in-a-terminal.md)).

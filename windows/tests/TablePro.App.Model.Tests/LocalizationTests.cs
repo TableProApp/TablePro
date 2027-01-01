@@ -264,9 +264,11 @@ public sealed partial class LocalizationTests
     public void AnUnreachableSupabaseHostNamesTheSessionPooler() =>
         Assert.Contains("Session pooler", s_strings.Value["Error_connect_supabase_direct_host"], StringComparison.Ordinal);
 
-    [Fact]
-    public void AChoiceForAFileTheConnectionLeftIsWorded() =>
-        Assert.Contains("Error_storage_connection_file_moved", s_strings.Value);
+    [Theory]
+    [InlineData("storage.connection_file_moved")]
+    [InlineData("storage.iam_needs_tls")]
+    public void EveryCodeASaveOfTheFormIsRefusedWithIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
 
     [Theory]
     [InlineData("Error_driver_file_access_off")]
