@@ -114,7 +114,7 @@ impl LiveSession {
     }
 
     // On a copy, so a seal that fails leaves the session where it was.
-    fn put_on_its_way(
+    pub(super) fn put_on_its_way(
         &mut self,
         now: Millis,
         key: &HeldVaultKey,

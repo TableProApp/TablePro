@@ -276,12 +276,13 @@ impl Run {
         if let Some((from, to)) = reads_to {
             self.old_reads(name.log, from, to).await;
         }
-        let mut state = self.inner.lock();
-        state.next = Some(fresh.next);
-        if !state.attached && state.can_switch() {
-            state.switch(now);
+        {
+            let mut state = self.inner.lock();
+            state.next = Some(fresh.next);
+            if !state.attached && state.can_switch() {
+                state.switch(now);
+            }
         }
-        drop(state);
         for shown in fresh.shown {
             // The switch may not have happened yet. Then the next cursor message shows the person.
             self.look_at(shown).await;
