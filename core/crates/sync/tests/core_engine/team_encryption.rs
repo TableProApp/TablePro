@@ -1,9 +1,12 @@
 // Turning a team's encryption on, end to end on the fake server (0152, Turning it on): the start, the conversion through
 // kills, lost answers and other devices, what the owner decides, and what a server that lies about it gets.
 
+use secrecy::SecretString;
 use serde_json::{Value, json};
 use tablepro_keys::encoding::{AccountId, KeyPurpose, uuid_to_wire};
+use tablepro_keys::keys::ScopeKey;
 use tablepro_records::Kind;
+use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
@@ -17,17 +20,20 @@ use tablepro_sync::api::team_encryption::{
     TeamAccess, TeamConversion, TeamConversionPhase, TeamEncryption, TeamEncryptionBlocker, TeamItemDecision,
     TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets, UnsentState};
+use tablepro_sync::api::team_library::{
+    SecretsLeftOut, TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets, UnsentState,
+};
 use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
 
 use super::device::{Call, Device};
-use super::envelope_life::{envelope, passwords};
+use super::envelope_life::{answer, clearing, copies_here, envelope, password_lives, passwords, remove};
 use super::harness::{new_account, typed_back};
 use super::team_library_sealed::{
     CONNECTION, FIRST, LIBRARY_CONNECTION, QUERY, SECOND, World, approve_all, connection, fields, floor, holds, id,
     is_sealed, joined, marker_key, password, port, problem, publish, publish_connection, query, query_key,
     sealed_world, shared_world, sql, unsealed_world, unsent, v,
 };
+use super::team_recovers::Lost;
 
 const THIRD: u128 = 0x0193_0000_0000_7000_8000_0000_0000_00A3;
 const DAY_US: i64 = 24 * 60 * 60 * 1_000_000;
@@ -2088,7 +2094,14 @@ async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acce
     assert!(matches!(opens, VaultKeyAt::Held(_)), "{opens:?}");
     let sealing = world.editor.keys.vault_sealing_key(world.team).await.unwrap_err();
     assert_eq!(sealing.code(), "keys.restart_held");
+    let writing = world.editor.keys.team_writing_version(world.team).await.unwrap_err();
+    assert_eq!(writing.code(), "keys.restart_held");
+    // The device holds the edit back itself, so it doesn't take a server that refuses it.
+    world.server.take_older_versions();
+    let before = world.row(QUERY, &id(FIRST)).revision;
     an_edit_waits(&world, &world.editor).await;
+    world.editor.pass().await;
+    assert_eq!(world.row(QUERY, &id(FIRST)).revision, before);
     assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
 }
 
@@ -2139,16 +2152,8 @@ async fn a_member_a_rotation_left_out_is_asked_to_compare_the_restarting_owner_s
     assert_eq!(unsent(&world.editor).await, 0);
 }
 
-// Another admin took the owner's new key and the owner rotated the team, so nobody started it over.
-#[tokio::test]
-async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is_no_restart() {
-    let world = shared_world().await;
-    let (admin, editor) = (&world.editor, &world.viewer);
-    world.server.set_role(world.team, admin.account, Some(Role::Admin));
-    world.server.set_role(world.team, editor.account, Some(Role::Editor));
-    for device in [&world.owner, admin, editor] {
-        device.pass().await;
-    }
+// The editor and the viewer have an open alert on the owner after it.
+async fn the_owner_changes_their_key(world: &World) {
     let draft = world.owner.keys.begin_reset(ResetKind::KeepScopeKeys).await.unwrap();
     let proposed = world
         .owner
@@ -2159,14 +2164,15 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     world.server.advance_clock(7 * DAY_US);
     world.owner.keys.activate_reset(proposed.reset).await.unwrap();
     world.owner.approve().await;
-    for device in [&world.owner, &world.owner, admin, editor] {
+    for device in [&world.owner, &world.owner, &world.editor, &world.viewer] {
         device.pass().await;
     }
-    assert_eq!(access(editor).await, Some(TeamAccess::Ready));
-    let sent = publish(editor, world.team, vec![query(FIRST, "Users", "select 8")]).await;
-    assert_eq!(sent.unsent, 0, "the key change alone holds no edit");
+}
 
-    accept_the_owner_s_new_key(&world, admin).await;
+// `world.editor` is an admin here and took the owner's new key. `world.viewer` edits and hasn't.
+async fn the_owner_rotates_after_it(world: &World) {
+    let (admin, editor) = (&world.editor, &world.viewer);
+    accept_the_owner_s_new_key(world, admin).await;
     admin
         .keys
         .confirm_member(world.team, world.owner.account)
@@ -2177,16 +2183,44 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
     world.owner.pass().await;
     editor.pass().await;
+}
+
+async fn an_admin_and_an_editor(world: &World) {
+    let (admin, editor) = (&world.editor, &world.viewer);
+    world.server.set_role(world.team, admin.account, Some(Role::Admin));
+    world.server.set_role(world.team, editor.account, Some(Role::Editor));
+    for device in [&world.owner, admin, editor] {
+        device.pass().await;
+    }
+}
+
+// Another admin took the owner's new key and the owner rotated the team, so nobody started it over.
+#[tokio::test]
+async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is_no_restart() {
+    let world = shared_world().await;
+    let editor = &world.viewer;
+    an_admin_and_an_editor(&world).await;
+    the_owner_changes_their_key(&world).await;
+    assert_eq!(access(editor).await, Some(TeamAccess::Ready));
+    let sent = publish(editor, world.team, vec![query(FIRST, "Users", "select 8")]).await;
+    assert_eq!(sent.unsent, 0, "the key change alone holds no edit");
+    the_owner_rotates_after_it(&world).await;
+    // The device holds the edits back itself, so it doesn't take a server that refuses them.
+    world.server.take_older_versions();
 
     assert_eq!(access(editor).await, Some(TeamAccess::CompareWords));
     let sealing = editor.keys.vault_sealing_key(world.team).await.unwrap_err();
     assert_eq!(sealing.code(), "sync.not_allowed");
+    let before = world.row(QUERY, &id(FIRST)).revision;
     an_edit_waits(&world, editor).await;
-    publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    let sent = publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!(sent.problem.as_deref(), Some("sync.team_library.key_stopped"));
     editor.pass().await;
     assert_eq!(unsent(editor).await, 2);
-    let sent = world.server.stored(world.scope(), "secret_envelope", &envelope());
-    assert!(sent.is_none());
+    assert_eq!(world.row(QUERY, &id(FIRST)).revision, before);
+    for (kind, record) in [(LIBRARY_CONNECTION, id(CONNECTION)), ("secret_envelope", envelope())] {
+        assert!(world.server.stored(world.scope(), kind, &record).is_none(), "{kind}");
+    }
 
     accept_the_owner_s_new_key(&world, editor).await;
     for _ in 0..2 {
@@ -2206,6 +2240,266 @@ async fn an_ordinary_version_behind_the_owner_s_key_change_holds_the_team_but_is
     world.owner.pass().await;
     approve_all(&world.owner).await;
     assert_eq!(passwords(&world.owner, &world).await, ["s3cret"]);
+}
+
+// Only its passwords are sealed. The connection waits with its new one, so nobody gets it without.
+#[tokio::test]
+async fn an_unencrypted_team_s_new_password_waits_for_the_owner_s_words_with_its_connection() {
+    let world = unsealed_world().await;
+    let editor = &world.viewer;
+    an_admin_and_an_editor(&world).await;
+    the_owner_changes_their_key(&world).await;
+    the_owner_rotates_after_it(&world).await;
+    world.server.take_older_versions();
+
+    let sent = publish(editor, world.team, vec![query(FIRST, "Users", "select 1")]).await;
+    assert_eq!((sent.edits, sent.unsent, sent.problem), (1, 0, None));
+    let sent = publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!(
+        (sent.edits, sent.unsent, sent.problem.as_deref()),
+        (2, 2, Some("sync.team_library.key_stopped"))
+    );
+    let parts = [(LIBRARY_CONNECTION, id(CONNECTION)), ("secret_envelope", envelope())];
+    for (kind, record) in &parts {
+        assert!(world.server.stored(world.scope(), kind, record).is_none(), "{kind}");
+    }
+
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+    let newest = editor.keys.team_keys(world.team).await.unwrap().version.unwrap();
+    assert!(newest > v(1));
+    for (kind, record) in &parts {
+        assert!(world.row(kind, record).deleted.is_none(), "{kind}");
+    }
+    assert_eq!(
+        world.row("secret_envelope", &envelope()).fields.unwrap()["kv"],
+        newest.get()
+    );
+    world.owner.pass().await;
+    approve_all(&world.owner).await;
+    assert_eq!(passwords(&world.owner, &world).await, ["s3cret"]);
+}
+
+// As above, with a restart. Accepting the owner's key ends the team's key here, since this account held the version
+// before. The password can't go any more, so the person is told, and the connection goes once they clear it.
+#[tokio::test]
+async fn an_unencrypted_team_s_new_password_waits_with_its_connection_once_the_key_ended() {
+    let world = restarted_by_a_reset_owner(unsealed_world().await).await;
+    let editor = &world.editor;
+    let sent = publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!(
+        (sent.edits, sent.unsent, sent.problem.as_deref()),
+        (2, 2, Some("sync.team_library.not_confirmed"))
+    );
+
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+
+    let keys = editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(keys.state, KeyVersionState::Ended);
+    let stored = |kind: &str, record: String| world.server.stored(world.scope(), kind, &record);
+    assert!(stored(LIBRARY_CONNECTION, id(CONNECTION)).is_none());
+    assert!(stored("secret_envelope", envelope()).is_none());
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, TeamSecrets::Keep)).await;
+    assert_eq!(
+        (sent.unsent, sent.problem.as_deref()),
+        (1, Some("sync.team_library.key_ended"))
+    );
+
+    // One save that also sets another secret waits whole, so the connection never goes without what it set.
+    let both = TeamSecrets::Edit {
+        set: vec![TeamSecret {
+            kind: SecretKind::SshPassword,
+            value: SecretString::from("tunnel".to_owned()),
+        }],
+        cleared: vec![SecretKind::Password],
+    };
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, both)).await;
+    assert_eq!(
+        (sent.unsent, sent.problem.as_deref(), sent.secrets_left_out),
+        (
+            1,
+            Some("sync.team_library.key_ended"),
+            Some(SecretsLeftOut::NotConfirmed)
+        )
+    );
+    assert!(stored(LIBRARY_CONNECTION, id(CONNECTION)).is_none());
+
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, clearing())).await;
+    assert_eq!((sent.unsent, sent.problem, sent.secrets_left_out), (0, None, None));
+    assert!(stored(LIBRARY_CONNECTION, id(CONNECTION)).is_some());
+    assert!(stored("secret_envelope", envelope()).is_none());
+}
+
+// The team's own password can't be cleared without the key, so the connection waits until the person discards the edit.
+#[tokio::test]
+async fn once_the_key_ended_a_connection_with_the_team_s_password_goes_after_a_discard() {
+    let world = unsealed_world().await;
+    let sent = publish_connection(&world.editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!((sent.edits, sent.unsent, sent.problem), (2, 0, None));
+    let world = restarted_by_a_reset_owner(world).await;
+    let editor = &world.editor;
+    let other = TeamSecrets::Set(vec![TeamSecret {
+        kind: SecretKind::Password,
+        value: SecretString::from("0ther".to_owned()),
+    }]);
+    publish_connection(editor, world.team, connection("Store", 5432, other)).await;
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+    let name = || world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap()["name"].clone();
+    let password_revision = world.row("secret_envelope", &envelope()).revision;
+    assert_eq!(name(), "Shop");
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, clearing())).await;
+    assert_eq!(
+        (sent.unsent, sent.problem.as_deref(), sent.secrets_left_out),
+        (
+            1,
+            Some("sync.team_library.key_ended"),
+            Some(SecretsLeftOut::NotConfirmed)
+        )
+    );
+    assert_eq!(name(), "Shop");
+
+    editor.sync.discard_team_edits(Some(world.team)).await.unwrap();
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, TeamSecrets::Keep)).await;
+    assert_eq!((sent.unsent, sent.problem), (0, None));
+    assert_eq!(name(), "Store");
+    assert_eq!(world.row("secret_envelope", &envelope()).revision, password_revision);
+}
+
+// With no password of its own waiting the connection goes up, and the publish says that the team keeps the password, also
+// one sealed under the new key, which this device holds unopened.
+#[tokio::test]
+async fn once_the_key_ended_clearing_the_team_s_password_says_that_it_stays() {
+    for newer in [false, true] {
+        let world = unsealed_world().await;
+        let first = if newer { TeamSecrets::Keep } else { password() };
+        publish_connection(&world.editor, world.team, connection("Shop", 5432, first)).await;
+        world.owner.pass().await;
+        approve_all(&world.owner).await;
+        let world = restarted_by_a_reset_owner(world).await;
+        let editor = &world.editor;
+        if newer {
+            let sent = publish_connection(&world.owner, world.team, connection("Shop", 5432, password())).await;
+            assert_eq!((sent.unsent, sent.problem), (0, None));
+        }
+        accept_the_owner_s_new_key(&world, editor).await;
+        for _ in 0..2 {
+            editor.pass().await;
+        }
+        assert_eq!(copies_here(editor, &world), usize::from(!newer));
+
+        let sent = publish_connection(editor, world.team, connection("Store", 5432, clearing())).await;
+        assert_eq!(
+            (sent.unsent, sent.problem, sent.secrets_left_out),
+            (0, None, Some(SecretsLeftOut::NotConfirmed)),
+            "newer {newer}"
+        );
+        let connection = world.row(LIBRARY_CONNECTION, &id(CONNECTION));
+        assert_eq!(connection.fields.unwrap()["name"], "Store");
+        assert!(password_lives(&world), "newer {newer}");
+    }
+}
+
+// The removal took the team's password, and the copy kept for Keep Mine is cleared with the rest.
+#[tokio::test]
+async fn once_the_key_ended_keep_mine_brings_back_no_password_the_person_cleared() {
+    let world = unsealed_world().await;
+    publish(&world.editor, world.team, vec![query(SECOND, "Orders", "select 2")]).await;
+    publish_connection(&world.editor, world.team, connection("Shop", 5432, password())).await;
+    world.owner.pass().await;
+    approve_all(&world.owner).await;
+    world.editor.wire.cut_next_push();
+    let renamed = connection("Shop 2", 5432, TeamSecrets::Keep);
+    assert_eq!(publish_connection(&world.editor, world.team, renamed).await.unsent, 1);
+    remove(&world.owner, &world).await;
+    world.editor.pass().await;
+    let world = restarted_by_a_reset_owner(world).await;
+    let editor = &world.editor;
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+    let keys = editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(keys.state, KeyVersionState::Ended);
+    assert_eq!(copies_here(editor, &world), 1);
+
+    let sent = publish_connection(editor, world.team, connection("Shop 3", 5432, clearing())).await;
+    assert_eq!((sent.conflicts, sent.secrets_left_out), (1, None));
+    assert_eq!(copies_here(editor, &world), 0);
+    answer(editor, ConflictChoice::KeepMine).await;
+    editor.pass().await;
+    let connection = world.row(LIBRARY_CONNECTION, &id(CONNECTION));
+    assert!(connection.deleted.is_none());
+    assert!(!password_lives(&world));
+    assert_eq!(copies_here(editor, &world), 0);
+}
+
+// A deletion has nothing sealed in it, so the password doesn't outlive its connection on the server.
+#[tokio::test]
+async fn a_removed_connection_s_password_goes_while_the_words_wait() {
+    let world = unsealed_world().await;
+    let editor = &world.viewer;
+    an_admin_and_an_editor(&world).await;
+    let sent = publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!((sent.edits, sent.unsent, sent.problem), (2, 0, None));
+    the_owner_changes_their_key(&world).await;
+    the_owner_rotates_after_it(&world).await;
+    let sealing = editor.keys.vault_sealing_key(world.team).await.unwrap_err();
+    assert_eq!(sealing.code(), "sync.not_allowed");
+
+    let removed = remove(editor, &world).await;
+    assert_eq!((removed.unsent, removed.problem), (0, None));
+    for (kind, record) in [(LIBRARY_CONNECTION, id(CONNECTION)), ("secret_envelope", envelope())] {
+        assert!(world.row(kind, &record).deleted.is_some(), "{kind}");
+    }
+}
+
+// The server lost the restart, so the old version is its current one again and it takes what is sealed under it.
+#[tokio::test]
+async fn nothing_goes_up_under_the_key_from_before_a_restart_the_server_lost() {
+    let world = shared_world().await;
+    let backup = world.server.backup();
+    let world = restarted_by_a_reset_owner(world).await;
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::RestartHeld));
+    world.server.restore(&backup);
+    for _ in 0..2 {
+        world.editor.pass().await;
+    }
+
+    let before = world.row(QUERY, &id(FIRST)).revision;
+    an_edit_waits(&world, &world.editor).await;
+    world.editor.pass().await;
+    assert_eq!(world.row(QUERY, &id(FIRST)).revision, before);
+}
+
+// The server made it up in the owner's name while their new key waits to be compared.
+#[tokio::test]
+async fn a_next_version_its_signer_never_signed_holds_no_edit() {
+    let world = shared_world().await;
+    the_owner_changes_their_key(&world).await;
+    let owner = Lost::of(&world.owner).await;
+    let key = ScopeKey::generate().unwrap();
+    let body =
+        |number| -> Value { serde_json::from_str(&owner.version(world.team, number, &key).fields_json()).unwrap() };
+    let next = owner.version(world.team, 2, &key).id;
+    let mut fields = body(2);
+    fields["sig"] = body(3)["sig"].clone();
+    assert!(fields["sig"].is_string() && fields != body(2));
+    let kind = KindName::parse(next.kind().name()).unwrap();
+    world.server.plant_kind(world.scope(), kind, &next.to_wire(), fields);
+    world.server.take_older_versions();
+    world.editor.pass().await;
+
+    assert_eq!(access(&world.editor).await, Some(TeamAccess::Ready));
+    let sent = publish(&world.editor, world.team, vec![query(FIRST, "Users", "select 8")]).await;
+    assert_eq!((sent.edits, sent.unsent, sent.problem), (1, 0, None));
 }
 
 // The process dies once the stores took a page and before its commit lands, and the server moves on before the next one.

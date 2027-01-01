@@ -465,7 +465,7 @@ pub(super) fn secret_targets(
 
 // A password's destination names every member any team secret is sealed for. A secret the copy starts or stops using
 // also changes its envelopes.
-fn changes_secrets(held: &Value, edited: &Value) -> bool {
+pub(super) fn changes_secrets(held: &Value, edited: &Value) -> bool {
     let to = |fields: &Value| destination(tablepro_records::Kind::LibraryConnection, &SecretKind::Password, fields);
     to(held) != to(edited)
         || TEAM_SECRETS
