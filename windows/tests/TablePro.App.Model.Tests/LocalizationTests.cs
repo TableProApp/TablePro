@@ -226,6 +226,9 @@ public sealed partial class LocalizationTests
     [Theory]
     [InlineData("config.duckdb_not_a_file")]
     [InlineData("config.oracle_network_encryption")]
+    [InlineData("config.iam_sign_in_unsupported")]
+    [InlineData("config.kafka_scram_unsupported")]
+    [InlineData("config.mongo_sign_in_unsupported")]
     [InlineData("transport.tunnel_command_unsupported")]
     [InlineData("ssh.open_ssh_client_missing")]
     public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>

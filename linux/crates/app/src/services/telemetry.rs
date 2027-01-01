@@ -825,7 +825,7 @@ mod tests {
             ("elasticsearch", "Elasticsearch"),
             ("etcd", "etcd"),
             ("influxdb", "InfluxDB"),
-            ("kafka", "Apache Kafka"),
+            ("kafka", "Kafka"),
             ("kingbasees", "KingbaseES"),
             ("libsql", "libSQL"),
             ("memcached", "Memcached"),

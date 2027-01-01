@@ -61,7 +61,7 @@ pub use team_encryption::{
     TeamUndecidedReasonTag,
 };
 pub use team_library::{
-    LocalUseInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg, TeamLibraryItemInfo,
-    TeamLibraryItemRef, TeamLibraryKindTag, TeamLibraryOwnerArg, TeamLibraryTeamInfo, TeamPublishInfo, TeamQueryArg,
-    TeamScopeStatusInfo, UnsentTeamEditInfo, UnsentTeamEditTag,
+    LocalUseInfo, TeamCopyServerInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg,
+    TeamLibraryItemInfo, TeamLibraryItemRef, TeamLibraryKindTag, TeamLibraryOwnerArg, TeamLibraryTeamInfo,
+    TeamPublishInfo, TeamQueryArg, TeamScopeStatusInfo, UnsentTeamEditInfo, UnsentTeamEditTag,
 };

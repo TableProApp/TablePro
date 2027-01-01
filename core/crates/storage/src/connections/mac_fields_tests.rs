@@ -1,0 +1,473 @@
+#![expect(
+    clippy::disallowed_types,
+    reason = "JSON in a test is written with json!; its key order means nothing to the store"
+)]
+
+use serde_json::{Value, json};
+use tablepro_core::{ConfigError, TlsMode};
+
+use crate::{ConnectionStore, EngineNames, SavedConnection, StoragePaths};
+
+const ID: uuid::Uuid = uuid::Uuid::from_u128(7);
+
+// As the store reads a record a Mac wrote: its own values, before anything opens them.
+fn record(driver_id: &str, host: &str, port: u16, tls: &str, fields: Value) -> SavedConnection {
+    serde_json::from_value(json!({
+        "id": ID, "name": "Shop", "driver_id": driver_id, "host": host, "port": port, "database": "shop",
+        "username": "app", "tls": {"mode": tls}, "safe_mode": "silent", "external_access": "read_only",
+        "ai_policy": "ask", "additional_fields": fields,
+    }))
+    .unwrap()
+}
+
+fn opened(mut saved: SavedConnection) -> SavedConnection {
+    saved.open_recorded_server(EngineNames::Core);
+    saved
+}
+
+fn edited(saved: &SavedConnection, change: impl FnOnce(&mut SavedConnection)) -> SavedConnection {
+    let mut saved = saved.clone();
+    change(&mut saved);
+    saved.settle_recorded_server(EngineNames::Core);
+    saved
+}
+
+fn recorded(saved: &SavedConnection) -> SavedConnection {
+    let mut saved = saved.clone();
+    saved.name_recorded_server();
+    saved
+}
+
+fn field<'a>(saved: &'a SavedConnection, key: &str) -> Option<&'a str> {
+    saved.details.additional_fields.get(key).map(String::as_str)
+}
+
+fn over_ssh(mut saved: SavedConnection) -> SavedConnection {
+    saved.ssh = serde_json::from_value(json!({"host": "bastion", "port": 22, "auth": {"kind": "agent"}})).unwrap();
+    saved
+}
+
+fn mac_records() -> Vec<SavedConnection> {
+    vec![
+        record("mongodb", "shop.ab1cd.mongodb.net", 27017, "disable", json!({})),
+        record(
+            "mongodb",
+            "db.example.com",
+            27017,
+            "disable",
+            json!({"mongoUseSrv": "true"}),
+        ),
+        record(
+            "mongodb",
+            "a.example.com",
+            27017,
+            "require",
+            json!({"mongoHosts": "a.example.com:27017,b.example.com:27018", "mongoAuthSource": "users",
+                "mongoReplicaSet": "rs0"}),
+        ),
+        record(
+            "kafka",
+            "broker",
+            9092,
+            "disable",
+            json!({"kafkaSecurityProtocol": "SASL_SSL"}),
+        ),
+        record(
+            "kafka",
+            "broker",
+            9092,
+            "require",
+            json!({"kafkaSecurityProtocol": "PLAINTEXT"}),
+        ),
+        record(
+            "etcd",
+            "etcd.internal",
+            2379,
+            "disable",
+            json!({"etcdTlsMode": "VerifyIdentity"}),
+        ),
+        record(
+            "elasticsearch",
+            "es",
+            9200,
+            "disable",
+            json!({"esHosts": "https://es.example.com", "esAuthMethod": "apiKey"}),
+        ),
+        record(
+            "postgres",
+            "db.rds.amazonaws.com",
+            5432,
+            "disable",
+            json!({"awsAuth": "profile"}),
+        ),
+    ]
+}
+
+#[test]
+fn a_record_a_mac_wrote_is_never_changed_by_being_read_or_renamed() {
+    for written in mac_records() {
+        let saved = opened(written.clone());
+        let renamed = edited(&saved, |saved| saved.name = "Store".to_owned());
+
+        assert_eq!(recorded(&saved), written);
+        assert_eq!(
+            recorded(&renamed),
+            SavedConnection {
+                name: "Store".to_owned(),
+                ..written
+            }
+        );
+    }
+}
+
+#[test]
+fn another_user_name_changes_nothing_else_of_the_record() {
+    for written in mac_records() {
+        let saved = opened(written.clone());
+        if saved.username.is_empty() {
+            continue;
+        }
+
+        let changed = edited(&saved, |saved| saved.username = "reader".to_owned());
+
+        assert_eq!(
+            recorded(&changed),
+            SavedConnection {
+                username: "reader".to_owned(),
+                ..written
+            }
+        );
+    }
+}
+
+#[test]
+fn the_file_keeps_the_record_and_an_edit_after_a_restart_writes_the_mac_s_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+    let synced = opened(record(
+        "etcd",
+        "etcd.internal",
+        2379,
+        "disable",
+        json!({"etcdTlsMode": "Required"}),
+    ));
+    ConnectionStore::new(&paths).upsert_blocking(synced.clone()).unwrap();
+
+    let reopened = ConnectionStore::new(&paths);
+    let read = reopened.load_blocking().unwrap()[0].clone();
+    let written = std::fs::read_to_string(paths.connections_file()).unwrap();
+    let stricter = reopened
+        .update_blocking(ID, |saved| saved.tls.mode = TlsMode::VerifyFull)
+        .unwrap()
+        .unwrap();
+
+    assert!(written.contains("\"disable\""), "{written}");
+    assert_eq!((read.tls.mode, &read), (TlsMode::Require, &synced));
+    assert_eq!(field(&stricter, "etcdTlsMode"), Some("VerifyIdentity"));
+    assert_eq!(stricter.tls.mode, TlsMode::VerifyFull);
+}
+
+// etcd has one name on both sides, so only the store knows that the Mac reads its own field.
+#[test]
+fn a_mac_s_own_store_leaves_its_etcd_record_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
+    let store = ConnectionStore::naming(&paths, EngineNames::Mac);
+    let written = record(
+        "etcd",
+        "etcd.internal",
+        2379,
+        "disable",
+        json!({"etcdTlsMode": "VerifyIdentity"}),
+    );
+
+    store.upsert_blocking(written).unwrap();
+    let saved = ConnectionStore::naming(&paths, EngineNames::Mac)
+        .load_blocking()
+        .unwrap()[0]
+        .clone();
+
+    assert_eq!(saved.tls.mode, TlsMode::Disable);
+    assert_eq!(field(&saved, "etcdTlsMode"), Some("VerifyIdentity"));
+    assert_eq!(saved.device.recorded_server, None);
+}
+
+#[test]
+fn etcd_opens_with_the_mode_its_own_field_names() {
+    for (named, mode) in [
+        (json!({"etcdTlsMode": "Disabled"}), TlsMode::Disable),
+        (json!({"etcdTlsMode": "Required"}), TlsMode::Require),
+        (json!({"etcdTlsMode": "VerifyCA"}), TlsMode::VerifyCa),
+        (json!({"etcdTlsMode": "VerifyIdentity"}), TlsMode::VerifyFull),
+        (json!({"etcdTlsMode": "Later"}), TlsMode::VerifyFull),
+        // Made here before the field was written: the mode it has is the one it connects with today.
+        (json!({}), TlsMode::Prefer),
+    ] {
+        let saved = opened(record("etcd", "etcd.internal", 2379, "prefer", named.clone()));
+
+        assert_eq!(saved.tls.mode, mode, "{named}");
+    }
+}
+
+#[test]
+fn a_new_connection_names_its_tls_where_the_mac_reads_it() {
+    let made = |driver, tls, username: &str| {
+        let mut saved = record(driver, "server", 9092, tls, json!({}));
+        username.clone_into(&mut saved.username);
+        edited(&saved, |_| {})
+    };
+
+    assert_eq!(field(&made("etcd", "require", ""), "etcdTlsMode"), Some("Required"));
+    assert_eq!(field(&made("etcd", "disable", ""), "etcdTlsMode"), None);
+    for (tls, username, protocol) in [
+        ("disable", "", None),
+        ("verify_full", "", Some("SSL")),
+        ("disable", "svc", Some("SASL_PLAINTEXT")),
+        ("require", "svc", Some("SASL_SSL")),
+    ] {
+        let saved = made("kafka", tls, username);
+
+        assert_eq!(field(&saved, "kafkaSecurityProtocol"), protocol, "{tls} {username}");
+        assert_eq!(saved.username, username);
+    }
+}
+
+#[test]
+fn kafka_s_protocol_decides_tls_and_whether_it_signs_in() {
+    for (protocol, tls, mode, username) in [
+        ("PLAINTEXT", "require", TlsMode::Disable, ""),
+        ("SSL", "disable", TlsMode::VerifyFull, ""),
+        ("SSL", "require", TlsMode::Require, ""),
+        ("SASL_PLAINTEXT", "verify_full", TlsMode::Disable, "app"),
+        ("SASL_SSL", "disable", TlsMode::VerifyFull, "app"),
+        ("SASL_SSL", "prefer", TlsMode::Require, "app"),
+        ("SOMETHING", "require", TlsMode::Disable, ""),
+    ] {
+        let saved = opened(record(
+            "kafka",
+            "broker",
+            9092,
+            tls,
+            json!({"kafkaSecurityProtocol": protocol}),
+        ));
+
+        assert_eq!(
+            (saved.tls.mode, saved.username.as_str()),
+            (mode, username),
+            "{protocol} {tls}"
+        );
+        assert_eq!(saved.signs_in_with_nothing(), username.is_empty(), "{protocol}");
+    }
+}
+
+#[test]
+fn kafka_with_scram_is_refused_only_where_the_listener_asks_for_a_login() {
+    for (protocol, mechanism, refused) in [
+        ("SASL_SSL", "SCRAM-SHA-256", Some(ConfigError::KafkaScramUnsupported)),
+        (
+            "SASL_PLAINTEXT",
+            "SCRAM-SHA-512",
+            Some(ConfigError::KafkaScramUnsupported),
+        ),
+        ("SASL_SSL", "PLAIN", None),
+        ("SSL", "SCRAM-SHA-256", None),
+    ] {
+        let fields = json!({"kafkaSecurityProtocol": protocol, "kafkaSaslMechanism": mechanism});
+        let saved = opened(record("kafka", "broker", 9092, "require", fields));
+
+        assert_eq!(saved.refused_sign_in(), refused, "{protocol} {mechanism}");
+    }
+}
+
+#[test]
+fn kafka_opens_a_listed_broker_and_a_move_keeps_the_others() {
+    let fields = json!({"kafkaSecurityProtocol": "SSL", "kafkaBootstrapServers": "b1:9093,b2:9093"});
+    let saved = opened(record("kafka", "localhost", 9092, "require", fields));
+
+    let moved = edited(&saved, |saved| saved.host = "b9".to_owned());
+
+    assert_eq!((saved.host.as_str(), saved.port), ("b1", 9093));
+    assert_eq!(field(&moved, "kafkaBootstrapServers"), Some("b9:9093,b2:9093"));
+    assert_eq!(moved.host, "b9");
+}
+
+#[test]
+fn elasticsearch_takes_tls_from_an_https_node_and_no_user_name_beside_an_api_key() {
+    let fields = json!({"esHosts": "https://es1.example.com,https://es2.example.com:9243", "esAuthMethod": "apiKey"});
+    let saved = opened(record("elasticsearch", "localhost", 9200, "disable", fields));
+
+    let plain = edited(&saved, |saved| saved.tls.mode = TlsMode::Disable);
+    let named = edited(&saved, |saved| saved.username = "elastic".to_owned());
+
+    assert_eq!(
+        (saved.host.as_str(), saved.port, saved.tls.mode, saved.username.as_str()),
+        ("es1.example.com", 443, TlsMode::VerifyFull, "")
+    );
+    assert_eq!(plain.tls.mode, TlsMode::Disable);
+    assert_eq!(
+        field(&plain, "esHosts"),
+        Some("es1.example.com:443,https://es2.example.com:9243")
+    );
+    assert_eq!(
+        (named.username.as_str(), field(&named, "esAuthMethod")),
+        ("elastic", Some("basic"))
+    );
+}
+
+#[test]
+fn a_mongodb_cluster_s_name_is_a_seed_list_and_a_server_s_is_not() {
+    let atlas = "shop.ab1cd.mongodb.net";
+    for (host, fields, seed_list, mode) in [
+        (atlas, json!({}), true, TlsMode::Require),
+        (atlas, json!({"mongoUseSrv": "false"}), true, TlsMode::Require),
+        ("db.example.com", json!({"mongoUseSrv": "true"}), true, TlsMode::Require),
+        ("db.example.com", json!({}), false, TlsMode::Disable),
+        ("shop-shard-00-00.ab1cd.mongodb.net", json!({}), false, TlsMode::Disable),
+        ("data.a.query.mongodb.net", json!({}), false, TlsMode::Disable),
+    ] {
+        let saved = opened(record("mongodb", host, 27017, "disable", fields.clone()));
+
+        assert_eq!(
+            (saved.options.dns_seed_list, saved.tls.mode),
+            (seed_list, mode),
+            "{host} {fields}"
+        );
+    }
+}
+
+#[test]
+fn network_options_of_its_own_win_over_a_mongodb_host_s_name() {
+    let mut set = record("mongodb", "shop.ab1cd.mongodb.net", 27017, "disable", json!({}));
+    set.options.replica_set = Some("rs0".to_owned());
+    let tunnelled = over_ssh(record("mongodb", "shop.ab1cd.mongodb.net", 27017, "disable", json!({})));
+
+    for saved in [opened(set), opened(tunnelled)] {
+        assert!(!saved.options.dns_seed_list);
+        assert_eq!(saved.tls.mode, TlsMode::Disable);
+    }
+}
+
+// Linux looks a seed list up in the clear where the person asked for it, which the Mac never does.
+#[test]
+fn a_seed_list_without_tls_made_here_keeps_working_and_stays_out_of_the_mac_s_field() {
+    let mut made = record("mongodb", "db.example.com", 27017, "disable", json!({}));
+    made.options.dns_seed_list = true;
+
+    let saved = edited(&made, |_| {});
+    let secured = edited(&saved, |saved| saved.tls.mode = TlsMode::VerifyFull);
+
+    assert_eq!((saved.options.dns_seed_list, saved.tls.mode), (true, TlsMode::Disable));
+    assert_eq!(field(&saved, "mongoUseSrv"), None);
+    assert_eq!(field(&secured, "mongoUseSrv"), Some("true"));
+}
+
+#[test]
+fn a_mongodb_edit_goes_into_the_fields_the_mac_reads() {
+    let fields = json!({"mongoHosts": "a:27017,b:27018", "mongoAuthSource": "users"});
+    let saved = opened(record("mongodb", "a", 27017, "require", fields));
+
+    let moved = edited(&saved, |saved| saved.host = "c".to_owned());
+    let cleared = edited(&saved, |saved| {
+        saved.options.auth_database = None;
+        saved.options.replica_set = Some("rs1".to_owned());
+        saved.options.more_hosts = vec!["d:27019".to_owned()];
+    });
+
+    assert_eq!(saved.options.more_hosts, ["b:27018"]);
+    assert_eq!(saved.options.auth_database.as_deref(), Some("users"));
+    assert_eq!(field(&moved, "mongoHosts"), Some("c:27017,b:27018"));
+    assert_eq!(
+        (moved.host.as_str(), moved.options.more_hosts.as_slice()),
+        ("c", ["b:27018".to_owned()].as_slice())
+    );
+    assert_eq!(field(&cleared, "mongoAuthSource"), None);
+    assert_eq!(field(&cleared, "mongoReplicaSet"), Some("rs1"));
+    assert_eq!(field(&cleared, "mongoHosts"), Some("a:27017,d:27019"));
+}
+
+// An app that reads no list moved the host alone, and it connects to the host today.
+#[test]
+fn a_mongodb_list_left_behind_by_an_edit_does_not_bring_the_old_server_back() {
+    let saved = opened(record(
+        "mongodb",
+        "new",
+        27017,
+        "require",
+        json!({"mongoHosts": "old:27017"}),
+    ));
+
+    assert_eq!((saved.host.as_str(), saved.options.more_hosts.len()), ("new", 0));
+}
+
+#[test]
+fn a_tunnel_reaches_the_host_alone_and_turning_it_off_brings_the_others_back() {
+    let fields = json!({"mongoHosts": "a:27017,b:27018", "mongoReplicaSet": "rs0"});
+    let written = record("mongodb", "a", 27017, "require", fields);
+    let saved = opened(written.clone());
+
+    let on = edited(&saved, |saved| *saved = over_ssh(saved.clone()));
+    let off = edited(&on, |saved| saved.ssh = None);
+
+    assert!(!on.options.uses_host_list(), "{:?}", on.options);
+    assert_eq!(recorded(&on), over_ssh(written.clone()));
+    assert_eq!(off, saved);
+    assert_eq!(recorded(&off), written);
+}
+
+#[test]
+fn an_atlas_host_changed_to_a_server_of_their_own_is_not_looked_up_and_keeps_its_tls() {
+    let saved = opened(record("mongodb", "shop.ab1cd.mongodb.net", 27017, "disable", json!({})));
+
+    let moved = edited(&saved, |saved| saved.host = "db.example.com".to_owned());
+
+    assert!(!moved.options.dns_seed_list);
+    assert_eq!(moved.tls.mode, TlsMode::Require);
+}
+
+#[test]
+fn an_iam_sign_in_asks_for_tls_on_the_engines_that_have_one() {
+    for (driver, method, tls, mode) in [
+        ("postgres", "profile", "disable", TlsMode::Require),
+        ("mysql", "gcpServiceAccount", "prefer", TlsMode::Require),
+        ("redis", "accessKey", "disable", TlsMode::Require),
+        ("cassandra", "sso", "verify_full", TlsMode::VerifyFull),
+        ("postgres", "off", "disable", TlsMode::Disable),
+        ("postgres", "kerberos", "prefer", TlsMode::Prefer),
+        ("redis", "gcpServiceAccount", "disable", TlsMode::Disable),
+        ("clickhouse", "profile", "disable", TlsMode::Disable),
+    ] {
+        let saved = opened(record(driver, "db", 5432, tls, json!({"awsAuth": method})));
+
+        assert_eq!(saved.tls.mode, mode, "{driver} {method}");
+        assert_eq!(
+            saved.refused_without_password().is_some(),
+            mode != TlsMode::Disable && method != "kerberos",
+            "{driver} {method}"
+        );
+    }
+}
+
+#[test]
+fn a_mongodb_mechanism_no_driver_here_has_is_refused() {
+    let signs_in = |mechanism| {
+        opened(record(
+            "mongodb",
+            "db",
+            27017,
+            "require",
+            json!({"mongoAuthMechanism": mechanism}),
+        ))
+    };
+
+    assert_eq!(
+        signs_in("MONGODB-AWS").refused_sign_in(),
+        Some(ConfigError::MongoSignInUnsupported)
+    );
+    assert_eq!(signs_in("MONGODB-X509").refused_sign_in(), None);
+    assert_eq!(
+        signs_in("MONGODB-X509").refused_without_password(),
+        Some(ConfigError::MongoSignInUnsupported)
+    );
+    assert_eq!(signs_in("SCRAM-SHA-256").refused_sign_in(), None);
+    assert_eq!(signs_in("SCRAM-SHA-256").refused_without_password(), None);
+}

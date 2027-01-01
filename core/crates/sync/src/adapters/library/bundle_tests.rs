@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use tablepro_storage::{AwsTargetKind, TunnelCommand, TunnelCommandMethod};
+use tablepro_core::TlsMode;
+use tablepro_storage::{AwsTargetKind, EngineNames, TunnelCommand, TunnelCommandMethod};
 use uuid::Uuid;
 
 use super::{DriverNames, team_bundle, team_connection};
@@ -429,7 +430,7 @@ fn a_team_copy_of_a_plain_libsql_server_behind_a_tunnel_opens_plain_and_goes_bac
         ),
         ("libsql", "db.example.com", 8080, tablepro_core::TlsMode::Disable)
     );
-    saved.settle_libsql_server();
+    saved.settle_recorded_server(EngineNames::Core);
 
     assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle);
 }
@@ -448,4 +449,27 @@ fn a_switched_off_tunnel_and_disabled_tls_are_left_out() {
 
     assert!(bundle.get("sshConfig").is_none());
     assert!(bundle.get("sslConfig").is_none());
+}
+
+#[test]
+fn a_team_copy_opens_with_the_mac_s_own_tls_and_goes_back_out_unchanged() {
+    for (kind, fields, mode) in [
+        ("MongoDB", json!({"mongoUseSrv": "true"}), TlsMode::Require),
+        ("Kafka", json!({"kafkaSecurityProtocol": "SSL"}), TlsMode::VerifyFull),
+        ("etcd", json!({"etcdTlsMode": "VerifyIdentity"}), TlsMode::VerifyFull),
+        (
+            "Elasticsearch",
+            json!({"esHosts": "https://db.example.com:9200"}),
+            TlsMode::VerifyFull,
+        ),
+    ] {
+        let bundle = json!({"name": "Shop", "host": "db.example.com", "port": 9200, "database": "", "username": "app",
+            "type": kind, "additionalFields": fields});
+
+        let mut saved = team_connection(id(), &bundle, DriverNames::Core);
+        assert_eq!(saved.tls.mode, mode, "{kind}");
+        saved.settle_recorded_server(EngineNames::Core);
+
+        assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle, "{kind}");
+    }
 }

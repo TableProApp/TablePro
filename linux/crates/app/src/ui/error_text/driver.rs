@@ -144,6 +144,15 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::AccessTokenNeedsTls => crate::i18n::gettext(
             "An access token is only sent over an encrypted connection. Choose an Encryption mode other than Disable.",
         ),
+        ConfigError::IamSignInUnsupported => crate::i18n::gettext(
+            "This connection signs in with AWS or Google Cloud IAM, which this app can’t do yet. Edit it and enter a database password to use one here.",
+        ),
+        ConfigError::MongoSignInUnsupported => crate::i18n::gettext(
+            "This connection’s Auth Mechanism is X.509 or AWS IAM, which this app can’t sign in with yet. In TablePro for macOS, set Auth Mechanism to Default and sign in with a database user.",
+        ),
+        ConfigError::KafkaScramUnsupported => crate::i18n::gettext(
+            "This connection’s SASL Mechanism is SCRAM, and this app signs in to Kafka with PLAIN only. If the cluster takes PLAIN, choose it as the SASL Mechanism in TablePro for macOS.",
+        ),
     }
 }
 

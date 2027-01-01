@@ -108,6 +108,8 @@ Safe Mode reads statements the same way: `confirm_writes` asks before every stat
 
 A new connection starts on `Disable`, as mongosh does for `mongodb://`, and on `VerifyFull` with a DNS seed list, as it does for `mongodb+srv://` ([core ADR 0014](../decisions/0014-tls-mode-of-a-new-connection.md)).
 
+A connection a Mac made with a seed list asks for at least `Require`, whatever its record's mode says, and the store reads its hosts, authentication database and replica set from the Mac's fields ([core ADR 0168](../decisions/0168-a-connection-opens-by-the-fields-the-mac-reads.md)).
+
 The crate has no system store of its own: given no CA file it trusts only the Mozilla roots compiled into it. So where the crate does TLS, the driver hands it a bundle: the system store and the connection's CA file as one PEM (`tablepro_net::tls::ca_bundle_pem`), and the client certificate and key as one more, written mode 0600 into a private directory and removed once the client is built, which is when the crate reads them. The crate checks each server's certificate under that server's own name, so the server name override applies only through SSH (`ServerNameOverride::SshForwardOnly`). Require mode skips the check of the certificate and its name.
 
 Through SSH the driver does TLS around each stream with `tablepro_net::tls::build_client_config`, the platform verifier and the CA file, checked against `tls_server_name()`. `tests/system_trust.rs` measures both paths against a CA only the system store holds.

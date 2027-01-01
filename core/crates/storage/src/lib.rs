@@ -51,7 +51,7 @@ pub use connections::{
     ALLOW_FILE_ACCESS_FIELD, AwsTargetKind, CONNECT_TIMEOUT_FIELD, CONNECT_TIMEOUT_SECS, CloudSqlAuth, CloudSqlProxy,
     CloudflareAuth, CloudflareTunnel, CommittedWrite, ConnectionDetails, ConnectionList, ConnectionListSnapshot,
     ConnectionListState, ConnectionOrigin, ConnectionStore, CredentialPassword, CredentialProfile, CredentialReference,
-    DRIVER_TYPES, DeviceOnly, FILE_ACCESS_PATH_FIELD, FileEdit, HandedProfile, ImportChange, ImportEntry,
+    DRIVER_TYPES, DeviceOnly, EngineNames, FILE_ACCESS_PATH_FIELD, FileEdit, HandedProfile, ImportChange, ImportEntry,
     ImportPreview, ImportReport, ImportedConnection, KnownOrigin, LibraryChange, LibraryRead, LibraryWrite,
     LocalPasswordSource, NamedServer, ProfileHandoverPlan, ProjectMembership, PulledProfileDeletion, Rebuilt,
     RecordedServer, RemoteFileAccess, RemoveOutcome, SavedConnection, SavedSshAuth, SavedSshConfig, SecretOwner,

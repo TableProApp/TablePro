@@ -2,6 +2,7 @@ use tablepro_core::TlsMode;
 use tablepro_core::connection_url::LibsqlServer;
 
 use super::SavedConnection;
+use super::recorded_server::RecordedServer;
 
 const LIBSQL: &str = "libsql";
 // The Mac's other name for the engine, which its records keep.
@@ -10,69 +11,17 @@ const TURSO: &str = "turso";
 const URL_FIELD: &str = "databaseUrl";
 const MODE_FIELD: &str = "libsqlMode";
 
-/// What names a connection's server.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NamedServer {
-    pub driver_id: String,
-    pub host: String,
-    pub port: u16,
-    pub tls_mode: TlsMode,
-}
-
-/// The record's own values beside the ones its Database URL opens, so an edit shows as a difference from the second.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecordedServer {
-    recorded: NamedServer,
-    opened: NamedServer,
-    tunnelled: bool,
-}
-
-impl RecordedServer {
-    pub fn recorded(&self) -> &NamedServer {
-        &self.recorded
-    }
-
-    /// Whether the connection went through a tunnel or a proxy when it was opened.
-    pub fn is_tunnelled(&self) -> bool {
-        self.tunnelled
-    }
+pub(super) fn is_libsql(driver_id: &str) -> bool {
+    matches!(driver_id, LIBSQL | TURSO)
 }
 
 impl SavedConnection {
-    /// What was held of the record for a connection that crossed to a host and back. `tunnelled` is from before the
-    /// host's edit, which this connection already has.
-    pub fn restore_recorded_server(&mut self, recorded: NamedServer, tunnelled: bool) {
-        let mut record = self.clone();
-        record.device.recorded_server = None;
-        record.name_server(recorded);
-        record.open_server(tunnelled);
-        self.device.recorded_server = record.device.recorded_server;
+    pub(super) fn is_libsql(&self) -> bool {
+        is_libsql(&self.driver_id)
     }
 
-    fn named_server(&self) -> NamedServer {
-        NamedServer {
-            driver_id: self.driver_id.clone(),
-            host: self.host.clone(),
-            port: self.port,
-            tls_mode: self.tls.mode,
-        }
-    }
-
-    fn name_server(&mut self, server: NamedServer) {
-        self.driver_id = server.driver_id;
-        self.host = server.host;
-        self.port = server.port;
-        self.tls.mode = server.tls_mode;
-    }
-
-    /// The server a record's Database URL names, as the Mac opens it (core ADR 0155). Only a store that names drivers
-    /// by the core's ids holds these two.
-    pub fn open_libsql_server(&mut self) {
-        self.open_server(self.is_tunnelled());
-    }
-
-    fn open_server(&mut self, tunnelled: bool) {
-        self.name_recorded_server();
+    // The server a record's Database URL names, as the Mac opens it (core ADR 0155).
+    pub(super) fn open_libsql(&mut self, tunnelled: bool) {
         let fields = &self.details.additional_fields;
         let mac_name = match self.driver_id.as_str() {
             LIBSQL => "libSQL",
@@ -113,9 +62,7 @@ impl SavedConnection {
         });
     }
 
-    /// A server changed since it was opened, or a new connection's, goes into the URL the Mac reads. Every store write
-    /// does this.
-    pub fn settle_libsql_server(&mut self) {
+    pub(super) fn settle_libsql(&mut self) {
         let has_url = self
             .details
             .additional_fields
@@ -127,10 +74,10 @@ impl SavedConnection {
                 (true, false) => !has_url,
                 _ => false,
             };
-            held.opened == self.named_server() && !tunnel_moves_url
+            held.opened.has_address_of(&self.named_server()) && !tunnel_moves_url
         };
         match self.device.recorded_server.clone() {
-            Some(held) if is_open(&held) => self.name_server(held.recorded),
+            Some(held) if is_open(&held) => self.name_recorded_server(),
             Some(held) if self.driver_id == LIBSQL => {
                 self.driver_id = held.recorded.driver_id;
                 self.write_server_url();
@@ -143,14 +90,6 @@ impl SavedConnection {
             None => {}
         }
         self.device.recorded_server = None;
-        self.open_libsql_server();
-    }
-
-    // The record's own values, for what leaves this process.
-    pub fn name_recorded_server(&mut self) {
-        if let Some(held) = self.device.recorded_server.take() {
-            self.name_server(held.recorded);
-        }
     }
 
     // The Mac checks the certificate whatever the record's TLS says, so a record that names no mode gets that.
@@ -158,14 +97,6 @@ impl SavedConnection {
         if matches!(self.tls.mode, TlsMode::Disable | TlsMode::Prefer) {
             self.tls.mode = TlsMode::VerifyFull;
         }
-    }
-
-    fn is_tunnelled(&self) -> bool {
-        let device = &self.device;
-        self.ssh.as_ref().is_some_and(|ssh| ssh.enabled)
-            || device.cloudflare_tunnel.is_some()
-            || device.socks_proxy.is_some()
-            || device.tunnel_command.is_some()
     }
 
     fn write_server_url(&mut self) {
@@ -202,7 +133,7 @@ mod tests {
     use serde_json::json;
     use tablepro_core::TlsMode;
 
-    use crate::{ConnectionStore, SavedConnection, StoragePaths};
+    use crate::{ConnectionStore, EngineNames, SavedConnection, StoragePaths};
 
     const ID: uuid::Uuid = uuid::Uuid::from_u128(7);
 
@@ -226,7 +157,7 @@ mod tests {
         let paths = StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro");
         let store = ConnectionStore::new(&paths);
         let mut synced = record("turso", "libsql://shop-ada.turso.io");
-        synced.open_libsql_server();
+        synced.open_recorded_server(EngineNames::Core);
         store.upsert_blocking(synced.clone()).unwrap();
 
         let written = std::fs::read_to_string(paths.connections_file()).unwrap();
@@ -249,12 +180,12 @@ mod tests {
     #[test]
     fn a_weaker_check_the_person_chose_stays_and_leaves_the_url_as_written() {
         let mut saved = record("libsql", "libsql://db.example.com:8080");
-        saved.open_libsql_server();
+        saved.open_recorded_server(EngineNames::Core);
 
         saved.tls.mode = TlsMode::Require;
-        saved.settle_libsql_server();
+        saved.settle_recorded_server(EngineNames::Core);
         saved.name_recorded_server();
-        saved.open_libsql_server();
+        saved.open_recorded_server(EngineNames::Core);
 
         assert_eq!(saved.tls.mode, TlsMode::Require);
         assert_eq!(url(&saved), Some("libsql://db.example.com:8080"));
@@ -263,10 +194,10 @@ mod tests {
     #[test]
     fn a_host_no_url_can_name_stays_here_without_the_url_it_replaced() {
         let mut saved = record("libsql", "https://shop-ada.turso.io");
-        saved.open_libsql_server();
+        saved.open_recorded_server(EngineNames::Core);
 
         saved.host = "db.example.com/tenants".to_owned();
-        saved.settle_libsql_server();
+        saved.settle_recorded_server(EngineNames::Core);
 
         assert_eq!(
             (saved.driver_id.as_str(), saved.host.as_str()),
@@ -306,13 +237,13 @@ mod tests {
     fn a_tunnel_turned_on_takes_a_plain_url_away_and_turned_off_gives_it_back() {
         for tunnel in tunnels() {
             let mut saved = record("libsql", "http://db.example.com:8080");
-            saved.open_libsql_server();
+            saved.open_recorded_server(EngineNames::Core);
 
             set_tunnel(&mut saved, &tunnel);
-            saved.settle_libsql_server();
+            saved.settle_recorded_server(EngineNames::Core);
             let on = saved.clone();
             set_tunnel(&mut saved, &record("libsql", ""));
-            saved.settle_libsql_server();
+            saved.settle_recorded_server(EngineNames::Core);
 
             assert_eq!(
                 (url(&on), server(&on)),
@@ -328,10 +259,10 @@ mod tests {
     fn a_tunnel_leaves_a_tls_url_and_the_record_alone() {
         for tunnel in tunnels() {
             let mut saved = record("turso", "libsql://shop-ada.turso.io");
-            saved.open_libsql_server();
+            saved.open_recorded_server(EngineNames::Core);
 
             set_tunnel(&mut saved, &tunnel);
-            saved.settle_libsql_server();
+            saved.settle_recorded_server(EngineNames::Core);
             assert_eq!(
                 server(&saved),
                 ("shop-ada.turso.io", 443, TlsMode::VerifyFull),
@@ -356,16 +287,16 @@ mod tests {
                 ("https://shop-ada.turso.io", TlsMode::VerifyFull),
             ] {
                 let mut saved = record("libsql", "libsql://db.example.com");
-                saved.open_libsql_server();
+                saved.open_recorded_server(EngineNames::Core);
                 saved.tls.mode = weaker;
-                saved.settle_libsql_server();
+                saved.settle_recorded_server(EngineNames::Core);
 
                 saved.name_recorded_server();
                 saved
                     .details
                     .additional_fields
                     .insert("databaseUrl".to_owned(), moved.to_owned());
-                saved.open_libsql_server();
+                saved.open_recorded_server(EngineNames::Core);
 
                 assert_eq!(saved.tls.mode, opened, "{moved}");
             }
@@ -375,11 +306,11 @@ mod tests {
     #[test]
     fn another_engine_leaves_the_url_behind() {
         let mut saved = record("libsql", "https://shop-ada.turso.io");
-        saved.open_libsql_server();
+        saved.open_recorded_server(EngineNames::Core);
 
         saved.driver_id = "postgres".to_owned();
         saved.host = "db.example.com".to_owned();
-        saved.settle_libsql_server();
+        saved.settle_recorded_server(EngineNames::Core);
 
         assert_eq!(
             (saved.driver_id.as_str(), saved.host.as_str()),
@@ -395,7 +326,7 @@ mod tests {
             let mut saved = record(driver_id, "libsql://shop-ada.turso.io");
             let before = saved.clone();
 
-            saved.settle_libsql_server();
+            saved.settle_recorded_server(EngineNames::Core);
 
             assert_eq!(saved, before);
         }

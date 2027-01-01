@@ -532,7 +532,9 @@ impl Core {
             _ => Arc::new(StoredTokens(secrets.items.clone())) as Arc<dyn TokenVault>,
         };
         let paths = storage_dir.map(|dir| storage_paths(Path::new(&dir)));
-        let store = paths.as_ref().map(ConnectionStore::new);
+        let store = paths
+            .as_ref()
+            .map(|paths| ConnectionStore::naming(paths, crate::library_contents::ENGINE_NAMES));
         let drafts = paths
             .as_ref()
             .map(|paths| EditorDraftStore::new(DraftStore::new(paths.drafts_dir()), tasks.clone()));
