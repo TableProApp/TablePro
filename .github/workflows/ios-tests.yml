@@ -25,6 +25,14 @@ jobs:
 
       - uses: ./.github/actions/setup-xcode
 
+      # Mounts the simulator runtimes while nothing else runs. When xcodebuild starts CoreSimulator, a runtime's
+      # mount can fail, and the service mounts a second copy. Minutes later it unmounts both, and the booted
+      # simulator dies (actions/runner-images#14946, Apple 191574717).
+      - name: Mount the simulator runtimes
+        continue-on-error: true
+        timeout-minutes: 5
+        run: xcrun simctl runtime list
+
       - uses: ./.github/actions/setup-xcodegen
 
       - name: Download static libraries
