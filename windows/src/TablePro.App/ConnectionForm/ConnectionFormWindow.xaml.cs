@@ -22,7 +22,7 @@ internal sealed record FormResult(SavedConnection Saved, bool Connect, bool Chan
 internal sealed record TeamEditResult(TeamConnectionRow Row, TeamPublishOutcome Outcome);
 
 // A separate window lets the form stay open while the workspace remains usable.
-public sealed partial class ConnectionFormWindow : Window
+public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
 {
     private static readonly string[] Colors = ["", "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "slate"];
 
@@ -46,6 +46,8 @@ public sealed partial class ConnectionFormWindow : Window
     private Task _tested = Task.CompletedTask;
     private bool _busy;
     private bool _askingToClose;
+    private Task _closeQuestion = Task.CompletedTask;
+    private bool _closed;
     private bool _fillingTls;
     private TlsRemedy? _remedy;
     // A team's copy, which a save publishes to the team instead of the library, under the sign-in shown when it opened.
@@ -88,6 +90,7 @@ public sealed partial class ConnectionFormWindow : Window
         AppWindow.Closing += OnClosing;
         Closed += (_, _) =>
         {
+            _closed = true;
             WindowDialogs.Dismiss(Root.XamlRoot);
             _testing?.Cancel();
             workbench.ScopeChanged -= OnScopeChanged;
@@ -1026,14 +1029,24 @@ public sealed partial class ConnectionFormWindow : Window
         && _shown is { } shown
         && (PickedGroup != _shownGroup || !shown.HoldsTheSameAs(Fill(BlankLike(shown))));
 
-    // Asks as a tab with unsaved edits does.
-    private async Task CloseAsync()
-    {
-        if (_askingToClose)
-        {
-            return;
-        }
+    public bool HasUnsavedEdits => _askingToClose || LosesEdits;
 
+    // Such as a password a test asks for, which is answered before a quit asks anything.
+    internal bool AsksSomethingElse => !_askingToClose && WindowDialogs.IsOpen(Root.XamlRoot);
+
+    // A quit asks as Cancel does, and waits for the question if it is already open.
+    public async Task<bool> ConfirmCloseAsync()
+    {
+        Activate();
+        await CloseAsync().ConfigureAwait(true);
+        return _closed;
+    }
+
+    private Task CloseAsync() => _askingToClose ? _closeQuestion : _closeQuestion = AskAndCloseAsync();
+
+    // Asks as a tab with unsaved edits does.
+    private async Task AskAndCloseAsync()
+    {
         if (!LosesEdits)
         {
             Close();
