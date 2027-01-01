@@ -56,6 +56,8 @@ pub enum CellEdit {
     // The value a toggle picked: a boolean whatever the cell holds, where the text would stay text over text in a
     // document store's sampled column.
     Toggle { value: bool },
+    // Raw bytes for a binary column, loaded from a file or restored from a pending edit.
+    Bytes { bytes: Vec<u8> },
 }
 
 // Why no row of the table, of the page or of the query result can be changed.
@@ -106,6 +108,8 @@ pub struct EditColumnInfo {
     pub takes_empty: bool,
     // A saved row's cell can be set to DEFAULT: a declared default, on an engine whose UPDATE takes one.
     pub takes_default: bool,
+    // A binary column whose value can be replaced from a file with `CellEdit::Bytes` (a saved row also checks `!primary_key`).
+    pub takes_bytes: bool,
     // What the column holds, so the app can offer an editor for it, such as a toggle for a boolean.
     pub kind: ValueKind,
     // An enum's or a set's labels in the type's order; empty for every other column.
@@ -140,6 +144,8 @@ pub struct PendingCell {
     pub float: bool,
     // A boolean in a boolean column, which its text would put back as text over text: `CellEdit::Toggle` keeps it.
     pub toggle: bool,
+    // Bytes in a binary column, which its 0x hex text would be refused for: `CellEdit::Bytes` keeps it.
+    pub bytes: bool,
 }
 
 // One pending cell of a data row, by its place in the result set.
@@ -490,10 +496,22 @@ impl TableEditor {
         new_row: bool,
         read: Option<&Value>,
     ) -> Result<CellInput, CoreError> {
-        let open = match new_row {
-            true => editable_in_new_row(column, dialect),
-            false => editable(column, dialect),
-        };
+        let is_bytes_column = matches!(column.column_type.kind, ColumnKind::Bytes { .. });
+        if matches!(edit, CellEdit::Bytes { .. }) && !is_bytes_column {
+            return Err(parse_error(EditParseError::NotEditable(
+                read_only_reason_for(&column.column_type.kind, dialect)
+                    .unwrap_or(tablepro_core::edit::ReadOnlyReason::Bytes),
+            )));
+        }
+        let writable_bytes = is_bytes_column
+            && matches!(edit, CellEdit::Bytes { .. } | CellEdit::Null | CellEdit::Default)
+            && !filled_by_server(column)
+            && (new_row || !column.primary_key);
+        let open = writable_bytes
+            || match new_row {
+                true => editable_in_new_row(column, dialect),
+                false => editable(column, dialect),
+            };
         if !open {
             return Err(parse_error(EditParseError::NotEditable(
                 read_only_reason_for(&column.column_type.kind, dialect)
@@ -725,6 +743,7 @@ impl TableEditor {
                 primary_key: column.primary_key,
                 takes_empty: column.column_type.kind.accepts_empty_string(),
                 takes_default: takes_default(column, dialect.as_deref()),
+                takes_bytes: matches!(column.column_type.kind, ColumnKind::Bytes { .. }) && !filled_by_server(column),
                 kind: ValueKind::of_column(&column.column_type.kind),
                 labels: match &column.column_type.kind {
                     ColumnKind::Enum { labels, .. } => labels.clone(),

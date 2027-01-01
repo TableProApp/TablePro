@@ -3,7 +3,7 @@ use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, 
 use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::document::OBJECT_ID_TYPE;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, EditText, array_from_json, edit_text_with, parse_edit_text,
+    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, array_from_json, edit_text_with, parse_edit_text,
     parse_edit_text_with, read_only_reason, read_only_reason_for, value_for_column,
 };
 use tablepro_core::export::value_to_text;
@@ -39,6 +39,12 @@ pub(super) fn cell_input(
             // The column changed type since the edit was kept.
             _ => typed(if *value { "true" } else { "false" }),
         },
+        CellEdit::Bytes { bytes } => match column.column_type.kind {
+            ColumnKind::Bytes { .. } => Ok(CellInput::Value(Value::Bytes(bytes.clone()))),
+            _ => Err(EditParseError::NotEditable(
+                read_only_reason_for(&column.column_type.kind, dialect).unwrap_or(ReadOnlyReason::Bytes),
+            )),
+        },
     }
 }
 
@@ -53,6 +59,7 @@ pub(super) fn pending_cell(
             text: String::new(),
             float: false,
             toggle: false,
+            bytes: false,
         },
         CellInput::Value(value) => PendingCell {
             kind: PendingKind::Value,
@@ -60,12 +67,15 @@ pub(super) fn pending_cell(
             float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
             toggle: matches!(value, Value::Bool(_))
                 && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bool(_))),
+            bytes: matches!(value, Value::Bytes(_))
+                && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bytes { .. })),
         },
         CellInput::Default | CellInput::Expression(_) => PendingCell {
             kind: PendingKind::Default,
             text: String::new(),
             float: false,
             toggle: false,
+            bytes: false,
         },
     }
 }
@@ -216,6 +226,12 @@ pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo,
     let text = match edit {
         CellEdit::Null if column.nullable => return Some(CellInput::Value(Value::Null)),
         CellEdit::Default => return Some(CellInput::Default),
+        CellEdit::Bytes { bytes } => {
+            let value = Value::Bytes(bytes.clone());
+            return (matches!(column.column_type.kind, ColumnKind::Bytes { .. })
+                && writes_back(dialect, &value, column))
+            .then_some(CellInput::Value(value));
+        }
         CellEdit::Text { text } => text,
         CellEdit::Null | CellEdit::Float { .. } | CellEdit::Toggle { .. } => return None,
     };
@@ -647,5 +663,42 @@ mod tests {
 
         assert_eq!(copied_value(None, &read, &columns, &rows, 0, 0), None);
         assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
+    }
+
+    #[test]
+    fn bytes_edits_keep_empty_blobs_non_null_and_mark_pending_cells() {
+        let blob = catalog(
+            "body",
+            ColumnKind::Bytes {
+                length: TextLength::Unbounded,
+            },
+        );
+        let text_col = catalog(
+            "note",
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+        );
+        let filled = CellEdit::Bytes {
+            bytes: vec![0x0a, 0xff],
+        };
+        let empty = CellEdit::Bytes { bytes: Vec::new() };
+
+        let filled_input = cell_input(&blob, &filled, EditContext::UpdateRow, None, None).unwrap();
+        let empty_input = cell_input(&blob, &empty, EditContext::UpdateRow, None, None).unwrap();
+        let null_input = cell_input(&blob, &CellEdit::Null, EditContext::UpdateRow, None, None).unwrap();
+        let refused = cell_input(&text_col, &filled, EditContext::UpdateRow, None, None).unwrap_err();
+        let filled_pending = pending_cell(&filled_input, Some(&blob), None);
+        let empty_pending = pending_cell(&empty_input, Some(&blob), None);
+
+        assert_eq!(filled_input, CellInput::Value(Value::Bytes(vec![0x0a, 0xff])));
+        assert_eq!(empty_input, CellInput::Value(Value::Bytes(Vec::new())));
+        assert_eq!(null_input, CellInput::Value(Value::Null));
+        assert!(matches!(refused, EditParseError::NotEditable(_)));
+        assert!(filled_pending.bytes);
+        assert_eq!(filled_pending.text, "0x0aff");
+        assert_eq!(empty_pending.kind, PendingKind::Value);
+        assert!(empty_pending.bytes);
+        assert_eq!(empty_pending.text, "0x");
     }
 }
