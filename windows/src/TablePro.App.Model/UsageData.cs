@@ -196,7 +196,7 @@ public sealed class UsageData : IAsyncDisposable
         "firestore" => "Firestore",
         "hana" => "SAP HANA",
         "influxdb" => "InfluxDB",
-        "kafka" => "Apache Kafka",
+        "kafka" => "Kafka",
         "kingbasees" => "KingbaseES",
         "libsql" => "libSQL",
         "memcached" => "Memcached",

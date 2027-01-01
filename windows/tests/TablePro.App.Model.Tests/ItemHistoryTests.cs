@@ -18,7 +18,10 @@ public sealed partial class ItemHistoryTests
     };
 
     private static readonly ApprovalLookup Lookup = new(
-        type => type == "PostgreSQL" ? Postgres : null, key => key == "databaseUrl", (_, _) => true);
+        type => type == "PostgreSQL" ? Postgres : null, key => key == "databaseUrl", (_, _) => true)
+    {
+        Server = TeamServers.Open,
+    };
 
     private readonly FakeTeamCalls _calls = new()
     {

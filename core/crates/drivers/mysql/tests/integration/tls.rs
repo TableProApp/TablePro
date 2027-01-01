@@ -274,6 +274,50 @@ async fn verify_identity_through_ssh_socket_with_server_name() {
     }
 }
 
+/// The conformance suite chooses a certificate marked as an authority, as
+/// `openssl req -x509` makes one. One without the mark connects too, and
+/// neither vouches for another server.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_self_signed_certificate_without_the_mark_connects_once_chosen() {
+    for flavour in FLAVOURS {
+        let fixture = MysqlFixture::start_self_signed_leaf(flavour)
+            .await
+            .expect("a TLS-only server");
+        let choosing = |file| TlsConfig {
+            ca_file: Some(fixture.pki().path(file)),
+            ..verify_full(&fixture, Some(TestPki::SERVER_NAMES[1]))
+        };
+
+        let chosen = MysqlDriver
+            .connect(
+                over_socket(&fixture, choosing(PkiFile::ServerCertificate)),
+                CancellationToken::new(),
+            )
+            .await
+            .expect("the chosen certificate is the server's own");
+        chosen.close().await.expect("a close");
+
+        let other = MysqlDriver
+            .connect(
+                over_socket(&fixture, choosing(PkiFile::UnrelatedCa)),
+                CancellationToken::new(),
+            )
+            .await;
+        assert!(
+            matches!(
+                &other,
+                Err(DriverError::Tls {
+                    failure: TlsFailure::UnknownIssuer,
+                    ..
+                })
+            ),
+            "{flavour:?}: {:?}",
+            other.err()
+        );
+    }
+}
+
 /// The upgrade to TLS happens on the socket stream itself: the server
 /// reports a cipher for the session.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

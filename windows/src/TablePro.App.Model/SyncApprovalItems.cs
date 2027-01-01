@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using TablePro.Interop;
 
 namespace TablePro.App.Model;
@@ -21,6 +22,7 @@ public enum ApprovalLabel
     Database,
     File,
     UserName,
+    SignIn,
     Authentication,
     EntraSignIn,
     DatabaseUrl,
@@ -99,6 +101,7 @@ public enum ApprovalWord
     SshPassword,
     SshKeyboardInteractive,
     TlsDisable,
+    TlsNotEncrypted,
     TlsPrefer,
     TlsRequire,
     TlsVerifyCa,
@@ -146,6 +149,9 @@ public abstract record ApprovalValue
     // A value with no word in a field that has them, as sent: the core takes it for another one than its text says.
     public sealed record NotRecognized(string Value) : ApprovalValue;
 
+    // A sign-in no driver here has, by the code of the error a connect ends with.
+    public sealed record Refused(string ErrorCode) : ApprovalValue;
+
     // A list of objects, one line per object with every member it holds, since the core approves the list whole.
     public sealed record Lines(IReadOnlyList<IReadOnlyList<ApprovalMember>> Items) : ApprovalValue;
 }
@@ -161,6 +167,12 @@ public enum ApprovalUnused
 
     // A tunnel of another method or target reads it.
     ByTunnel,
+
+    // The servers are looked up by the host's name.
+    BySeedList,
+
+    // Only the drivers of TablePro for macOS read it.
+    OnlyByMac,
 }
 
 // Label null names the member by Key, as the record holds it.
@@ -177,6 +189,9 @@ public sealed record ApprovalRow(string Id, ApprovalLabel? Label, string Key, Ap
 
     // From and To read alike though what waits differs, such as in a URL's password, which the page never shows.
     public bool ChangedOutOfSight { get; init; }
+
+    // What the record's own member says where a driver field decides what To is.
+    public ApprovalValue? Instead { get; init; }
 
     // The pulled value shows without a part the page never shows.
     public bool LeavesOut { get; init; }
@@ -203,6 +218,12 @@ public sealed record ApprovalLookup(
     Func<string, bool> NamesDestination,
     Func<string, string, bool> TeamReads)
 {
+    // What a connect from a team's copy opens, by the copy's JSON; null for one the core can't read.
+    public Func<string, TeamCopyServer?> Server { get; init; } = _ => null;
+
+    // This PC's copy of a team's connection as JSON, null when it has none.
+    public Func<SyncRecord, string?> Held { get; init; } = _ => null;
+
     public static ApprovalLookup None { get; } = new(_ => null, _ => false, (_, _) => true);
 }
 
@@ -218,13 +239,16 @@ public static class SyncApprovalItems
     private const string TargetKindMember = "/tunnelCommand/awsTargetKind";
 
     private const string HostMember = "/host";
+    private const string PortMember = "/port";
+    private const string UserMember = "/username";
+    private const string SignInMember = "/signIn";
     private const string SafeModeMember = "/safeModeLevel";
 
     // Every member of a connection, so one a newer build adds to a team's copy still reads in the form's place.
     private static readonly string[] Order =
     [
-        "type", "host", "port", "database", "username", "auth_mode", "credential_profile_id", "credential_reference",
-        "redis_database", "network_options", "additional_fields", "ssh_profile_id", "ssh_config", "ssh_route",
+        "type", "host", "port", "database", "username", "sign_in", "auth_mode", "credential_profile_id",
+        "credential_reference", "redis_database", "network_options", "additional_fields", "ssh_profile_id", "ssh_config", "ssh_route",
         "tunnel_command", "ssl_config", "safe_mode_level", "startup_commands", "external_access", "ai_policy",
         "ai_rules", "ai_always_allowed_tools",
     ];
@@ -317,13 +341,16 @@ public static class SyncApprovalItems
         ? ApprovalRecordKind.TeamConnection
         : ApprovalRecordKind.Other;
 
+    private static List<string> PartsOf(string field) =>
+        [.. field.Split('/').Skip(1).Select(part => part.Replace("~1", "/", StringComparison.Ordinal)
+            .Replace("~0", "~", StringComparison.Ordinal))];
+
     // A JSON Pointer (RFC 6901) in snake case: Team Library keeps camel case, and a driver field's id stays as typed.
     public static IReadOnlyList<string> PathOf(string field, string kind)
     {
         ArgumentNullException.ThrowIfNull(field);
         ArgumentNullException.ThrowIfNull(kind);
-        var parts = field.Split('/').Skip(1).Select(part => part.Replace("~1", "/", StringComparison.Ordinal)
-            .Replace("~0", "~", StringComparison.Ordinal)).ToList();
+        var parts = PartsOf(field);
         if (!kind.StartsWith("library_", StringComparison.Ordinal))
         {
             return parts;
@@ -387,8 +414,17 @@ public static class SyncApprovalItems
         var kind = record.Record.Kind;
         var recordKind = KindOf(kind);
         var isConnection = recordKind == ApprovalRecordKind.TeamConnection;
-        // The core sends the type with a new record or a changed type, so the engine is unknown for any other change.
-        var type = isConnection ? Pulled(record, "/type") : null;
+        // A change says only what waits. With this PC's copy beside it the rest is known too, the engine first.
+        var whole = record;
+        var isWhole = record.NewRecord || compared;
+        if (isConnection && !isWhole && lookup.Held(record.Record) is { } held && Members(held) is { } copy)
+        {
+            var changes = new List<FieldApproval>();
+            Walk(copy, Members(CopyOf(record.Fields, held).ToJsonString()), string.Empty, changes);
+            (whole, isWhole) = (record with { Fields = changes }, true);
+        }
+
+        var type = isConnection ? Pulled(whole, "/type") : null;
         var engine = type is null ? null : lookup.Engine(type);
         bool Matters(FieldApproval field) => record.NewRecord
             ? SetsSomething(field.Pulled)
@@ -408,7 +444,7 @@ public static class SyncApprovalItems
             {
                 ChangedOutOfSight = from is not null && Same(from, to),
                 LeavesOut = LeavesOut(field.Pulled, path, Naming(path, fileEngine, lookup)),
-                Unused = isConnection ? Unused(record, field, path, to, engine, lookup, compared) : null,
+                Unused = isConnection ? Unused(whole, field, path, to, engine, lookup, isWhole) : null,
             };
         }
 
@@ -416,9 +452,9 @@ public static class SyncApprovalItems
         // Nobody decides a record that shows nothing, so one that sets or changes nothing shows all it sent.
         var fields = named.Where(Matters).ToList() is { Count: > 0 } matter ? matter : named;
         var rows = fields.Select(Row).ToList();
-        if (isConnection && (record.NewRecord || compared))
+        if (isConnection && isWhole)
         {
-            SayWhatItOpens(rows, record, lookup, everyField);
+            SayWhatItOpens(rows, whole, lookup, everyField);
         }
 
         return new ApprovalItem(record, Title(record.Name), recordKind, record.NewRecord, Distinct(Ordered(rows, kind), kind));
@@ -427,8 +463,8 @@ public static class SyncApprovalItems
     private static bool IsIn(string field, string member) =>
         field == member || field.StartsWith(member + "/", StringComparison.Ordinal);
 
-    // What the core makes of members a whole copy leaves out. A new record and EveryField say all of it, and a plain
-    // comparison only what changes.
+    // What the core makes of a whole copy where it isn't what the copy's own members say. A new record and EveryField say
+    // all of it, and a comparison only what changes.
     private static void SayWhatItOpens(
         List<ApprovalRow> rows, RecordApproval record, ApprovalLookup lookup, bool everyField)
     {
@@ -437,13 +473,6 @@ public static class SyncApprovalItems
             : record with { Fields = [.. record.Fields.Select(field => field with { Pulled = field.Current })] };
         var saysAll = record.NewRecord || everyField;
         bool Shows(string field) => rows.Exists(row => row.Id == field);
-
-        var host = HostOf(record, lookup);
-        var oldHost = before is null ? null : HostOf(before, lookup);
-        if ((saysAll || Shows(HostMember)) && (IsLocalhost(host) || IsLocalhost(oldHost)))
-        {
-            Settle(rows, HostMember, ApprovalLabel.Host, oldHost, host);
-        }
 
         if (everyField || Shows(SafeModeMember))
         {
@@ -468,19 +497,73 @@ public static class SyncApprovalItems
             SayNoPreset(rows);
         }
 
-        var mode = ModeOf(record, lookup);
-        var oldMode = before is null ? null : ModeOf(before, lookup);
-        if ((mode ?? oldMode) is not null && (saysAll || Shows(TlsModeMember) || mode != oldMode))
+        if (ServerOf(record, lookup) is { } server)
         {
-            var none = Word(ApprovalWord.NotSet);
-            var was = before is null ? null : oldMode ?? none;
-            Settle(rows, TlsModeMember, ApprovalLabel.Encryption, was, mode ?? none);
+            SayTheServer(rows, (record, server), before, lookup, saysAll);
+        }
+    }
+
+    // Host, port, user name and encryption as a connect uses them. A driver field can decide each of them, and the
+    // copy's own member says another one then.
+    private static void SayTheServer(
+        List<ApprovalRow> rows,
+        (RecordApproval Record, TeamCopyServer Server) after,
+        RecordApproval? before,
+        ApprovalLookup lookup,
+        bool saysAll)
+    {
+        var old = before is not null && ServerOf(before, lookup) is { } held ? (before, held) : default;
+        (string, ApprovalLabel, Func<RecordApproval, TeamCopyServer, ApprovalLookup, ApprovalValue?>)[] members =
+        [
+            (HostMember, ApprovalLabel.Host, HostOf),
+            (PortMember, ApprovalLabel.Port, PortOf),
+            (UserMember, ApprovalLabel.UserName, UserOf),
+            (TlsModeMember, ApprovalLabel.Encryption, ModeOf),
+        ];
+        foreach (var (field, label, opened) in members)
+        {
+            if (opened(after.Record, after.Server, lookup) is not { } to)
+            {
+                continue;
+            }
+
+            var from = old.before is null ? null : opened(old.before, old.held, lookup);
+            var own = PulledValue(after.Record, field, lookup);
+            var shows = rows.Exists(row => row.Id == field);
+            var differs = to != own || (from is not null && from != PulledValue(old.before!, field, lookup));
+            // Off is said even where nothing differs: a copy that says it and one without a mode both mean it.
+            var isMode = field == TlsModeMember;
+            var saysOff = isMode && saysAll && to == Word(ApprovalWord.TlsDisable);
+            if (saysOff || (shows && isMode) || ((saysAll || shows) && differs) || (from is not null && from != to))
+            {
+                // Each engine opens Preferred in a mode of its own, and no other setting has a part in that.
+                var overrules = to != own && Sets(after.Record, field) && own is not ApprovalValue.NotRecognized
+                    && own != Word(ApprovalWord.TlsPrefer);
+                Settle(rows, field, label, from, to, overrules ? own : null);
+            }
+        }
+
+        // The names come from a lookup of the host, and each brings its port.
+        if (after.Server.DnsSeedList && rows.FindIndex(row => row.Id == PortMember) is >= 0 and var port)
+        {
+            rows[port] = rows[port] with { Unused = ApprovalUnused.BySeedList };
+        }
+
+        var refused = after.Server.RefusedSignIn;
+        if (refused is not null && (saysAll || refused != old.held?.RefusedSignIn))
+        {
+            Settle(rows, SignInMember, ApprovalLabel.SignIn, null, new ApprovalValue.Refused(refused));
         }
     }
 
     // One row for the member, with no old value when it reads like the new one.
     private static void Settle(
-        List<ApprovalRow> rows, string field, ApprovalLabel label, ApprovalValue? from, ApprovalValue to)
+        List<ApprovalRow> rows,
+        string field,
+        ApprovalLabel label,
+        ApprovalValue? from,
+        ApprovalValue to,
+        ApprovalValue? instead = null)
     {
         var at = rows.FindIndex(row => row.Id == field);
         var row = (at < 0 ? new ApprovalRow(field, label, field, null, to) : rows[at]) with
@@ -488,6 +571,7 @@ public static class SyncApprovalItems
             From = from == to ? null : from,
             To = to,
             ChangedOutOfSight = false,
+            Instead = instead,
         };
         if (at >= 0 && rows[at].To == to)
         {
@@ -501,38 +585,113 @@ public static class SyncApprovalItems
         rows.Insert(first < 0 ? rows.Count : first, row);
     }
 
-    // The core reads a team's blank host as localhost. A file has no host, and libSQL takes its own from its URL.
-    private static ApprovalValue HostOf(RecordApproval record, ApprovalLookup lookup)
+    private static TeamCopyServer? ServerOf(RecordApproval record, ApprovalLookup lookup) =>
+        lookup.Server(CopyOf(record.Fields, "{}").ToJsonString());
+
+    // A copy as it is once the fields hold what was pulled.
+    private static JsonObject CopyOf(IReadOnlyList<FieldApproval> fields, string held)
     {
-        var type = Pulled(record, "/type");
-        return type is not null && !IsLibSql(type) && lookup.Engine(type) is { DefaultPort: not null }
-            && string.IsNullOrWhiteSpace(Pulled(record, HostMember))
-            ? Word(ApprovalWord.Localhost)
-            : PulledValue(record, HostMember, lookup);
+        var copy = Parse(held) is { ValueKind: JsonValueKind.Object } members ? JsonObject.Create(members)! : [];
+        foreach (var field in fields)
+        {
+            Put(copy, PartsOf(field.Field), Held(Parse(field.Pulled)) is null ? null : JsonNode.Parse(field.Pulled!));
+        }
+
+        return copy;
     }
 
-    private static bool IsLocalhost(ApprovalValue? value) =>
-        value is ApprovalValue.Word { Value: ApprovalWord.Localhost };
-
-    // The mode the connection opens with, null where none says so.
-    private static ApprovalValue? ModeOf(RecordApproval record, ApprovalLookup lookup)
+    private static void Put(JsonObject copy, List<string> path, JsonNode? value)
     {
-        var type = Pulled(record, "/type");
-        var engine = type is null ? null : lookup.Engine(type);
-        return ConnectsInTheClear(record, type, engine) ? Word(ApprovalWord.TlsDisable)
-            : Pulled(record, TlsModeMember) is not null ? PulledValue(record, TlsModeMember, lookup)
-            // The core takes SSL/TLS settings without a mode for full verification.
-            : engine is not { SupportedTlsModes.Count: 0 } && HoldsTls(record) ? Word(ApprovalWord.TlsVerifyFull)
+        var at = copy;
+        foreach (var part in path.SkipLast(1))
+        {
+            if (at[part] is not JsonObject inner)
+            {
+                if (value is null)
+                {
+                    return;
+                }
+
+                at[part] = inner = [];
+            }
+
+            at = inner;
+        }
+
+        if (value is not null && path.Count > 0)
+        {
+            at[path[^1]] = value;
+        }
+        else if (path.Count > 0)
+        {
+            at.Remove(path[^1]);
+        }
+    }
+
+    private static bool OpensHosts(RecordApproval record, ApprovalLookup lookup) =>
+        Pulled(record, "/type") is { } type && lookup.Engine(type) is { DefaultPort: not null };
+
+    // A file has no host, and the core reads a team's blank one as localhost.
+    private static ApprovalValue HostOf(RecordApproval record, TeamCopyServer server, ApprovalLookup lookup)
+    {
+        var own = Pulled(record, HostMember)?.Trim();
+        return !OpensHosts(record, lookup) || own == server.Host ? PulledValue(record, HostMember, lookup)
+            : string.IsNullOrEmpty(own) && server.Host == "localhost" ? Word(ApprovalWord.Localhost)
+            : new ApprovalValue.Text(Visible(DestinationText.ShownHost(server.Host)));
+    }
+
+    private static ApprovalValue PortOf(RecordApproval record, TeamCopyServer server, ApprovalLookup lookup)
+    {
+        var own = PulledValue(record, PortMember, lookup);
+        var port = Pulled(record, "/type") is { } type ? lookup.Engine(type)?.DefaultPort : null;
+        return !OpensHosts(record, lookup) || server.DnsSeedList || server.Port == 0
+            || (server.Port == port && !Sets(record, PortMember))
+            ? own
+            : new ApprovalValue.Text(server.Port.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private static ApprovalValue UserOf(RecordApproval record, TeamCopyServer server, ApprovalLookup lookup) =>
+        !OpensHosts(record, lookup) || (Pulled(record, UserMember) ?? string.Empty).Trim() == server.UserName.Trim()
+            ? PulledValue(record, UserMember, lookup)
+            : server.UserName.Length == 0 ? Word(ApprovalWord.NotSet)
+            : new ApprovalValue.Text(Visible(server.UserName));
+
+    // Null where there is none to say: an engine that can't take the mode refuses to connect.
+    private static ApprovalValue? ModeOf(RecordApproval record, TeamCopyServer server, ApprovalLookup lookup)
+    {
+        // The core checks in full where it doesn't know the mode, and the row says which one that is.
+        if (server.Tls == TlsMode.VerifyFull && Pulled(record, TlsModeMember) is not null
+            && PulledValue(record, TlsModeMember, lookup) is ApprovalValue.NotRecognized unknown)
+        {
+            return unknown;
+        }
+
+        var engine = Pulled(record, "/type") is { } type ? lookup.Engine(type) : null;
+        ApprovalWord? mode = server.Tls switch
+        {
+            // Preferred reads as encrypted where the server can, and some engines then open without.
+            TlsMode.Disable => PulledValue(record, TlsModeMember, lookup) == Word(ApprovalWord.TlsPrefer)
+                ? ApprovalWord.TlsNotEncrypted
+                : ApprovalWord.TlsDisable,
+            TlsMode.Prefer => ApprovalWord.TlsPrefer,
+            TlsMode.Require => ApprovalWord.TlsRequire,
+            TlsMode.VerifyCa => ApprovalWord.TlsVerifyCa,
+            TlsMode.VerifyFull => ApprovalWord.TlsVerifyFull,
+            _ => null,
+        };
+        return mode is { } word && (engine is null || engine.SupportedTlsModes.Contains(server.Tls))
+            ? Word(word)
             : null;
     }
+
+    private static bool Sets(RecordApproval record, string field) =>
+        SetsSomething(record.Fields.FirstOrDefault(sent => sent.Field == field)?.Pulled);
 
     private static ApprovalValue PulledValue(RecordApproval record, string field, ApprovalLookup lookup) => ValueOf(
         record.Fields.FirstOrDefault(sent => sent.Field == field)?.Pulled,
         PathOf(field, record.Record.Kind),
         fileEngine: false,
         lookup);
-
-    private static bool IsLibSql(string? type) => type?.ToUpperInvariant() is "LIBSQL" or "TURSO";
 
     // A method with words of its own against a team already says it isn't used.
     private static void SayNoPreset(List<ApprovalRow> rows)
@@ -566,9 +725,9 @@ public static class SyncApprovalItems
             : TargetKind.Instance;
 
     // A changed record names its method and target kind only when they change, and another value says nothing then.
-    private static bool TunnelIgnores(RecordApproval record, string member, bool compared)
+    private static bool TunnelIgnores(RecordApproval record, string member, bool isWhole)
     {
-        bool Knows(string field) => record.NewRecord || compared || record.Fields.Any(sent => sent.Field == field);
+        bool Knows(string field) => isWhole || record.Fields.Any(sent => sent.Field == field);
         var tunnel = TunnelOf(Pulled(record, TunnelMethodMember) ?? string.Empty);
         if (Knows(TunnelMethodMember) && tunnel is not (Tunnel.Kubectl or Tunnel.AwsSsm))
         {
@@ -596,7 +755,7 @@ public static class SyncApprovalItems
         ApprovalValue to,
         DatabaseEngine? engine,
         ApprovalLookup lookup,
-        bool compared)
+        bool isWhole)
     {
         if (to is ApprovalValue.NotFromTeam or ApprovalValue.NotRecognized || field.Field == SshEnabledMember)
         {
@@ -609,38 +768,18 @@ public static class SyncApprovalItems
             return ApprovalUnused.FromTeam;
         }
 
-        if (SetsSomething(field.Pulled) && TunnelIgnores(record, field.Field, compared))
+        if (path is ["additional_fields", var id] && id.EndsWith("SkipTLSVerify", StringComparison.Ordinal))
+        {
+            return ApprovalUnused.OnlyByMac;
+        }
+
+        if (SetsSomething(field.Pulled) && TunnelIgnores(record, field.Field, isWhole))
         {
             return ApprovalUnused.ByTunnel;
         }
 
         return path[0] == "ssl_config" && engine is { SupportedTlsModes.Count: 0 } ? ApprovalUnused.ByEngine : null;
     }
-
-    // A team's copy leaves SSL/TLS out while it is off. A libSQL server takes it from its URL instead, whatever the copy
-    // says, and with no URL goes without it only through a tunnel.
-    private static bool ConnectsInTheClear(RecordApproval record, string? type, DatabaseEngine? engine)
-    {
-        if (IsLibSql(type))
-        {
-            var url = Pulled(record, "/additionalFields/databaseUrl")?.Trim();
-            if (!string.IsNullOrEmpty(url))
-            {
-                return url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
-            }
-
-            if (!OpensSsh(record) && !OpensPreset(record))
-            {
-                return false;
-            }
-        }
-
-        // An engine that can't go without it refuses to connect instead.
-        return (engine is null || engine.SupportedTlsModes.Contains(TlsMode.Disable)) && !HoldsTls(record);
-    }
-
-    private static bool HoldsTls(RecordApproval record) =>
-        record.Fields.Any(field => IsIn(field.Field, "/sslConfig") && Held(Parse(field.Pulled)) is not null);
 
     private static string? Pulled(RecordApproval record, string pointer) =>
         Parse(record.Fields.FirstOrDefault(field => field.Field == pointer)?.Pulled) is { ValueKind: JsonValueKind.String } text

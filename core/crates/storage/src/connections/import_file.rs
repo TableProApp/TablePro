@@ -151,7 +151,7 @@ impl ConnectionStore {
         let mut incoming = crate::document::decode_document::<ConnectionsDocument>(path, bytes)
             .map_err(StorageError::DocumentUnavailable)?
             .imported();
-        incoming.open_recorded();
+        incoming.open_recorded(self.inner.names);
         let mut state = self.lock();
         let before = self.ensure_loaded(&mut state)?;
         let mut document = before.clone();

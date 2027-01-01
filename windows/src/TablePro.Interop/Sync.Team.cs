@@ -35,21 +35,23 @@ public sealed record TeamItem(
 // that a connect, an edit and the check of what it uses here are made from.
 public sealed class TeamConnectionCopy
 {
-    private readonly string _fields;
     private string? _destination;
 
     internal TeamConnectionCopy(Native.LibraryConnectionRecord record, string fieldsJson)
     {
         Record = record;
         Connection = Mapping.Connection(Native.CoreMethods.LibraryConnectionForm(record));
-        _fields = fieldsJson;
+        FieldsJson = fieldsJson;
     }
 
     public SavedConnection Connection { get; }
 
+    // As the team keeps it, with what this computer never takes from a team.
+    public string FieldsJson { get; }
+
     // Where the copy signs in, as the team's secrets are sealed for it: two copies with the same text send a secret to
     // the same place.
-    public string Destination => _destination ??= CoreCall.Run(() => Native.CoreMethods.TeamCopyDestination(_fields));
+    public string Destination => _destination ??= CoreCall.Run(() => Native.CoreMethods.TeamCopyDestination(FieldsJson));
 
     internal Native.LibraryConnectionRecord Record { get; }
 }

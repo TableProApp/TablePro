@@ -25,7 +25,9 @@ The connect form takes a bootstrap broker list (`NetworkOption::HostList`). Encr
 | off | username and password | SASL_PLAINTEXT |
 | on | username and password | SASL_SSL |
 
-SASL is PLAIN only. SCRAM-SHA-256 and SCRAM-SHA-512 are not offered yet.
+SASL is PLAIN only. SCRAM-SHA-256 and SCRAM-SHA-512 are not offered yet, so a connection that asks for one is refused before it is dialed (`ConfigError::KafkaScramUnsupported`).
+
+A connection a Mac made names the protocol in `kafkaSecurityProtocol` and its brokers in `kafkaBootstrapServers`. The store opens it by those and writes them when it is edited ([core ADR 0168](../decisions/0168-a-connection-opens-by-the-fields-the-mac-reads.md)).
 
 rskafka connects to broker addresses itself, so each broker goes through a relay on the connection's transport, the way the MongoDB driver relays the mongodb crate. The relay carries the bootstrap connection, with TLS negotiated to the broker past an SSH forward and checked against `tls_server_name()`. rskafka then follows the cluster's metadata to the brokers' advertised listeners and dials those. A cluster whose advertised addresses are not reachable from the client, such as a multi-broker cluster behind one SSH forward, cannot be read past the bootstrap broker. Reach such a cluster directly, or advertise addresses that resolve through the forward.
 

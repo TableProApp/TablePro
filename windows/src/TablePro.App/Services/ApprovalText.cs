@@ -44,6 +44,7 @@ internal static class ApprovalText
             ApprovalValue.Word word => Word(word.Value),
             ApprovalValue.NotFromTeam unused => Strings.Format("SyncApprovalNotFromTeam", unused.Value),
             ApprovalValue.NotRecognized other => Strings.Format("SyncApprovalNotRecognized", other.Value),
+            ApprovalValue.Refused refused => Refusal(refused.ErrorCode),
             ApprovalValue.Lines lines => Strings.List(lines.Items.Select(Line)),
             _ => string.Empty,
         };
@@ -52,6 +53,14 @@ internal static class ApprovalText
     // The value and, when nothing here uses it, that too.
     public static string Value(ApprovalValue value, ApprovalUnused? unused) =>
         unused is { } why ? Strings.Format("SyncApprovalUnused_" + why, Value(value)) : Value(value);
+
+    public static string Value(ApprovalRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.Instead is { } own
+            ? Strings.Format("SyncApprovalInstead", Value(row.To), Value(own))
+            : Value(row.To, row.Unused);
+    }
 
     // One object of a list, every member with its name.
     public static string Line(IReadOnlyList<ApprovalMember> members)
@@ -62,6 +71,11 @@ internal static class ApprovalText
             member.Label is { } label ? Strings.Get("SyncApprovalLabel_" + label) : member.Key,
             Value(member.Value, member.Unused))));
     }
+
+    private static string Refusal(string code) =>
+        Strings.Get("Error_" + code.Replace('.', '_')) is { Length: > 0 } text
+            ? text
+            : Strings.Get("SyncApprovalRefused");
 
     public static string Word(ApprovalWord word) => Strings.Get("SyncApprovalWord_" + word);
 

@@ -259,6 +259,12 @@ public sealed partial class LocalizationTests
     [Theory]
     [InlineData("config.duckdb_not_a_file")]
     [InlineData("config.oracle_network_encryption")]
+    [InlineData("config.iam_sign_in_unsupported")]
+    [InlineData("config.kafka_scram_unsupported")]
+    [InlineData("config.mongo_sign_in_unsupported")]
+    [InlineData("config.password_needs_tls")]
+    [InlineData("config.redis_mode_unsupported")]
+    [InlineData("config.trino_jwt_unsupported")]
     [InlineData("transport.tunnel_command_unsupported")]
     [InlineData("ssh.open_ssh_client_missing")]
     public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>
@@ -298,9 +304,11 @@ public sealed partial class LocalizationTests
     public void AnUnreachableSupabaseHostNamesTheSessionPooler() =>
         Assert.Contains("Session pooler", s_strings.Value["Error_connect_supabase_direct_host"], StringComparison.Ordinal);
 
-    [Fact]
-    public void AChoiceForAFileTheConnectionLeftIsWorded() =>
-        Assert.Contains("Error_storage_connection_file_moved", s_strings.Value);
+    [Theory]
+    [InlineData("storage.connection_file_moved")]
+    [InlineData("storage.iam_needs_tls")]
+    public void EveryCodeASaveOfTheFormIsRefusedWithIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
 
     [Theory]
     [InlineData("Error_driver_file_access_off")]

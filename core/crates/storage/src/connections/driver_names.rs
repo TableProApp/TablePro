@@ -13,7 +13,7 @@ pub const DRIVER_TYPES: &[(&str, &str)] = &[
     ("etcd", "etcd"),
     ("firestore", "Firestore"),
     ("influxdb", "InfluxDB"),
-    ("kafka", "Apache Kafka"),
+    ("kafka", "Kafka"),
     ("kingbasees", "KingbaseES"),
     ("libsql", "libSQL"),
     ("memcached", "Memcached"),
@@ -39,6 +39,14 @@ pub const DRIVER_TYPES: &[(&str, &str)] = &[
 // The Mac's engines that open with another engine's driver here. A connection keeps the name beside its driver id
 // (`DeviceOnly::recorded_type`), since passwords are sealed for it.
 const SHARED_DRIVERS: &[(&str, &str)] = &[("cassandra", "ScyllaDB"), ("mysql", "MariaDB")];
+
+/// How a store names its connections' engines: by the core's driver ids, or as the Mac names them, in the Apple apps.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum EngineNames {
+    #[default]
+    Core,
+    Mac,
+}
 
 // The wire's name for a core driver id; another id goes as it is.
 pub fn wire_type(driver: &str) -> &str {

@@ -98,7 +98,7 @@ impl ServerCertVerifier for ChosenCertificateVerifier {
 }
 
 /// Whether webpki refused a server's certificate for being marked as an authority.
-fn is_an_authority(error: &CertificateError) -> bool {
+pub(super) fn is_an_authority(error: &CertificateError) -> bool {
     matches!(error, CertificateError::Other(other)
         if matches!(other.0.downcast_ref(), Some(webpki::Error::CaUsedAsEndEntity)))
 }

@@ -1746,6 +1746,24 @@
   <data name="Error_config_access_token_needs_tls" xml:space="preserve">
     <value>An access token is only sent over an encrypted connection. Choose a required SSL/TLS mode.</value>
   </data>
+  <data name="Error_config_password_needs_tls" xml:space="preserve">
+    <value>A password is only sent to this server over an encrypted connection. Choose a required SSL/TLS mode, or clear the password if the server asks for none.</value>
+  </data>
+  <data name="Error_config_iam_sign_in_unsupported" xml:space="preserve">
+    <value>This connection signs in with AWS or Google Cloud IAM, which this app can’t do yet. Edit it and enter a database password to use one here.</value>
+  </data>
+  <data name="Error_config_kafka_scram_unsupported" xml:space="preserve">
+    <value>This connection’s SASL Mechanism is SCRAM, and this app signs in to Kafka with PLAIN only. If the cluster takes PLAIN, choose it as the SASL Mechanism in TablePro for macOS.</value>
+  </data>
+  <data name="Error_config_mongo_sign_in_unsupported" xml:space="preserve">
+    <value>This connection’s Auth Mechanism is X.509 or AWS IAM, which this app can’t sign in with yet. In TablePro for macOS, set Auth Mechanism to Default and sign in with a database user.</value>
+  </data>
+  <data name="Error_config_redis_mode_unsupported" xml:space="preserve">
+    <value>This connection’s Connection Mode is Sentinel or Cluster, and this app connects to one Redis server at a time. Add a connection with that server’s own host and port.</value>
+  </data>
+  <data name="Error_config_trino_jwt_unsupported" xml:space="preserve">
+    <value>This connection signs in with a JWT access token, which this app can’t send. Edit it and enter a password to use one here.</value>
+  </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
   </data>
@@ -1856,6 +1874,9 @@
   </data>
   <data name="Error_storage_connection_file_moved" xml:space="preserve">
     <value>This connection no longer opens that file, so nothing was changed.</value>
+  </data>
+  <data name="Error_storage_iam_needs_tls" xml:space="preserve">
+    <value>This connection signs in with AWS or Google Cloud IAM on your Mac, which needs encryption. Choose one of the required SSL/TLS modes.</value>
   </data>
   <data name="Error_group_name_empty" xml:space="preserve">
     <value>Enter a name.</value>
@@ -9012,6 +9033,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_UserName" xml:space="preserve">
     <value>User name</value>
   </data>
+  <data name="SyncApprovalLabel_SignIn" xml:space="preserve">
+    <value>Sign-in</value>
+  </data>
   <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
     <value>Authentication</value>
   </data>
@@ -9238,6 +9262,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalWord_TlsDisable" xml:space="preserve">
     <value>Off</value>
   </data>
+  <data name="SyncApprovalWord_TlsNotEncrypted" xml:space="preserve">
+    <value>Off, so this connection isn't encrypted</value>
+  </data>
   <data name="SyncApprovalWord_TlsPrefer" xml:space="preserve">
     <value>Preferred, any certificate</value>
   </data>
@@ -9333,6 +9360,21 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalUnused_ByTunnel" xml:space="preserve">
     <value>{0} (not used by this tunnel)</value>
     <comment>{0} is a tunnel setting's value, such as an AWS region. The connection's tunnel is of another kind and doesn't read it.</comment>
+  </data>
+  <data name="SyncApprovalUnused_BySeedList" xml:space="preserve">
+    <value>{0} (not used, since the servers are looked up by name)</value>
+    <comment>{0} is a port number.</comment>
+  </data>
+  <data name="SyncApprovalUnused_OnlyByMac" xml:space="preserve">
+    <value>{0} (used only by TablePro for macOS)</value>
+    <comment>{0} is a setting's value, such as true.</comment>
+  </data>
+  <data name="SyncApprovalInstead" xml:space="preserve">
+    <value>{0} (another setting decides this, not {1})</value>
+    <comment>{0} is what this computer uses, such as a host or an encryption mode. {1} is what the connection's own field says.</comment>
+  </data>
+  <data name="SyncApprovalRefused" xml:space="preserve">
+    <value>This app can't sign in the way this connection asks for.</value>
   </data>
   <data name="SyncApprovalNotFromTeam" xml:space="preserve">
     <value>{0} (not used from a team)</value>
