@@ -61474,9 +61474,15 @@ class FfiConverterTypeSyncStatusInfo: FfiConverterRustBuffer<SyncStatusInfo> {
 
 
 
+/// <param name="Script">
+/// What the script does for this step, to read beside its table.
+/// </param>
 internal record SyncStepInfo (
     TableName Table, 
     SyncActionTag Action, 
+    /// <summary>
+    /// What the script does for this step, to read beside its table.
+    /// </summary>
     string Script, 
     DestructiveChangeTag[] Destructive, 
     ulong Operations
