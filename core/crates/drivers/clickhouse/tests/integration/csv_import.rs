@@ -54,6 +54,32 @@ async fn a_large_file_lands_in_a_few_parts_rather_than_one_per_row() {
     );
 }
 
+// A DateTime64(9) counts nanoseconds in 64 bits: 1677-09-21 to 2262-04-11. The driver lets these through from 26.7.
+#[tokio::test]
+#[ignore = "requires docker"]
+async fn a_time_past_the_nanoseconds_fails_and_stores_nothing() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    let name = unique("nanoseconds");
+    let qualified = quoted(&name);
+    let create = format!("CREATE TABLE {qualified} (v DateTime64(9, 'UTC')) ENGINE = MergeTree ORDER BY v");
+    setup(connection.as_ref(), &[&create]).await;
+    for date in ["1500-01-01 00:00:00", "2262-04-11 23:47:17", "2299-12-31 23:59:59"] {
+        let csv = format!("v\n{date}\n");
+        let imported = import_csv(
+            connection.as_ref(),
+            &table(&name),
+            csv.as_bytes(),
+            &CsvImportOptions::default(),
+            within(CALL),
+        )
+        .await;
+        assert!(imported.is_err(), "{date}");
+    }
+    let stored = format!("SELECT count() FROM {qualified}");
+    assert_eq!(count(connection.as_ref(), &stored).await, 0);
+}
+
 #[tokio::test]
 #[ignore = "requires docker"]
 async fn a_date_is_stored_as_the_file_wrote_it_or_refused() {
@@ -97,6 +123,15 @@ async fn a_date_is_stored_as_the_file_wrote_it_or_refused() {
                 "1900-01-01 00:00:00.000",
                 "2299-12-31 23:59:59.999",
                 "300000-01-01 00:00:00.000",
+            ],
+        ),
+        (
+            "DateTime64(3, 'America/New_York')",
+            [
+                "1899-12-31 23:59:59.000",
+                "1900-01-01 00:00:00.000",
+                "2299-12-31 23:59:59.000",
+                "9999-12-31 23:59:59.000",
             ],
         ),
         (

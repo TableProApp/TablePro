@@ -1,3 +1,4 @@
+use chrono::{Datelike, Timelike};
 use tablepro_core::ServerInfo;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerWidth, SqlExpression, TemporalZone, TextLength,
@@ -125,6 +126,8 @@ impl SqlDialect for ClickHouseDialect {
     }
 
     fn literal(&self, value: &Value, column: &ColumnType) -> Result<String, LiteralError> {
+        let written = with_fraction(value, column);
+        let value = written.as_ref().unwrap_or(value);
         // Before 26.7 the server reads some floats in SQL as the one next to them, as `1.66`.
         let floats = match self.version() < (26, 7) {
             true => FloatSql::Json,
@@ -323,10 +326,49 @@ fn bind_type(column: &ColumnInfo) -> Result<String, BindError> {
         })
 }
 
+// The server reads a whole second as 1970 where its zone, west of UTC, is already in the next UTC year: 26.3 on
+// 2299-12-31, and a typed parameter on 9999-12-31 in 26.8. With a fraction it stores the time as written.
+fn with_fraction(value: &Value, column: &ColumnType) -> Option<Value> {
+    let mut kind = &column.kind;
+    while let ColumnKind::Array { element } = kind {
+        kind = element;
+    }
+    let has_fraction = matches!(kind, ColumnKind::Timestamp { fractional_digits: Some(digits), .. } if *digits > 0);
+    (has_fraction && ends_in_next_utc_year(value)).then(|| fractioned(value))
+}
+
+fn ends_in_next_utc_year(value: &Value) -> bool {
+    match value {
+        Value::Array(elements) => elements.iter().any(ends_in_next_utc_year),
+        Value::Timestamp(Temporal::Finite(stamp)) => {
+            stamp.nanosecond() == 0 && stamp.ordinal() == 365 && [2299, 9999].contains(&stamp.year())
+        }
+        _ => false,
+    }
+}
+
+fn fractioned(value: &Value) -> Value {
+    match value {
+        Value::Array(elements) => Value::Array(elements.iter().map(fractioned).collect()),
+        Value::Timestamp(Temporal::Finite(stamp)) if ends_in_next_utc_year(value) => {
+            Value::Text(stamp.format("%Y-%m-%d %H:%M:%S.0").to_string())
+        }
+        other => other.clone(),
+    }
+}
+
 // For a float, an array, a Map or a Tuple. As a parameter of the type itself, a float can be rounded, an array takes no
 // quoted number and a Map no JSON.
 fn text_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Option<(String, String)>, BindError> {
     let marker = format!("{{{}:String}}", param_name(ordinal));
+    let written = with_fraction(value, &column.column_type);
+    if let Some(Value::Text(text)) = written {
+        return Ok(Some((
+            format!("{{{}:{}}}", param_name(ordinal), bind_type(column)?),
+            text,
+        )));
+    }
+    let value = written.as_ref().unwrap_or(value);
     let other = match value {
         Value::Float32(_) | Value::Float64(_) => {
             let Some(type_sql) = json_float_type(column)? else {
@@ -650,6 +692,51 @@ mod tests {
         let wide = bind(1, Value::UInt(7), "UInt64").expect("an unsigned value");
         assert_eq!(wide.sql, "{p1:UInt64}");
         assert_eq!(wide.param.as_ref().map(BoundParam::param_type), Some(&ParamType::Int64));
+    }
+
+    // Measured on 26.8: in New York, 9999-12-31 23:59:59 in a DateTime64(3) parameter was stored as 1978.
+    #[test]
+    fn a_whole_second_on_the_last_day_is_written_with_a_fraction() {
+        let stamp = |year, second_fraction| {
+            let day = chrono::NaiveDate::from_ymd_opt(year, 12, 31).expect("a day");
+            Value::Timestamp(Temporal::Finite(
+                day.and_hms_milli_opt(23, 59, 59, second_fraction).expect("a time"),
+            ))
+        };
+        let bound = |value: Value, type_text: &str| {
+            let placeholder = bind(0, value, type_text).expect("a time");
+            (placeholder.sql, placeholder.param.expect("a parameter").value().clone())
+        };
+        let text = |text: &str| Value::Text(text.to_owned());
+        let marker = "{p0:DateTime64(3, 'America/New_York')}".to_owned();
+        for type_text in [
+            "DateTime64(3, 'America/New_York')",
+            "Nullable(DateTime64(3, 'America/New_York'))",
+        ] {
+            for year in [2299, 9999] {
+                assert_eq!(
+                    bound(stamp(year, 0), type_text),
+                    (marker.clone(), text(&format!("{year}-12-31 23:59:59.0")))
+                );
+            }
+        }
+        for (value, type_text) in [
+            (stamp(9999, 999), "DateTime64(3)"),
+            (stamp(2024, 0), "DateTime64(3)"),
+            (stamp(9999, 0), "DateTime64(0)"),
+        ] {
+            assert_eq!(bound(value.clone(), type_text).1, value, "{type_text}");
+        }
+        let times = Value::Array(vec![stamp(2299, 0), Value::Null, stamp(2024, 0)]);
+        assert_eq!(
+            bound(times.clone(), "Array(Nullable(DateTime64(3)))").1,
+            text("['2299-12-31 23:59:59.0', NULL, '2024-12-31 23:59:59']")
+        );
+        let column = column("Array(Nullable(DateTime64(3)))").column_type;
+        assert_eq!(
+            SqlDialect::literal(&dialect(), &times, &column).expect("a literal"),
+            "['2299-12-31 23:59:59.0', NULL, '2024-12-31 23:59:59']"
+        );
     }
 
     fn condition(value: Value, type_text: &str) -> String {

@@ -81,8 +81,7 @@ nonisolated enum ClickHouseCellValue {
         case .float(let isDouble): fitsFloat(text, isInfinite: isDouble ? Double(text)?.isInfinite : Float(text)?.isInfinite)
         case .brainFloat: fitsFloat(text, isInfinite: Float(text)?.isInfinite)
         case .date(let range): fitsDate(text, range: range)
-        case .moment(let range, let digits): fitsMoment(text, range: range, fractionDigits: digits)
-        case .instant(let zone): fitsInstant(text, in: zone)
+        case .moment(let moment): fitsMoment(text, moment)
         case .duration(let digits): fitsDuration(text, fractionDigits: digits)
         case .uuid: fitsUUID(text)
         case .array, .tuple, .map, .other: true
@@ -125,19 +124,73 @@ nonisolated enum ClickHouseCellValue {
         return fitsDay(day, range: range) && !time.contains { ("1"..."9").contains($0) }
     }
 
-    private static func fitsMoment(_ text: String, range: ClosedRange<String>, fractionDigits: Int) -> Bool {
-        let (day, time) = dayAndTime(of: text)
-        return fitsDay(day, range: range) && (time.isEmpty || fitsClock(time, hours: 0...23, fractionDigits: fractionDigits))
+    private static func fitsMoment(_ text: String, _ moment: ClickHouseCellType.Moment) -> Bool {
+        if let fits = fitsNumber(text, moment) { return fits }
+        let (day, written) = dayAndTime(of: text)
+        let (time, offset) = clockAndOffset(of: written)
+        guard let date = calendarDay(day) else { return true }
+        // 26.8 stores 300000-01-01 as the year 3000.
+        guard date[0].count <= 4 else { return false }
+        guard isDay(date[0], date[1], date[2], in: moment.days) ?? true,
+              time.isEmpty || fitsClock(time, hours: 0...23, fractionDigits: moment.fractionDigits) else { return false }
+        return !moment.isSeconds || fitsSeconds(date, time, in: offset ?? moment.zone)
     }
 
-    // A DateTime holds the seconds since 1970 that fit 32 bits. Both ends fall on these days in every zone.
-    private static func fitsInstant(_ text: String, in zone: TimeZone) -> Bool {
-        guard fitsMoment(text, range: "1969-12-31"..."2106-02-07", fractionDigits: 0) else { return false }
-        let (day, time) = dayAndTime(of: text)
-        let date = day.split { "-/.".contains($0) }.compactMap { Int($0) }
-        guard date.count == 3, [[1_969, 12, 31], [1_970, 1, 1], [2_106, 2, 6], [2_106, 2, 7]].contains(date) else { return true }
-        let clock = time.split(separator: ".").first.map { $0.split(separator: ":").compactMap { Int($0) } } ?? []
-        let fields = clock + [0, 0, 0]
+    // A number is a time since 1970. Measured on 26.3 and 26.8. Nil where the digits are a date.
+    private static func fitsNumber(_ text: String, _ moment: ClickHouseCellType.Moment) -> Bool? {
+        let (isNegative, unsigned) = signAndRest(of: text)
+        let halves = unsigned.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let digits = halves.first, isDigits(digits), halves.count == 1 || isDigits(halves[1]) else { return nil }
+        // 26.3 stores an earlier one as 1900-01-01.
+        if isNegative { return digits.count < 10 || (digits.count == 10 && digits <= "2208988800") }
+        switch digits.count {
+        case 4 where halves.count == 1:
+            return nil
+        case 8, 14:
+            guard halves.count == 1, moment.readsDigitsAsDate else { return false }
+            return digits.count == 8 ? nil : fitsMoment("\(digits.prefix(8)) \(digits.suffix(6))", moment)
+        case ...10:
+            return !moment.isSeconds || digits.count < 10 || digits <= "4294967295"
+        default:
+            guard halves.count == 1 else { return false }
+            // 26.3 counts these in the column's own fraction: 1700000000123 is right in a DateTime64(3) alone.
+            guard moment.readsDigitsAsDate else { return moment.fractionDigits > 0 && digits.count == 10 + moment.fractionDigits }
+            let finer = digits.dropFirst(10).reversed().drop { $0 == "0" }.count
+            return [13, 16, 19].contains(digits.count) && finer <= moment.fractionDigits
+                && (!moment.isSeconds || digits.prefix(10) <= "4294967295")
+        }
+    }
+
+    // `2024-01-05`, `20240105`, `2024-01` and `2024`.
+    private static func calendarDay(_ text: Substring) -> [Substring]? {
+        if isDigits(text), text.count == 8 { return [text.prefix(4), text.dropFirst(4).prefix(2), text.suffix(2)] }
+        let fields = text.split(omittingEmptySubsequences: false) { "-/.".contains($0) }
+        guard fields.count <= 3, fields[0].count >= 4, isDigits(fields[0]) else { return nil }
+        return fields + Array(repeating: "01", count: 3 - fields.count)
+    }
+
+    // `10:00:00`, `101010`, and either with `Z`, `+05`, `-0500` or `+05:00` after it.
+    private static func clockAndOffset(of text: Substring) -> (clock: Substring, offset: TimeZone?) {
+        var clock = text
+        var offset: TimeZone?
+        if text.last == "Z" {
+            (clock, offset) = (text.dropLast(), .gmt)
+        } else if let sign = text.lastIndex(where: { "+-".contains($0) }) {
+            let digits = text[text.index(after: sign)...].filter { $0 != ":" }
+            if [2, 4].contains(digits.count), let hours = Int(digits.prefix(2)), let minutes = Int("0" + digits.dropFirst(2)) {
+                let seconds = (hours * 60 + minutes) * 60
+                (clock, offset) = (text[..<sign], TimeZone(secondsFromGMT: text[sign] == "-" ? -seconds : seconds))
+            }
+        }
+        guard clock.count == 6, isDigits(clock) else { return (clock, offset) }
+        return ("\(clock.prefix(2)):\(clock.dropFirst(2).prefix(2)):\(clock.suffix(2))", offset)
+    }
+
+    // Only the days at the ends hold times on both sides of an end.
+    private static func fitsSeconds(_ day: [Substring], _ time: Substring, in zone: TimeZone?) -> Bool {
+        let date = day.compactMap { Int($0) }
+        guard let zone, [[1_969, 12, 31], [1_970, 1, 1], [2_106, 2, 6], [2_106, 2, 7]].contains(date) else { return true }
+        let fields = (time.split(separator: ".").first?.split(separator: ":").compactMap { Int($0) } ?? []) + [0, 0, 0]
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = zone
         let parts = DateComponents(
@@ -145,6 +198,12 @@ nonisolated enum ClickHouseCellValue {
         )
         guard let instant = calendar.date(from: parts) else { return true }
         return (0...Double(UInt32.max)).contains(instant.timeIntervalSince1970)
+    }
+
+    // The server reads a whole second as 1970 where its zone, west of UTC, is already in the next UTC year: 26.3 on
+    // 2299-12-31, and a typed parameter on 9999-12-31 in 26.8. With a fraction it stores the time as written.
+    static func withFraction(_ text: String) -> String {
+        text.replacing(#/((?:2299|9999)-12-31[ T]\d\d:\d\d:\d\d)(?![\d.Z+\-])/#) { "\($0.1).0" }
     }
 
     private static func dayAndTime(of text: String) -> (day: Substring, time: Substring) {

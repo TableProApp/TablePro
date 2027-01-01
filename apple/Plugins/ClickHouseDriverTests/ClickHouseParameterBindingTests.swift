@@ -36,6 +36,21 @@ struct ClickHouseParameterBindingTests {
         #expect(refusal.message.contains("300") && refusal.message.contains("UInt8"))
     }
 
+    // Measured on 26.3: in New York, 2299-12-31 23:59:59 was stored as 1970 in a DateTime64(3), and with `.0` as written.
+    @Test("A whole second on the last day of a DateTime64 is sent with a fraction", arguments: [
+        ("DateTime64(3)", "2299-12-31 23:59:59", "2299-12-31 23:59:59.0"),
+        ("Nullable(DateTime64(3))", "9999-12-31T23:59:59", "9999-12-31T23:59:59.0"),
+        ("Array(DateTime64(3))", "['2299-12-31 23:59:59','2024-01-01 10:00:00']", "['2299-12-31 23:59:59.0','2024-01-01 10:00:00']"),
+        ("DateTime64(3)", "2299-12-31 23:59:59.999", "2299-12-31 23:59:59.999"),
+        ("DateTime64(3)", "9999-12-31 23:59:59Z", "9999-12-31 23:59:59Z"),
+        ("DateTime64(0)", "2299-12-31 23:59:59", "2299-12-31 23:59:59"),
+        ("String", "2299-12-31 23:59:59", "2299-12-31 23:59:59")
+    ])
+    func lastDayFraction(type: String, text: String, sent: String) throws {
+        let values = try ClickHouseTypedValue.values([.text(text)], typeNames: [type], server: nil)
+        #expect(values.map(\.parameter) == [.text(sent)])
+    }
+
     // Measured on ClickHouse 25.8: `C:\new` sent as it is arrived as `C:`, a newline and `ew`, and a raw tab was refused.
     @Test("A text parameter is sent in the escaped form ClickHouse reads it in")
     func textParametersAreEscaped() {

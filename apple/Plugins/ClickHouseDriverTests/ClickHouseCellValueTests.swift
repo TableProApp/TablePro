@@ -92,6 +92,40 @@ struct ClickHouseCellValueTests {
         #expect(misfit("1900-01-01", "Date32", server: "25.8.2") == nil)
     }
 
+    // Measured on 26.3 and 26.8. The older one reads each number as seconds, or as ticks of the column's precision.
+    @Test("A number or a short date in a time column fits only where the server stores that time", arguments: [
+        ("DateTime('UTC')", "26.8.1", ["4294967295", "1700000000000", "1970", "2106-02", "20240105", "20240105101010", "19700101T000000"],
+         ["4294967296", "5000000000", "5000000000000", "1700000000123", "1960", "1960-01", "2106-03", "19600101", "21060208",
+          "19600105101010", "20240105 250000", "19600105 10:00:00", "300000-01-01 00:00:00", "12345678901"]),
+        ("DateTime('UTC')", "26.3.1", ["4294967295", "12345"],
+         ["4294967296", "1700000000000", "20240105", "20240105101010", "12345678901"]),
+        ("DateTime64(3, 'UTC')", "26.8.1", ["5000000000", "1700000000123", "1700000000123000", "5000000000.5", "1960-01", "18500101"],
+         ["1700000000123456", "300000-01-01", "00000101", "12345678901"]),
+        ("DateTime64(3, 'UTC')", "26.3.1", ["5000000000", "1700000000123", "5000000000.5", "-2208988800"],
+         ["17000000000", "1700000000123000", "20240105", "20240105.5", "20240105101010", "-2208988801"]),
+        ("DateTime64(6, 'UTC')", "26.3.1", ["1700000000123456"], ["1700000000123"]),
+        ("DateTime64(0, 'UTC')", "26.3.1", ["1700000000"], ["17000000000"])
+    ])
+    func numbersInTimes(type: String, server: String, fitting: [String], refused: [String]) {
+        for text in fitting {
+            #expect(misfit(text, type, server: server) == nil, "\(text) in \(type) on \(server)")
+        }
+        for text in refused {
+            #expect(misfit(text, type, server: server) == text, "\(text) in \(type) on \(server)")
+        }
+    }
+
+    @Test("A time with an offset is compared by its own instant", arguments: [
+        ("1970-01-01T00:00:00Z", true), ("1970-01-01T00:00:00.000Z", true), ("1969-12-31 19:00:00-05:00", true),
+        ("1970-01-01 00:00:00+05:00", false), ("2106-02-07 06:28:15-0500", false), ("2106-02-07 09:28:15+05", true),
+        ("2024-01-01T10:00:00.123Z", false)
+    ])
+    func offsets(text: String, fits: Bool) {
+        for type in ["DateTime", "DateTime('UTC')", "DateTime('Asia/Tokyo')"] {
+            #expect((misfit(text, type) == nil) == fits, "\(text) in \(type)")
+        }
+    }
+
     @Test("Text no rule reads is left to the server", arguments: [
         ("twelve", "UInt8"), ("1.5", "Int32"), ("", "Decimal(4, 2)"), (".", "Decimal(4, 2)"), ("1700000000", "DateTime"),
         ("2024-01-01T10:00:00Z", "DateTime"), ("today", "Date"), ("abc", "FixedString(2)"), ("300", "String"),

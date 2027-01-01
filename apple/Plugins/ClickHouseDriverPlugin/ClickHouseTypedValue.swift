@@ -24,6 +24,7 @@ nonisolated struct ClickHouseTypedValue {
             return
         }
         if let misfit = ClickHouseCellValue.misfit(in: item, of: type) { throw misfit }
+        let value = type.holdsFractionalTimes ? .text(ClickHouseCellValue.withFraction(text)) : value
         // Before 26.7 a cast reads some floats as the one next to them, as `1.66`.
         if type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) {
             self.init(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")

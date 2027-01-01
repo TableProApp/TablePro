@@ -12,14 +12,23 @@ nonisolated struct ClickHouseCellType {
         case float(isDouble: Bool)
         case brainFloat
         case date(ClosedRange<String>)
-        case moment(ClosedRange<String>, fractionDigits: Int)
-        case instant(in: TimeZone)
+        case moment(Moment)
         case duration(fractionDigits: Int)
         case uuid
         case array(ClickHouseCellType)
         case map(ClickHouseCellType, ClickHouseCellType)
         case tuple([ClickHouseCellType])
         case other
+    }
+
+    struct Moment {
+        let days: ClosedRange<String>
+        let fractionDigits: Int
+        // A DateTime, which holds the seconds since 1970 that fit 32 bits.
+        var isSeconds = false
+        var zone: TimeZone?
+        // 26.8 reads 20240105 as a day, 26.3 as seconds. The releases between them were not measured.
+        let readsDigitsAsDate: Bool
     }
 
     let name: String
@@ -48,6 +57,14 @@ nonisolated struct ClickHouseCellType {
         }
     }
 
+    var holdsFractionalTimes: Bool {
+        switch kind {
+        case .moment(let moment): moment.fractionDigits > 0
+        case .array(let element): element.holdsFractionalTimes
+        default: false
+        }
+    }
+
     // The first value past the range, by the bits that hold its magnitude.
     private static let powersOfTwo = [
         7: "128", 8: "256", 15: "32768", 16: "65536", 31: "2147483648", 32: "4294967296",
@@ -64,6 +81,7 @@ nonisolated struct ClickHouseCellType {
             let isWide = server?.isAtLeast(major: 26, minor: release) ?? true
             return isWide ? first..."9999-12-31" : "1900-01-01"..."2299-12-31"
         }
+        let readsDigitsAsDate = server?.isAtLeast(major: 26, minor: 8) ?? true
         let (base, arguments) = call(name) ?? (name, [])
         let numbers = arguments.compactMap { Int($0) }
         switch base {
@@ -75,11 +93,19 @@ nonisolated struct ClickHouseCellType {
         case "Date": return .date("1970-01-01"..."2149-06-06")
         case "Date32": return .date(years(widenedIn: 8, from: "0000-01-01"))
         case "DateTime":
-            let zone = arguments.first.flatMap { TimeZone(identifier: $0.trimmingCharacters(in: ["'"])) }
-            // The server's own zone is not known here, so these are the days the ends fall on in any zone.
-            return zone.map { .instant(in: $0) } ?? .moment("1969-12-31"..."2106-02-07", fractionDigits: 0)
+            // The days both ends fall on in any zone.
+            return .moment(Moment(
+                days: "1969-12-31"..."2106-02-07",
+                fractionDigits: 0,
+                isSeconds: true,
+                zone: arguments.first.flatMap { TimeZone(identifier: $0.trimmingCharacters(in: ["'"])) },
+                readsDigitsAsDate: readsDigitsAsDate
+            ))
         // The year 0 is stored as 1970 or as this year (measured on 26.8).
-        case "DateTime64": return .moment(years(widenedIn: 7, from: "0001-01-01"), fractionDigits: numbers.first ?? 3)
+        case "DateTime64":
+            return .moment(Moment(
+                days: years(widenedIn: 7, from: "0001-01-01"), fractionDigits: numbers.first ?? 3, readsDigitsAsDate: readsDigitsAsDate
+            ))
         case "Time": return .duration(fractionDigits: 0)
         case "Time64": return .duration(fractionDigits: numbers.first ?? 3)
         case "UUID": return .uuid
