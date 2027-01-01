@@ -2,13 +2,14 @@
 //! against both servers.
 
 use tablepro_core::ddl::TableDefinition;
+use tablepro_core::meta::ObjectScope;
 use tablepro_core::schema_diff::{
     SchemaDiff, SchemaDiffNote, SchemaDiffOptions, SchemaSide, SyncRefusal, TableDiffStatus, diff_schemas,
     plan_schema_sync,
 };
 use tablepro_core::{Connection, TableRef};
 
-use crate::support::{CALL, FLAVOURS, connect_root, rows, scalar, setup, start, text, within};
+use crate::support::{CALL, FLAVOURS, connect, connect_root, rows, scalar, setup, start, text, within};
 
 async fn read(connection: &dyn Connection, schema: &str) -> Vec<TableDefinition> {
     let listed = rows(
@@ -166,5 +167,48 @@ async fn a_new_partitioned_table_is_refused_and_one_that_exists_is_changed() {
         )
         .await;
         synced(connection.as_ref()).await;
+    }
+}
+
+/// A compare drops no table on the word of a login that misses some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    for flavour in FLAVOURS {
+        let fixture = start(flavour).await;
+        let root = connect_root(&fixture).await;
+        setup(root.as_ref(), SCHEMAS).await;
+        setup(
+            root.as_ref(),
+            &[
+                "CREATE TABLE staging.seen (id int)",
+                "CREATE TABLE staging.hidden (id int)",
+                "GRANT SELECT ON staging.seen TO 'tablepro'@'%'",
+                "GRANT SELECT ON live.* TO 'tablepro'@'%'",
+            ],
+        )
+        .await;
+        let owner = connect(&fixture, false).await;
+        let schema = |name: &str| ObjectScope::Schema(name.to_owned());
+        let complete = async |connection: &dyn Connection, scope: ObjectScope| {
+            connection
+                .lists_every_table(&scope, within(CALL))
+                .await
+                .expect("an answer")
+        };
+
+        assert!(complete(root.as_ref(), schema("staging")).await, "{flavour:?}");
+        assert!(
+            complete(owner.as_ref(), ObjectScope::DefaultSchema).await,
+            "{flavour:?}"
+        );
+        assert!(complete(owner.as_ref(), schema("live")).await, "{flavour:?}");
+        let listed = owner
+            .list_objects(&schema("staging"), within(CALL))
+            .await
+            .expect("the objects");
+        let names: Vec<&str> = listed.iter().map(|object| object.name.as_str()).collect();
+        assert_eq!(names, ["seen"], "{flavour:?}");
+        assert!(!complete(owner.as_ref(), schema("staging")).await, "{flavour:?}");
     }
 }

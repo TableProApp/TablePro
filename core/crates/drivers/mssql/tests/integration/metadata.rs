@@ -6,7 +6,7 @@ use tablepro_core::ddl::{DdlDialect, IdentityStyle, TableDraft, diff_table};
 use tablepro_core::dialect::{BindTarget, LikeForm};
 use tablepro_core::meta::{EditorRefusal, ObjectInfo, ObjectKind, ObjectScope, RowIdentity, TableInfo, TableRef};
 use tablepro_core::statement::StatementBuilder;
-use tablepro_core::{Credentials, DriverError, RowLimit, UnsupportedFeature, Value, WorkspaceSettings};
+use tablepro_core::{Connection, Credentials, DriverError, RowLimit, UnsupportedFeature, Value, WorkspaceSettings};
 use tablepro_driver_mssql::MssqlDialect;
 use tablepro_test_support::conformance::test_liveness;
 
@@ -704,4 +704,62 @@ async fn index_statements_recreate_their_indexes() {
         );
     }
     connection.close().await.expect("a close");
+}
+
+/// A compare drops no table on the word of a login that misses some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    let fixture = start().await;
+    let connection = connect(&fixture, false).await;
+    setup(
+        connection.as_ref(),
+        &["CREATE TABLE dbo.seen (id int)", "CREATE TABLE dbo.hidden (id int)"],
+    )
+    .await;
+    let admin = session(connection.as_ref()).await;
+    for sql in [
+        "CREATE LOGIN partly WITH PASSWORD = N'Partly-Pass-2026!', CHECK_POLICY = OFF",
+        "CREATE USER partly FOR LOGIN partly",
+        "GRANT SELECT ON dbo.seen TO partly",
+    ] {
+        run_ok(admin.as_ref(), sql).await;
+    }
+    let liveness = test_liveness();
+    let partly = dial(options_over(
+        direct(fixture.host(), fixture.port(), &liveness),
+        Credentials::Password {
+            username: "partly".to_owned(),
+            password: SecretString::from("Partly-Pass-2026!".to_owned()),
+        },
+        require(),
+        WorkspaceSettings::workspace(false),
+        liveness,
+    ))
+    .await
+    .expect("the other login's connection");
+    let scope = ObjectScope::DefaultSchema;
+    let tables = async || {
+        let listed = partly.list_objects(&scope, within(CALL)).await.expect("the objects");
+        let names: Vec<String> = listed.into_iter().map(|object| object.name).collect();
+        names
+    };
+    let complete = async |connection: &dyn Connection| {
+        connection
+            .lists_every_table(&scope, within(CALL))
+            .await
+            .expect("an answer")
+    };
+
+    assert!(complete(connection.as_ref()).await);
+    assert_eq!(tables().await, ["seen"]);
+    assert!(!complete(partly.as_ref()).await);
+
+    run_ok(admin.as_ref(), "GRANT VIEW DEFINITION TO partly").await;
+    assert_eq!(tables().await.len(), 2);
+    assert!(complete(partly.as_ref()).await);
+
+    run_ok(admin.as_ref(), "DENY VIEW DEFINITION ON dbo.hidden TO partly").await;
+    assert_eq!(tables().await, ["seen"]);
+    assert!(!complete(partly.as_ref()).await);
 }

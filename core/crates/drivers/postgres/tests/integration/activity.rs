@@ -357,3 +357,28 @@ async fn a_schema_ahead_of_the_catalog_changes_nothing() {
     let waits = dialect.lock_waits_sql().expect("a statement");
     assert!(LockWait::read(&result_of(&run_ok(&*admin, &waits).await)).is_empty());
 }
+
+/// PostgreSQL lists a table the login may not read, which a compare
+/// counts on before it drops one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_without_a_grant_lists_every_table() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    setup(
+        &*owner,
+        &[
+            "CREATE TABLE hidden (id int)",
+            "CREATE ROLE watcher LOGIN PASSWORD 'watcher'",
+        ],
+    )
+    .await;
+    let watcher = connect_as(&fixture, "watcher", "watcher").await;
+    let scope = tablepro_core::meta::ObjectScope::Schema("public".to_owned());
+
+    let listed = watcher.list_objects(&scope, within(CALL)).await.expect("the objects");
+
+    assert!(listed.iter().any(|object| object.name == "hidden"), "{listed:?}");
+    let complete = watcher.lists_every_table(&scope, within(CALL)).await;
+    assert!(complete.expect("an answer"));
+}

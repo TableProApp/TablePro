@@ -941,3 +941,35 @@ async fn the_reading_session_and_the_one_behind_a_cursor_are_not_listed() {
         .collect();
     assert_eq!(running, [id.as_str()]);
 }
+
+/// A compare drops no table on the word of a login that misses some.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
+async fn a_login_that_misses_tables_says_so() {
+    let fixture = start().await;
+    let owner = connect(&fixture, false).await;
+    setup(
+        owner.as_ref(),
+        &["CREATE TABLE hidden (id int PRIMARY KEY)", "CREATE USER partly"],
+    )
+    .await;
+    let login = Credentials::Password {
+        username: "partly".to_owned(),
+        password: String::new().into(),
+    };
+    let transport = direct(fixture.host(), fixture.port(), &test_liveness());
+    let partly = connect_as(&fixture, login, transport, false).await;
+    let scope = ObjectScope::Schema("public".to_owned());
+    let complete = async |connection: &dyn Connection| {
+        connection
+            .lists_every_table(&scope, within(CALL))
+            .await
+            .expect("an answer")
+    };
+
+    assert!(complete(owner.as_ref()).await);
+    assert!(!complete(partly.as_ref()).await);
+
+    setup(owner.as_ref(), &["GRANT admin TO partly"]).await;
+    assert!(complete(partly.as_ref()).await);
+}
