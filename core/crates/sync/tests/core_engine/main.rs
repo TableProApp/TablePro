@@ -40,6 +40,7 @@ mod team_keys;
 mod team_library_sealed;
 mod team_recovers;
 mod team_rejoin;
+mod team_returns;
 mod team_scopes;
 mod team_secrets;
 mod vault_edits;

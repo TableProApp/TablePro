@@ -4704,6 +4704,10 @@ msgid "Enter a date as YYYY-MM-DD"
 msgstr "Nhập ngày theo dạng YYYY-MM-DD"
 
 #: crates/app/src/ui/error_text/edit.rs
+msgid "This date is outside the range the column can hold"
+msgstr "Ngày này nằm ngoài khoảng mà cột có thể chứa"
+
+#: crates/app/src/ui/error_text/edit.rs
 msgid "Enter a time as HH:MM:SS"
 msgstr "Nhập giờ theo dạng HH:MM:SS"
 

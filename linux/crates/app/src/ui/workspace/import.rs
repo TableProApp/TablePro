@@ -363,7 +363,7 @@ fn first_data_line(import: &CsvImport) -> usize {
 /// The plan for the whole file and how many rows it writes, `None` for
 /// a file with no rows, or what to tell the user about the file instead.
 fn plan_file(import: &CsvImport, dialect: &dyn SqlDialect) -> Result<Option<(ImportPlan, usize)>, ImportEnd> {
-    let rows = import_rows(import).map_err(ImportEnd::Failed)?;
+    let rows = import_rows(import, dialect).map_err(ImportEnd::Failed)?;
     if rows.is_empty() {
         return Ok(None);
     }
@@ -479,7 +479,7 @@ async fn read_columns(session: Arc<Session>, table: TableRef) -> Result<Vec<Impo
 ///
 /// The whole file is read here rather than in the dialog, which only
 /// ever saw the preview.
-fn import_rows(import: &CsvImport) -> Result<Vec<Vec<CellInput>>, String> {
+fn import_rows(import: &CsvImport, dialect: &dyn SqlDialect) -> Result<Vec<Vec<CellInput>>, String> {
     use tablepro_core::import::{read_csv, row_to_cells};
 
     let sheet = read_csv(&import.bytes, &import.options, None).map_err(|error| import_error_text(&error))?;
@@ -495,6 +495,7 @@ fn import_rows(import: &CsvImport) -> Result<Vec<Vec<CellInput>>, String> {
                 &import.columns,
                 &import.options,
                 first_line + index,
+                dialect,
             )
             .map_err(|error| crate::ui::error_text::row_error_message(&error))
         })
@@ -764,7 +765,7 @@ mod tests {
             signed: true,
         });
 
-        let message = import_rows(&bad).unwrap_err();
+        let message = import_rows(&bad, &tablepro_test_support::FakeDialect).unwrap_err();
 
         assert_eq!(
             message,
@@ -816,7 +817,7 @@ mod tests {
 
     #[test]
     fn an_empty_field_stays_empty_and_a_missing_one_takes_the_default() {
-        let rows = import_rows(&import("name,city\nGrace,\nAda\n")).unwrap();
+        let rows = import_rows(&import("name,city\nGrace,\nAda\n"), &tablepro_test_support::FakeDialect).unwrap();
 
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0][0], CellInput::Value(Value::Text("Grace".to_owned())));

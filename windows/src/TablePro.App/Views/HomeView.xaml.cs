@@ -40,6 +40,7 @@ public sealed partial class HomeView : UserControl
 
     // A pull or a team's change that came during a rename or a drag, shown once it ends.
     private bool _changeWaits;
+    private bool _messagePromisesEdits;
 
     // What the tree gets back once its rows settled, null when nothing waits.
     private TreePlace? _restoring;
@@ -69,7 +70,11 @@ public sealed partial class HomeView : UserControl
         workbench.LibraryChanged += async (_, _) => await ReloadAsync().ConfigureAwait(true);
         workbench.LibraryPulled += async (_, _) => await FollowAsync().ConfigureAwait(true);
         // A read that changed none of the team's rows leaves the tree alone.
-        workbench.TeamLibraryChanged += (_, _) => ShowChange(_snapshot);
+        workbench.TeamLibraryChanged += (_, _) =>
+        {
+            CloseSettledMessage();
+            ShowChange(_snapshot);
+        };
         // A rename changes the switcher's text and leaves the scope alone.
         workbench.ProjectChanged += (_, _) => ShowSwitcher();
         workbench.ScopeChanged += async (_, _) =>
@@ -129,10 +134,21 @@ public sealed partial class HomeView : UserControl
 
     public void ShowMessage(string message, InfoBarSeverity severity)
     {
+        _messagePromisesEdits = false;
         MessageBar.Severity = severity;
         MessageBar.Message = message;
         MessageBar.IsOpen = false;
         MessageBar.IsOpen = true;
+    }
+
+    // A bar that says edits go out later is wrong once they went, or once their team is gone.
+    private void CloseSettledMessage()
+    {
+        if (_messagePromisesEdits && !_workbench.TeamLibrary.EditsWait)
+        {
+            _messagePromisesEdits = false;
+            MessageBar.IsOpen = false;
+        }
     }
 
     public void FocusSearch() => LibrarySearch.Focus(FocusState.Keyboard);
@@ -1027,6 +1043,7 @@ public sealed partial class HomeView : UserControl
             ShowMessage(
                 Strings.Sentences([.. messages.Select(each => each.Message)]),
                 messages.Any(each => each.IsFailure) ? InfoBarSeverity.Error : InfoBarSeverity.Warning);
+            _messagePromisesEdits = outcomes.Any(TeamLibraryModel.LeavesEditsWaiting);
         }
 
         if (outcomes.Any(outcome => outcome is TeamPublishOutcome.Conflicts))
@@ -1057,6 +1074,7 @@ public sealed partial class HomeView : UserControl
             TeamPublishOutcome.Conflicts => InfoBarSeverity.Informational,
             _ => InfoBarSeverity.Error,
         });
+        _messagePromisesEdits = TeamLibraryModel.LeavesEditsWaiting(outcome);
         if (outcome is TeamPublishOutcome.Conflicts)
         {
             await TeamDialogs.ResolveConflictsAsync(this, _workbench).ConfigureAwait(true);
@@ -1506,7 +1524,7 @@ public sealed partial class HomeView : UserControl
             catch (TableProException exception)
             {
                 args.Cancel = true;
-                box.Description = Strings.Error(exception.Error);
+                FieldMessage.Show(box, Strings.Error(exception.Error));
             }
             finally
             {
@@ -1834,7 +1852,7 @@ public sealed partial class HomeView : UserControl
     // As macOS's Import from URL, a URL already on the clipboard is filled in.
     private async void OnHomeUrlFlyoutOpened(object sender, object e)
     {
-        HomeUrlBox.Description = null;
+        FieldMessage.Clear(HomeUrlBox);
         HomeUrlBox.Focus(FocusState.Programmatic);
         if (HomeUrlBox.Text.Length == 0 && PastedUrl.In(await ReadClipboardAsync().ConfigureAwait(true)) is { } url
             && HomeUrlBox.Text.Length == 0)
@@ -1859,7 +1877,7 @@ public sealed partial class HomeView : UserControl
     {
         if (StartFromUrl(HomeUrlBox.Text.Trim()) is { } error)
         {
-            HomeUrlBox.Description = error;
+            FieldMessage.Show(HomeUrlBox, error);
             return;
         }
 

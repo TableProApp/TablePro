@@ -2,6 +2,7 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using TablePro.App.ConnectionForm;
 using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.App.Views;
@@ -40,6 +41,14 @@ public sealed partial class MainWindow
             return;
         }
 
+        // The forms belong to the primary window, so closing a tab window leaves them.
+        IEnumerable<ConnectionFormWindow> Forms() => IsPrimary ? _forms.Values : [];
+        if (Forms().FirstOrDefault(form => form.AsksSomethingElse) is { } asking)
+        {
+            asking.Activate();
+            return;
+        }
+
         _primary._checkingClose = true;
         RefreshTabTransfers();
         try
@@ -49,6 +58,11 @@ public sealed partial class MainWindow
             var stopped = new HashSet<IWorkspaceTab>();
             while (true)
             {
+                if (!await UnsavedForms.ConfirmAsync(Forms))
+                {
+                    return;
+                }
+
                 if (!await ConfirmTabsAsync(windows, confirmed))
                 {
                     return;
@@ -58,6 +72,12 @@ public sealed partial class MainWindow
                 var running = askAboutRunning ? RunningQueries(windows, confirmed, stopped) : [];
                 if (running.Count == 0)
                 {
+                    // A form can be edited while a tab's question is open.
+                    if (Forms().Any(form => form.HasUnsavedEdits))
+                    {
+                        continue;
+                    }
+
                     break;
                 }
 
@@ -267,6 +287,7 @@ public sealed partial class MainWindow
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        WindowDialogs.Dismiss(Content.XamlRoot);
         _workbench.SettingsChanged -= OnSettingsChanged;
         _workbench.LibraryChanged -= OnLibraryChanged;
         _workbench.LibraryPulled -= OnLibraryChanged;

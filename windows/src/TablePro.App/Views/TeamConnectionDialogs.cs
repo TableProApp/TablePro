@@ -56,19 +56,26 @@ internal static class TeamConnectionDialogs
         IReadOnlyList<TeamConnectionRow> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        List<string> teams = [.. rows.Select(row => row.Team).Distinct()];
+        List<(string, TeamItemRef)> items =
+            [.. rows.Select(row => (row.Team, new TeamItemRef(TeamItemKind.Connection, row.Id)))];
+        var ending = !workbench.TeamLibrary.CanRestoreDeleted(items) ? Strings.Get("TeamDeleteForGood")
+            : teams.Count > 1 ? Strings.Get("TeamDeleteKeepsConnectionsOfVaults")
+            : Strings.Plural("TeamDeleteKeepsConnections", rows.Count, rows.Count);
         return DeleteAsync(
             owner,
             workbench,
             rows is [var only]
                 ? Strings.Format("DeleteConnectionTitle", only.Name)
                 : Strings.Plural("DeleteConnectionsTitle", rows.Count, rows.Count),
-            Strings.Plural(
-                "TeamDeleteConnectionsMessage",
-                rows.Count,
-                rows.Count,
-                Strings.ListAnd([.. rows.Select(row => row.Team).Distinct()
-                    .Select(team => TeamText.Team(workbench.TeamLibrary.TeamName(team)))])),
-            [.. rows.Select(row => (row.Team, new TeamItemRef(TeamItemKind.Connection, row.Id)))]);
+            Strings.Sentences(
+                Strings.Plural(
+                    "TeamDeleteConnectionsMessage",
+                    rows.Count,
+                    rows.Count,
+                    Strings.ListAnd([.. teams.Select(team => TeamText.Team(workbench.TeamLibrary.TeamName(team)))])),
+                ending),
+            items);
     }
 
     // One outcome per team; none when the person cancelled.

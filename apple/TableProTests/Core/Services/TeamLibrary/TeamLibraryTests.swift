@@ -175,8 +175,7 @@ struct TeamLibraryTests {
         #expect(fixture.library.keptEdits.isEmpty)
         #expect(fixture.library.unsentCount(in: TeamLibraryFixture.team) == 1)
 
-        let lost = UnsentTeamEditTag.refused(code: "sync.team_library.unknown_team")
-        engine.hold(teams: [], unsent: [TeamLibraryFixture.unsent("Orders", state: lost)])
+        engine.hold(teams: [], unsent: [TeamLibraryFixture.unsent("Orders", state: Self.lost)])
         await fixture.library.refresh()
         await fixture.library.refresh()
         let kept = try #require(fixture.library.keptEdits.first)
@@ -195,6 +194,33 @@ struct TeamLibraryTests {
         #expect(fixture.library.keptEdits.isEmpty)
         #expect(engine.passes == passes + 1)
     }
+
+    @Test("Without the only team, and without a plan, its unsent edit stays listed after a restart and can be copied and discarded")
+    func keepsWhatTheOnlyTeamNeverTook() async throws {
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [])])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        engine.hold(teams: [], unsent: [TeamLibraryFixture.unsent("Orders", state: Self.lost)])
+        await fixture.account.server.set { $0.features = [] }
+        _ = await fixture.account.services.refreshEntitlement()
+        try await waitUntil { !fixture.library.keptEdits.isEmpty }
+
+        fixture.relaunch()
+        fixture.library.start()
+        try await waitUntil { !fixture.library.keptEdits.isEmpty }
+        let kept = try #require(fixture.library.keptEdits.first)
+        #expect(fixture.library.vaultScopes.isEmpty)
+        #expect(fixture.library.status == .idle)
+        #expect(kept.name == nil)
+        #expect(kept.changes.map(\.name) == ["Orders"])
+
+        try await fixture.library.copyKept(kept)
+        #expect(engine.moveBook.copied == [TeamLibraryItemRef(kind: .query, id: "orders")])
+        try await fixture.library.discardKept(kept.id)
+        #expect(fixture.library.keptEdits.isEmpty)
+    }
+
+    private static let lost = UnsentTeamEditTag.refused(code: "sync.team_library.unknown_team")
 
     @Test("Only queries and folders that are still there can be copied out of kept edits")
     func copyableKeptEdits() throws {
@@ -637,8 +663,24 @@ struct TeamLibraryTests {
         let answer = await fixture.library.upload()
 
         #expect(engine.passes == 1)
-        #expect((try? answer.unsent.get()) == [TeamLibraryUnsentChanges.refused("Huge", because: .refused)])
+        #expect((try? answer.unsent.get())?.names == [TeamLibraryUnsentChanges.refused("Huge", because: .refused)])
         #expect(answer.failure != nil)
+    }
+
+    @Test("Upload blames no connection for edits to a team this account lost")
+    func uploadLeavesLostEdits() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders"), TeamLibraryFixture.unsent("Old", state: Self.lost)])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        #expect((try? await fixture.library.unsentChanges().get())?.areAllLost == false)
+
+        let answer = await fixture.library.upload()
+
+        let left = try answer.unsent.get()
+        #expect(left.names == [TeamLibraryUnsentChanges.refused("Old", because: .unreadable)])
+        #expect(left.areAllLost)
+        #expect(answer.failure == nil)
     }
 
     @Test("Sign Out lists the edits the engine holds once the plan ended")
@@ -651,7 +693,7 @@ struct TeamLibraryTests {
         _ = await fixture.account.services.refreshEntitlement()
         try await waitUntil { fixture.library.editableTeamIDs.isEmpty }
 
-        #expect((try? await fixture.library.unsentChanges().get()) == ["Orders"])
+        #expect((try? await fixture.library.unsentChanges().get())?.names == ["Orders"])
 
         engine.failUnsentReads(with: TeamConflictFixture.failure("sync.state.io"))
         #expect((try? await fixture.library.unsentChanges().get()) == nil)

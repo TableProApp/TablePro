@@ -71,7 +71,7 @@ public sealed partial class SettingsView
         SyncKeysCard.Description = KeysSummary(host.Keys);
         // Every team member compares words here, not only those who manage the team's keys.
         SyncTeamKeysCard.Visibility = _workbench.TeamLibraryAvailable
-            && (_workbench.TeamLibrary.Teams.Count > 0 || _workbench.TeamVaults.Offered.Count > 0)
+            && (_workbench.TeamLibrary.NeedsTeamKeysPage || _workbench.TeamVaults.Offered.Count > 0)
             ? Visibility.Visible
             : Visibility.Collapsed;
         _teamKeysDescription ??= SyncTeamKeysCard.Description;

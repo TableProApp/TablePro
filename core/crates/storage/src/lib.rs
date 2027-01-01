@@ -93,8 +93,8 @@ pub use table_folders::{
 pub use tag_name_error::TagNameError;
 pub use team_library::{
     TeamLibraryAgreed, TeamLibraryCopy, TeamLibraryDeparted, TeamLibraryEnvelope, TeamLibraryImported, TeamLibraryItem,
-    TeamLibraryKind, TeamLibraryLedger, TeamLibraryLeft, TeamLibraryLocal, TeamLibraryMove, TeamLibraryOwner,
-    TeamLibraryQuestion, TeamLibraryRef, TeamLibraryRestored, TeamLibrarySave, TeamLibraryStore, TeamLibraryTeam,
-    TeamLibraryWriter, delete_other_owners_blocking as delete_other_team_library_owners_blocking,
-    departed_of_other_owners_blocking,
+    TeamLibraryKind, TeamLibraryLeavings, TeamLibraryLedger, TeamLibraryLeft, TeamLibraryLeftEnvelope,
+    TeamLibraryLeftPassword, TeamLibraryLocal, TeamLibraryMove, TeamLibraryOwner, TeamLibraryQuestion, TeamLibraryRef,
+    TeamLibraryRestored, TeamLibrarySave, TeamLibraryStore, TeamLibraryTeam, TeamLibraryWriter,
+    delete_other_owners_blocking as delete_other_team_library_owners_blocking, departed_of_other_owners_blocking,
 };

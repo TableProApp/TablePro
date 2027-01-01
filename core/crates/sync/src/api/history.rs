@@ -43,6 +43,8 @@ pub struct ItemHistory {
     // The item as the vault has it, which this device can hold another value of while one waits for approval or was
     // refused. None once it is deleted.
     pub current: Option<Value>,
+    // Names `current`. A restore gives it back, so it replaces the copy the person saw and no other.
+    pub current_digest: Option<String>,
     // This device changed the item and the vault doesn't have it yet. A restore takes its place.
     pub unsent_edit: bool,
     pub versions: Vec<ItemVersion>,

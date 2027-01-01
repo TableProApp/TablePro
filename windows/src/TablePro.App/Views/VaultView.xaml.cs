@@ -256,18 +256,7 @@ public sealed partial class VaultView : UserControl
                 await model.LoadAsync().ConfigureAwait(true);
                 break;
             case VaultKeyAct.CompareWords compare:
-                var (member, newKeys, left) = await model.AskToCompareAsync(compare).ConfigureAwait(true);
-                var gone = VaultText.Say(left);
-                await (newKeys
-                    ? TeamDialogs.KeyChangeAsync(
-                        this,
-                        _workbench,
-                        keys,
-                        member,
-                        gone is not null || model.MustCompare(member.Account),
-                        gone)
-                    : TeamDialogs.ConfirmMemberAsync(this, _workbench, keys, member, gone)).ConfigureAwait(true);
-                await model.LoadAsync().ConfigureAwait(true);
+                await model.CompareAsync(compare, comparison => CompareAsync(model, keys, comparison)).ConfigureAwait(true);
                 break;
             case VaultKeyAct.ShowMyWords:
                 await TeamDialogs.OwnWordsAsync(this, _workbench).ConfigureAwait(true);
@@ -284,6 +273,21 @@ public sealed partial class VaultView : UserControl
             default:
                 break;
         }
+    }
+
+    private Task<bool> CompareAsync(VaultPageModel model, TeamKeysModel keys, VaultComparison comparison)
+    {
+        var (member, newKeys, left) = comparison;
+        var gone = VaultText.Say(left);
+        return newKeys
+            ? TeamDialogs.KeyChangeAsync(
+                this,
+                _workbench,
+                keys,
+                member,
+                gone is not null || model.MustCompare(member.Account),
+                gone)
+            : TeamDialogs.ConfirmMemberAsync(this, _workbench, keys, member, gone);
     }
 
     private async Task ChangeWithoutAsync(TeamKeysModel keys, IReadOnlyList<MemberKeys> members)

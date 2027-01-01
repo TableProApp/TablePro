@@ -3,6 +3,8 @@ use sqlx::sqlite::SqlitePoolOptions;
 
 use super::schema;
 
+const MICROSECONDS: i64 = 20_261_128_000_002;
+
 #[tokio::test]
 async fn a_run_kept_in_milliseconds_reads_in_microseconds_after_the_upgrade() {
     let pool = SqlitePoolOptions::new()
@@ -10,11 +12,16 @@ async fn a_run_kept_in_milliseconds_reads_in_microseconds_after_the_upgrade() {
         .connect("sqlite::memory:")
         .await
         .expect("pool");
-    let before = schema::MIGRATOR.iter().count() - 1;
-    Migrator::with_migrations(schema::MIGRATOR.iter().take(before).cloned().collect())
-        .run(&pool)
-        .await
-        .expect("the migrations before microseconds");
+    Migrator::with_migrations(
+        schema::MIGRATOR
+            .iter()
+            .filter(|migration| migration.version < MICROSECONDS)
+            .cloned()
+            .collect(),
+    )
+    .run(&pool)
+    .await
+    .expect("the migrations before microseconds");
     sqlx::query(
         "INSERT INTO history (record_id, query, query_folded, driver_id, connection_id, connection_name, executed_at, \
          duration_ms, first_row_ms, server_ms, success) VALUES \

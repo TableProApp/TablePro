@@ -2946,6 +2946,9 @@ New fingerprint: {2}</value>
   <data name="Error_edit_invalid_date" xml:space="preserve">
     <value>Enter a date as YYYY-MM-DD.</value>
   </data>
+  <data name="Error_edit_date_out_of_range" xml:space="preserve">
+    <value>This date is outside the range the column can hold.</value>
+  </data>
   <data name="Error_edit_invalid_time" xml:space="preserve">
     <value>Enter a time as HH:MM:SS.</value>
   </data>
@@ -3214,7 +3217,7 @@ New fingerprint: {2}</value>
     <value>Clear the query history of every connection?</value>
   </data>
   <data name="ClearHistoryMessage" xml:space="preserve">
-    <value>Every query run on any connection is removed from the history. This can't be undone.</value>
+    <value>Every query run on any connection is removed from the history, and so is every saved query plan that isn't pinned. Pinned plans go too if their connection is gone. This can't be undone.</value>
   </data>
   <data name="ClearHistoryAction" xml:space="preserve">
     <value>Clear history</value>
@@ -5739,7 +5742,7 @@ New fingerprint: {2}</value>
     <value>Clear history</value>
   </data>
   <data name="ClearHistoryCard.Description" xml:space="preserve">
-    <value>Removes every connection's runs, pinned ones too</value>
+    <value>Removes every connection's runs, pinned ones too, and saved query plans that aren't pinned</value>
   </data>
   <data name="ClearHistorySettingsButton.Content" xml:space="preserve">
     <value>Clear history...</value>
@@ -7187,13 +7190,171 @@ New fingerprint: {2}</value>
     <value>Query plan: the output has no tree to show</value>
   </data>
   <data name="PlanModes" xml:space="preserve">
-    <value>Tree or raw</value>
+    <value>Tree, raw or compare</value>
   </data>
   <data name="PlanTreeMode" xml:space="preserve">
     <value>Tree</value>
   </data>
   <data name="PlanRawMode" xml:space="preserve">
     <value>Raw</value>
+  </data>
+  <data name="PlanCompareMode" xml:space="preserve">
+    <value>Compare</value>
+  </data>
+  <data name="PlanCompareBaselineName" xml:space="preserve">
+    <value>Baseline plan</value>
+  </data>
+  <data name="PlanComparePin" xml:space="preserve">
+    <value>Pin baseline</value>
+  </data>
+  <data name="PlanComparePinFailed" xml:space="preserve">
+    <value>Couldn't change the pin</value>
+  </data>
+  <data name="PlanCompareBaseline" xml:space="preserve">
+    <value>{0} ({1:#,##0.#} ms)</value>
+    <comment>{0} is when the plan was made, {1} how long it took in milliseconds.</comment>
+  </data>
+  <data name="PlanComparePinnedBaseline" xml:space="preserve">
+    <value>Pinned: {0} ({1:#,##0.#} ms)</value>
+    <comment>{0} is when the plan was made, {1} how long it took in milliseconds.</comment>
+  </data>
+  <data name="PlanCompareFieldChange" xml:space="preserve">
+    <value>{0}: {1} -> {2}</value>
+    <comment>{0} is the field name, {1} is the baseline value, {2} is the current value.</comment>
+  </data>
+  <data name="PlanCompareMilliseconds" xml:space="preserve">
+    <value>{0} ms</value>
+    <comment>{0} is a number of milliseconds.</comment>
+  </data>
+  <data name="PlanCompareBytes" xml:space="preserve">
+    <value>{0} B</value>
+    <comment>{0} is a number of bytes.</comment>
+  </data>
+  <data name="PlanCompareDeltaAndRatio" xml:space="preserve">
+    <value>{0} ({1}x)</value>
+    <comment>{0} is the difference, such as +100 ms, {1} how many times the baseline the value is.</comment>
+  </data>
+  <data name="PlanCompareRowChanged" xml:space="preserve">
+    <value>{0}: baseline {1}, current {2}, change {3}</value>
+    <comment>What Narrator says for a row. {0} is the metric.</comment>
+  </data>
+  <data name="PlanCompareRowSame" xml:space="preserve">
+    <value>{0}: baseline {1}, current {2}, no change</value>
+    <comment>What Narrator says for a row. {0} is the metric.</comment>
+  </data>
+  <data name="PlanCompareEmptyTitle" xml:space="preserve">
+    <value>No earlier plans</value>
+  </data>
+  <data name="PlanCompareNoEarlierRuns" xml:space="preserve">
+    <value>Explain this statement again after a change to compare the two plans.</value>
+  </data>
+  <data name="PlanCompareNotSavedTitle" xml:space="preserve">
+    <value>This plan wasn't saved</value>
+  </data>
+  <data name="PlanCompareWithheld" xml:space="preserve">
+    <value>It's too large, or its text can hold a password. A later plan can't be compared with it.</value>
+  </data>
+  <data name="PlanCompareConnectionNotSaved" xml:space="preserve">
+    <value>Only a saved connection keeps its plans. Save this one to compare them.</value>
+  </data>
+  <data name="PlanCompareUnavailableTitle" xml:space="preserve">
+    <value>Comparison unavailable</value>
+  </data>
+  <data name="PlanCompareUnavailableBody" xml:space="preserve">
+    <value>The query history couldn't be opened, so this plan wasn't saved.</value>
+  </data>
+  <data name="PlanCompareMissingSnapshot" xml:space="preserve">
+    <value>This plan is no longer saved.</value>
+  </data>
+  <data name="PlanCompareSummaryMetric" xml:space="preserve">
+    <value>Metric</value>
+  </data>
+  <data name="PlanCompareSummaryBaseline" xml:space="preserve">
+    <value>Baseline</value>
+  </data>
+  <data name="PlanCompareSummaryCurrent" xml:space="preserve">
+    <value>Current</value>
+  </data>
+  <data name="PlanCompareSummaryChange" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="PlanCompareNodeChanges" xml:space="preserve">
+    <value>Node changes</value>
+  </data>
+  <data name="PlanCompareNoNodeChanges" xml:space="preserve">
+    <value>No node changes.</value>
+  </data>
+  <data name="PlanCompareNodeAdded" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="PlanCompareNodeRemoved" xml:space="preserve">
+    <value>Removed</value>
+  </data>
+  <data name="PlanCompareNodeChanged" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="PlanCompareVerdictSlower" xml:space="preserve">
+    <value>Slower ({0}x)</value>
+  </data>
+  <data name="PlanCompareVerdictFaster" xml:space="preserve">
+    <value>Faster ({0}x)</value>
+  </data>
+  <data name="PlanCompareVerdictShapeChanged" xml:space="preserve">
+    <value>Plan shape changed</value>
+  </data>
+  <data name="PlanCompareVerdictValuesChanged" xml:space="preserve">
+    <value>Plan values changed</value>
+  </data>
+  <data name="PlanCompareVerdictUnchanged" xml:space="preserve">
+    <value>No measurable change</value>
+  </data>
+  <data name="PlanCompareRawNotice" xml:space="preserve">
+    <value>Couldn't show both plans as trees, so they're compared as text.</value>
+  </data>
+  <data name="PlanCompareTextName" xml:space="preserve">
+    <value>Differences between the two plans</value>
+  </data>
+  <data name="PlanCompareRawTruncated" xml:space="preserve">
+    <value>Only the first {0:N0} lines of each are compared.</value>
+  </data>
+  <data name="PlanCompareSummaryTotalCost" xml:space="preserve">
+    <value>Cost</value>
+  </data>
+  <data name="PlanCompareSummaryEstimatedRows" xml:space="preserve">
+    <value>Estimated rows</value>
+  </data>
+  <data name="PlanCompareSummaryPlanningTime" xml:space="preserve">
+    <value>Planning time</value>
+  </data>
+  <data name="PlanCompareSummaryExecutionTime" xml:space="preserve">
+    <value>Execution time</value>
+  </data>
+  <data name="PlanCompareSummaryNodeCount" xml:space="preserve">
+    <value>Node count</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedStartupCost" xml:space="preserve">
+    <value>Estimated startup cost</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedTotalCost" xml:space="preserve">
+    <value>Estimated total cost</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedRows" xml:space="preserve">
+    <value>Estimated rows</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedWidth" xml:space="preserve">
+    <value>Estimated width</value>
+  </data>
+  <data name="PlanCompareMetricActualStartupTime" xml:space="preserve">
+    <value>Actual startup time</value>
+  </data>
+  <data name="PlanCompareMetricActualTotalTime" xml:space="preserve">
+    <value>Actual total time</value>
+  </data>
+  <data name="PlanCompareMetricActualRows" xml:space="preserve">
+    <value>Actual rows</value>
+  </data>
+  <data name="PlanCompareMetricActualLoops" xml:space="preserve">
+    <value>Actual loops</value>
   </data>
   <data name="PlanTreeName" xml:space="preserve">
     <value>Plan tree</value>
@@ -10778,7 +10939,7 @@ New fingerprint: {2}</value>
     <value>Updating the team library...</value>
   </data>
   <data name="TeamPublishUnchanged" xml:space="preserve">
-    <value>The team library already has these saved queries.</value>
+    <value>The team library already has these changes.</value>
   </data>
   <data name="TeamPublished_one" xml:space="preserve">
     <value>Published {0:N0} change to the team library.</value>
@@ -10814,16 +10975,31 @@ New fingerprint: {2}</value>
     <value>The sign-in changed before the publish went out, so nothing was sent.</value>
   </data>
   <data name="TeamDeleteConnectionsMessage_one" xml:space="preserve">
-    <value>The connection is deleted for everyone in {1}, along with the passwords shared for it. This can't be undone.</value>
+    <value>The connection is deleted for everyone in {1}, along with the passwords shared for it.</value>
     <comment>{0} is the number of connections, {1} the names of their teams.</comment>
   </data>
   <data name="TeamDeleteConnectionsMessage_other" xml:space="preserve">
-    <value>The connections are deleted for everyone in {1}, along with the passwords shared for them. This can't be undone.</value>
+    <value>The connections are deleted for everyone in {1}, along with the passwords shared for them.</value>
     <comment>{0} is the number of connections, {1} the names of their teams.</comment>
   </data>
   <data name="TeamDeleteQueryMessage" xml:space="preserve">
-    <value>"{0}" will be deleted for everyone in {1}. This can't be undone.</value>
+    <value>"{0}" will be deleted for everyone in {1}.</value>
     <comment>{0} is the saved query's name, {1} the team's.</comment>
+  </data>
+  <data name="TeamDeleteForGood" xml:space="preserve">
+    <value>This can't be undone.</value>
+  </data>
+  <data name="TeamDeleteKeepsConnections_one" xml:space="preserve">
+    <value>It can be restored from the vault's deleted items, without its passwords.</value>
+  </data>
+  <data name="TeamDeleteKeepsConnections_other" xml:space="preserve">
+    <value>They can be restored from the vault's deleted items, without their passwords.</value>
+  </data>
+  <data name="TeamDeleteKeepsConnectionsOfVaults" xml:space="preserve">
+    <value>They can be restored from each vault's deleted items, without their passwords.</value>
+  </data>
+  <data name="TeamDeleteKeepsQuery" xml:space="preserve">
+    <value>It can be restored from the vault's deleted items.</value>
   </data>
   <data name="TeamDeleteQueued" xml:space="preserve">
     <value>The deletion isn't finished yet. TablePro finishes it once the team library answers again.</value>
@@ -11043,6 +11219,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamSignOutUnsent" xml:space="preserve">
     <value>These Team Library changes aren't uploaded yet and are lost if you discard them: {0}.</value>
+    <comment>{0} is the list of changes.</comment>
+  </data>
+  <data name="TeamSignOutLost" xml:space="preserve">
+    <value>These changes can't be uploaded and are lost when you sign out: {0}.</value>
     <comment>{0} is the list of changes.</comment>
   </data>
   <data name="TeamSignOutUnlisted" xml:space="preserve">
@@ -12815,6 +12995,16 @@ New fingerprint: {2}</value>
     <value>{0} owns the team, and their words or keys didn't match on one of your devices. Compare them again before this computer creates the vault's key.</value>
     <comment>{0} is the team's owner.</comment>
   </data>
+  <data name="VaultKey_OwnerUnknown" xml:space="preserve">
+    <value>This computer can't tell who owns the team, and the owner has to open this vault too. Once their name shows under People, create the key.</value>
+  </data>
+  <data name="VaultKey_OwnerUnlisted" xml:space="preserve">
+    <value>TablePro can't tell who owns the team, or whether the owner can open this vault. If everyone who can open it leaves or loses their keys, what is in it is lost.</value>
+  </data>
+  <data name="VaultKey_OwnerCantOpen" xml:space="preserve">
+    <value>{0} owns the team and can't open this vault yet. If everyone who can open it leaves or loses their keys, what is in it is lost.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
   <data name="VaultKey_OwnerKeys" xml:space="preserve">
     <value>This computer can't create the vault's key yet. It waits for the newest keys of {0}, which the server or their TablePro sends.</value>
     <comment>{0} is the team's owner.</comment>
@@ -13151,10 +13341,10 @@ New fingerprint: {2}</value>
     <value>Leave</value>
   </data>
   <data name="VaultUnsentStays_one" xml:space="preserve">
-    <value>{0:N0} change you made here wasn't sent. It stays on this computer with its copy of the vault until you discard it under Settings &gt; Sync &gt; Team keys.</value>
+    <value>{0:N0} change you made here wasn't sent. It stays on this computer until you discard it under Settings &gt; Sync &gt; Team keys.</value>
   </data>
   <data name="VaultUnsentStays_other" xml:space="preserve">
-    <value>{0:N0} changes you made here weren't sent. They stay on this computer with its copy of the vault until you discard them under Settings &gt; Sync &gt; Team keys.</value>
+    <value>{0:N0} changes you made here weren't sent. They stay on this computer until you discard them under Settings &gt; Sync &gt; Team keys.</value>
   </data>
   <data name="VaultDeleteTitle" xml:space="preserve">
     <value>Delete {0}?</value>
@@ -13228,7 +13418,7 @@ New fingerprint: {2}</value>
     <value>Changes that weren't sent</value>
   </data>
   <data name="VaultKeptMessage" xml:space="preserve">
-    <value>You no longer have access, so these can't be sent. If someone adds you again, they're sent. This computer keeps them with its copy of what was shared until you discard them.</value>
+    <value>You no longer have access, so these can't be sent. If someone adds you again, they're sent. This computer keeps them until you discard them.</value>
   </data>
   <data name="VaultKeptConnections" xml:space="preserve">
     <value>Changes to connections and their passwords can't be copied.</value>

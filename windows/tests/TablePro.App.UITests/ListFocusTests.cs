@@ -18,7 +18,8 @@ public sealed partial class ShellTests
         app.FindByName("Track", app.Find("ObjectTree"));
         app.Find("HomeItem").AsListBoxItem().Select();
         var tree = app.Find("ConnectionTree");
-        app.FindByName("Recent", tree);
+        // A section shows before its rows: one is under Recent, one under All connections.
+        Assert.True(Settles(() => Samples().Length == 2));
 
         // Under All connections, below both changes: Favorites comes, and Recent goes, since it leaves favorites out.
         app.Click(Samples()[^1], OnSample);

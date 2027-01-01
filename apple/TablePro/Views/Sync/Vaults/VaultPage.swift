@@ -219,7 +219,8 @@ private struct VaultContent: View {
                         keys: keys.snapshot?.member(member.person.account),
                         teamName: model.team.name,
                         vaultHasKey: vault.hasKey,
-                        readerOpensIt: keys.snapshot?.holder == true
+                        readerOpensIt: keys.snapshot?.holder == true,
+                        keysOnTheWay: model.waitsForKeys(of: member.person.account)
                     )
                 ) {
                     if let member = keys.snapshot?.member(member.person.account) {
@@ -399,17 +400,21 @@ private struct VaultPresentations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $keys.sheet) { sheet in
+            .sheet(item: $keys.sheet, onDismiss: { model.endComparison() }) { sheet in
                 switch sheet {
                 case .confirm(let member):
-                    TeamMemberConfirmSheet(model: keys, member: member, opensLibrary: true)
+                    TeamMemberConfirmSheet(model: keys, member: member, opensLibrary: true) {
+                        await model.wordsMatched(member.account)
+                    }
                 case .keyChange(let member):
                     TeamKeyChangeSheet(
                         model: keys,
                         member: member,
                         opensLibrary: true,
                         allowsUncompared: !model.mustCompare(member.account)
-                    )
+                    ) {
+                        await model.wordsMatched(member.account)
+                    }
                 case .heldRestart:
                     TeamRestartHeldSheet(model: keys)
                 case .ownWords:

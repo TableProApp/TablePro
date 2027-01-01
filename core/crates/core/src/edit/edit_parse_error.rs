@@ -33,6 +33,8 @@ pub enum EditParseError {
     InvalidJson(#[source] JsonTextError),
     #[error("enter a date as YYYY-MM-DD")]
     InvalidDate,
+    #[error("this date is outside the range the column can hold")]
+    DateOutOfRange,
     #[error("enter a time as HH:MM:SS")]
     InvalidTime,
     #[error("this time is outside the range the column can hold")]
@@ -96,6 +98,7 @@ impl EditParseError {
             Self::InvalidUuid => "edit.invalid_uuid",
             Self::InvalidJson(_) => "edit.invalid_json",
             Self::InvalidDate => "edit.invalid_date",
+            Self::DateOutOfRange => "edit.date_out_of_range",
             Self::InvalidTime => "edit.invalid_time",
             Self::TimeOutOfRange => "edit.time_out_of_range",
             Self::InvalidTimestamp => "edit.invalid_timestamp",

@@ -205,7 +205,7 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
     public Task AccountWordsDifferAsync(string account, string identityKey) =>
         sync.AccountWordsDifferAsync(account, identityKey);
 
-    public Task<KeyChange?> GetKeyChangeAsync(string account) => sync.GetKeyChangeAsync(account);
+    public Task<KeyChange?> GetKeyChangeAsync(string account, ShownAs? shownAs) => sync.GetKeyChangeAsync(account, shownAs);
 
     public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared, ShownAs shownAs) =>
         sync.AcceptKeyChangeAsync(account, offeredIdentityKey, compared, shownAs);
@@ -216,7 +216,8 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task<TeamVaultList> GetTeamVaultsAsync(string team) => sync.GetTeamVaultsAsync(team);
 
-    public Task<string> MakeVaultAsync(string team, string name) => sync.MakeVaultAsync(team, name);
+    public Task<string> MakeVaultAsync(string team, string name, VaultPerson? owner) =>
+        sync.MakeVaultAsync(team, name, owner);
 
     public Task RenameVaultAsync(string vault, string name) => sync.RenameVaultAsync(vault, name);
 
@@ -235,14 +236,18 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task<VaultKey?> GetVaultKeyAsync(string vault) => sync.GetVaultKeyAsync(vault);
 
-    public Task<VaultKey> RequestVaultKeyAsync(string vault) => sync.RequestVaultKeyAsync(vault);
+    public Task<VaultKey> RequestVaultKeyAsync(string vault, VaultPerson? owner) =>
+        sync.RequestVaultKeyAsync(vault, owner);
 
     public Task<ItemHistoryAccess> GetItemHistoryAccessAsync(string vault) => sync.GetItemHistoryAccessAsync(vault);
 
     public Task<ItemHistory> GetItemVersionsAsync(string vault, TeamItemRef item) => sync.GetItemVersionsAsync(vault, item);
 
-    public Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest) =>
-        sync.RestoreItemVersionAsync(vault, item, digest);
+    public Task<TeamPublish> RestoreItemVersionAsync(
+        string vault,
+        TeamItemRef item,
+        string digest,
+        string? currentDigest) => sync.RestoreItemVersionAsync(vault, item, digest, currentDigest);
 
     public Task ClearItemHistoryAsync(string vault, TeamItemRef item) => sync.ClearItemHistoryAsync(vault, item);
 

@@ -45,13 +45,15 @@ pub fn parse_edit_text_with(
             });
             return match kept {
                 Some(read) => Ok(CellInput::Value(read.clone())),
-                None => parse_array(input, &column.column_type, array).map(CellInput::Value),
+                None => parse_array(input, &column.column_type, array, dialect).map(CellInput::Value),
             };
         }
         if let Some(value) = read.and_then(|read| parse_as_read(input, read, &column.column_type)) {
             return Ok(CellInput::Value(value));
         }
-        return parse_literal_text(input, &column.column_type).map(CellInput::Value);
+        let value = parse_literal_text(input, &column.column_type)?;
+        refuse_misfit(&value, &column.column_type, dialect)?;
+        return Ok(CellInput::Value(value));
     }
     match empty_input_meaning(column, context) {
         EmptyInputMeaning::EmptyText => Ok(CellInput::Value(Value::Text(String::new()))),
@@ -61,14 +63,26 @@ pub fn parse_edit_text_with(
     }
 }
 
-fn parse_array(input: &str, column: &ColumnType, array: &dyn ArrayTextDialect) -> Result<Value, EditParseError> {
+fn refuse_misfit(value: &Value, column: &ColumnType, dialect: Option<&dyn SqlDialect>) -> Result<(), EditParseError> {
+    dialect.map_or(Ok(()), |dialect| dialect.refuse_misfit(value, column))
+}
+
+fn parse_array(
+    input: &str,
+    column: &ColumnType,
+    array: &dyn ArrayTextDialect,
+    dialect: Option<&dyn SqlDialect>,
+) -> Result<Value, EditParseError> {
     let Some(copied @ Value::Array(elements)) = &array_from_json(input, column) else {
-        return array.read_array(input, column);
+        let read = array.read_array(input, column)?;
+        refuse_misfit(&read, column, dialect)?;
+        return Ok(read);
     };
     let text = array
         .format_array(elements, column)
         .map_err(|_| EditParseError::NotEditable(ReadOnlyReason::Composite))?;
-    array.read_array(&text, column)?;
+    // A copy can hold a date as text, so the check takes what the text reads as.
+    refuse_misfit(&array.read_array(&text, column)?, column, dialect)?;
     Ok(copied.clone())
 }
 
@@ -257,6 +271,18 @@ mod tests {
     fn typed_array(input: &str, column: &ColumnInfo, read: Option<&Value>) -> Result<CellInput, EditParseError> {
         let dialect = TestDialect::default().with_array_text();
         parse_edit_text_with(input, column, EditContext::UpdateRow, read, Some(&dialect))
+    }
+
+    #[test]
+    fn a_value_the_engine_would_store_as_another_one_is_refused() {
+        let dialect = TestDialect::default().holding_dates_from(1970);
+        let typed = |input: &str| {
+            let day = column(ColumnKind::Date, true);
+            parse_edit_text_with(input, &day, EditContext::UpdateRow, None, Some(&dialect))
+        };
+
+        assert_eq!(typed("1969-12-31"), Err(EditParseError::DateOutOfRange));
+        assert!(matches!(typed("1970-01-01"), Ok(CellInput::Value(Value::Date(_)))));
     }
 
     #[test]

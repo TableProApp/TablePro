@@ -33,6 +33,11 @@ impl SqlGrammar {
         classify_for_history(self, self.credential_rules(), sql)
     }
 
+    // Whether the text of a plan of this engine may be kept beside the history.
+    pub fn plan_recording(self, plan: &str) -> HistoryRecording {
+        super::plan_credentials::plan_recording(self, self.credential_rules(), plan)
+    }
+
     // The engines whose language is not SQL carry a secret in a command's arguments, which their own module reads
     // (`classify_for_history` dispatches to it), so the rules here are never consulted for them.
     const fn credential_rules(self) -> &'static CredentialRules {

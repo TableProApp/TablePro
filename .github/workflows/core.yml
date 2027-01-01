@@ -137,6 +137,33 @@ jobs:
         run: |
           cargo check --locked --target "$TARGET" -p tablepro-ffi ${FFI_NO_DEFAULT_FEATURES:+--no-default-features} \
             --features "tablepro-ffi/terminal$FFI_FEATURES"
+      # Windows writes no dump for a process that inherits Git Bash's error mode, so cargo starts each test through a
+      # runner that resets it.
+      - name: Keep crash dumps
+        if: runner.os == 'Windows'
+        env:
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          mkdir -p "$RUNNER_TEMP/crash-dumps"
+          key='HKLM\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          reg add "$key" /v DumpFolder /t REG_EXPAND_SZ /d "$RUNNER_TEMP\crash-dumps" /f
+          reg add "$key" /v DumpType /t REG_DWORD /d 2 /f
+          reg add "$key" /v DumpCount /t REG_DWORD /d 4 /f
+          cat > "$RUNNER_TEMP/run-test.rs" <<'RUST'
+          unsafe extern "system" {
+              fn SetErrorMode(mode: u32) -> u32;
+          }
+
+          fn main() {
+              unsafe { SetErrorMode(0) };
+              let mut arguments = std::env::args_os().skip(1);
+              let test = arguments.next().expect("cargo names the test");
+              let status = std::process::Command::new(test).args(arguments).status().expect("the test starts");
+              std::process::exit(status.code().unwrap_or(1));
+          }
+          RUST
+          rustc --edition 2024 -o "$RUNNER_TEMP/run-test.exe" "$RUNNER_TEMP/run-test.rs"
+          printf 'CARGO_TARGET_%s_RUNNER=%s\\run-test.exe\n' "$(tr a-z- A-Z_ <<< "$TARGET")" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       # Creating and replacing a file differ per platform: Windows refuses a rename onto a file another handle holds.
       - name: SQLite file opens
         run: cargo test --locked --target "$TARGET" -p tablepro-driver-sqlite --lib --test integration
@@ -213,6 +240,27 @@ jobs:
       - name: Swift binding tests
         if: ${{ !cancelled() && matrix.swift }}
         run: swift test --package-path apple/Packages/TableProFFI
+      # Windows dumps every program that crashes, and the runner's own hold the job's token, so only the tests' go up.
+      - name: Collect the crashed tests
+        if: failure() && runner.os == 'Windows'
+        run: |
+          mkdir -p "$RUNNER_TEMP/crashed-tests"
+          for dump in "$RUNNER_TEMP"/crash-dumps/*.exe.*.dmp; do
+            [ -e "$dump" ] || continue
+            test=$(basename "$dump")
+            test=${test%.exe.*}
+            [ -n "$(find "target/$TARGET" -name "$test.exe" -print -quit)" ] || continue
+            find "target/$TARGET" \( -name "$test.exe" -o -name "$test.pdb" \) -exec cp {} "$RUNNER_TEMP/crashed-tests" \;
+            mv "$dump" "$RUNNER_TEMP/crashed-tests"
+          done
+      - name: Keep the crash dumps and their tests
+        if: failure() && runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: core-crashes-${{ matrix.target }}
+          path: ${{ runner.temp }}/crashed-tests
+          if-no-files-found: ignore
+          retention-days: 14
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: ${{ !cancelled() && matrix.swift }}
         with:
