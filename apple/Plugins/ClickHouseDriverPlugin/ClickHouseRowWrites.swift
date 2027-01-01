@@ -284,7 +284,8 @@ nonisolated extension ClickHouseRowWrites {
             )
         }
 
-        // The grid read every value as the server's text, and a JSON value or a NaN compares equal only as text. The
+        // The grid read every value as the server's text, and a JSON value, a NaN or a Variant compares equal only as
+        // text. The
         // server takes `toString` of a DateTime for ascending even where the clock goes back, and then skips granules
         // that hold a match (measured on 24.8, 25.8 and 26.3). `concat` keeps it away from the sorting key.
         func loadedForm(of column: String) -> String {
@@ -318,8 +319,9 @@ nonisolated extension ClickHouseRowWrites {
             type.hasPrefix("AggregateFunction(")
         }
 
-        static func matchesAsText(_ type: String) -> Bool {
-            isDocument(type) || type == "BFloat16" || ClickHouseCellType(type, server: nil).holdsFloats
+        static func matchesAsText(_ name: String) -> Bool {
+            let type = ClickHouseCellType(name, server: nil)
+            return isDocument(name) || name == "BFloat16" || type.holdsFloats || type.holdsGuessedTypes
         }
 
         static func isDocument(_ type: String) -> Bool {

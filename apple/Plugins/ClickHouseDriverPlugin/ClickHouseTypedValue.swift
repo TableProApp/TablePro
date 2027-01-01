@@ -32,16 +32,18 @@ nonisolated struct ClickHouseTypedValue {
         } else if type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) {
             // Before 26.7 a cast reads some floats as the one next to them, as `1.66`.
             self.init(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")
+        } else if case .map = type.kind {
+            // ClickHouse casts no String to a Map, which an UPDATE needs, but does to an array of them.
+            let list = ClickHousePluginDriver.escapeStringLiteral("Array(\(sent.readAs ?? type.name))")
+            self.init(.text("[\(sent.text)]"), sql: "CAST(?, '\(list)')[1]")
+        } else if let readAs = sent.readAs {
+            self.init(value, sql: "CAST(?, '\(ClickHousePluginDriver.escapeStringLiteral(readAs))')")
         } else if type.isNullable, type.name != "String" {
             // Into a Nullable type the server casts text it cannot read as NULL. Into the type inside, it fails.
             self.init(value, sql: "CAST(? AS \(type.name))")
-        } else if type.isDynamic {
+        } else if case .dynamic = type.kind {
             // INSERT data for a Dynamic is read as text, which a bare `{p1:String}` is too.
             self.init(value, sql: "CAST(? AS String)")
-        } else if case .map = type.kind {
-            // ClickHouse casts no String to a Map, which an UPDATE needs, but does to an array of them.
-            let list = ClickHousePluginDriver.escapeStringLiteral("Array(\(type.name))")
-            self.init(.text("[\(sent.text)]"), sql: "CAST(?, '\(list)')[1]")
         } else {
             self.init(value)
         }

@@ -87,9 +87,6 @@ nonisolated enum ClickHouseTimeText: Equatable {
         if let parts = text.wholeMatch(of: #/([A-Za-z]{3} [A-Za-z]{3} +\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})/#)?.output {
             return isReadable("\(parts.1) \(parts.3) \(parts.2)", in: moment)
         }
-        // 26.3 reads the first three letters of a month and skips the rest, so `marraskuu` is March.
-        let months = #/jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?/#
-        let weekdays = #/mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?/#
         let worded = Regex {
             Optionally { weekdays; #/,? +/# }
             ChoiceOf {
@@ -128,8 +125,68 @@ nonisolated enum ClickHouseTimeText: Equatable {
             && ClickHouseCellValue.fitsClock(match.output.1, hours: match.output.2 == nil ? 0...23 : 1...12, fractionDigits: fractionDigits)
     }
 
+    // 26.3 reads the first three letters of a month and skips the rest, so `marraskuu` is March.
+    private static var months: Regex<Substring> {
+        #/jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?/#
+    }
+
+    private static var weekdays: Regex<Substring> {
+        #/mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?/#
+    }
+
     private static func isDigits(_ text: Substring) -> Bool {
         !text.isEmpty && text.utf8.allSatisfy { (0x30...0x39).contains($0) }
+    }
+}
+
+// In a Variant or a Dynamic, where text need not be a time.
+nonisolated extension ClickHouseTimeText {
+    // A real day or time of this type, written as the server prints it.
+    static func printed(_ text: String, _ type: ClickHouseCellType) -> String? {
+        switch type.kind {
+        case .date(let range):
+            return text.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) == nil ? nil : date(text, in: range)
+        case .moment(let moment):
+            guard text.wholeMatch(of: #/\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2}(?:\.\d+)?)?/#) != nil,
+                  case .canonical(let time) = ClickHouseTimeText(text, in: moment) else { return nil }
+            return time
+        default:
+            return nil
+        }
+    }
+
+    // The server makes it a Date, a DateTime or a DateTime64(9), and prints each as it was written.
+    static func isPrintedByDynamic(_ text: String) -> Bool {
+        guard let parts = text.wholeMatch(of: #/\d{4}-\d{2}-\d{2}( \d{2}:\d{2}:\d{2}(\.\d{9})?)?/#)?.output else { return false }
+        let days = parts.1 == nil ? "1970-01-01"..."2149-06-06"
+            : parts.2 == nil ? "1970-01-02"..."2106-02-06" : "1900-01-01"..."2262-04-10"
+        return ClickHouseTimeText(text, in: ClickHouseCellType.Moment(days: days, fractionDigits: 9)) != nil
+    }
+
+    // A Date is read with its year first, and a DateTime from as little as `5` or `may`.
+    static func mayBeTime(_ text: String, _ type: ClickHouseCellType) -> Bool {
+        switch type.kind {
+        case .date: text.utf8.count > 5 && isDigits(text.prefix(4)) && isMadeOfTimes(text)
+        case .moment: isMadeOfTimes(text) && (text.contains(where: \.isNumber) || text.contains(months.ignoresCase()))
+        default: false
+        }
+    }
+
+    // For a Dynamic the server wants a whole day: two separators, or a month in words.
+    static func mayBeDay(_ text: String) -> Bool {
+        guard isMadeOfTimes(text) else { return false }
+        let numbers = text.split { !$0.isNumber }.count
+        return text.filter { "-/".contains($0) }.count > 1 || (numbers > 1 && text.contains(months.ignoresCase()))
+    }
+
+    // `5 items` and `2024 budget` are not.
+    private static func isMadeOfTimes(_ text: String) -> Bool {
+        let shape = Regex {
+            OneOrMore {
+                ChoiceOf { months; weekdays; #/am|pm|utc|gmt|msk|msd|[tz]|[\d\s\-\/.:,+]/# }
+            }
+        }
+        return text.utf8.count <= 100 && text.wholeMatch(of: shape.ignoresCase()) != nil
     }
 }
 

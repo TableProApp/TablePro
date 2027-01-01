@@ -262,6 +262,18 @@ struct ClickHouseDMLStatementTests {
         #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE `id` = ? AND toString(`name`) = ? LIMIT 2")
     }
 
+    // `v = '2024-02-30'` reads the text as March 1.
+    @Test("A row holding a Variant or a Dynamic is found by its text", arguments: [
+        "Variant(Date, String)", "Array(Dynamic)", "Map(String, Dynamic)", "Tuple(a UInt8, b Variant(Date, String))"
+    ])
+    func guessedTypesAreMatchedAsText(type: String) throws {
+        let write = try #require(try writes(
+            [delete(row: 0, original: ["1", "2024-02-30"])], deleted: [0], types: ["name": type]
+        )?.first)
+
+        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE `id` = ? AND toString(`name`) = ? LIMIT 2")
+    }
+
     // Measured on 25.8: toString of a column equals toString(CAST(text AS its type)) whatever spelling the text has.
     @Test("A JSON edit is checked against the value as the server stores it")
     func jsonCheckNormalizes() throws {

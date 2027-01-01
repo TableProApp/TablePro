@@ -244,6 +244,39 @@
       "edit": {"text": "[[3,4],NULL,'b,]']", "cell": "[[3,4],NULL,'b,]']"}
     },
     {
+      "type": "Variant(Date, String)",
+      "covers": [],
+      "values": [{"sql": "'2024-01-05'::Date", "cell": "2024-01-05"}, {"sql": "'5 items'", "cell": "5 items"}],
+      "edit": {"text": "2024-02-30", "cell": "2024-02-30"},
+      "known": {"sql": {"defect": "a SQL export does not say that the value is a String, so loading it guesses a date", "matches": "the replayed dump reads"}}
+    },
+    {
+      "type": "Variant(DateTime, String)",
+      "covers": [],
+      "values": [{"sql": "'2024-01-05 10:00:00'::DateTime", "cell": "2024-01-05 10:00:00"}],
+      "edit": {"text": "may", "cell": "may"},
+      "skip": {"sql": "a SQL export does not say that the value is a String, and 26.8 reads it as May 1"}
+    },
+    {
+      "type": "Array(Variant(DateTime, String))",
+      "covers": [],
+      "values": [{"sql": "['2024-01-05 10:00:00'::DateTime, 'x']", "cell": "['2024-01-05 10:00:00','x']"}],
+      "edit": {"text": "['1/5/2024','2024-02-30']", "cell": "['1/5/2024','2024-02-30']"},
+      "refuse": ["['2024-01-05 10:00:00','2024-02-30']"],
+      "known": {"sql": {"defect": "a SQL export does not say that the value is a String, so loading it guesses a date", "matches": "the replayed dump reads"}}
+    },
+    {
+      "type": "Array(Dynamic)",
+      "covers": [],
+      "values": [
+        {"sql": "['2024-02-28', '7']::Array(String)", "cell": "['2024-02-28','7']"},
+        {"sql": "CAST('[\\'2024-01-05\\',7]' AS Array(Dynamic))", "cell": "['2024-01-05',7]"}
+      ],
+      "edit": {"text": "['2024-02-30','x']", "cell": "['2024-02-30','x']"},
+      "refuse": ["['2024-02-30',7]"],
+      "known": {"sql": {"defect": "a SQL export does not say that the value is a String, so loading it guesses a date", "matches": "the replayed dump reads"}}
+    },
+    {
       "type": "UUID",
       "values": [{"sql": "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'", "cell": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"}],
       "edit": {"text": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12", "cell": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12"},

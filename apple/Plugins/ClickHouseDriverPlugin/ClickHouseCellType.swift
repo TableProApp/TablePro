@@ -18,6 +18,8 @@ nonisolated struct ClickHouseCellType {
         case array(ClickHouseCellType)
         case map(ClickHouseCellType, ClickHouseCellType)
         case tuple([ClickHouseCellType])
+        case variant([ClickHouseCellType])
+        case dynamic
         case other
     }
 
@@ -29,9 +31,12 @@ nonisolated struct ClickHouseCellType {
         var zone: TimeZone?
     }
 
+    // As the table has it, and without the wrappers.
+    let declared: String
     let name: String
     let isNullable: Bool
     let kind: Kind
+    let insertsTypesInMaps: Bool
 
     init(_ declared: String, server: ClickHouseServerVersion?) {
         var name = declared.trimmingCharacters(in: .whitespaces)
@@ -41,27 +46,45 @@ nonisolated struct ClickHouseCellType {
             isNullable = isNullable || wrapper == "Nullable"
             name = inner
         }
+        self.declared = declared
         self.name = name
         self.isNullable = isNullable
         kind = Self.kind(of: name, server: server)
-    }
-
-    var isOther: Bool {
-        if case .other = kind { true } else { false }
+        insertsTypesInMaps = server?.isAtLeast(major: 26, minor: 8) ?? true
     }
 
     // In a list. A Variant and a Dynamic hold NULL without a Nullable.
     var takesNull: Bool {
-        isNullable || name.hasPrefix("Variant(") || isDynamic
+        switch kind {
+        case .variant, .dynamic: true
+        default: isNullable
+        }
     }
 
-    var isDynamic: Bool { name == "Dynamic" || name.hasPrefix("Dynamic(") }
+    // Its values may be lists, which the type does not tell.
+    var isOpen: Bool {
+        switch kind {
+        case .variant, .dynamic, .other: true
+        default: false
+        }
+    }
 
     var holdsFloats: Bool {
         switch kind {
         case .float: true
         case .array(let element): element.holdsFloats
         case .tuple(let fields): !fields.isEmpty && fields.allSatisfy(\.holdsFloats)
+        default: false
+        }
+    }
+
+    // A Variant or a Dynamic, whose type the server picks from the text.
+    var holdsGuessedTypes: Bool {
+        switch kind {
+        case .variant, .dynamic: true
+        case .array(let element): element.holdsGuessedTypes
+        case .map(let key, let value): key.holdsGuessedTypes || value.holdsGuessedTypes
+        case .tuple(let fields): fields.contains(where: \.holdsGuessedTypes)
         default: false
         }
     }
@@ -116,6 +139,8 @@ nonisolated struct ClickHouseCellType {
         case "Array": return arguments.first.map { .array(inner($0)) } ?? .other
         case "Map": return arguments.count == 2 ? .map(inner(arguments[0]), inner(arguments[1])) : .other
         case "Tuple": return .tuple(arguments.map { inner(withoutFieldName($0)) })
+        case "Variant": return .variant(arguments.map(inner))
+        case "Dynamic": return .dynamic
         case "Nested": return .array(inner("Tuple(\(arguments.joined(separator: ", ")))"))
         case "Point": return .tuple([inner("Float64"), inner("Float64")])
         case "Ring", "LineString": return .array(inner("Point"))

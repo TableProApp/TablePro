@@ -18,8 +18,26 @@ nonisolated enum ClickHouseCellValue {
     indirect enum Item {
         // In a list with the range it is written at, quotes included.
         case text(String, at: Range<String.Index>? = nil)
+        // A list in a Variant or a Dynamic, which the server prints without quotes.
+        case open(String, at: Range<String.Index>? = nil)
         case null
         case list([Item])
+    }
+
+    // The times to put into the text, and what the values of its open types need.
+    private struct Found {
+        let source: String
+        let isInVariant: Bool
+        var times: [(text: String, at: Range<String.Index>?)] = []
+        var open = ClickHouseOpenValue()
+
+        func isWord(_ range: Range<String.Index>?) -> Bool {
+            range.map { source[$0].first != "'" } ?? false
+        }
+
+        mutating func add(_ time: String, at range: Range<String.Index>?, isList: Bool = false) {
+            times.append((range == nil || isList ? time : "'\(time)'", range))
+        }
     }
 
     static func item(_ text: String, of type: ClickHouseCellType) -> Item? {
@@ -27,6 +45,8 @@ nonisolated enum ClickHouseCellValue {
         case .array, .tuple, .map:
             var reader = Reader(text)
             return reader.whole(of: type)
+        case .variant where text.first.map("[({".contains) == true:
+            return .open(text)
         default:
             return .text(text)
         }
@@ -37,52 +57,68 @@ nonisolated enum ClickHouseCellValue {
     static func sent(
         _ text: String,
         as item: Item,
-        of type: ClickHouseCellType
-    ) throws(Misfit) -> (text: String, isBestEffort: Bool) {
+        of type: ClickHouseCellType,
+        isInVariant: Bool = false
+    ) throws(Misfit) -> (text: String, isBestEffort: Bool, readAs: String?) {
         if case .text(let value, _) = item, case .moment(let moment) = type.kind {
             let trimmed = value.trimmingCharacters(in: .whitespaces)
             switch ClickHouseTimeText(trimmed, in: moment) {
-            case .canonical(let time): return (time, false)
-            case .bestEffort(let time): return (time, true)
+            case .canonical(let time): return (time, false, nil)
+            case .bestEffort(let time): return (time, true, nil)
             case nil: throw Misfit(value: trimmed, typeName: type.name)
             }
         }
-        var times: [(text: String, at: Range<String.Index>?)] = []
-        try check(item, of: type, times: &times)
-        if case .text = item { return (times.first?.text ?? text, false) }
+        var found = Found(source: text, isInVariant: isInVariant)
+        try check(item, of: type, &found)
+        let readAs = try found.open.readAs(type)
+        switch item {
+        case .text, .open: return (found.times.first?.text ?? text, false, readAs)
+        case .null, .list: break
+        }
         var sent = ""
         var end = text.startIndex
-        for case (let time, let range?) in times {
-            sent += "\(text[end..<range.lowerBound])'\(time)'"
+        for case (let time, let range?) in found.times {
+            sent += text[end..<range.lowerBound] + time
             end = range.upperBound
         }
-        return (sent + text[end...], false)
+        return (sent + text[end...], false, readAs)
     }
 
     private static func check(
         _ item: Item,
         of type: ClickHouseCellType,
-        times: inout [(text: String, at: Range<String.Index>?)]
+        _ found: inout Found
     ) throws(Misfit) {
         switch (item, type.kind) {
         case (.null, _):
             guard type.takesNull else { throw Misfit(value: "NULL", typeName: type.name) }
         case (.list(let items), .array(let element)):
-            for item in items { try check(item, of: element, times: &times) }
+            for item in items { try check(item, of: element, &found) }
         case (.list(let items), .tuple(let fields)):
-            for (item, field) in zip(items, fields) { try check(item, of: field, times: &times) }
+            for (item, field) in zip(items, fields) { try check(item, of: field, &found) }
         case (.list(let items), .map(let key, let value)):
             for (index, item) in items.enumerated() {
-                try check(item, of: index.isMultiple(of: 2) ? key : value, times: &times)
+                try check(item, of: index.isMultiple(of: 2) ? key : value, &found)
             }
+        case (.text(let text, let range), .variant(let types)):
+            let time = try found.open.addVariant(text, isList: false, isWord: found.isWord(range), type, types)
+            if let time { found.add(time, at: range) }
+        case (.open(let text, let range), .variant(let types)):
+            let list = try found.open.addVariant(text, isList: true, isWord: false, type, types)
+            if let list { found.add(list, at: range, isList: true) }
+        // A Dynamic column of its own is cast from a String, which keeps its text.
+        case (.text(let text, let range?), .dynamic):
+            found.open.addDynamic(text, isList: false, isWord: found.isWord(range), type)
+        case (.open(let text, _), .dynamic):
+            found.open.addDynamic(text, isList: true, isWord: false, type)
         case (.text(let text, let range), _):
             let trimmed = text.trimmingCharacters(in: .whitespaces)
-            if let time = time(trimmed, type.kind) {
-                times.append((time, range))
+            if let time = found.isInVariant ? ClickHouseTimeText.printed(text, type) : time(trimmed, type.kind) {
+                found.add(time, at: range)
             } else if !fits(trimmed, type.kind) {
                 throw Misfit(value: trimmed, typeName: type.name)
             }
-        case (.list, _):
+        case (.list, _), (.open, _):
             break
         }
     }
@@ -131,7 +167,7 @@ nonisolated enum ClickHouseCellValue {
         case .date, .moment: false
         case .duration(let digits): fitsDuration(text, fractionDigits: digits)
         case .uuid: fitsUUID(text)
-        case .array, .tuple, .map, .other: true
+        case .array, .tuple, .map, .variant, .dynamic, .other: true
         }
     }
 
@@ -222,10 +258,13 @@ nonisolated private extension ClickHouseCellValue {
                 return list(from: "(", to: ")") { $0 < fields.count ? fields[$0] : nil }
             default:
                 let start = rest.startIndex
-                let isOpen = type.isOther && rest.first.map("[({".unicodeScalars.contains) == true
+                let isOpen = type.isOpen && rest.first.map("[({".unicodeScalars.contains) == true
                 guard let item = isOpen ? nested() : take("'") ? string() : word() else { return nil }
-                guard case .text(let text, _) = item else { return item }
-                return .text(text, at: start..<rest.startIndex)
+                switch item {
+                case .text(let text, _): return .text(text, at: start..<rest.startIndex)
+                case .open(let text, _): return .open(text, at: start..<rest.startIndex)
+                case .null, .list: return item
+                }
             }
         }
 
@@ -270,7 +309,7 @@ nonisolated private extension ClickHouseCellValue {
                 case "{" where quote == nil: open.append("}")
                 case "]" where quote == nil, ")" where quote == nil, "}" where quote == nil:
                     guard open.popLast() == scalar else { return nil }
-                    if open.isEmpty { return .text(String(text)) }
+                    if open.isEmpty { return .open(String(text)) }
                 default:
                     break
                 }

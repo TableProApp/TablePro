@@ -278,6 +278,96 @@ struct ClickHouseCellValueTests {
         #expect(sent(text, type, server: "26.3.1")?.parameter == .text(type.hasPrefix("Map") ? "[\(text)]" : text))
     }
 
+    // The server takes text for a date where it can: 2024-02-30 is March 1, and on 26.8 `may` and `5` are days too.
+    @Test("Text in a Variant with a date is stored as text unless it is a real day", arguments: ["26.3.1", "26.8.1"])
+    func variantTimes(server: String) {
+        let date = "Variant(Date, LowCardinality(String), UInt8)"
+        let time = "Variant(DateTime('UTC'), String)"
+        for (type, texts) in [
+            (date, ["2024-02-30", "20240105", "2024/01/05", "1960-01-01", "2024-01-05 x", "5 items", "7", ""]),
+            (time, ["2024-02-30", "1/5/2024", "5", "may", "2024", "1700000000", "2024-01-05 25:00:00", "2024-01-05 10:00:00.5", "2024 budget"]),
+            ("Variant(DateTime64(3), String)", ["", "2024-01-05T10:00:00Z"])
+        ] {
+            let plain = type == date ? "Variant(LowCardinality(String), UInt8)" : "Variant(String)"
+            for text in texts {
+                let sent = sent(text, type, server: server)
+                #expect(sent?.sql == "CAST(?, '\(plain)')", "\(text) in \(type)")
+                #expect(sent?.parameter == .text(text))
+            }
+        }
+        for (type, text, form) in [
+            (date, "2024-01-05", "2024-01-05"), (time, "2024-01-05", "2024-01-05 00:00:00"),
+            ("Variant(DateTime64(3), String)", "1960-01-01 10:00:00.500", "1960-01-01 10:00:00.5")
+        ] {
+            #expect(sent(text, type, server: server)?.sql == "?")
+            #expect(sent(text, type, server: server)?.parameter == .text(form))
+        }
+        #expect(misfit("2024-02-30", "Variant(Date)", server: server) == "2024-02-30")
+    }
+
+    @Test("A Variant in a list is read without its dates where no element is one", arguments: [
+        ("['2024-02-30',7,NULL]", "Array(Variant(Date, String, UInt8))", "CAST(?, 'Array(Variant(String, UInt8))')"),
+        ("['may','5']", "Array(Variant(DateTime, String))", "CAST(?, 'Array(Variant(String))')"),
+        ("{'a':'1/5/2024'}", "Map(String, Variant(DateTime, String))", "CAST(?, 'Array(Map(String, Variant(String)))')[1]"),
+        ("(1,'2024-02-30')", "Tuple(a Nullable(UInt8), b Variant(Date, String))", "CAST(?, 'Tuple(Nullable(UInt8), Variant(String))')"),
+        ("['2024-01-05','5 items','marble','2024 budget']", "Array(Variant(Date, String))", "?"),
+        ("['2024-01-05 10:00:00','5 items','marble','sun']", "Array(Variant(DateTime, String))", "?"),
+        ("[]", "Array(Variant(Date, String))", "?"),
+        ("['a',7]", "Array(Variant(String, UInt8))", "?"),
+        ("[['2024-01-05'],'x']", "Array(Variant(Array(Date), String))", "?"),
+        ("[[20240105],'x']", "Array(Variant(Array(Date), Array(UInt32), String))", "CAST(?, 'Array(Variant(Array(UInt32), String))')"),
+        ("[[1],'x']", "Array(Variant(Array(Date), Array(UInt8), String))", "CAST(?, 'Array(Variant(Array(UInt8), String))')")
+    ])
+    func variantsInLists(text: String, type: String, sql: String) {
+        let sent = sent(text, type, server: "26.8.1")
+        #expect(sent?.sql == sql)
+        #expect(sent?.parameter == .text(type.hasPrefix("Map") ? "[\(text)]" : text))
+    }
+
+    @Test("Text that may be read as a date is refused beside a real one", arguments: [
+        ("['2024-01-05','2024-02-30']", "Array(Variant(Date, String))", "2024-02-30"),
+        ("['2024-01-05 10:00:00','5']", "Array(Variant(DateTime, String))", "5"),
+        ("{'a':'2024-01-05 10:00:00','b':'may'}", "Map(String, Variant(DateTime, String))", "may"),
+        ("['2024-02-30',7]", "Array(Dynamic)", "2024-02-30"),
+        ("{'a':'1/5/2024','b':7}", "Map(String, Dynamic)", "1/5/2024"),
+        ("{'a':{'k':'2024-02-30'}}", "Map(String, Dynamic)", "2024-02-30"),
+        ("[['5 Jan 2024']]", "Array(Dynamic)", "5 Jan 2024")
+    ])
+    func unsureBesideTimes(text: String, type: String, refused: String) {
+        #expect(misfit(text, type) == refused)
+    }
+
+    @Test("A Dynamic in a list is read as text where the server would change a date", arguments: [
+        ("['2024-02-30',NULL]", "Array(Dynamic)", "CAST(?, 'Array(Nullable(String))')"),
+        ("{'a':'1/5/2024'}", "Map(String, Dynamic)", "CAST(?, 'Array(Map(String, Nullable(String)))')[1]"),
+        ("('1960-01-01',1)", "Tuple(Dynamic(max_types=4), UInt8)", "CAST(?, 'Tuple(Nullable(String), UInt8)')"),
+        ("['2024-01-05 25:00:00']", "Array(Dynamic)", "CAST(?, 'Array(Nullable(String))')"),
+        ("['2024-01-05 10:00:00.5']", "Array(Dynamic)", "CAST(?, 'Array(Nullable(String))')"),
+        ("['2024-01-05','2024-01-05 10:00:00','2024-01-05 10:00:00.500000000',7]", "Array(Dynamic)", "?"),
+        ("['12','10:30','may','5 items','2024-01 plan','192.168.1.1','555 1234 5678',7]", "Array(Dynamic)", "?"),
+        ("{'a':'2024-01-05','b':7}", "Map(String, Dynamic)", "CAST(?, 'Array(Map(String, Dynamic))')[1]")
+    ])
+    func dynamicTimes(text: String, type: String, sql: String) {
+        #expect(sent(text, type, server: "26.8.1")?.sql == sql)
+    }
+
+    // An INSERT of a map keeps no types there: a day is stored as 19727, and 7 beside a Date as 1970-01-08.
+    @Test("Before 26.8 a day in a Map of Dynamic is text, and no other value is beside it")
+    func olderMaps() {
+        let text = sent("{'a':'2024-01-05'}", "Map(String, Dynamic)", server: "26.3.1")
+        #expect(text?.sql == "CAST(?, 'Array(Map(String, Nullable(String)))')[1]")
+        for (text, type, refused) in [
+            ("{'a':'2024-01-05','b':7}", "Map(String, Dynamic)", "2024-01-05"),
+            ("{'a':['2024-01-05']}", "Map(String, Dynamic)", "2024-01-05"),
+            ("{'a':7}", "Map(String, Variant(Date, UInt8))", "7"),
+            ("{'a':'x','b':7}", "Map(String, Variant(DateTime, String, UInt8))", "7")
+        ] {
+            #expect(misfit(text, type, server: "26.3.1") == refused, "\(text)")
+            #expect(misfit(text, type, server: "26.8.1") == nil, "\(text)")
+        }
+        #expect(misfit("{'a':7}", "Map(String, Variant(DateTime64(3), UInt8))", server: "26.3.1") == nil)
+    }
+
     // INSERT data for a Dynamic is read as text, so a bare `{p1:String}` is what was stored.
     @Test("A value for a Dynamic column is sent in a cast", arguments: ["Dynamic", "Dynamic(max_types=4)"])
     func dynamicIsCast(type: String) {
