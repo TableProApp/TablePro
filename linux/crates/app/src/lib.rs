@@ -76,23 +76,27 @@ pub fn run(args: Vec<OsString>) -> Result<glib::ExitCode, StartupError> {
 
 fn build_registry() -> DriverRegistry {
     let mut r = DriverRegistry::new();
-    // The engines the shipped app can't validate: the cloud ones no one here can open without a live account, and Neo4j,
-    // a scaffold that can't connect until the core gains a graph model (core ADR 0165).
+    // The engines the shipped app can't validate (core ADR 0165): the cloud ones no one here can open without a live
+    // account, Neo4j, a scaffold that can't connect until the core gains a graph model, and Elasticsearch, KingbaseES
+    // and StarRocks, which no one has run against a real server yet. StarRocks and KingbaseES ride the mysql and
+    // postgres crates, so only their registration is gated.
     #[cfg(feature = "engines-unvalidated")]
     {
         r.register(Arc::new(tablepro_driver_bigquery::BigQueryDriver));
         r.register(Arc::new(tablepro_driver_bigtable::BigtableDriver));
         r.register(Arc::new(tablepro_driver_cloudflared1::CloudflareD1Driver));
         r.register(Arc::new(tablepro_driver_cloudflarer2sql::CloudflareR2SqlDriver));
+        r.register(Arc::new(tablepro_driver_elasticsearch::ElasticsearchDriver));
         r.register(Arc::new(tablepro_driver_firestore::FirestoreDriver));
         r.register(Arc::new(tablepro_driver_neo4j::Neo4jDriver));
         r.register(Arc::new(tablepro_driver_snowflake::SnowflakeDriver));
         r.register(Arc::new(tablepro_driver_spanner::SpannerDriver));
+        r.register(Arc::new(tablepro_driver_mysql::StarRocksDriver));
+        r.register(Arc::new(tablepro_driver_postgres::KingbaseDriver));
     }
     r.register(Arc::new(tablepro_driver_cassandra::CassandraDriver));
     r.register(Arc::new(tablepro_driver_clickhouse::ClickhouseDriver));
     r.register(Arc::new(tablepro_driver_duckdb::DuckDbDriver));
-    r.register(Arc::new(tablepro_driver_elasticsearch::ElasticsearchDriver));
     r.register(Arc::new(tablepro_driver_etcd::EtcdDriver));
     r.register(Arc::new(tablepro_driver_influxdb::InfluxDriver));
     r.register(Arc::new(tablepro_driver_kafka::KafkaDriver));
@@ -101,10 +105,8 @@ fn build_registry() -> DriverRegistry {
     r.register(Arc::new(tablepro_driver_mongodb::MongoDriver));
     r.register(Arc::new(tablepro_driver_mssql::MssqlDriver));
     r.register(Arc::new(tablepro_driver_mysql::MysqlDriver));
-    r.register(Arc::new(tablepro_driver_mysql::StarRocksDriver));
     r.register(Arc::new(tablepro_driver_oracle::OracleDriver));
     r.register(Arc::new(tablepro_driver_postgres::PgDriver));
-    r.register(Arc::new(tablepro_driver_postgres::KingbaseDriver));
     r.register(Arc::new(tablepro_driver_qdrant::QdrantDriver));
     r.register(Arc::new(tablepro_driver_redis::RedisDriver));
     r.register(Arc::new(tablepro_driver_sqlite::SqliteDriver));

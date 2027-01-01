@@ -496,6 +496,12 @@ pub fn evaluate_table_auto_refresh(gate: TableAutoRefreshGateArg) -> TableAutoRe
     .into()
 }
 
+// All of `bytes`, so the caller hands over only what it shows.
+#[uniffi::export]
+pub fn hex_dump(bytes: Vec<u8>) -> String {
+    tablepro_core::grid::hex_dump(&bytes, usize::MAX).0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -711,5 +717,13 @@ mod tests {
                 pause: TableAutoRefreshPauseTag::Editing
             }
         );
+    }
+
+    #[test]
+    fn a_hex_dump_holds_every_byte_it_is_given() {
+        let dump = hex_dump(vec![b'A'; 40_000]);
+
+        assert_eq!(dump.lines().count(), 2_500);
+        assert!(dump.ends_with("|AAAAAAAAAAAAAAAA|"));
     }
 }

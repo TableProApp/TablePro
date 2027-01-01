@@ -204,6 +204,7 @@ public sealed partial class LocalizationTests
     {
         var names = Enum.GetValues<ApprovalLabel>().Select(label => "SyncApprovalLabel_" + label)
             .Concat(Enum.GetValues<ApprovalWord>().Select(word => "SyncApprovalWord_" + word))
+            .Concat(Enum.GetValues<ApprovalUnused>().Select(why => "SyncApprovalUnused_" + why))
             .Concat(Enum.GetValues<ApprovalRecordKind>().SelectMany(kind =>
                 new[] { "SyncApprovalNew_" + kind, "SyncApprovalChanged_" + kind })
                 .SelectMany(name => new[] { name, name + "InVault" }))

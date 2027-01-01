@@ -97,4 +97,36 @@ struct ConnectionDestinationTextTests {
         #expect(ConnectionDestinationText.shown("  db.example.com \n") == "db.example.com")
         #expect(ConnectionDestinationText.shown("").isEmpty)
     }
+
+    @Test("A server named outside ASCII also shows the name it is looked up by")
+    func lookAlikeHosts() {
+        #expect(ConnectionDestinationText.shownHost("db.\u{435}xample.com") == "db.\u{435}xample.com (db.xn--xample-2of.com)")
+        #expect(ConnectionDestinationText.shownHost("libsql://u:p@b\u{FC}cher.example:8443/a?t=1")
+            == "libsql://b\u{FC}cher.example:8443/a (xn--bcher-kva.example)")
+        #expect(ConnectionDestinationText.shownHost("a.example.com:1,b\u{FC}cher.example:2")
+            == "a.example.com:1,b\u{FC}cher.example:2 (xn--bcher-kva.example)")
+        #expect(ConnectionDestinationText.shownHost("db.example.com/\u{435}") == "db.example.com/\u{435}")
+        #expect(ConnectionDestinationText.shownHost("/Users/b\u{FC}cher/a.sqlite") == "/Users/b\u{FC}cher/a.sqlite")
+        #expect(ConnectionDestinationText.shownHost("db.example.com\u{200B}") == "db.example.com\u{200B}")
+        #expect(ConnectionDestinationText.shownHost("mssql://CORP\\alice:pw@sql.example/orders")
+            == "mssql://CORP\\\u{2026}@sql.example/orders")
+    }
+
+    @Test("A database name reads as a server only when it holds a URL")
+    func databases() {
+        #expect(ConnectionDestinationText.shownDatabase("b\u{FC}cher") == "b\u{FC}cher")
+        #expect(ConnectionDestinationText.shownDatabase("postgres://u:p@b\u{FC}cher.example/a")
+            == "postgres://b\u{FC}cher.example/a (xn--bcher-kva.example)")
+    }
+
+    @Test("A value shown without a part of it says so, and one shown with its xn-- name does not")
+    func leavesOut() {
+        func leavesOut(_ value: String) -> Bool {
+            ConnectionDestinationText.leavesOut(value, shownAs: ConnectionDestinationText.shownHost(value))
+        }
+        #expect(leavesOut("ana@db.example.com"))
+        #expect(leavesOut("https://db.example.com?token=abc"))
+        #expect(!leavesOut("db.example.com"))
+        #expect(!leavesOut("db.\u{435}xample.com"))
+    }
 }
