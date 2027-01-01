@@ -648,6 +648,43 @@ struct NewVaultModelTests {
         #expect(model.draft.choices(from: model.candidates).map(\.person.name) == ["Bo"])
     }
 
+    @Test("No vault is made while the list names no Owner, and Create turns on once it does", arguments: [
+        nil, TeamVaultFixtures.teamPerson(TeamVaultFixtures.person("mina", nil), .owner),
+    ])
+    func unknownOwner(listed: TeamPerson?) async throws {
+        let you = TeamVaultFixtures.teamPerson(TeamVaultFixtures.you, .admin)
+        let service = FakeTeamVaultsService([])
+        service.update { $0.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list([], team: [you] + [listed].compactMap { $0 }) }
+        let model = try await model(service)
+        model.name = "Staging"
+        #expect(model.knowsPeople)
+        #expect(model.knownOwner == nil)
+        #expect(!model.canCreate)
+        #expect(await model.create() == false)
+        #expect(service.calls.isEmpty)
+
+        service.update {
+            $0.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list(
+                [], team: [you, TeamVaultFixtures.teamPerson(TeamVaultFixtures.mina, .owner)]
+            )
+        }
+        await model.readPeople()
+        #expect(model.knownOwner == TeamVaultFixtures.mina)
+        #expect(model.canCreate)
+    }
+
+    @Test("The Owner makes a vault whatever name the list has for them")
+    func ownerWithoutAName() async throws {
+        let you = TeamVaultFixtures.person(TeamKeysFixtures.you, nil, isSelf: true)
+        let service = FakeTeamVaultsService([])
+        service.update {
+            $0.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list([], team: [TeamVaultFixtures.teamPerson(you, .owner)])
+        }
+        let model = try await model(service)
+        model.name = "Staging"
+        #expect(model.canCreate)
+    }
+
     @Test("Someone who shares no vault with this person can be picked once the member list is read")
     func peopleOfTheTeam() async throws {
         let service = FakeTeamVaultsService([])
