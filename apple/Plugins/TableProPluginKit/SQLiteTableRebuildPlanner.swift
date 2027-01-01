@@ -72,6 +72,9 @@ public enum SQLiteTableRebuildPlanner {
         internal var stored: [StoredObject]?
         internal var referencingTables: [String] = []
         internal var neededBy: [String] = []
+        internal var primaryKey: [String] = []
+        // A key to columns that aren't unique makes SQLite refuse to check its whole table.
+        internal var uncheckableTables: Set<String> = []
 
         public init(
             parsed: SQLiteTableDDL.Parsed,
@@ -125,9 +128,8 @@ public enum SQLiteTableRebuildPlanner {
         let sql: String
     }
 
-    /// The columns SQLite reserves as an alias for the rowid. A table that defines one of these as
-    /// a real column shadows the alias, so the copy cannot name it.
-    private static let rowidAliases: Set<String> = ["ROWID", "OID", "_ROWID_"]
+    // A column of one of these names hides it, and the rowid still has the others.
+    private static let rowidNames = ["rowid", "_rowid_", "oid"]
 
     public static func plan(
         tableName: String,
@@ -168,11 +170,16 @@ public enum SQLiteTableRebuildPlanner {
         let accountedFor = Set(carried.map { $0.sourceName.lowercased() }).union(dropped)
         guard copyable.isSubset(of: accountedFor) else { return nil }
         var targetColumns = carried.map { SQLiteTableDDL.quote($0.name) }
-        var sourceColumns = carried.map { SQLiteTableDDL.quote($0.sourceName) }
+        let numbered = columnThatBecomesTheRowid(context: context, respecification: respecification)?.lowercased()
+        var sourceColumns = carried.map { column in
+            let quoted = SQLiteTableDDL.quote(column.sourceName)
+            // The rowid takes a NULL and gives the row a number, and refuses a text.
+            return column.sourceName.lowercased() == numbered ? "ifnull(\(quoted), 'NULL')" : quoted
+        }
 
-        if carriesRowid(context: context, respecified: respecified, respecification: respecification) {
-            targetColumns.insert("rowid", at: 0)
-            sourceColumns.insert("rowid", at: 0)
+        if let rowid = rowidName(context: context, respecified: respecified, respecification: respecification) {
+            targetColumns.insert(rowid, at: 0)
+            sourceColumns.insert(rowid, at: 0)
         }
         guard !targetColumns.isEmpty else { return nil }
 
@@ -284,10 +291,13 @@ public enum SQLiteTableRebuildPlanner {
         /// Checked after a retype as well as after a key change. Measured: copying a child's TEXT '007' into an INTEGER
         /// column stores 7, which no longer matches a parent's TEXT '007', and the copy runs with enforcement off so
         /// nothing else would notice. A retyped parent column breaks the keys of other tables the same way.
-        let keyTables: [String] = if respecification.retypesAColumn {
+        let concerned: [String] = if respecification.retypesAColumn {
             [tableName] + context.referencingTables
         } else {
             respecification.touchesForeignKeys ? [tableName] : []
+        }
+        let keyTables = concerned.filter { table in
+            !context.uncheckableTables.contains(table) || (table == tableName && respecification.touchesForeignKeys)
         }
 
         let temporary = SQLiteRebuildScript.literal(temporaryName(for: tableName))
@@ -343,7 +353,7 @@ public enum SQLiteTableRebuildPlanner {
 
     private static func foreignKeyCheck(on quotedTable: String) -> PluginPlanVerification {
         PluginPlanVerification(
-            sql: "PRAGMA foreign_key_check(\(quotedTable))",
+            sql: foreignKeyCheckSQL(on: quotedTable),
             failureMessageFormat: String(
                 localized: """
                     %lld rows do not match the foreign keys this change asks for, so nothing was \
@@ -351,6 +361,10 @@ public enum SQLiteTableRebuildPlanner {
                     """
             )
         )
+    }
+
+    private static func foreignKeyCheckSQL(on quotedTable: String) -> String {
+        "PRAGMA foreign_key_check(\(quotedTable))"
     }
 
     /// The name the rebuilt table is created under before it takes the original's place.
@@ -362,24 +376,42 @@ public enum SQLiteTableRebuildPlanner {
         PluginSQLQuoting.stringLiteralBody(value)
     }
 
-    /// Whether the copy names `rowid`, which every rowid table needs and no other table can accept.
+    /// The name the copy gives the rowid, which every rowid table needs and no other table can accept.
     ///
     /// Named even when the table has an `INTEGER PRIMARY KEY`, which *is* the rowid and would carry
     /// it anyway. Measured on 3.54: naming both writes the same value twice and is accepted, while
     /// deciding not to name it cannot be done safely, because `INTEGER PRIMARY KEY DESC` is **not**
     /// an alias (its rowid runs independently) and `PRAGMA table_xinfo` reports it identically to
     /// one that is. Skipping the copy on that table renumbers every row.
-    private static func carriesRowid(
+    private static func rowidName(
         context: Context,
         respecified: SQLiteRespecifiedTable,
         respecification: PluginTableRespecification
-    ) -> Bool {
-        guard SQLiteTableDDL.isRowidTable(context.parsed) else { return false }
+    ) -> String? {
+        guard SQLiteTableDDL.isRowidTable(context.parsed) else { return nil }
         /// A column the save *adds* under one of these names shadows the alias in the new table just
         /// as an existing one does, so it counts here too.
-        let names = respecified.carriedColumns.flatMap { [$0.name, $0.sourceName] }
+        let taken = respecified.carriedColumns.flatMap { [$0.name, $0.sourceName] }
             + respecification.addedColumns.map(\.name)
-        return !names.contains { rowidAliases.contains($0.uppercased()) }
+        return rowidNames.first { name in !taken.contains { $0.lowercased() == name } }
+    }
+
+    // INT PRIMARY KEY is a column of its own and INTEGER PRIMARY KEY is the rowid, unless DESC follows it.
+    private static func columnThatBecomesTheRowid(
+        context: Context,
+        respecification: PluginTableRespecification
+    ) -> String? {
+        guard SQLiteTableDDL.isRowidTable(context.parsed),
+              context.primaryKey.count == 1, let key = context.primaryKey.first?.lowercased(),
+              let altered = respecification.alteredColumns.first(where: { $0.column.lowercased() == key }),
+              altered.type?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "integer",
+              let entry = context.parsed.entries.first(where: { $0.columnName?.lowercased() == key })
+        else { return nil }
+        let keywords = SQLiteTokenizer.tokenize(entry.text).map(\.keyword)
+        let descending = zip(keywords, zip(keywords.dropFirst(), keywords.dropFirst(2))).contains { first, rest in
+            first == "PRIMARY" && rest.0 == "KEY" && rest.1 == "DESC"
+        }
+        return descending ? nil : altered.column
     }
 }
 
@@ -447,8 +479,27 @@ public extension SQLiteTableRebuildPlanner {
             dependentValidationSQL: try await dependentValidationSQL(execute: execute)
         )
         context.stored = [StoredObject(type: "table", name: tableName, sql: createSQL)] + stored
+        context.primaryKey = columns.compactMap { row in
+            (row[safe: 5]?.asText.flatMap { Int($0) } ?? 0) > 0 ? row[safe: 1]?.asText : nil
+        }
         (context.referencingTables, context.neededBy) = try await uses(of: tableName, execute: execute)
+        for table in [tableName] + context.referencingTables where await !canCheckKeys(of: table, execute: execute) {
+            context.uncheckableTables.insert(table)
+        }
         return context
+    }
+
+    // EXPLAIN compiles the check, which is where it fails, and reads no rows.
+    private static func canCheckKeys(
+        of table: String,
+        execute: (String) async throws -> PluginQueryResult
+    ) async -> Bool {
+        do {
+            _ = try await execute("EXPLAIN " + foreignKeyCheckSQL(on: SQLiteTableDDL.quote(table)))
+            return true
+        } catch {
+            return !error.localizedDescription.contains("foreign key mismatch")
+        }
     }
 
     // The tables whose foreign keys point here, and everything a DROP TABLE would delete from or break while the keys

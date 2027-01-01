@@ -282,6 +282,21 @@ async fn a_rebuild_script_makes_the_change_and_keeps_rows_triggers_and_views() {
     }
 }
 
+/// SQLite refuses to check a whole database that holds one such key.
+#[tokio::test]
+async fn a_key_to_columns_that_are_not_unique_elsewhere_does_not_stop_the_script() {
+    let file = filled("CREATE TABLE other (x); CREATE TABLE tags (x REFERENCES other (x))").await;
+    let connection = file.open().await;
+    let dialect = connection.dialect();
+    let plan = planned(connection.as_ref(), dialect.ddl().unwrap(), retype).await;
+    let session = editor(connection.as_ref()).await;
+
+    assert_eq!(run_script(session.as_ref(), &plan.script_statements(), true).await, 0);
+
+    session.close().await;
+    connection.close().await.unwrap();
+}
+
 /// A script copied earlier would put the table back as it was then, and
 /// SQLite numbers a NULL that is copied into the rowid by itself.
 #[tokio::test]

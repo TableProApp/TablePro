@@ -78,10 +78,11 @@ struct SQLiteRebuildScriptTests {
 
     private func script(
         _ change: PluginTableRespecification,
+        of table: String = "pets",
         on driver: SQLitePluginDriver,
         adding added: RebuildAddition = RebuildAddition()
     ) async throws -> [String] {
-        let plan = try await driver.generateTableRebuildPlan(table: "pets", schema: nil, respecification: change)
+        let plan = try await driver.generateTableRebuildPlan(table: table, schema: nil, respecification: change)
         return try #require(plan).scriptStatements(adding: added)
     }
 
@@ -215,6 +216,101 @@ struct SQLiteRebuildScriptTests {
         #expect(try await contents() == before)
     }
 
+    private static func key(_ column: String, to parent: String) -> PluginForeignKeyDefinition {
+        PluginForeignKeyDefinition(name: "", columns: [column], referencedTable: parent, referencedColumns: ["id"])
+    }
+
+    @Test("A table with a key SQLite can't check is left out, and the others are still checked")
+    func keyToColumnsThatArentUnique() async throws {
+        try await fill([
+            "CREATE TABLE other (x)",
+            "CREATE TABLE tags (pet INTEGER REFERENCES pets (id), x REFERENCES other (x))"
+        ])
+        let driver = try await connect()
+        defer { driver.disconnect() }
+        let plan = try #require(
+            try await driver.generateTableRebuildPlan(table: "pets", schema: nil, respecification: Self.code(as: "BLOB"))
+        )
+
+        #expect(plan.verifications.map(\.sql) == ["PRAGMA foreign_key_check(\"pets\")", "PRAGMA foreign_key_check(\"visits\")"])
+        #expect(await run(plan.scriptStatements, on: driver) == 0)
+    }
+
+    @Test("A row that broke the old key doesn't excuse one that breaks the key in its place", arguments: [true, false])
+    func keyMovedToAnotherColumn(stops: Bool) async throws {
+        try await fill([
+            "PRAGMA foreign_keys = off",
+            "CREATE TABLE tags (id INTEGER PRIMARY KEY, a, b, FOREIGN KEY (a) REFERENCES pets (id))",
+            "INSERT INTO tags VALUES (1, 98, 99)"
+        ])
+        let before = try await contents()
+        let driver = try await connect()
+        defer { driver.disconnect() }
+        let script = try await script(
+            PluginTableRespecification(
+                addedForeignKeys: [Self.key("b", to: "pets")], droppedForeignKeys: [Self.key("a", to: "pets")]
+            ),
+            of: "tags", on: driver
+        )
+
+        #expect(await run(script, on: driver, stops: stops) > 0)
+
+        if stops { _ = await run(["ROLLBACK"], on: driver) }
+        #expect(try await contents() == before)
+    }
+
+    @Test(
+        "A column that becomes the rowid keeps its values, and a NULL in it stops the change",
+        arguments: ["id INT PRIMARY KEY, v", "id INT, v, PRIMARY KEY (id DESC)"]
+    )
+    func columnThatBecomesTheRowid(columns: String) async throws {
+        try await fill(["CREATE TABLE tags (\(columns))", "INSERT INTO tags VALUES (50, 'a'), (70, 'b')"])
+        let driver = try await connect()
+        defer { driver.disconnect() }
+        let change = PluginTableRespecification(alteredColumns: [PluginColumnAlteration(column: "id", type: "INTEGER")])
+        let plan = try #require(try await driver.generateTableRebuildPlan(table: "tags", schema: nil, respecification: change))
+
+        #expect(await run(["INSERT INTO tags VALUES (NULL, 'c')"], on: driver) == 0)
+        #expect(await run(["BEGIN"] + plan.statements, on: driver) == 1)
+        _ = await run(["ROLLBACK"], on: driver)
+        #expect(await run(plan.scriptStatements, on: driver, stops: false) > 0)
+        #expect(try await driver.execute(query: "SELECT id FROM tags WHERE v = 'c'").rows.first?.first?.asText == nil)
+
+        #expect(await run(["DELETE FROM tags WHERE id IS NULL"], on: driver) == 0)
+        #expect(await run(plan.scriptStatements, on: driver) == 0)
+        let ids = try await driver.execute(query: "SELECT id, _rowid_ FROM tags ORDER BY id").rows.map { $0.map(\.asText) }
+        #expect(ids == [["50", "50"], ["70", "70"]])
+    }
+
+    @Test("A descending key is no rowid, so a NULL in it stays")
+    func descendingKeyKeepsItsNull() async throws {
+        try await fill(["CREATE TABLE tags (id INT PRIMARY KEY DESC, v)", "INSERT INTO tags VALUES (NULL, 'a')"])
+        let driver = try await connect()
+        defer { driver.disconnect() }
+        let change = PluginTableRespecification(alteredColumns: [PluginColumnAlteration(column: "id", type: "INTEGER")])
+
+        #expect(await run(try await script(change, of: "tags", on: driver), on: driver) == 0)
+
+        #expect(try await driver.execute(query: "SELECT * FROM tags WHERE id IS NULL").rows.count == 1)
+    }
+
+    @Test("A column that hides a name of the rowid doesn't stop the rows from keeping theirs", arguments: ["oid", "rowid", "_rowid_"])
+    func columnNamedAsTheRowid(name: String) async throws {
+        try await fill([
+            "CREATE TABLE tags (\(name) TEXT, v TEXT)", "INSERT INTO tags VALUES ('a', '1'), ('b', '2')",
+            "DELETE FROM tags WHERE v = '1'"
+        ])
+        let driver = try await connect()
+        defer { driver.disconnect() }
+        let change = PluginTableRespecification(alteredColumns: [PluginColumnAlteration(column: "v", type: "INTEGER")])
+
+        #expect(await run(try await script(change, of: "tags", on: driver), on: driver) == 0)
+
+        let free = name == "rowid" ? "oid" : "rowid"
+        let rows = try await driver.execute(query: "SELECT \(free), \(name) FROM tags").rows.map { $0.map(\.asText) }
+        #expect(rows == [["2", "b"]])
+    }
+
     @Test("In a transaction that was already open the script changes nothing", arguments: [true, false])
     func insideAnOpenTransaction(stops: Bool) async throws {
         try await fill()
@@ -345,6 +441,20 @@ struct SQLiteRebuildScriptTests {
         #expect(await run(script.filter { !Self.runnableLines([$0]).isEmpty }, on: driver) == 0)
         #expect(try await driver.execute(query: "SELECT * FROM _tablepro_rebuild_pets").rows.count == 2)
         #expect(try await driver.execute(query: "SELECT * FROM pets").rows.count == 2)
+    }
+
+    @Test("A statement is as it was once its dashes are removed")
+    func dashesLeaveTheTextAlone() async throws {
+        let trigger = "CREATE TRIGGER pets_note AFTER INSERT ON pets BEGIN INSERT INTO log VALUES ('a\n\nb\r\n-- c'); END"
+        try await fill(["DROP TABLE visits", "DROP VIEW names", trigger])
+        let driver = try await connect()
+        defer { driver.disconnect() }
+
+        let script = try await reorderForAServer(on: driver)
+
+        let dashed = try #require(script.first { $0.hasPrefix("-- CREATE TRIGGER pets_note") })
+        #expect(Self.runnableLines([dashed]).isEmpty)
+        #expect(dashed.dropFirst(3).replacingOccurrences(of: "\n-- ", with: "\n", options: .literal) == trigger + ";")
     }
 
     @Test("Where the keys can't be turned off, a table that others need gets a script that only reads")

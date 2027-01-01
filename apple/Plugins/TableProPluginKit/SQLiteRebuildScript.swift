@@ -157,7 +157,7 @@ internal struct SQLiteRebuildScript: Sendable, Equatable {
     // Each ends in its semicolon, which would otherwise be in a comment once the dashes are gone.
     private static func dashed(_ sql: String) -> String {
         let ended = sql + (SQLiteSQLScanner.endsInLineComment(sql) ? "\n;" : ";")
-        return ended.split(whereSeparator: \.isNewline).map { "-- \($0)" }.joined(separator: "\n")
+        return "-- " + ended.replacingOccurrences(of: "\n", with: "\n-- ", options: .literal)
     }
 
     private static func brokenRows(in table: String) -> String {

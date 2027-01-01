@@ -29,7 +29,7 @@ pub(super) fn goes_on_after(condition: &str, grammar: SqlGrammar) -> Result<(), 
     }
 }
 
-pub(super) fn ends_in_line_comment(sql: &str, grammar: SqlGrammar) -> bool {
+pub(crate) fn ends_in_line_comment(sql: &str, grammar: SqlGrammar) -> bool {
     let last = plan(sql, grammar).tokens(0..sql.len()).last();
     last.is_some_and(|token| token.kind == ScriptTokenKind::LineComment)
 }

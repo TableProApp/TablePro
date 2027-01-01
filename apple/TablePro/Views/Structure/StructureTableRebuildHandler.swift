@@ -158,6 +158,7 @@ enum StructureTableRebuildHandler {
         return StructureRebuildPlanRunner.Prepared(
             plan: prepared.0,
             added: prepared.1,
+            changesKeys: respecification.touchesForeignKeys,
             fingerprint: prepared.2,
             scope: scope,
             tableName: tableName

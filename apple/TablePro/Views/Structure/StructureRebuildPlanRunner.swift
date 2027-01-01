@@ -26,6 +26,7 @@ enum StructureRebuildPlanRunner {
     struct Prepared {
         let plan: PluginColumnReorderPlan
         var added = RebuildAddition()
+        var changesKeys = false
         let fingerprint: String?
         let scope: DatabaseScope
         let tableName: String
@@ -174,7 +175,7 @@ enum StructureRebuildPlanRunner {
 
             var completed = 0
             do {
-                let known = await problems(plan.verifications, driver: driver)
+                let known = await problems(plan.verifications, changesKeys: prepared.changesKeys, driver: driver)
                 for sql in statements {
                     logger.info("\(operationDescription, privacy: .public): \(sql, privacy: .private)")
                     _ = try await driver.execute(query: sql)
@@ -212,14 +213,16 @@ enum StructureRebuildPlanRunner {
         }
     }
 
-    // A check that can't run yet, such as one of a key that is still to come, has found nothing.
+    // Nil where the check already fails, as on a key to columns that aren't unique: the change didn't cause that.
+    // A plan checks its own table first. A row that broke a key there can't excuse one that breaks the key in its place.
     nonisolated private static func problems(
         _ verifications: [PluginPlanVerification],
+        changesKeys: Bool,
         driver: any DatabaseDriver
-    ) async -> [[[PluginCellValue]]] {
-        var problems: [[[PluginCellValue]]] = []
-        for verification in verifications {
-            problems.append((try? await driver.execute(query: verification.sql))?.rows ?? [])
+    ) async -> [[[PluginCellValue]]?] {
+        var problems: [[[PluginCellValue]]?] = changesKeys && !verifications.isEmpty ? [[]] : []
+        for verification in verifications.dropFirst(problems.count) {
+            problems.append((try? await driver.execute(query: verification.sql))?.rows)
         }
         return problems
     }
@@ -227,10 +230,11 @@ enum StructureRebuildPlanRunner {
     // Only a problem that came with the change refuses it: one that was there before is not its doing.
     nonisolated private static func runVerifications(
         _ verifications: [PluginPlanVerification],
-        known: [[[PluginCellValue]]],
+        known: [[[PluginCellValue]]?],
         driver: any DatabaseDriver
     ) async throws {
         for (verification, known) in zip(verifications, known) {
+            guard let known else { continue }
             var left = Dictionary(grouping: known, by: \.self).mapValues(\.count)
             let new = try await driver.execute(query: verification.sql).rows.filter { row in
                 guard let count = left[row], count > 0 else { return true }

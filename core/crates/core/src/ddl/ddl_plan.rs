@@ -1,6 +1,8 @@
 use super::{BuildDdlError, DdlOperation, DdlPrecondition, TableChanges, TableRebuild};
+use crate::app_sql::ends_in_line_comment;
 use crate::foreign_key_mode::ForeignKeyMode;
 use crate::meta::TableRef;
+use crate::sql_syntax::SqlGrammar;
 use crate::statement::{GuardedStatement, RowGuard, Statement, StatementBuilder};
 use crate::write_batch::{WriteBatch, WriteKind};
 
@@ -128,12 +130,13 @@ pub(crate) fn script<'a>(statements: impl IntoIterator<Item = &'a str>) -> Strin
 }
 
 pub(super) fn ended(statement: &str) -> String {
-    let ends_in_comment = statement.lines().last().is_some_and(|line| line.contains("--"));
+    // The text of a view as SQLite stored it can end in a comment, which would swallow the semicolon.
+    if ends_in_line_comment(statement, SqlGrammar::Sqlite) {
+        return format!("{statement}\n;");
+    }
     match statement.ends_with(';') {
         // A PL/SQL block ends with its own semicolon, and only a line with a slash ends it in a script.
         true => format!("{statement}\n/"),
-        // The text of a view as SQLite stored it can end in a comment, which would swallow the semicolon.
-        false if ends_in_comment => format!("{statement}\n;"),
         false => format!("{statement};"),
     }
 }
@@ -163,6 +166,11 @@ mod tests {
             read,
             "CREATE VIEW v AS SELECT 1 -- one\n;\n\nDROP INDEX i;\n\n-- DROP TABLE t;"
         );
+        assert_eq!(
+            ended("CREATE VIEW v AS SELECT 1 -- x;"),
+            "CREATE VIEW v AS SELECT 1 -- x;\n;"
+        );
+        assert_eq!(ended("BEGIN p('a--b'); END;"), "BEGIN p('a--b'); END;\n/");
     }
 
     #[test]

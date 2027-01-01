@@ -19,7 +19,7 @@ internal extension PluginColumnReorderPlan {
         var script = scriptStatements
         guard isRunnable else {
             return script + added.statements.map {
-                $0.split(whereSeparator: \.isNewline).map { "-- \($0)" }.joined(separator: "\n")
+                "-- " + $0.replacingOccurrences(of: "\n", with: "\n-- ", options: .literal)
             }
         }
         if let check = script.lastIndex(where: { $0.hasPrefix("CREATE TABLE IF NOT EXISTS temp.") }) {

@@ -10,16 +10,17 @@ import Testing
 
 private final class CheckedDriver: PluginDriverStub, @unchecked Sendable {
     private let lock = NSLock()
-    private var found: [[String]]
+    private var found: [[String]?]
 
-    init(found: [[String]]) {
+    init(found: [[String]?]) {
         self.found = found
     }
 
     var supportsTransactions: Bool { true }
 
     func execute(query: String) async throws -> PluginQueryResult {
-        let rows = lock.withLock { query == "CHECK" ? found.removeFirst() : [] }
+        let answer = lock.withLock { query == "CHECK" ? found.removeFirst() : [] }
+        guard let rows = answer else { throw Mismatch() }
         return PluginQueryResult(
             columns: ["table"],
             columnTypeNames: ["TEXT"],
@@ -30,13 +31,15 @@ private final class CheckedDriver: PluginDriverStub, @unchecked Sendable {
     }
 
     func switchDatabase(to database: String) async throws {}
+
+    private struct Mismatch: Error {}
 }
 
 @MainActor
 struct StructureRebuildVerificationTests {
-    private func failure(before: [String], after: [String]) async -> String? {
+    private func failure(_ found: [[String]?], changesKeys: Bool = false) async -> String? {
         let connection = TestFixtures.makeConnection(database: "app")
-        let driver = CheckedDriver(found: [before, after])
+        let driver = CheckedDriver(found: found)
         var session = ConnectionSession(
             connection: connection, driver: PluginDriverAdapter(connection: connection, pluginDriver: driver)
         )
@@ -54,6 +57,7 @@ struct StructureRebuildVerificationTests {
             try await StructureRebuildPlanRunner.execute(
                 StructureRebuildPlanRunner.Prepared(
                     plan: plan,
+                    changesKeys: changesKeys,
                     fingerprint: nil,
                     scope: DatabaseScope(connectionId: connection.id, database: "app", schema: nil),
                     tableName: "orders"
@@ -71,9 +75,22 @@ struct StructureRebuildVerificationTests {
 
     @Test("A problem that was there before doesn't refuse the change, and the new ones are counted")
     func countsOnlyWhatTheChangeBroke() async {
-        #expect(await failure(before: ["1", "2"], after: ["1", "2"]) == nil)
-        #expect(await failure(before: ["1", "2"], after: ["2"]) == nil)
-        #expect(await failure(before: ["1", "1"], after: ["1", "1", "1", "3"])?.contains("2 broken") == true)
-        #expect(await failure(before: ["1"], after: ["2"])?.contains("1 broken") == true)
+        #expect(await failure([["1", "2"], ["1", "2"]]) == nil)
+        #expect(await failure([["1", "2"], ["2"]]) == nil)
+        #expect(await failure([["1", "1"], ["1", "1", "1", "3"]])?.contains("2 broken") == true)
+        #expect(await failure([["1"], ["2"]])?.contains("1 broken") == true)
+    }
+
+    @Test("A check that already fails before the change doesn't refuse it, and one that fails after it does")
+    func checkThatCantRun() async {
+        #expect(await failure([nil, nil]) == nil)
+        #expect(await failure([[], nil]) != nil)
+    }
+
+    @Test("A row that broke the old key doesn't excuse one that breaks the key in its place")
+    func changedKeysCountEveryRow() async {
+        #expect(await failure([["1"]], changesKeys: true)?.contains("1 broken") == true)
+        #expect(await failure([[]], changesKeys: true) == nil)
+        #expect(await failure([nil], changesKeys: true) != nil)
     }
 }
