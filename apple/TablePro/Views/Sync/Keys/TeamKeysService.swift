@@ -43,6 +43,12 @@ nonisolated internal struct TeamKeysTeam: Hashable, Sendable {
     }
 }
 
+// What someone who was taken out is no longer in.
+nonisolated internal enum TeamAbsence: Equatable, Sendable {
+    case vault
+    case team
+}
+
 nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
     let account: String
     let name: String?
@@ -52,6 +58,8 @@ nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
     let status: MemberKeyStatusTag
     // Whether they hold the current key, which neither `updateNeeded` nor `awaitingConfirmation` says.
     let isHolder: Bool
+    // A key can still wait for the words of someone who was taken out. Comparing them settles that, and no key goes to them.
+    var absence: TeamAbsence?
 
     var id: String { account }
 

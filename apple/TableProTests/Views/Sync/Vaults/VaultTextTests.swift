@@ -75,12 +75,12 @@ struct VaultTextTests {
         }
         #expect(action(.noKey(by: Self.you), .admin) == .start)
         #expect(action(.noKey(by: Self.bo), .admin) == nil)
-        #expect(action(.starting(wait: .compareOwner(owner: Self.mina)), .admin) == .compare(account: "mina"))
-        #expect(action(.starting(wait: .ownerKeysChanged(owner: Self.mina)), .admin) == .compare(account: "mina", keysChanged: true))
+        #expect(action(.starting(wait: .compareOwner(owner: Self.mina)), .admin) == .compare(Self.mina))
+        #expect(action(.starting(wait: .ownerKeysChanged(owner: Self.mina)), .admin) == .compare(Self.mina, keysChanged: true))
         #expect(action(.unconfirmed(ends: .confirm(person: Self.you, by: [Self.mina])), .editor) == .showMyWords)
-        #expect(action(.held(newcomersWait: .confirm(person: Self.mina, by: [Self.you])), .admin) == .compare(account: "mina"))
+        #expect(action(.held(newcomersWait: .confirm(person: Self.mina, by: [Self.you])), .admin) == .compare(Self.mina))
         #expect(action(.unconfirmed(ends: .confirm(person: Self.mina, by: [Self.bo])), .editor) == nil)
-        #expect(action(.unconfirmed(ends: .compare(with: Self.bo)), .owner) == .compare(account: Self.bo.account))
+        #expect(action(.unconfirmed(ends: .compare(with: Self.bo)), .owner) == .compare(Self.bo))
         #expect(action(.unconfirmed(ends: .compare(with: Self.bo)), .admin) == nil)
         #expect(action(.unconfirmed(ends: .compare(with: Self.you)), .editor) == .showMyWords)
         #expect(action(.unconfirmed(ends: .confirmFirst(people: [Self.bo, Self.ana])), .admin) == nil)
@@ -138,6 +138,21 @@ struct VaultTextTests {
         #expect(text(Self.ana, .editor).contains("someone with “Can manage” has to remove them"))
         #expect(text(Self.mina, .admin).contains("replace their recovery key"))
         #expect(!text(Self.mina, .admin).contains("remove"))
+    }
+
+    @Test("Nobody is told to take out someone who is gone, or someone who may be the Owner")
+    func wordsOfSomeoneGone() {
+        func text(_ reader: VaultKeyReader) -> String {
+            VaultText.note(.unconfirmed(ends: .settleAlert(person: Self.ana)), for: reader)?.fullText ?? ""
+        }
+        var reader = Self.reader(.admin)
+        reader.absence = .team
+        #expect(text(reader).contains("Ana is no longer in the team"))
+        #expect(!text(reader).contains("never match"))
+
+        let unknown = text(VaultKeyReader(vaultName: "Production", role: .admin))
+        #expect(unknown.contains("First compare Ana's words"))
+        #expect(!unknown.contains("never match"))
     }
 
     @Test("Leaving says what goes, what stays, what was never sent, and that the last key goes with its only holder")
@@ -213,7 +228,7 @@ struct VaultTextTests {
     func noSeat() {
         let ana = TeamVaultFixtures.member(TeamVaultFixtures.ana, .editor, hasSeat: false)
         #expect(VaultText.permission(of: ana) == "No access")
-        #expect(VaultText.status(of: ana, keys: nil, teamName: "Acme")?.contains("With a seat they have “Can edit” again") == true)
+        #expect(VaultText.status(of: ana, keys: nil, teamName: "Acme", vaultHasKey: false, readerOpensIt: true)?.contains("With a seat they have “Can edit” again") == true)
         #expect(VaultText.permission(of: TeamVaultFixtures.member(TeamVaultFixtures.ana, .editor)) == "Can edit")
     }
 
@@ -232,11 +247,48 @@ struct VaultTextTests {
             let keys = TeamMemberKeys(
                 account: you.account, name: you.name, email: you.email, isYou: true, role: .editor, status: status, isHolder: false
             )
-            return VaultText.status(of: TeamVaultFixtures.member(you, .editor, hasSeat: hasSeat), keys: keys, teamName: "Acme")
+            return VaultText.status(
+                of: TeamVaultFixtures.member(you, .editor, hasSeat: hasSeat),
+                keys: keys,
+                teamName: "Acme",
+                vaultHasKey: true,
+                readerOpensIt: false
+            )
         }
-        #expect(status(.awaitingConfirmation) == "You can't open it until someone confirms you")
+        #expect(status(.awaitingConfirmation) == nil)
         #expect(status(.noKeys) == "You haven't set up your keys")
         #expect(status(hasSeat: false, .holder)?.contains("With a seat you have “Can edit” again") == true)
+    }
+
+    @Test("Who can't open the vault yet reads so under their name only for a reader who can, and nobody does while there is no key")
+    func waitingMembers() {
+        func status(_ status: MemberKeyStatusTag, readerOpensIt: Bool, vaultHasKey: Bool = true) -> String? {
+            VaultText.status(
+                of: TeamVaultFixtures.member(TeamVaultFixtures.ana, .editor),
+                keys: TeamKeysFixtures.member(TeamKeysFixtures.ana, name: "Ana", status: status),
+                teamName: "Acme",
+                vaultHasKey: vaultHasKey,
+                readerOpensIt: readerOpensIt
+            )
+        }
+        #expect(status(.awaitingConfirmation, readerOpensIt: true) == "Can't open it until someone confirms them")
+        #expect(status(.awaitingConfirmation, readerOpensIt: false) == nil)
+        #expect(status(.noKeys, readerOpensIt: false) == "Hasn't set up their keys")
+        #expect(status(.noKeys, readerOpensIt: false, vaultHasKey: false) == nil)
+        #expect(status(.awaitingConfirmation, readerOpensIt: true, vaultHasKey: false) == nil)
+    }
+
+    @Test("A first vault without a key lets the Owner create it there, and tells everyone else who does")
+    func firstVaultWithoutAKey() {
+        let owner = VaultText.note(.noKeys(canCreate: true), for: Self.reader(.owner), firstVaultOf: "Acme")
+        #expect(owner?.action == .createTeamKeys)
+        #expect(owner?.fullText == "This vault has no key yet.")
+
+        let editor = VaultText.note(.noKeys(canCreate: false), for: Self.reader(.editor), firstVaultOf: "Acme")
+        #expect(editor?.fullText == "The owner hasn't made this vault's key yet.")
+        #expect(editor?.action == nil)
+        #expect(VaultText.note(.noHolderLeft(canRestart: true), for: Self.reader(.owner), firstVaultOf: "Acme")?.fullText
+            .contains("Settings > Account > Teams") == true)
     }
 
     @Test("People without a name are told apart, and the page says why they have none")

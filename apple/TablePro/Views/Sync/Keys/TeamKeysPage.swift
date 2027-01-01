@@ -126,7 +126,7 @@ internal struct TeamKeysPage: View {
 
         TeamEncryptionSection(model: encryption)
 
-        TeamKeyStatusSection(model: model, encrypted: encryption.status.isOn)
+        TeamKeyStatusSection(model: model, encrypted: encryption.status.isOn, isPaused: vaults.isPaused(model.team.id))
 
         if !model.notices.isEmpty {
             TeamKeyNoticesSection(model: model)
@@ -154,6 +154,7 @@ private struct TeamKeyStatusSection: View {
     @ObservedObject var model: TeamKeysModel
     // Its library waits on the team key too, not only its passwords.
     let encrypted: Bool
+    let isPaused: Bool
 
     var body: some View {
         Section(String(localized: "Team Key")) {
@@ -215,7 +216,10 @@ private struct TeamKeyStatusSection: View {
                 title: String(localized: "Compare Words…")
             ) { model.sheet = .heldRestart }
         case .noKeys(let canCreate):
-            if canCreate {
+            if canCreate, isPaused {
+                Text("This team has no keys yet. You can create them once its plan or the server's license is renewed.")
+                    .foregroundStyle(.secondary)
+            } else if canCreate {
                 actionRow(
                     Text(verbatim: encrypted
                         ? String(localized: "This team has no keys yet. Create them to share connections and queries with the team.")

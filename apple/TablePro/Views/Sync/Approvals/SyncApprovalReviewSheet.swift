@@ -25,9 +25,9 @@ internal struct SyncApprovalReviewSheet: View {
             lead: SyncApprovalPresentation.intro
         ) {
             List {
-                if !items.isEmpty {
-                    Section(String(localized: "Team Library")) {
-                        rows(items)
+                ForEach(SyncApprovalPresentation.sections(items, lookup: lookup)) { section in
+                    Section(section.title) {
+                        rows(section.items)
                     }
                 }
             }

@@ -344,8 +344,12 @@ final class TeamLibraryFixture {
     private(set) var library: TeamLibrary!
     private(set) var savedQueryPushes = 0
 
-    init(engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(), signedIn: Bool = true) async throws {
-        account = try AccountFixture()
+    init(
+        engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(),
+        signedIn: Bool = true,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) async throws {
+        account = try AccountFixture(now: now)
         await account.server.set { $0.features = ["team_library"] }
         if signedIn {
             try await account.signIn()

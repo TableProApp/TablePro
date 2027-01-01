@@ -83,6 +83,9 @@ internal final class TeamKeysModel: ObservableObject {
 
     let team: TeamKeysTeam
     let service: any TeamKeysService
+    // Runs after an action here in place of `load`, for a page that shows more than this and loads this too. The core
+    // doesn't signal a comparison, so nothing else tells that page.
+    var reload: (() async -> Void)?
     private let stepUp: StepUpRetry
     private var allNotices: [KeyNoticeInfo] = []
     private var changeObserver: AnyCancellable?
@@ -123,6 +126,10 @@ internal final class TeamKeysModel: ObservableObject {
 
     var canWrapCurrentVersion: Bool {
         snapshot.map { TeamKeysPresentation.canWrapCurrentVersion($0, team: team) } ?? false
+    }
+
+    func sharesKey(with member: TeamMemberKeys) -> Bool {
+        member.absence == nil && canWrapCurrentVersion
     }
 
     func action(for member: TeamMemberKeys) -> TeamMemberAction? {
@@ -201,7 +208,7 @@ internal final class TeamKeysModel: ObservableObject {
     // Whoever can't share the team key only settles their own comparison.
     @discardableResult
     func confirm(_ member: TeamMemberKeys, shown: FingerprintInfo) async -> Bool {
-        let shares = canWrapCurrentVersion
+        let shares = sharesKey(with: member)
         return await perform(
             .confirming(member.account),
             failureTitle: String(format: String(localized: "Couldn't Confirm %@"), member.displayName)
@@ -227,7 +234,7 @@ internal final class TeamKeysModel: ObservableObject {
     // Re-confirming).
     @discardableResult
     func acceptKeyChange(_ member: TeamMemberKeys, offeredIk: String, compared: Bool) async -> Bool {
-        let reconfirms = canWrapCurrentVersion
+        let reconfirms = sharesKey(with: member)
         return await perform(
             .accepting(member.account),
             failureTitle: String(format: String(localized: "Couldn't Accept %@'s New Keys"), member.displayName)
@@ -273,7 +280,7 @@ internal final class TeamKeysModel: ObservableObject {
     func compareCode(_ text: String, with member: TeamMemberKeys) async -> TeamCodeComparison {
         do {
             let code = try await service.compareFingerprintQr(account: member.account, text: text, shownAs: member.shownAs)
-            await load()
+            await loadAfterAction()
             switch code {
             case .matches: return .matches
             case .differs: return .differs
@@ -318,7 +325,15 @@ internal final class TeamKeysModel: ObservableObject {
                 failure = AccountActionFailure(title: failureTitle, message: message)
             }
         }
-        await load()
+        await loadAfterAction()
         return succeeded
+    }
+
+    private func loadAfterAction() async {
+        if let reload {
+            await reload()
+        } else {
+            await load()
+        }
     }
 }

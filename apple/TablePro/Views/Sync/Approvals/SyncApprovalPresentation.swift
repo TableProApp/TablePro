@@ -15,6 +15,8 @@ internal struct SyncApprovalLookup {
     var sshProfileName: @MainActor (_ id: String) -> String?
     // Nil for a driver this Mac has no metadata for.
     var traits: @MainActor (_ type: String) -> ConnectionTypeTraits?
+    // Nil while the library holds one vault, which needs no name.
+    var vaultName: @MainActor (_ scope: String) -> String? = { _ in nil }
 
     static let none = SyncApprovalLookup(sshProfileName: { _ in nil }, traits: { _ in nil })
 
@@ -27,6 +29,10 @@ internal struct SyncApprovalLookup {
                 let databaseType = DatabaseType(rawValue: type)
                 guard PluginMetadataRegistry.shared.snapshot(for: databaseType) != nil else { return nil }
                 return ConnectionTypeTraits.live(for: databaseType, pluginManager: .shared)
+            },
+            vaultName: { scope in
+                let library = TeamLibrary.shared
+                return library.vaultScopes.count > 1 ? library.teamName(of: scope) : nil
             }
         )
     }
@@ -64,10 +70,25 @@ internal struct SyncApprovalItem: Identifiable, Equatable {
     let rows: [Row]
 }
 
+internal struct SyncApprovalSection: Identifiable, Equatable {
+    let title: String
+    let items: [SyncApprovalItem]
+
+    var id: String { title }
+}
+
 @MainActor
 internal enum SyncApprovalPresentation {
     static func items(_ records: [RecordApprovalInfo], lookup: SyncApprovalLookup) -> [SyncApprovalItem] {
         records.map { item($0, lookup: lookup) }
+    }
+
+    // By vault once there are several, else the one list.
+    static func sections(_ items: [SyncApprovalItem], lookup: SyncApprovalLookup) -> [SyncApprovalSection] {
+        let groups = Dictionary(grouping: items) { lookup.vaultName($0.id.scope) ?? String(localized: "Team Library") }
+        return groups
+            .map { SyncApprovalSection(title: $0.key, items: $0.value) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     static func item(_ record: RecordApprovalInfo, lookup: SyncApprovalLookup) -> SyncApprovalItem {
@@ -108,7 +129,7 @@ internal enum SyncApprovalPresentation {
             id: record.record,
             record: record,
             title: title(of: record),
-            subtitle: subtitle(kind: kind, isNew: record.newRecord),
+            subtitle: subtitle(kind: kind, isNew: record.newRecord, vault: lookup.vaultName(record.record.scope)),
             symbolName: isConnection ? "cylinder.split.1x2" : "doc",
             isNew: record.newRecord,
             rows: distinctLabels(order(rows))
@@ -124,8 +145,17 @@ internal enum SyncApprovalPresentation {
         return TeamLibraryConflictText.name(name)
     }
 
-    static func subtitle(kind: String, isNew: Bool) -> String {
-        switch (kind, isNew) {
+    static func subtitle(kind: String, isNew: Bool, vault: String? = nil) -> String {
+        if let vault {
+            let format = switch (kind, isNew) {
+            case ("library_connection", true): String(localized: "New connection in %@", comment: "A vault")
+            case ("library_connection", false): String(localized: "Changed connection in %@", comment: "A vault")
+            case (_, true): String(localized: "New item in %@", comment: "A vault")
+            case (_, false): String(localized: "Changed item in %@", comment: "A vault")
+            }
+            return String(format: format, vault)
+        }
+        return switch (kind, isNew) {
         case ("library_connection", true): String(localized: "New Team Library connection")
         case ("library_connection", false): String(localized: "Changed Team Library connection")
         case (_, true): String(localized: "New item")

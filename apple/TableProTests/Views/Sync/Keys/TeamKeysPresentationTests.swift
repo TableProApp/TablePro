@@ -348,4 +348,20 @@ struct TeamKeysPresentationTests {
         #expect(TeamKeysFailureText.message(CoreError.Cancelled) == nil)
         #expect(TeamKeysFailureText.message(AccountError.canceled) == nil)
     }
+
+    @Test("Someone taken out is never told of a key, and out of the team of no page to find their words on")
+    func textsOfSomeoneTakenOut() {
+        var member = TeamKeysFixtures.member(TeamKeysFixtures.ana, name: "Ana", status: .wordsDiffer)
+        #expect(TeamKeysPresentation.differedText(member).contains("won't give them a team key"))
+        #expect(TeamKeysPresentation.compareInstructions(member, page: "Acme").contains("Teams > Acme"))
+        #expect(TeamKeysPresentation.mismatchText(member).contains("won't give them the key"))
+
+        member.absence = .vault
+        #expect(TeamKeysPresentation.compareInstructions(member, page: "Acme").contains("Teams > Acme"))
+        member.absence = .team
+        #expect(!TeamKeysPresentation.differedText(member).contains("key until"))
+        #expect(!TeamKeysPresentation.compareInstructions(member, page: "Acme").contains("Acme"))
+        #expect(!TeamKeysPresentation.mismatchText(member).contains("give them"))
+        #expect(!TeamKeysPresentation.mismatchTitle(member).contains("Confirm"))
+    }
 }

@@ -284,21 +284,16 @@ final class WelcomeViewModel: ObservableObject {
         return linkedConnections
     }
 
-    var presentableTeamLibraryConnections: [DatabaseConnection] {
-        guard services.featureAccess.isAvailable(.teamLibrary) else { return [] }
-        return teamLibraryConnections
-    }
-
     var sharedConnectionsById: [UUID: WelcomeSharedConnection] {
         Dictionary(
             presentableLinkedConnections.map { ($0.id, WelcomeSharedConnection.linked($0)) }
-                + presentableTeamLibraryConnections.map { ($0.id, WelcomeSharedConnection.team($0)) },
+                + teamLibraryConnections.map { ($0.id, WelcomeSharedConnection.team($0)) },
             uniquingKeysWith: { first, _ in first }
         )
     }
 
     var hasAnyConnection: Bool {
-        !connections.isEmpty || !presentableLinkedConnections.isEmpty || !presentableTeamLibraryConnections.isEmpty
+        !connections.isEmpty || !presentableLinkedConnections.isEmpty || !teamLibraryConnections.isEmpty
     }
 
     var isSearchAvailable: Bool {
@@ -374,7 +369,7 @@ final class WelcomeViewModel: ObservableObject {
 
     private var externalSections: [LibraryExternalSection] {
         let linked = LibraryExternalSection(kind: .linkedFolders, entries: presentableLinkedConnections.map(\.libraryEntry))
-        let team = presentableTeamLibraryConnections
+        let team = teamLibraryConnections
         guard !vaults.isEmpty else {
             return [linked, LibraryExternalSection(kind: .teamLibrary, entries: team.map(\.libraryExternalEntry))]
         }
@@ -752,7 +747,6 @@ final class WelcomeViewModel: ObservableObject {
     }
 
     private func readTeamLibrary() {
-        guard FeatureAccess.shared.isAvailable(.teamLibrary) else { return showTeamLibrary([], vaults: []) }
         showTeamLibrary(TeamLibrary.shared.content.connections, vaults: TeamLibrary.shared.vaults)
     }
 
