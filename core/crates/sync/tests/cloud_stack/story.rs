@@ -139,6 +139,7 @@ async fn a_newer_app_adds_a_query(team: &mut Rehearsal) {
                     patch: fields.clone(),
                     fields,
                 },
+                keep_replaced: false,
             }],
             proof: Proof::None,
         })

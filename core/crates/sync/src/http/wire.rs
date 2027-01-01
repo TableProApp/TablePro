@@ -142,6 +142,8 @@ struct PushChange<'a> {
     patch: Option<&'a Value>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     convert: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    keep_replaced: bool,
 }
 
 // A base from CloudKit has no meaning on the service, so a change that carries one is not sent.
@@ -165,6 +167,7 @@ pub(super) fn push_body(epoch: EpochId, changes: &[Change]) -> Result<Vec<u8>, M
                 op,
                 patch,
                 convert: matches!(change.op, ChangeOp::Convert { .. }),
+                keep_replaced: change.keep_replaced,
             })
         })
         .collect::<Result<Vec<_>, _>>()?;

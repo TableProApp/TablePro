@@ -328,12 +328,17 @@ async fn a_sign_in_through_the_browser_registers_the_device_and_unlocks_its_feat
     let (signed_in, ()) = tokio::join!(opened.service.sign_in(None), approve(&opened.browser));
     signed_in.unwrap();
     let status = opened.service.status();
+    let stands_until = opened.service.answer_stands_until_secs();
     let kept = refresh_token(&opened.items);
     opened.service.sign_out().await.unwrap();
 
     assert_eq!(status.state, AccountStateTag::SignedIn);
     assert_eq!(status.features, ["shared_links"]);
     assert!(status.remembered);
+    // This answer's own end is its 14 days too.
+    assert!(stands_until.is_some());
+    assert_eq!(stands_until, status.entitlement_expires_at_secs);
+    assert_eq!(opened.service.answer_stands_until_secs(), None);
     assert_eq!(kept.as_deref(), Some("stub-refresh"));
     assert_eq!(opened.service.status().state, AccountStateTag::SignedOut);
     assert_eq!(refresh_token(&opened.items), None);
