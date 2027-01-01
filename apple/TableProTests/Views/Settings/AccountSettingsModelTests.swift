@@ -546,6 +546,24 @@ struct AccountSettingsModelTests {
         #expect(model.actionFailure == nil)
     }
 
+    @Test("Changes to a team this account lost offer no Upload, and the question says signing out loses them")
+    func lostChangesOfferNoUpload() async throws {
+        let engine = FakeTeamLibraryEngine()
+        engine.hold(unsent: [TeamLibraryFixture.unsent("Orders", state: .refused(code: "sync.team_library.unknown_team"))])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let prompt = ScriptedSignOutPrompt([.cancel])
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle(), teamLibrary: { fixture.library }, keys: .untouched, askSignOut: prompt.ask)
+
+        await model.signOut()
+
+        let asked = try #require(prompt.asked.first)
+        #expect(!asked.asksAboutTeamChanges)
+        #expect(asked.discardsSomething)
+        #expect(asked.message.contains(TeamLibraryUnsentChanges.lost([TeamLibraryUnsentChanges.refused("Orders", because: .unreadable)])))
+        #expect(fixture.account.services.isSignedIn)
+    }
+
     @Test("Discard and Sign Out sends nothing and deletes the account's Team Library data once signed out")
     func discardThenSignOut() async throws {
         let engine = FakeTeamLibraryEngine()

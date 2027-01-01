@@ -101585,6 +101585,9 @@
         }
       }
     },
+    "Changes to a team or vault you no longer have access to can't be uploaded. Find them in Settings > Account > Teams." : {
+
+    },
     "Changes to connections and their passwords can't be copied." : {
 
     },
@@ -301421,9 +301424,6 @@
     "Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed." : {
 
     },
-    "Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs." : {
-
-    },
     "Nothing changes in the database until you save." : {
       "localizations" : {
         "fr" : {
@@ -489163,6 +489163,9 @@
           }
         }
       }
+    },
+    "These changes can't be uploaded and are lost when you sign out: %@." : {
+
     },
     "These changes drop %@, the account this connection uses." : {
       "localizations" : {

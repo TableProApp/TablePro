@@ -645,7 +645,12 @@ internal struct AccountDeviceRow: View {
 
 internal struct AccountTeamsPage: View {
     @ObservedObject var model: AccountSettingsModel
-    @StateObject private var keptEdits = KeptEditsModel(library: .shared)
+    @StateObject private var keptEdits: KeptEditsModel
+
+    init(model: AccountSettingsModel, library: TeamLibrary = .shared) {
+        self.model = model
+        _keptEdits = StateObject(wrappedValue: KeptEditsModel(library: library))
+    }
 
     var body: some View {
         let teams = model.content.teams

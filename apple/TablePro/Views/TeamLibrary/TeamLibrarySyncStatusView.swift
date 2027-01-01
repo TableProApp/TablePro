@@ -17,7 +17,8 @@ internal struct TeamLibrarySyncStatusView: View {
             status: library.status,
             conflictCount: conflicts.conflicts.count,
             resolveConflicts: resolveConflicts,
-            notUploadedCount: library.notUploadedCount
+            notUploadedCount: library.notUploadedCount,
+            lostCount: library.lostCount
         )
     }
 }
@@ -27,6 +28,7 @@ internal struct TeamLibrarySyncStatusContent: View {
     let conflictCount: Int
     let resolveConflicts: () -> Void
     var notUploadedCount = 0
+    var lostCount = 0
 
     var body: some View {
         HStack(spacing: 6) {
@@ -52,7 +54,7 @@ internal struct TeamLibrarySyncStatusContent: View {
                 Label(TeamLibrarySyncDescription.notUploaded(notUploadedCount), systemImage: "icloud.slash")
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(.secondary)
-                    .help(String(localized: "Kept on this Mac and uploaded when the team library takes them. Signing out asks first."))
+                    .help(TeamLibrarySyncDescription.notUploadedHelp(notUploadedCount, lost: lostCount))
                     .accessibilityIdentifier("team-library-not-uploaded")
             }
             if conflictCount > 0 {
@@ -94,6 +96,15 @@ internal enum TeamLibrarySyncDescription {
         count == 1
             ? String(localized: "1 Not Uploaded")
             : String(format: String(localized: "%d Not Uploaded"), count)
+    }
+
+    static func notUploadedHelp(_ count: Int, lost: Int) -> String {
+        let kept = String(localized: "Kept on this Mac and uploaded when the team library takes them. Signing out asks first.")
+        guard lost > 0 else { return kept }
+        let place = String(localized: """
+            Changes to a team or vault you no longer have access to can't be uploaded. Find them in Settings > Account > Teams.
+            """)
+        return lost < count ? kept + " " + place : place
     }
 
     static func failure(_ failure: TeamLibraryFailure) -> String {
