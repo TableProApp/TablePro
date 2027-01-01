@@ -170,6 +170,9 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
     // The filter the rows shown were read with, which a refused filter goes back to.
     private TableFilter? _shownFilter;
+
+    // A restored filter shows before its first read, and stays when that read refuses it.
+    private bool _shownFilterRan;
     private TablePage _page;
 
     // The size this tab was given, as macOS keeps one per table tab; without one, Settings decides.
@@ -264,6 +267,10 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
     public TableFilter? DefaultFilter => _filterPresets?.DefaultFilter(Table);
 
     public bool ShowsDefaultFilter => DefaultFilter is { } filter && TableFilters.Same(filter, Filter);
+
+    // A filter the server refused would refuse the table each time it opens.
+    public bool CanSetDefaultFilter =>
+        Filter is not null && _shownFilterRan && ReferenceEquals(Filter, _shownFilter) && !ShowsDefaultFilter;
 
     // These throw when the file refuses the change.
     public FilterPreset? SaveFilterPreset(string name, TableFilter filter)
@@ -1318,8 +1325,9 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
             _shownSort = _sort;
             _shownFilter = filter;
+            _shownFilterRan = _results.Outcome is not QueryOutcome.Failed;
             // A filter the server failed on after some rows would fail again for every tab that opens the table.
-            if (filter is null || _results.Outcome is not QueryOutcome.Failed)
+            if (filter is null || _shownFilterRan)
             {
                 _filters?.Remember(Table, filter);
             }

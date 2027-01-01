@@ -75,15 +75,7 @@ public sealed class FilterPresetMemory : IDisposable
     public void ForgetTable(string connection, string? database, TableName table)
     {
         ArgumentNullException.ThrowIfNull(table);
-        var scope = ScopeOf(connection, database);
-        Forget(() =>
-        {
-            _file.SetDefaultFilter(scope, table.Schema, table.Name, null);
-            foreach (var preset in _file.Presets(scope, table.Schema, table.Name))
-            {
-                _file.DeletePreset(scope, table.Schema, table.Name, preset.Id);
-            }
-        });
+        Forget(() => _file.ForgetTable(ScopeOf(connection, database), table.Schema, table.Name));
     }
 
     public void ForgetSchema(string connection, string? database, string schema)
@@ -104,12 +96,6 @@ public sealed class FilterPresetMemory : IDisposable
 
     public IReadOnlyList<string?> SchemasWithPresets(string connection, string? database) =>
         _file.Schemas(ScopeOf(connection, database));
-
-    public void ForgetMissing(string connection, string? database, string? schema, IReadOnlySet<string> present)
-    {
-        ArgumentNullException.ThrowIfNull(present);
-        Forget(() => _file.KeepTables(ScopeOf(connection, database), schema, [.. present]));
-    }
 
     public void Dispose() => _file.Dispose();
 

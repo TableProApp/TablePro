@@ -116,33 +116,6 @@ public sealed class TableFilterMemory
         }
     }
 
-    // A drop can take tables no tab showed, such as a partitioned table's partitions, so the schema's kept filters are
-    // matched against what it lists now.
-    public void ForgetMissing(string connection, string? database, string? schema, IReadOnlySet<string> present)
-    {
-        ArgumentNullException.ThrowIfNull(present);
-        var prefix = Part(connection) + "." + Part(database) + "." + Part(schema) + ".";
-        lock (_lock)
-        {
-            var tables = Tables();
-            var gone = tables.Keys
-                .Where(key => key.StartsWith(prefix, StringComparison.Ordinal)
-                    && !present.Contains(Uri.UnescapeDataString(key[prefix.Length..])))
-                .ToList();
-            if (gone.Count == 0)
-            {
-                return;
-            }
-
-            foreach (var key in gone)
-            {
-                tables.Remove(key);
-            }
-
-            Write(tables);
-        }
-    }
-
     private void ForgetPrefix(string prefix)
     {
         lock (_lock)

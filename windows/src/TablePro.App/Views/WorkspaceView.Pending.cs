@@ -120,17 +120,21 @@ public sealed partial class WorkspaceView
                 return false;
             }
 
+            var before = _pending.Dropped.Count > 0
+                ? await ListRememberedAsync(session).ConfigureAwait(true)
+                : new ListedTables();
             var (run, landed) = await RunCatalogChangeOnceAsync(session, change, "PendingSaveFailed").ConfigureAwait(true);
             switch (run)
             {
                 case CatalogRun.Landed:
-                    await FollowSavedAsync(session, _pending.ForgetLanded(change.Operations)).ConfigureAwait(true);
+                    await FollowSavedAsync(session, _pending.ForgetLanded(change.Operations), before)
+                        .ConfigureAwait(true);
                     return true;
                 case CatalogRun.Unknown when Holds(session):
                     // What landed before the run stopped is done, so a second Save never runs it again.
-                    await FollowSavedAsync(session, _pending.ForgetLanded(change.Operations.Take(landed)))
+                    await FollowSavedAsync(session, _pending.ForgetLanded(change.Operations.Take(landed)), before)
                         .ConfigureAwait(true);
-                    await ForgetGoneDropsAsync(session, _pending.Dropped).ConfigureAwait(true);
+                    await ForgetGoneDropsAsync(session, _pending.Dropped, before).ConfigureAwait(true);
                     return false;
                 default:
                     return false;
@@ -166,7 +170,8 @@ public sealed partial class WorkspaceView
 
     // As each change did when it ran at once: emptied tables read again, a dropped object's tabs, filter and layout
     // go, and the tree is read again.
-    private async Task FollowSavedAsync(DatabaseSession session, IReadOnlyList<PendingLanded> landed)
+    private async Task FollowSavedAsync(
+        DatabaseSession session, IReadOnlyList<PendingLanded> landed, ListedTables before)
     {
         var truncated = landed.Where(each => each.Change == PendingObjectChange.Truncate).Select(each => each.Target).ToList();
         var dropped = landed.Where(each => each.Change == PendingObjectChange.Drop).Select(each => each.Target).ToList();
@@ -182,10 +187,7 @@ public sealed partial class WorkspaceView
             if (target.Kind is { } kind && ObjectFolders.HasRows(kind))
             {
                 await DiscardTabsAsync(view => view.Shows(target.Schema, target.Name)).ConfigureAwait(true);
-                _workbench.TableFilters.ForgetTable(FilterConnection, session.Database, target.Table);
-                _workbench.FilterPresets.ForgetTable(FilterConnection, session.Database, target.Table);
-                _workbench.ColumnLayouts.ForgetTable(FilterConnection, session.Database, target.Table);
-                _workbench.HighlightRules.ForgetTable(FilterConnection, session.Database, target.Table);
+                ForgetTable(session, target.Table);
             }
             else
             {
@@ -228,7 +230,7 @@ public sealed partial class WorkspaceView
             // views in other schemas that read its tables.
             foreach (var schema in kept.Count > 0 ? kept : [null])
             {
-                await DiscardGoneTabsAsync(session, schema).ConfigureAwait(true);
+                await DiscardGoneTabsAsync(session, schema, before).ConfigureAwait(true);
             }
 
             await RefreshAsync().ConfigureAwait(true);
@@ -263,7 +265,8 @@ public sealed partial class WorkspaceView
     }
 
     // A save that may have run in part keeps waiting only what the catalog still lists.
-    private async Task ForgetGoneDropsAsync(DatabaseSession session, IReadOnlyList<PendingObject> dropped)
+    private async Task ForgetGoneDropsAsync(
+        DatabaseSession session, IReadOnlyList<PendingObject> dropped, ListedTables before)
     {
         foreach (var schema in dropped.Where(target => target.Container is null).Select(target => target.Schema).Distinct())
         {
@@ -287,7 +290,7 @@ public sealed partial class WorkspaceView
             var gone = _pending.ForgetDropped(target => target.Container is null
                 && target.Schema == schema
                 && !objects.Any(entry => entry.Name == target.Name && entry.Kind == target.Kind));
-            await FollowSavedAsync(session, gone).ConfigureAwait(true);
+            await FollowSavedAsync(session, gone, before).ConfigureAwait(true);
         }
 
         foreach (var container in dropped.Select(target => target.Container).OfType<PendingContainer>().Distinct())
@@ -311,7 +314,7 @@ public sealed partial class WorkspaceView
 
             var gone = _pending.ForgetDropped(target => target.Container == container
                 && !listed.Any(entry => entry.Name == target.Name));
-            await FollowSavedAsync(session, gone).ConfigureAwait(true);
+            await FollowSavedAsync(session, gone, before).ConfigureAwait(true);
         }
     }
 }

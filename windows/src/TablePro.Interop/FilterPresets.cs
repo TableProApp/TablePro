@@ -6,7 +6,8 @@ namespace TablePro.Interop;
 public sealed record FilterPreset(Guid Id, string Name, TableFilter Filter, long CreatedAtMs);
 
 // Each table's saved filter presets and optional default filter in one file on this device. A scope is the app's key
-// for a connection and database. A file a newer TablePro wrote is never written over, and changes stay in memory.
+// for a connection and database. Saving, renaming, deleting and setting the default throw when the file can't take the
+// change, as when a newer TablePro wrote it, and nothing of the change is kept.
 public sealed class FilterPresetFile : IDisposable
 {
     private readonly Native.FilterPresetStore _store;
@@ -79,11 +80,11 @@ public sealed class FilterPresetFile : IDisposable
         CoreCall.Run(() => _store.ForgetSchema(scope, schema));
     }
 
-    public void KeepTables(string scope, string? schema, IReadOnlyList<string> tables)
+    public void ForgetTable(string scope, string? schema, string table)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        ArgumentNullException.ThrowIfNull(tables);
-        CoreCall.Run(() => _store.KeepTables(scope, schema, [.. tables]));
+        ArgumentNullException.ThrowIfNull(table);
+        CoreCall.Run(() => _store.ForgetTable(scope, schema, table));
     }
 
     public IReadOnlyList<string?> Schemas(string scope)

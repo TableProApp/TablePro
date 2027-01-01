@@ -106,34 +106,6 @@ public sealed class ColumnLayoutMemory
         }
     }
 
-    // A drop can take tables no tab showed, as a partitioned table's partitions, so the schema's kept layouts are
-    // matched against what it lists now.
-    public void ForgetMissing(string connection, string? database, string? schema, IReadOnlySet<string> present)
-    {
-        ArgumentNullException.ThrowIfNull(present);
-        var prefix = TableMemoryKey.Part(connection) + "." + TableMemoryKey.Part(database) + "."
-            + TableMemoryKey.Part(schema) + ".";
-        lock (_lock)
-        {
-            var tables = Tables();
-            var gone = tables.Keys
-                .Where(key => key.StartsWith(prefix, StringComparison.Ordinal)
-                    && !present.Contains(Uri.UnescapeDataString(key[prefix.Length..])))
-                .ToList();
-            if (gone.Count == 0)
-            {
-                return;
-            }
-
-            foreach (var key in gone)
-            {
-                tables.Remove(key);
-            }
-
-            Write(tables);
-        }
-    }
-
     private static bool Same(ColumnLayout left, ColumnLayout right) =>
         left.Frozen == right.Frozen
         && left.Order.SequenceEqual(right.Order, StringComparer.Ordinal)

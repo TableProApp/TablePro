@@ -454,7 +454,7 @@ public sealed partial class FilterBar : UserControl
 
         var applied = _tab.Filter;
         var setDefault = MenuItem(Strings.Get("FilterPresetSetDefault"), "FilterPresetSetDefault");
-        setDefault.IsEnabled = applied is not null && !_tab.ShowsDefaultFilter;
+        setDefault.IsEnabled = _tab.CanSetDefaultFilter;
         setDefault.Click += (_, _) => Change(() => _tab.SetDefaultFilter(applied));
         PresetsMenu.Items.Add(setDefault);
 

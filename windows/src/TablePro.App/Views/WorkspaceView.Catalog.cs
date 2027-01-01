@@ -382,16 +382,54 @@ public sealed partial class WorkspaceView
     // A read can outlast the window's session: a disconnect replaces it, and the last holder disposes it.
     private bool Holds(DatabaseSession session) => ReferenceEquals(_session, session);
 
-    // The objects of each schema a table or definition tab shows or a kept filter or layout names, read again: what the
-    // catalog no longer lists loses its tabs, its filter and its layout. A schema that cannot be read changes nothing.
-    private async Task DiscardGoneTabsAsync(DatabaseSession session, string? dropped)
-    {
-        HashSet<ShownObject> gone = [];
-        var schemas = ObjectTabs().Select(shown => shown.Schema)
-            .Concat(_workbench.TableFilters.SchemasWithFilters(FilterConnection, session.Database))
+    // The schemas whose tables keep a filter, a preset, a layout or highlight rules here.
+    private IEnumerable<string?> RememberedSchemas(DatabaseSession session) =>
+        _workbench.TableFilters.SchemasWithFilters(FilterConnection, session.Database)
             .Concat(_workbench.FilterPresets.SchemasWithPresets(FilterConnection, session.Database))
             .Concat(_workbench.ColumnLayouts.SchemasWithLayouts(FilterConnection, session.Database))
             .Concat(_workbench.HighlightRules.SchemasWithRules(FilterConnection, session.Database))
+            .Distinct();
+
+    // Read from the server, since the tree can still show a table a query tab renamed.
+    private async Task<ListedTables> ListRememberedAsync(DatabaseSession session)
+    {
+        var listed = new ListedTables();
+        foreach (var schema in RememberedSchemas(session).ToList())
+        {
+            try
+            {
+                var scope = schema is null ? ObjectScope.DefaultSchema : ObjectScope.Schema(schema);
+                var objects = await session.RefreshObjectsAsync(scope).ConfigureAwait(true);
+                listed.Add(schema, objects.Select(entry => entry.Name));
+            }
+            catch (TableProException)
+            {
+            }
+            catch (ObjectDisposedException)
+            {
+                break;
+            }
+        }
+
+        return listed;
+    }
+
+    private void ForgetTable(DatabaseSession session, TableName table)
+    {
+        _workbench.TableFilters.ForgetTable(FilterConnection, session.Database, table);
+        _workbench.FilterPresets.ForgetTable(FilterConnection, session.Database, table);
+        _workbench.ColumnLayouts.ForgetTable(FilterConnection, session.Database, table);
+        _workbench.HighlightRules.ForgetTable(FilterConnection, session.Database, table);
+    }
+
+    // The objects of each schema a table or definition tab shows or a table keeps something in, read again. A tab on an
+    // object the catalog no longer lists goes, and so does what a table kept that was listed before the drop. A schema
+    // that cannot be read changes nothing.
+    private async Task DiscardGoneTabsAsync(DatabaseSession session, string? dropped, ListedTables before)
+    {
+        HashSet<ShownObject> gone = [];
+        var schemas = ObjectTabs().Select(shown => shown.Schema)
+            .Concat(RememberedSchemas(session))
             .Append(dropped)
             .Distinct()
             .ToList();
@@ -417,11 +455,10 @@ public sealed partial class WorkspaceView
                 return;
             }
 
-            var present = objects.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
-            _workbench.TableFilters.ForgetMissing(FilterConnection, session.Database, schema, present);
-            _workbench.FilterPresets.ForgetMissing(FilterConnection, session.Database, schema, present);
-            _workbench.ColumnLayouts.ForgetMissing(FilterConnection, session.Database, schema, present);
-            _workbench.HighlightRules.ForgetMissing(FilterConnection, session.Database, schema, present);
+            foreach (var table in before.Gone(schema, objects.Select(entry => entry.Name)))
+            {
+                ForgetTable(session, table);
+            }
 
             foreach (var shown in ObjectTabs().Where(shown => shown.Schema == schema))
             {

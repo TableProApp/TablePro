@@ -534,6 +534,26 @@ public sealed class TableTabFilterTests
     }
 
     [Fact]
+    public async Task OnlyAFilterThatRanCanBecomeTheDefault()
+    {
+        var presets = new MemoryPresets();
+        var saved = new SessionTab { Kind = TabKind.Table, Table = "Artist", Filter = SavedFilter.From(ByName) };
+        _session.RefusesFilter = true;
+        var restored = New(saved, presets: presets);
+        Assert.False(restored.CanSetDefaultFilter);
+        await restored.RunAsync();
+        Assert.NotNull(restored.Filter);
+        Assert.False(restored.CanSetDefaultFilter);
+
+        _session.RefusesFilter = false;
+        await restored.RunAsync();
+        Assert.True(restored.CanSetDefaultFilter);
+
+        restored.SetDefaultFilter(restored.Filter);
+        Assert.False(restored.CanSetDefaultFilter);
+    }
+
+    [Fact]
     public async Task ADefaultFilterOnAColumnThatIsGoneCanBeRemovedSoTheTableOpens()
     {
         var presets = new MemoryPresets { Default = ByName };
