@@ -396,7 +396,10 @@ impl LiveTransport for Wire {
         })
     }
 
-    async fn end_live(&self, _: &QueryPlace, _: LiveLogId, _: &DpopKey) -> Result<(), NotTaken> {
+    async fn end_live(&self, _: &QueryPlace, log: LiveLogId, _: &DpopKey) -> Result<(), NotTaken> {
+        self.call("end")?;
+        self.with(log, None, |_| Ok(()))?;
+        self.server.end_log();
         Ok(())
     }
 }
@@ -1111,4 +1114,78 @@ async fn nothing_writes_a_draft_after_sign_out() {
     );
     assert!(!ana.editing.parts.drafts.path().exists());
     assert!(world.items.0.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_text_the_person_was_offered_goes_when_they_discard_it() {
+    let world = World::new();
+    let ana = with_draft(&world, |_| {}).await;
+    let elsewhere = QueryPlace {
+        record_id: "another query".to_owned(),
+        ..place()
+    };
+    ana.editing.discard(&elsewhere).await.unwrap();
+    assert_eq!(ana.editing.unsent().await.unwrap(), [hers()]);
+
+    ana.editing.discard(&place()).await.unwrap();
+    assert!(ana.editing.unsent().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_lost_vault_s_draft_goes_by_itself_only_when_the_others_have_all_of_it() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    until(|| !mine.query.state().unsent).await;
+    ana.editing.close().await;
+    drop((mine, ana));
+
+    let ana = world.device(1);
+    let held = async || ana.editing.parts.drafts.held().await.unwrap().len();
+    ana.editing.forget_sent(|_| false).await.unwrap();
+    assert_eq!(held().await, 1);
+    ana.editing.forget_sent(|vault| vault == place().vault).await.unwrap();
+    assert_eq!(held().await, 0);
+
+    let world = World::new();
+    let ana = with_draft(&world, |_| {}).await;
+    ana.editing.forget_sent(|_| true).await.unwrap();
+    assert_eq!(ana.editing.unsent().await.unwrap(), [hers()]);
+}
+
+// The person's last save is still on its way, and they typed on.
+#[tokio::test]
+async fn a_save_that_waits_starts_the_text_and_is_no_conflict_once_it_is_up() {
+    let world = World::new();
+    let ana = world.device(1);
+    let waiting = OpenTexts {
+        waiting: Some("SELECT 1, 2"),
+        ..texts("SELECT 1, 2, 3")
+    };
+    let mut mine = ana.open_with(&world.server, waiting).await;
+    assert_eq!(mine.text(), "SELECT 1, 2, 3");
+
+    mine.query.saved_copy("second".to_owned(), "SELECT 1, 2");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    mine.take();
+    assert_eq!(mine.text(), "SELECT 1, 2, 3");
+    assert!(!mine.query.state().conflict);
+}
+
+#[tokio::test]
+async fn starting_over_ends_the_log_and_everyone_goes_on_from_their_own_text() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    let log = || world.server.log.lock().unwrap().as_ref().map(|log| log.name.log);
+    let before = log();
+
+    ana.editing.start_over(&place()).await.unwrap();
+
+    until(|| log().is_some_and(|now| Some(now) != before)).await;
+    theirs.type_at(0, "-- b\n");
+    same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
+    assert!(mine.take().mine.is_none() && theirs.take().mine.is_none());
 }
