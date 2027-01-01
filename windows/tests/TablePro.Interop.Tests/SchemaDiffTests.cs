@@ -58,6 +58,63 @@ public sealed class SchemaDiffTests
         Assert.Equal("1", rows?.GetCellText(0, 0));
     }
 
+    [Theory]
+    [InlineData(BatchErrorPolicy.StopScript)]
+    [InlineData(BatchErrorPolicy.ContinueNextBatch)]
+    public async Task AScriptThatFailsHalfwayKeepsEveryRow(BatchErrorPolicy policy)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var source = await SqliteDatabase.CreateAsync();
+        await using var target = await SqliteDatabase.CreateAsync();
+        await source.ExecuteAsync("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
+        await target.ExecuteAsync("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)");
+        await target.ExecuteAsync("INSERT INTO notes VALUES (1, NULL), (2, 'kept')");
+
+        var comparison = await source.Session.CompareSchemasAsync(target.Session, cancellationToken: cancellationToken);
+        Assert.True(comparison.ScriptUndoesItself);
+        var plan = target.Session.PlanScript(comparison.Script);
+        Assert.Contains(plan.Batches, planned => planned.Batch.Text.Contains("PRAGMA foreign_keys = OFF", StringComparison.Ordinal));
+        using (var run = target.Editor.RunScript(
+            [.. plan.Batches.Select(planned => planned.Batch)], policy, cancellationToken: cancellationToken))
+        {
+            var verdicts = new List<BatchVerdict>();
+            await foreach (var happened in run.ReadEventsAsync(cancellationToken))
+            {
+                if (happened is ScriptEvent.Batch batch)
+                {
+                    verdicts.Add(batch.Verdict);
+                }
+            }
+
+            Assert.Contains(BatchVerdict.Failed, verdicts);
+        }
+
+        if (policy == BatchErrorPolicy.StopScript)
+        {
+            await target.ExecuteAsync("ROLLBACK");
+        }
+
+        using var count = target.Editor.Run("SELECT count(*) FROM notes", cancellationToken: cancellationToken);
+        Assert.IsType<QueryOutcome.Completed>(await count.Completion);
+        using var rows = count.GetResultSet(0);
+        Assert.Equal("2", rows?.GetCellText(0, 0));
+    }
+
+    [Fact]
+    public async Task ATableThatIsAViewInTheSourceIsNotDropped()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var source = await SqliteDatabase.CreateAsync();
+        await using var target = await SqliteDatabase.CreateAsync();
+        await source.ExecuteAsync("CREATE VIEW totals AS SELECT 1 AS n");
+        await target.ExecuteAsync("CREATE TABLE totals (n INTEGER)");
+
+        var comparison = await source.Session.CompareSchemasAsync(target.Session, cancellationToken: cancellationToken);
+
+        Assert.Equal(new TableDiffStatus.OtherKind(InSource: true), Diff(comparison, "totals").Status);
+        Assert.Empty(comparison.Steps);
+    }
+
     [Fact]
     public async Task ANoteSaysWhatTheScriptLeavesDifferent()
     {
