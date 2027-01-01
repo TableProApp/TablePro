@@ -185,7 +185,7 @@ public sealed partial class VaultView : UserControl
                 "VaultKeysFailure",
                 InfoBarSeverity.Error,
                 Strings.Format("TeamKeysFailedTitle", model.Title),
-                Strings.Error(keys)));
+                TeamText.KeysFailure(keys)));
         }
 
         if (model.ShownLoadFailure is { } load)

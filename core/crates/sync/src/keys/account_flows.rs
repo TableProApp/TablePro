@@ -83,6 +83,10 @@ impl AccountFlows for KeyService {
         self.fingerprint_of_account(account).await
     }
 
+    async fn compared_names(&self) -> Result<Vec<(AccountId, ShownAs)>, SyncError> {
+        self.names_compared().await
+    }
+
     async fn compare_qr(&self, account: AccountId, text: String, shown_as: ShownAs) -> Result<ScannedCode, SyncError> {
         self.compare_scanned(account, &text, shown_as).await
     }

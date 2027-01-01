@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use tablepro_account::{Account, Device, TeamMember};
 use tablepro_keys::encoding::{AccountId, KeyDeviceId, TeamId};
 use tablepro_sync::api::ids::parse_typeid;
-use tablepro_sync::api::key_flows::{AccountDevice, ApprovalRequest, ReviewedDevice};
+use tablepro_sync::api::key_flows::{AccountDevice, ApprovalRequest, ReviewedDevice, ShownAs};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::TeamScopeRow;
 use tablepro_sync::api::{DeviceRowId, ScopeName};
@@ -47,6 +47,7 @@ pub struct Names {
     teams: HashMap<TeamId, String>,
     people: HashMap<(TeamId, AccountId), Person>,
     members: HashMap<TeamId, Vec<TeamPerson>>,
+    compared: HashMap<AccountId, Person>,
 }
 
 impl Names {
@@ -137,7 +138,25 @@ impl Names {
     }
 
     pub fn person(&self, team: TeamId, account: AccountId) -> Person {
-        self.people.get(&(team, account)).cloned().unwrap_or_default()
+        let listed = self.people.get(&(team, account));
+        listed
+            .or_else(|| self.compared.get(&account))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    // For someone no list has any more: the name this account last compared them under here.
+    pub fn fall_back_to(&mut self, compared: Vec<(AccountId, ShownAs)>) {
+        self.compared = compared
+            .into_iter()
+            .map(|(account, shown)| {
+                let person = Person {
+                    name: shown.name,
+                    email: shown.email,
+                };
+                (account, person)
+            })
+            .collect();
     }
 
     // In the order they joined. None when the list couldn't be read, which an empty team is not.
