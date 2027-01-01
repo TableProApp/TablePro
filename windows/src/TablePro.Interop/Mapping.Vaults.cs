@@ -58,6 +58,7 @@ internal static partial class Mapping
         Native.VaultKeyWaitInfo.OwnerKeysChanged changed => new VaultKeyWait.OwnerKeysChanged(Person(changed.Owner)),
         Native.VaultKeyWaitInfo.OwnerWordsDiffer differ => new VaultKeyWait.OwnerWordsDiffer(Person(differ.Owner)),
         Native.VaultKeyWaitInfo.OwnerKeys keys => new VaultKeyWait.OwnerKeys(Person(keys.Owner)),
+        Native.VaultKeyWaitInfo.OwnerUnknown => new VaultKeyWait.OwnerUnknown(),
         _ => throw new ArgumentOutOfRangeException(nameof(wait)),
     };
 

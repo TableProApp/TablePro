@@ -76,6 +76,8 @@ public abstract record VaultKeyWait
     public sealed record OwnerWordsDiffer(VaultPerson Owner) : VaultKeyWait;
 
     public sealed record OwnerKeys(VaultPerson Owner) : VaultKeyWait;
+
+    public sealed record OwnerUnknown : VaultKeyWait;
 }
 
 // What comes next for a key this account can't take, or that someone new might not. The core's enum of the same cases

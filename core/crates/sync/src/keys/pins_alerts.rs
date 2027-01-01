@@ -157,7 +157,6 @@ impl KeyService {
         shown_as: ShownAs,
     ) -> Result<(), SyncError> {
         let account = pin.account;
-        self.owner_compared(txn.as_mut(), account, &shown_as).await?;
         txn.put(Row::ComparedName(ComparedNameRow {
             account,
             shown: shown_as,
@@ -282,7 +281,6 @@ impl KeyService {
         .await?;
         match how {
             Acceptance::Compared => {
-                self.owner_compared(txn.as_mut(), account, &shown_as).await?;
                 txn.put(Row::ComparedName(ComparedNameRow {
                     account,
                     shown: shown_as,

@@ -373,6 +373,16 @@ public sealed class VaultPageModel
     public Task<bool> CreateKeyAsync() =>
         PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId, Owner));
 
+    // The note's CompareWords dialog calls this once the words match, and no other dialog does: only the note says who owns
+    // the vault (core ADR 0160).
+    public Task<bool> WordsMatchedAsync(string account) => Key switch
+    {
+        VaultKey.Starting { Wait: VaultKeyWait.CompareOwner compare } when compare.Owner.Account == account => CreateKeyAsync(),
+        VaultKey.Starting { Wait: VaultKeyWait.OwnerKeysChanged changed } when changed.Owner.Account == account => CreateKeyAsync(),
+        VaultKey.Starting { Wait: VaultKeyWait.OwnerWordsDiffer differ } when differ.Owner.Account == account => CreateKeyAsync(),
+        _ => Task.FromResult(false),
+    };
+
     private async Task<bool> RefusedAtRiskAsync(ITeamCalls calls, string account, bool knowing)
     {
         try

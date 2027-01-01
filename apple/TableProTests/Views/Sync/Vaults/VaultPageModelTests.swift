@@ -401,6 +401,29 @@ struct VaultPageModelTests {
         #expect(fixture.model.note?.text.contains("next time it syncs") == true)
     }
 
+    @Test("Words compared from the key's note start the key under the Owner's name shown, and from anywhere else they don't", arguments: [
+        VaultKeyWaitInfo.compareOwner(owner: TeamVaultFixtures.mina),
+        .ownerKeysChanged(owner: TeamVaultFixtures.mina),
+        .ownerWordsDiffer(owner: TeamVaultFixtures.mina)
+    ])
+    func startsTheKeyAfterTheNotesComparison(wait: VaultKeyWaitInfo) async {
+        let fixture = Fixture()
+        fixture.service.update { $0.key = .starting(wait: wait) }
+        await fixture.model.load()
+
+        await fixture.model.wordsMatched("mina")
+        fixture.model.noteComparison(of: "mina")
+        fixture.model.endComparison()
+        await fixture.model.wordsMatched("mina")
+        fixture.model.noteComparison(of: TeamKeysFixtures.ana)
+        await fixture.model.wordsMatched(TeamKeysFixtures.ana)
+        #expect(fixture.service.calls.isEmpty)
+
+        fixture.model.noteComparison(of: "mina")
+        await fixture.model.wordsMatched("mina")
+        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
+    }
+
     @Test("New keys the vault's key hangs on are compared, never only accepted, and that holds for this person alone")
     func mustCompare() async {
         let fixture = Fixture()

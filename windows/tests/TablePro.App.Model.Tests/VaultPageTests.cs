@@ -289,6 +289,32 @@ public sealed class VaultPageTests
     }
 
     [Fact]
+    public async Task WordsThatMatchStartTheKeyOnlyForTheOwnerItWaitsFor()
+    {
+        foreach (var wait in new VaultKeyWait[]
+        {
+            new VaultKeyWait.CompareOwner(Ana),
+            new VaultKeyWait.OwnerKeysChanged(Ana),
+            new VaultKeyWait.OwnerWordsDiffer(Ana),
+        })
+        {
+            _calls.Calls.Clear();
+            _calls.VaultKey = new VaultKey.Starting(wait);
+            var page = await OpenAsync(Vault());
+
+            Assert.False(await page.WordsMatchedAsync("ben"));
+            Assert.Empty(Changes);
+            Assert.True(await page.WordsMatchedAsync("ana"));
+            Assert.Equal([$"request-key {Shop} Ana"], Changes);
+        }
+
+        _calls.Calls.Clear();
+        _calls.VaultKey = new VaultKey.KeysChanged(Ana);
+        Assert.False(await (await OpenAsync(Vault())).WordsMatchedAsync("ana"));
+        Assert.Empty(Changes);
+    }
+
+    [Fact]
     public async Task NewKeysTheVaultHangsOnAreComparedAndNeverOnlyAccepted()
     {
         _calls.VaultKey = new VaultKey.KeysChanged(Ana);

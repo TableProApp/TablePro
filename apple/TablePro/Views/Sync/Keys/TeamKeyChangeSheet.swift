@@ -15,6 +15,7 @@ internal struct TeamKeyChangeSheet: View {
     let opensLibrary: Bool
     // Off where a vault's key hangs on the new keys: a server can make those up (core ADR 0163).
     var allowsUncompared = true
+    var onMatch: @MainActor () async -> Void = {}
 
     // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
     internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
@@ -154,6 +155,7 @@ internal struct TeamKeyChangeSheet: View {
     private func accept(_ info: KeyChangeInfo, compared: Bool) {
         Task {
             if await model.acceptKeyChange(member, offeredIk: info.offeredIk, compared: compared) {
+                if compared { await onMatch() }
                 dismiss()
             }
         }

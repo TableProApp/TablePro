@@ -222,6 +222,18 @@ internal enum VaultText {
                 ),
                 severity: .info
             )
+        case .ownerUnknown:
+            return VaultKeyNote(
+                text: String(
+                    format: String(localized: """
+                        This Mac can't tell who owns the team, and the Owner has to open “%@” too. Once their name shows under People, \
+                        create the key.
+                        """),
+                    vault
+                ),
+                severity: .warning,
+                action: .start
+            )
         }
     }
 

@@ -562,6 +562,8 @@ pub enum VaultKeyWaitInfo {
     OwnerWordsDiffer { owner: VaultPersonInfo },
     // The vault lacks the Owner's newest certificate, which the server or the Owner's app brings.
     OwnerKeys { owner: VaultPersonInfo },
+    // Nobody can say who owns the team yet. The person asks again once the list names them: `request_vault_key`.
+    OwnerUnknown,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -670,6 +672,7 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
                 VaultKeyWait::OwnerKeysChanged { owner } => VaultKeyWaitInfo::OwnerKeysChanged { owner: person(owner) },
                 VaultKeyWait::OwnerWordsDiffer { owner } => VaultKeyWaitInfo::OwnerWordsDiffer { owner: person(owner) },
                 VaultKeyWait::OwnerKeys { owner } => VaultKeyWaitInfo::OwnerKeys { owner: person(owner) },
+                VaultKeyWait::OwnerUnknown => VaultKeyWaitInfo::OwnerUnknown,
             },
         },
         VaultKey::Unconfirmed { ends: how } => VaultKeyInfo::Unconfirmed { ends: ends(how) },
@@ -1198,7 +1201,8 @@ impl SyncService {
     }
 
     // Asks this device to start the vault's key. It remembers that until the key is there or someone else may start it.
-    // `owner` as `make_vault` takes it.
+    // `owner` as `make_vault` takes it. Called again once the words match where `CompareOwner`, `OwnerKeysChanged` or
+    // `OwnerWordsDiffer` asked for them: a comparison made elsewhere says nothing of who the Owner is.
     pub async fn request_vault_key(
         &self,
         vault: String,
