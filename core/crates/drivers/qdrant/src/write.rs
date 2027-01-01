@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use serde_json::Value as Json;
+use serde_json::value::RawValue;
 use tablepro_core::statement::{RowGuard, Statement};
 use tablepro_core::{DriverError, StopRequest, WriteBatch, WriteLedger, WriteReport};
 use tablepro_net::http::RequestStage;
@@ -109,8 +110,8 @@ fn request_of(statement: &Statement, index: usize) -> Result<Request, DriverErro
         .ok_or_else(|| DriverError::Protocol(format!("write step {index} is not a Qdrant REST request")))
 }
 
-fn body_bytes(body: &Option<Json>) -> Option<Vec<u8>> {
-    body.as_ref().map(|body| serde_json::to_vec(body).unwrap_or_default())
+fn body_bytes(body: &Option<Box<RawValue>>) -> Option<Vec<u8>> {
+    body.as_ref().map(|body| body.get().as_bytes().to_vec())
 }
 
 #[cfg(test)]
