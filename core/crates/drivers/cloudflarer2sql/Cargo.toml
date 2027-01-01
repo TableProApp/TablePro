@@ -20,6 +20,7 @@ tablepro-core.workspace = true
 tablepro-net.workspace = true
 tokio = { workspace = true, features = ["rt"] }
 tokio-util.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
