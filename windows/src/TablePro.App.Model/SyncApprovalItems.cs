@@ -23,6 +23,7 @@ public enum ApprovalLabel
     UserName,
     Authentication,
     EntraSignIn,
+    DatabaseUrl,
     CredentialProfile,
     PasswordSource,
     DatabaseIndex,
@@ -141,6 +142,9 @@ public abstract record ApprovalValue
     // A tunnel method this build's core never reads from a team, as sent.
     public sealed record NotFromTeam(string Value) : ApprovalValue;
 
+    // A value with no word in a field that has them, as sent: the core takes it for another one than its text says.
+    public sealed record NotRecognized(string Value) : ApprovalValue;
+
     // A list of objects, one line per object with every member it holds, since the core approves the list whole.
     public sealed record Lines(IReadOnlyList<IReadOnlyList<ApprovalMember>> Items) : ApprovalValue;
 }
@@ -156,6 +160,9 @@ public sealed record ApprovalRow(string Id, ApprovalLabel? Label, string Key, Ap
 
     // From and To read alike though what waits differs, such as in a URL's password, which the page never shows.
     public bool ChangedOutOfSight { get; init; }
+
+    // The pulled value shows without a part the page never shows.
+    public bool LeavesOut { get; init; }
 }
 
 // Title is null for a record with no name. Rows is empty only for a record that names nothing it waits for.
@@ -252,18 +259,20 @@ public static class SyncApprovalItems
         return parts;
     }
 
-    // Bidirectional and control characters show as their code points, so a value never reads as another.
+    // A character nobody sees shows as its code point, so a value never reads as another.
     public static string Visible(string text, bool keepLineBreaks = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         var shown = new StringBuilder(text.Length);
+        var inEmoji = false;
         foreach (var rune in text.EnumerateRunes())
         {
-            if (keepLineBreaks && rune.Value is '\n' or '\r' or '\t')
-            {
-                shown.Append(rune.ToString());
-            }
-            else if (IsHidden(rune))
+            // A joiner or a variation selector after a picture makes one emoji of them, and hides nothing.
+            var keeps = (keepLineBreaks && rune.Value is '\n' or '\r' or '\t') || (inEmoji && rune.Value is 0x200D or 0xFE0F);
+            inEmoji = keeps
+                ? inEmoji
+                : Rune.GetUnicodeCategory(rune) is UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol;
+            if (!keeps && IsHidden(rune))
             {
                 shown.Append(CultureInfo.InvariantCulture, $"<U+{rune.Value:X4}>");
             }
@@ -297,7 +306,11 @@ public static class SyncApprovalItems
             var fileEngine = engine is { DefaultPort: null };
             var from = record.NewRecord ? null : ValueOf(field.Current, path, fileEngine, lookup);
             var to = ValueOf(field.Pulled, path, fileEngine, lookup);
-            return new ApprovalRow(field.Field, label, key, from, to) { ChangedOutOfSight = from is not null && Same(from, to) };
+            return new ApprovalRow(field.Field, label, key, from, to)
+            {
+                ChangedOutOfSight = from is not null && Same(from, to),
+                LeavesOut = LeavesOut(field.Pulled, path, Naming(path, fileEngine, lookup)),
+            };
         }
 
         var named = record.Fields.Where(field => PathOf(field.Field, kind).Count > 0).ToList();
@@ -334,7 +347,8 @@ public static class SyncApprovalItems
         }
 
         return engine is not { DefaultPort: null }
-            && !record.Fields.Any(field => field.Field.StartsWith("/sslConfig", StringComparison.Ordinal)
+            && !record.Fields.Any(field =>
+                (field.Field == "/sslConfig" || field.Field.StartsWith("/sslConfig/", StringComparison.Ordinal))
                 && Held(Parse(field.Pulled)) is not null);
     }
 
@@ -377,6 +391,7 @@ public static class SyncApprovalItems
             "auth_mode" => ApprovalLabel.Authentication,
             "additional_fields" when sub == "mssqlAuthMethod" => ApprovalLabel.Authentication,
             "additional_fields" when sub == "entraSignIn" => ApprovalLabel.EntraSignIn,
+            "additional_fields" when sub == "databaseUrl" => ApprovalLabel.DatabaseUrl,
             "additional_fields" when sub == "duckdbFilePath" => ApprovalLabel.File,
             "additional_fields" when sub == "oracleConnectionType" => ApprovalLabel.OracleConnectionType,
             "additional_fields" when sub == "oracleServiceName" => ApprovalLabel.OracleServiceName,
@@ -493,16 +508,55 @@ public static class SyncApprovalItems
         };
     }
 
+    // How a value that may name a server shows, and null for any other.
+    private static Func<string, string>? Naming(IReadOnlyList<string> path, bool fileEngine, ApprovalLookup lookup) =>
+        path is ["additional_fields", var id]
+            ? text => DestinationText.ShownField(id, text, lookup.NamesDestination)
+            : string.Join('/', path) switch
+            {
+                "host" or "ssh_config/host" or "network_options/more_hosts" => DestinationText.ShownHost,
+                // A file engine keeps its path there, which may name a file with a # or @ in it.
+                "database" => fileEngine ? DestinationText.ShownFile : DestinationText.ShownDatabase,
+                _ => null,
+            };
+
+    private static bool LeavesOut(string? json, IReadOnlyList<string> path, Func<string, string>? naming)
+    {
+        var parsed = Parse(json);
+        if (path is ["additional_fields", _])
+        {
+            return EntryValue(parsed) is { } entry && Cuts(naming, entry);
+        }
+
+        return parsed switch
+        {
+            { ValueKind: JsonValueKind.String } text => Cuts(naming, text.GetString()),
+            { ValueKind: JsonValueKind.Array } list => list.EnumerateArray().Any(item => item.ValueKind switch
+            {
+                JsonValueKind.String => Cuts(naming, item.GetString()),
+                JsonValueKind.Object => item.TryGetProperty("host", out var host) && host.ValueKind == JsonValueKind.String
+                    && Cuts(DestinationText.ShownHost, host.GetString()),
+                _ => false,
+            }),
+            _ => false,
+        };
+    }
+
+    private static bool Cuts(Func<string, string>? naming, string? text) =>
+        naming is not null && text is not null && DestinationText.LeavesOut(text, naming(text));
+
     private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path, bool fileEngine, ApprovalLookup lookup)
     {
         var parsed = Parse(json);
+        var naming = Naming(path, fileEngine, lookup);
         if (path is ["additional_fields", _])
         {
             return EntryValue(parsed) switch
             {
                 { Length: > 0 } entry when DriverWord(path[1], entry) is { } word => Word(word),
-                { Length: > 0 } entry => new ApprovalValue.Text(
-                    Visible(DestinationText.ShownField(path[1], entry, lookup.NamesDestination))),
+                { Length: > 0 } entry when path[1] is "mssqlAuthMethod" or "entraSignIn" or "oracleConnectionType"
+                    or "oracleRole" or "oracleNetworkEncryption" => new ApprovalValue.NotRecognized(Visible(entry)),
+                { Length: > 0 } entry => new ApprovalValue.Text(Visible(naming?.Invoke(entry) ?? entry)),
                 { } => Word(ApprovalWord.Empty),
                 null => Word(ApprovalWord.NotSet),
             };
@@ -519,9 +573,9 @@ public static class SyncApprovalItems
             { ValueKind: JsonValueKind.Number } number => new ApprovalValue.Text(number.GetRawText()),
             // Empty is not none: a missing host connects to localhost, an empty one nowhere.
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 } given
-                ? TextValue(given, key, fileEngine)
+                ? TextValue(given, key, naming)
                 : Word(ApprovalWord.Empty),
-            { ValueKind: JsonValueKind.Array } list => ListValue(list, key),
+            { ValueKind: JsonValueKind.Array } list => ListValue(list, key, naming),
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
     }
@@ -545,7 +599,7 @@ public static class SyncApprovalItems
         _ => null,
     };
 
-    private static ApprovalValue TextValue(string text, string key, bool fileEngine)
+    private static ApprovalValue TextValue(string text, string key, Func<string, string>? naming)
     {
         ApprovalWord? word = key switch
         {
@@ -565,8 +619,8 @@ public static class SyncApprovalItems
                 "readWrite" => ApprovalWord.ExternalReadWrite,
                 _ => null,
             },
-            "ssh_config/auth_method" => SshWord(SshMethod(text)),
-            "ssl_config/mode" => TlsWord(TlsModeOf(text)),
+            "ssh_config/auth_method" => SshWord(text),
+            "ssl_config/mode" => TlsWord(text),
             "auth_mode" => text switch
             {
                 "password" => ApprovalWord.AuthPassword,
@@ -600,60 +654,46 @@ public static class SyncApprovalItems
             "tunnel_command/method" => new ApprovalValue.NotFromTeam(Visible(text)),
             // A team syncs no profiles, so the profile is another device's.
             "ssh_profile_id" or "credential_profile_id" => Word(ApprovalWord.ProfileFromAnotherDevice),
-            "host" or "ssh_config/host" => new ApprovalValue.Text(Visible(DestinationText.Shown(text))),
-            // A file engine keeps its path there, which may name a file with a # or @ in it.
-            "database" => new ApprovalValue.Text(Visible(fileEngine ? DestinationText.ShownFile(text) : DestinationText.Shown(text))),
-            _ => new ApprovalValue.Text(Visible(text)),
+            "safe_mode_level" or "ai_policy" or "external_access" or "ssh_config/auth_method" or "ssl_config/mode" or "auth_mode"
+                or "tunnel_command/aws_target_kind" => new ApprovalValue.NotRecognized(Visible(text)),
+            _ => new ApprovalValue.Text(Visible(naming?.Invoke(text) ?? text)),
         };
     }
 
     // The level a session here runs, as the connection form shows a stricter macOS level (core SafeModeLevel::enforced).
     private static ApprovalWord? SafeModeWord(string level) => level switch
     {
-        "silent" => ApprovalWord.SafeModeOff,
-        "alert" => ApprovalWord.SafeModeConfirmWrites,
+        "silent" or "off" => ApprovalWord.SafeModeOff,
+        "alert" or "confirmWrites" => ApprovalWord.SafeModeConfirmWrites,
         "alertFull" or "safeMode" or "safeModeFull" or "readOnly" => ApprovalWord.SafeModeReadOnly,
         _ => null,
     };
 
-    private static ApprovalWord? SshWord(SshAuthMethod? method) => method switch
+    // The spellings the core reads; it takes any other for a password.
+    private static ApprovalWord? SshWord(string method) => method switch
     {
-        SshAuthMethod.Agent => ApprovalWord.SshAgent,
-        SshAuthMethod.PrivateKey => ApprovalWord.SshPrivateKey,
-        SshAuthMethod.Password => ApprovalWord.SshPassword,
-        SshAuthMethod.KeyboardInteractive => ApprovalWord.SshKeyboardInteractive,
+        "SSH Agent" or "sshAgent" or "agent" => ApprovalWord.SshAgent,
+        "Private Key" or "privateKey" or "publicKey" => ApprovalWord.SshPrivateKey,
+        "Password" or "password" => ApprovalWord.SshPassword,
+        "Keyboard Interactive" or "keyboardInteractive" => ApprovalWord.SshKeyboardInteractive,
+        "None" or "none" => ApprovalWord.None,
         _ => null,
     };
 
-    private static ApprovalWord? TlsWord(TlsMode? mode) => mode switch
+    // Case, spaces, - and _ aside, as the core reads a team copy's mode; it takes any other for full verification.
+    private static ApprovalWord? TlsWord(string mode)
     {
-        TlsMode.Disable => ApprovalWord.TlsDisable,
-        TlsMode.Prefer => ApprovalWord.TlsPrefer,
-        TlsMode.Require => ApprovalWord.TlsRequire,
-        TlsMode.VerifyCa => ApprovalWord.TlsVerifyCa,
-        TlsMode.VerifyFull => ApprovalWord.TlsVerifyFull,
-        _ => null,
-    };
-
-    // Each spelling a build has written: the display name and the older camel case.
-    private static SshAuthMethod? SshMethod(string? wire) => Letters(wire) switch
-    {
-        "sshagent" => SshAuthMethod.Agent,
-        "privatekey" => SshAuthMethod.PrivateKey,
-        "password" => SshAuthMethod.Password,
-        "keyboardinteractive" => SshAuthMethod.KeyboardInteractive,
-        _ => null,
-    };
-
-    private static TlsMode? TlsModeOf(string? wire) => Letters(wire) switch
-    {
-        "disabled" or "disable" => TlsMode.Disable,
-        "preferred" or "prefer" => TlsMode.Prefer,
-        "required" or "require" => TlsMode.Require,
-        "verifyca" => TlsMode.VerifyCa,
-        "verifyidentity" or "verifyfull" => TlsMode.VerifyFull,
-        _ => null,
-    };
+        var letters = mode.Where(character => !char.IsWhiteSpace(character) && character is not ('_' or '-'));
+        return string.Concat(letters.Select(char.ToLowerInvariant)) switch
+        {
+            "disabled" or "disable" => ApprovalWord.TlsDisable,
+            "preferred" or "prefer" => ApprovalWord.TlsPrefer,
+            "required" or "require" => ApprovalWord.TlsRequire,
+            "verifyca" => ApprovalWord.TlsVerifyCa,
+            "verifyidentity" or "verifyfull" => ApprovalWord.TlsVerifyFull,
+            _ => null,
+        };
+    }
 
     // Exact spellings, as the core's team reader matches them: a near miss opens no tunnel, so it never reads as one.
     private static Tunnel TunnelOf(string wire) => wire switch
@@ -671,10 +711,7 @@ public static class SyncApprovalItems
         _ => null,
     };
 
-    private static string? Letters(string? wire) =>
-        wire is null ? null : new string([.. wire.Where(char.IsLetter).Select(char.ToLowerInvariant)]);
-
-    private static ApprovalValue ListValue(JsonElement list, string key)
+    private static ApprovalValue ListValue(JsonElement list, string key, Func<string, string>? naming)
     {
         var items = list.EnumerateArray().ToList();
         if (items.Count == 0)
@@ -686,7 +723,7 @@ public static class SyncApprovalItems
         {
             var texts = items.Select(item => item.GetString() ?? string.Empty);
             return new ApprovalValue.Texts([
-                .. (key == "network_options/more_hosts" ? texts.Select(DestinationText.Shown) : texts).Select(text => Visible(text)),
+                .. texts.Select(text => Visible(naming?.Invoke(text) ?? text)),
             ]);
         }
 
@@ -736,10 +773,10 @@ public static class SyncApprovalItems
         JsonValueKind.True => Word(ApprovalWord.On),
         JsonValueKind.False => Word(ApprovalWord.Off),
         JsonValueKind.Number => new ApprovalValue.Text(value.GetRawText()),
-        JsonValueKind.String when key == "authMethod" && SshWord(SshMethod(value.GetString())) is { } word =>
-            Word(word),
+        JsonValueKind.String when key == "authMethod" && value.GetString() is { Length: > 0 } method =>
+            SshWord(method) is { } word ? Word(word) : new ApprovalValue.NotRecognized(Visible(method)),
         JsonValueKind.String when key == "host" && value.GetString() is { Length: > 0 } host =>
-            new ApprovalValue.Text(Visible(DestinationText.Shown(host))),
+            new ApprovalValue.Text(Visible(DestinationText.ShownHost(host))),
         JsonValueKind.String => value.GetString() is { Length: > 0 } text
             ? new ApprovalValue.Text(Visible(text))
             : Word(ApprovalWord.Empty),
@@ -880,9 +917,14 @@ public static class SyncApprovalItems
         return shown.ToString();
     }
 
-    private static bool IsHidden(Rune rune) => rune.Value switch
+    private static bool IsHidden(Rune rune) => Rune.GetUnicodeCategory(rune) switch
     {
-        0x061C or 0x200E or 0x200F or (>= 0x202A and <= 0x202E) or (>= 0x2066 and <= 0x2069) or 0x2028 or 0x2029 => true,
-        _ => Rune.GetUnicodeCategory(rune) == UnicodeCategory.Control,
+        UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
+            or UnicodeCategory.ParagraphSeparator => true,
+        UnicodeCategory.SpaceSeparator => rune.Value != ' ',
+        // Blank though Unicode calls them letters, marks or symbols: the joiner, the Hangul and Khmer fillers, the
+        // Mongolian and other variation selectors, and the empty Braille cell.
+        _ => rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2800 or 0x3164
+            or (>= 0xFE00 and <= 0xFE0F) or 0xFFA0 or (>= 0xE0100 and <= 0xE01EF),
     };
 }

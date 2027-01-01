@@ -8757,6 +8757,14 @@ New fingerprint: {2}</value>
     <value>(changed in a part not shown)</value>
     <comment>After a value that reads the same before and after, because only a hidden part of it changed, such as a URL's password or token.</comment>
   </data>
+  <data name="SyncApprovalLeavesOut" xml:space="preserve">
+    <value>(part not shown)</value>
+    <comment>After a value that shows without a part of it, such as a URL's password or token.</comment>
+  </data>
+  <data name="SyncApprovalSpokenLeavesOut" xml:space="preserve">
+    <value>{0}, part not shown</value>
+    <comment>{0} is a spoken setting and its value, which shows without a part such as a URL's password or token.</comment>
+  </data>
   <data name="SyncApprovalSpokenOutOfSight" xml:space="preserve">
     <value>{0}, changed in a part not shown</value>
     <comment>{0} is the spoken change of a value whose only change is in a hidden part, such as a URL's password or token.</comment>
@@ -8781,6 +8789,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
     <value>Authentication</value>
+  </data>
+  <data name="SyncApprovalLabel_DatabaseUrl" xml:space="preserve">
+    <value>Database URL</value>
   </data>
   <data name="SyncApprovalLabel_EntraSignIn" xml:space="preserve">
     <value>Microsoft Entra ID sign-in</value>
@@ -9078,6 +9089,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_SsmTargetTag" xml:space="preserve">
     <value>Tag</value>
+  </data>
+  <data name="SyncApprovalNotRecognized" xml:space="preserve">
+    <value>"{0}" (not recognized)</value>
+    <comment>{0} is a setting's value as another device sent it, one TablePro has no name for.</comment>
   </data>
   <data name="SyncApprovalNotFromTeam" xml:space="preserve">
     <value>{0} (not used from a team)</value>

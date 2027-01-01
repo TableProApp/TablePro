@@ -127,6 +127,16 @@ public sealed class SyncApprovalItemsTests
         Assert.All(off, row => Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), row.To));
     }
 
+    [Theory]
+    [InlineData("/sslConfigNote", true)]
+    [InlineData("/sslConfig/serverName", false)]
+    public void OnlyAMemberOfTheTlsSettingsSpeaksForThem(string field, bool says)
+    {
+        var item = Item(Record("new", newRecord: true, Field("/type", null, "\"PostgreSQL\""), Field(field, null, "\"x\"")));
+
+        Assert.Equal(says, item.Rows.Any(row => row.Label == ApprovalLabel.Encryption));
+    }
+
     // The URL decides, so the mode beside it would promise a check nobody makes.
     [Fact]
     public void ALibSqlUrlWithoutTlsOverridesTheModeInTheReview()
@@ -424,7 +434,7 @@ public sealed class SyncApprovalItemsTests
     {
         var item = Item(Record(
             "shop",
-            newRecord: true,
+            newRecord: false,
             Field("/additionalFields/poolSize", null, "{\"id\":\"poolSize\",\"value\":5}")));
 
         Assert.Equal(new ApprovalValue.Text("5"), Assert.Single(item.Rows).To);
@@ -517,6 +527,107 @@ public sealed class SyncApprovalItemsTests
             Field("/sslConfig", null, "{\"mode\":\"Required\",\"caCertificatePath\":\"C:/ca.pem\"}")));
 
         Assert.Equal(new ApprovalValue.Code("{\"caCertificatePath\":\"C:/ca.pem\",\"mode\":\"Required\"}"), Row(item, ApprovalLabel.Tls).To);
+    }
+
+    // The core reads each as another value than its text says.
+    [Theory]
+    [InlineData("/safeModeLevel", "Read only")]
+    [InlineData("/aiPolicy", "Never")]
+    [InlineData("/externalAccess", "Read only")]
+    [InlineData("/authMode", "Password")]
+    [InlineData("/sshConfig/authMethod", "ssh agent")]
+    [InlineData("/sslConfig/mode", "Disabled.")]
+    [InlineData("/tunnelCommand/awsTargetKind", "Tag")]
+    public void AValueWithNoWordInAFieldThatHasThemSaysSo(string field, string value)
+    {
+        var item = Item(Record("shop", newRecord: false, Field(field, null, $"\"{value}\"")));
+
+        Assert.Equal(new ApprovalValue.NotRecognized(value), Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData("oracleNetworkEncryption", "Required")]
+    [InlineData("oracleConnectionType", "SID")]
+    [InlineData("oracleRole", "SYSDBA")]
+    [InlineData("mssqlAuthMethod", "Entra")]
+    [InlineData("entraSignIn", "Browser")]
+    public void ADriverValueWithNoWordInAFieldThatHasThemSaysSo(string id, string value)
+    {
+        var item = Item(Record("shop", newRecord: false, Driver(id, null, value)));
+
+        Assert.Equal(new ApprovalValue.NotRecognized(value), Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData("None", ApprovalWord.None)]
+    [InlineData("agent", ApprovalWord.SshAgent)]
+    [InlineData("publicKey", ApprovalWord.SshPrivateKey)]
+    public void AnSshMethodReadsAsTheCoreTakesIt(string method, ApprovalWord word)
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/sshConfig/authMethod", null, $"\"{method}\"")));
+
+        Assert.Equal(new ApprovalValue.Word(word), Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData(0x200B)]
+    [InlineData(0x200C)]
+    [InlineData(0x200D)]
+    [InlineData(0x2060)]
+    [InlineData(0xFEFF)]
+    [InlineData(0x00AD)]
+    [InlineData(0x00A0)]
+    [InlineData(0x3164)]
+    [InlineData(0x2800)]
+    [InlineData(0xFE0F)]
+    public void ACharacterNobodySeesShowsItsCodePoint(int character)
+    {
+        var item = Item(Record(
+            "shop", newRecord: false, Field("/username", "\"sales\"", $"\"sales\\u{character:X4}\"")));
+
+        Assert.Equal(new ApprovalValue.Text($"sales<U+{character:X4}>"), Assert.Single(item.Rows).To);
+    }
+
+    [Fact]
+    public void AnEmojiOfSeveralCharactersStaysWhole() =>
+        Assert.Equal("\u26A0\uFE0F Prod", SyncApprovalItems.Visible("\u26A0\uFE0F Prod"));
+
+    [Theory]
+    [InlineData("/host", "\"db.\\u0435xample.com\"", "db.\u0435xample.com (db.xn--xample-2of.com)")]
+    [InlineData("/sshConfig/host", "\"b\\u00FCcher.example\"", "b\u00FCcher.example (xn--bcher-kva.example)")]
+    [InlineData("/database", "\"b\\u00FCcher\"", "b\u00FCcher")]
+    public void AServerNamedOutsideAsciiAlsoShowsTheNameItIsLookedUpBy(string field, string pulled, string shown)
+    {
+        var item = Item(Record("shop", newRecord: false, Field(field, null, pulled)));
+
+        Assert.Equal(new ApprovalValue.Text(shown), Assert.Single(item.Rows).To);
+        Assert.False(item.Rows[0].LeavesOut);
+    }
+
+    [Fact]
+    public void AnUrlNamedOutsideAsciiAlsoShowsTheNameItIsLookedUpBy()
+    {
+        var item = Item(Record(
+            "shop", newRecord: false, Driver("databaseUrl", null, "libsql://b\u00FCcher.example:8443/a")));
+
+        Assert.Equal(
+            new ApprovalValue.Text("libsql://b\u00FCcher.example:8443/a (xn--bcher-kva.example)"),
+            Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData("/database", "\"sales#prod\"", true)]
+    [InlineData("/database", "\"sales\"", false)]
+    [InlineData("/host", "\"ana@db.example.com\"", true)]
+    [InlineData("/networkOptions/moreHosts", "[\"a.example.com\",\"ana@b.example.com\"]", true)]
+    [InlineData("/networkOptions/moreHosts", "[\"a.example.com\"]", false)]
+    [InlineData("/sshConfig/jumpHosts", "[{\"host\":\"ana@hop.example.com\"}]", true)]
+    [InlineData("/username", "\"ana@db#1\"", false)]
+    public void ANewConnectionSaysWhenAValueShowsWithoutAPart(string field, string pulled, bool leavesOut)
+    {
+        var item = Item(Record("new", newRecord: true, Field("/type", null, "\"PostgreSQL\""), Field(field, null, pulled)));
+
+        Assert.Equal(leavesOut, item.Rows.Single(row => row.Id == field).LeavesOut);
     }
 
     [Fact]
@@ -648,6 +759,7 @@ public sealed class SyncApprovalItemsTests
             [
                 ApprovalLabel.Type, ApprovalLabel.TunnelMethod, ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTagKey,
                 ApprovalLabel.SsmTagValue, ApprovalLabel.AwsProfile, ApprovalLabel.AwsRegion,
+                ApprovalLabel.Encryption,
             ],
             item.Rows.Select(row => row.Label));
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelAwsSsm), Row(item, ApprovalLabel.TunnelMethod).To);

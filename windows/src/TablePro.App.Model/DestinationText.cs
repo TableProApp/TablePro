@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using TablePro.Interop;
 
 namespace TablePro.App.Model;
@@ -30,7 +31,53 @@ public static class DestinationText
         ArgumentNullException.ThrowIfNull(value);
         var trimmed = value.Trim();
         var remote = trimmed.Contains("://", StringComparison.Ordinal) || trimmed.StartsWith("md:", StringComparison.OrdinalIgnoreCase);
-        return remote ? Shown(trimmed) : value;
+        return remote ? ShownHost(trimmed) : value;
+    }
+
+    // Letters of two alphabets can look alike, so a server named outside ASCII also shows the name it is looked up by.
+    public static string ShownHost(string value)
+    {
+        var shown = Shown(value);
+        if (IsLocalPath(shown))
+        {
+            return shown;
+        }
+
+        var names = shown.Split("//")
+            .SelectMany(part => part.Split('/')[0].Split([',', '\\', '@']))
+            .Select(host => host.Split(':')[0])
+            .Where(host => host is not "…" && !Ascii.IsValid(host))
+            .Select(LookedUp)
+            .ToList();
+        return names.Count == 0 ? shown : shown + " (" + string.Join(", ", names) + ")";
+    }
+
+    // A server's database, which only a URL names a server in.
+    public static string ShownDatabase(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value.Contains("://", StringComparison.Ordinal) ? ShownHost(value) : Shown(value);
+    }
+
+    // Whether the text a value shows as leaves a part of it out.
+    public static bool LeavesOut(string value, string shown)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        return !shown.StartsWith(value, StringComparison.Ordinal);
+    }
+
+    private static string LookedUp(string host)
+    {
+        try
+        {
+            return new IdnMapping().GetAscii(host);
+        }
+        catch (ArgumentException)
+        {
+            return string.Concat(host.EnumerateRunes().Select(rune => rune.IsAscii
+                ? rune.ToString()
+                : string.Create(CultureInfo.InvariantCulture, $"<U+{rune.Value:X4}>")));
+        }
     }
 
     // A driver's field, which goes by its id: one named a path is a file, one the core's field trust calls a destination
@@ -45,7 +92,7 @@ public static class DestinationText
         }
 
         return (id is not null && namesDestination(id)) || value.Contains("://", StringComparison.Ordinal)
-            ? Shown(value)
+            ? ShownHost(value)
             : value;
     }
 

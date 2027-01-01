@@ -51,6 +51,19 @@ public sealed class TeamConflictDisplayTests
     }
 
     [Fact]
+    public void AServerThatLooksLikeAnotherAndACharacterNobodySeesTellThemselvesApart()
+    {
+        var conflict = Conflict(
+            ["host", "database"],
+            """{"name":"Prod","host":"db.example.com","database":"sales"}""",
+            """{"name":"Prod","host":"db.\u0435xample.com","database":"sales\u200B"}""");
+
+        Assert.Equal(
+            "db.\u0435xample.com (db.xn--xample-2of.com)", TeamConflicts.Shown(conflict, conflict.Theirs, "host", Reading));
+        Assert.Equal("sales<U+200B>", TeamConflicts.Shown(conflict, conflict.Theirs, "database", Reading));
+    }
+
+    [Fact]
     public void TwoVersionsThatDifferOnlyInAHiddenPartSaySoAndOneThatVisiblyDiffersDoesNot()
     {
         var conflict = Conflict(

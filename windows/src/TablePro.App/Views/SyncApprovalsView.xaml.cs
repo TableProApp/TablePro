@@ -272,9 +272,9 @@ public sealed partial class SyncApprovalsView : UserControl
             }
 
             stacked.Children.Add(Block(row.To));
-            if (row.ChangedOutOfSight)
+            if (ApprovalText.Note(row) is { } below)
             {
-                stacked.Children.Add(Text(Strings.Get("SyncApprovalOutOfSight"), code: false));
+                stacked.Children.Add(Text(below, code: false));
             }
 
             return stacked;
@@ -288,11 +288,10 @@ public sealed partial class SyncApprovalsView : UserControl
         }
 
         line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To) });
-        // Without it the two values read alike and the row seems to change nothing.
-        if (row.ChangedOutOfSight)
+        if (ApprovalText.Note(row) is { } note)
         {
             line.Inlines.Add(new LineBreak());
-            line.Inlines.Add(new Run { Text = Strings.Get("SyncApprovalOutOfSight") });
+            line.Inlines.Add(new Run { Text = note });
         }
 
         return line;

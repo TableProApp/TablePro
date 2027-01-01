@@ -1119,17 +1119,18 @@ public static class TeamConflicts
         }
 
         var opensFile = Value(side, "type") is { } type && lookup.Engine(type) is { DefaultPort: null };
-        return (field, value.ValueKind) switch
+        var shown = (field, value.ValueKind) switch
         {
-            ("host", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
+            ("host", JsonValueKind.String) => DestinationText.ShownHost(value.GetString() ?? string.Empty),
             ("database", JsonValueKind.String) when opensFile => DestinationText.ShownFile(value.GetString() ?? string.Empty),
-            ("database", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
-            ("sshConfig", JsonValueKind.Object) => Json(value, (name, text) => name == "host" ? DestinationText.Shown(text) : text),
+            ("database", JsonValueKind.String) => DestinationText.ShownDatabase(value.GetString() ?? string.Empty),
+            ("sshConfig", JsonValueKind.Object) => Json(value, (name, text) => name == "host" ? DestinationText.ShownHost(text) : text),
             ("additionalFields", JsonValueKind.Object) => Json(
                 value,
                 (name, text) => DestinationText.ShownField(name, text, lookup.NamesDestination)),
             _ => Value(side, field),
         };
+        return shown is null ? null : SyncApprovalItems.Visible(shown, keepLineBreaks: true);
     }
 
     // The two versions read alike because they differ only in a part the dialog never shows, such as a URL's password.
