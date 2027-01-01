@@ -185,8 +185,19 @@ impl DriverCapabilities {
             Some(default_port) if self.offers(NetworkOption::NamedInstance) => {
                 NetworkEndpoint::with_instance(host, port, default_port)
             }
+            // A TLS-only engine (an HTTPS API) has one fixed secure port, so a synced or imported record that
+            // never carried a port opens on the default instead of being refused. The stored record keeps its 0,
+            // and `NetworkEndpoint::new` still refuses a 0 on an engine whose port the user chooses.
+            Some(default_port) if port == 0 && self.tls_is_mandatory() => NetworkEndpoint::new(host, default_port),
             _ => NetworkEndpoint::new(host, port),
         }
+    }
+
+    /// Whether the engine takes no cleartext connection, so TLS is not a mode the user can turn off.
+    pub fn tls_is_mandatory(&self) -> bool {
+        self.tls
+            .as_ref()
+            .is_some_and(|tls| !tls.modes.contains(&TlsMode::Disable))
     }
 
     // The socket is this machine's, so a tunnel never reaches it, and TLS there is the engine's to take.
@@ -308,6 +319,40 @@ mod tests {
         assert_eq!(NETWORK.file_format(), None);
         assert!(NETWORK.supports(AuthMode::Password));
         assert!(!NETWORK.supports(AuthMode::Kerberos));
+    }
+
+    #[test]
+    fn a_tls_only_engine_opens_a_record_with_no_port_on_its_default() {
+        let tls_only = DriverCapabilities {
+            endpoint: EndpointKind::Network { default_port: 443 },
+            tls: Some(TlsCapabilities {
+                modes: &[TlsMode::Require, TlsMode::VerifyFull],
+                default_mode: TlsMode::VerifyFull,
+                tls_ports: &[443],
+                ca_file: true,
+                client_identity: false,
+                server_name_override: crate::ServerNameOverride::AnyRoute,
+            }),
+            ..NETWORK
+        };
+        assert!(tls_only.tls_is_mandatory());
+
+        // A record that never carried a port opens on the secure default.
+        assert_eq!(
+            tls_only.network_endpoint("api.example.com", 0).unwrap().to_string(),
+            "api.example.com:443"
+        );
+        // A port the user set is still honoured.
+        assert_eq!(
+            tls_only.network_endpoint("api.example.com", 8443).unwrap().to_string(),
+            "api.example.com:8443"
+        );
+        // An engine whose port the user chooses still refuses a 0.
+        assert!(!NETWORK.tls_is_mandatory());
+        assert_eq!(
+            NETWORK.network_endpoint("db.example.com", 0).unwrap_err(),
+            ConfigError::InvalidPort
+        );
     }
 
     #[test]

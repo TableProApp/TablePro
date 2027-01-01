@@ -821,10 +821,13 @@ mod tests {
         let mut expected = vec![
             ("cassandra", "Cassandra"),
             ("clickhouse", "ClickHouse"),
+            ("cloudflared1", "Cloudflare D1"),
+            ("cloudflarer2sql", "Cloudflare R2 SQL"),
             ("duckdb", "DuckDB"),
             ("etcd", "etcd"),
             ("influxdb", "InfluxDB"),
             ("kafka", "Kafka"),
+            ("kingbasees", "KingbaseES"),
             ("libsql", "libSQL"),
             ("memcached", "Memcached"),
             ("mongodb", "MongoDB"),
@@ -835,6 +838,7 @@ mod tests {
             ("qdrant", "Qdrant"),
             ("redis", "Redis"),
             ("sqlite", "SQLite"),
+            ("starrocks", "StarRocks"),
             ("surrealdb", "SurrealDB"),
             ("trino", "Trino"),
             ("typesense", "Typesense"),
@@ -844,14 +848,10 @@ mod tests {
             expected.extend([
                 ("bigquery", "BigQuery"),
                 ("bigtable", "Bigtable"),
-                ("cloudflared1", "Cloudflare D1"),
-                ("cloudflarer2sql", "Cloudflare R2 SQL"),
                 ("elasticsearch", "Elasticsearch"),
                 ("firestore", "Firestore"),
-                ("kingbasees", "KingbaseES"),
                 ("snowflake", "Snowflake"),
                 ("spanner", "Spanner"),
-                ("starrocks", "StarRocks"),
             ]);
         }
         expected.sort_unstable();
