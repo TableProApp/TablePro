@@ -16,7 +16,7 @@ internal sealed record CompareSource(string Name, SessionShare<DatabaseSession> 
 
 // What makes this connection's tables like another open connection's. This one is always the target, so the script opens
 // in an editor of the database it is for; nothing here runs it (docs/decisions/0068-compare-schemas-writes-a-script.md).
-public sealed partial class CompareTabView : UserControl, IPaneContent, ICompareTabView
+public sealed partial class CompareTabView : UserControl, IPaneContent, ICompareTabView, IDisposable
 {
     private readonly CompareTab _model;
     private readonly SessionShare<DatabaseSession> _share;
@@ -154,8 +154,17 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
 
     public Task CloseAsync()
     {
-        _closed.Cancel();
+        Dispose();
         return _model.CloseAsync();
+    }
+
+    public void Dispose()
+    {
+        if (!_closed.IsCancellationRequested)
+        {
+            _closed.Cancel();
+            _closed.Dispose();
+        }
     }
 
     void ICompareTabView.ShowReading()
