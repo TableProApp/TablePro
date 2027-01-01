@@ -68,6 +68,35 @@ public sealed class ResultTintsTests
     }
 
     [Fact]
+    public async Task TheHexOfALoadedFileIsNoTextToARuleOrAFind()
+    {
+        await using var database = await CoreDatabase.CreateAsync();
+        using var result = await database.QueryAsync(Orders);
+        var edited = new EditedGridData(result.Data, GridEdits.None);
+        using var tints = new ResultTints(edited);
+        tints.SetHighlighter(result.Set.Highlighter([
+            HighlightRule.New("status") with { Value = new FilterValue.One("0xabab"), Color = HighlightColor.Blue },
+        ]));
+
+        foreach (var (length, count) in new (long?, int)[] { (null, 1), (2, 0) })
+        {
+            edited.Edits = new GridEdits(
+                new Dictionary<(int Row, int Column), PendingCell>
+                {
+                    [(1, 1)] = new(PendingKind.Value, "0xabab", ByteLength: length),
+                },
+                new HashSet<int>(),
+                []);
+            tints.Refresh();
+            var find = await result.Set.FindAsync("abab", [1], tints.Overlay(), TestContext.Current.CancellationToken);
+
+            Assert.Equal(length is null, (await ReadAsync(tints, 1, 0)).Highlight is not null);
+            Assert.Equal(count, find.Count);
+            find.Dispose();
+        }
+    }
+
+    [Fact]
     public async Task NoRuleAndNoFindTintNothing()
     {
         await using var database = await CoreDatabase.CreateAsync();

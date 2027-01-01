@@ -65,6 +65,12 @@ public sealed partial class TableTabView
             filters,
             filterPresets);
         Results.WrapsText = _model.WrapsText;
+        Results.PendingEdits = () => _model.Edits;
+        Results.LoadBytes = (row, column) => _model.CanSetBytes(row, column)
+            ? bytes => _model.SetBytes(row, column, bytes) is { } refusal
+                ? new CellLoad.Refused(RefusalText(refusal) ?? Strings.Get("ValueViewerRowsChanged"))
+                : new CellLoad.Loaded(_model.OutgrowsSession)
+            : null;
         _model.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
         _autoRefreshMenu = new TableAutoRefreshMenu(AutoRefreshMenu.Items, _model.SetAutoRefreshInterval);
         _autoRefreshTimer = DispatcherQueue.CreateTimer();
@@ -311,6 +317,8 @@ public sealed partial class TableTabView
     public SessionTab Snapshot() => _model.Snapshot();
 
     public SessionTab WithPendingWork(SessionTab snapshot) => _model.WithPendingWork(snapshot);
+
+    public bool OutgrowsSession => _model.OutgrowsSession;
 
     public Task<bool> ConfirmCloseAsync(bool offerSave) => _model.ConfirmCloseAsync(offerSave);
 
@@ -572,7 +580,8 @@ public sealed partial class TableTabView
     // While changes wait, the bar stays until a page takes them or Discard drops them.
     void ITableTabView.ShowRecovered(int restored, int waiting, bool saveBlocked)
     {
-        if (restored == 0 && waiting == 0 && !saveBlocked)
+        var leftOut = _model.RowsLeftOut;
+        if (restored == 0 && waiting == 0 && !saveBlocked && leftOut == 0)
         {
             RecoveredBar.IsOpen = false;
             RecoveredBar.Visibility = Visibility.Collapsed;
@@ -587,7 +596,7 @@ public sealed partial class TableTabView
             sentences.Add(Strings.Get("RecoveredUncertainMessage"));
             sentences.Add(Strings.Get("SaveUnknownBlocked"));
         }
-        else if (!waits)
+        else if (!waits && restored > 0)
         {
             sentences.Add(Strings.Get("RecoveredEditsMessage"));
         }
@@ -597,9 +606,15 @@ public sealed partial class TableTabView
             sentences.Add(Strings.Plural("RecoveredWaiting", waiting, waiting));
         }
 
+        if (leftOut > 0)
+        {
+            sentences.Add(Strings.Plural("RecoveredLeftOut", leftOut, leftOut));
+        }
+
         var message = Strings.Sentences([.. sentences]);
-        RecoveredBar.Severity = waits || saveBlocked ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
-        RecoveredBar.Title = Strings.Get(waits ? "RecoveredWaitingTitle" : "RecoveredEditsTitle");
+        RecoveredBar.Severity = waits || saveBlocked || leftOut > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Informational;
+        RecoveredBar.Title = Strings.Get(
+            waits ? "RecoveredWaitingTitle" : leftOut > 0 ? "RecoveredLeftOutTitle" : "RecoveredEditsTitle");
         RecoveredBar.IsClosable = !waits;
         DiscardWaitingButton.Visibility = waits ? Visibility.Visible : Visibility.Collapsed;
         // A closed InfoBar keeps its margin, so the bar is collapsed while it is closed.
@@ -980,7 +995,7 @@ public sealed partial class TableTabView
     private async Task<IReadOnlyList<FilterRule>> CellRulesAsync(int row, int column)
     {
         var value = Results.FocusedCellForFilter();
-        var pending = _model.Edits is { } edits && (edits.IsAdded(row) || edits.GetCell(row, column) is not null);
+        var pending = _model.Edits is { } edits && edits.IsEdited(row, column);
         if (value is null || pending)
         {
             return [];

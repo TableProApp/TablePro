@@ -33,7 +33,7 @@ impl Value {
         size_of::<Value>() + self.heap_bytes()
     }
 
-    fn heap_bytes(&self) -> usize {
+    pub(crate) fn heap_bytes(&self) -> usize {
         match self {
             Value::Null
             | Value::Bool(_)

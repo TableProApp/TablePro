@@ -61,10 +61,12 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
         return (edits.IsAdded(row) ? info.EditableInNewRow : info.Editable) ? null : EditRefusal.CellLocked.Instance;
     }
 
-    // As the core says the column takes each; in a new row, Default is where the server fills the column.
+    // As the core says the column takes each; in a new row, Default is where the server fills the column. A binary
+    // column has no text, so it takes NULL and its default and no empty one.
     public static bool CanSetValue(TableEdits edits, int row, int column, CellValueKind kind)
     {
-        if (CellRefusal(edits, row, column) is not null)
+        var typed = CellRefusal(edits, row, column) is null;
+        if (!typed && !CanSetBytes(edits, row, column))
         {
             return false;
         }
@@ -72,11 +74,32 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
         var info = edits.Columns[column];
         return kind switch
         {
-            CellValueKind.Empty => info.TakesEmpty,
+            CellValueKind.Empty => typed && info.TakesEmpty,
             CellValueKind.Null => info.Nullable,
             _ => edits.IsAdded(row) ? info.NewRow is CellEdit.ServerDefault : info.TakesDefault,
         };
     }
+
+    // Binary columns stay locked for plain text editors; only a file load edits them through CellEdit.Bytes.
+    public static bool CanSetBytes(TableEdits edits, int row, int column)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        if (row < 0 || row >= edits.RowCount || column < 0 || column >= edits.Columns.Count || edits.IsDeleted(row))
+        {
+            return false;
+        }
+
+        var info = edits.Columns[column];
+        return info.TakesBytes && (edits.IsAdded(row) || !info.PrimaryKey);
+    }
+
+    // What a cell takes back from the session file: what can be typed there, and in a binary one what a file or Set
+    // value left.
+    public static bool TakesBack(TableEdits edits, int row, int column, CellEdit edit) =>
+        CellRefusal(edits, row, column) is null || TakesWithoutText(edits, row, column, edit);
+
+    private static bool TakesWithoutText(TableEdits edits, int row, int column, CellEdit edit) =>
+        edit is CellEdit.Bytes or CellEdit.Null or CellEdit.ServerDefault && CanSetBytes(edits, row, column);
 
     // The grid row the save stopped at, as the core named it, clamped into the page.
     public static int? RowOf(long? row) =>
@@ -133,6 +156,11 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
         };
         return Apply(row, column, edit);
     }
+
+    public EditRefusal? SetBytes(int row, int column, ReadOnlyMemory<byte> bytes) =>
+        CanSetBytes(edits, row, column)
+            ? Apply(row, column, new CellEdit.Bytes(bytes))
+            : EditRefusal.CellLocked.Instance;
 
     // The core refuses every row picked when one's key or value cannot be read back exactly, so none is half copied.
     public EditRefusal? DuplicateRows(IReadOnlyList<int> rows, out int last)
@@ -199,11 +227,13 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
         }
     }
 
-    // A data row whose stored value has no editable text is read only; otherwise the core validates the text and
-    // drops an edit back to the stored value, and a refusal says why with an edit.* code.
+    // A data row whose stored value has no editable text is read only, unless the edit needs none; otherwise the core
+    // validates the text and drops an edit back to the stored value, and a refusal says why with an edit.* code.
     public EditRefusal? Apply(int row, int column, CellEdit edit)
     {
-        if (!edits.IsAdded(row) && ReadStored(row, column, out _) is { } unreadable)
+        if (!edits.IsAdded(row)
+            && !TakesWithoutText(edits, row, column, edit)
+            && ReadStored(row, column, out _) is { } unreadable)
         {
             return unreadable;
         }
