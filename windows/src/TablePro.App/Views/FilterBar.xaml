@@ -104,7 +104,6 @@
                 x:Name="PresetsButton"
                 Grid.Column="1"
                 AutomationProperties.AutomationId="FilterPresetsButton"
-                Click="OnPresetsClick"
                 Visibility="Collapsed">
                 <DropDownButton.Flyout>
                     <MenuFlyout x:Name="PresetsMenu" Opening="OnPresetsMenuOpening" />

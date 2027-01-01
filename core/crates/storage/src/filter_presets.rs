@@ -76,7 +76,7 @@ impl FilterPresetsDocument {
     }
 
     // Updates an existing preset with the same id, or inserts a new one with a unique name (`Name (2)`, ...).
-    // Returns the saved name, or None when the cleaned name is empty or the filter is empty.
+    // Returns the saved preset, or None when the cleaned name is empty or the filter is empty.
     pub fn save_preset(
         &mut self,
         scope: &str,

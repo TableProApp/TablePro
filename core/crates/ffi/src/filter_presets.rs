@@ -292,4 +292,26 @@ mod tests {
             "filter_preset.invalid_id"
         );
     }
+
+    #[test]
+    fn newer_version_file_is_protected_and_left_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("filter-presets.json");
+        let newer = r#"{"version":2,"connections":{"future":{}}}"#;
+        std::fs::write(&path, newer).unwrap();
+
+        let store = FilterPresetStore::open(path.display().to_string());
+        assert!(store.is_protected());
+        let saved = store
+            .save_preset(
+                "conn.db".to_owned(),
+                None,
+                "orders".to_owned(),
+                sample(&Uuid::from_u128(1).to_string(), "Open", "open"),
+            )
+            .unwrap();
+        assert_eq!(saved.name, "Open");
+        assert_eq!(store.presets("conn.db".to_owned(), None, "orders".to_owned()).len(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+    }
 }

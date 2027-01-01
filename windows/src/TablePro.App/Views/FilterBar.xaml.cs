@@ -391,11 +391,6 @@ public sealed partial class FilterBar : UserControl
         PresetsButton.IsEnabled = ready;
     }
 
-    private void OnPresetsClick(object sender, RoutedEventArgs e)
-    {
-        // MenuFlyout opens automatically via DropDownButton.Flyout.
-    }
-
     private void OnPresetsMenuOpening(object sender, object e)
     {
         PresetsMenu.Items.Clear();
@@ -439,7 +434,13 @@ public sealed partial class FilterBar : UserControl
         AutomationProperties.SetAutomationId(setDefault, "FilterPresetSetDefault");
         setDefault.Click += (_, _) =>
         {
-            if ((CurrentDraftFilter(draft) ?? _tab.Filter) is { } filter)
+            if (_tab.IsClosed)
+            {
+                return;
+            }
+
+            var current = _draft is { } active ? CurrentDraftFilter(active) : null;
+            if ((current ?? _tab.Filter) is { } filter)
             {
                 _tab.SetDefaultFilter(filter);
             }
@@ -506,7 +507,7 @@ public sealed partial class FilterBar : UserControl
             Strings.Get("FilterPresetSaveTitle"),
             Strings.Get("FilterPresetSaveAction"),
             string.Empty).ConfigureAwait(true);
-        if (name is not null)
+        if (name is not null && !_tab.IsClosed)
         {
             _tab.SaveFilterPreset(name, filter);
         }
@@ -518,7 +519,7 @@ public sealed partial class FilterBar : UserControl
             Strings.Get("FilterPresetRenameTitle"),
             Strings.Get("FilterPresetRenameAction"),
             preset.Name).ConfigureAwait(true);
-        if (name is not null)
+        if (name is not null && !_tab.IsClosed)
         {
             _tab.RenameFilterPreset(preset.Id, name);
         }
