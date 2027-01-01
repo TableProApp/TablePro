@@ -34,12 +34,26 @@ Some of the Mac's drivers decide where a connection goes, whether it is TLS and 
 8. **A seed list without TLS, which only Linux can make, stays out of `mongoUseSrv`**, since the Mac looks none up in the clear.
 9. **A sign-in no driver here has is refused before the connection is dialed**, with an error that names the setting: Kafka with SCRAM and MongoDB with AWS IAM. So is Redis behind Sentinel or in a cluster, whose servers are in the mode's own list. Through a tunnel a cluster opens its list's first node as one server on database 0, as on the Mac, and keys on the other nodes can't be reached. IAM on the SQL engines, Redis and Cassandra, X.509 on MongoDB and a JWT on Trino are refused only where there is no password, since a person can have given one. An edit that turns TLS off for an IAM connection is refused too (`StorageError::IamNeedsTls`), since the next read would raise it again.
 10. **The store knows whose names it holds.** etcd is called the same on the Mac and in the core, so `ConnectionStore::naming` says which app the list belongs to, and the Apple apps' lists are left alone.
+11. **Preferred opens as the mode the Mac's driver gives it**, where the core's driver has no such mode. One table, `MAC_TLS`, has a row for every engine with TLS, and a test walks the linked drivers, so an engine without a row fails it.
+
+    | Engine | What Preferred opens as |
+    |---|---|
+    | PostgreSQL, MySQL, StarRocks, KingbaseES, SAP HANA | Preferred, which their drivers have |
+    | Oracle | Disabled. The Mac goes without TLS there, and its SSL settings say so |
+    | libSQL | Verify Identity, as in 0155 |
+    | SQL Server | Required |
+    | Every other engine | Required, as on the Mac |
+
+    SQL Server is where this differs from the Mac, which starts a new connection on Preferred and encrypts only the sign-in, unless the server insists on more. The queries and results can then be read on the way, and the core's driver has no such mode. Every server since SQL Server 2005 has at least a certificate of its own, and Required doesn't check it, so next to none is lost.
+
+    The record keeps Preferred until a person chooses another mode. The form shows the mode that opens.
 
 ## Consequences
 
 - A connection that went out without TLS, or signed in with no TLS, because its field was not read now uses TLS, and can fail on a server whose certificate this device doesn't trust.
 - MongoDB with several listed hosts or a replica set name went to one host and now uses discovery. It fails where this device can't resolve the names the members give themselves, as it does on the Mac.
 - A connection that signs in with IAM on the Mac can't go without TLS here, with a password of its own either. The form says why.
+- A SQL Server that takes no TLS at all opens on the Mac with Preferred and not here. A person can choose Disabled, which the Mac then gets too.
 - Kafka and Elasticsearch connect to one server of a list. Another is not tried when it is down, as it is on the Mac.
 - An edited MongoDB connection has its seed list, authentication database and replica set both in the Mac's fields and in `network_options`, which released builds read. Where the two differ the Mac's field wins. One cleared on the Mac stays in `network_options` until it is cleared here too.
 - A file the Mac's fields name, such as `etcdCaCertPath`, is on the Mac, so each device has its own.

@@ -100,6 +100,9 @@ fn mac_records() -> Vec<SavedConnection> {
             "disable",
             json!({"awsAuth": "profile"}),
         ),
+        record("mssql", "sql.example.com", 1433, "prefer", json!({})),
+        record("oracle", "ora.example.com", 1521, "prefer", json!({})),
+        record("redis", "cache.example.com", 6379, "prefer", json!({})),
     ]
 }
 
@@ -200,8 +203,7 @@ fn etcd_opens_with_the_mode_its_own_field_names() {
         (json!({"etcdTlsMode": "VerifyCA"}), TlsMode::VerifyCa),
         (json!({"etcdTlsMode": "VerifyIdentity"}), TlsMode::VerifyFull),
         (json!({"etcdTlsMode": "Later"}), TlsMode::VerifyFull),
-        // Made here before the field was written: the mode it has is the one it connects with today.
-        (json!({}), TlsMode::Prefer),
+        (json!({}), TlsMode::Require),
     ] {
         let saved = opened(record("etcd", "etcd.internal", 2379, "prefer", named.clone()));
 
@@ -768,4 +770,45 @@ fn a_mongodb_list_that_holds_the_record_s_host_stays_whole_and_in_order() {
         assert_eq!(recorded(same).host, "a");
     }
     assert_eq!(field(&moved, "mongoHosts"), Some("z:27018,a,c:27019"));
+}
+
+#[test]
+fn preferred_opens_as_the_engine_can_and_stays_in_the_record() {
+    for (driver, mode) in [
+        ("mssql", TlsMode::Require),
+        ("redis", TlsMode::Require),
+        ("oracle", TlsMode::Disable),
+        ("postgres", TlsMode::Prefer),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = synced_store(&dir, &record(driver, "server", 9092, "prefer", json!({})));
+        let read = store.load_blocking().unwrap()[0].clone();
+        assert_eq!(read.tls.mode, mode, "{driver}");
+
+        let mut form = read.clone();
+        form.host = "other".to_owned();
+        form.username = "reader".to_owned();
+        form.ssh = over_ssh(read.clone()).ssh;
+        store.save_form_blocking(form, None).unwrap();
+        let moved = store.load_blocking().unwrap()[0].clone();
+        assert_eq!(moved.tls.mode, mode, "{driver}");
+        assert_eq!(recorded(&moved).tls.mode, TlsMode::Prefer, "{driver}");
+        assert_eq!(moved.host, "other", "{driver}");
+
+        let chosen = store
+            .update_blocking(ID, |saved| saved.tls.mode = TlsMode::VerifyFull)
+            .unwrap()
+            .unwrap();
+        assert_eq!(recorded(&chosen).tls.mode, TlsMode::VerifyFull, "{driver}");
+    }
+}
+
+#[test]
+fn a_mac_s_own_store_leaves_preferred_alone() {
+    let mut saved = record("etcd", "etcd.internal", 2379, "prefer", json!({}));
+
+    saved.open_recorded_server(EngineNames::Mac);
+
+    assert_eq!(saved.tls.mode, TlsMode::Prefer);
+    assert_eq!(saved.device.recorded_server, None);
 }

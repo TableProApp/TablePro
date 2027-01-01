@@ -471,6 +471,51 @@ mod tests {
         }
     }
 
+    // A connection made on a Mac with nothing changed has to open here too, on every engine an app links.
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "JSON in a test is written with json!; its key order means nothing to the reader"
+    )]
+    fn the_mac_s_default_and_preferred_open_in_a_mode_the_driver_has() {
+        use tablepro_core::TlsMode;
+        use tablepro_sync::adapters::library::{DriverNames, team_connection};
+
+        for driver in registry().iter() {
+            let info = DriverInfo::of(driver.as_ref());
+            if info.supported_tls_modes.is_empty() || UNVALIDATED.contains(&driver.id()) {
+                continue;
+            }
+            let mac = tablepro_storage::MAC_TLS
+                .iter()
+                .find(|mac| mac.driver_id == driver.id())
+                .unwrap_or_else(|| panic!("{} has no row in MAC_TLS", driver.id()));
+            let opens = |mode: TlsMode| {
+                let name = match mode {
+                    TlsMode::Disable => "Disabled",
+                    TlsMode::Prefer => "Preferred",
+                    TlsMode::VerifyFull => "Verify Identity",
+                    other => panic!("no Mac engine starts on {other:?}"),
+                };
+                let made_on_a_mac = serde_json::json!({"name": "Shop", "host": "db.example.com", "port": 4000,
+                    "database": "", "username": "app", "type": tablepro_storage::wire_type(driver.id()),
+                    "sslConfig": {"mode": name}});
+                let saved = team_connection(uuid::Uuid::nil(), &made_on_a_mac, DriverNames::Core);
+                assert_eq!(saved.driver_id, driver.id());
+                saved.tls.mode
+            };
+
+            assert_eq!(opens(TlsMode::Prefer), mac.preferred, "{}", info.id);
+            for asked in [mac.default, TlsMode::Prefer] {
+                assert!(
+                    info.supported_tls_modes.contains(&opens(asked).into()),
+                    "{} opens the Mac's {asked:?} in a mode it lacks",
+                    info.id
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_new_connection_starts_on_the_mode_the_engines_own_client_starts_on() {
         let expected = [

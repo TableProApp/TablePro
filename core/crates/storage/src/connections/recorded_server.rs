@@ -54,9 +54,15 @@ impl SavedConnection {
         self.name_recorded_server();
         if self.is_libsql() {
             self.open_libsql(tunnelled);
-        } else if let Some(engine) = MacEngine::of(self, names) {
-            let recorded = self.named_server();
+            return;
+        }
+        let recorded = self.named_server();
+        let engine = MacEngine::of(self, names);
+        self.open_preferred(names);
+        if let Some(engine) = engine {
             engine.open(self, tunnelled);
+        }
+        if engine.is_some() || self.tls.mode != recorded.tls_mode {
             self.device.recorded_server = Some(RecordedServer {
                 recorded,
                 opened: self.named_server(),
@@ -88,10 +94,9 @@ impl SavedConnection {
         {
             return self.name_server(held.recorded.clone());
         }
-        let Some(engine) = MacEngine::of(self, names) else {
-            return;
-        };
-        engine.write(self, held.as_ref());
+        if let Some(engine) = MacEngine::of(self, names) {
+            engine.write(self, held.as_ref());
+        }
         if let Some(held) = held {
             self.keep_recorded(&held, names);
         }

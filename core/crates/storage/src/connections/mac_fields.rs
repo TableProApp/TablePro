@@ -276,7 +276,6 @@ impl SavedConnection {
             self.tls.mode = match (protocol.tls, self.tls.mode) {
                 (false, _) => TlsMode::Disable,
                 (true, TlsMode::Disable) => TlsMode::VerifyFull,
-                (true, TlsMode::Prefer) => TlsMode::Require,
                 (true, mode) => mode,
             };
             if !protocol.sasl {
@@ -316,9 +315,6 @@ impl SavedConnection {
     }
 
     fn open_elasticsearch(&mut self, tunnelled: bool) {
-        if self.tls.mode == TlsMode::Prefer {
-            self.tls.mode = TlsMode::Require;
-        }
         let nodes = es_nodes(self.field(ES_HOSTS), self.bare_entry_port(ES_PORT, tunnelled));
         let servers: Vec<NetworkEndpoint> = nodes.iter().map(|(server, _)| server.clone()).collect();
         self.take_first(&servers, tunnelled);
