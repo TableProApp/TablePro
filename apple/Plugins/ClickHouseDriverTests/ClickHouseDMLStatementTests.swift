@@ -262,8 +262,7 @@ struct ClickHouseDMLStatementTests {
         #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE `id` = ? AND toString(`name`) = ? LIMIT 2")
     }
 
-    // Measured on 25.8: toString of a column equals toString(CAST(text AS its type)) whatever spelling the text has,
-    // for every type but Map.
+    // Measured on 25.8: toString of a column equals toString(CAST(text AS its type)) whatever spelling the text has.
     @Test("A JSON edit is checked against the value as the server stores it")
     func jsonCheckNormalizes() throws {
         let change = PluginRowChange(
@@ -277,8 +276,9 @@ struct ClickHouseDMLStatementTests {
         #expect(write.lookup?.check?.contains("NOT ifNull(toString(`doc`) = toString(CAST(? AS JSON)), 0)") == true)
     }
 
-    @Test("A Map value, which a String does not cast to, is checked as typed")
-    func mapCheckIsTyped() throws {
+    // A String cast to a Map is Code 53 on 26.3 and 26.8.
+    @Test("A Map is saved and checked as the one element of an array, which a String does cast to")
+    func mapIsCastInAnArray() throws {
         let change = PluginRowChange(
             rowIndex: 0,
             type: .update,
@@ -289,7 +289,10 @@ struct ClickHouseDMLStatementTests {
             [change], columns: ["id", "tags"], types: ["id": "UInt64", "tags": "Map(String, UInt64)"]
         )?.first)
 
-        #expect(write.lookup?.check?.contains("NOT ifNull(`tags` = ?, 0)") == true)
+        let cast = "CAST(?, 'Array(Map(String, UInt64))')[1]"
+        #expect(write.statement.contains("UPDATE `tags` = \(cast) WHERE"))
+        #expect(write.parameters.first == "[{'b':2}]")
+        #expect(write.lookup?.check?.contains("NOT ifNull(toString(`tags`) = toString(\(cast)), 0)") == true)
     }
 
     // Measured on 25.8: equals on AggregateFunction(sum, UInt64) is Code 43, not comparable.

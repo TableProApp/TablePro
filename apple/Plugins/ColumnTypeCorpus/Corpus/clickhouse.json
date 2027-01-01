@@ -260,9 +260,26 @@
       "type": "Map(String, UInt64)",
       "values": [{"sql": "map('a', 1, 'b', 2)", "cell": "{'a':1,'b':2}"}],
       "edit": {"text": "{'c':3}", "cell": "{'c':3}"},
-      "known": {
-        "edit": {"defect": "the grid binds the new value as a String parameter, which ClickHouse cannot cast to a Map (53)", "matches": "Code: 53\\."}
-      }
+      "refuse": ["{'c':-1}"]
+    },
+    {
+      "type": "Map(Date, Array(Nullable(String)))",
+      "covers": [],
+      "values": [{"sql": "map(toDate('2024-01-05'), ['it''s', NULL])", "cell": "{'2024-01-05':['it\\'s',NULL]}"}],
+      "edit": {"text": "{ '2024/1/5' : ['a\\'b', '[x]', NULL] }", "cell": "{'2024-01-05':['a\\'b','[x]',NULL]}"},
+      "refuse": ["{'2024-02-30':[]}"]
+    },
+    {
+      "type": "Array(Map(String, UInt8))",
+      "covers": [],
+      "values": [{"sql": "[map('a', 1)]", "cell": "[{'a':1}]"}],
+      "edit": {"text": "[{'b':2},{}]", "cell": "[{'b':2},{}]"}
+    },
+    {
+      "type": "Tuple(Int32, Map(String, UInt8))",
+      "covers": [],
+      "values": [{"sql": "(1, map('a', 1))", "cell": "(1,{'a':1})"}],
+      "edit": {"text": "(2,{'b':2})", "cell": "(2,{'b':2})"}
     },
     {
       "type": "Tuple(lat Float64, lon Float32)",

@@ -18,9 +18,12 @@ nonisolated struct ClickHouseTypedValue {
 
     init(_ value: PluginCellValue, for type: ClickHouseCellType) throws(ClickHouseCellValue.Misfit) {
         // Blank text for a Nullable column stands for no value, and the server's cast reads it as NULL.
-        guard case .text(let text) = value, let item = ClickHouseCellValue.item(text, of: type),
-              !(type.isNullable && text.allSatisfy(\.isWhitespace)) else {
+        guard case .text(let text) = value, !(type.isNullable && text.allSatisfy(\.isWhitespace)) else {
             self.init(value)
+            return
+        }
+        guard let item = ClickHouseCellValue.item(text, of: type) else {
+            self.init(unchecked: text, for: type)
             return
         }
         let sent = try ClickHouseCellValue.sent(text, as: item, of: type)
@@ -34,7 +37,17 @@ nonisolated struct ClickHouseTypedValue {
             // Into a Nullable type the server casts text it cannot read as NULL. Into the type inside, it fails.
             self.init(value, sql: "CAST(? AS \(type.name))")
         } else {
-            self.init(value)
+            self.init(unchecked: sent.text, for: type)
+        }
+    }
+
+    // ClickHouse casts no String to a Map, which an UPDATE needs, but does to an array of them.
+    private init(unchecked text: String, for type: ClickHouseCellType) {
+        if case .map = type.kind {
+            let list = ClickHousePluginDriver.escapeStringLiteral("Array(\(type.name))")
+            self.init(.text("[\(text)]"), sql: "CAST(?, '\(list)')[1]")
+        } else {
+            self.init(.text(text))
         }
     }
 

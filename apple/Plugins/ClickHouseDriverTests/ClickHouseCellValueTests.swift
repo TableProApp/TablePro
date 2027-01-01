@@ -185,7 +185,7 @@ struct ClickHouseCellValueTests {
             "('2299-12-31 23:59:59','2299-12-31 23:59:59','it\\'s')",
             "Tuple(at DateTime64(3), b String, c String)", "('2299-12-31 23:59:59.0','2299-12-31 23:59:59','it\\'s')"
         ),
-        ("{'20240105':'20240105'}", "Map(String, Date)", "{'20240105':'2024-01-05'}")
+        ("{'20240105':'20240105'}", "Map(String, Date)", "[{'20240105':'2024-01-05'}]")
     ])
     func timesInLists(text: String, type: String, expected: String) {
         #expect(sent(text, type, server: "26.3.1")?.parameter == .text(expected))

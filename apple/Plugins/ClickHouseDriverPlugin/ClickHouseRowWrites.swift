@@ -295,15 +295,12 @@ nonisolated extension ClickHouseRowWrites {
         }
 
         // The value typed is compared as the column stores it, read by the server: 1.50 is the 1.5 a float holds, NaN
-        // the nan it holds, and JSON key order and spacing do not count. A String does not cast to a Map, which
-        // compares as typed (measured on 25.8).
+        // the nan it holds, and JSON key order and spacing do not count.
         func storedMatch(of column: String, _ bound: ClickHouseTypedValue) -> String {
             let quoted = clickHouseQuotedIdentifier(column)
             guard bound.sql == "?" else { return "toString(\(quoted)) = toString(\(bound.sql))" }
             let declared = declaredType(of: column)
-            guard !declared.isEmpty, !ClickHousePluginDriver.unwrapTypeWrappers(declared).hasPrefix("Map(") else {
-                return "\(quoted) = ?"
-            }
+            guard !declared.isEmpty else { return "\(quoted) = ?" }
             return "toString(\(quoted)) = toString(CAST(? AS \(declared)))"
         }
 
