@@ -3155,6 +3155,9 @@ New fingerprint: {2}</value>
   <data name="Error_ffi_export_bad_path" xml:space="preserve">
     <value>The export needs a full path to a file.</value>
   </data>
+  <data name="Error_ffi_restore_bad_path" xml:space="preserve">
+    <value>The restore needs a full path to a file.</value>
+  </data>
   <data name="Error_ffi_export_needs_table" xml:space="preserve">
     <value>SQL INSERT needs the table the rows came from.</value>
   </data>
@@ -13411,6 +13414,12 @@ New fingerprint: {2}</value>
   <data name="MenuImportSqlFile.Text" xml:space="preserve">
     <value>Import SQL file...</value>
   </data>
+  <data name="MenuBackUpDatabase.Text" xml:space="preserve">
+    <value>Back up database...</value>
+  </data>
+  <data name="MenuRestoreDatabase.Text" xml:space="preserve">
+    <value>Restore database...</value>
+  </data>
   <data name="MenuProcesses.Text" xml:space="preserve">
     <value>Server processes</value>
   </data>
@@ -13425,6 +13434,66 @@ New fingerprint: {2}</value>
   </data>
   <data name="ObjectMenuImportSqlFile" xml:space="preserve">
     <value>Import SQL file...</value>
+  </data>
+  <data name="ObjectMenuBackUpDatabase" xml:space="preserve">
+    <value>Back up database...</value>
+  </data>
+  <data name="ObjectMenuRestoreDatabase" xml:space="preserve">
+    <value>Restore database...</value>
+  </data>
+  <data name="BackupRunning" xml:space="preserve">
+    <value>Backing up to {0}...</value>
+  </data>
+  <data name="BackupDone" xml:space="preserve">
+    <value>Backed up to {0}</value>
+  </data>
+  <data name="BackupStopped" xml:space="preserve">
+    <value>Backup stopped. No file was written.</value>
+  </data>
+  <data name="RestoreConfirmTitle" xml:space="preserve">
+    <value>Restore “{0}”?</value>
+  </data>
+  <data name="RestoreConfirmBody" xml:space="preserve">
+    <value>Everything in {0} will be replaced with what {1} holds. This can't be undone.</value>
+  </data>
+  <data name="RestoreDiscardsTableChanges" xml:space="preserve">
+    <value>Unsaved changes in open tables will be discarded.</value>
+  </data>
+  <data name="RestoreDiscardsObjectChanges" xml:space="preserve">
+    <value>Truncate and Drop changes that wait for Save will be discarded.</value>
+  </data>
+  <data name="RestoreConfirmAction" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RestoreRunning" xml:space="preserve">
+    <value>Restoring from {0}...</value>
+  </data>
+  <data name="RestoreDone" xml:space="preserve">
+    <value>Restored from {0}</value>
+  </data>
+  <data name="RestoreStopped" xml:space="preserve">
+    <value>Restore stopped. The database is as it was.</value>
+  </data>
+  <data name="BackupErrorOpenInTablePro" xml:space="preserve">
+    <value>{0} is open in TablePro. Choose another file.</value>
+  </data>
+  <data name="BackupErrorMissingFolder" xml:space="preserve">
+    <value>The folder for {0} doesn't exist.</value>
+  </data>
+  <data name="BackupErrorPermissionDenied" xml:space="preserve">
+    <value>{0} couldn't be written because permission was denied.</value>
+  </data>
+  <data name="BackupErrorDiskFull" xml:space="preserve">
+    <value>{0} couldn't be written because the disk is full.</value>
+  </data>
+  <data name="BackupErrorNotWritten" xml:space="preserve">
+    <value>{0} couldn't be written.</value>
+  </data>
+  <data name="RestoreErrorNotADatabase" xml:space="preserve">
+    <value>{0} is damaged, encrypted, or not a database file.</value>
+  </data>
+  <data name="RestoreErrorKeyRefused" xml:space="preserve">
+    <value>This database's encryption key doesn't open {0}. Only a backup with the same key can be restored.</value>
   </data>
   <data name="DumpTitle" xml:space="preserve">
     <value>Export database</value>
@@ -13825,6 +13894,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="MenuImportSqlFile.AccessKey" xml:space="preserve">
     <value>I</value>
+  </data>
+  <data name="MenuBackUpDatabase.AccessKey" xml:space="preserve">
+    <value>K</value>
+  </data>
+  <data name="MenuRestoreDatabase.AccessKey" xml:space="preserve">
+    <value>B</value>
   </data>
   <data name="MenuProcesses.AccessKey" xml:space="preserve">
     <value>P</value>

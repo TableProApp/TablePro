@@ -255,6 +255,12 @@ public sealed partial class LocalizationTests
     public void ARedirectNamesTheAddressItWentTo(string name) =>
         Assert.Contains("{0}", s_strings.Value[name], StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("ffi.export_bad_path")]
+    [InlineData("ffi.restore_bad_path")]
+    public void EveryCodeForAPathThatIsNotWholeIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
+
     [Fact]
     public void AnUnreachableSupabaseHostNamesTheSessionPooler() =>
         Assert.Contains("Session pooler", s_strings.Value["Error_connect_supabase_direct_host"], StringComparison.Ordinal);
@@ -457,7 +463,7 @@ public sealed partial class LocalizationTests
     private static partial Regex StringsCall();
 
     // A refusal names no object and asks nothing.
-    [GeneratedRegex(@"^(?:Drop|Truncate|Maintenance|ReplaceSavedQuery)\w*(?<!Refused)Title$")]
+    [GeneratedRegex(@"^(?:Drop|Truncate|Maintenance|ReplaceSavedQuery|RestoreConfirm)\w*(?<!Refused)Title$")]
     private static partial Regex ObjectQuestion();
 
     [GeneratedRegex(@"_(?:zero|one|two|few|many)$")]

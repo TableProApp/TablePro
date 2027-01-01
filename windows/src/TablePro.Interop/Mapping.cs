@@ -36,6 +36,14 @@ internal static partial class Mapping
                 challenge.MaxAgeSecs is { } age ? TimeSpan.FromSeconds(checked((long)age)) : null)
             : null,
         Terminal = info.Terminal is { } terminal ? TerminalFailure(terminal) : null,
+        IoError = info.IoError is { } io ? FileIoErrorKind(io) : null,
+    };
+
+    private static FileIoError FileIoErrorKind(Native.FileIoErrorTag kind) => kind switch
+    {
+        Native.FileIoErrorTag.ResourceBusy => FileIoError.ResourceBusy,
+        Native.FileIoErrorTag.StorageFull => FileIoError.StorageFull,
+        _ => FileIoError.Other,
     };
 
     private static TlsFailure TlsFailureKind(Native.TlsFailureTag failure) => failure switch
@@ -88,6 +96,7 @@ internal static partial class Mapping
         SupportsClientIdentity = driver.SupportsClientIdentity,
         OffersFileAccess = driver.OffersFileAccess,
         OpensEncryptedFiles = driver.Endpoint is Native.EndpointInfo.File { OpensEncryptedFiles: true },
+        BacksUpToFile = driver.Endpoint is Native.EndpointInfo.File { BacksUpToFile: true },
         DatabaseRequired = driver.DatabaseRequired,
         OffersOracleLogin = driver.OffersOracleLogin,
     };
