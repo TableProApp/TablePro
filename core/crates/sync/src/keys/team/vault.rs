@@ -152,10 +152,11 @@ impl KeyService {
     async fn drop_request(&self, mut txn: Box<dyn StateTxn>, vault: TeamId) -> Result<(), SyncError> {
         txn.delete(&RowKey::VaultRequest(vault)).await?;
         txn.commit().await?;
+        self.owners_shown().remove(&vault);
         Ok(())
     }
 
-    pub(super) async fn request_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
+    pub(super) async fn request_key(&self, vault: TeamId, owner: Option<ShownAs>) -> Result<VaultKey, SyncError> {
         let mut txn = self.begin().await?;
         self.acting(&mut *txn).await?;
         let book = self.load_team(&mut *txn, vault).await?;
@@ -184,30 +185,58 @@ impl KeyService {
             .ok_or(SyncError::TeamNotRead { what: "epoch" })?;
         txn.put(Row::VaultRequest(VaultRequestRow { vault, epoch })).await?;
         txn.commit().await?;
+        match owner {
+            Some(shown) => self.owners_shown().insert(vault, shown),
+            None => self.owners_shown().remove(&vault),
+        };
         self.start_requested(vault).await?;
         self.hooks().pass_soon();
         Ok(self.vault_status(vault).await?.unwrap_or(VaultKey::Reading))
     }
 
-    // What the key waits for before it is wrapped to the vault's Owner. Only words the person compared let it go to a
-    // key the server showed (0163).
-    async fn owner_wait(
+    // Whether the vault's Owner takes the key too. Only words the person compared let it go to a key the server showed
+    // (0163), and only under the name the app showed for the Owner, since the server says who that is (0160).
+    async fn owner_key(
         &self,
         facts: &mut ServiceFacts<'_>,
-        owner: AccountId,
-    ) -> Result<Option<VaultKeyWait>, SyncError> {
-        if facts.chain_newest(owner).await?.is_none() {
-            return Ok(Some(VaultKeyWait::OwnerKeys { owner }));
+        vault: TeamId,
+        roster: &Roster,
+    ) -> Result<OwnerKey, SyncError> {
+        let Some(owner) = roster.owner() else {
+            return Ok(OwnerKey::Waits(VaultKeyWait::OwnerUnknown));
+        };
+        if owner == self.account() {
+            return Ok(OwnerKey::Nobody);
         }
-        Ok(match self.pin(&mut *facts.txn, owner).await? {
-            Some(pin) if pin.alert => Some(if self.words_differed(&mut *facts.txn, owner).await? {
+        let pin = self.pin(&mut *facts.txn, owner).await?;
+        if facts.chain_newest(owner).await?.is_none() {
+            // A pin says they have keys, whatever the server left out.
+            return Ok(match pin {
+                Some(_) => OwnerKey::Waits(VaultKeyWait::OwnerKeys { owner }),
+                None => OwnerKey::Nobody,
+            });
+        }
+        if pin.as_ref().is_some_and(|pin| pin.alert) {
+            return Ok(OwnerKey::Waits(if self.words_differed(&mut *facts.txn, owner).await? {
                 VaultKeyWait::OwnerWordsDiffer { owner }
             } else {
                 VaultKeyWait::OwnerKeysChanged { owner }
-            }),
-            Some(pin) if pin.how == PinHow::Compared => None,
-            _ => Some(VaultKeyWait::CompareOwner { owner }),
-        })
+            }));
+        }
+        let shown = self.owners_shown().get(&vault).cloned();
+        if shown.as_ref().is_some_and(|shown| !shown.names_someone()) {
+            return Ok(OwnerKey::Waits(VaultKeyWait::OwnerUnknown));
+        }
+        let Some(shown) = shown.filter(|_| pin.is_some_and(|pin| pin.how == PinHow::Compared)) else {
+            return Ok(OwnerKey::Waits(VaultKeyWait::CompareOwner { owner }));
+        };
+        Ok(
+            if self.compared_under_another_name(&mut *facts.txn, owner, &shown).await? {
+                OwnerKey::Waits(VaultKeyWait::CompareOwner { owner })
+            } else {
+                OwnerKey::Goes(owner)
+            },
+        )
     }
 
     // Version 1 of a vault this device was asked for, once the person compared its Owner's words. The server says when
@@ -240,36 +269,40 @@ impl KeyService {
                 what: "start a vault's key before this account's certificate is held",
             })?;
         let mut recipients = vec![certificate];
-        if let Some(owner) = roster.owner().filter(|owner| *owner != self.account()) {
-            let mut cache = FactsCache::default();
-            let mut facts = ServiceFacts {
-                service: self,
-                txn: &mut *txn,
-                scope: ScopeName::Team(vault),
-                cache: &mut cache,
-            };
-            if let Some(newest) = facts.chain_newest(owner).await? {
-                facts.offer(&newest).await?;
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn: &mut *txn,
+            scope: ScopeName::Team(vault),
+            cache: &mut cache,
+        };
+        if let Some(owner) = roster.owner().filter(|owner| *owner != self.account())
+            && let Some(newest) = facts.chain_newest(owner).await?
+        {
+            facts.offer(&newest).await?;
+        }
+        match self.owner_key(&mut facts, vault, &roster).await? {
+            OwnerKey::Goes(owner) => {
+                let certificate =
+                    roster::current_certificate(&mut facts, owner)
+                        .await?
+                        .ok_or(SyncError::NotAllowed {
+                            what: "wrap a vault's key to an Owner whose newest certificate is not in it",
+                        })?;
+                recipients.push(certificate);
             }
-            match self.owner_wait(&mut facts, owner).await? {
-                None => {
-                    let certificate =
-                        roster::current_certificate(&mut facts, owner)
-                            .await?
-                            .ok_or(SyncError::NotAllowed {
-                                what: "wrap a vault's key to an Owner whose newest certificate is not in it",
-                            })?;
-                    recipients.push(certificate);
-                }
-                Some(VaultKeyWait::OwnerKeys { .. }) => {}
-                Some(_) => {
-                    // The offer may have pinned the Owner or opened the alert the person answers.
-                    txn.commit().await?;
-                    return Ok(());
-                }
+            OwnerKey::Nobody => {}
+            OwnerKey::Waits(_) => {
+                // The offer may have pinned the Owner or opened the alert the person answers.
+                txn.commit().await?;
+                return Ok(());
             }
         }
         txn.commit().await?;
+        // The server takes key objects after the plan ended too. The request stays for when it is back.
+        if !roster.writable() {
+            return Ok(());
+        }
         let key = ScopeKey::generate()?;
         let plan = NewVersion {
             team: vault,
@@ -495,13 +528,11 @@ impl KeyService {
             if !requested || starter != self.account() {
                 return Ok(Some(VaultKey::NoKey { by: starter }));
             }
-            let owner = roster.owner().filter(|owner| *owner != self.account());
-            let wait = match owner {
-                Some(owner) => self.owner_wait(&mut facts, owner).await?,
-                None => None,
-            };
             return Ok(Some(VaultKey::Starting {
-                wait: wait.unwrap_or(VaultKeyWait::Pass),
+                wait: match self.owner_key(&mut facts, vault, &roster).await? {
+                    OwnerKey::Waits(wait) => wait,
+                    OwnerKey::Goes(_) | OwnerKey::Nobody => VaultKeyWait::Pass,
+                },
             }));
         }
         let status = match book.joining(&mut facts).await? {
@@ -523,6 +554,13 @@ impl KeyService {
             VaultKey::KeysChanged { account }
         })
     }
+}
+
+enum OwnerKey {
+    Goes(AccountId),
+    // This account is the Owner, or the Owner never had keys.
+    Nobody,
+    Waits(VaultKeyWait),
 }
 
 enum ScopeIs {

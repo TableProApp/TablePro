@@ -15,7 +15,8 @@ nonisolated internal struct VaultRemovalRisk: Equatable, Sendable {
 // The core's calls on a team's vaults (core ADR 0160, 0163), so the screens run over a fake.
 nonisolated internal protocol TeamVaultsService: AnyObject, Sendable {
     func teamVaults(team: String) async throws -> TeamVaultsInfo
-    func makeVault(team: String, name: String) async throws -> String
+    // `owner` as shown here, who gets the vault's key too. Nil when the list didn't load.
+    func makeVault(team: String, name: String, owner: VaultPersonInfo?) async throws -> String
     func renameVault(vault: String, name: String) async throws
     func putVaultPerson(vault: String, person: VaultPersonInfo, role: TeamRoleTag) async throws -> VaultAddedTag
     func removalRisk(vault: String, account: String) async throws -> VaultRemovalRisk?
@@ -24,7 +25,11 @@ nonisolated internal protocol TeamVaultsService: AnyObject, Sendable {
     func onlyThisAccountHasVaultKey(vault: String) async throws -> Bool
     func deleteVault(vault: String) async throws
     func vaultKey(vault: String) async throws -> VaultKeyInfo?
-    func requestVaultKey(vault: String) async throws -> VaultKeyInfo
+    func requestVaultKey(vault: String, owner: VaultPersonInfo?) async throws -> VaultKeyInfo
+}
+
+nonisolated extension VaultPersonInfo {
+    var shownAs: ShownAsInfo { ShownAsInfo(name: name, email: email) }
 }
 
 internal final class TeamVaultsLiveService: TeamVaultsService {
@@ -40,8 +45,8 @@ internal final class TeamVaultsLiveService: TeamVaultsService {
         try await service().teamVaults(team: team)
     }
 
-    func makeVault(team: String, name: String) async throws -> String {
-        try await service().makeVault(team: team, name: name)
+    func makeVault(team: String, name: String, owner: VaultPersonInfo?) async throws -> String {
+        try await service().makeVault(team: team, name: name, owner: owner?.shownAs)
     }
 
     func renameVault(vault: String, name: String) async throws {
@@ -53,7 +58,7 @@ internal final class TeamVaultsLiveService: TeamVaultsService {
             vault: vault,
             account: person.account,
             role: role,
-            shownAs: ShownAsInfo(name: person.name, email: person.email)
+            shownAs: person.shownAs
         )
     }
 
@@ -77,7 +82,7 @@ internal final class TeamVaultsLiveService: TeamVaultsService {
         try await service().vaultKey(vault: vault)
     }
 
-    func requestVaultKey(vault: String) async throws -> VaultKeyInfo {
-        try await service().requestVaultKey(vault: vault)
+    func requestVaultKey(vault: String, owner: VaultPersonInfo?) async throws -> VaultKeyInfo {
+        try await service().requestVaultKey(vault: vault, owner: owner?.shownAs)
     }
 }

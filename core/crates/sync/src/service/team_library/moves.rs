@@ -820,6 +820,18 @@ impl ServiceSync {
                 done => break done?,
             }
         }
+        // My Queries has what a lost team left, so no later copy doubles it (0167).
+        if self.signed_in().is_ok() && session.body.is_some() && session.info(scope).is_none() {
+            let taken: Vec<TeamItemRef> = copied.iter().map(|(item, _)| item.item()).collect();
+            self.update_local(scope, move |local| {
+                local.imports.retain(|edit| {
+                    !taken
+                        .iter()
+                        .any(|item| item.kind == edit.kind && library_ids_match(&item.id, &edit.id))
+                });
+            })
+            .await?;
+        }
         Ok(copied
             .into_iter()
             .map(|(item, id)| TeamItemRef {

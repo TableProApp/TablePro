@@ -284,7 +284,7 @@ async fn a_publish_while_the_port_conflict_waits_keeps_this_mac_s_port_in_the_st
     );
 }
 
-async fn waiting_fields(mac: &Mac) -> Vec<String> {
+pub async fn waiting_fields(mac: &Mac) -> Vec<String> {
     mac.device
         .sync
         .approvals()
@@ -316,7 +316,7 @@ async fn a_discard_of_the_conflicted_edit_leaves_the_team_s_destination_to_the_r
 }
 
 // The other Mac moved the port, which waits in this Mac's review while its store keeps 5432.
-async fn port_waiting(server: &Arc<FakeServer>, dir: &std::path::Path) -> Mac {
+pub async fn port_waiting(server: &Arc<FakeServer>, dir: &std::path::Path) -> Mac {
     let mac = Mac::new(server, "dev_mac", dir).await;
     let mini = Mac::new(server, "dev_mini", dir).await;
     mac.device
@@ -473,8 +473,8 @@ struct CutOff {
     _dir: tempfile::TempDir,
 }
 
-// The app died while the first of two teams the account lost went: its rows in the state file are gone, its items are
-// not. A query of My Queries waits to go up.
+// The app died while the first of two teams the account lost went: its items and its rows are gone, its
+// mark isn't. A query of My Queries waits to go up.
 async fn cut_off_while_lost_teams_went() -> CutOff {
     let server = team_server(Role::Editor);
     server.add_team(other_team(), &[(account(), Role::Editor)]);
@@ -502,7 +502,7 @@ async fn cut_off_while_lost_teams_went() -> CutOff {
         !fails.load(Ordering::SeqCst),
         "the pass never came to the lost team's rows"
     );
-    assert_eq!((held(&mac, team()), held(&mac, other_team())), (2, 1));
+    assert_eq!((held(&mac, team()), held(&mac, other_team())), (0, 1));
     let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
     moves::save(
         &mac,
@@ -601,28 +601,31 @@ async fn a_lost_team_whose_drop_fails_again_keeps_only_the_teams_out_of_the_pass
     assert_only_the_teams_waited(&cut, &report).await;
 }
 
-// A lost team's row that couldn't go yet still says this device may write there.
+// A lost team's row that couldn't go yet still says this device may write there, and so does the server once the account
+// is back.
 #[tokio::test]
 async fn a_team_still_going_takes_no_edit() {
-    let server = team_server(Role::Editor);
-    let dir = tempfile::tempdir().unwrap();
-    let (mac, crash) = Mac::crashing(&server, "dev_mac", dir.path()).await;
-    mac.device.sync().await;
-    let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
-    mac.device.wire.offline.store(true, Ordering::SeqCst);
-    mac.store
-        .update_local_blocking(&scope().wire(), |local| local.leaving = true)
-        .unwrap();
-    crash.forgets_no_scope.store(true, Ordering::SeqCst);
+    for offline in [true, false] {
+        let server = team_server(Role::Editor);
+        let dir = tempfile::tempdir().unwrap();
+        let (mac, crash) = Mac::crashing(&server, "dev_mac", dir.path()).await;
+        mac.device.sync().await;
+        let mac = mac.reopen(&server, "dev_mac", dir.path()).await;
+        mac.device.wire.offline.store(offline, Ordering::SeqCst);
+        mac.store
+            .update_local_blocking(&scope().wire(), |local| local.leaving = true)
+            .unwrap();
+        crash.forgets_no_scope.store(true, Ordering::SeqCst);
 
-    let refused = mac
-        .device
-        .sync
-        .publish_team_saved_queries(team(), Vec::new(), vec![query(6, "Late", None)])
-        .await
-        .unwrap_err();
+        let refused = mac
+            .device
+            .sync
+            .publish_team_saved_queries(team(), Vec::new(), vec![query(6, "Late", None)])
+            .await
+            .unwrap_err();
 
-    assert!(!crash.forgets_no_scope.load(Ordering::SeqCst));
-    assert_eq!(refused.code(), "sync.team_library.unknown_team");
-    assert!(mac.items(TeamLibraryKind::Query).is_empty());
+        assert!(!crash.forgets_no_scope.load(Ordering::SeqCst), "offline {offline}");
+        assert_eq!(refused.code(), "sync.team_library.unknown_team", "offline {offline}");
+        assert!(mac.items(TeamLibraryKind::Query).is_empty(), "offline {offline}");
+    }
 }

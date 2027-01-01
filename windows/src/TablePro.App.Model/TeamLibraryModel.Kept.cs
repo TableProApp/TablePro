@@ -24,17 +24,33 @@ public sealed partial class TeamLibraryModel
     {
         get
         {
-            var lost = Unsent
-                .Where(edit => edit is { State: UnsentTeamEditState.Refused, Code: UnknownTeam }
-                    || _left.Contains(edit.TeamId))
-                .Select(edit => edit.TeamId)
-                .ToHashSet(StringComparer.Ordinal);
+            var lost = LostScopes();
             return [.. Unsent.Where(edit => lost.Contains(edit.TeamId))
                 .GroupBy(edit => edit.TeamId, StringComparer.Ordinal)
                 .OrderBy(group => group.Key, StringComparer.Ordinal)
                 .Select(group => new KeptTeamEdits(group.Key, _names.GetValueOrDefault(group.Key), [.. group]))];
         }
     }
+
+    // Kept edits show only on the Team keys page, so it stays in reach once the last team is gone.
+    public bool NeedsTeamKeysPage => Teams.Count > 0 || Kept.Count > 0;
+
+    // Whether a later pass can still send an edit: the kept ones have nowhere to go.
+    public bool EditsWait
+    {
+        get
+        {
+            var lost = LostScopes();
+            return Unsent.Any(edit => !lost.Contains(edit.TeamId));
+        }
+    }
+
+    // To a vault or a team this account no longer reaches, so no upload takes it.
+    public static bool IsLost(UnsentTeamEdit edit) =>
+        edit is { State: UnsentTeamEditState.Refused, Code: UnknownTeam };
+
+    public static bool LeavesEditsWaiting(TeamPublishOutcome outcome) =>
+        outcome is TeamPublishOutcome.Queued or TeamPublishOutcome.Waiting;
 
     public bool IsCopied(KeptTeamEdits kept)
     {
@@ -76,6 +92,11 @@ public sealed partial class TeamLibraryModel
 
         return failure;
     }
+
+    private HashSet<string> LostScopes() => Unsent
+        .Where(edit => IsLost(edit) || _left.Contains(edit.TeamId))
+        .Select(edit => edit.TeamId)
+        .ToHashSet(StringComparer.Ordinal);
 
     private void ShowTeams(IReadOnlyList<TeamView> views)
     {

@@ -12,7 +12,7 @@ import TableProFFI
 final class FakeItemHistory: @unchecked Sendable {
     enum Call: Equatable {
         case versions(TeamLibraryItemRef)
-        case restore(TeamLibraryItemRef, digest: String)
+        case restore(TeamLibraryItemRef, digest: String, currentDigest: String?)
         case clear(TeamLibraryItemRef)
         case clearVault
         case deleted
@@ -20,11 +20,13 @@ final class FakeItemHistory: @unchecked Sendable {
 
     struct State {
         var access = ItemHistoryAccessTag.available(canRestore: true, canClear: true, canClearVault: true)
-        var info = ItemHistoryInfo(current: nil, unsentEdit: false, versions: [])
+        var info = ItemHistoryFixture.info(nil)
         var deleted: [DeletedVaultItemInfo] = []
         var restoreAnswer = TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)
         // What the server answers the versions with once a restore went out.
         var versionsFailureAfterRestore: CoreError?
+        // What the vault has once a restore was asked for, refused or not.
+        var infoAfterRestore: ItemHistoryInfo?
         // A failure per call name, thrown until it is cleared.
         var failures: [String: CoreError] = [:]
         // Thrown by the next clears, one each.
@@ -43,6 +45,7 @@ final class FakeItemHistory: @unchecked Sendable {
     fileprivate func take<Value>(_ name: String, _ call: Call?, _ value: (inout State) throws -> Value) throws -> Value {
         try state.withLockUnchecked { state in
             if let call { state.calls.append(call) }
+            if name == "restore", let info = state.infoAfterRestore { state.info = info }
             if let failure = state.failures[name] { throw failure }
             return try value(&state)
         }
@@ -60,9 +63,11 @@ extension FakeTeamLibraryEngine {
         return try versionBook.take("versions", .versions(item)) { $0.info }
     }
 
-    func restoreItemVersion(vault: String, item: TeamLibraryItemRef, digest: String) async throws -> TeamPublishInfo {
+    func restoreItemVersion(
+        vault: String, item: TeamLibraryItemRef, digest: String, currentDigest: String?
+    ) async throws -> TeamPublishInfo {
         try signedIn()
-        return try versionBook.take("restore", .restore(item, digest: digest)) { state in
+        return try versionBook.take("restore", .restore(item, digest: digest, currentDigest: currentDigest)) { state in
             if let failure = state.versionsFailureAfterRestore { state.failures["versions"] = failure }
             return state.restoreAnswer
         }
@@ -89,6 +94,16 @@ extension FakeTeamLibraryEngine {
 
 enum ItemHistoryFixture {
     static let query = TeamLibraryItemRef(kind: .query, id: "q1")
+
+    static func digest(of current: TeamLibraryItemInfo?) -> String? { current.map { "now \($0.fieldsJson)" } }
+
+    static func info(
+        _ current: TeamLibraryItemInfo?,
+        unsentEdit: Bool = false,
+        versions: [ItemVersionInfo] = []
+    ) -> ItemHistoryInfo {
+        ItemHistoryInfo(current: current, currentDigest: digest(of: current), unsentEdit: unsentEdit, versions: versions)
+    }
 
     static func queryItem(_ text: String, name: String = "Orders", folder: String? = nil) -> TeamLibraryItemInfo {
         var fields: [String: Any] = ["name": name, "query": text, "sort_order": 0]

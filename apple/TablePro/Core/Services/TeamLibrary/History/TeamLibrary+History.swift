@@ -17,6 +17,16 @@ extension TeamLibrary {
         )
     }
 
+    // Whether an item this account deletes now can come back as it is here. The server keeps only sealed copies (core ADR
+    // 0161), and it has none of an unsent change.
+    func restoresDeleted(_ item: TeamLibraryItemRef, in vaultID: String) -> Bool {
+        guard historyAccess(of: vaultID)?.canRestore == true, unsentFailure == nil,
+              let status = encryption[vaultID], status.state == .sealed, !status.hasItemsInTheClear
+        else { return false }
+        let key = QueryItemKey(item)
+        return !unsent.contains { $0.teamId == vaultID && QueryItemKey($0.item) == key }
+    }
+
     var historyVaultIDs: Set<String> {
         Set(history.keys.filter { historyAccess(of: $0) != nil })
     }
@@ -57,14 +67,18 @@ extension TeamLibrary {
         try await readHistory(in: vault) { engine, _ in try await engine.deletedVaultItems(vault: vault.teamID) }
     }
 
+    // `currentDigest` is of the vault's copy the person saw, nil for a deleted item. The core replaces no other copy.
     func restore(
         _ item: TeamLibraryItemRef,
         digest: String,
+        currentDigest: String?,
         in vault: TeamLibraryDestination
     ) async throws -> TeamLibraryPublishResult {
         let isVault = writableTeams.first { $0.id == vault.teamID }?.isVault == true
         let publish = try await onEngine(for: vault) { engine, _ in
-            try await engine.restoreItemVersion(vault: vault.teamID, item: item, digest: digest)
+            try await engine.restoreItemVersion(
+                vault: vault.teamID, item: item, digest: digest, currentDigest: currentDigest
+            )
         }
         return try Self.result(of: publish, inVault: isVault)
     }

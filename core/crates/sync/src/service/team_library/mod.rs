@@ -13,6 +13,7 @@ mod envelope_life;
 mod history;
 mod import;
 mod ledger;
+mod left;
 mod moves;
 mod pass;
 mod placed;

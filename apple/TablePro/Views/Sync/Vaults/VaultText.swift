@@ -228,6 +228,18 @@ internal enum VaultText {
                 ),
                 severity: .info
             )
+        case .ownerUnknown:
+            return VaultKeyNote(
+                text: String(
+                    format: String(localized: """
+                        This Mac can't tell who owns the team, and the Owner has to open “%@” too. Once their name shows under People, \
+                        create the key.
+                        """),
+                    vault
+                ),
+                severity: .warning,
+                action: .start
+            )
         }
     }
 
@@ -612,7 +624,8 @@ internal enum VaultText {
         keys: TeamMemberKeys?,
         teamName: String,
         vaultHasKey: Bool,
-        readerOpensIt: Bool
+        readerOpensIt: Bool,
+        keysOnTheWay: Bool = false
     ) -> String? {
         let isYou = member.person.isSelf
         guard member.hasSeat else {
@@ -625,7 +638,11 @@ internal enum VaultText {
             )
         }
         guard vaultHasKey else { return nil }
-        let noKeys = isYou ? String(localized: "You haven't set up your keys") : String(localized: "Hasn't set up their keys")
+        let noKeys = switch (isYou, keysOnTheWay) {
+        case (true, _): String(localized: "You haven't set up your keys")
+        case (false, true): String(localized: "Their newest keys aren't here yet")
+        case (false, false): String(localized: "Hasn't set up their keys")
+        }
         guard member.hasKeys else { return noKeys }
         switch keys?.status {
         case nil, .holder: return nil
@@ -687,18 +704,15 @@ internal enum VaultText {
         )
     }
 
-    // Nil when the edits couldn't be read. The core keeps its copy of the vault for as long as it keeps them.
+    // Nil when the edits couldn't be read.
     private static func keptNote(_ unsent: Int?) -> String? {
-        let place = String(localized: """
-            They stay on this Mac with its copy of the vault until you discard them in Settings > Account > Teams.
-            """)
+        let place = String(localized: "They stay on this Mac until you discard them in Settings > Account > Teams.")
         switch unsent {
         case nil: return String(localized: "Changes you made here may not have been sent yet.") + " " + place
         case 0?: return nil
         case 1?:
             return String(localized: """
-                1 change you made here wasn't sent. It stays on this Mac with its copy of the vault until you discard it in \
-                Settings > Account > Teams.
+                1 change you made here wasn't sent. It stays on this Mac until you discard it in Settings > Account > Teams.
                 """)
         case let count?:
             return String(format: String(localized: "%lld changes you made here weren't sent."), Int64(count)) + " " + place
@@ -711,8 +725,8 @@ internal enum VaultText {
 
     static func keptFooter(_ kept: TeamLibraryKeptEdits) -> String {
         var parts = [String(localized: """
-            You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them with its copy \
-            of what was shared until you discard them.
+            You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them until you \
+            discard them.
             """)]
         if kept.changes.contains(where: { $0.item.kind == .connection }) {
             parts.append(String(localized: "Changes to connections and their passwords can't be copied."))
@@ -753,7 +767,7 @@ internal enum VaultText {
                 passwords again.
                 """))
         }
-        // Not "leave this Mac": its copy stays while a change is unsent.
+        // Not "leave this Mac": a change never sent stays.
         let gone = String(localized: """
             Its connections, queries and saved passwords leave your lists now and your other devices at their next sync.
             """)
@@ -774,6 +788,41 @@ internal enum VaultText {
             String(format: String(localized: "Delete “%@”?"), vault),
             [whole, keptNote(unsent)].compactMap(\.self).joined(separator: "\n\n")
         )
+    }
+
+    static func ownerCantOpenNote(_ owner: VaultPersonInfo, action: VaultKeyAction?) -> VaultKeyNote {
+        VaultKeyNote(
+            text: String(
+                format: String(localized: """
+                    %@ owns the team and can't open this vault yet. If everyone who can open it leaves or loses their keys, what is in it \
+                    is lost.
+                    """),
+                name(owner)
+            ),
+            severity: .info,
+            action: action
+        )
+    }
+
+    static var unlistedOwnerNote: VaultKeyNote {
+        VaultKeyNote(
+            text: String(localized: """
+                TablePro can't tell who owns the team, or whether the Owner can open this vault. If everyone who can open it leaves or loses \
+                their keys, what is in it is lost.
+                """),
+            severity: .warning
+        )
+    }
+
+    // Of a new vault. Not found is the team here, never the vault.
+    @MainActor static func makeFailure(_ error: any Error, mayExist: Bool) -> String? {
+        var reason = failure(error, naming: true)
+        if case .Failed(let info)? = error as? CoreError, info.code == "sync.not_found" {
+            reason = String(localized: "The team takes no new vault, or you're no longer in it.")
+        }
+        guard mayExist else { return reason }
+        let note = String(localized: "The vault may be there already, so its name can't change now. Trying again makes no second one.")
+        return reason.map { joined($0, note) } ?? note
     }
 
     // The one who has the vault's key alone, told when they make it (core ADR 0160).

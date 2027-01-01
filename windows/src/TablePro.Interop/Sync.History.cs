@@ -40,8 +40,13 @@ public sealed record ItemVersion(
     string? Digest = null,
     bool AsksPassword = false);
 
-// Current is the vault's copy, null once the item is deleted; the library has this computer's. Versions are newest first.
-public sealed record ItemHistory(TeamItem? Current, bool UnsentEdit, IReadOnlyList<ItemVersion> Versions);
+// Current is the vault's copy, null once the item is deleted; the library has this computer's. CurrentDigest names that
+// copy to a restore. Versions are newest first.
+public sealed record ItemHistory(
+    TeamItem? Current,
+    bool UnsentEdit,
+    IReadOnlyList<ItemVersion> Versions,
+    string? CurrentDigest = null);
 
 // Last is the item as this computer last had it, null when it never did.
 public sealed record DeletedVaultItem(TeamItemRef Item, TeamItem? Last);
@@ -59,7 +64,8 @@ internal static partial class Mapping
     public static ItemHistory History(Native.ItemHistoryInfo history) => new(
         history.Current is { } current ? Item(current) : null,
         history.UnsentEdit,
-        [.. history.Versions.Select(Version)]);
+        [.. history.Versions.Select(Version)],
+        history.CurrentDigest);
 
     public static DeletedVaultItem Deleted(Native.DeletedVaultItemInfo deleted) =>
         new(Ref(deleted.Item), deleted.Last is { } last ? Item(last) : null);
@@ -101,15 +107,21 @@ public sealed partial class TableProSync
         return Mapping.History(await CoreCall.RunAsync(() => _service.ItemVersions(vault, named)).ConfigureAwait(false));
     }
 
-    // Digest is the version's as it was shown. Edits 0: the vault already has it like this.
-    public async Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest)
+    // Digest is the version's and currentDigest the vault's copy's, both as shown: sync.changed once either is another.
+    // Edits 0: the vault already has it like this.
+    public async Task<TeamPublish> RestoreItemVersionAsync(
+        string vault,
+        TeamItemRef item,
+        string digest,
+        string? currentDigest)
     {
         ArgumentException.ThrowIfNullOrEmpty(vault);
         ArgumentNullException.ThrowIfNull(item);
         ArgumentException.ThrowIfNullOrEmpty(digest);
         var named = Mapping.ItemRef(item);
         return Mapping.Publish(
-            await CoreCall.RunAsync(() => _service.RestoreItemVersion(vault, named, digest)).ConfigureAwait(false));
+            await CoreCall.RunAsync(() => _service.RestoreItemVersion(vault, named, digest, currentDigest))
+                .ConfigureAwait(false));
     }
 
     public Task ClearItemHistoryAsync(string vault, TeamItemRef item)

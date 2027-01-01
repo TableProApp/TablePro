@@ -7,14 +7,26 @@ namespace TablePro.App.Services;
 // WinUI opens one ContentDialog per thread, even across windows, and throws on a second, so a second is declined.
 internal static class WindowDialogs
 {
-    private static readonly HashSet<XamlRoot> OpenRoots = [];
+    private static readonly Dictionary<XamlRoot, ContentDialog> OpenRoots = [];
     // Answered dialogs still playing their closing transition, and questions asked during one.
     private static int _closing;
     private static int _waiting;
     private static TaskCompletionSource? _changed;
+    private static ContentDialog? _dismissed;
 
     // An answered dialog no longer counts as open, though it still plays its closing transition.
-    public static bool IsOpen(XamlRoot? root) => root is not null && OpenRoots.Contains(root);
+    public static bool IsOpen(XamlRoot? root) => root is not null && OpenRoots.ContainsKey(root);
+
+    // For a window's Closed: WinUI drops the root's dialogs next, and a Hide after that ends the app (0xc0000005).
+    public static void Dismiss(XamlRoot? root)
+    {
+        if (root is not null && OpenRoots.TryGetValue(root, out var dialog))
+        {
+            _dismissed = dialog;
+            dialog.Hide();
+            _dismissed = null;
+        }
+    }
 
     // A dialog nobody asked for just then waits for the window and any open dialog; a cancel while it waits gives None.
     public static async Task<ContentDialogResult> ShowWhenFreeAsync(
@@ -108,7 +120,7 @@ internal static class WindowDialogs
             return ContentDialogResult.None;
         }
 
-        OpenRoots.Add(root);
+        OpenRoots.Add(root, dialog);
         // A cancel changes nothing, so its caller goes on during the closing transition; an answer that acts waits.
         TaskCompletionSource<ContentDialogResult> cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var shown = ShowUntilClosedAsync(dialog, owner, root, cancelled);
@@ -124,6 +136,12 @@ internal static class WindowDialogs
         var answered = false;
         void OnClosing(ContentDialog sender, ContentDialogClosingEventArgs args)
         {
+            // Runs after the dialog's own handler, which may refuse while its work runs; its window goes all the same.
+            if (ReferenceEquals(_dismissed, dialog))
+            {
+                args.Cancel = false;
+            }
+
             if (!args.Cancel && !answered)
             {
                 answered = true;
@@ -137,7 +155,7 @@ internal static class WindowDialogs
             }
         }
 
-        // Closing or moving the owner must dismiss its prompt before that root is gone.
+        // Moving the owner, as a tab to another window, leaves its prompt behind.
         void OnUnloaded(object sender, RoutedEventArgs args) => dialog.Hide();
         dialog.Closing += OnClosing;
         owner.Unloaded += OnUnloaded;

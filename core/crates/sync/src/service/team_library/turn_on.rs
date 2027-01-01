@@ -175,7 +175,8 @@ impl ServiceSync {
             .iter()
             .filter(|unsent| unsent.state == UnsentState::Conflict)
             .count();
-        let waiting = unsent.len() - conflicts + self.team_local(scope).await?.imports.len();
+        let local = self.team_local(scope).await?;
+        let waiting = unsent.len() - conflicts + local.imports.len() + local.left_passwords.len();
         let waits_for_this = state == TeamEncryption::Undone
             || self.problem(scope).as_deref() == Some(TeamLibraryError::EncryptionOff.code());
         if waiting > 0 && !waits_for_this {

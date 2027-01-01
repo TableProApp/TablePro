@@ -808,10 +808,17 @@ public enum TeamSignOutAnswer
 
 // What Sign Out asks about: the edits by name, null when they could not be listed with ListFailure's code, and the code
 // of an upload that did not finish.
-public sealed record TeamSignOutQuestion(IReadOnlyList<string>? Names, string? UploadFailure, string? ListFailure = null)
+// AreLost: each of them is to a team or a vault this account lost.
+public sealed record TeamSignOutQuestion(
+    IReadOnlyList<string>? Names,
+    string? UploadFailure,
+    string? ListFailure = null,
+    bool AreLost = false)
 {
     // With this computer's sync data for the account unreadable, no upload can run (the macOS app's stateUnreadable).
-    public bool CanUpload => Names is not null || ListFailure is not ("sync.state.wrong_identity" or "sync.state.integrity");
+    public bool CanUpload => Names is not null
+        ? !AreLost
+        : ListFailure is not ("sync.state.wrong_identity" or "sync.state.integrity");
 }
 
 // Sign out's part for Team Library (the macOS app's TeamLibrary.signOut): edits the teams have not taken are listed
@@ -831,13 +838,17 @@ public static class TeamSignOut
         ArgumentNullException.ThrowIfNull(ask);
         string? failure = null;
         var uploaded = false;
+        var looked = false;
         while (true)
         {
             IReadOnlyList<string>? names;
             string? unlisted = null;
+            var lost = false;
             try
             {
-                names = [.. (await calls.GetUnsentTeamEditsAsync(owner).ConfigureAwait(true)).Select(TeamLibraryModel.Name)];
+                var edits = await calls.GetUnsentTeamEditsAsync(owner).ConfigureAwait(true);
+                names = [.. edits.Select(TeamLibraryModel.Name)];
+                lost = edits.Count > 0 && edits.All(TeamLibraryModel.IsLost);
             }
             catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
             {
@@ -850,13 +861,28 @@ public static class TeamSignOut
                 return true;
             }
 
+            // The account may be back in the team since the last pass. Offline, the list stands.
+            if (lost && !uploaded && !looked)
+            {
+                looked = true;
+                try
+                {
+                    await calls.SyncNowAsync().ConfigureAwait(true);
+                }
+                catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+                {
+                }
+
+                continue;
+            }
+
             // An upload that went through but left edits behind says so.
-            if (uploaded && failure is null && names is not null)
+            if (uploaded && !lost && failure is null && names is not null)
             {
                 failure = "sync.team_library.not_pulled";
             }
 
-            switch (await ask(new TeamSignOutQuestion(names, failure, unlisted)).ConfigureAwait(true))
+            switch (await ask(new TeamSignOutQuestion(names, failure, unlisted, lost)).ConfigureAwait(true))
             {
                 case TeamSignOutAnswer.Upload:
                     uploaded = true;
