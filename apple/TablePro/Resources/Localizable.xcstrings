@@ -1043,6 +1043,9 @@
         }
       }
     },
+    "“%@” (not recognized)" : {
+
+    },
     "“%@” already exists. Do you want to replace it?" : {
 
     },
@@ -5835,6 +5838,9 @@
           }
         }
       }
+    },
+    "(part not shown)" : {
+
     },
     "(server default)" : {
       "extractionState" : "manual",
@@ -19407,6 +19413,9 @@
           }
         }
       }
+    },
+    "%@, part not shown" : {
+
     },
     "%@, partly staged" : {
       "localizations" : {
@@ -512181,6 +512190,9 @@
       }
     },
     "This version of TablePro can't show this kind of item (%@)." : {
+
+    },
+    "This version of TablePro can't show what changed here. Update TablePro to review it." : {
 
     },
     "This version of the Firebase driver cannot make that kind of document write. Update the plugin." : {
