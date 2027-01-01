@@ -1055,6 +1055,7 @@ pub fn jump_hosts_text(hops: Vec<SshJumpHostRecord>) -> String {
 mod tests {
     use secrecy::ExposeSecret;
 
+    use tablepro_core::{TlsConfig, TlsMode};
     use tablepro_storage::{SavedSshAuth, SavedSshConfig, SecretOwner};
 
     use super::*;
@@ -1593,6 +1594,30 @@ mod tests {
             );
         }
         assert!(!taken.allows_file_access());
+    }
+
+    #[test]
+    fn a_form_that_turns_tls_off_for_an_iam_connection_is_refused() {
+        let mut stored = blank(Uuid::new_v4());
+        stored.driver_id = "postgres".to_owned();
+        stored.tls.mode = TlsMode::Require;
+        stored
+            .details
+            .additional_fields
+            .insert("awsAuth".to_owned(), "profile".to_owned());
+        let shown = ConnectionRecord::from(&stored);
+        let save = |mode| {
+            let tls = TlsConfig {
+                mode,
+                ..stored.tls.clone()
+            };
+            apply(&shown, &tls, None, shown.name.clone(), None, &mut stored.clone())
+        };
+
+        let refused = save(TlsMode::Disable).unwrap_err();
+
+        assert_eq!(refused.code(), "storage.iam_needs_tls");
+        assert!(save(TlsMode::VerifyFull).is_ok());
     }
 
     // Access given for the local file does not follow it to the SSH host; access the entry already held there stays.

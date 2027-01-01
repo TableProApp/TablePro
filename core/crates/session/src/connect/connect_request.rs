@@ -2,7 +2,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tablepro_core::{DatabaseDriver, SafeModeLevel, WorkspaceSettings};
+use tablepro_core::{Connection, ConnectionWarning, DatabaseDriver, SafeModeLevel, WorkspaceSettings};
 
 use super::{ConnectionMetadata, RequestTarget};
 
@@ -19,9 +19,20 @@ pub struct ConnectRequest {
     /// How long the whole of opening the connection may take, `None`
     /// for the liveness policy's own bound on each step.
     pub connect_timeout: Option<Duration>,
+    /// The record asks for TLS where the server offers it, and its engine opens that without any.
+    pub tls_not_used: bool,
 }
 
 impl ConnectRequest {
+    /// What to tell the user about how `connection` opened from this request.
+    pub(crate) fn warnings(&self, connection: &dyn Connection) -> Vec<ConnectionWarning> {
+        let mut warnings = connection.warnings();
+        if self.tls_not_used && !warnings.contains(&ConnectionWarning::TlsNotUsed) {
+            warnings.push(ConnectionWarning::TlsNotUsed);
+        }
+        warnings
+    }
+
     /// Open read-only whatever level was asked for, as a file the user
     /// chose to open read-only is.
     pub fn open_read_only(&mut self) {

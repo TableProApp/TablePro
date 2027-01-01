@@ -45,7 +45,7 @@ Up to `VerifyFull`, TLS is negotiated inside the TDS 7.4 pre-login exchange, aft
 |---|---|---|
 | `Disable` | `EncryptionLevel::NotSupported` | None. A server that requires encryption is reported as `ServerRequiresTls`. |
 | `Require` | `EncryptionLevel::Required` with `trust_cert` | None |
-| `VerifyFull` | `EncryptionLevel::Required` | The system's CA store, loaded by tiberius, plus the connection's CA file (`trust_cert_ca`). The name is the host, or the override (`hostname_in_certificate`). |
+| `VerifyFull` | `EncryptionLevel::Required` | The system's CA store plus the connection's CA file, through the verifier the driver hands tiberius (`trust_cert_verifier`, in our fork, [core ADR 0169](../decisions/0169-every-driver-checks-a-server-with-the-core-s-verifier.md)). The name is the host, or the override (`hostname_in_certificate`). |
 | `Strict` | `EncryptionLevel::Strict` | As `VerifyFull`. Microsoft's drivers refuse `TrustServerCertificate` with strict encryption, so there is no unchecked strict mode. |
 
 - `Strict` needs a server that speaks TDS 8.0 with a certificate configured. SQL Server on Windows takes it from 2022, and can require it with Force Strict Encryption. SQL Server on Linux takes it and can require it (`network.forcestrict`) from 2025; 2022 CU14 on Linux closes a strict login, which the integration suite checks. A server that generated its own certificate does not take it either.

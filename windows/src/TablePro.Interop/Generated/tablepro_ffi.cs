@@ -2951,6 +2951,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -12743,6 +12745,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_team_copy_server(RustBuffer @fieldsJson,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_func_open_terminal(RustBuffer @request,ulong @listener,RustBuffer @cancel
     );
 
@@ -14350,6 +14363,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_team_copy_reads(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_team_copy_server(
     );
 
     #if NET8_0_OR_GREATER
@@ -23120,6 +23144,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_team_copy_reads();
             if (checksum != 2025) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_team_copy_reads` checksum `2025`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_team_copy_server();
+            if (checksum != 20135) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_team_copy_server` checksum `20135`, library returned `{checksum}`");
             }
         }
         {
@@ -57206,7 +57236,9 @@ internal record RecordedServerRecord (
     string Host, 
     ushort Port, 
     TlsModeTag TlsMode, 
-    bool Tunnelled
+    bool Tunnelled, 
+    string Username = "", 
+    string? NetworkOptions = null
 ) {
 }
 
@@ -57219,7 +57251,9 @@ class FfiConverterTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServe
             Host: FfiConverterString.INSTANCE.Read(stream),
             Port: FfiConverterUInt16.INSTANCE.Read(stream),
             TlsMode: FfiConverterTypeTlsModeTag.INSTANCE.Read(stream),
-            Tunnelled: FfiConverterBoolean.INSTANCE.Read(stream)
+            Tunnelled: FfiConverterBoolean.INSTANCE.Read(stream),
+            Username: FfiConverterString.INSTANCE.Read(stream),
+            NetworkOptions: FfiConverterOptionalString.INSTANCE.Read(stream)
         );
     }
 
@@ -57229,7 +57263,9 @@ class FfiConverterTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServe
             + FfiConverterString.INSTANCE.AllocationSize(value.Host)
             + FfiConverterUInt16.INSTANCE.AllocationSize(value.Port)
             + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(value.TlsMode)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Tunnelled);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Tunnelled)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Username)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.NetworkOptions);
     }
 
     public override void Write(RecordedServerRecord value, BigEndianStream stream) {
@@ -57238,6 +57274,8 @@ class FfiConverterTypeRecordedServerRecord: FfiConverterRustBuffer<RecordedServe
             FfiConverterUInt16.INSTANCE.Write(value.Port, stream);
             FfiConverterTypeTlsModeTag.INSTANCE.Write(value.TlsMode, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Tunnelled, stream);
+            FfiConverterString.INSTANCE.Write(value.Username, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.NetworkOptions, stream);
     }
 }
 
@@ -61488,6 +61526,64 @@ class FfiConverterTypeTeamConversionInfo: FfiConverterRustBuffer<TeamConversionI
             FfiConverterUInt32.INSTANCE.Write(value.Done, stream);
             FfiConverterUInt32.INSTANCE.Write(value.Total, stream);
             FfiConverterSequenceTypeTeamUndecidedItemInfo.INSTANCE.Write(value.Undecided, stream);
+    }
+}
+
+
+
+internal record TeamCopyServerInfo (
+    string Host, 
+    ushort Port, 
+    TlsModeTag TlsMode, 
+    string Username, 
+    bool DnsSeedList, 
+    string[] MoreHosts, 
+    string? AuthDatabase, 
+    string? ReplicaSet, 
+    string? RefusedSignIn
+) {
+}
+
+class FfiConverterTypeTeamCopyServerInfo: FfiConverterRustBuffer<TeamCopyServerInfo> {
+    public static FfiConverterTypeTeamCopyServerInfo INSTANCE = new FfiConverterTypeTeamCopyServerInfo();
+
+    public override TeamCopyServerInfo Read(BigEndianStream stream) {
+        return new TeamCopyServerInfo(
+            Host: FfiConverterString.INSTANCE.Read(stream),
+            Port: FfiConverterUInt16.INSTANCE.Read(stream),
+            TlsMode: FfiConverterTypeTlsModeTag.INSTANCE.Read(stream),
+            Username: FfiConverterString.INSTANCE.Read(stream),
+            DnsSeedList: FfiConverterBoolean.INSTANCE.Read(stream),
+            MoreHosts: FfiConverterSequenceString.INSTANCE.Read(stream),
+            AuthDatabase: FfiConverterOptionalString.INSTANCE.Read(stream),
+            ReplicaSet: FfiConverterOptionalString.INSTANCE.Read(stream),
+            RefusedSignIn: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(TeamCopyServerInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Host)
+            + FfiConverterUInt16.INSTANCE.AllocationSize(value.Port)
+            + FfiConverterTypeTlsModeTag.INSTANCE.AllocationSize(value.TlsMode)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Username)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.DnsSeedList)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.MoreHosts)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.AuthDatabase)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ReplicaSet)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.RefusedSignIn);
+    }
+
+    public override void Write(TeamCopyServerInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Host, stream);
+            FfiConverterUInt16.INSTANCE.Write(value.Port, stream);
+            FfiConverterTypeTlsModeTag.INSTANCE.Write(value.TlsMode, stream);
+            FfiConverterString.INSTANCE.Write(value.Username, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.DnsSeedList, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.MoreHosts, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.AuthDatabase, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.ReplicaSet, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.RefusedSignIn, stream);
     }
 }
 
@@ -106496,6 +106592,15 @@ internal static class CoreMethods {
         return FfiConverterBoolean.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_team_copy_reads(FfiConverterString.INSTANCE.Lower(@pointer), FfiConverterString.INSTANCE.Lower(@value), ref _status)
+));
+    }
+
+
+    /// <exception cref="CoreException"></exception>
+    public static TeamCopyServerInfo TeamCopyServer(string @fieldsJson) {
+        return FfiConverterTypeTeamCopyServerInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_team_copy_server(FfiConverterString.INSTANCE.Lower(@fieldsJson), ref _status)
 ));
     }
 

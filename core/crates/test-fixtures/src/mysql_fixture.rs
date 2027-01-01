@@ -50,6 +50,12 @@ impl MysqlFixture {
         Self::launch(TestPki::generate_self_signed()?, MysqlOptions::new(flavour), None).await
     }
 
+    /// `start_self_signed` with a certificate that isn't marked as an
+    /// authority.
+    pub async fn start_self_signed_leaf(flavour: MysqlFlavour) -> Result<Self, FixtureError> {
+        Self::launch(TestPki::generate_self_signed_leaf()?, MysqlOptions::new(flavour), None).await
+    }
+
     async fn launch(pki: TestPki, options: MysqlOptions, network: Option<&TestNetwork>) -> Result<Self, FixtureError> {
         let password = FixtureCredentials::generate_password();
         let root_password = FixtureCredentials::generate_password();

@@ -121,7 +121,7 @@ pub(crate) fn apply(
     if let Some(local_only) = record.local_only {
         saved.device.local_only = local_only;
     }
-    Ok(())
+    saved.refuse_iam_without_tls()
 }
 
 // A file's name can start or end with a space, so only a server's database name is trimmed.

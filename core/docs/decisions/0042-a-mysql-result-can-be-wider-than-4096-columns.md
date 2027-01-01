@@ -1,6 +1,6 @@
 # 0042: A MySQL result can be wider than 4,096 columns
 
-- **Status**: Accepted
+- **Status**: Accepted; the fork also takes the driver's TLS client since [0169](0169-every-driver-checks-a-server-with-the-core-s-verifier.md)
 - **Date**: 2026-11-21
 
 ## Context

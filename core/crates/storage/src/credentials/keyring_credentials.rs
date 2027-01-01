@@ -6,7 +6,7 @@ use tablepro_core::credentials::{
     CredentialInteraction, CredentialPrompt, CredentialPrompter, PromptField, PromptPurpose, PromptReason, PromptReply,
     SecretError, SecretKind, SecretLookup, SecretSave, SecretVault,
 };
-use tablepro_core::{AuthMode, FileKey};
+use tablepro_core::{AuthMode, ConfigError, FileKey};
 use uuid::Uuid;
 
 use super::{CredentialDemand, CredentialError, KeyringError, ResolvedSecret, SecretLabeler, english_secret_label};
@@ -22,6 +22,8 @@ pub struct KeyringCredentials {
     secrets: Arc<dyn SecretVault>,
     connection_id: Uuid,
     signs_in_with_token: bool,
+    signs_in_with_nothing: bool,
+    refused_without_password: Option<ConfigError>,
     passphrase_stored: bool,
     targets: [String; 3],
     key_path: Option<PathBuf>,
@@ -35,6 +37,8 @@ impl KeyringCredentials {
             secrets,
             connection_id: saved.id,
             signs_in_with_token: saved.login_mode() == AuthMode::EntraToken,
+            signs_in_with_nothing: saved.signs_in_with_nothing(),
+            refused_without_password: saved.refused_without_password(),
             passphrase_stored: saved.has_stored_passphrase(),
             targets: SecretKind::ALL.map(|kind| saved.secret_target(kind)),
             key_path: saved.ssh_key_path().map(PathBuf::from),
@@ -79,6 +83,9 @@ impl KeyringCredentials {
         interaction: &CredentialInteraction,
         demand: CredentialDemand,
     ) -> Result<Option<ResolvedSecret>, CredentialError> {
+        if kind == SecretKind::DatabasePassword && self.signs_in_with_nothing {
+            return Ok(Some(ResolvedSecret::known(SecretString::from(String::new()))));
+        }
         if demand.reenter == Some(kind)
             && let CredentialInteraction::Attended(prompter) = interaction
         {
@@ -98,11 +105,21 @@ impl KeyringCredentials {
                 if let Some(secret) = in_use.filter(|secret| !secret.expose_secret().is_empty()) {
                     return Ok(Some(ResolvedSecret::known(secret.clone())));
                 }
+                let refused = (self.refused_without_password.clone()).filter(|_| kind == SecretKind::DatabasePassword);
                 match interaction {
+                    // A password of the person's own still signs in, so only a prompt left empty is refused.
                     CredentialInteraction::Attended(prompter) => {
-                        self.ask(prompter, kind, PromptReason::NotStored, true).await.map(Some)
+                        match (self.ask(prompter, kind, PromptReason::NotStored, true).await, refused) {
+                            (Err(CredentialError::Cancelled), Some(refused)) => Err(refused.into()),
+                            (Ok(typed), Some(refused)) if typed.secret.expose_secret().is_empty() => {
+                                Err(refused.into())
+                            }
+                            (typed, _) => typed.map(Some),
+                        }
                     }
-                    CredentialInteraction::Unattended => Err(KeyringError::SecretNotStored { kind }.into()),
+                    CredentialInteraction::Unattended => {
+                        Err(refused.map_or_else(|| KeyringError::SecretNotStored { kind }.into(), Into::into))
+                    }
                 }
             }
             Err(error) => match (interaction, prompt_reason(&error)) {

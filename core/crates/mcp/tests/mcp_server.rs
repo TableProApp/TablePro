@@ -198,6 +198,7 @@ async fn open_session(dir: &Path, file: &Path, id: Uuid, read_only: bool, create
             true => SafeModeLevel::ReadOnly,
             false => SafeModeLevel::Silent,
         },
+        tls_not_used: false,
     };
     let pending = connector
         .establish(request, CredentialInteraction::Unattended, CancellationToken::new())

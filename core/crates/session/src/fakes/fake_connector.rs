@@ -136,6 +136,7 @@ impl FakeConnector {
             target: RequestTarget::File(FileEndpoint::open_existing(tablepro_test_support::fake_db_path())?),
             workspace_settings: WorkspaceSettings::workspace(false),
             safe_mode: tablepro_core::SafeModeLevel::Silent,
+            tls_not_used: false,
         })
     }
 

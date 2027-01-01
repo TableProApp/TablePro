@@ -287,21 +287,19 @@ mod linked_engines {
 mod tests {
     use super::*;
 
-    // Engines gated off the default build (core ADR 0165), linked only when `engines-unvalidated` turns them on.
-    const UNVALIDATED: [&str; 12] = [
+    // Linked only when `engines-unvalidated` turns them on (core ADR 0165), as are the four below. A Mac has no TLS mode
+    // to choose for the cloud ones, and Neo4j is a scaffold that can't connect yet.
+    const CLOUD_AND_NEO4J: [&str; 8] = [
         "bigquery",
         "bigtable",
         "cloudflared1",
         "cloudflarer2sql",
-        "elasticsearch",
         "firestore",
-        "hana",
-        "kingbasees",
         "neo4j",
         "snowflake",
         "spanner",
-        "starrocks",
     ];
+    const NOT_RUN_AGAINST_A_SERVER: [&str; 4] = ["elasticsearch", "hana", "kingbasees", "starrocks"];
 
     #[test]
     fn every_engine_is_linked_in() {
@@ -332,7 +330,8 @@ mod tests {
             "weaviate",
         ];
         if cfg!(feature = "engines-unvalidated") {
-            expected.extend(UNVALIDATED);
+            expected.extend(CLOUD_AND_NEO4J);
+            expected.extend(NOT_RUN_AGAINST_A_SERVER);
         }
         expected.sort_unstable();
 
@@ -454,6 +453,51 @@ mod tests {
                 driver.capabilities().is_file_based(),
                 "{wire}"
             );
+        }
+    }
+
+    // A connection made on a Mac with nothing changed has to open here too, on every engine an app links.
+    #[test]
+    #[expect(
+        clippy::disallowed_types,
+        reason = "JSON in a test is written with json!; its key order means nothing to the reader"
+    )]
+    fn the_mac_s_default_and_preferred_open_in_a_mode_the_driver_has() {
+        use tablepro_core::TlsMode;
+        use tablepro_sync::adapters::library::{DriverNames, team_connection};
+
+        for driver in registry().iter() {
+            let info = DriverInfo::of(driver.as_ref());
+            if info.supported_tls_modes.is_empty() || CLOUD_AND_NEO4J.contains(&driver.id()) {
+                continue;
+            }
+            let mac = tablepro_storage::MAC_TLS
+                .iter()
+                .find(|mac| mac.driver_id == driver.id())
+                .unwrap_or_else(|| panic!("{} has no row in MAC_TLS", driver.id()));
+            let opens = |mode: TlsMode| {
+                let name = match mode {
+                    TlsMode::Disable => "Disabled",
+                    TlsMode::Prefer => "Preferred",
+                    TlsMode::VerifyFull => "Verify Identity",
+                    other => panic!("no Mac engine starts on {other:?}"),
+                };
+                let made_on_a_mac = serde_json::json!({"name": "Shop", "host": "db.example.com", "port": 4000,
+                    "database": "", "username": "app", "type": tablepro_storage::wire_type(driver.id()),
+                    "sslConfig": {"mode": name}});
+                let saved = team_connection(uuid::Uuid::nil(), &made_on_a_mac, DriverNames::Core);
+                assert_eq!(saved.driver_id, driver.id());
+                saved.tls.mode
+            };
+
+            assert_eq!(opens(TlsMode::Prefer), mac.preferred, "{}", info.id);
+            for asked in [mac.default, TlsMode::Prefer] {
+                assert!(
+                    info.supported_tls_modes.contains(&opens(asked).into()),
+                    "{} opens the Mac's {asked:?} in a mode it lacks",
+                    info.id
+                );
+            }
         }
     }
 

@@ -144,6 +144,35 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::AccessTokenNeedsTls => crate::i18n::gettext(
             "An access token is only sent over an encrypted connection. Choose an Encryption mode other than Disable.",
         ),
+        ConfigError::PasswordNeedsTls => crate::i18n::gettext(
+            "A password is only sent to this server over an encrypted connection. Choose an Encryption mode other than Disable, or clear the password if the server asks for none.",
+        ),
+        ConfigError::IamSignInUnsupported
+        | ConfigError::MongoSignInUnsupported
+        | ConfigError::KafkaScramUnsupported
+        | ConfigError::RedisModeUnsupported
+        | ConfigError::TrinoJwtUnsupported => mac_setting_message(error),
+    }
+}
+
+fn mac_setting_message(error: &ConfigError) -> String {
+    match error {
+        ConfigError::IamSignInUnsupported => crate::i18n::gettext(
+            "This connection signs in with AWS or Google Cloud IAM, which this app can’t do yet. Edit it and enter a database password to use one here.",
+        ),
+        ConfigError::MongoSignInUnsupported => crate::i18n::gettext(
+            "This connection’s Auth Mechanism is X.509 or AWS IAM, which this app can’t sign in with yet. In TablePro for macOS, set Auth Mechanism to Default and sign in with a database user.",
+        ),
+        ConfigError::KafkaScramUnsupported => crate::i18n::gettext(
+            "This connection’s SASL Mechanism is SCRAM, and this app signs in to Kafka with PLAIN only. If the cluster takes PLAIN, choose it as the SASL Mechanism in TablePro for macOS.",
+        ),
+        ConfigError::RedisModeUnsupported => crate::i18n::gettext(
+            "This connection’s Connection Mode is Sentinel or Cluster, and this app connects to one Redis server at a time. Add a connection with that server’s own host and port.",
+        ),
+        ConfigError::TrinoJwtUnsupported => crate::i18n::gettext(
+            "This connection signs in with a JWT access token, which this app can’t send. Edit it and enter a password to use one here.",
+        ),
+        _ => crate::i18n::gettext("The connection settings cannot be used."),
     }
 }
 
