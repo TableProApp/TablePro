@@ -256,6 +256,14 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
+    public void AConnectionThatLosesItsTlsReadsAsOff()
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/sslConfig/mode", "\"Required\"", null)));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), Row(item, ApprovalLabel.Encryption).To);
+    }
+
+    [Fact]
     public void AChangedConnectionShowsEveryValue()
     {
         var item = Item(Record(

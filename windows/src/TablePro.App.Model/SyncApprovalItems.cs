@@ -512,6 +512,8 @@ public static class SyncApprovalItems
         var key = string.Join('/', path);
         return parsed switch
         {
+            // A team's copy leaves SSL/TLS out while it is off, and the core reads none as off.
+            null or { ValueKind: JsonValueKind.Null } when key == "ssl_config/mode" => Word(ApprovalWord.TlsDisable),
             null or { ValueKind: JsonValueKind.Null } => Word(ApprovalWord.NotSet),
             { ValueKind: JsonValueKind.True } => Word(ApprovalWord.On),
             { ValueKind: JsonValueKind.False } => Word(ApprovalWord.Off),
