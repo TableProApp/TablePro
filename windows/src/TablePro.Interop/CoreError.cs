@@ -26,6 +26,9 @@ public sealed record CoreError(
 
     // What a cli.* or terminal.* refusal names.
     public TerminalFailure? Terminal { get; init; }
+
+    // Why driver.file_io failed on Path.
+    public FileIoError? IoError { get; init; }
 }
 
 // The methods the sign-in page asks for and the most age the sign-in may have.
@@ -76,5 +79,13 @@ public enum TlsFailure
     HandshakeRejected,
     CaFileInvalid,
     ClientIdentityInvalid,
+    Other,
+}
+
+public enum FileIoError
+{
+    NotFound,
+    PermissionDenied,
+    ResourceBusy,
     Other,
 }
