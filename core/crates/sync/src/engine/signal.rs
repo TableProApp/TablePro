@@ -1,10 +1,12 @@
 // The change signal (0159): the server's event stream asks for a pass where the poll would have come later. The stream
 // is a hint. Nothing it says is trusted beyond "poll now", and how often it can say that is bounded.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tablepro_keys::encoding::TeamId;
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -18,7 +20,7 @@ use crate::api::error::SyncError;
 use crate::api::events::{CloseReason, EventStream, NoStream, ServerEvent};
 use crate::api::ids::ScopeName;
 use crate::api::transport::{ServiceTransport, TransportError};
-use crate::live::{LiveFeed, QueryPlace};
+use crate::live::{LiveFeed, LiveNews, QueryPlace};
 
 const FIRST_COMMENT: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_secs(45);
@@ -55,6 +57,51 @@ struct Asked {
     sent: bool,
 }
 
+// Which vaults take live editing, as the scopes polls say it.
+#[derive(Debug, Clone, Default)]
+struct LiveVaults {
+    polls: u64,
+    // With the poll that first had it since one that didn't.
+    since: BTreeMap<TeamId, u64>,
+}
+
+impl LiveVaults {
+    fn polled(&mut self, now: &[TeamId]) {
+        self.polls += 1;
+        self.since.retain(|vault, _| now.contains(vault));
+        for vault in now {
+            self.since.entry(*vault).or_insert(self.polls);
+        }
+    }
+}
+
+// The queries the server left out of the open stream, each with the last poll before that. It never takes one back. A
+// new stream reads every log again, so one is opened for them when a later poll has live editing in the vault, and not a
+// second time until a poll was without it.
+#[derive(Default)]
+struct LeftOut {
+    queries: Vec<(QueryPlace, u64)>,
+    tried: BTreeMap<TeamId, u64>,
+}
+
+impl LeftOut {
+    fn may_return(&self, query: &QueryPlace, vaults: &LiveVaults) -> bool {
+        let since = vaults.since.get(&query.vault);
+        let left_out = self.queries.iter().find(|(left_out, _)| left_out == query);
+        since.is_some()
+            && since != self.tried.get(&query.vault)
+            && left_out.is_some_and(|(_, poll)| vaults.polls > *poll)
+    }
+
+    fn tries(&mut self, vaults: &LiveVaults) {
+        for (query, _) in self.queries.drain(..) {
+            if let Some(since) = vaults.since.get(&query.vault) {
+                self.tried.insert(query.vault, *since);
+            }
+        }
+    }
+}
+
 // What the passes, the scheduler's pace and the stream's task share.
 #[derive(Debug, Clone)]
 pub struct ChangeSignal(Arc<Inner>);
@@ -63,6 +110,7 @@ pub struct ChangeSignal(Arc<Inner>);
 struct Inner {
     wake: Wake,
     gate: watch::Sender<Gate>,
+    live_vaults: watch::Sender<LiveVaults>,
     open: AtomicBool,
     // When the last pass that read every scope began.
     read: Mutex<Option<Instant>>,
@@ -80,6 +128,7 @@ impl ChangeSignal {
         Self(Arc::new(Inner {
             wake,
             gate: watch::Sender::new(Gate::default()),
+            live_vaults: watch::Sender::default(),
             open: AtomicBool::new(false),
             read: Mutex::default(),
             asked: Mutex::default(),
@@ -100,6 +149,11 @@ impl ChangeSignal {
             gate.offered = offered;
             gate.history = history;
         });
+    }
+
+    // After each scopes poll, also one that changed nothing.
+    pub(crate) fn live_in(&self, vaults: &[TeamId]) {
+        self.0.live_vaults.send_modify(|held| held.polled(vaults));
     }
 
     fn change(&self, change: impl FnOnce(&mut Gate)) {
@@ -299,6 +353,7 @@ impl Listener {
         let mut failures = RETRY;
         let mut replaced = false;
         let mut refused: Option<Vec<QueryPlace>> = None;
+        let mut left_out = LeftOut::default();
         let mut open_at = Instant::now();
         loop {
             self.allowed().await;
@@ -320,7 +375,7 @@ impl Listener {
                     open_at = Instant::now() + draw(ALONE);
                     continue;
                 }
-                ended = self.hear(refused.as_deref()) => ended,
+                ended = self.hear(refused.as_deref(), &mut left_out) => ended,
             };
             refused = None;
             if lasted {
@@ -435,9 +490,28 @@ impl Listener {
         }
     }
 
+    async fn may_return(&self, left_out: &LeftOut) {
+        let (mut vaults, mut followed) = (self.signal.0.live_vaults.subscribe(), self.followed.clone());
+        loop {
+            let returns = {
+                let vaults = vaults.borrow_and_update();
+                let followed = followed.borrow_and_update();
+                followed.iter().any(|query| left_out.may_return(query, &vaults))
+            };
+            if returns {
+                return;
+            }
+            tokio::select! {
+                _ = vaults.changed() => {}
+                Ok(()) = followed.changed() => {}
+            }
+        }
+    }
+
     // One stream from its request to its end, and whether it held long enough to count as one that works. It follows
     // no query while the wanted ones are those `refused`.
-    async fn hear(&self, refused: Option<&[QueryPlace]>) -> (Ended, bool) {
+    async fn hear(&self, refused: Option<&[QueryPlace]>, left_out: &mut LeftOut) -> (Ended, bool) {
+        left_out.tries(&self.signal.0.live_vaults.borrow());
         let wanted = self.followed.borrow().clone();
         let follow = match &self.live {
             Some(live) if refused != Some(wanted.as_slice()) => live.asks(&wanted).await,
@@ -465,11 +539,16 @@ impl Listener {
                 biased;
                 event = self.next(stream.as_mut()) => event,
                 () = self.follows_another(&wanted, follows) => break Ended::Follows,
+                () = self.may_return(left_out) => break Ended::Follows,
             };
             match event {
                 Some(ServerEvent::Comment) => {}
                 Some(ServerEvent::Live(event)) => {
                     if let Some(live) = &self.live {
+                        if matches!(event.news, LiveNews::Refused) {
+                            let polls = self.signal.0.live_vaults.borrow().polls;
+                            left_out.queries.push((event.query.clone(), polls));
+                        }
                         live.heard(&event);
                     }
                 }

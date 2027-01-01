@@ -195,3 +195,70 @@ async fn in_the_background_the_stream_is_open_while_a_query_is_followed_and_no_l
     assert!(!signal.is_open());
     assert_eq!(asked(&server).len(), 1);
 }
+
+// Each new stream reads every log again, so a busy vault must not make one at every change.
+#[tokio::test(start_paused = true)]
+async fn a_query_left_out_is_asked_for_again_once_its_vault_takes_live_editing() {
+    let server = Arc::new(Server::default());
+    let keys: Arc<dyn KeyFlows> = Arc::new(Keys);
+    let feed = LiveFeed::new(Arc::downgrade(&keys));
+    let (_following, _heard) = feed.follow(&query("kept"));
+    let signal = ChangeSignal::new(Wake::new());
+    signal.set_in_front(true);
+    signal.offer(true, false);
+    let _task = listen(
+        Arc::clone(&server) as Arc<dyn ServiceTransport>,
+        signal.clone(),
+        Some(feed),
+        StopSignal::new(),
+        Arc::new(SystemClock),
+    );
+    let vault = query("kept").vault;
+    let second = || tokio::time::sleep(Duration::from_secs(1));
+    let refuse = async || {
+        let stream = lock(&server.0).last().unwrap().1.clone().unwrap();
+        let event = LiveEvent {
+            query: query("kept"),
+            epoch: None,
+            log: None,
+            news: LiveNews::Refused,
+        };
+        stream.send(ServerEvent::Live(Box::new(event))).unwrap();
+        stream
+    };
+    // The last poll is from before the person lost the vault.
+    signal.live_in(&[vault]);
+    second().await;
+    let stream = refuse().await;
+    second().await;
+    assert_eq!(asked(&server).len(), 1);
+
+    for _ in 0..3 {
+        stream.send(ServerEvent::Changed(ScopeName::Team(vault))).unwrap();
+        signal.live_in(&[]);
+        second().await;
+    }
+    assert_eq!(asked(&server).len(), 1, "without live editing in the vault");
+
+    signal.live_in(&[vault]);
+    second().await;
+    assert_eq!(asked(&server).len(), 2);
+
+    // Left out all the same: not again at each poll.
+    refuse().await;
+    for _ in 0..3 {
+        signal.live_in(&[vault]);
+        second().await;
+    }
+    assert_eq!(asked(&server).len(), 2);
+
+    signal.live_in(&[]);
+    signal.live_in(&[vault]);
+    second().await;
+    assert_eq!(asked(&server).len(), 3);
+    // Nobody left it out this time.
+    signal.live_in(&[]);
+    signal.live_in(&[vault]);
+    second().await;
+    assert_eq!(asked(&server).len(), 3);
+}
