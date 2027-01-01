@@ -614,8 +614,9 @@ async fn vault_has(world: &World) -> (Value, Value) {
         .open_team_records(world.team, vec![asked])
         .await
         .unwrap();
-    let RecordBody::Fields(fields) = opened.records.remove(0).unwrap().body else {
-        panic!("the connection is there")
+    let fields = match opened.records.remove(0).unwrap().body {
+        RecordBody::Fields(fields) => fields,
+        RecordBody::Deleted => Value::Null,
     };
     (fields["name"].clone(), fields["port"].clone())
 }
