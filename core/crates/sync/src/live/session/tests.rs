@@ -638,6 +638,28 @@ fn a_mark_is_due_after_enough_of_the_log_and_never_right_after_another() {
 }
 
 #[test]
+fn the_first_mark_under_a_new_key_does_not_wait_for_the_last_one() {
+    let mut server = Server::new();
+    let (mut ana, _) = server.two();
+    server.later(1_000);
+    types(&mut ana, server.now, 0, "x");
+    ana.saves(server.now, "xSELECT 1");
+    for _ in 0..2 {
+        server.sends(&mut ana);
+        server.shows(&mut ana);
+    }
+    let first = server.last_mark;
+    assert!(first > 0);
+
+    server.new_key(2);
+    ana.newest_key(server.now, v(2));
+    server.sends(&mut ana);
+
+    assert!(server.last_mark > first);
+    assert_eq!(server.log.last().unwrap().sealed.kv, v(2));
+}
+
+#[test]
 fn nothing_goes_out_over_a_text_from_an_older_key_before_the_person_decided() {
     let mut server = Server::new();
     let mut ana = server.starts(1);

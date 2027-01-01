@@ -186,13 +186,17 @@ impl LiveSession {
     }
 
     // Under a new key it is due at once: until then someone who was taken out can still write with the server's help.
+    // The server takes the first one under a key right after another mark too.
     pub(super) fn look_for_mark(&mut self, now: Millis) {
         if self.marks.due_at.is_some() || !self.caught_up || self.over.is_some() || !self.wants_mark() {
             return;
         }
+        if self.has_new_key() {
+            self.marks.due_at = Some(now);
+            return;
+        }
         let first = self.marks.seen_at.map_or(now, |seen| (seen + MARKS_APART).max(now));
-        let spread = if self.has_new_key() { 0 } else { (self.dice)(SPREAD) };
-        self.marks.due_at = Some(first + spread);
+        self.marks.due_at = Some(first + (self.dice)(SPREAD));
     }
 
     pub(super) fn has_new_key(&self) -> bool {

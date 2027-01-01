@@ -36,7 +36,7 @@ The session has no clock and does no I/O. It says what is due and when to ask ag
 |---|---|
 | Typing | Every 500 ms, or every 2 s while nobody else has the query open. At once before a save, when someone opens the query, and when the person leaves |
 | A cursor message | 500 ms after the last at the earliest, once the text was quiet for 500 ms. Every 20 s when nothing moved, which is 180 an hour for a query that is only open |
-| A mark | After 500 batches that are together as long as the text, after 2,000 in any case, after a save, and at once under a new key. Never within 10 s of another |
+| A mark | After 500 batches that are together as long as the text, after 2,000 in any case, after a save, and never within 10 s of another. At once under a new key, and the server takes that one |
 | A batch the server can't take now | After the time it says, or else 1 s, then twice as long each time up to 60 s |
 | The draft | Before a batch goes out, before the first cursor message of a run, and 500 ms after the first change that isn't stored |
 
