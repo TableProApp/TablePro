@@ -432,6 +432,27 @@ public sealed partial class ItemHistoryTests
         }
     }
 
+    [Theory]
+    [InlineData(
+        "sslConfig", """{"mode":"Verify Identity"}""", "/sslConfig/mode", ApprovalWord.TlsVerifyFull, ApprovalWord.TlsDisable)]
+    [InlineData("sshConfig", """{"enabled":true}""", "/sshConfig/enabled", ApprovalWord.On, ApprovalWord.Off)]
+    [InlineData(
+        "tunnelCommand",
+        """{"method":"kubectl"}""",
+        "/tunnelCommand/method",
+        ApprovalWord.TunnelKubectl,
+        ApprovalWord.NotSet)]
+    public void TheRestoreQuestionNamesWhatTheVersionTakesAway(
+        string member, string now, string field, ApprovalWord was, ApprovalWord expected)
+    {
+        const string Then = """{"type":"PostgreSQL","host":"db"}""";
+        var held = $$"""{"type":"PostgreSQL","host":"db","{{member}}":{{now}}}""";
+
+        var row = Assert.Single(Question(held, Then), row => row.Id == field);
+        Assert.Equal(new ApprovalValue.Word(was), row.From);
+        Assert.Equal(new ApprovalValue.Word(expected), row.To);
+    }
+
     [Fact]
     public void AFieldOnlyTheVaultsCopyHasAndThisBuildDoesNotKnowStaysAsItIs()
     {
