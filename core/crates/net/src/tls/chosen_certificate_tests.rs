@@ -22,24 +22,34 @@ const IN_2027: u64 = 1_811_808_000;
 
 struct Issue {
     serial: u64,
-    purpose: ExtendedKeyUsagePurpose,
+    purpose: Option<ExtendedKeyUsagePurpose>,
+    valid_to: (i32, u8, u8),
 }
 
 const SERVER_CERTIFICATE: Issue = Issue {
     serial: 1,
-    purpose: ExtendedKeyUsagePurpose::ServerAuth,
+    purpose: Some(ExtendedKeyUsagePurpose::ServerAuth),
+    valid_to: (2027, 1, 1),
 };
 
-// As `openssl req -x509` makes one: signed by itself and marked as an authority. Valid through 2026.
+// What `openssl req -x509 -days 3650` writes: no purpose, and ten years.
+const AS_OPENSSL_WRITES_IT: Issue = Issue {
+    serial: 1,
+    purpose: None,
+    valid_to: (2035, 12, 30),
+};
+
+// Signed by itself and marked as an authority, from 2026 on.
 fn self_signed(key: &KeyPair, issue: &Issue) -> rcgen::Certificate {
     let mut params = CertificateParams::new(vec![SERVER.to_owned()]).unwrap();
     params.distinguished_name = DistinguishedName::new();
     params.distinguished_name.push(DnType::CommonName, SERVER);
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     params.serial_number = Some(SerialNumber::from(issue.serial));
-    params.extended_key_usages = vec![issue.purpose.clone()];
+    params.extended_key_usages = issue.purpose.iter().cloned().collect();
     params.not_before = date_time_ymd(2026, 1, 1);
-    params.not_after = date_time_ymd(2027, 1, 1);
+    let (year, month, day) = issue.valid_to;
+    params.not_after = date_time_ymd(year, month, day);
     params.self_signed(key).unwrap()
 }
 
@@ -88,6 +98,29 @@ fn a_chosen_certificate_marked_as_an_authority_is_accepted() {
     }
 }
 
+// Apple takes no server certificate without a purpose, or for more than 825 days, whoever chose it:
+// https://support.apple.com/en-us/103769
+#[test]
+fn a_chosen_certificate_as_openssl_writes_it_is_accepted() {
+    let dir = tempfile::tempdir().unwrap();
+    let certificate = self_signed(&key(), &AS_OPENSSL_WRITES_IT);
+    let tls = chosen_file(dir.path(), &certificate);
+
+    for (mode, expected) in [
+        (
+            TlsMode::VerifyFull,
+            cfg!(target_vendor = "apple").then_some(TlsFailure::Other),
+        ),
+        (TlsMode::VerifyCa, None),
+    ] {
+        assert_eq!(
+            refusal(&in_mode(&tls, mode), &certificate, SERVER, IN_2026),
+            expected,
+            "{mode:?}"
+        );
+    }
+}
+
 #[test]
 fn without_a_chosen_file_it_is_an_unknown_issuer() {
     let certificate = self_signed(&key(), &SERVER_CERTIFICATE);
@@ -114,10 +147,15 @@ fn another_certificate_with_the_same_subject_and_key_is_refused() {
         },
     );
 
-    for mode in [TlsMode::VerifyFull, TlsMode::VerifyCa] {
+    // Security takes the other one as signed by the chosen authority, whose key it was signed with.
+    let under_verify_identity = (!cfg!(target_vendor = "apple")).then_some(TlsFailure::UnknownIssuer);
+    for (mode, expected) in [
+        (TlsMode::VerifyFull, under_verify_identity),
+        (TlsMode::VerifyCa, Some(TlsFailure::UnknownIssuer)),
+    ] {
         assert_eq!(
             refusal(&in_mode(&tls, mode), &other, SERVER, IN_2026),
-            Some(TlsFailure::UnknownIssuer),
+            expected,
             "{mode:?}"
         );
     }
@@ -158,7 +196,7 @@ fn a_chosen_certificate_for_clients_alone_is_refused() {
     let certificate = self_signed(
         &key(),
         &Issue {
-            purpose: ExtendedKeyUsagePurpose::ClientAuth,
+            purpose: Some(ExtendedKeyUsagePurpose::ClientAuth),
             ..SERVER_CERTIFICATE
         },
     );
@@ -238,7 +276,10 @@ fn the_wrapper_takes_no_certificate_for_its_subject_and_key() {
         at(IN_2026),
     );
 
-    assert_eq!(refused.unwrap_err().to_string(), refused_as_authority().to_string());
+    assert_eq!(
+        refused.unwrap_err(),
+        Error::InvalidCertificate(CertificateError::UnknownIssuer)
+    );
 }
 
 // The dates here don't rest on webpki having read them before the mark.

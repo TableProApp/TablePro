@@ -59,7 +59,11 @@ impl ServerCertVerifier for ChosenCertificateVerifier {
             .inner
             .verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
         {
-            Err(Error::InvalidCertificate(refused)) if is_an_authority(&refused) && self.is_chosen(end_entity) => {
+            Err(Error::InvalidCertificate(refused)) if is_an_authority(&refused) => {
+                // Choosing it is what helps, which is what an unknown issuer tells people to do.
+                if !self.is_chosen(end_entity) {
+                    return Err(CertificateError::UnknownIssuer.into());
+                }
                 check_dates_and_purpose(end_entity, now)?;
                 if self.name_check == NameCheck::Checked {
                     verify_server_name(&ParsedCertificate::try_from(end_entity)?, server_name)?;
@@ -94,7 +98,7 @@ impl ServerCertVerifier for ChosenCertificateVerifier {
 }
 
 /// Whether webpki refused a server's certificate for being marked as an authority.
-pub(super) fn is_an_authority(error: &CertificateError) -> bool {
+fn is_an_authority(error: &CertificateError) -> bool {
     matches!(error, CertificateError::Other(other)
         if matches!(other.0.downcast_ref(), Some(webpki::Error::CaUsedAsEndEntity)))
 }

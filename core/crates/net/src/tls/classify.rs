@@ -3,8 +3,6 @@ use std::error::Error as StdError;
 use rustls::{CertificateError, Error as RustlsError};
 use tablepro_core::TlsFailure;
 
-use crate::tls::chosen_certificate::is_an_authority;
-
 pub fn classify(error: &(dyn StdError + 'static)) -> Option<(TlsFailure, String)> {
     let mut current: Option<&(dyn StdError + 'static)> = Some(error);
     while let Some(candidate) = current {
@@ -29,8 +27,6 @@ fn failure_for(error: &RustlsError) -> TlsFailure {
             CertificateError::Expired | CertificateError::ExpiredContext { .. } => TlsFailure::Expired,
             CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => TlsFailure::NotYetValid,
             CertificateError::Revoked => TlsFailure::Revoked,
-            // A certificate that is its own authority: choosing it in the connection is what helps.
-            authority if is_an_authority(authority) => TlsFailure::UnknownIssuer,
             #[cfg(target_vendor = "apple")]
             CertificateError::Other(other) => apple_failure(&other.to_string()),
             _ => TlsFailure::Other,
@@ -58,8 +54,9 @@ fn apple_failure(text: &str) -> TlsFailure {
 #[cfg(test)]
 mod tests {
     use std::io;
+    use std::sync::Arc;
 
-    use rustls::{AlertDescription, InvalidMessage};
+    use rustls::{AlertDescription, InvalidMessage, OtherError};
     use thiserror::Error;
 
     use super::*;
@@ -92,7 +89,7 @@ mod tests {
             (-1, TlsFailure::Other),
         ] {
             let text = io::Error::other(format!("“localhost” certificate: no: {code}"));
-            let other = CertificateError::Other(rustls::OtherError(std::sync::Arc::new(text)));
+            let other = CertificateError::Other(OtherError(Arc::new(text)));
             assert_eq!(failure(&RustlsError::InvalidCertificate(other)), Some(expected));
         }
     }
@@ -139,6 +136,13 @@ mod tests {
                 TlsFailure::ServerRefusedTls,
             ),
             (RustlsError::DecryptError, TlsFailure::Other),
+            // A client library's own check of a certificate marked as an authority. Choosing it there changes nothing.
+            (
+                RustlsError::InvalidCertificate(CertificateError::Other(OtherError(Arc::new(
+                    webpki::Error::CaUsedAsEndEntity,
+                )))),
+                TlsFailure::Other,
+            ),
         ];
         for (error, expected) in cases {
             assert_eq!(failure(&error), Some(expected), "{error:?}");
