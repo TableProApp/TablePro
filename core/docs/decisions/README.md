@@ -171,3 +171,4 @@ The Status line of each page says what later decisions changed.
 | [0165](0165-the-apps-ship-only-the-engines-we-can-validate.md) | The apps ship only the engines we can validate, and `engines-unvalidated` keeps the rest from rotting |
 | [0166](0166-two-windows-installs-of-one-user-are-two-devices.md) | Two Windows installs of one user are two devices |
 | [0168](0168-a-connection-opens-by-the-fields-the-mac-reads.md) | A connection opens by the driver fields the Mac reads, and never with less TLS than the Mac uses |
+| [0169](0169-every-driver-checks-a-server-with-the-core-s-verifier.md) | Every driver checks a server with the core's verifier |

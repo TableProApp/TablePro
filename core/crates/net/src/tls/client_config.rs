@@ -24,6 +24,11 @@ pub fn build_client_config_checking(
     build(tls, Some(name))
 }
 
+// For a client library that takes a verifier and builds the rest of its TLS itself.
+pub fn build_server_verifier(tls: &TlsConfig) -> Result<Option<Arc<dyn ServerCertVerifier>>, TlsSetupError> {
+    verifier(tls, &Arc::new(aws_lc_rs::default_provider()))
+}
+
 fn build(tls: &TlsConfig, name: Option<ServerName<'static>>) -> Result<Option<Arc<ClientConfig>>, TlsSetupError> {
     let provider = Arc::new(aws_lc_rs::default_provider());
     let Some(verifier) = verifier(tls, &provider)? else {

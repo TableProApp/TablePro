@@ -25,9 +25,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use secrecy::SecretString;
 use tablepro_core::{
-    ConnectEnvironment, ConnectOptions, ConnectTarget, Credentials, DatabaseDriver, DriverError, NetworkEndpoint,
-    NetworkOptions, NetworkTarget, TlsConfig, TlsFailure, TlsMode, Transport, TransportError, TransportKind,
-    TransportRoute, TransportStream, WorkspaceSettings,
+    ClientIdentity, ConnectEnvironment, ConnectOptions, ConnectTarget, Credentials, DatabaseDriver, DriverError,
+    NetworkEndpoint, NetworkOptions, NetworkTarget, TlsConfig, TlsFailure, TlsMode, Transport, TransportError,
+    TransportKind, TransportRoute, TransportStream, WorkspaceSettings,
 };
 use tablepro_driver_mongodb::MongoDriver;
 use tablepro_net::DirectTcpTransport;
@@ -76,6 +76,13 @@ fn verify_full_trusts_a_ca_in_the_system_store() {
                 .unwrap_or_else(|error| panic!("{route}: the system store's CA is not trusted: {error:?}"));
             trusted.close().await.expect("a close");
         }
+
+        // With a CA file the relay does TLS, so only this connect has the client library send a client certificate.
+        let identified = MongoDriver
+            .connect(identified_without_ca_file(&fixture), CancellationToken::new())
+            .await
+            .expect("the client certificate is the login");
+        identified.close().await.expect("a close");
     });
 }
 
@@ -98,18 +105,38 @@ fn routes(fixture: &MongoFixture) -> [(&'static str, ConnectOptions); 2] {
 
 fn verified_without_ca_file(fixture: &MongoFixture, transport: Arc<dyn Transport>) -> ConnectOptions {
     let credentials = fixture.password_credentials();
+    without_ca_file(transport, &credentials.username, &credentials.password, None)
+}
+
+fn identified_without_ca_file(fixture: &MongoFixture) -> ConnectOptions {
+    let port = fixture.certificate_port().expect("the certificate server");
+    let endpoint = NetworkEndpoint::new(fixture.host(), port).expect("an endpoint");
+    let identity = ClientIdentity {
+        certificate: fixture.pki().path(PkiFile::ClientCertificate),
+        key: fixture.pki().path(PkiFile::ClientKey),
+    };
+    let transport = Arc::new(DirectTcpTransport::new(endpoint, &test_liveness()));
+    without_ca_file(transport, "", "", Some(identity))
+}
+
+fn without_ca_file(
+    transport: Arc<dyn Transport>,
+    username: &str,
+    password: &str,
+    client_identity: Option<ClientIdentity>,
+) -> ConnectOptions {
     ConnectOptions {
         target: ConnectTarget::Network(NetworkTarget {
             transport,
             credentials: Credentials::Password {
-                username: credentials.username.clone(),
-                password: SecretString::from(credentials.password.clone()),
+                username: username.to_owned(),
+                password: SecretString::from(password.to_owned()),
             },
             database: None,
             tls: TlsConfig {
                 mode: TlsMode::VerifyFull,
                 ca_file: None,
-                client_identity: None,
+                client_identity,
                 server_name: None,
                 unknown: Default::default(),
             },

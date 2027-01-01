@@ -134,10 +134,10 @@ impl MongoEndpoint {
 
         let tls = target.tls.clone();
         let route = match target.transport.route() {
-            TransportRoute::Tcp(_) => {
+            TransportRoute::Tcp(_) if !relayed_for_its_ca_file(target) => {
                 Route::Dialed(tablepro_net::tls::set_up_off_runtime(move || ClientTls::new(&tls)).await?)
             }
-            TransportRoute::UnixSocket(_) | TransportRoute::InProcess => {
+            TransportRoute::Tcp(_) | TransportRoute::UnixSocket(_) | TransportRoute::InProcess => {
                 let server_name = target.tls_server_name().to_owned();
                 let relay_tls = tablepro_net::tls::set_up_off_runtime(move || relay_tls(&tls, server_name)).await?;
                 let relay = Relay::start(target.transport.clone(), relay_tls, liveness.login_timeout)
@@ -355,6 +355,15 @@ impl MongoEndpoint {
     }
 }
 
+// The library takes no verifier, and its own refuses a server whose certificate the person chose when it is marked as
+// an authority, as `openssl req -x509` marks one. Discovery dials the members by name, which one relay can't follow.
+fn relayed_for_its_ca_file(target: &NetworkTarget) -> bool {
+    target.tls.mode == TlsMode::VerifyFull
+        && target.tls.ca_file.is_some()
+        && !target.options.dns_seed_list
+        && !target.options.uses_host_list()
+}
+
 fn single_host(address: ServerAddress) -> ClientOptions {
     let mut options = ClientOptions::default();
     options.hosts = vec![address];
@@ -474,6 +483,7 @@ fn percent_encoded(text: &str) -> String {
 mod tests {
     use secrecy::SecretString;
     use tablepro_core::{NetworkOptions, TlsConfig, TransportError, TransportKind, TransportStream};
+    use tablepro_test_fixtures::{PkiFile, TestPki};
 
     use super::*;
 
@@ -649,6 +659,69 @@ mod tests {
         assert!(matches!(&endpoint.template.hosts[..], [ServerAddress::Tcp { host, .. }] if host == "127.0.0.1"));
     }
 
+    fn choosing_a_ca(target: NetworkTarget, ca: std::path::PathBuf) -> NetworkTarget {
+        NetworkTarget {
+            tls: TlsConfig {
+                ca_file: Some(ca),
+                ..TlsConfig::verify_full()
+            },
+            ..target
+        }
+    }
+
+    #[tokio::test]
+    async fn one_host_checked_against_a_ca_file_is_dialed_by_the_relay_under_its_own_name() {
+        let pki = TestPki::generate().expect("a PKI");
+        let chosen = choosing_a_ca(target("ann", None, NetworkOptions::default()), pki.path(PkiFile::Ca));
+        let system_only = NetworkTarget {
+            tls: TlsConfig::verify_full(),
+            ..target("ann", None, NetworkOptions::default())
+        };
+        let host_list = choosing_a_ca(target("ann", None, replica_set_options()), pki.path(PkiFile::Ca));
+        let open = |target: NetworkTarget| async move {
+            MongoEndpoint::new(&target, LivenessPolicy::DESKTOP, &ConnectEnvironment::new("test"))
+                .await
+                .expect("an endpoint")
+        };
+
+        let relayed = open(chosen).await;
+
+        assert!(matches!(relayed.route, Route::Relayed(_)));
+        assert!(relayed.template.tls.is_none(), "the relay does TLS");
+        assert_eq!(relayed.template.direct_connection, Some(true));
+        assert_eq!(relayed.service.host(), "db.example.com");
+        assert!(matches!(open(system_only).await.route, Route::Dialed(_)));
+        assert!(matches!(open(host_list).await.route, Route::Dialed(_)));
+    }
+
+    #[tokio::test]
+    async fn a_relayed_open_the_system_holds_back_says_so() {
+        let pki = TestPki::generate().expect("a PKI");
+        let server = NetworkEndpoint::new("192.168.1.20", 27017).expect("an endpoint");
+        let blocked = NetworkTarget {
+            transport: Arc::new(Blocked(server.clone())),
+            ..target("", None, NetworkOptions::default())
+        };
+        let endpoint = MongoEndpoint::new(
+            &choosing_a_ca(blocked, pki.path(PkiFile::Ca)),
+            LivenessPolicy::DESKTOP,
+            &ConnectEnvironment::new("test"),
+        )
+        .await
+        .expect("an endpoint");
+
+        let opened = tokio::time::timeout(Duration::from_secs(5), endpoint.open(ClientUse::Own))
+            .await
+            .expect("the open ended");
+
+        assert_eq!(
+            opened.err(),
+            Some(DriverError::Transport(TransportError::LocalNetworkBlocked {
+                endpoint: server
+            }))
+        );
+    }
+
     #[tokio::test]
     async fn a_seed_list_is_refused_over_an_in_process_route() {
         let seed_list = NetworkOptions {
@@ -694,6 +767,39 @@ mod tests {
         );
         assert_eq!(endpoint.template.repl_set_name.as_deref(), Some("rs0"));
         assert_eq!(endpoint.template.direct_connection, Some(false));
+    }
+
+    // A server the system keeps the app from, as a dial of the transport's own reports it.
+    #[derive(Debug)]
+    struct Blocked(NetworkEndpoint);
+
+    #[async_trait::async_trait]
+    impl Transport for Blocked {
+        fn service_endpoint(&self) -> &NetworkEndpoint {
+            &self.0
+        }
+
+        fn kind(&self) -> TransportKind {
+            TransportKind::DirectTcp
+        }
+
+        fn route(&self) -> TransportRoute {
+            TransportRoute::Tcp(self.0.clone())
+        }
+
+        async fn open(&self) -> Result<Box<dyn TransportStream>, TransportError> {
+            Err(TransportError::LocalNetworkBlocked {
+                endpoint: self.0.clone(),
+            })
+        }
+
+        async fn reroute(&self, endpoint: NetworkEndpoint) -> Result<Arc<dyn Transport>, TransportError> {
+            Ok(Arc::new(Self(endpoint)))
+        }
+
+        async fn explain_closed_stream(&self) -> Option<TransportError> {
+            None
+        }
     }
 
     // Servers the system keeps the app from: nothing answers, and only the transport knows why.

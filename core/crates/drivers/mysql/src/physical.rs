@@ -93,22 +93,10 @@ impl MysqlEndpoint {
         if let Some(database) = target.database.as_deref().filter(|name| !name.is_empty()) {
             options = options.database(database);
         }
-        if target.tls.mode == TlsMode::VerifyFull {
-            // sqlx seeds its own Mozilla roots and takes any other trust
-            // only as PEM, so the system store and the CA file go in as
-            // one bundle: what PostgreSQL and ClickHouse trust too.
-            let roots = tablepro_net::tls::ca_bundle_pem(&target.tls)
-                .map_err(|error| tls_setup_failed(error, tablepro_core::TlsFailure::CaFileInvalid))?;
-            options = options.ssl_ca_from_pem(roots);
-        }
-        if target.tls.mode != TlsMode::Disable {
-            let identity = tablepro_net::tls::client_identity_pem(&target.tls)
-                .map_err(|error| tls_setup_failed(error, tablepro_core::TlsFailure::ClientIdentityInvalid))?;
-            if let Some(identity) = identity {
-                options = options
-                    .ssl_client_cert_from_pem(identity.certificate)
-                    .ssl_client_key_from_pem(identity.key);
-            }
+        // Last of the TLS options, since sqlx drops it when another one is set. Without it sqlx trusts Mozilla's
+        // authorities and not the system's.
+        if let Some(config) = tablepro_net::tls::build_client_config(&target.tls)? {
+            options = options.ssl_connector(config);
         }
         // sqlx makes a TLS name of `host` even unchecked, and a socket's path is none.
         let tls_server_name = match (local_socket, &target.tls.server_name) {
@@ -334,16 +322,6 @@ pub(crate) fn no_limits() -> SessionLimits {
         read_only: false,
         statement_timeout: None,
         lock_timeout: Duration::ZERO,
-    }
-}
-
-fn tls_setup_failed(error: tablepro_net::tls::TlsSetupError, failure: tablepro_core::TlsFailure) -> DriverError {
-    match error {
-        tablepro_net::tls::TlsSetupError::Config(config) => DriverError::Config(config),
-        other => DriverError::Tls {
-            failure,
-            detail: other.to_string(),
-        },
     }
 }
 
