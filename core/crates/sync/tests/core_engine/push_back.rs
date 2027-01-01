@@ -263,6 +263,7 @@ async fn a_member_not_yet_confirmed_keeps_the_team_s_envelopes_waiting_and_syncs
                     fields: sealed.clone(),
                     patch: sealed,
                 },
+                keep_replaced: false,
             }],
             proof: Proof::Dpop(owner.keys.dpop_key().await.unwrap()),
         })
@@ -312,6 +313,7 @@ pub(super) async fn push_envelope(owner: &Device, team: TeamId, secret: &str) ->
                     fields: sealed.clone(),
                     patch: sealed,
                 },
+                keep_replaced: false,
             }],
             proof: Proof::Dpop(owner.keys.dpop_key().await.unwrap()),
         })

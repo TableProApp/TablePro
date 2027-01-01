@@ -532,6 +532,9 @@ pub enum ApprovalDecision {
     Approved,
     // Kept as a device-local override.
     Rejected { local: Value },
+    // A restore put another value in its place for everyone (0161), which goes up though it may be `kept`, the store's
+    // from before it. Ends once the server took that.
+    Restored { kept: Value },
 }
 
 impl ApprovalDecision {
@@ -545,6 +548,7 @@ impl ApprovalDecision {
             Self::Waiting { kept } => kept.as_ref(),
             Self::Approved => None,
             Self::Rejected { local } => Some(local),
+            Self::Restored { kept } => Some(kept),
         }
     }
 }

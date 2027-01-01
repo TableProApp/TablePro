@@ -862,6 +862,10 @@ impl KeyService {
         if !anew && roster::rotation_left_to_a_member(&book, &mut facts, &others).await? {
             return Ok(false);
         }
+        // The next version is there and waits for the person.
+        if book.held_behind_key_change(&mut facts).await?.is_some() {
+            return Ok(false);
+        }
         Ok(book.own_holds(&mut facts).await? && !secrets::out_of_reach(self, &book, &mut facts).await?)
     }
 

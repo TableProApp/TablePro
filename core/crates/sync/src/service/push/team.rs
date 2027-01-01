@@ -483,6 +483,12 @@ impl ServiceSync {
                 rv,
                 body: body.clone(),
             });
+            // Read here, as sealing turns a deletion into a write.
+            if self.keeps_replaced(&ctx.body, &pending) {
+                ctx.keep_replaced.insert(pending.key.clone());
+            } else {
+                ctx.keep_replaced.remove(&pending.key);
+            }
             plain.insert(pending.key.clone(), (rv, body, fingerprint(&pending.change())));
             kept.push(pending);
         }
