@@ -44,7 +44,7 @@ internal static class ApprovalText
             ApprovalValue.Word word => Word(word.Value),
             ApprovalValue.NotFromTeam unused => Strings.Format("SyncApprovalNotFromTeam", unused.Value),
             ApprovalValue.NotRecognized other => Strings.Format("SyncApprovalNotRecognized", other.Value),
-            ApprovalValue.Refused refused => Refusal(refused.Code),
+            ApprovalValue.Refused refused => Refusal(refused.ErrorCode),
             ApprovalValue.Lines lines => Strings.List(lines.Items.Select(Line)),
             _ => string.Empty,
         };

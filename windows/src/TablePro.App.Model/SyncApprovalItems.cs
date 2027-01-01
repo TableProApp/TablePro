@@ -149,7 +149,7 @@ public abstract record ApprovalValue
     public sealed record NotRecognized(string Value) : ApprovalValue;
 
     // A sign-in no driver here has, by the code of the error a connect ends with.
-    public sealed record Refused(string Code) : ApprovalValue;
+    public sealed record Refused(string ErrorCode) : ApprovalValue;
 
     // A list of objects, one line per object with every member it holds, since the core approves the list whole.
     public sealed record Lines(IReadOnlyList<IReadOnlyList<ApprovalMember>> Items) : ApprovalValue;
