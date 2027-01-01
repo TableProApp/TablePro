@@ -101,6 +101,7 @@ public enum ApprovalWord
     SshPassword,
     SshKeyboardInteractive,
     TlsDisable,
+    TlsNotEncrypted,
     TlsPrefer,
     TlsRequire,
     TlsVerifyCa,
@@ -535,7 +536,9 @@ public static class SyncApprovalItems
             var saysOff = isMode && saysAll && to == Word(ApprovalWord.TlsDisable);
             if (saysOff || (shows && isMode) || ((saysAll || shows) && differs) || (from is not null && from != to))
             {
-                var overrules = to != own && Sets(after.Record, field) && own is not ApprovalValue.NotRecognized;
+                // Each engine opens Preferred in a mode of its own, and no other setting has a part in that.
+                var overrules = to != own && Sets(after.Record, field) && own is not ApprovalValue.NotRecognized
+                    && own != Word(ApprovalWord.TlsPrefer);
                 Settle(rows, field, label, from, to, overrules ? own : null);
             }
         }
@@ -666,7 +669,10 @@ public static class SyncApprovalItems
         var engine = Pulled(record, "/type") is { } type ? lookup.Engine(type) : null;
         ApprovalWord? mode = server.Tls switch
         {
-            TlsMode.Disable => ApprovalWord.TlsDisable,
+            // Preferred reads as encrypted where the server can, and some engines then open without.
+            TlsMode.Disable => PulledValue(record, TlsModeMember, lookup) == Word(ApprovalWord.TlsPrefer)
+                ? ApprovalWord.TlsNotEncrypted
+                : ApprovalWord.TlsDisable,
             TlsMode.Prefer => ApprovalWord.TlsPrefer,
             TlsMode.Require => ApprovalWord.TlsRequire,
             TlsMode.VerifyCa => ApprovalWord.TlsVerifyCa,

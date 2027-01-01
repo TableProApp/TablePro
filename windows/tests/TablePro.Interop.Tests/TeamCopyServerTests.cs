@@ -22,6 +22,18 @@ public sealed class TeamCopyServerTests
         Assert.Equal(("shop.example.com", expected), (server!.Host, server.Tls));
     }
 
+    [Theory]
+    [InlineData("PostgreSQL", TlsMode.Prefer)]
+    [InlineData("SQL Server", TlsMode.Require)]
+    [InlineData("Oracle", TlsMode.Disable)]
+    public void AMacsPreferredComesAsTheModeTheEngineOpens(string type, TlsMode expected)
+    {
+        var server = TableProCore.TeamCopyServer(
+            $$$"""{"name":"Shop","type":"{{{type}}}","host":"a","sslConfig":{"mode":"Preferred"}}""");
+
+        Assert.Equal(expected, server!.Tls);
+    }
+
     [Fact]
     public void ASignInNoDriverHasComesWithItsCode()
     {

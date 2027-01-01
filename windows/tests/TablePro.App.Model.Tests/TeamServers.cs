@@ -16,7 +16,12 @@ internal static class TeamServers
         var tls = copy["sslConfig"] is not JsonObject settings ? TlsMode.Disable : Text(settings["mode"]) switch
         {
             "Disabled" => TlsMode.Disable,
-            "Preferred" => TlsMode.Prefer,
+            "Preferred" => type switch
+            {
+                "PostgreSQL" => TlsMode.Prefer,
+                "Oracle" => TlsMode.Disable,
+                _ => TlsMode.Require,
+            },
             "Required" => TlsMode.Require,
             "Verify CA" => TlsMode.VerifyCa,
             _ => TlsMode.VerifyFull,

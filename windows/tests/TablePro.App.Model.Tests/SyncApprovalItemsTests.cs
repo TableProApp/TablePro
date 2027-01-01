@@ -32,7 +32,10 @@ public sealed class SyncApprovalItemsTests
 
     private static readonly DatabaseEngine DuckDb = new("duckdb", "DuckDB", DataModel.Relational, null, ["duckdb"]);
 
-    private static readonly DatabaseEngine Oracle = new("oracle", "Oracle", DataModel.Relational, 1521, []);
+    private static readonly DatabaseEngine Oracle = new("oracle", "Oracle", DataModel.Relational, 1521, [])
+    {
+        SupportedTlsModes = [TlsMode.Disable, TlsMode.Require, TlsMode.VerifyFull],
+    };
 
     // The core's field trust for the fields these cases hold.
     private static readonly ApprovalLookup Lookup = new(
@@ -315,6 +318,33 @@ public sealed class SyncApprovalItemsTests
 
         Assert.Equal(says, Row(item, ApprovalLabel.Encryption).To == new ApprovalValue.Word(ApprovalWord.TlsVerifyFull));
     }
+
+    [Theory]
+    [InlineData("PostgreSQL", ApprovalWord.TlsPrefer)]
+    [InlineData("MongoDB", ApprovalWord.TlsRequire)]
+    public void PreferredSaysTheModeTheEngineOpens(string type, ApprovalWord expected)
+    {
+        var mode = Row(Item(Preferred(type)), ApprovalLabel.Encryption);
+
+        Assert.Equal(new ApprovalValue.Word(expected), mode.To);
+        Assert.Null(mode.Instead);
+    }
+
+    [Fact]
+    public void PreferredOnOracleSaysThatNothingIsEncrypted()
+    {
+        var mode = Row(Item(Preferred("Oracle")), ApprovalLabel.Encryption);
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsNotEncrypted), mode.To);
+        Assert.Null(mode.Instead);
+    }
+
+    private static RecordApproval Preferred(string type) => Record(
+        "new",
+        newRecord: true,
+        Field("/type", null, $"\"{type}\""),
+        Field("/host", null, "\"db.example.com\""),
+        Field("/sslConfig/mode", null, "\"Preferred\""));
 
     // The URL decides, so the mode beside it would promise a check nobody makes.
     [Fact]

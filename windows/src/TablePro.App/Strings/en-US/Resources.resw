@@ -9259,6 +9259,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalWord_TlsDisable" xml:space="preserve">
     <value>Off</value>
   </data>
+  <data name="SyncApprovalWord_TlsNotEncrypted" xml:space="preserve">
+    <value>Off, so this connection isn't encrypted</value>
+  </data>
   <data name="SyncApprovalWord_TlsPrefer" xml:space="preserve">
     <value>Preferred, any certificate</value>
   </data>
