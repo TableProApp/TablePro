@@ -59,6 +59,10 @@ public sealed class TeamVaultsModel
     // The plan ended: people can still be taken out, leave and delete, and the server refuses every other change.
     public bool IsPaused(string team) => _paused.Contains(team);
 
+    // How many vaults the team has when that is the most it can have.
+    public int? ReachedLimit(string team) =>
+        List(team) is { CanMake: false, Limit: { } limit } list && list.Vaults.Count >= limit ? list.Vaults.Count : null;
+
     public TeamVaultList? List(string team) => _lists.GetValueOrDefault(team);
 
     public TeamVault? Vault(string team, string vault) => List(team)?.Vaults.FirstOrDefault(each => each.Id == vault);

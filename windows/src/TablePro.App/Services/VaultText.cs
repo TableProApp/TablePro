@@ -13,6 +13,13 @@ internal static class VaultText
             ?? (person.IsSelf ? Strings.Get("VaultYou") : Strings.Format("VaultUnknownPerson", VaultPeople.ShortId(person)));
     }
 
+    // With the email too, where the person here has to tell who it really is.
+    public static string FullName(VaultPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        return VaultPeople.NameOf(person) is null ? Name(person) : TeamText.FullName(new ShownAs(person.Name, person.Email));
+    }
+
     public static string Title(VaultPerson person) => person.IsSelf && VaultPeople.NameOf(person) is { } name
         ? Strings.Format("TeamMemberYou", name)
         : Name(person);
@@ -90,6 +97,11 @@ internal static class VaultText
                 ? Strings.Get("VaultUnnamedNote")
                 : null);
     }
+
+    // Whoever has the vault's key alone is told so when they make it (core ADR 0160).
+    public static string OnlyHolder(VaultPerson? owner) => owner is { IsSelf: false }
+        ? Strings.Format("NewVaultOnlyYouAndOwner", Name(owner))
+        : Strings.Get("NewVaultOnlyYou");
 
     public static string FailureTitle(VaultFailure failure, string vault)
     {

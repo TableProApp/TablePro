@@ -157,7 +157,7 @@ internal static class TeamText
         return Strings.Format("TeamComparedAs", FullName(before), FullName(now));
     }
 
-    private static string FullName(ShownAs shown) => shown switch
+    public static string FullName(ShownAs shown) => shown switch
     {
         { Name: { } name, Email: { } email } => $"{name} ({email})",
         _ => shown.Name ?? shown.Email ?? Strings.Get("KeysUnnamedTeammate"),
