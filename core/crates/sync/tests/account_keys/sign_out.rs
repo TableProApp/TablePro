@@ -1,9 +1,9 @@
-use tablepro_keys::encoding::{ResetId, Version, random_uuid};
+use tablepro_keys::encoding::{AccountId, ResetId, Version, random_uuid};
 use tablepro_keys::keys::{AccountKeys, DeviceKeys};
 use tablepro_sync::api::device_store::{DeviceItem, HostDeviceStore};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, KeyState, SignOutOutcome};
-use tablepro_sync::api::state::{KeyPendingRow, PendingFlow, Row, RowKey, RowRange, Table};
+use tablepro_sync::api::key_flows::{AccountFlows, KeyState, ShownAs, SignOutOutcome};
+use tablepro_sync::api::state::{ComparedNameRow, KeyPendingRow, PendingFlow, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::transport::TransportError;
 use tablepro_sync::keys::ResetKeys;
 use tablepro_sync_testing::FakeServer;
@@ -36,6 +36,18 @@ async fn sign_out_revokes_under_this_device_s_key_then_erases_every_key_and_rota
         .dsk
         .public()
         .unwrap();
+    let known = new_account();
+    let mut txn = device.txn().await;
+    txn.put(Row::ComparedName(ComparedNameRow {
+        account: known,
+        shown: ShownAs {
+            name: Some("Ana".to_owned()),
+            email: Some("ana@example.com".to_owned()),
+        },
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
     let horizon = server.horizon(tablepro_sync_testing::service::ScopeOwner::Personal(account));
     assert!(server.is_approved(&device.row));
 
@@ -49,6 +61,7 @@ async fn sign_out_revokes_under_this_device_s_key_then_erases_every_key_and_rota
         server.horizon(tablepro_sync_testing::service::ScopeOwner::Personal(account))
     );
     assert_eq!(key_rows(&device).await, 0);
+    assert_eq!(device.get(RowKey::ComparedName(known)).await, None);
     assert!(device.store.is_empty());
     let Some(Row::Scope(row)) = device.get(RowKey::Scope(ScopeName::Personal)).await else {
         panic!("the scope row stays");
@@ -287,6 +300,69 @@ async fn a_sign_out_cut_off_partway_finishes_at_the_next_call() {
     assert_eq!(restarted.key_state().await, KeyState::Unknown);
     assert_eq!(key_rows(&restarted).await, 0);
     assert!(restarted.store.is_empty());
+}
+
+fn draft_key(account: AccountId) -> DeviceItem {
+    DeviceItem::LiveDraftKey {
+        origin: origin(),
+        account,
+    }
+}
+
+// A device whose person edited together, with the store that fails its first delete.
+async fn with_a_draft_key(server: &std::sync::Arc<FakeServer>, account: AccountId) -> (Device, Device) {
+    let device = Device::new(server, account, "dev_b").await;
+    device.genesis().await;
+    let bytes = Zeroizing::new(vec![7; 32]);
+    device.store.store(draft_key(account), bytes).await.unwrap();
+    let cut_off = device.restarted_over(std::sync::Arc::new(crate::harness::CutOff {
+        store: device.store.clone(),
+        armed: std::sync::Mutex::new(true),
+    }));
+    (device, cut_off)
+}
+
+// The person was asked about typing that never went out before Sign Out, so nothing is left that opens a draft (0164).
+#[tokio::test]
+async fn a_sign_out_cut_off_partway_takes_the_live_draft_key_at_the_next_call() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let (device, cut_off) = with_a_draft_key(&server, account).await;
+
+    cut_off.service.sign_out().await.unwrap_err();
+    device.restarted().key_state().await;
+
+    assert!(device.store.is_empty());
+}
+
+#[tokio::test]
+async fn only_the_person_s_sign_out_takes_the_live_draft_key() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let (device, cut_off) = with_a_draft_key(&server, account).await;
+
+    // The row was replaced, and the account's next one goes on with the drafts.
+    cut_off.service.erase_replaced_row().await.unwrap_err();
+    let next = device.restarted();
+    next.key_state().await;
+    assert!(device.store.holds(&draft_key(account)));
+    assert_eq!(device.store.len(), 1);
+
+    next.service.sign_out().await.unwrap();
+    assert!(device.store.is_empty());
+}
+
+// The record a replaced row's erase left says nothing about the drafts.
+#[tokio::test]
+async fn a_sign_out_after_a_replaced_row_s_erase_was_cut_off_takes_the_live_draft_key() {
+    let server = FakeServer::new();
+    let account = new_account();
+    let (device, cut_off) = with_a_draft_key(&server, account).await;
+    cut_off.service.erase_replaced_row().await.unwrap_err();
+
+    device.restarted().service.sign_out().await.unwrap();
+
+    assert!(device.store.is_empty());
 }
 
 #[tokio::test]

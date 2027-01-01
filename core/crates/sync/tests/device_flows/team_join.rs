@@ -8,7 +8,7 @@ use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::KeyRef;
 use tablepro_sync::api::error::SyncError;
-use tablepro_sync::api::key_flows::{DeviceFlows, TeamFlows};
+use tablepro_sync::api::key_flows::{DeviceFlows, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::KeyVersionState;
 use tablepro_sync_testing::FakeServer;
@@ -50,7 +50,11 @@ async fn rotated_history(server: std::sync::Arc<FakeServer>, owner: &Device) -> 
     let recovery = admin.genesis().await;
     team_pass(&admin, team).await;
     team_pass(owner, team).await;
-    owner.service.confirm_member(team, admin_id).await.unwrap();
+    owner
+        .service
+        .confirm_member(team, admin_id, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&admin, team).await;
     admin.service.rotate_team(team, Vec::new()).await.unwrap();
     rotate_keeping_only_self(&admin, &recovery).await;
@@ -159,7 +163,10 @@ async fn a_catch_up_stop_takes_a_re_confirmation_the_same_pull_brought() {
     let recovery = admin.genesis().await;
     team_pass(&admin, team).await;
     team_pass(&a, team).await;
-    a.service.confirm_member(team, admin_id).await.unwrap();
+    a.service
+        .confirm_member(team, admin_id, ShownAs::default())
+        .await
+        .unwrap();
     let d = Device::new(&server, a.account, "dev_d").await;
     approve(&d, &a).await;
     team_pass(&admin, team).await;

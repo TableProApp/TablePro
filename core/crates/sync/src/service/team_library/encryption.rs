@@ -116,6 +116,7 @@ impl ServiceSync {
 
     // What a team called `sealed` still has in the clear, by what this device holds: each unsealed copy it was served, and
     // each item it knows from before with no sealed copy since. It stands with no conversion running, and after a restart.
+    // A row this device opened, such as one that waits for the person, shows its fields: its floor has the sealed copy.
     pub(super) async fn items_in_the_clear(
         &self,
         scope: ScopeName,
@@ -125,14 +126,19 @@ impl ServiceSync {
         let mut clear: HashSet<RecordKey> = HashSet::new();
         let mut sealed_since: HashSet<RecordKey> = HashSet::new();
         for row in txn.scan(&RowRange::Scope(Table::Held, scope)).await? {
-            let Row::Held(HeldRow { key, record, .. }) = row else {
+            let Row::Held(HeldRow { key, reason, record }) = row else {
                 continue;
             };
             if !is_team_data(scope, &key.kind) || is_marker(scope, &key.kind) || record.deleted.is_some() {
                 continue;
             }
+            let served_sealed = record.fields.as_ref().is_some_and(is_sealed_body)
+                || (reason != HeldReason::Unreadable
+                    && sealed::floor(txn.as_mut(), &key)
+                        .await?
+                        .is_some_and(|floor| floor.copy.is_some()));
             match &record.fields {
-                Some(fields) if is_sealed_body(fields) => sealed_since.insert(key),
+                Some(_) if served_sealed => sealed_since.insert(key),
                 Some(_) => clear.insert(key),
                 None => false,
             };
@@ -170,7 +176,7 @@ impl ServiceSync {
         ) {
             return Ok(TeamAccess::Ready);
         }
-        // The server takes nothing under a version older than one this device holds back, so the team's edits wait too.
+        // Nothing goes up under a version older than one this device holds back, so the team's edits wait too.
         let behind_key_change = self.keys.version_behind_key_change(team).await?;
         if self.keys.team_opens(team).await? {
             return Ok(match self.team_key_wait(team).await? {

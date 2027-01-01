@@ -24,7 +24,7 @@ pub(crate) const fn key_tables(provider: Provider) -> &'static [Table] {
 // The tables a format after 2 added. The digests take them after the others in name order, with the tables of a newer
 // format this build does not know, so an older build that opens a newer format sums its file the way it was sealed
 // (0105).
-const ADDED_AFTER_FORMAT_2: [Table; 7] = [
+const ADDED_AFTER_FORMAT_2: [Table; 8] = [
     Table::ZoneDeletions,
     Table::SealedFloors,
     Table::SealedIds,
@@ -32,6 +32,7 @@ const ADDED_AFTER_FORMAT_2: [Table; 7] = [
     Table::TeamScopes,
     Table::TeamJoins,
     Table::VaultRequests,
+    Table::ComparedNames,
 ];
 
 fn frame(hasher: &mut Sha256, table: Table, rows: &Stored) {
@@ -133,8 +134,8 @@ pub(crate) async fn key_digest_in(
 
 // The sync tables a schema's digest takes, in order. Schema 1 had no `stores_kinds`, `refused`, `moves` or
 // `left_behind` (0066 and 0073, The state file), schema 2 no `zone_deletions` (0086), schema 3 none of the sealed
-// tables (0114), schema 5 no `team_scopes` (0152), schema 6 no `team_joins` (0108), and schema 7 no
-// `vault_requests` (0163).
+// tables (0114), schema 5 no `team_scopes` (0152), schema 6 no `team_joins` (0108), schema 7 no
+// `vault_requests` (0163), and schema 8 no `compared_names` (0160).
 fn sync_tables(schema: u32) -> impl Iterator<Item = Table> {
     Table::SYNC.into_iter().filter(move |table| match table {
         Table::StoresKinds | Table::Refused | Table::Moves | Table::LeftBehind => schema > 1,
@@ -143,6 +144,7 @@ fn sync_tables(schema: u32) -> impl Iterator<Item = Table> {
         Table::TeamScopes => schema > 5,
         Table::TeamJoins => schema > 6,
         Table::VaultRequests => schema > 7,
+        Table::ComparedNames => schema > 8,
         _ => true,
     })
 }

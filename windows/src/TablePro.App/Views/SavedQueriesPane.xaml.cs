@@ -677,7 +677,7 @@ public sealed partial class SavedQueryItem : INotifyPropertyChanged, IMergedRow<
             { Query: { } query } => SavedQueryText.FirstLine(query.Sql),
             { TeamQuery: { } shared } => TeamText.Changed(shared.UpdatedBy, shared.UpdatedAt),
             { Kind: QueryRowKind.Section, Team: null, Children.Count: 0 } => Strings.Get("MyQueriesEmpty"),
-            { Team: { } team } when inVaults && !team.TakesChanges => Strings.Get("VaultReadOnly"),
+            { Team: { } team } when team.Paused || (inVaults && !team.TakesChanges) => Strings.Get("VaultReadOnly"),
             { Team: { } team, Children.Count: 0 } when TeamLibraryNotices.Of(team) is null =>
                 Strings.Get(inVaults ? "VaultNoQueries" : "TeamNoQueries"),
             { Team: { } team } => TeamEncryptionText.Short(team),

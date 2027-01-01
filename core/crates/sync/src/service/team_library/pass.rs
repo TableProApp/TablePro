@@ -8,7 +8,9 @@ use std::sync::Arc;
 use serde_json::Value;
 use tablepro_records::Kind;
 use tablepro_records::record_id::{library_ids_match, uuid_id};
-use tablepro_storage::{TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryQuestion, TeamLibrarySave};
+use tablepro_storage::{
+    TeamLibraryCopy, TeamLibraryItem, TeamLibraryKind, TeamLibraryQuestion, TeamLibrarySave, TeamLibraryStore,
+};
 use uuid::Uuid;
 
 use super::super::{PassReport, ServiceSync, Session, begin};
@@ -19,6 +21,7 @@ use crate::adapters::conflict::{contested, settled};
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::scopes::ScopesBody;
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::TeamItemRef;
 
@@ -59,6 +62,13 @@ impl ServiceSync {
             .filter(|info| team_of(info.scope).is_some())
             .map(|info| info.scope)
             .collect();
+        // Also from a pass that failed after the server said it.
+        if let Err(error) = self.keep_pull_only(body).await {
+            tracing::warn!(
+                code = error.code(),
+                "whether the teams take changes waits for the next pass"
+            );
+        }
         let report = match outcome {
             Ok(report) => report,
             Err(error) => {
@@ -98,6 +108,18 @@ impl ServiceSync {
         self.drop_unreached(session, &teams).await
     }
 
+    // For a start offline, which has no scopes body to say it.
+    async fn keep_pull_only(&self, body: &ScopesBody) -> Result<(), SyncError> {
+        for info in body.scopes.iter().filter(|info| team_of(info.scope).is_some()) {
+            let pull_only = !info.writable;
+            if self.team_local(info.scope).await?.pull_only != pull_only {
+                self.update_local(info.scope, move |local| local.pull_only = pull_only)
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
     // A team the account lost its seat in goes with what this device held of it, once nothing of it is left unsent. Its
     // scope row goes first, so a rejoin starts from a snapshot and never resumes a cursor past items no longer here.
     async fn drop_unreached(&self, session: &Session, reached: &[ScopeName]) -> Result<(), SyncError> {
@@ -111,11 +133,38 @@ impl ServiceSync {
             if !self.team_local(scope).await?.imports.is_empty() {
                 continue;
             }
-            self.forget_scope(scope).await?;
-            self.check_stop()?;
-            self.drop_library_rows(&[scope]).await?;
-            let team = scope.wire();
-            self.store_write(move |store| store.remove_team_blocking(&team)).await?;
+            self.update_local(scope, |local| local.leaving = true).await?;
+            self.drop_team(scope).await?;
+        }
+        Ok(())
+    }
+
+    async fn drop_team(&self, scope: ScopeName) -> Result<(), SyncError> {
+        self.check_stop()?;
+        self.forget_scope(scope).await?;
+        self.check_stop()?;
+        self.drop_library_rows(&[scope]).await?;
+        let team = scope.wire();
+        self.store_write(move |store| store.remove_team_blocking(&team)).await
+    }
+
+    // Why a team the account lost is still here.
+    pub(in crate::service) async fn lost_team_left(&self) -> Option<&'static str> {
+        let code = self.finish_leaving().await.err()?.code();
+        tracing::warn!(code, "a lost team is still here, so the teams wait for the next pass");
+        Some(code)
+    }
+
+    // Before anything reads the team scopes: items whose rows are gone read as new ones never sent.
+    async fn finish_leaving(&self) -> Result<(), SyncError> {
+        if self.team_library.attached.get().is_none() || self.team_library_off() {
+            return Ok(());
+        }
+        let locals = self.store_read(TeamLibraryStore::locals_blocking).await?;
+        for local in locals.iter().filter(|local| local.leaving) {
+            if let Ok(scope) = ScopeName::parse(&local.team_id) {
+                self.drop_team(scope).await?;
+            }
         }
         Ok(())
     }

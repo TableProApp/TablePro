@@ -9,7 +9,7 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, KeyState, LockCause, MemberKeyStatus, ResetFlows, ResetKind,
-    ResetState, TeamFlows, TeamKeys,
+    ResetState, ShownAs, TeamFlows, TeamKeys, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -135,6 +135,27 @@ async fn an_object_of_each_kind_waits_after_the_cursor_passed_it_and_the_app_res
     assert_eq!(lost(&mac, &objects).await, Vec::<String>::new());
 }
 
+// The server can make such a version up, so live editing waits for it and never takes a batch under it for empty (0164).
+#[tokio::test]
+async fn a_live_batch_under_a_version_past_this_suite_waits_for_an_update() {
+    let server = FakeServer::new();
+    let (account, team, mac) = owner_with_team(&server).await;
+    let id = format!("{}/team/2", uuid_to_wire(team.0));
+    server.plant(
+        owner_of(ScopeName::Team(team), account),
+        kind_of("key.version"),
+        &id,
+        newer_body(&id),
+    );
+    mac.pass().await;
+
+    let at = |version: u32| mac.keys.vault_key_at(team, Version::new(version).unwrap());
+    assert!(matches!(at(2).await.unwrap(), VaultKeyAt::NeedsUpdate));
+    assert!(matches!(at(1).await.unwrap(), VaultKeyAt::Held(_)));
+    let sealing = mac.keys.vault_sealing_key(team).await.unwrap_err();
+    assert_eq!(sealing.code(), "sync.not_allowed");
+}
+
 #[tokio::test]
 async fn an_object_of_each_kind_waits_when_a_snapshot_brings_it() {
     let server = FakeServer::new();
@@ -174,7 +195,11 @@ async fn rotated_in_a_newer_suite() -> RotatedTeam {
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     member.pass().await;
     let scope = ScopeOwner::Team(team);
     let before = server.horizon(scope);
@@ -713,7 +738,11 @@ async fn a_member_past_this_suite_is_not_one_with_no_keys_and_no_rotation_leaves
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     let scope = ScopeName::Team(team);
     plant(
         &server,
@@ -728,7 +757,9 @@ async fn a_member_past_this_suite_is_not_one_with_no_keys_and_no_rotation_leaves
     assert_eq!(standing(&keys, newer_id), (MemberKeyStatus::UpdateNeeded, false));
     assert_eq!(standing(&keys, member_id), (MemberKeyStatus::Holder, true));
     assert!(!keys.needs_update);
-    assert!(needs_update(owner.keys.confirm_member(team, newer_id).await));
+    assert!(needs_update(
+        owner.keys.confirm_member(team, newer_id, ShownAs::default()).await
+    ));
     // They hold no key yet, so a rotation takes none from them.
     owner.keys.rotate_team(team, Vec::new()).await.unwrap();
 

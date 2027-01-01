@@ -55,7 +55,10 @@ nonisolated enum RowInsertPlanner {
             table: table, columns: columns, rows: rows,
             allowAllDefaults: allowAllDefaults, dropsEmptyPrimaryKey: dropsEmptyPrimaryKey
         ).flatMap { values in
-            try writer.insertWrites(table: table, schema: schema, columns: columns.map(\.name), values: values)
+            try writer.insertWrites(
+                table: table, schema: schema, columns: columns.map(\.name),
+                columnTypes: RowWriteBatch.columnTypes(from: columns), values: values
+            )
         }
         return writes.isEmpty ? nil : .driver(writes, writer)
     }

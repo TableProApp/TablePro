@@ -12,7 +12,7 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::error::StateError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
-    ArrivalOrder, CaughtUp, KeyApplied, KeyArrival, MemberKeyStatus, Roster, StopFlows, TeamFlows,
+    ArrivalOrder, CaughtUp, KeyApplied, KeyArrival, MemberKeyStatus, Roster, ShownAs, StopFlows, TeamFlows,
 };
 use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::state::{
@@ -46,7 +46,7 @@ pub(super) async fn team_pass(device: &Device, team: TeamId) -> KeyApplied {
 }
 
 // The same, with what the roster read answered.
-async fn team_pass_read(device: &Device, team: TeamId) -> (KeyApplied, Result<(), SyncError>) {
+pub(super) async fn team_pass_read(device: &Device, team: TeamId) -> (KeyApplied, Result<(), SyncError>) {
     let proof = Proof::Dpop(device.proof().await);
     let ScopesAnswer::Body { body, .. } = device.transport.scopes(None, proof).await.unwrap() else {
         return (KeyApplied::default(), Ok(()));
@@ -175,7 +175,11 @@ impl Team {
     pub(super) async fn confirmed(&self, account: AccountId, row: &str) -> Device {
         let device = self.joined(account, row).await;
         team_pass(&self.owner, self.team).await;
-        self.owner.service.confirm_member(self.team, account).await.unwrap();
+        self.owner
+            .service
+            .confirm_member(self.team, account, ShownAs::default())
+            .await
+            .unwrap();
         team_pass(&device, self.team).await;
         device
     }
@@ -218,7 +222,11 @@ async fn an_owner_creates_the_key_confirms_an_editor_and_each_opens_what_the_oth
         .find(|member| member.account == editor_id)
         .unwrap();
     assert_eq!(editor_status.status, MemberKeyStatus::AwaitingConfirmation);
-    t.owner.service.confirm_member(t.team, editor_id).await.unwrap();
+    t.owner
+        .service
+        .confirm_member(t.team, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&editor, t.team).await;
 
     let held = editor.service.team_keys(t.team).await.unwrap();
@@ -272,7 +280,10 @@ async fn confirming_and_rotating_need_the_right_role_and_the_key_held() {
     t.joined(member_id, "member-row").await;
     team_pass(&editor, t.team).await;
 
-    let by_editor = editor.service.confirm_member(t.team, member_id).await;
+    let by_editor = editor
+        .service
+        .confirm_member(t.team, member_id, ShownAs::default())
+        .await;
     assert_eq!(
         by_editor,
         Err(SyncError::Rejected {

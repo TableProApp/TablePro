@@ -158,13 +158,14 @@ public static class TeamItems
     // names set the order, since a person looks for one by name.
     public static IReadOnlyList<TeamView> Views(
         IReadOnlyList<TeamLibraryTeam> teams,
-        IReadOnlyList<TeamScopeStatus> statuses)
+        IReadOnlyList<TeamScopeStatus> statuses,
+        bool allPaused = false)
     {
         ArgumentNullException.ThrowIfNull(teams);
         ArgumentNullException.ThrowIfNull(statuses);
         var names = TeamVaultNames.Of(teams);
         var paused = statuses.Where(status => status.PullOnly).Select(status => status.TeamId).ToHashSet(StringComparer.Ordinal);
-        var views = teams.Select(team => View(team, names[team.TeamId], paused.Contains(team.TeamId)));
+        var views = teams.Select(team => View(team, names[team.TeamId], allPaused || paused.Contains(team.TeamId)));
         return TeamVaultNames.Any(teams)
             ? [.. views.OrderBy(view => view.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(view => view.TeamId, StringComparer.Ordinal)]
@@ -272,6 +273,7 @@ public sealed partial class TeamLibraryModel
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly Func<string?> _session;
     private readonly StepUpRetry? _stepUp;
+    private readonly Func<bool> _planEnded;
     private string? _shown;
     // The owner of what shows, read with it under the sign-in shown.
     private TeamLibraryOwner? _owner;
@@ -283,13 +285,18 @@ public sealed partial class TeamLibraryModel
     // Each change of sign-in takes the next, so a choice still out when it ends changes nothing after.
     private int _epoch;
 
-    public TeamLibraryModel(Func<Task<ITeamCalls>> calls, Func<string?> session, StepUpRetry? stepUp = null)
+    public TeamLibraryModel(
+        Func<Task<ITeamCalls>> calls,
+        Func<string?> session,
+        StepUpRetry? stepUp = null,
+        Func<bool>? planEnded = null)
     {
         ArgumentNullException.ThrowIfNull(calls);
         ArgumentNullException.ThrowIfNull(session);
         _calls = calls;
         _session = session;
         _stepUp = stepUp;
+        _planEnded = planEnded ?? (() => false);
         _shown = session();
     }
 
@@ -409,8 +416,7 @@ public sealed partial class TeamLibraryModel
             }
 
             _owner = owner;
-            Teams = TeamItems.Views(teams, statuses);
-            RememberNames();
+            ShowTeams(TeamItems.Views(teams, statuses, _planEnded()));
             Statuses = statuses;
             Unsent = unsent;
             _moves = moves;
@@ -1067,13 +1073,6 @@ public enum TeamConflictCase
     BothChanged,
 }
 
-// How the dialog reads a team connection's values: each side's engine from the type that side names, and whether a
-// driver field names where the connection goes, as the core's field trust says.
-public sealed record ConflictReading(ApprovalLookup Lookup, Func<string, bool> NamesDestination)
-{
-    public static ConflictReading None { get; } = new(ApprovalLookup.None, _ => false);
-}
-
 // A conflict's two sides as the sheet shows them; each side is the record's fields as JSON, null for a deletion.
 public static class TeamConflicts
 {
@@ -1115,42 +1114,41 @@ public static class TeamConflicts
     // without userinfo, query or fragment, each side by the engine its own type names. Its driver fields stay JSON,
     // since this app has no words for the macOS drivers' fields, but each one that names a destination, and any URL
     // among them, is named the same way. A personal record shows the person's own values.
-    public static string? Shown(TeamConflict conflict, string? side, string field, ConflictReading reading)
+    public static string? Shown(TeamConflict conflict, string? side, string field, ApprovalLookup lookup)
     {
         ArgumentNullException.ThrowIfNull(conflict);
         ArgumentNullException.ThrowIfNull(field);
-        ArgumentNullException.ThrowIfNull(reading);
+        ArgumentNullException.ThrowIfNull(lookup);
         if (conflict.Record.Kind != "library_connection" || Element(side, field) is not { } value)
         {
             return Value(side, field);
         }
 
-        var opensFile = Value(side, "type") is { } type && reading.Lookup.Engine(type) is { DefaultPort: null };
-        return (field, value.ValueKind) switch
+        var opensFile = Value(side, "type") is { } type && lookup.Engine(type) is { DefaultPort: null };
+        var shown = (field, value.ValueKind) switch
         {
-            ("host", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
+            ("host", JsonValueKind.String) => DestinationText.ShownHost(value.GetString() ?? string.Empty),
             ("database", JsonValueKind.String) when opensFile => DestinationText.ShownFile(value.GetString() ?? string.Empty),
-            ("database", JsonValueKind.String) => DestinationText.Shown(value.GetString() ?? string.Empty),
-            ("sshConfig", JsonValueKind.Object) => Json(value, (name, text) => name == "host" ? DestinationText.Shown(text) : text),
+            ("database", JsonValueKind.String) => DestinationText.ShownDatabase(value.GetString() ?? string.Empty),
+            ("sshConfig", JsonValueKind.Object) => Json(value, (name, text) => name == "host" ? DestinationText.ShownHost(text) : text),
             ("additionalFields", JsonValueKind.Object) => Json(
                 value,
-                (name, text) => (name is not null && reading.NamesDestination(name)) || text.Contains("://", StringComparison.Ordinal)
-                    ? DestinationText.Shown(text)
-                    : text),
+                (name, text) => DestinationText.ShownField(name, text, lookup.NamesDestination)),
             _ => Value(side, field),
         };
+        return shown is null ? null : SyncApprovalItems.Visible(shown, keepLineBreaks: true);
     }
 
     // The two versions read alike because they differ only in a part the dialog never shows, such as a URL's password.
-    public static bool ChangedOutOfSight(TeamConflict conflict, string field, ConflictReading reading)
+    public static bool ChangedOutOfSight(TeamConflict conflict, string field, ApprovalLookup lookup)
     {
         ArgumentNullException.ThrowIfNull(conflict);
         ArgumentNullException.ThrowIfNull(field);
         return conflict.Mine is not null && conflict.Theirs is not null
             && conflict.Record.Kind == "library_connection" && Destinations.Contains(field)
             && string.Equals(
-                Shown(conflict, conflict.Mine, field, reading),
-                Shown(conflict, conflict.Theirs, field, reading),
+                Shown(conflict, conflict.Mine, field, lookup),
+                Shown(conflict, conflict.Theirs, field, lookup),
                 StringComparison.Ordinal)
             && !string.Equals(Value(conflict.Mine, field), Value(conflict.Theirs, field), StringComparison.Ordinal);
     }

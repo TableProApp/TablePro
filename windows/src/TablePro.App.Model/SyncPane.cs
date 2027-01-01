@@ -121,6 +121,9 @@ public sealed record SyncPane(
 
     public int WaitingConflicts { get; init; }
 
+    // The approvals that wait come from vaults, not from one Team Library.
+    public bool InVaults { get; init; }
+
     // Review and Resolve show beside the status while anything waits, whatever the status says.
     public bool OffersReview => WaitingApprovals > 0;
 

@@ -20,6 +20,7 @@ public sealed partial class SyncApprovalsView : UserControl
     private readonly Action _leave;
     // The records on screen, never ones read since, so each digest Approve all sends matches what the person saw.
     private IReadOnlyList<RecordApproval> _shown = [];
+    private IReadOnlyList<TeamVaultRow> _vaults = [];
     private bool _hadRecords;
 
     internal SyncApprovalsView(Workbench workbench, Action leave)
@@ -31,10 +32,16 @@ public sealed partial class SyncApprovalsView : UserControl
         {
             _workbench.Approvals.Changed -= OnChanged;
             _workbench.Approvals.Changed += OnChanged;
+            _workbench.TeamLibraryChanged -= OnTeamsChanged;
+            _workbench.TeamLibraryChanged += OnTeamsChanged;
             // A read Refresh started may have ended before the page was in the tree to hear it.
             OnChanged(this, EventArgs.Empty);
         };
-        Unloaded += (_, _) => _workbench.Approvals.Changed -= OnChanged;
+        Unloaded += (_, _) =>
+        {
+            _workbench.Approvals.Changed -= OnChanged;
+            _workbench.TeamLibraryChanged -= OnTeamsChanged;
+        };
         Render();
     }
 
@@ -45,6 +52,15 @@ public sealed partial class SyncApprovalsView : UserControl
         _hadRecords = _workbench.Approvals.Records.Count > 0;
         Render();
         _ = _workbench.Approvals.RefreshAsync();
+    }
+
+    // Drawn again only for another name or vault, since that takes the keyboard off its button.
+    private void OnTeamsChanged(object? sender, EventArgs e)
+    {
+        if (!_vaults.SequenceEqual(_workbench.TeamLibrary.Vaults))
+        {
+            Render();
+        }
     }
 
     private void OnChanged(object? sender, EventArgs e)
@@ -67,10 +83,13 @@ public sealed partial class SyncApprovalsView : UserControl
     private void Render()
     {
         var model = _workbench.Approvals;
-        var items = SyncApprovalItems.Items(model.Records, Lookup());
+        _vaults = _workbench.TeamLibrary.Vaults;
+        var items = SyncApprovalItems.Items(model.Records, TeamDialogs.Lookup(_workbench));
+        IntroText.Text = Strings.Get(_vaults.Count > 0 ? "SyncApprovalsIntroInVaults" : "SyncApprovalsIntro");
         ShowStatus(model);
-        ApproveAllButton.IsEnabled = items.Count > 0 && !model.IsDeciding;
-        _shown = [.. items.Select(item => item.Record)];
+        // Nobody approves what the page can't show.
+        _shown = [.. items.Where(item => item.Rows.Count > 0).Select(item => item.Record)];
+        ApproveAllButton.IsEnabled = _shown.Count > 0 && !model.IsDeciding;
         RecordsHost.Children.Clear();
         if (items.Count == 0)
         {
@@ -78,7 +97,10 @@ public sealed partial class SyncApprovalsView : UserControl
             return;
         }
 
-        AddSection(items, model);
+        foreach (var group in SyncApprovalItems.Groups(items, _vaults))
+        {
+            AddSection(group, model);
+        }
     }
 
     private void ShowStatus(SyncApprovals model)
@@ -89,7 +111,7 @@ public sealed partial class SyncApprovalsView : UserControl
         CountText.Text = approving
             ? Strings.Plural("SyncApprovalsApproving", model.Deciding.Count, model.Deciding.Count)
             : model.Records.Count > 0
-                ? Strings.Plural("SyncApprovalsWaiting", model.Records.Count, model.Records.Count)
+                ? ApprovalText.Waiting(model.Records.Count, _vaults.Count > 0)
                 : string.Empty;
         if (model.Failure is { Record: null } failure)
         {
@@ -123,27 +145,27 @@ public sealed partial class SyncApprovalsView : UserControl
         return Card("SyncApprovalsEmpty", Strings.Get("SyncApprovalsEmpty"), null);
     }
 
-    private void AddSection(IReadOnlyList<ApprovalItem> items, SyncApprovals model)
+    private void AddSection(ApprovalGroup group, SyncApprovals model)
     {
         var title = new TextBlock
         {
-            Text = Strings.Get("SyncApprovalsTeamLibrary"),
+            Text = group.Vault?.Title ?? Strings.Get("SyncApprovalsTeamLibrary"),
             Style = (Style)Application.Current.Resources["SettingsSectionHeaderStyle"],
             Margin = new Thickness(1, 8, 0, 4),
         };
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level2);
         RecordsHost.Children.Add(title);
-        foreach (var item in items)
+        foreach (var item in group.Items)
         {
-            AddRecord(item, model);
+            AddRecord(item, group.Vault, model);
         }
     }
 
     // One record: what it is, then each value that waits, from this computer's value to the pulled one.
-    private void AddRecord(ApprovalItem item, SyncApprovals model)
+    private void AddRecord(ApprovalItem item, TeamVaultRow? vault, SyncApprovals model)
     {
         var title = ApprovalText.Title(item);
-        var subtitle = ApprovalText.Subtitle(item);
+        var subtitle = ApprovalText.Subtitle(item, vault);
         if (model.Failure is { Record: { } failed } failure && failed == item.Record.Record)
         {
             var bar = new InfoBar
@@ -172,13 +194,17 @@ public sealed partial class SyncApprovalsView : UserControl
             Strings.Get(item.IsNew ? "SyncApprovalDontApplyNewHint" : "SyncApprovalDontApplyHint"),
             model,
             () => model.DecideAsync(item.Record, approve: false)));
-        actions.Children.Add(DecisionButton(
-            "SyncApprovalApprove",
-            "SyncApprovalApprove",
-            Strings.Format("SyncApprovalApproveName", title),
-            Strings.Get("SyncApprovalApproveHint"),
-            model,
-            () => model.DecideAsync(item.Record, approve: true)));
+        if (item.Rows.Count > 0)
+        {
+            actions.Children.Add(DecisionButton(
+                "SyncApprovalApprove",
+                "SyncApprovalApprove",
+                Strings.Format("SyncApprovalApproveName", title),
+                Strings.Get("SyncApprovalApproveHint"),
+                model,
+                () => model.DecideAsync(item.Record, approve: true)));
+        }
+
         var card = new SettingsExpander
         {
             Header = title,
@@ -194,7 +220,6 @@ public sealed partial class SyncApprovalsView : UserControl
             card.Items.Add(Field(row));
         }
 
-        // Only values this computer never uses, or that read the same, waited, and the record still needs a decision.
         if (item.Rows.Count == 0)
         {
             var nothing = new SettingsCard { Header = Strings.Get("SyncApprovalNothingShown") };
@@ -247,9 +272,9 @@ public sealed partial class SyncApprovalsView : UserControl
             }
 
             stacked.Children.Add(Block(row.To));
-            if (row.ChangedOutOfSight)
+            if (ApprovalText.Note(row) is { } below)
             {
-                stacked.Children.Add(Text(Strings.Get("SyncApprovalOutOfSight"), code: false));
+                stacked.Children.Add(Text(below, code: false));
             }
 
             return stacked;
@@ -263,11 +288,10 @@ public sealed partial class SyncApprovalsView : UserControl
         }
 
         line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To) });
-        // Without it the two values read alike and the row seems to change nothing.
-        if (row.ChangedOutOfSight)
+        if (ApprovalText.Note(row) is { } note)
         {
             line.Inlines.Add(new LineBreak());
-            line.Inlines.Add(new Run { Text = Strings.Get("SyncApprovalOutOfSight") });
+            line.Inlines.Add(new Run { Text = note });
         }
 
         return line;
@@ -311,9 +335,4 @@ public sealed partial class SyncApprovalsView : UserControl
         AutomationProperties.SetAutomationId(card, automationId);
         return card;
     }
-
-    // The record's type names its engine by display name, or by this computer's engine id.
-    private ApprovalLookup Lookup() => new(type => _workbench.Engines.FirstOrDefault(engine =>
-        string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
 }

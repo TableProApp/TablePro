@@ -169,7 +169,7 @@ public sealed record AccountDevice(
     DateTimeOffset LastSeenAt,
     DateTimeOffset? LicensedAt,
     DateTimeOffset? OfflineUntil,
-    bool IsThisMachine);
+    bool IsThisDevice);
 
 // One per app; disposing it stops the refresh schedule. Every call throws TableProException with an account.* code.
 public sealed class TableProAccount : IDisposable
@@ -210,6 +210,9 @@ public sealed class TableProAccount : IDisposable
         ArgumentNullException.ThrowIfNull(feature);
         return Mapping.Access(_service.FeatureAccess(feature));
     }
+
+    // Asked anew each time, since it depends on the clock. Null without an answer, and while the clock is behind it.
+    public DateTimeOffset? AnswerStandsUntil => Mapping.Time(_service.AnswerStandsUntilSecs());
 
     // The code (starter, team) of the plan the server's catalog says unlocks the feature, for a gate to name; null on a
     // company server, before the catalog is read, or for a code no plan unlocks (core ADR 0113).

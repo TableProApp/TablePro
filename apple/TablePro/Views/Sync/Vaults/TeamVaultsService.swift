@@ -17,7 +17,7 @@ nonisolated internal protocol TeamVaultsService: AnyObject, Sendable {
     func teamVaults(team: String) async throws -> TeamVaultsInfo
     func makeVault(team: String, name: String) async throws -> String
     func renameVault(vault: String, name: String) async throws
-    func putVaultPerson(vault: String, account: String, role: TeamRoleTag) async throws -> VaultAddedTag
+    func putVaultPerson(vault: String, person: VaultPersonInfo, role: TeamRoleTag) async throws -> VaultAddedTag
     func removalRisk(vault: String, account: String) async throws -> VaultRemovalRisk?
     // `knowing` once the person read what may be lost. Without it the core refuses with `sync.vault_key_at_risk`.
     func removeVaultPerson(vault: String, account: String, knowing: Bool) async throws
@@ -48,8 +48,13 @@ internal final class TeamVaultsLiveService: TeamVaultsService {
         try await service().renameVault(vault: vault, name: name)
     }
 
-    func putVaultPerson(vault: String, account: String, role: TeamRoleTag) async throws -> VaultAddedTag {
-        try await service().putVaultPerson(vault: vault, account: account, role: role)
+    func putVaultPerson(vault: String, person: VaultPersonInfo, role: TeamRoleTag) async throws -> VaultAddedTag {
+        try await service().putVaultPerson(
+            vault: vault,
+            account: person.account,
+            role: role,
+            shownAs: ShownAsInfo(name: person.name, email: person.email)
+        )
     }
 
     func removalRisk(vault: String, account: String) async throws -> VaultRemovalRisk? {

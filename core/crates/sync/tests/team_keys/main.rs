@@ -18,5 +18,6 @@ mod harness;
 mod confirmers;
 mod flows;
 mod hostile;
+mod live;
 mod vault_orders;
 mod vaults;

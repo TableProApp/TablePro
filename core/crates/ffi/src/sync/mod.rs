@@ -4,6 +4,7 @@
 mod cloudkit;
 mod events;
 mod fingerprint_code;
+mod history;
 mod host;
 mod key_records;
 mod keys;
@@ -36,7 +37,7 @@ pub use keys::{
     FinishOutcomeTag, GenesisOutcomeTag, HeldRestartInfo, KeyChangeInfo, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo,
     KeyVersionStateTag, LockCauseTag, MemberKeyStatusTag, MemberKeysInfo, PendingResetInfo, RecoveryKeyDraftInfo,
     RemovalReviewInfo, ResetActivatedInfo, ResetKindTag, ResetStateTag, ReviewedDeviceInfo, ReviewedMemberInfo,
-    RotationDraftInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, SignOutOutcomeTag, StopCauseTag,
+    RotationDraftInfo, SessionEndTag, SessionPhaseTag, SessionRoleTag, ShownAsInfo, SignOutOutcomeTag, StopCauseTag,
     StoppedDeviceInfo, TeamKeysInfo, TeamNameInfo, TeamRoleTag, TeamWaitingInfo,
 };
 pub use legacy::{

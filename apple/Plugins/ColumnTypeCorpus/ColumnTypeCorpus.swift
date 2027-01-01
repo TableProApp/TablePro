@@ -58,10 +58,12 @@ struct ColumnTypeCorpus: Decodable, Sendable {
         let covers: [String]
         let values: [Value]
         let edit: Edit?
+        // Text a save has to fail on, because the server would store it as another value.
+        let refuse: [String]
         let skip: [Step: String]
         let known: [Step: KnownIssue]
 
-        private enum CodingKeys: String, CodingKey { case type, covers, values, edit, skip, known }
+        private enum CodingKeys: String, CodingKey { case type, covers, values, edit, refuse, skip, known }
 
         init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -69,6 +71,7 @@ struct ColumnTypeCorpus: Decodable, Sendable {
             covers = try container.decodeIfPresent([String].self, forKey: .covers) ?? [Self.baseName(of: type)]
             values = try container.decode([Value].self, forKey: .values)
             edit = try container.decodeIfPresent(Edit.self, forKey: .edit)
+            refuse = try container.decodeIfPresent([String].self, forKey: .refuse) ?? []
             skip = try Self.steps(container.decodeIfPresent([String: String].self, forKey: .skip), in: container, key: .skip)
             known = try Self.steps(
                 container.decodeIfPresent([String: KnownIssue].self, forKey: .known), in: container, key: .known

@@ -10,9 +10,11 @@ use serde_json::Value;
 use tablepro_keys::KeysError;
 use tablepro_keys::encoding::{AccountId, HistoryId, KeyDeviceId, RequestId, ResetId, TeamId, Version};
 use tablepro_keys::envelope::EnvelopeId;
-use tablepro_keys::keys::Ed25519Public;
+use tablepro_keys::keys::{Ed25519Public, ScopeKey};
+use tablepro_keys::live::VersionKey;
 use tablepro_keys::record::RecordIdKey;
-use tablepro_keys::scope_key::Start;
+use tablepro_keys::scope_key::{Start, VersionRecord};
+use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use super::error::SyncError;
@@ -112,8 +114,8 @@ pub trait AccountFlows: Send + Sync {
 
     // A scanned `TPF1:` code against the account's pinned IK. `Matches` and `Differs` count as `words_compared` and
     // `account_words_differ` do; anyone else's code says nothing about the account.
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
-        let _ = (account, text);
+    async fn compare_qr(&self, account: AccountId, text: String, shown_as: ShownAs) -> Result<ScannedCode, SyncError> {
+        let _ = (account, text, shown_as);
         unimplemented("keys.compare_qr")
     }
 
@@ -126,8 +128,13 @@ pub trait AccountFlows: Send + Sync {
 
     // The person compared the account's words another way, as on a call. `shown` is the IK of the words they saw: one
     // this device no longer pins, one replaced since, or other keys on offer, refuses it (0163).
-    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
-        let _ = (account, shown);
+    async fn words_compared(
+        &self,
+        account: AccountId,
+        shown: Ed25519Public,
+        shown_as: ShownAs,
+    ) -> Result<(), SyncError> {
+        let _ = (account, shown, shown_as);
         unimplemented("keys.words_compared")
     }
 
@@ -144,8 +151,9 @@ pub trait AccountFlows: Send + Sync {
         account: AccountId,
         offered: Ed25519Public,
         how: Acceptance,
+        shown_as: ShownAs,
     ) -> Result<(), SyncError> {
-        let _ = (account, offered, how);
+        let _ = (account, offered, how, shown_as);
         unimplemented("keys.accept_key_change")
     }
 
@@ -459,8 +467,8 @@ pub trait TeamFlows: Send + Sync {
     // This person just put `account` in the vault. True when this device has its key, or starts it, and wraps it to them
     // once it read them there, since the person compared them before and no alert is open (0160). Not remembered across a
     // restart.
-    async fn confirm_once_read(&self, vault: TeamId, account: AccountId) -> Result<bool, SyncError> {
-        let _ = (vault, account);
+    async fn confirm_once_read(&self, vault: TeamId, account: AccountId, shown_as: ShownAs) -> Result<bool, SyncError> {
+        let _ = (vault, account, shown_as);
         Ok(false)
     }
 
@@ -499,9 +507,10 @@ pub trait TeamFlows: Send + Sync {
         unimplemented("keys.publish_member_certificate")
     }
 
-    // An owner's or admin's Confirm: the current version wrapped to the member's AEK. Pins on first use.
-    async fn confirm_member(&self, team: TeamId, account: AccountId) -> Result<(), SyncError> {
-        let _ = (team, account);
+    // An owner's or admin's Confirm: the current version wrapped to the member's AEK. Pins on first use. Someone compared
+    // under another name than `shown_as` is refused with `NameChanged`.
+    async fn confirm_member(&self, team: TeamId, account: AccountId, shown_as: ShownAs) -> Result<(), SyncError> {
+        let _ = (team, account, shown_as);
         unimplemented("keys.confirm_member")
     }
 
@@ -637,6 +646,19 @@ pub trait TeamFlows: Send + Sync {
     async fn team_restarted_at(&self, team: TeamId) -> Result<Option<Version>, SyncError> {
         let _ = team;
         Ok(None)
+    }
+
+    // The key a live message under `version` opens with (0164). What this device can't read now is an answer, not an error:
+    // the session waits for it. Only for opening: it says nothing about whether this version may still be written under.
+    async fn vault_key_at(&self, vault: TeamId, version: Version) -> Result<VaultKeyAt, SyncError> {
+        let _ = (vault, version);
+        unimplemented("keys.vault_key_at")
+    }
+
+    // The key each live message is sealed under, asked for again for every one. Refused as a push is.
+    async fn vault_sealing_key(&self, vault: TeamId) -> Result<HeldVaultKey, SyncError> {
+        let _ = vault;
+        unimplemented("keys.vault_sealing_key")
     }
 
     // Whether this account holds the team's newest key, so a copy sealed under it opens here. False for a member no holder
@@ -849,6 +871,24 @@ pub struct Fingerprint {
     pub words: Vec<String>,
     // `TPF1:` and 52 Base32 symbols.
     pub qr: String,
+    // What the person last compared this account under here, for the screen that shows its words.
+    pub compared_as: Option<ShownAs>,
+}
+
+// Someone's name and email as the app showed them. The server says both, so a comparison counts only for what the person
+// saw with it (0160).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct ShownAs {
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
+
+impl ShownAs {
+    pub fn same_person(&self, other: &Self) -> bool {
+        let name = |shown: &Self| shown.name.as_deref().map(|name| name.trim().nfc().collect::<String>());
+        let email = |shown: &Self| shown.email.as_deref().map(|email| email.trim().to_lowercase());
+        name(self) == name(other) && email(self) == email(other)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -1224,6 +1264,33 @@ impl TeamKeys {
     pub fn only_holder(&self, me: AccountId) -> bool {
         self.holder && !self.members.iter().any(|member| member.account != me && member.holder)
     }
+}
+
+// A version of a vault's key with the record it was checked against.
+#[derive(Debug)]
+pub struct HeldVaultKey {
+    pub(crate) record: VersionRecord,
+    pub(crate) key: ScopeKey,
+}
+
+impl HeldVaultKey {
+    pub fn version(&self) -> Version {
+        self.record.key.version
+    }
+
+    pub fn version_key(&self) -> Result<VersionKey<'_>, KeysError> {
+        VersionKey::new(&self.record, &self.key)
+    }
+}
+
+#[derive(Debug)]
+pub enum VaultKeyAt {
+    Held(HeldVaultKey),
+    NotYet,
+    // Its record, or the way to it, is of a suite this build doesn't know. The build can't verify that record, so the
+    // session waits as for `NotYet`: a server can make one up, and a batch that counted as empty here alone would split
+    // the text.
+    NeedsUpdate,
 }
 
 // What a vault's row says about its key on this device (0163). `TeamKeys` says the rest once the device holds it.

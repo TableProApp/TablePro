@@ -118,7 +118,7 @@ internal static partial class Mapping
         DateTimeOffset.FromUnixTimeSeconds(device.LastSeenAtSecs),
         Time(device.LicensedAtSecs),
         Time(device.OfflineUntilSecs),
-        device.IsThisMachine);
+        device.IsThisDevice);
 
     public static ShareLimits Limits(Native.ShareLimitsInfo limits) => new(
         limits.Plan,
@@ -237,6 +237,6 @@ internal static partial class Mapping
 
     private static AccountTeam Team(Native.TeamInfo team) => new(team.Id, team.Name);
 
-    private static DateTimeOffset? Time(long? seconds) =>
+    public static DateTimeOffset? Time(long? seconds) =>
         seconds is { } at ? DateTimeOffset.FromUnixTimeSeconds(at) : null;
 }

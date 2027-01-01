@@ -9,9 +9,10 @@
 # back, and exports the table three ways. The SQL dump is replayed into the emptied table and has to read back the
 # same. A listed type with no corpus column fails too.
 #
-# A corpus column is {"type", "covers", "values": [{"sql", "cell"}], "edit": {"text" | "hex", "cell"}, "skip",
-# "known"}. "cell" is the text the driver hands the grid for the value, null for NULL, 0x-hex for bytes. "covers"
-# names the listed types the column stands for, by default the type up to its "(". "skip" names a step that does not
+# A corpus column is {"type", "covers", "values": [{"sql", "cell"}], "edit": {"text" | "hex", "cell"},
+# "refuse", "skip", "known"}. "cell" is the text the driver hands the grid for the value, null for NULL, 0x-hex for bytes. "covers"
+# names the listed types the column stands for, by default the type up to its "(". "refuse" lists text
+# a save has to refuse, because the server would store another value. "skip" names a step that does not
 # apply to the type and why; "known" names a step that fails today and the defect, and fails the run once it passes.
 #
 # Usage:

@@ -190,7 +190,9 @@ fn apply(rows: &mut Rows, write: &Write) {
         Write::Delete(key) => {
             rows.remove(&slot(key));
         }
-        Write::ClearKeyTables => rows.retain(|(table, _), _| !table.is_key_table()),
+        Write::ClearKeyTables => {
+            rows.retain(|(table, _), _| !table.is_key_table() && !Table::WITH_KEYS.contains(table))
+        }
     }
 }
 

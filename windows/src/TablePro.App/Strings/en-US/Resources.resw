@@ -8626,8 +8626,11 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalsApproveAll.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.HelpText" xml:space="preserve">
     <value>Applies every change listed on this computer</value>
   </data>
-  <data name="SyncApprovalsIntro.Text" xml:space="preserve">
+  <data name="SyncApprovalsIntro" xml:space="preserve">
     <value>These changes came from Team Library. They can change where a connection signs in, its Safe Mode, or what AI features send, so nothing here applies on this computer until you approve it.</value>
+  </data>
+  <data name="SyncApprovalsIntroInVaults" xml:space="preserve">
+    <value>These changes came from your vaults. They can change where a connection signs in, its Safe Mode, or what AI features send, so nothing here applies on this computer until you approve it.</value>
   </data>
   <data name="SyncApprovalsTeamLibrary" xml:space="preserve">
     <value>Team Library</value>
@@ -8639,6 +8642,14 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalsWaiting_other" xml:space="preserve">
     <value>{0:N0} Team Library changes need your approval</value>
     <comment>{0} is the number of Team Library items waiting for approval.</comment>
+  </data>
+  <data name="SyncApprovalsWaitingInVaults_one" xml:space="preserve">
+    <value>{0:N0} change in your vaults needs your approval</value>
+    <comment>{0} is the number of changes.</comment>
+  </data>
+  <data name="SyncApprovalsWaitingInVaults_other" xml:space="preserve">
+    <value>{0:N0} changes in your vaults need your approval</value>
+    <comment>{0} is the number of changes.</comment>
   </data>
   <data name="SyncApprovalsApproving_one" xml:space="preserve">
     <value>Approving {0:N0} change...</value>
@@ -8670,13 +8681,29 @@ New fingerprint: {2}</value>
     <value>Unnamed</value>
   </data>
   <data name="SyncApprovalNothingShown" xml:space="preserve">
-    <value>Nothing this computer uses changes.</value>
+    <value>This version of TablePro can't show what changed here. Update TablePro to review it.</value>
   </data>
   <data name="SyncApprovalNew_TeamConnection" xml:space="preserve">
     <value>New Team Library connection</value>
   </data>
   <data name="SyncApprovalChanged_TeamConnection" xml:space="preserve">
     <value>Changed Team Library connection</value>
+  </data>
+  <data name="SyncApprovalNew_TeamConnectionInVault" xml:space="preserve">
+    <value>New connection in {0}</value>
+    <comment>{0} is a vault's name.</comment>
+  </data>
+  <data name="SyncApprovalChanged_TeamConnectionInVault" xml:space="preserve">
+    <value>Changed connection in {0}</value>
+    <comment>{0} is a vault's name.</comment>
+  </data>
+  <data name="SyncApprovalNew_OtherInVault" xml:space="preserve">
+    <value>New item in {0}</value>
+    <comment>{0} is a vault's name.</comment>
+  </data>
+  <data name="SyncApprovalChanged_OtherInVault" xml:space="preserve">
+    <value>Changed item in {0}</value>
+    <comment>{0} is a vault's name.</comment>
   </data>
   <data name="SyncApprovalNew_Other" xml:space="preserve">
     <value>New item</value>
@@ -8730,6 +8757,14 @@ New fingerprint: {2}</value>
     <value>(changed in a part not shown)</value>
     <comment>After a value that reads the same before and after, because only a hidden part of it changed, such as a URL's password or token.</comment>
   </data>
+  <data name="SyncApprovalLeavesOut" xml:space="preserve">
+    <value>(part not shown)</value>
+    <comment>After a value that shows without a part of it, such as a URL's password or token.</comment>
+  </data>
+  <data name="SyncApprovalSpokenLeavesOut" xml:space="preserve">
+    <value>{0}, part not shown</value>
+    <comment>{0} is a spoken setting and its value, which shows without a part such as a URL's password or token.</comment>
+  </data>
   <data name="SyncApprovalSpokenOutOfSight" xml:space="preserve">
     <value>{0}, changed in a part not shown</value>
     <comment>{0} is the spoken change of a value whose only change is in a hidden part, such as a URL's password or token.</comment>
@@ -8755,6 +8790,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
     <value>Authentication</value>
   </data>
+  <data name="SyncApprovalLabel_DatabaseUrl" xml:space="preserve">
+    <value>Database URL</value>
+  </data>
   <data name="SyncApprovalLabel_EntraSignIn" xml:space="preserve">
     <value>Microsoft Entra ID sign-in</value>
   </data>
@@ -8775,6 +8813,23 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalLabel_AuthenticationDatabase" xml:space="preserve">
     <value>Authentication database</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleConnectionType" xml:space="preserve">
+    <value>Connection type</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleServiceName" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleSid" xml:space="preserve">
+    <value>SID</value>
+    <comment>An Oracle database instance's ID; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalLabel_OracleRole" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleNetworkEncryption" xml:space="preserve">
+    <value>Network encryption</value>
+    <comment>Oracle's own encryption, which works without SSL/TLS.</comment>
   </data>
   <data name="SyncApprovalLabel_ReplicaSet" xml:space="preserve">
     <value>Replica set</value>
@@ -8982,6 +9037,41 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalWord_EntraBrowser" xml:space="preserve">
     <value>Browser</value>
   </data>
+  <data name="SyncApprovalWord_OracleServiceName" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="SyncApprovalWord_OracleSid" xml:space="preserve">
+    <value>SID</value>
+    <comment>An Oracle database instance's ID; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleRoleNormal" xml:space="preserve">
+    <value>Normal</value>
+    <comment>An Oracle sign-in with neither the SYSDBA nor the SYSOPER privilege.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleRoleSysDba" xml:space="preserve">
+    <value>SYSDBA</value>
+    <comment>An Oracle privilege; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleRoleSysOper" xml:space="preserve">
+    <value>SYSOPER</value>
+    <comment>An Oracle privilege; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionAccepted" xml:space="preserve">
+    <value>Accepted</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionRequested" xml:space="preserve">
+    <value>Requested</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionRequired" xml:space="preserve">
+    <value>Required</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionRejected" xml:space="preserve">
+    <value>Rejected</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
   <data name="SyncApprovalWord_TunnelKubectl" xml:space="preserve">
     <value>kubectl port-forward</value>
     <comment>A tunnel command's method. kubectl port-forward is the command's name; keep it as is.</comment>
@@ -8999,6 +9089,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_SsmTargetTag" xml:space="preserve">
     <value>Tag</value>
+  </data>
+  <data name="SyncApprovalNotRecognized" xml:space="preserve">
+    <value>"{0}" (not recognized)</value>
+    <comment>{0} is a setting's value as another device sent it, one TablePro has no name for.</comment>
   </data>
   <data name="SyncApprovalNotFromTeam" xml:space="preserve">
     <value>{0} (not used from a team)</value>
@@ -9358,6 +9452,9 @@ New fingerprint: {2}</value>
   <data name="Error_sync_team_key_change_first" xml:space="preserve">
     <value>Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed.</value>
   </data>
+  <data name="Error_sync_name_changed" xml:space="preserve">
+    <value>Their name or email isn't the one you compared words under. Compare the words again.</value>
+  </data>
   <data name="Error_sync_changed" xml:space="preserve">
     <value>This changed while you were deciding. Look again, then choose.</value>
   </data>
@@ -9576,6 +9673,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_sync_team_library_in_conflict" xml:space="preserve">
     <value>This item was changed in two places. Choose which version to keep, then try again.</value>
+  </data>
+  <data name="Error_sync_team_library_needs_approval" xml:space="preserve">
+    <value>This connection isn't on this computer yet, because it needs your approval. Review it first, then restore the version.</value>
   </data>
   <data name="Error_sync_team_library_conversion_stalled" xml:space="preserve">
     <value>The server keeps asking for items that are already encrypted. Ask your server's administrator, then try again.</value>
@@ -10698,6 +10798,10 @@ New fingerprint: {2}</value>
   <data name="TeamCompareWordsMessage" xml:space="preserve">
     <value>Ask {0} to check their own words under Settings &gt; Sync &gt; Team keys &gt; Show my words, then compare them with these.</value>
     <comment>{0} is the member's name.</comment>
+  </data>
+  <data name="TeamComparedAs" xml:space="preserve">
+    <value>You compared words with them as {0}. The server now shows them as {1}. Compare the words again.</value>
+    <comment>{0} is the name and email they were compared under, {1} the ones shown now.</comment>
   </data>
   <data name="TeamWordsDiffered" xml:space="preserve">
     <value>Their words or keys didn't match on one of your devices. This computer won't give them a team key until they do.</value>

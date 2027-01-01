@@ -90,7 +90,7 @@ impl Machine {
         let machine_id = MachineId::derive(&format!("{}\n", random_hex(16))).expect("a machine ID");
         Self {
             name: format!("M17 {label} {}", random_hex(2)),
-            install_id: InstallId::derive(&machine_id, b"501"),
+            install_id: InstallId::derive(&machine_id, b"501", None),
             machine_id,
             dir: tempfile::tempdir().expect("a temporary directory"),
             app,

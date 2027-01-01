@@ -15,7 +15,7 @@ use crate::recovery::{RecoveryKey, blob_aad};
 use crate::state_mac::{StateSnapshot, state_mac, state_mac_input};
 use crate::words::{EFF_LARGE_SHA256, word_indexes, words};
 
-const LABELS: [Label; 32] = [
+const LABELS: [Label; 33] = [
     Label::RecoveryChecksum,
     Label::Identity,
     Label::RecoveryWrap,
@@ -48,6 +48,7 @@ const LABELS: [Label; 32] = [
     Label::LiveChain,
     Label::PresenceKey,
     Label::Presence,
+    Label::LiveDraft,
 ];
 
 #[expect(clippy::too_many_lines, reason = "one case per vector the ADR lists")]

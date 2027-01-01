@@ -1,12 +1,9 @@
-use sha2::{Digest, Sha256};
+use crate::install_scope::name_digest;
 
 // One credential per data folder: a packaged and a development build each run a server, and a token one replaces
 // must not stay valid on the other. The folder is named as Windows compares paths, in any case.
 pub(crate) fn mcp_token_target(prefix: &str, data_folder: &str) -> String {
-    let folder = data_folder.trim_end_matches(['\\', '/']).to_uppercase();
-    let digest = Sha256::digest(folder.as_bytes());
-    let scope: String = digest.iter().take(16).map(|byte| format!("{byte:02x}")).collect();
-    format!("{prefix}/mcp-token/{scope}")
+    format!("{prefix}/mcp-token/{}", name_digest(data_folder))
 }
 
 #[cfg(test)]

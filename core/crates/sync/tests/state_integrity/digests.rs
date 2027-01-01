@@ -10,10 +10,12 @@ use tablepro_records::Kind;
 use tablepro_records::limits::MAX_RECORD_BYTES;
 use tablepro_sync::api::device_store::{DeviceItem, HostDeviceStore};
 use tablepro_sync::api::ids::{ChangeTag, EpochId, KindName, RecordKey, ScopeName};
+use tablepro_sync::api::key_flows::ShownAs;
 use tablepro_sync::api::state::{
-    BaseRow, DeletedHistoryRow, FloorCopy, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow,
-    KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, PendingFlow, Provider, Row, RowKey, SealedFloorRow,
-    SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table, TeamJoinRow, TeamScopeRow, VaultRequestRow,
+    BaseRow, ComparedNameRow, DeletedHistoryRow, FloorCopy, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow,
+    KeyObjectRow, KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, PendingFlow, Provider, Row, RowKey,
+    SealedFloorRow, SealedIdRow, SealedMarkRow, SentRecord, Served, StoppedCause, Table, TeamJoinRow, TeamScopeRow,
+    VaultRequestRow,
 };
 use tablepro_sync::state::integrity::{key_digest, sync_digest};
 use tablepro_sync::state::state_name;
@@ -164,6 +166,13 @@ fn joined() -> Row {
 
 fn scope_rows(team: ScopeName) -> Vec<Row> {
     vec![
+        Row::ComparedName(ComparedNameRow {
+            account: id(4),
+            shown: ShownAs {
+                name: Some("Ana".to_owned()),
+                email: Some("ana@example.com".to_owned()),
+            },
+        }),
         Row::VaultRequest(VaultRequestRow {
             vault: TeamId(Uuid::from_u128(9)),
             epoch: EpochId(Uuid::from_u128(6)),
@@ -180,8 +189,19 @@ fn scope_rows(team: ScopeName) -> Vec<Row> {
     ]
 }
 
-// 0108, 0114, 0152 and 0163: a sealed record's floor, a wire id, the mark, who may hold a version a device joined at, a
-// scope's owning team and name, and a vault asked for frame as every sync table does, after the tables of format 2.
+fn compared_name_frame(name: &str) -> Vec<u8> {
+    [
+        framed(name, 1),
+        value(id(4).0.as_bytes()),
+        value(b"Ana"),
+        value(b"ana@example.com"),
+    ]
+    .concat()
+}
+
+// 0108, 0114, 0152, 0160 and 0163: the name someone was compared under, a sealed record's floor, a wire id, the mark, who
+// may hold a version a device joined at, a scope's owning team and name, and a vault asked for frame as every sync table
+// does, after the tables of format 2.
 #[test]
 fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
     let key = RecordKey::new(ScopeName::Personal, Kind::Connection, "A");
@@ -216,6 +236,7 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
     for table in Table::SYNC {
         let name = table.name();
         match name {
+            "compared_names" => input.extend(compared_name_frame(name)),
             "sealed_floors" => {
                 input.extend(framed(name, 1));
                 input.extend(value(b"personal"));
@@ -272,8 +293,9 @@ fn the_sync_digest_frames_the_tables_added_after_format_2_last_by_name() {
 
     assert_eq!(sync_digest(&rows), sha256(&input));
     assert_eq!(
-        names[names.len() - 7..],
+        names[names.len() - 8..],
         [
+            "compared_names",
             "sealed_floors",
             "sealed_ids",
             "sealed_marks",

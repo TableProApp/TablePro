@@ -55,6 +55,8 @@ pub struct Device {
     pub offline_until: Option<DateTime<Utc>>,
     // The TablePro Sync key device the row holds, as key objects name it; None while it holds none.
     pub key_device: Option<String>,
+    // The row this sign-in is bound to. Another user or install of the same machine has a row of its own (0097, 0166).
+    pub this_device: bool,
 }
 
 impl Device {
@@ -97,6 +99,7 @@ impl From<types::Device> for Device {
             licensed_at: device.licensed_at,
             offline_until: device.offline_until,
             key_device: device.key_device,
+            this_device: false,
         }
     }
 }
@@ -114,6 +117,7 @@ impl From<types::LicensedDevice> for Device {
             licensed_at: Some(device.licensed_at),
             offline_until: device.offline_until,
             key_device: None,
+            this_device: false,
         }
     }
 }
@@ -225,6 +229,7 @@ mod tests {
             licensed_at: Some(now),
             offline_until: Some(now + TimeDelta::days(30)),
             key_device: None,
+            this_device: false,
         };
 
         assert!(device.offline_file_active(now));

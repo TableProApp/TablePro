@@ -209,6 +209,17 @@ impl Entitlement {
         now < self.expires_at
     }
 
+    // How long what the server said last stands without another answer. `exp` comes sooner where a plan ends inside that
+    // time, which takes its features and not what they left here. None while the clock is more than five minutes behind
+    // the answer. A clock held inside the 14 days isn't noticed, as with `exp`.
+    pub fn stands_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        let issued_at = DateTime::from_timestamp(self.claims.iat, 0).filter(|at| *at <= now + NOT_BEFORE_LEEWAY)?;
+        match self.claims.offline {
+            true => Some(self.expires_at),
+            false => Some(issued_at + ONLINE_LIFETIME),
+        }
+    }
+
     // In the entitlement, and in the company server's license when there is one.
     pub fn includes(&self, feature: &str) -> bool {
         self.claims.features.iter().any(|code| code == feature)
@@ -458,6 +469,27 @@ mod tests {
 
         assert!(inside.is_ok(), "{inside:?}");
         assert!(matches!(beyond, Err(EntitlementError::NotYetValid(_))), "{beyond:?}");
+    }
+
+    #[test]
+    fn an_answer_stands_14_days_also_where_a_plan_ends_sooner_and_never_before_it_was_given() {
+        let now = DateTime::from_timestamp(Utc::now().timestamp(), 0).expect("now");
+        let held = |days, offline| {
+            let mut held = claims(now, TimeDelta::days(days), &["team_library"]);
+            held.offline = offline;
+            Entitlement::verify(&sign(&held), &keys(), ISSUER, MACHINE, now).expect("a valid entitlement")
+        };
+        let two_weeks = Some(now + TimeDelta::days(14));
+
+        assert_eq!(held(14, false).stands_until(now), two_weeks);
+        assert_eq!(held(4, false).stands_until(now), two_weeks);
+        assert_eq!(held(4, false).stands_until(now + TimeDelta::days(20)), two_weeks);
+        assert_eq!(held(30, true).stands_until(now), Some(now + TimeDelta::days(30)));
+        assert_eq!(held(14, false).stands_until(now - NOT_BEFORE_LEEWAY), two_weeks);
+        assert_eq!(
+            held(14, false).stands_until(now - NOT_BEFORE_LEEWAY - TimeDelta::seconds(1)),
+            None
+        );
     }
 
     #[test]
