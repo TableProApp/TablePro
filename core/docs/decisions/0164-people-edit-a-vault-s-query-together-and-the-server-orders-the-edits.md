@@ -26,7 +26,7 @@ This record covers the merge, which is the crate `core/crates/live-text`, the en
 - **A device has one batch on its way at a time,** and sends the same bytes again until it is answered. It counts its batches, and the count is sealed in and goes to the server too.
 - **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone but its owner. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
 - **The server looks for a repeat before anything else.** A session's last batch gets its number again, also after a mark. If the server refused the second copy, the text would go in twice. An older count is refused with `live_count_used`, also with the same bytes. So a session never has two batches on their way, and a device that starts again reads the log to its end before it sends the stored batch. It never answers "repeat" for a count it has not numbered, since the device would then wait for a batch that never comes.
-- **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET. With no stream the app polls.
+- **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET, and so does an event the device can't read. With no stream the app polls. A sign-in has one stream, so the app opens it again to follow another query, and then with a DPoP proof.
 
 ### When something goes out
 
@@ -83,6 +83,8 @@ The server refuses the second kind before it gives a number. The core has the sa
   3. The new session joins at the newest snapshot and reads as far. What the old one still has as typing goes in as an edit.
 
   If the old session can't read that far, or the log has ended, it is as in [When a log ends](#when-a-log-ends). One that came from the draft file asks the person in more cases ([The draft on the device](#the-draft-on-the-device)).
+- **A refusal this build doesn't know counts as one about the batch only if it names the batch's count.** The server used the count up then. Any other is "later", since the same bytes may still get a number.
+- **A live call's 429 holds back no other call of the sign-in.** It is often about one query, such as too many cursor messages.
 - **A mark that came too soon is dropped,** and never counts as one of the two. Otherwise no typing could go out until the server takes the mark, up to 10 seconds. The next mark is a new one. If the server had numbered it after all, it comes in under this session with a count the device no longer waits for. It moves the window as anyone's mark does, and has no text that could be there twice. A batch written before it comes back and is built again.
 
 ### Marks and snapshots

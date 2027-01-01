@@ -14,6 +14,7 @@ use super::key_flows::VaultMaker;
 use super::scopes::{LibraryState, Role, ScopesAnswer};
 use super::team_encryption::TeamRiskDevice;
 use super::vaults::{TeamVaults, Vault, VaultRefusal};
+use crate::live::Follow;
 
 // What both providers do under the engine (0054, Transports): pull a page from a cursor and push a batch, with an
 // answer per change. The service transport speaks `/v2/sync` over the generated client; the CloudKit one maps these to
@@ -57,9 +58,14 @@ pub trait ServiceTransport: Transport {
     async fn rows_with_key_devices(&self) -> Result<Vec<RowKeyDevice>, TransportError>;
 
     // `GET /v2/sync/events` (0159), once its first comment came. The time given runs from the request, with the token
-    // already in hand.
-    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
-        let _ = first_comment_within;
+    // already in hand. With `follow`, it also has the batches and cursor messages of those queries (0164). A sign-in
+    // has one stream, so to follow another query is to open it again.
+    async fn events(
+        &self,
+        first_comment_within: Duration,
+        follow: Option<Follow>,
+    ) -> Result<Box<dyn EventStream>, NoStream> {
+        let _ = (first_comment_within, follow);
         Err(NoStream::Refused(TransportError::NotFound))
     }
 

@@ -875,6 +875,7 @@ pub(crate) fn test_roster(
         stopped: Vec::new(),
         approved: None,
         library: None,
+        live_editing: false,
         team: None,
         name: None,
     };

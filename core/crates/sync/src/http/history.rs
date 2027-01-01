@@ -11,7 +11,7 @@ use crate::api::history::KeptCopy;
 use crate::api::ids::{DeviceRowId, ScopeName};
 
 // RFC 3986's unreserved characters stay, so a UUID goes as it is written.
-const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+pub(super) const SEGMENT: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
 
 pub(super) fn path(vault: TeamId, kind: Kind, id: &str) -> String {
     format!(

@@ -1,18 +1,22 @@
-// `GET /v2/sync/events` (0159): a stream that says which scope moved, never what changed in it.
+// `GET /v2/sync/events` (0159): a stream that says which scope moved, never what changed in it. Only the
+// queries it follows come with their batches.
 
 use async_trait::async_trait;
 
 use super::ids::ScopeName;
 use super::transport::TransportError;
+use crate::live::LiveEvent;
 
 // The capability a server lists to a sign-in that may open the stream.
 pub const EVENTS: &str = "events";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ServerEvent {
     // The server is still there. One opens the stream and one comes every 15 seconds.
     Comment,
     Changed(ScopeName),
+    // Of a query the stream follows (0164).
+    Live(Box<LiveEvent>),
     Closed(CloseReason),
 }
 

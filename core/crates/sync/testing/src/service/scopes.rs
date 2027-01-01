@@ -23,6 +23,7 @@ use tablepro_sync::api::transport::{
     RowKeyDevice, ServiceTransport, StepUpChallenge, Transport, TransportError,
 };
 use tablepro_sync::api::vaults::{TeamVaults, Vault, VaultPerson, VaultRefusal};
+use tablepro_sync::live::Follow;
 
 use super::{
     Approval, FakeClient, ScopeData, ScopeOwner, State, StoredRecord, Team, begin_sealing, keep, planted, sealed,
@@ -147,6 +148,7 @@ impl FakeClient {
             rotation_due,
             members,
             stopped,
+            live_editing: false,
             library: match scope {
                 ScopeName::Team(team) if state.sealed_library => {
                     state.teams.get(&team).and_then(|data| Some((data.library?, data)))
@@ -418,7 +420,13 @@ impl ServiceTransport for FakeClient {
         })
     }
 
-    async fn events(&self, first_comment_within: Duration) -> Result<Box<dyn EventStream>, NoStream> {
+    async fn events(
+        &self,
+        first_comment_within: Duration,
+        follow: Option<Follow>,
+    ) -> Result<Box<dyn EventStream>, NoStream> {
+        // This server has no live editing.
+        let _ = follow;
         self.open_events(first_comment_within).await
     }
 

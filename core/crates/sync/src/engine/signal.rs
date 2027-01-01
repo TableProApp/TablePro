@@ -371,7 +371,7 @@ impl Listener {
 
     // One stream from its request to its end, and whether it held long enough to count as one that works.
     async fn hear(&self) -> (Ended, bool) {
-        let mut stream = match self.transport.events(FIRST_COMMENT).await {
+        let mut stream = match self.transport.events(FIRST_COMMENT, None).await {
             Ok(stream) => stream,
             Err(none) => return (Ended::NotOpened(none), false),
         };
@@ -381,7 +381,7 @@ impl Listener {
         self.signal.ask(opened, opened);
         let ended = loop {
             match self.next(stream.as_mut()).await {
-                Some(ServerEvent::Comment) => {}
+                Some(ServerEvent::Comment | ServerEvent::Live(_)) => {}
                 Some(ServerEvent::Changed(scope)) => {
                     if scope != ScopeName::History || self.signal.0.gate.borrow().history {
                         let now = Instant::now();
