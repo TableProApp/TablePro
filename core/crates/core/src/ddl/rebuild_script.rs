@@ -60,6 +60,16 @@ pub(crate) fn sync_statements(sync: &[SyncStep], guard: ScriptGuard) -> Vec<Stri
     }
 }
 
+/// The same statements for each step by itself, to read beside its table.
+pub(crate) fn step_statements(sync: &[SyncStep], guard: ScriptGuard) -> Vec<Vec<String>> {
+    match guard {
+        ScriptGuard::StatementsAlone => left_to_the_person(sync),
+        ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::Transaction { .. } => {
+            sync.iter().map(|step| plain(&[&step.plan])).collect()
+        }
+    }
+}
+
 /// Whether the plans of a sync need their script to check itself.
 pub(crate) fn is_noted<'a>(plans: impl IntoIterator<Item = &'a DdlPlan>) -> bool {
     plans

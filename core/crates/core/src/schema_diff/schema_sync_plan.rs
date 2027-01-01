@@ -1,7 +1,9 @@
 use thiserror::Error;
 
 use crate::ddl::ddl_plan;
-use crate::ddl::{BuildDdlError, ChangeReview, DdlDialect, DdlPlan, ScriptGuard, is_noted, sync_statements};
+use crate::ddl::{
+    BuildDdlError, ChangeReview, DdlDialect, DdlPlan, ScriptGuard, is_noted, step_statements, sync_statements,
+};
 use crate::meta::TableRef;
 use crate::write_ledger::WriteAtomicity;
 
@@ -97,6 +99,15 @@ impl SchemaSyncPlan {
             ScriptGuard::Transaction { open, close } => format!("{open}\n\n{statements}\n\n{close}"),
             ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::StatementsAlone => statements,
         }
+    }
+
+    /// What `script` does for each step, without the checks and the
+    /// transaction around them.
+    pub fn step_scripts(&self, ddl: &dyn DdlDialect) -> Vec<String> {
+        step_statements(&self.steps, ddl.script_guard())
+            .iter()
+            .map(|statements| ddl_plan::script(statements.iter().map(String::as_str)))
+            .collect()
     }
 
     /// Whether the script undoes all of itself when a statement fails.

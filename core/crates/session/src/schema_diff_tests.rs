@@ -267,6 +267,7 @@ async fn a_read_only_target_gets_a_plan() {
     );
     let actions: Vec<SyncAction> = compared.plan.steps.iter().map(|step| step.action).collect();
     assert_eq!(actions, [SyncAction::Drop, SyncAction::Alter, SyncAction::Create]);
+    assert_eq!(compared.step_scripts.join("\n\n"), compared.script);
     assert!(!compared.script.contains("staging"));
 }
 

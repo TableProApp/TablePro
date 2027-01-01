@@ -161,11 +161,11 @@ public enum SyncAction
     AddForeignKeys,
 }
 
-// Statements are there to be read. Only the comparison's Script runs them safely (docs/interop.md).
+// A step's Script is there to be read. Only the comparison's Script runs them safely (docs/interop.md).
 public sealed record SyncStep(
     TableName Table,
     SyncAction Action,
-    IReadOnlyList<string> Statements,
+    string Script,
     IReadOnlyList<DestructiveChange> Destructive,
     long Operations);
 

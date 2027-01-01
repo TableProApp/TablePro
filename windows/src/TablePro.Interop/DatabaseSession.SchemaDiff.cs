@@ -130,7 +130,7 @@ public sealed partial class DatabaseSession
             Native.SyncActionTag.AddForeignKeys => SyncAction.AddForeignKeys,
             _ => throw new ArgumentOutOfRangeException(nameof(step), step.Action, "Unknown sync action."),
         },
-        step.Statements,
+        step.Script,
         [.. step.Destructive.Select(Designer.Destructive)],
         checked((long)step.Operations));
 

@@ -180,7 +180,8 @@ pub enum SyncActionTag {
 pub struct SyncStepInfo {
     pub table: TableName,
     pub action: SyncActionTag,
-    pub statements: Vec<String>,
+    /// What the script does for this step, to read beside its table.
+    pub script: String,
     pub destructive: Vec<DestructiveChangeTag>,
     pub operations: u64,
 }
@@ -260,7 +261,13 @@ impl SchemaComparisonResult {
         let requires_confirmation = comparison.plan.requires_confirmation(ddl_writes);
         Self {
             tables: comparison.diff.tables.iter().map(TableDiffSummary::from).collect(),
-            steps: comparison.plan.steps.iter().map(SyncStepInfo::from).collect(),
+            steps: comparison
+                .plan
+                .steps
+                .iter()
+                .zip(comparison.step_scripts)
+                .map(|(step, script)| SyncStepInfo::new(step, script))
+                .collect(),
             refused: comparison
                 .plan
                 .refused
@@ -288,8 +295,8 @@ impl From<&TableDiff> for TableDiffSummary {
     }
 }
 
-impl From<&SyncStep> for SyncStepInfo {
-    fn from(step: &SyncStep) -> Self {
+impl SyncStepInfo {
+    fn new(step: &SyncStep, script: String) -> Self {
         Self {
             table: step.table.clone().into(),
             action: match step.action {
@@ -299,7 +306,7 @@ impl From<&SyncStep> for SyncStepInfo {
                 SyncAction::Create => SyncActionTag::Create,
                 SyncAction::AddForeignKeys => SyncActionTag::AddForeignKeys,
             },
-            statements: step.review.statements.clone(),
+            script,
             destructive: step.review.destructive.iter().map(destructive_tag).collect(),
             operations: step.review.operations as u64,
         }

@@ -484,6 +484,8 @@ public sealed partial class QueryTabView
 
     void IQueryTabView.ShowRefused() => Results.ShowError(Strings.Get("Error_driver_read_only"));
 
+    void IQueryTabView.ShowScriptNeedsNoTransaction() => Results.ShowError(Strings.Get("ScriptNeedsNoTransaction"));
+
     void IQueryTabView.ShowScriptUndone() => StatusText.Text = Strings.Get("ScriptUndone");
 
     void IQueryTabView.ShowSessionLost(SessionLoss loss) => Results.ShowError(SessionLossText.Stopped(loss));

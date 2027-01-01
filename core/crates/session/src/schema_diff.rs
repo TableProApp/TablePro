@@ -41,6 +41,8 @@ pub struct SchemaComparison {
     pub plan: SchemaSyncPlan,
     /// The plan as one script for the target's engine.
     pub script: String,
+    /// What that script does for each step of the plan.
+    pub step_scripts: Vec<String>,
     /// Whether that script undoes all of itself when a statement fails.
     pub script_undoes_itself: bool,
 }
@@ -149,6 +151,7 @@ pub async fn compare_schemas(
     let plan = plan_schema_sync(&diff, ddl);
     Ok(SchemaComparison {
         script: plan.script(ddl),
+        step_scripts: plan.step_scripts(ddl),
         script_undoes_itself: plan.script_undoes_itself(ddl),
         diff,
         plan,

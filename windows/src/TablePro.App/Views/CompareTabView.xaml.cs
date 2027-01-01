@@ -376,7 +376,7 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
             DetailPanel.Children.Add(Heading(Strings.Get("CompareSectionStatements"), AutomationHeadingLevel.Level3));
             var text = new TextBox
             {
-                Text = string.Join("\n\n", row.Steps.SelectMany(step => step.Statements)),
+                Text = string.Join("\n\n", row.Steps.Select(step => step.Script)),
                 AcceptsReturn = true,
                 IsReadOnly = true,
                 IsSpellCheckEnabled = false,

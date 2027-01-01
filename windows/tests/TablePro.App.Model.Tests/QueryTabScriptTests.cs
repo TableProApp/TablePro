@@ -367,6 +367,25 @@ public sealed class QueryTabScriptTests
         Assert.DoesNotContain("script undone", _view.Shown);
     }
 
+    [Theory]
+    [InlineData("PRAGMA foreign_keys = OFF;BEGIN;COMMIT;PRAGMA foreign_keys = ON")]
+    [InlineData("SET XACT_ABORT ON;\n\nBEGIN TRY\n\nBEGIN TRANSACTION;\n\nEND CATCH;")]
+    public async Task AComparesScriptIsNotSentIntoAnOpenTransaction(string script)
+    {
+        _view.WholeText = "insert into t values (1);select 1";
+        _session.Scripted = (_, _) => new FakeScriptRun([FakeScriptRun.Finished(TransactionState.InTransaction)]);
+        var tab = ComparesTab();
+        await tab.RunAsync();
+
+        _view.WholeText = script;
+        await tab.RunAsync();
+
+        Assert.Single(Assert.Single(_session.Editors).Scripts);
+        Assert.Contains("transaction open", _view.Shown);
+        Assert.DoesNotContain("script undone", _view.Shown);
+        Assert.Equal(TransactionState.InTransaction, tab.Transaction);
+    }
+
     private QueryTab ComparesTab() => new(
         "Query 1", _session, _view, _results, DataModel.Relational, () => _settings, _history, resultEdits: _edits, stopsAtError: true);
 

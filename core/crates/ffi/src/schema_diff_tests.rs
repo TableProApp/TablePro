@@ -65,6 +65,7 @@ fn empty_comparison_reports_no_changes() {
         diff: tablepro_core::schema_diff::SchemaDiff::default(),
         plan: tablepro_core::schema_diff::SchemaSyncPlan::default(),
         script: String::new(),
+        step_scripts: Vec::new(),
         script_undoes_itself: false,
     };
     let result = SchemaComparisonResult::from_comparison(comparison, tablepro_core::WriteAtomicity::Transactional);
@@ -148,10 +149,10 @@ fn a_step_says_which_table_goes() {
         plan,
     };
 
-    let info = SyncStepInfo::from(&step);
+    let info = SyncStepInfo::new(&step, "-- DROP TABLE public.old;".to_owned());
 
     assert_eq!(info.action, SyncActionTag::Drop);
-    assert_eq!(info.statements, ["DROP TABLE public.old"]);
+    assert_eq!(info.script, "-- DROP TABLE public.old;");
     assert_eq!(
         info.destructive,
         [DestructiveChangeTag::DropTable {

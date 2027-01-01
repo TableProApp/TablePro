@@ -39,6 +39,9 @@ public interface IQueryTabView
     // The script stopped halfway and the tab rolled it back.
     void ShowScriptUndone();
 
+    // The script was not sent: its own rollback would take the person's open transaction along.
+    void ShowScriptNeedsNoTransaction();
+
     // The run was not sent, since what the tab had set up went with its connection.
     void ShowSessionLost(SessionLoss loss);
 
@@ -116,6 +119,9 @@ public sealed partial class QueryTab : IWorkspaceTab
 {
     // How the core writes it around a SQLite table change (core/crates/core/src/ddl/rebuild_script.rs).
     private const string ForeignKeysOff = "PRAGMA foreign_keys = OFF";
+
+    // How a compare's script for SQL Server begins (core/crates/drivers/mssql/src/ddl.rs).
+    private const string UndoesItself = "SET XACT_ABORT ON";
 
     // What File, Open file takes as SQL, as the picker lists them.
     private static readonly string[] SqlExtensions = [".sql", ".psql", ".pgsql"];
@@ -430,6 +436,12 @@ public sealed partial class QueryTab : IWorkspaceTab
         }
 
         var selected = _view.SelectedText;
+        if (RollsBackTheOpenTransaction(string.IsNullOrWhiteSpace(selected) ? _view.DocumentText : selected))
+        {
+            _view.ShowScriptNeedsNoTransaction();
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(selected))
         {
             await RunTypedAsync(selected, _view.SelectedTextStart).ConfigureAwait(true);
@@ -1031,6 +1043,10 @@ public sealed partial class QueryTab : IWorkspaceTab
         _scriptRun?.Dispose();
         _scriptRun = null;
     }
+
+    private bool RollsBackTheOpenTransaction(string text) =>
+        _stopsAtError && WorkspaceNotices.Holds(Transaction)
+        && (text.Contains(ForeignKeysOff, StringComparison.Ordinal) || text.Contains(UndoesItself, StringComparison.Ordinal));
 
     // Each batch is judged on its own, as the Linux app judges the batches it sends: Read-Only keeps the writes back
     // and runs the rest, and nothing is opened for a script it keeps back whole.
