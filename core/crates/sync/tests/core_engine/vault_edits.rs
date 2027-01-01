@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use tablepro_keys::encoding::{TeamId, random_uuid};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, ShownAs, TeamFlows};
+use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::team_library::{TeamLibraryControl, UnsentState};
 use tablepro_sync_testing::FakeServer;
@@ -12,6 +12,7 @@ use tablepro_sync_testing::FakeServer;
 use super::device::Device;
 use super::harness::new_account;
 use super::team_library_sealed::{FIRST, SECOND, id, joined, publish, query, sql, v};
+use super::vaults::mina;
 
 struct Shared {
     server: Arc<FakeServer>,
@@ -26,7 +27,7 @@ async fn compare(device: &Device, with: &Device) {
     let shown = device.keys.fingerprint(with.account).await.unwrap();
     device
         .keys
-        .words_compared(with.account, shown.ik, ShownAs::default())
+        .words_compared(with.account, shown.ik, mina())
         .await
         .unwrap();
 }
@@ -48,11 +49,16 @@ async fn shared() -> Shared {
     maker.pass().await;
     compare(&maker, &owner).await;
     compare(&maker, &editor).await;
-    let vault = maker.sync.make_vault(team, "Payments".to_owned()).await.unwrap().id;
+    let vault = maker
+        .sync
+        .make_vault(team, "Payments".to_owned(), Some(mina()))
+        .await
+        .unwrap()
+        .id;
     maker.pass().await;
     maker
         .sync
-        .put_vault_person(vault, editor.account, Role::Editor, ShownAs::default())
+        .put_vault_person(vault, editor.account, Role::Editor, mina())
         .await
         .unwrap();
     maker.pass().await;
@@ -160,7 +166,7 @@ async fn an_unsent_edit_goes_up_once_its_author_is_back_in_the_vault() {
         shared
             .maker
             .sync
-            .put_vault_person(vault, editor.account, Role::Editor, ShownAs::default())
+            .put_vault_person(vault, editor.account, Role::Editor, mina())
             .await
             .unwrap();
         for device in [&shared.maker, editor, &shared.maker, editor, &shared.owner] {

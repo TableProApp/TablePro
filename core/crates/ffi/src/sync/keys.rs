@@ -115,6 +115,14 @@ pub struct ShownAsInfo {
     pub email: Option<String>,
 }
 
+// The app says whom the person compared before only when it isn't who it shows now.
+fn only_another_name(fingerprint: &mut Fingerprint, shown_as: Option<&ShownAs>) {
+    fingerprint.compared_as = fingerprint
+        .compared_as
+        .take()
+        .filter(|name| shown_as.is_some_and(|shown| !name.same_person(shown)));
+}
+
 impl From<ShownAsInfo> for ShownAs {
     fn from(shown: ShownAsInfo) -> Self {
         Self {
@@ -554,6 +562,8 @@ pub enum VaultKeyWaitInfo {
     OwnerWordsDiffer { owner: VaultPersonInfo },
     // The vault lacks the Owner's newest certificate, which the server or the Owner's app brings.
     OwnerKeys { owner: VaultPersonInfo },
+    // Nobody can say who owns the team yet. The person asks again once the list names them: `request_vault_key`.
+    OwnerUnknown,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -662,6 +672,7 @@ pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: Ac
                 VaultKeyWait::OwnerKeysChanged { owner } => VaultKeyWaitInfo::OwnerKeysChanged { owner: person(owner) },
                 VaultKeyWait::OwnerWordsDiffer { owner } => VaultKeyWaitInfo::OwnerWordsDiffer { owner: person(owner) },
                 VaultKeyWait::OwnerKeys { owner } => VaultKeyWaitInfo::OwnerKeys { owner: person(owner) },
+                VaultKeyWait::OwnerUnknown => VaultKeyWaitInfo::OwnerUnknown,
             },
         },
         VaultKey::Unconfirmed { ends: how } => VaultKeyInfo::Unconfirmed { ends: ends(how) },
@@ -867,9 +878,7 @@ impl SyncService {
         let (account, shown_as) = (account_arg(&account)?, shown_as.map(ShownAs::from));
         self.on_keys(move |keys| async move {
             let mut fingerprint = keys.fingerprint(account).await?;
-            fingerprint.compared_as = fingerprint
-                .compared_as
-                .filter(|name| shown_as.is_some_and(|shown| !name.same_person(&shown)));
+            only_another_name(&mut fingerprint, shown_as.as_ref());
             Ok(FingerprintInfo::from(fingerprint))
         })
         .await
@@ -905,10 +914,20 @@ impl SyncService {
     }
 
     // The pinned and the offered identity of an account under a key-change alert, to compare.
-    pub async fn account_key_change(&self, account: String) -> Result<Option<KeyChangeInfo>, CoreError> {
-        let account = account_arg(&account)?;
-        self.on_keys(move |keys| async move { Ok(keys.key_change(account).await?.map(KeyChangeInfo::from)) })
-            .await
+    // `pinned` says whom the person compared before when that isn't `shown_as`.
+    pub async fn account_key_change(
+        &self,
+        account: String,
+        shown_as: Option<ShownAsInfo>,
+    ) -> Result<Option<KeyChangeInfo>, CoreError> {
+        let (account, shown_as) = (account_arg(&account)?, shown_as.map(ShownAs::from));
+        self.on_keys(move |keys| async move {
+            Ok(keys.key_change(account).await?.map(|mut change| {
+                only_another_name(&mut change.pinned, shown_as.as_ref());
+                KeyChangeInfo::from(change)
+            }))
+        })
+        .await
     }
 
     // `offered_ik` is the one `account_key_change` showed, as base64url. Accepting without comparing is recorded as
@@ -1182,11 +1201,17 @@ impl SyncService {
     }
 
     // Asks this device to start the vault's key. It remembers that until the key is there or someone else may start it.
-    pub async fn request_vault_key(&self, vault: String) -> Result<VaultKeyInfo, CoreError> {
+    // `owner` as `make_vault` takes it. Called again once the words match where `CompareOwner`, `OwnerKeysChanged` or
+    // `OwnerWordsDiffer` asked for them: a comparison made elsewhere says nothing of who the Owner is.
+    pub async fn request_vault_key(
+        &self,
+        vault: String,
+        owner: Option<ShownAsInfo>,
+    ) -> Result<VaultKeyInfo, CoreError> {
         let vault = team_arg(&vault)?;
         let account = self.names_account();
         self.on_engine(move |engine| async move {
-            let key = engine.keys.request_vault_key(vault).await?;
+            let key = engine.keys.request_vault_key(vault, owner.map(Into::into)).await?;
             let names = engine.names(account.as_ref(), &[vault]).await;
             Ok(vault_key_info(key, vault, &names, engine.keys.account()))
         })

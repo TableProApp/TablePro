@@ -59,9 +59,9 @@ impl TeamFlows for KeyService {
         self.create_team(team).await
     }
 
-    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
+    async fn request_vault_key(&self, vault: TeamId, owner: Option<ShownAs>) -> Result<VaultKey, SyncError> {
         let _serial = self.serialized().await;
-        self.request_key(vault).await
+        self.request_key(vault, owner).await
     }
 
     async fn starts_vault_key(&self, vault: TeamId) -> Result<bool, SyncError> {

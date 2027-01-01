@@ -89,8 +89,14 @@ fn digest(version: &ItemVersion) -> [u8; 32] {
     digest.unwrap()
 }
 
+async fn current(device: &Device, world: &World, item: &TeamItemRef) -> Option<String> {
+    let history = device.sync.item_versions(world.team, item).await;
+    history.ok().and_then(|history| history.current_digest)
+}
+
 async fn restore(device: &Device, world: &World, digest: [u8; 32]) -> Result<TeamPublish, SyncError> {
-    device.sync.restore_version(world.team, &users(), digest).await
+    let current = current(device, world, &users()).await;
+    device.sync.restore_version(world.team, &users(), digest, current).await
 }
 
 fn served(world: &World) -> Vec<KeptCopy> {
@@ -286,10 +292,11 @@ async fn a_query_whose_folder_is_gone_comes_back_at_the_top() {
         panic!("{kept:?}")
     };
     assert_eq!(fields["folder_client_id"], id(FOLDER));
+    let current = current(&world.editor, &world, &orders).await;
     let restored = world
         .editor
         .sync
-        .restore_version(world.team, &orders, *digest)
+        .restore_version(world.team, &orders, *digest, current)
         .await
         .unwrap();
 
@@ -331,10 +338,11 @@ async fn a_connection_back_at_its_old_address_doesn_t_take_the_new_one_s_passwor
         panic!("{kept:?}")
     };
     assert_eq!(fields["port"], 5432);
+    let current = current(&world.owner, &world, &connection_ref).await;
     let restored = world
         .owner
         .sync
-        .restore_version(world.team, &connection_ref, *digest)
+        .restore_version(world.team, &connection_ref, *digest, current)
         .await
         .unwrap();
 
@@ -522,6 +530,40 @@ async fn a_restore_brings_back_what_was_shown_or_nothing() {
     assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 3"));
 }
 
+// Edited, deleted or brought back by a colleague since the person looked.
+#[tokio::test]
+async fn a_restore_replaces_the_copy_that_was_shown_or_nothing() {
+    let world = world().await;
+    edit(&world.editor, &world, "select 2").await;
+    let first = digest(&versions(&world.editor, &world).await[0]);
+    let over = async |current| {
+        let editor = &world.editor.sync;
+        editor.restore_version(world.team, &users(), first, current).await
+    };
+
+    let seen = current(&world.editor, &world, &users()).await;
+    world.owner.pass().await;
+    edit(&world.owner, &world, "select 3").await;
+    assert_eq!(over(seen).await.unwrap_err().code(), "sync.changed");
+    assert_eq!(sql(&world.editor, world.team, FIRST).as_deref(), Some("select 3"));
+
+    let seen = current(&world.editor, &world, &users()).await;
+    delete(&world.owner, &world).await;
+    assert_eq!(over(seen).await.unwrap_err().code(), "sync.changed");
+    assert_eq!(sql(&world.editor, world.team, FIRST), None);
+
+    let seen = current(&world.editor, &world, &users()).await;
+    assert_eq!(seen, None);
+    restore(&world.owner, &world, first).await.unwrap();
+    edit(&world.owner, &world, "select 4").await;
+    assert_eq!(over(seen).await.unwrap_err().code(), "sync.changed");
+    assert!(matches!(world.open(FIRST).await.2, RecordBody::Fields(fields) if fields["query"] == "select 4"));
+
+    let seen = current(&world.editor, &world, &users()).await;
+    assert_eq!(over(seen).await.unwrap().problem, None);
+    assert!(matches!(world.open(FIRST).await.2, RecordBody::Fields(fields) if fields["query"] == "select 1"));
+}
+
 // What no device can tell: the server says who wrote a copy and when, and nothing sealed contradicts it. It can leave
 // versions out too.
 #[tokio::test]
@@ -676,10 +718,11 @@ async fn try_restore_shop(world: &World, name: &str, port: u16) -> Result<TeamPu
         }
         _ => None,
     });
+    let current = current(&world.editor, world, &shop()).await;
     world
         .editor
         .sync
-        .restore_version(world.team, &shop(), chosen.unwrap())
+        .restore_version(world.team, &shop(), chosen.unwrap(), current)
         .await
 }
 

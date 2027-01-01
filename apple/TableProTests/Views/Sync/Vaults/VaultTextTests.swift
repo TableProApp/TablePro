@@ -43,6 +43,7 @@ struct VaultTextTests {
         .keysChanged(person: ana), .wordsDiffer(person: ana),
         .starting(wait: .pass), .starting(wait: .compareOwner(owner: mina)), .starting(wait: .ownerKeysChanged(owner: mina)),
         .starting(wait: .ownerWordsDiffer(owner: mina)), .starting(wait: .ownerKeys(owner: mina)),
+        .starting(wait: .ownerUnknown),
     ] + ends.flatMap { [.unconfirmed(ends: $0), .refused(ends: $0), .held(newcomersWait: $0)] }
 
     private static func reader(_ role: TeamRoleTag) -> VaultKeyReader {
@@ -77,6 +78,7 @@ struct VaultTextTests {
         #expect(action(.noKey(by: Self.bo), .admin) == nil)
         #expect(action(.starting(wait: .compareOwner(owner: Self.mina)), .admin) == .compare(account: "mina"))
         #expect(action(.starting(wait: .ownerKeysChanged(owner: Self.mina)), .admin) == .compare(account: "mina", keysChanged: true))
+        #expect(action(.starting(wait: .ownerUnknown), .admin) == .start)
         #expect(action(.unconfirmed(ends: .confirm(person: Self.you, by: [Self.mina])), .editor) == .showMyWords)
         #expect(action(.held(newcomersWait: .confirm(person: Self.mina, by: [Self.you])), .admin) == .compare(account: "mina"))
         #expect(action(.unconfirmed(ends: .confirm(person: Self.mina, by: [Self.bo])), .editor) == nil)

@@ -53,7 +53,7 @@ impl ServiceSync {
     pub(super) async fn publish(
         &self,
         team: TeamId,
-        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, TeamLibraryError> + Send,
+        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, SyncError> + Send,
         secrets: &[TeamConnection],
     ) -> Result<TeamPublish, SyncError> {
         let scope = ScopeName::Team(team);
@@ -79,7 +79,7 @@ impl ServiceSync {
     async fn publish_named(
         &self,
         scope: ScopeName,
-        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, TeamLibraryError> + Send,
+        plan: impl FnOnce(&TeamView<'_>) -> Result<Plan, SyncError> + Send,
         secrets: &[TeamConnection],
     ) -> Result<TeamPublish, SyncError> {
         let shown = self.team_items(scope).await?;

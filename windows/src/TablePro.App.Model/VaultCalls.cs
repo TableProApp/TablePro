@@ -7,7 +7,8 @@ public interface IVaultCalls
 {
     Task<TeamVaultList> GetTeamVaultsAsync(string team);
 
-    Task<string> MakeVaultAsync(string team, string name);
+    // owner as shown here, who gets the vault's key too. Null when the list didn't load.
+    Task<string> MakeVaultAsync(string team, string name, VaultPerson? owner);
 
     Task RenameVaultAsync(string vault, string name);
 
@@ -23,5 +24,5 @@ public interface IVaultCalls
 
     Task<VaultKey?> GetVaultKeyAsync(string vault);
 
-    Task<VaultKey> RequestVaultKeyAsync(string vault);
+    Task<VaultKey> RequestVaultKeyAsync(string vault, VaultPerson? owner);
 }

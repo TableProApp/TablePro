@@ -72,6 +72,8 @@ pub struct ItemHistoryInfo {
     // The item as the vault has it. `team_library` has this computer's copy, which keeps the old value of one that waits
     // for approval or was refused here. None once the item is deleted.
     pub current: Option<TeamLibraryItemInfo>,
+    // What `restore_item_version` takes as `current_digest`. None when `current` is.
+    pub current_digest: Option<String>,
     // This computer has an edit of the item that the vault doesn't have yet. A restore takes its place, so the app says so
     // before it asks.
     pub unsent_edit: bool,
@@ -173,6 +175,7 @@ impl SyncService {
             };
             Ok(ItemHistoryInfo {
                 current: history.current.map(|fields| item_of(&item, fields, drivers)),
+                current_digest: history.current_digest,
                 unsent_edit: history.unsent_edit,
                 versions: history
                     .versions
@@ -186,18 +189,24 @@ impl SyncService {
 
     // Writes the version over the copy the vault has now, or brings a deleted item back, and answers as any edit does. No
     // `edits` means the vault already has it like this, though this computer can hold another value in review. A value in
-    // review that the version changes for everyone is answered by it. `digest` is the version's as it was shown;
-    // `sync.changed` when the server doesn't have it any more. `sync.team_library.needs_approval` for a connection this
-    // computer never took, as it waits for approval or was refused: it is in `approvals` then, and is decided first.
+    // review that the version changes for everyone is answered by it. `digest` is the version's as it was shown, and
+    // `current_digest` the one shown with it: `sync.changed` when the server doesn't have that version any more, or the
+    // vault has another copy by now. Then read `item_versions` again and ask again. `sync.team_library.needs_approval`
+    // for a connection this computer never took, as it waits for approval or was refused: it is in `approvals` then, and
+    // is decided first.
     pub async fn restore_item_version(
         &self,
         vault: String,
         item: TeamLibraryItemRef,
         digest: String,
+        current_digest: Option<String>,
     ) -> Result<TeamPublishInfo, CoreError> {
         let (vault, digest) = (team_arg(&vault)?, digest_arg(&digest)?);
         self.on_engine(move |engine| async move {
-            let published = engine.sync.restore_version(vault, &item_ref(item), digest).await?;
+            let published = engine
+                .sync
+                .restore_version(vault, &item_ref(item), digest, current_digest)
+                .await?;
             Ok(publish_info(published))
         })
         .await
