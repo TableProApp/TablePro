@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 use tablepro_core::{ConfigError, TlsMode};
 
-use crate::{ConnectionStore, EngineNames, SavedConnection, StoragePaths};
+use crate::{ConnectionStore, EngineNames, LibraryChange, SavedConnection, StoragePaths};
 
 const ID: uuid::Uuid = uuid::Uuid::from_u128(7);
 
@@ -470,4 +470,91 @@ fn a_mongodb_mechanism_no_driver_here_has_is_refused() {
     );
     assert_eq!(signs_in("SCRAM-SHA-256").refused_sign_in(), None);
     assert_eq!(signs_in("SCRAM-SHA-256").refused_without_password(), None);
+}
+
+// Until then the record says TLS in a place the Mac does not look, and the Mac connects without it.
+#[test]
+fn the_first_edit_of_a_record_without_the_mac_s_field_writes_it() {
+    let edits: [(&str, fn(&mut SavedConnection)); 4] = [
+        ("name", |saved| saved.name = "Store".to_owned()),
+        ("host", |saved| saved.host = "other".to_owned()),
+        ("port", |saved| saved.port = 9999),
+        ("user", |saved| saved.username = "reader".to_owned()),
+    ];
+    for (driver, field_name, named) in [
+        ("etcd", "etcdTlsMode", "Required"),
+        ("kafka", "kafkaSecurityProtocol", "SASL_SSL"),
+    ] {
+        for (edit, change) in edits {
+            let dir = tempfile::tempdir().unwrap();
+            let store = synced_store(&dir, &record(driver, "server", 9092, "require", json!({})));
+            let read = store.load_blocking().unwrap()[0].clone();
+            let mut form = read.clone();
+            change(&mut form);
+
+            let changed = store.update_blocking(ID, change).unwrap().unwrap();
+            let other = tempfile::tempdir().unwrap();
+            let by_form = synced_store(&other, &read);
+            by_form.save_form_blocking(form, None).unwrap();
+
+            assert_eq!((read.tls.mode, field(&read, field_name)), (TlsMode::Require, None));
+            for changed in [&changed, &by_form.load_blocking().unwrap()[0]] {
+                assert_eq!(field(changed, field_name), Some(named), "{driver} {edit}");
+                assert_eq!(changed.tls.mode, TlsMode::Require, "{driver} {edit}");
+            }
+        }
+    }
+}
+
+#[test]
+fn opening_moving_or_undoing_writes_no_mac_field() {
+    for (driver, field_name) in [("etcd", "etcdTlsMode"), ("kafka", "kafkaSecurityProtocol")] {
+        let dir = tempfile::tempdir().unwrap();
+        let store = synced_store(&dir, &record(driver, "server", 9092, "require", json!({})));
+        let read = store.load_blocking().unwrap()[0].clone();
+        let changed = |change: &dyn Fn(&mut SavedConnection)| store.update_blocking(ID, change).unwrap().unwrap();
+
+        let stamped = changed(&|saved| saved.last_opened_at = Some(chrono::Utc::now()));
+        let tagged = changed(&|saved| saved.tags = vec![uuid::Uuid::from_u128(9)]);
+        let renamed = changed(&|saved| saved.name = "Store".to_owned());
+        let undone = changed(&|saved| *saved = read.clone());
+
+        assert_eq!((field(&stamped, field_name), field(&tagged, field_name)), (None, None));
+        assert!(field(&renamed, field_name).is_some(), "{driver}");
+        assert_eq!(undone, read);
+    }
+}
+
+// A list that holds the record as a sync left it, with no edit of this device's.
+fn synced_store(dir: &tempfile::TempDir, saved: &SavedConnection) -> ConnectionStore {
+    let store = ConnectionStore::new(&StoragePaths::under(dir.path(), "tablepro", "app.tablepro.TablePro"));
+    let connection = Box::new(opened(recorded(saved)));
+    store
+        .apply_synced_blocking(|_| {
+            vec![LibraryChange::Connection {
+                connection,
+                favorite: false,
+            }]
+        })
+        .unwrap();
+    store
+}
+
+#[test]
+fn a_mongodb_list_that_holds_the_record_s_host_stays_whole_and_in_order() {
+    let list = "b:27018, a ,c:27019";
+    let written = record("mongodb", "a", 27017, "require", json!({"mongoHosts": list}));
+    let saved = opened(written.clone());
+
+    let renamed = edited(&saved, |saved| saved.name = "Store".to_owned());
+    let named = edited(&saved, |saved| saved.username = "reader".to_owned());
+    let moved = edited(&saved, |saved| saved.host = "z".to_owned());
+
+    assert_eq!((saved.host.as_str(), saved.port), ("b", 27018));
+    assert_eq!(saved.options.more_hosts, ["a:27017", "c:27019"]);
+    for same in [&saved, &renamed, &named] {
+        assert_eq!(field(same, "mongoHosts"), Some(list));
+        assert_eq!(recorded(same).host, "a");
+    }
+    assert_eq!(field(&moved, "mongoHosts"), Some("z:27018,a,c:27019"));
 }

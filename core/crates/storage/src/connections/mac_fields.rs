@@ -48,6 +48,15 @@ impl MacEngine {
         }
     }
 
+    // Whether the Mac reads TLS from a field this record does not have.
+    pub(super) fn lacks_tls_field(self, saved: &SavedConnection) -> bool {
+        match self {
+            Self::Kafka => saved.field(KAFKA_PROTOCOL).is_none(),
+            Self::Etcd => saved.field(ETCD_TLS_MODE).is_none(),
+            Self::MongoDb | Self::Elasticsearch | Self::Iam => false,
+        }
+    }
+
     pub(super) fn open(self, saved: &mut SavedConnection, tunnelled: bool) {
         match self {
             Self::MongoDb => saved.open_mongodb(tunnelled),
@@ -325,19 +334,24 @@ impl SavedConnection {
         let Some(before) = before.filter(|before| (&before.host, before.port) != (&self.host, self.port)) else {
             return;
         };
-        let mut servers = listed(self.field(key), default_port);
-        if self.field(key).is_none() {
+        let Some(list) = self.field(key) else {
             return;
-        }
-        let Ok(now) = NetworkEndpoint::new(&self.host, self.port) else {
-            return self.set_or_remove(key, None);
         };
-        match servers.iter_mut().find(|server| before.is_at(server)) {
-            Some(entry) => *entry = now,
-            None => servers = vec![now],
+        let now = self.address();
+        let mut entries: Vec<&str> = list
+            .split(',')
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+            .collect();
+        let held = entries
+            .iter_mut()
+            .find(|entry| NetworkEndpoint::parse(entry, default_port).is_ok_and(|server| before.is_at(&server)));
+        match held {
+            Some(entry) => *entry = &now,
+            None => entries = vec![&now],
         }
-        let text: Vec<String> = servers.iter().map(ToString::to_string).collect();
-        self.set_field(key, &text.join(","));
+        let text = entries.join(",");
+        self.set_field(key, &text);
     }
 
     fn is_at(&self, server: &NetworkEndpoint) -> bool {

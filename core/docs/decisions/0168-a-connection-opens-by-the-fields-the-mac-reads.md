@@ -24,9 +24,9 @@ Some of the Mac's drivers decide where a connection goes, whether it is TLS and 
    | Elasticsearch | An `https://` node is checked in full where the record says Disabled |
    | IAM | At least Required, unless the Cloud SQL proxy carries the connection |
 
-5. **A record without the field keeps its own TLS mode.** The Mac's form always writes the field, so such a record was made elsewhere and connects with that mode today. The next edit of it writes the field.
+5. **A record without the field keeps its own TLS mode.** The Mac's form always writes the field, so such a record was made elsewhere and connects with that mode today. The first edit here writes the field, a new name included, and the Mac then agrees. Opening the connection or moving it in the list writes nothing.
 6. **What a person set here wins over a guess.** The Mac takes any `*.mongodb.net` host for a seed list. Here a shard's or a federated database's host, one behind a tunnel, one in a list and one whose record has network options are not. `mongoUseSrv` set to `true` always counts.
-7. **A MongoDB list without the record's host is ignored.** The Mac keeps the two in step, so an earlier Windows or Linux build moved the host and left the list. Going back to the list would send the new password to the old server.
+7. **A MongoDB list that holds the record's host stays whole and in order, and one without it is ignored.** The Mac keeps the two in step, so an earlier Windows or Linux build moved the host and left the list. Going back to the list would send the new password to the old server.
 8. **A seed list without TLS, which only Linux can make, stays out of `mongoUseSrv`**, since the Mac looks none up in the clear.
 9. **A sign-in no driver here has is refused before the connection is dialed**, with an error that names the setting: Kafka with SCRAM and MongoDB with AWS IAM. IAM on the SQL engines, Redis and Cassandra, and X.509 on MongoDB, are refused only where there is no password, since a person can have given one.
 10. **The store knows whose names it holds.** etcd is called the same on the Mac and in the core, so `ConnectionStore::naming` says which app the list belongs to, and the Apple apps' lists are left alone.

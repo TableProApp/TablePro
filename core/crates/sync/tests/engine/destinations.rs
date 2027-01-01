@@ -1073,6 +1073,40 @@ async fn a_password_still_opens_on_both_sides_when_an_edit_writes_the_mac_s_tls_
     );
 }
 
+// A record no Mac wrote gets the field with its first edit, and its password is sealed for the record as it then is.
+#[tokio::test]
+async fn a_password_still_opens_on_both_sides_when_a_first_rename_writes_the_missing_tls_field() {
+    let server = FakeServer::new();
+    let mac = StoreDevice::new(&server, "dev_mac", DriverNames::Mac).await;
+    let windows = StoreDevice::new(&server, "dev_windows", DriverNames::Core).await;
+    let record = Uuid::from_u128(0xE9);
+    let made = serde_json::from_value(json!({
+        "id": record, "name": "Config", "driver_id": "etcd", "host": "etcd.internal", "port": 2379, "database": "",
+        "username": "root", "tls": {"mode": "require"}, "safe_mode": "silent", "external_access": "read_only",
+        "ai_policy": "ask",
+    }))
+    .unwrap();
+    mac.store.upsert_blocking(made).unwrap();
+    mac.vault.set(record, "hunter2");
+    mac.device.sync().await;
+    windows.device.sync().await;
+    let landed = windows.connection();
+
+    windows
+        .store
+        .update_blocking(record, |saved| saved.name = "Config 2".to_owned())
+        .unwrap();
+    windows.device.sync().await;
+    windows.device.sync().await;
+    mac.device.sync().await;
+
+    let tls_field = |saved: &SavedConnection| saved.details.additional_fields.get("etcdTlsMode").cloned();
+    assert_eq!(tls_field(&landed), None);
+    assert_eq!(tls_field(&mac.connection()).as_deref(), Some("Required"));
+    assert_eq!(windows.vault.password(record).as_deref(), Some("hunter2"));
+    assert_eq!(mac.vault.password(record).as_deref(), Some("hunter2"));
+}
+
 // A device whose connections' secrets sync through the engine from `vault`.
 async fn with_secrets(server: &Arc<FakeServer>, row: &str) -> (Device, Arc<Vault>) {
     let (device, vault, _) = with_counted_secrets(server, row).await;

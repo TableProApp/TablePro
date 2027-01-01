@@ -222,6 +222,9 @@ impl ConnectionStore {
         let mut document = before.clone();
         let stored = before.connections.iter().find(|saved| saved.id == id);
         let mut connection = entry(stored)?;
+        if let Some(stored) = stored {
+            connection.name_tls_for_the_mac(stored, self.inner.names);
+        }
         document.settle_place(&mut connection, stored.map(|saved| (saved.group_id, saved.order)));
         document.connections.release(id);
         // In place: entries of one order sort by where the list keeps them, as a Mac library's often do.
@@ -371,6 +374,7 @@ impl ConnectionStore {
         change(&mut changed)?;
         // The keyring files the entry's secrets under its id.
         changed.id = id;
+        changed.name_tls_for_the_mac(&before, self.inner.names);
         let kept = Some((before.group_id, changed.order));
         document.settle_place(&mut changed, kept);
         document.connections[index] = changed;

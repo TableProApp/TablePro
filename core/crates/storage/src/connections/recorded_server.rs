@@ -97,6 +97,33 @@ impl SavedConnection {
         }
     }
 
+    /// Writes the TLS field a record never had, which a Mac takes for none. `before` is this connection as the store held
+    /// it: a stamp, a move in the list and an edit that is undone write nothing.
+    pub(super) fn name_tls_for_the_mac(&mut self, before: &Self, names: EngineNames) {
+        let lacks = |saved: &Self| MacEngine::of(saved, names).is_some_and(|engine| engine.lacks_tls_field(saved));
+        if !lacks(before) || !lacks(self) || !self.is_edit_of(before) {
+            return;
+        }
+        self.settle_recorded_server(names);
+        if let Some(engine) = MacEngine::of(self, names) {
+            let held = self.device.recorded_server.clone();
+            engine.write(self, held.as_ref());
+        }
+    }
+
+    fn is_edit_of(&self, before: &Self) -> bool {
+        let placed = Self {
+            last_opened_at: self.last_opened_at,
+            group_id: self.group_id,
+            project_id: self.project_id,
+            order: self.order,
+            tags: self.tags.clone(),
+            device: self.device.clone(),
+            ..before.clone()
+        };
+        *self != placed
+    }
+
     // A tunnel turned on or off opens other values from the same record. What the person left alone follows them.
     fn follow_tunnel(&mut self, held: RecordedServer, names: EngineNames) -> RecordedServer {
         let tunnelled = self.is_tunnelled();
@@ -130,6 +157,10 @@ impl SavedConnection {
         let RecordedServer { recorded, opened, .. } = held;
         let now = self.named_server();
         let mut kept = now.clone();
+        if (&now.host, now.port) == (&opened.host, opened.port) {
+            kept.host.clone_from(&recorded.host);
+            kept.port = recorded.port;
+        }
         if now.tls_mode == opened.tls_mode {
             kept.tls_mode = recorded.tls_mode;
         }
