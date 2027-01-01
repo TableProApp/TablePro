@@ -26,7 +26,6 @@ const FOREIGN_KEYS_OFF: &str = "PRAGMA foreign_keys = OFF";
 const FOREIGN_KEYS_ON: &str = "PRAGMA foreign_keys = ON";
 const SAVEPOINT: &str = "SAVEPOINT tablepro_rebuild";
 const VERSION: &str = "SELECT schema_version, schema_version FROM pragma_schema_version";
-const FOREIGN_KEY_CHECK: &str = "PRAGMA foreign_key_check";
 
 const SCRIPT_HEAD: &str = "\
 -- Run this with no transaction open, and stop at the first error. In sqlite3, run .bail on first.
@@ -134,7 +133,10 @@ fn noted(plans: &[&DdlPlan]) -> Vec<String> {
             script.note(&rebuild.names);
         }
     }
-    script.run(FOREIGN_KEY_CHECK);
+    // Not the check of the whole database, which one bad key in any table makes fail.
+    for (check, _) in &checks {
+        script.run(&check.listed);
+    }
     for (check, before) in checks {
         let added = check
             .added_after
@@ -256,10 +258,9 @@ fn apart(plan: &DdlPlan, drops: bool, held: bool) -> Vec<String> {
 }
 
 fn dashed(reason: &str, statements: &[String]) -> Vec<String> {
-    let dashed = statements.iter().map(|sql| {
-        let lines: Vec<String> = ended(sql).lines().map(|line| format!("-- {line}")).collect();
-        lines.join("\n")
-    });
+    let dashed = statements
+        .iter()
+        .map(|sql| format!("-- {}", ended(sql).replace('\n', "\n-- ")));
     with_head(reason, dashed.collect())
 }
 
@@ -299,11 +300,13 @@ mod tests {
                             kept_before: "(SELECT 3)".to_owned(),
                             kept_after: "(SELECT 4)".to_owned(),
                             added_after: Some("(SELECT 5)".to_owned()),
+                            listed: "SELECT 8".to_owned(),
                         },
                         RebuildKeyCheck {
                             kept_before: "(SELECT 6)".to_owned(),
                             kept_after: "(SELECT 7)".to_owned(),
                             added_after: None,
+                            listed: "SELECT 9".to_owned(),
                         },
                     ],
                     names: "SELECT 2, 2".to_owned(),
@@ -363,7 +366,8 @@ mod tests {
             SAVEPOINT.to_owned(),
             "CREATE TABLE u (a)".to_owned(),
             note(&changed_since(8)),
-            "PRAGMA foreign_key_check".to_owned(),
+            "SELECT 8".to_owned(),
+            "SELECT 9".to_owned(),
             note(
                 "SELECT max(0, (SELECT 4) - (SELECT found FROM temp.tablepro_rebuild_check WHERE rowid = 3)) + \
                  (SELECT 5), 0",
@@ -476,6 +480,17 @@ mod tests {
             script.last().map(String::as_str),
             Some("-- CREATE VIEW v AS\n-- SELECT 1;")
         );
+    }
+
+    #[test]
+    fn a_statement_is_as_it_was_once_its_dashes_are_removed() {
+        let sql = "CREATE VIEW v AS SELECT 'a\n\nb\r\n-- c'";
+
+        let script = dashed(STEPS_DROP, &[sql.to_owned()]);
+
+        let text = script[0].strip_prefix(&format!("{STEPS_DROP}\n-- ")).unwrap();
+        assert!(script[0].split('\n').all(|line| line.starts_with("--")));
+        assert_eq!(text.replace("\n-- ", "\n"), format!("{sql};"));
     }
 
     #[test]

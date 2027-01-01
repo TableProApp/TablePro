@@ -10,7 +10,7 @@ struct SQLiteSQLScannerScalarTests {
             if query.contains("type = 'table'") {
                 rows = [[.text("CREATE TABLE t (a INT, b TEXT)")]]
             } else if query.contains("type IN ('index', 'trigger')") {
-                rows = dependents.map { [.text($0)] }
+                rows = dependents.enumerated().map { [.text("index"), .text("i\($0 + 1)"), .text($1)] }
             } else if query.hasPrefix("PRAGMA table_xinfo") {
                 rows = [
                     [.text("0"), .text("a"), .text("INT"), .text("0"), .null, .text("0"), .text("0")],

@@ -536,6 +536,7 @@ impl Rebuild<'_> {
                         let ids = format!(" AND b.fkid IN ({})", key_ids(&check.after, new));
                         broken_rows(catalogue, &check.after, &ids)
                     }),
+                    listed: format!("SELECT b.* {}", broken_from(catalogue, &check.after)),
                 })
             })
             .collect()
@@ -1294,12 +1295,16 @@ fn schema_literal(table: &TableRef) -> String {
     text_literal(schema.unwrap_or(MAIN_SCHEMA))
 }
 
+fn broken_rows(catalogue: &str, table: &TableRef, which: &str) -> String {
+    format!("(SELECT count(*) {}{which})", broken_from(catalogue, table))
+}
+
 /// Read through the catalogue, since `pragma_foreign_key_check` fails on a
 /// table that is no longer there.
-fn broken_rows(catalogue: &str, table: &TableRef, which: &str) -> String {
+fn broken_from(catalogue: &str, table: &TableRef) -> String {
     format!(
-        "(SELECT count(*) FROM {catalogue} m, pragma_foreign_key_check(m.name, {}) b WHERE m.type = 'table' AND \
-         m.name = {} COLLATE NOCASE{which})",
+        "FROM {catalogue} m, pragma_foreign_key_check(m.name, {}) b WHERE m.type = 'table' AND m.name = {} COLLATE \
+         NOCASE",
         schema_literal(table),
         text_literal(&table.name)
     )

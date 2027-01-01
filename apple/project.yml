@@ -918,6 +918,8 @@ targets:
       # The agent the app launches over SSH, so the agent backend's tests run the shipped program.
       - TablePro/Core/RemoteSQLite/RemoteSQLiteAgentSource.swift
       - TablePro/Core/RemoteSQLite/RemoteSQLiteWire.swift
+      # What the app adds to a rebuild's script, tested against the SQLite the driver ships.
+      - TablePro/Views/Structure/PluginColumnReorderPlan+Script.swift
     dependencies:
       - package: TableProCore
         products: [TableProGzip, TableProMSSQLCore, TableProSQLGrammar, TableProSQLQuoting, TableProTestSupport]

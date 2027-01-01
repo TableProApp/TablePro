@@ -327,6 +327,7 @@ internal extension StructureEditingSession {
             tableName: prepared.tableName,
             scope: prepared.scope,
             plan: prepared.plan,
+            added: prepared.added,
             action: TableRebuildReviewRequest.Action(
                 title: String(localized: "Apply and Rebuild"),
                 operationDescription: Self.applyOperationDescription,
@@ -395,7 +396,7 @@ internal extension StructureEditingSession {
 
         await QueryHistoryManager.shared.record(
             QueryHistoryRecordRequest(
-                query: prepared.plan.scriptStatements
+                query: prepared.scriptStatements
                     .map { $0.hasSuffix(";") ? $0 : $0 + ";" }
                     .joined(separator: "\n"),
                 connectionId: prepared.scope.connectionId,

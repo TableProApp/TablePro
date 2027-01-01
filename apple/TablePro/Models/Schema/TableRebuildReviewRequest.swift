@@ -32,6 +32,7 @@ struct TableRebuildReviewRequest: Identifiable {
     let scope: DatabaseScope
 
     let plan: PluginColumnReorderPlan
+    var added = RebuildAddition()
 
     let action: Action?
 
@@ -49,7 +50,10 @@ struct TableRebuildReviewRequest: Identifiable {
         isRunnable ? action : nil
     }
 
-    var scriptStatements: [String] { plan.scriptStatements }
+    // The sheet shows a confirmation's statements as they are, so the script ends each of its own to run when copied.
+    var scriptStatements: [String] {
+        plan.scriptStatements(adding: added).map { $0.hasSuffix(";") ? $0 : $0 + ";" }
+    }
 
     /// A sheet that can run the script is that script's only confirmation: the run it starts tells
     /// the gate so. It therefore reads as the gate's own sheet does, titled with the operation,

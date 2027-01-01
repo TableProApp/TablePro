@@ -52,6 +52,9 @@ pub struct RebuildKeyCheck {
     pub kept_after: String,
     /// `None` where the edit adds no key.
     pub added_after: Option<String>,
+    /// Reads the rows of the table that break a key once the edit is made,
+    /// for the person who runs the script.
+    pub listed: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
