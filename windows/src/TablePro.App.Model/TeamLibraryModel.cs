@@ -838,6 +838,7 @@ public static class TeamSignOut
         ArgumentNullException.ThrowIfNull(ask);
         string? failure = null;
         var uploaded = false;
+        var looked = false;
         while (true)
         {
             IReadOnlyList<string>? names;
@@ -858,6 +859,21 @@ public static class TeamSignOut
             if (names is { Count: 0 })
             {
                 return true;
+            }
+
+            // The account may be back in the team since the last pass. Offline, the list stands.
+            if (lost && !uploaded && !looked)
+            {
+                looked = true;
+                try
+                {
+                    await calls.SyncNowAsync().ConfigureAwait(true);
+                }
+                catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+                {
+                }
+
+                continue;
             }
 
             // An upload that went through but left edits behind says so.

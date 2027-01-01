@@ -508,6 +508,9 @@ internal sealed partial class FakeTeamCalls : ITeamCalls
     // An upload clears the unsent edits only while this holds.
     public bool UploadSends { get; set; } = true;
 
+    // What an upload leaves, where a test sets it.
+    public List<UnsentTeamEdit>? UnsentAfterSyncNow { get; set; }
+
     public Dictionary<string, CoreError> Fails { get; } = new(StringComparer.Ordinal);
 
     // The engine's owner; a Team Library call naming another is refused as the core refuses it.
@@ -622,6 +625,12 @@ internal sealed partial class FakeTeamCalls : ITeamCalls
         if (answer.IsCompletedSuccessfully && UploadSends)
         {
             Unsent.RemoveAll(edit => !TeamLibraryModel.IsLost(edit));
+        }
+
+        if (answer.IsCompletedSuccessfully && UnsentAfterSyncNow is { } after)
+        {
+            Unsent.Clear();
+            Unsent.AddRange(after);
         }
 
         return answer;
