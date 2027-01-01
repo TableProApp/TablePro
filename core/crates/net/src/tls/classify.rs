@@ -3,6 +3,8 @@ use std::error::Error as StdError;
 use rustls::{CertificateError, Error as RustlsError};
 use tablepro_core::TlsFailure;
 
+use crate::tls::chosen_certificate::is_an_authority;
+
 pub fn classify(error: &(dyn StdError + 'static)) -> Option<(TlsFailure, String)> {
     let mut current: Option<&(dyn StdError + 'static)> = Some(error);
     while let Some(candidate) = current {
@@ -27,6 +29,8 @@ fn failure_for(error: &RustlsError) -> TlsFailure {
             CertificateError::Expired | CertificateError::ExpiredContext { .. } => TlsFailure::Expired,
             CertificateError::NotValidYet | CertificateError::NotValidYetContext { .. } => TlsFailure::NotYetValid,
             CertificateError::Revoked => TlsFailure::Revoked,
+            // A certificate that is its own authority: choosing it in the connection is what helps.
+            authority if is_an_authority(authority) => TlsFailure::UnknownIssuer,
             #[cfg(target_vendor = "apple")]
             CertificateError::Other(other) => apple_failure(&other.to_string()),
             _ => TlsFailure::Other,
