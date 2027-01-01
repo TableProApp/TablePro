@@ -207,6 +207,25 @@ public sealed class EditedGridDataTests
         Assert.Equal("a\t\"x\ty\"\r\nc\t\r\n\tf\r\nn\t\r\n", tsv);
     }
 
+    // A file loaded into a cell comes as its first bytes, which a copy must not take for the value.
+    [Fact]
+    public void AValueTheEditsHoldTheStartOfShowsAsCutAndCopiesWhole()
+    {
+        var file = new PendingCell(PendingKind.Value, "0xab", () => "0xabcdef");
+        var edits = Edits(cells: [((0, 1), file)], deleted: [], added: [[Value("n"), file]]);
+        var edited = new EditedGridData(new TableData(Rows), edits);
+        using var reader = edited.OpenReader();
+
+        var block = Read(edited, 0, 32, 0, 2);
+        var tsv = GridCopy.Tsv(reader, new CellRange(0, 0, 0, 1), TestContext.Current.CancellationToken);
+
+        Assert.Equal("0xab\u2026", block.Get(0, 1).Text.ToString());
+        Assert.True(block.Get(0, 1).IsTruncated);
+        Assert.True(block.Get(3, 1).IsTruncated);
+        Assert.Equal("a\t0xabcdef\r\n", tsv);
+        Assert.Equal("0xabcdef", reader.ReadWhole(3, 1));
+    }
+
     // The data's last tile holds new rows too; the grid makes a new cache when the edits change.
     [Fact]
     public void ACacheReadsNewRowsInTheDataTilesAndPastThem()

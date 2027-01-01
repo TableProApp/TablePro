@@ -130,6 +130,12 @@ internal sealed class RowEditing(IRowEditHost host, TabWork work)
     public EditRefusal? SetValue(int row, int column, CellValueKind kind) =>
         host.Refusal() ?? host.Rows!.SetValue(row, column, kind);
 
+    public bool CanSetBytes(int row, int column) =>
+        host.CanEdit && host.Rows is { } rows && EditedRows.CanSetBytes(rows.Edits, row, column);
+
+    public EditRefusal? SetBytes(int row, int column, ReadOnlyMemory<byte> bytes) =>
+        host.Refusal() ?? host.Rows!.SetBytes(row, column, bytes);
+
     // A new row holds the server's value where it has one, else NULL, until the user types.
     public EditRefusal? AddRow(out int row)
     {

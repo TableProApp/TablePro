@@ -132,6 +132,7 @@ public sealed partial class MainWindow
             .Aggregate(PendingWork.None, (all, open) => all.Combine(open.View.Pending()));
         return pending switch
         {
+            { OutgrowsSession: true } => Strings.Get("ShutdownBlockedOutgrown"),
             { UnsavedChanges: true, HeldTransaction: true } => Strings.Get("ShutdownBlockedBoth"),
             { UnsavedChanges: true } => Strings.Get("ShutdownBlockedUnsaved"),
             { HeldTransaction: true } => Strings.Get("ShutdownBlockedTransaction"),

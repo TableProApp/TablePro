@@ -72,7 +72,7 @@ internal static class RowEditDialogs
             DefaultButton = ContentDialogButton.Primary,
         }) == ContentDialogResult.Primary;
 
-    // Safe Mode's question before a save: every statement in full with the values it binds.
+    // Safe Mode's question before a save: every statement with the values it binds, a long binary one by its first bytes.
     public static Task<bool> ConfirmSaveAsync(FrameworkElement owner, string connection, IReadOnlyList<PlannedStatement> statements) =>
         ReviewAsync(
             owner, Title("SaveReviewTitle", statements.Count), Strings.Get("SaveReviewAction"), connection, statements);

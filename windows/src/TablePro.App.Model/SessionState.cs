@@ -110,7 +110,7 @@ public sealed record SessionTab
 
     // What the app ended holding without a close, which a launch brings back even with Reopen at startup off.
     [JsonIgnore]
-    public bool HasRecoveredWork => Edits is { Changes: > 0 } || HeldTransaction || RecoverFile;
+    public bool HasRecoveredWork => Edits is { Changes: > 0 } or { RowsLeftOut: > 0 } || HeldTransaction || RecoverFile;
 
     // A name this build does not define, as from a later build, reads as the fallback.
     public ObjectKind ObjectKindOr(ObjectKind fallback) =>

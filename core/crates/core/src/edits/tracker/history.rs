@@ -7,17 +7,7 @@ use super::row_key::{CellKey, RowKey};
 use super::{CellEdit, DeleteMark, DraftRow, TabChangeTracker, dedup};
 use crate::edit::CellInput;
 
-pub(super) const UNDO_LIMIT: usize = 50;
-
 impl TabChangeTracker {
-    pub(super) fn push_undo(&mut self, op: UndoOp) {
-        if self.undo.len() == UNDO_LIMIT {
-            self.undo.pop_front();
-        }
-        self.undo.push_back(op);
-        self.redo.clear();
-    }
-
     pub(super) fn put_cell_edit(&mut self, row_key: &RowKey, col: usize, edit: Option<CellEdit>) -> TrackerDelta {
         // An edit equal to the fetched value is kept only while a save
         // writes the cell. Undo and redo wait for the save, so they find
@@ -93,10 +83,10 @@ impl TabChangeTracker {
         if self.saving.is_some() {
             return None;
         }
-        let op = self.undo.pop_back()?;
-        let delta = self.undo_op(&op);
+        let step = self.history.steps().undo.pop_back()?;
+        let delta = self.undo_op(&step.op);
         self.unmark_changed_error_row(&delta);
-        self.redo.push_back(op);
+        self.history.steps().redo.push_back(step);
         Some(delta)
     }
 
@@ -133,10 +123,10 @@ impl TabChangeTracker {
         if self.saving.is_some() {
             return None;
         }
-        let op = self.redo.pop_back()?;
-        let delta = self.redo_op(&op);
+        let step = self.history.steps().redo.pop_back()?;
+        let delta = self.redo_op(&step.op);
         self.unmark_changed_error_row(&delta);
-        self.undo.push_back(op);
+        self.history.steps().undo.push_back(step);
         Some(delta)
     }
 

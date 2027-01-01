@@ -2965,6 +2965,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -7973,6 +7975,17 @@ static class _UniFFILib {
     public static extern
 #endif
      RustBuffer uniffi_tablepro_ffi_fn_method_tableeditor_pending(ulong @ptr,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     RustBuffer uniffi_tablepro_ffi_fn_method_tableeditor_pending_bytes(ulong @ptr,ulong @rows,ulong @row,uint @column,ulong @maxBytes,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -18774,6 +18787,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_tableeditor_pending_bytes(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_tableeditor_preview(
     );
 
@@ -25646,6 +25670,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tableeditor_pending();
             if (checksum != 59239) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tableeditor_pending` checksum `59239`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_tableeditor_pending_bytes();
+            if (checksum != 28870) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_tableeditor_pending_bytes` checksum `28870`, library returned `{checksum}`");
             }
         }
         {
@@ -45129,6 +45159,8 @@ internal interface ITableEditor {
     GridOverlay Overlay(ResultSet @rows);
     PendingSummary Pending();
     /// <exception cref="CoreException"></exception>
+    CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes);
+    /// <exception cref="CoreException"></exception>
     SavePreview Preview();
     PendingSummary Redo();
     /// <exception cref="CoreException"></exception>
@@ -45337,6 +45369,15 @@ internal class TableEditor : ITableEditor, IDisposable {
         return CallWithPointer(thisPtr => FfiConverterTypePendingSummary.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_method_tableeditor_pending(thisPtr,  ref _status)
+)));
+    }
+    
+    
+    /// <exception cref="CoreException"></exception>
+    public CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalTypeCellBytes.INSTANCE.Lift(
+    _UniffiHelpers.RustCallWithError(FfiConverterTypeCoreError.INSTANCE, (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_tableeditor_pending_bytes(thisPtr, FfiConverterTypeResultSet.INSTANCE.Lower(@rows), FfiConverterUInt64.INSTANCE.Lower(@row), FfiConverterUInt32.INSTANCE.Lower(@column), FfiConverterUInt64.INSTANCE.Lower(@maxBytes), ref _status)
 )));
     }
     
@@ -50689,6 +50730,7 @@ internal record EditColumnInfo (
     bool PrimaryKey, 
     bool TakesEmpty, 
     bool TakesDefault, 
+    bool TakesBytes, 
     ValueKind Kind, 
     string[] Labels, 
     bool Multiple, 
@@ -50709,6 +50751,7 @@ class FfiConverterTypeEditColumnInfo: FfiConverterRustBuffer<EditColumnInfo> {
             PrimaryKey: FfiConverterBoolean.INSTANCE.Read(stream),
             TakesEmpty: FfiConverterBoolean.INSTANCE.Read(stream),
             TakesDefault: FfiConverterBoolean.INSTANCE.Read(stream),
+            TakesBytes: FfiConverterBoolean.INSTANCE.Read(stream),
             Kind: FfiConverterTypeValueKind.INSTANCE.Read(stream),
             Labels: FfiConverterSequenceString.INSTANCE.Read(stream),
             Multiple: FfiConverterBoolean.INSTANCE.Read(stream),
@@ -50726,6 +50769,7 @@ class FfiConverterTypeEditColumnInfo: FfiConverterRustBuffer<EditColumnInfo> {
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.PrimaryKey)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TakesEmpty)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TakesDefault)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.TakesBytes)
             + FfiConverterTypeValueKind.INSTANCE.AllocationSize(value.Kind)
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Labels)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Multiple)
@@ -50741,6 +50785,7 @@ class FfiConverterTypeEditColumnInfo: FfiConverterRustBuffer<EditColumnInfo> {
             FfiConverterBoolean.INSTANCE.Write(value.PrimaryKey, stream);
             FfiConverterBoolean.INSTANCE.Write(value.TakesEmpty, stream);
             FfiConverterBoolean.INSTANCE.Write(value.TakesDefault, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.TakesBytes, stream);
             FfiConverterTypeValueKind.INSTANCE.Write(value.Kind, stream);
             FfiConverterSequenceString.INSTANCE.Write(value.Labels, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Multiple, stream);
@@ -56542,7 +56587,8 @@ internal record PendingCell (
     PendingKind Kind, 
     string Text, 
     bool Float, 
-    bool Toggle
+    bool Toggle, 
+    ulong? ByteLength
 ) {
 }
 
@@ -56554,7 +56600,8 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             Kind: FfiConverterTypePendingKind.INSTANCE.Read(stream),
             Text: FfiConverterString.INSTANCE.Read(stream),
             Float: FfiConverterBoolean.INSTANCE.Read(stream),
-            Toggle: FfiConverterBoolean.INSTANCE.Read(stream)
+            Toggle: FfiConverterBoolean.INSTANCE.Read(stream),
+            ByteLength: FfiConverterOptionalUInt64.INSTANCE.Read(stream)
         );
     }
 
@@ -56563,7 +56610,8 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             + FfiConverterTypePendingKind.INSTANCE.AllocationSize(value.Kind)
             + FfiConverterString.INSTANCE.AllocationSize(value.Text)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Float)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Toggle);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Toggle)
+            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.ByteLength);
     }
 
     public override void Write(PendingCell value, BigEndianStream stream) {
@@ -56571,6 +56619,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             FfiConverterString.INSTANCE.Write(value.Text, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Float, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Toggle, stream);
+            FfiConverterOptionalUInt64.INSTANCE.Write(value.ByteLength, stream);
     }
 }
 
@@ -65813,6 +65862,10 @@ internal record CellEdit {
         bool Value
     ) : CellEdit {}
     
+    public record Bytes (
+        byte[] BytesValue
+    ) : CellEdit {}
+    
 
     
 }
@@ -65841,6 +65894,10 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
                 return new CellEdit.Toggle(
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
+            case 6:
+                return new CellEdit.Bytes(
+                    FfiConverterByteArray.INSTANCE.Read(stream)
+                );
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.Read()", value));
         }
@@ -65861,6 +65918,9 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
             case CellEdit.Toggle variant_value:
                 return 4
                     + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Value);
+            case CellEdit.Bytes variant_value:
+                return 4
+                    + FfiConverterByteArray.INSTANCE.AllocationSize(variant_value.BytesValue);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.AllocationSize()", value));
         }
@@ -65885,6 +65945,10 @@ class FfiConverterTypeCellEdit : FfiConverterRustBuffer<CellEdit>{
             case CellEdit.Toggle variant_value:
                 stream.WriteInt(5);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case CellEdit.Bytes variant_value:
+                stream.WriteInt(6);
+                FfiConverterByteArray.INSTANCE.Write(variant_value.BytesValue, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeCellEdit.Write()", value));

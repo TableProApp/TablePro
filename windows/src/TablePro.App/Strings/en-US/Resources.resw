@@ -2085,6 +2085,17 @@
   <data name="RecoveredUncertainMessage" xml:space="preserve">
     <value>TablePro closed before it knew whether these changes were saved. They are pending again.</value>
   </data>
+  <data name="RecoveredLeftOutTitle" xml:space="preserve">
+    <value>Some unsaved changes were lost</value>
+  </data>
+  <data name="RecoveredLeftOut_one" xml:space="preserve">
+    <value>The changes to {0:N0} row couldn't be kept, because its files are too large.</value>
+    <comment>{0} is the number of rows.</comment>
+  </data>
+  <data name="RecoveredLeftOut_other" xml:space="preserve">
+    <value>The changes to {0:N0} rows couldn't be kept, because their files are too large.</value>
+    <comment>{0} is the number of rows.</comment>
+  </data>
   <data name="RecoveredWaitingTitle" xml:space="preserve">
     <value>Unsaved changes waiting</value>
   </data>
@@ -2130,6 +2141,9 @@
   </data>
   <data name="ShutdownBlockedUnsaved" xml:space="preserve">
     <value>Changes aren't saved.</value>
+  </data>
+  <data name="ShutdownBlockedOutgrown" xml:space="preserve">
+    <value>Some changes aren't saved, and they're too large to come back after a restart.</value>
   </data>
   <data name="ShutdownBlockedTransaction" xml:space="preserve">
     <value>A transaction is open.</value>
@@ -2779,6 +2793,45 @@ New fingerprint: {2}</value>
   <data name="ValueViewerCopyFailed" xml:space="preserve">
     <value>The value couldn't be put on the clipboard.</value>
   </data>
+  <data name="ValueViewerSaveFile" xml:space="preserve">
+    <value>Save to file...</value>
+  </data>
+  <data name="ValueViewerLoadFile" xml:space="preserve">
+    <value>Load from file...</value>
+  </data>
+  <data name="ValueViewerSaveFailed" xml:space="preserve">
+    <value>The file couldn't be saved.</value>
+  </data>
+  <data name="ValueViewerLoadFailed" xml:space="preserve">
+    <value>The file couldn't be loaded.</value>
+  </data>
+  <data name="ValueViewerFileTooLarge" xml:space="preserve">
+    <value>This file is larger than {0} MB.</value>
+  </data>
+  <data name="ValueViewerSaveUnavailable" xml:space="preserve">
+    <value>The full binary value couldn't be read.</value>
+  </data>
+  <data name="ValueViewerBinaryFile" xml:space="preserve">
+    <value>Binary file</value>
+  </data>
+  <data name="ValueViewerPictureFile" xml:space="preserve">
+    <value>{0} picture</value>
+  </data>
+  <data name="ValueViewerDefaultFileName" xml:space="preserve">
+    <value>value</value>
+  </data>
+  <data name="ValueViewerSaved" xml:space="preserve">
+    <value>Saved to {0}.</value>
+  </data>
+  <data name="ValueViewerLoaded" xml:space="preserve">
+    <value>Loaded {0}. Save your changes to write it to the database.</value>
+  </data>
+  <data name="ValueViewerLoadedOutgrown" xml:space="preserve">
+    <value>Loaded {0}. It's too large to come back after a restart, so save your changes before you quit.</value>
+  </data>
+  <data name="ValueViewerRowsChanged" xml:space="preserve">
+    <value>The rows were read again while you picked the file. Close this view and open the value again.</value>
+  </data>
   <data name="GridDefaultText" xml:space="preserve">
     <value>DEFAULT</value>
   </data>
@@ -2975,6 +3028,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="Error_edit_bit_length_mismatch" xml:space="preserve">
     <value>This column holds a different number of bits.</value>
+  </data>
+  <data name="Error_edit_empty_is_null" xml:space="preserve">
+    <value>This database stores an empty file as NULL. Set the value to NULL instead.</value>
+  </data>
+  <data name="Error_edit_bytes_too_long" xml:space="preserve">
+    <value>This file is longer than the column can hold.</value>
   </data>
   <data name="Error_edit_unknown_enum_label" xml:space="preserve">
     <value>This isn't one of the values this column allows.</value>
@@ -5440,6 +5499,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="FileChangedSaveReload" xml:space="preserve">
     <value>Reload from disk</value>
+  </data>
+  <data name="FileFolderRefusedMessage" xml:space="preserve">
+    <value>TablePro can't create files in {0}. Choose another folder.</value>
+  </data>
+  <data name="FileLeftBesideMessage" xml:space="preserve">
+    <value>The file couldn't get its name back. What you saved is in {0}. Rename it to keep it.</value>
   </data>
   <data name="FileSaveFailedTitle" xml:space="preserve">
     <value>Couldn't save {0}</value>

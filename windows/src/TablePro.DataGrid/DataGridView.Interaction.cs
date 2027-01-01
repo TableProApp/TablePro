@@ -25,6 +25,9 @@ public sealed partial class DataGridView
     // copy on the pool and gives the cells a paste reads back exactly, offered beside the text. Null where there are none.
     public Func<CellRange, bool, Func<string?>?>? CopyCells { get; set; }
 
+    // A cell of the selection changed while the copy read it, so nothing went on the clipboard.
+    public event EventHandler? CopyStopped;
+
     // Ctrl+V and Shift+Insert in an editable grid, which the host answers with the clipboard's rows.
     public event EventHandler? PasteRequested;
 
@@ -255,6 +258,11 @@ public sealed partial class DataGridView
             }
             Copies++;
             return true;
+        }
+        catch (PendingValueChangedException) when (!cancel.IsCancellationRequested)
+        {
+            CopyStopped?.Invoke(this, EventArgs.Empty);
+            return false;
         }
         catch (OperationCanceledException)
         {

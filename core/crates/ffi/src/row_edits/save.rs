@@ -11,6 +11,7 @@ use tablepro_core::value::same_value;
 use tablepro_core::{CommitResolution, DriverError, SafeModeLevel, Value, WriteGate, WriteKind, WriteReport};
 use tablepro_session::{OperationError, OperationKind, Session};
 
+use super::values::{HEAD_BYTES, hex_head};
 use super::{PlannedStatement, RowSaveOutcome, SaveGate, TableEditor};
 use crate::cancel_token::{CancelToken, token};
 use crate::error::CoreError;
@@ -150,6 +151,11 @@ pub(super) fn planned(statement: &Statement) -> PlannedStatement {
 
 // A bound value as the user would write it, on one line.
 fn shown_value(value: &Value) -> String {
+    if let Value::Bytes(bytes) = value
+        && bytes.len() > HEAD_BYTES
+    {
+        return format!("{}… ({} bytes)", hex_head(bytes), bytes.len());
+    }
     let Some(text) = value_to_text(value) else {
         return "NULL".to_owned();
     };
@@ -203,4 +209,18 @@ pub(crate) async fn resolve_commit(
         tracing::warn!(%error, "could not ask the server whether a save landed");
     }
     Some(resolved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_large_binary_value_is_shown_by_its_first_bytes_and_its_size() {
+        assert_eq!(shown_value(&Value::Bytes(vec![0xab; 2])), "'0xabab'");
+        assert_eq!(
+            shown_value(&Value::Bytes(vec![0xab; 70_000])),
+            format!("0x{}… (70000 bytes)", "ab".repeat(HEAD_BYTES))
+        );
+    }
 }

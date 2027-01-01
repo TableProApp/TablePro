@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use crate::edit::CellInput;
+use crate::value::Value;
 
 use super::column_relayout::ColumnRelayout;
 use super::touch::Touch;
@@ -48,7 +49,49 @@ pub struct DeleteStep {
     pub after: Option<DeleteMark>,
 }
 
+/// A step in the history, with what its values take up in memory.
+#[derive(Debug)]
+pub(super) struct HeldStep {
+    pub(super) op: UndoOp,
+    pub(super) bytes: usize,
+    /// Smaller is older, across every tab that shares the memory.
+    pub(super) age: u64,
+}
+
+impl HeldStep {
+    pub(super) fn new(op: UndoOp, age: u64) -> Self {
+        Self {
+            bytes: op.heap_bytes(),
+            op,
+            age,
+        }
+    }
+}
+
+fn input_bytes(input: &CellInput) -> usize {
+    input.value().map_or(0, Value::heap_bytes)
+}
+
 impl UndoOp {
+    fn heap_bytes(&self) -> usize {
+        let edit = |edit: &Option<CellEdit>| {
+            edit.as_ref().map_or(0, |edit| {
+                input_bytes(&edit.pending) + edit.original.as_ref().map_or(0, Value::heap_bytes)
+            })
+        };
+        let mark = |mark: &Option<DeleteMark>| {
+            mark.as_ref()
+                .map_or(0, |mark| mark.original_values.iter().map(Value::heap_bytes).sum())
+        };
+        match self {
+            UndoOp::Group { steps } => steps.iter().map(UndoOp::heap_bytes).sum(),
+            UndoOp::CellEdit { before, after, .. } => edit(before) + edit(after),
+            UndoOp::DraftCell { before, after, .. } => input_bytes(before) + input_bytes(after),
+            UndoOp::Insert { drafts } => drafts.iter().flat_map(|draft| &draft.cells).map(input_bytes).sum(),
+            UndoOp::Delete { steps } => steps.iter().map(|step| mark(&step.before) + mark(&step.after)).sum(),
+        }
+    }
+
     /// The step under the columns `layout` moves to, or `None` when a
     /// value in it has no place there.
     pub(crate) fn relayout(&self, layout: &ColumnRelayout<'_>) -> Option<Self> {

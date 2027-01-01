@@ -1010,3 +1010,58 @@ async fn a_duplicated_float_in_a_column_of_no_declared_type_is_restored_as_a_rea
         "the same text typed binds as text"
     );
 }
+
+// A whole file stays in the editor: the overlay and the preview name its start, and the app asks for the bytes.
+#[tokio::test]
+async fn a_loaded_file_is_read_back_by_its_place_and_saved_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("files.sqlite");
+    let core = core(dir.path());
+    let (session, editor, shown) = table_page(
+        &core,
+        &path,
+        "CREATE TABLE files (id INTEGER PRIMARY KEY, body BLOB, note TEXT); \
+         INSERT INTO files VALUES (1, x'00ff', 'a'), (2, NULL, 'b')",
+        "files",
+    )
+    .await;
+    let loaded: Vec<u8> = (0..100_000_u32).map(|index| (index % 251) as u8).collect();
+    let whole = CellEdit::Bytes { bytes: loaded.clone() };
+
+    let unedited = editor.pending_bytes(shown.clone(), 1, 1, 10).unwrap();
+    set(&editor, &shown, 1, 1, whole.clone());
+    set(&editor, &shown, 1, 2, text("c"));
+    editor.insert_row().unwrap();
+    set(&editor, &shown, 2, 1, whole);
+    let overlay = editor.overlay(shown.clone());
+    let preview = editor.preview().unwrap();
+    let head = editor.pending_bytes(shown.clone(), 1, 1, 10).unwrap().unwrap();
+    let draft = editor.pending_bytes(shown.clone(), 2, 1, u64::MAX).unwrap().unwrap();
+    let typed = editor.pending_bytes(shown.clone(), 1, 2, 10).unwrap();
+    let gone = editor.pending_bytes(shown.clone(), 9, 1, 10).unwrap();
+    editor.save(shown, false, None).await.unwrap();
+    let stored = run(&session, "SELECT body FROM files ORDER BY id").await.unwrap();
+    let saved: Vec<_> = (0..3)
+        .map(|row| stored.cell_bytes(row, 0, u64::MAX).unwrap().unwrap())
+        .collect();
+    session.close().await.unwrap();
+
+    assert_eq!(unedited, None);
+    for cell in [&overlay.cells[0].cell, &overlay.drafts[0].cells[1]] {
+        assert_eq!(cell.byte_length, Some(100_000));
+        assert!(cell.text.len() < 200, "{}", cell.text.len());
+    }
+    assert!(
+        preview
+            .statements
+            .iter()
+            .flat_map(|each| &each.values)
+            .all(|value| value.len() < 200)
+    );
+    assert_eq!((head.bytes.as_slice(), head.length), (&loaded[..10], 100_000));
+    assert_eq!(draft.bytes, loaded);
+    assert_eq!((typed, gone), (None, None));
+    assert_eq!(saved[0].bytes, [0x00, 0xff]);
+    assert_eq!(saved[1].bytes, loaded);
+    assert_eq!(saved[2].bytes, loaded);
+}

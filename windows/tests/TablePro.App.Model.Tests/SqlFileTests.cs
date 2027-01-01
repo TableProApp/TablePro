@@ -110,6 +110,54 @@ public sealed class SqlFileTests : IDisposable
     }
 
     [Fact]
+    public void ASaveThroughALinkWritesTheFileItPointsAt()
+    {
+        var target = Path.Combine(_directory, "target.sql");
+        File.WriteAllText(target, "select 1;");
+        try
+        {
+            File.CreateSymbolicLink(QueryFile, "target.sql");
+        }
+        catch (Exception exception) when (OperatingSystem.IsWindows() && exception is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip("This account may not create links.");
+        }
+
+        var written = SqlFile.Write(QueryFile, "select 22;", SqlFileFormat.Utf8);
+        Assert.Equal("target.sql", new FileInfo(QueryFile).LinkTarget);
+        Assert.Equal("select 22;", File.ReadAllText(target));
+        Assert.Equal(written, SqlFile.Read(QueryFile).Stamp);
+        Assert.Equal(written, SqlFile.Stamp(QueryFile));
+
+        CellBinaryFile.Write(QueryFile, [1, 2]);
+        Assert.Equal("target.sql", new FileInfo(QueryFile).LinkTarget);
+        Assert.Equal([1, 2], File.ReadAllBytes(target));
+        Assert.Equal(2, Directory.GetFileSystemEntries(_directory).Length);
+
+        File.Delete(target);
+        Assert.Null(SqlFile.Stamp(QueryFile));
+    }
+
+    [Fact]
+    public void AFolderThatTakesNoFileIsNamed()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("A folder's mode says who may write in it on Unix only.");
+            return;
+        }
+
+        var folder = Directory.CreateDirectory(Path.Combine(_directory, "closed")).FullName;
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+
+        var refused = Assert.Throws<SqlFileFolderException>(
+            () => SqlFile.Write(Path.Combine(folder, "query.sql"), "select 1;", SqlFileFormat.Utf8));
+
+        Assert.Equal(folder, refused.Folder);
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
+
+    [Fact]
     public void TheStampTellsAWriteElsewhereAndAFileThatIsGone()
     {
         var written = SqlFile.Write(QueryFile, "select 1;", SqlFileFormat.Utf8);
