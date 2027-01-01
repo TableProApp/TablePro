@@ -336,7 +336,7 @@ fn a_tunnel_goes_to_the_list_s_first_server_with_the_tls_its_entry_asks_for() {
             "esHosts",
             "es1.internal,https://es2.internal",
             "disable",
-            ("es1.internal", 9200, TlsMode::Disable),
+            ("es1.internal", 9092, TlsMode::Disable),
         ),
         (
             "kafka",
@@ -362,6 +362,11 @@ fn a_host_moved_behind_a_tunnel_takes_the_list_s_first_entry_with_it() {
     let moved = edited(&saved, |saved| saved.host = "es3.internal".to_owned());
     let direct = edited(&moved, |saved| saved.ssh = None);
 
+    let bare = json!({"esHosts": "es1.internal,es2.internal"});
+    let bare = opened(over_ssh(record("elasticsearch", "localhost", 9201, "disable", bare)));
+    let bare = edited(&bare, |saved| saved.host = "es3.internal".to_owned());
+
+    assert_eq!(field(&bare, "esHosts"), Some("es3.internal:9201,es2.internal"));
     assert_eq!(
         field(&moved, "esHosts"),
         Some("es3.internal:9243,https://es2.internal:9243")
@@ -522,6 +527,7 @@ fn a_tunnel_opens_the_first_node_of_a_redis_cluster_as_one_server() {
 
     assert_eq!((saved.host.as_str(), saved.port), ("n1.internal", 7000));
     assert_eq!(saved.refused_sign_in(), None);
+    assert!(saved.opens_a_cluster_node() && !direct.opens_a_cluster_node() && !sentinel.opens_a_cluster_node());
     assert_eq!(recorded(&saved), written);
     assert_eq!(field(&moved, "redisClusterHosts"), Some("n3.internal:7000,n2.internal"));
     assert_eq!(direct.host, "localhost");

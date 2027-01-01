@@ -71,7 +71,8 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
             endpoint,
             ssh,
             credentials,
-            database: Some(saved.database_to_open().to_owned()).filter(|name| !name.trim().is_empty()),
+            database: Some(saved.database_to_open().to_owned())
+                .filter(|name| !name.trim().is_empty() && !saved.opens_a_cluster_node()),
             tls: saved.tls.clone(),
             options: NetworkOptions {
                 oracle: saved.oracle_login(),
@@ -701,6 +702,22 @@ mod tests {
             FakeDriver::connecting(&FakeDriver::NETWORK_CAPABILITIES, ConnectionScript::default()).with_id(driver),
         ));
         (connection, registry)
+    }
+
+    #[test]
+    fn a_cluster_s_node_behind_a_tunnel_is_opened_on_its_only_database() {
+        let (mut cluster, registry) = named("redis", ("redisMode", "cluster"));
+        cluster.database = "3".to_owned();
+        cluster.ssh = Some(bastion(SavedSshAuth::Agent));
+        let mut alone = cluster.clone();
+        alone.details.additional_fields.clear();
+        let database = |saved: &SavedConnection| match saved_request(saved, &registry).unwrap().target {
+            RequestTarget::Network { database, .. } => database,
+            RequestTarget::File(_) => panic!("expected a server"),
+        };
+
+        assert_eq!(database(&cluster), None);
+        assert_eq!(database(&alone).as_deref(), Some("3"));
     }
 
     #[tokio::test]

@@ -581,6 +581,7 @@ fn a_field_that_decides_the_server_the_tls_or_the_login_is_read() {
         ("esAuthMethod", "apiKey"),
         ("awsAuth", "profile"),
         ("redisMode", "cluster"),
+        ("redisClusterHosts", "n1.internal:7000"),
         ("trinoAuthMethod", "jwt"),
     ] {
         assert!(

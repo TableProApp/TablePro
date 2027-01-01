@@ -27,7 +27,6 @@ const ATLAS: &str = ".mongodb.net";
 
 const KAFKA_PORT: u16 = 9092;
 const ES_PORT: u16 = 9200;
-const REDIS_PORT: u16 = 6379;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MacEngine {
@@ -77,7 +76,7 @@ impl MacEngine {
             Self::RedisCluster => {
                 // Without a tunnel the sign-in is refused, and the record's host is none of the cluster's.
                 if tunnelled {
-                    let servers = listed(saved.field(REDIS_CLUSTER), REDIS_PORT);
+                    let servers = listed(saved.field(REDIS_CLUSTER), saved.port);
                     saved.take_first(&servers, tunnelled);
                 }
                 saved.raise_tls_for_iam();
@@ -99,7 +98,7 @@ impl MacEngine {
                 }
             }
             Self::Elasticsearch => saved.write_elasticsearch(before),
-            Self::RedisCluster if saved.is_tunnelled() => saved.move_listed(REDIS_CLUSTER, REDIS_PORT, before),
+            Self::RedisCluster if saved.is_tunnelled() => saved.move_listed(REDIS_CLUSTER, None, before),
             Self::RedisCluster | Self::Iam => {}
         }
     }
@@ -126,6 +125,11 @@ impl SavedConnection {
             .then_some(ConfigError::RedisModeUnsupported),
             _ => None,
         }
+    }
+
+    /// A node of a cluster serves database 0 only, whatever number the record kept from before.
+    pub fn opens_a_cluster_node(&self) -> bool {
+        self.driver_id == "redis" && self.redis_mode() == RedisMode::Cluster && self.is_tunnelled()
     }
 
     /// As `refused_sign_in`, for a record a person can still sign in to here with a password of their own.
@@ -255,7 +259,7 @@ impl SavedConnection {
                 .collect();
             self.set_field(MONGO_HOSTS, &servers.join(","));
         } else {
-            self.move_listed(MONGO_HOSTS, before.map_or(self.port, |before| before.port), before);
+            self.move_listed(MONGO_HOSTS, None, before);
         }
         if now.auth_database() != was.auth_database() {
             self.set_or_remove(MONGO_AUTH_DATABASE, now.auth_database());
@@ -278,7 +282,7 @@ impl SavedConnection {
                 self.username.clear();
             }
         }
-        let servers = listed(self.field(KAFKA_SERVERS), KAFKA_PORT);
+        let servers = listed(self.field(KAFKA_SERVERS), self.bare_entry_port(KAFKA_PORT, tunnelled));
         self.take_first(&servers, tunnelled);
     }
 
@@ -300,7 +304,7 @@ impl SavedConnection {
         if wanted.sasl && !was.sasl && self.field(KAFKA_MECHANISM).is_some_and(|name| name != "PLAIN") {
             self.set_field(KAFKA_MECHANISM, "PLAIN");
         }
-        self.move_listed(KAFKA_SERVERS, KAFKA_PORT, before);
+        self.move_listed(KAFKA_SERVERS, Some(KAFKA_PORT), before);
     }
 
     fn kafka_protocol(&self) -> Option<KafkaProtocol> {
@@ -314,7 +318,7 @@ impl SavedConnection {
         if self.tls.mode == TlsMode::Prefer {
             self.tls.mode = TlsMode::Require;
         }
-        let nodes = es_nodes(self.field(ES_HOSTS));
+        let nodes = es_nodes(self.field(ES_HOSTS), self.bare_entry_port(ES_PORT, tunnelled));
         let servers: Vec<NetworkEndpoint> = nodes.iter().map(|(server, _)| server.clone()).collect();
         self.take_first(&servers, tunnelled);
         let asks_for_tls = nodes.iter().any(|(server, https)| *https && self.is_at(server));
@@ -329,7 +333,10 @@ impl SavedConnection {
 
     fn write_elasticsearch(&mut self, before: Option<&NamedServer>) {
         let moved = before.is_none_or(|before| (&before.host, before.port) != (&self.host, self.port));
-        let https = es_nodes(self.field(ES_HOSTS))
+        let bare = before
+            .filter(|_| self.is_tunnelled())
+            .map_or(ES_PORT, |before| before.port);
+        let https = es_nodes(self.field(ES_HOSTS), bare)
             .iter()
             .any(|(server, https)| *https && before.is_some_and(|before| before.is_at(server)));
         // An https:// entry is TLS whatever the mode says.
@@ -344,7 +351,7 @@ impl SavedConnection {
                 .split(',')
                 .map(str::trim)
                 .filter(|entry| !entry.is_empty())
-                .map(|entry| match es_node(entry) {
+                .map(|entry| match es_node(entry, bare) {
                     Some((server, _))
                         if !replaced && server.port() == port && server.host().eq_ignore_ascii_case(&host) =>
                     {
@@ -377,14 +384,23 @@ impl SavedConnection {
         }
     }
 
+    // An entry without a port: the driver's own, and the record's where the Mac's tunnel reads the list.
+    fn bare_entry_port(&self, driver_port: u16, tunnelled: bool) -> u16 {
+        match tunnelled {
+            true => self.port,
+            false => driver_port,
+        }
+    }
+
     // The list names the host again, so a host that moved takes its entry with it. Any entry besides it stays.
-    fn move_listed(&mut self, key: &str, default_port: u16, before: Option<&NamedServer>) {
+    fn move_listed(&mut self, key: &str, driver_port: Option<u16>, before: Option<&NamedServer>) {
         let Some(before) = before.filter(|before| (&before.host, before.port) != (&self.host, self.port)) else {
             return;
         };
         let Some(list) = self.field(key) else {
             return;
         };
+        let default_port = driver_port.filter(|_| !self.is_tunnelled()).unwrap_or(before.port);
         let now = self.address();
         let mut entries: Vec<&str> = list
             .split(',')
@@ -494,18 +510,21 @@ fn listed(list: Option<&str>, default_port: u16) -> Vec<NetworkEndpoint> {
         .collect()
 }
 
-fn es_nodes(list: Option<&str>) -> Vec<(NetworkEndpoint, bool)> {
-    list.unwrap_or_default().split(',').filter_map(es_node).collect()
+fn es_nodes(list: Option<&str>, default_port: u16) -> Vec<(NetworkEndpoint, bool)> {
+    list.unwrap_or_default()
+        .split(',')
+        .filter_map(|entry| es_node(entry, default_port))
+        .collect()
 }
 
 // A node as the Mac's `esHosts` names one, and whether its scheme asks for TLS.
-fn es_node(entry: &str) -> Option<(NetworkEndpoint, bool)> {
+fn es_node(entry: &str, default_port: u16) -> Option<(NetworkEndpoint, bool)> {
     let entry = entry.trim();
     let (scheme, rest) = entry
         .split_once("://")
         .map_or((None, entry), |(scheme, rest)| (Some(scheme), rest));
     let (https, port) = match scheme.map(str::to_ascii_lowercase).as_deref() {
-        None => (false, ES_PORT),
+        None => (false, default_port),
         Some("http") => (false, 80),
         Some("https") => (true, 443),
         Some(_) => return None,

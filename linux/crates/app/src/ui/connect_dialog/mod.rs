@@ -1584,6 +1584,21 @@ fn connect_request(
         RequestTarget::File(endpoint) if endpoint.allows_file_access() && !saved.allows_file_access() => {
             RequestTarget::File(endpoint.clone().allowing_file_access(false))
         }
+        RequestTarget::Network {
+            endpoint,
+            ssh,
+            credentials,
+            tls,
+            options,
+            ..
+        } if saved.opens_a_cluster_node() => RequestTarget::Network {
+            endpoint: endpoint.clone(),
+            ssh: ssh.clone(),
+            credentials: credentials.clone(),
+            database: None,
+            tls: tls.clone(),
+            options: options.clone(),
+        },
         target => target.clone(),
     };
     Ok(ConnectRequest {
