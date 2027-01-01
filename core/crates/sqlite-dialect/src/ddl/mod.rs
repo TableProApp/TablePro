@@ -81,10 +81,9 @@ impl DdlDialect for SqliteDialect {
     }
 
     fn script_guard(&self) -> ScriptGuard {
-        // D1 keeps the foreign keys on whatever a PRAGMA says.
         match self.host() {
-            SqliteHost::D1 => ScriptGuard::None,
-            SqliteHost::Library | SqliteHost::LibSqlServer => ScriptGuard::ForeignKeysOff,
+            SqliteHost::Library => ScriptGuard::ForeignKeysOff,
+            SqliteHost::LibSqlServer | SqliteHost::D1 => ScriptGuard::StatementsAlone,
         }
     }
 

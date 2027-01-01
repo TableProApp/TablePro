@@ -13,7 +13,7 @@
 //! the DROP TABLE then opens a transaction again, and the notes are in a
 //! temporary table made before the BEGIN, which outlives the rollback.
 
-use super::{DdlPlan, DdlPrecondition, RebuildKeyCheck, RebuildScript};
+use super::{DdlPlan, DdlPrecondition, RebuildKeyCheck, RebuildScript, ScriptGuard};
 
 const CHECK_TABLE: &str = "temp.tablepro_rebuild_check";
 
@@ -37,9 +37,31 @@ const NO_SCRIPT: &str = "\
 -- Other tables, views or triggers need this table, so it can't be changed safely by hand on this server.
 -- Save the change in the app instead. These are the statements, to read:";
 
-/// The statements of `plans` in one script. `suspends` says that one of
-/// them needs the foreign keys off even where none rebuilds a table.
-pub(crate) fn script_statements(plans: &[&DdlPlan], suspends: bool) -> Vec<String> {
+const DROP_HELD: &str = "\
+-- Left out, since a table above that is to be changed by hand can still point at this one. With foreign keys on,
+-- dropping it can delete rows there. Remove the dashes once nothing points at it.";
+
+/// The statements of the plans of a sync, for a server that keeps them
+/// whole by `guard`. The plan of a dropped table counts the keys that
+/// point at it. The app's own write runs that first, so the script has to
+/// bring it along.
+pub(crate) fn sync_statements(plans: &[&DdlPlan], guard: ScriptGuard) -> Vec<String> {
+    match guard {
+        ScriptGuard::StatementsAlone => steps(plans),
+        ScriptGuard::ForeignKeysOff if is_noted(plans) => noted(plans),
+        ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::Transaction { .. } => plain(plans),
+    }
+}
+
+/// Whether the plans of a sync need their script to check itself.
+pub(crate) fn is_noted(plans: &[&DdlPlan]) -> bool {
+    plans
+        .iter()
+        .any(|plan| plan.rebuild.is_some() || plan.precondition.is_some())
+}
+
+/// The statements of one plan, as the user reads them before Save.
+pub(crate) fn script_statements(plans: &[&DdlPlan]) -> Vec<String> {
     let rebuilds: Vec<&RebuildScript> = plans
         .iter()
         .filter_map(|plan| Some(&plan.rebuild.as_ref()?.script))
@@ -47,15 +69,21 @@ pub(crate) fn script_statements(plans: &[&DdlPlan], suspends: bool) -> Vec<Strin
     if rebuilds.iter().any(|rebuild| !rebuild.keeps_transaction) {
         return steps(plans);
     }
-    if rebuilds.is_empty() {
-        let mut script: Vec<String> = plans.iter().flat_map(|plan| plan.sql()).map(str::to_owned).collect();
-        if suspends {
-            script.insert(0, FOREIGN_KEYS_OFF.to_owned());
-            script.extend([FOREIGN_KEY_CHECK, FOREIGN_KEYS_ON].map(str::to_owned));
-        }
-        return script;
+    match rebuilds.is_empty() {
+        true => plain(plans),
+        false => noted(plans),
     }
+}
 
+fn plain(plans: &[&DdlPlan]) -> Vec<String> {
+    plans.iter().flat_map(|plan| plan.sql()).map(str::to_owned).collect()
+}
+
+fn noted(plans: &[&DdlPlan]) -> Vec<String> {
+    let rebuilds: Vec<&RebuildScript> = plans
+        .iter()
+        .filter_map(|plan| Some(&plan.rebuild.as_ref()?.script))
+        .collect();
     let mut script = Notes::new();
     for rebuild in &rebuilds {
         script.note(&rebuild.name_taken);
@@ -79,8 +107,12 @@ pub(crate) fn script_statements(plans: &[&DdlPlan], suspends: bool) -> Vec<Strin
             script.note(&probed(precondition));
         }
         let rebuild = plan.rebuild.as_ref().map(|rebuild| &rebuild.script);
+        let drop = match rebuild {
+            Some(rebuild) => Some(rebuild.drop),
+            None => plan.precondition.as_ref().map(|_| 0),
+        };
         for (at, sql) in plan.sql().into_iter().enumerate() {
-            if rebuild.is_some_and(|rebuild| at == rebuild.drop) {
+            if drop == Some(at) {
                 script.run("SAVEPOINT tablepro_rebuild");
             }
             script.run(sql);
@@ -153,6 +185,17 @@ fn probed(precondition: &DdlPrecondition) -> String {
     format!("SELECT ({}), {}", precondition.probe.sql(), precondition.rows)
 }
 
+/// SQLite raises an error of its own only in a trigger. An overflow is
+/// one that a SELECT can bring about.
+fn stopping(precondition: &DdlPrecondition) -> String {
+    format!(
+        "-- An integer overflow here means that another table points at the next one, so don't drop it: with foreign \
+         keys on,\n-- that can delete rows there.\nSELECT CASE WHEN ({}) <> {} THEN abs(-9223372036854775807 - 1) END",
+        precondition.probe.sql(),
+        precondition.rows
+    )
+}
+
 fn with_head(head: &str, mut script: Vec<String>) -> Vec<String> {
     if let Some(first) = script.first_mut() {
         *first = format!("{head}\n{first}");
@@ -163,11 +206,21 @@ fn with_head(head: &str, mut script: Vec<String>) -> Vec<String> {
 // No text is safe where each statement is a request of its own, so what deletes the rows is left for the person to run.
 fn steps(plans: &[&DdlPlan]) -> Vec<String> {
     let mut script = Vec::new();
+    // A rebuild that is left for the person can hold the last key to a table that is dropped after it.
+    let mut held = false;
     for plan in plans {
         let Some(rebuild) = plan.rebuild.as_ref().map(|rebuild| &rebuild.script) else {
-            script.extend(plan.sql().into_iter().map(str::to_owned));
+            match &plan.precondition {
+                Some(_) if held => script.push(format!("{DROP_HELD}\n{}", dashed(&plan.sql().join("\n")))),
+                Some(precondition) => {
+                    script.push(stopping(precondition));
+                    script.extend(plan.sql().into_iter().map(str::to_owned));
+                }
+                None => script.extend(plan.sql().into_iter().map(str::to_owned)),
+            }
             continue;
         };
+        held = true;
         // The table is made and filled before anything goes, so a failed copy leaves all that was there.
         let sql = plan.sql();
         if rebuild.needed_elsewhere {
@@ -250,7 +303,7 @@ mod tests {
     fn a_rebuild_is_checked_last_by_what_the_script_wrote_down() {
         let plain = DdlPlan::from_sql(["CREATE TABLE u (a)".to_owned()]);
 
-        let script = script_statements(&[&rebuild(true), &plain], true);
+        let script = sync_statements(&[&rebuild(true), &plain], ScriptGuard::ForeignKeysOff);
 
         assert_eq!(script[0], format!("{SCRIPT_HEAD}\nDROP TABLE IF EXISTS {CHECK_TABLE}"));
         let note = |read: &str| format!("INSERT INTO {CHECK_TABLE} {read}");
@@ -291,21 +344,48 @@ mod tests {
     fn a_plan_without_a_rebuild_stays_as_it_is() {
         let plan = DdlPlan::from_sql(["DROP INDEX i".to_owned()]);
 
-        assert_eq!(script_statements(&[&plan], false), ["DROP INDEX i"]);
+        assert_eq!(script_statements(&[&plan]), ["DROP INDEX i"]);
+        assert_eq!(sync_statements(&[&plan], ScriptGuard::ForeignKeysOff), ["DROP INDEX i"]);
+    }
+
+    fn dropped() -> DdlPlan {
+        DdlPlan {
+            precondition: rebuild(true).precondition,
+            ..DdlPlan::from_sql(["DROP TABLE parent".to_owned()])
+        }
+    }
+
+    #[test]
+    fn a_dropped_table_brings_the_count_of_the_keys_that_point_at_it() {
+        let whole = sync_statements(&[&dropped()], ScriptGuard::ForeignKeysOff);
+        let alone = sync_statements(&[&dropped()], ScriptGuard::StatementsAlone);
+
         assert_eq!(
-            script_statements(&[&plan], true),
+            whole[5..8],
             [
-                "PRAGMA foreign_keys = OFF",
-                "DROP INDEX i",
-                "PRAGMA foreign_key_check",
-                "PRAGMA foreign_keys = ON"
+                format!("INSERT INTO {CHECK_TABLE} SELECT (SELECT 7), 7"),
+                "SAVEPOINT tablepro_rebuild".to_owned(),
+                "DROP TABLE parent".to_owned()
             ]
+        );
+        assert!(alone[0].ends_with("SELECT CASE WHEN (SELECT 7) <> 7 THEN abs(-9223372036854775807 - 1) END"));
+        assert_eq!(alone[1..], ["DROP TABLE parent"]);
+        assert!(!alone.concat().contains("PRAGMA"));
+    }
+
+    #[test]
+    fn a_table_is_not_dropped_after_a_change_that_is_left_to_the_person() {
+        let script = sync_statements(&[&rebuild(false), &dropped()], ScriptGuard::StatementsAlone);
+
+        assert_eq!(
+            script.last().map(String::as_str),
+            Some(format!("{DROP_HELD}\n-- DROP TABLE parent").as_str())
         );
     }
 
     #[test]
     fn what_deletes_is_dashed_where_no_transaction_lasts() {
-        let script = script_statements(&[&rebuild(false)], false);
+        let script = script_statements(&[&rebuild(false)]);
 
         let runs: Vec<&str> = script
             .iter()

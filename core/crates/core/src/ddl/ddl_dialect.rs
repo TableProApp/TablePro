@@ -16,9 +16,12 @@ use crate::write_ledger::WriteAtomicity;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptGuard {
     None,
-    /// The foreign keys are off while the statements run, and a table
-    /// that is copied brings a transaction.
+    /// Where a table is copied or dropped, the foreign keys are off and
+    /// one transaction holds all of it.
     ForeignKeysOff,
+    /// The server promises neither foreign keys off nor a transaction
+    /// from one statement to the next.
+    StatementsAlone,
     /// A failure undoes every statement before it.
     Transaction {
         open: &'static str,

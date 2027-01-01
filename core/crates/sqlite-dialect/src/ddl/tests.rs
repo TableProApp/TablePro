@@ -1580,5 +1580,5 @@ fn d1_offers_and_plans_no_rebuild() {
         Permission::Refused(RefusalReason::EngineUnsupported)
     );
     assert!(!d1.table_capabilities(&orders).add_foreign_key);
-    assert_eq!(d1.script_guard(), ScriptGuard::None);
+    assert_eq!(d1.script_guard(), ScriptGuard::StatementsAlone);
 }

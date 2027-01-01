@@ -1,6 +1,5 @@
 //! One database file made like another by the plan of a schema sync.
 
-use tablepro_core::Connection;
 use tablepro_core::ddl::TableDefinition;
 use tablepro_core::meta::TableRef;
 use tablepro_core::schema_diff::{
@@ -8,7 +7,11 @@ use tablepro_core::schema_diff::{
     plan_schema_sync,
 };
 
-use crate::support::{TestFile, apply, call, query};
+use tablepro_core::{Connection, EditorSessionOptions, RunEnd, RunOptions, UserSql};
+use tablepro_sqlite_dialect::{SqliteDialect, SqliteVersion};
+use tokio_util::sync::CancellationToken;
+
+use crate::support::{Collected, TestFile, apply, call, query};
 
 async fn read(connection: &dyn Connection) -> Vec<TableDefinition> {
     let listed = query(
@@ -231,4 +234,65 @@ async fn a_unique_column_the_source_lacks_is_dropped() {
 
     let rows = query(target.as_ref(), "SELECT a FROM t").await.rows;
     assert_eq!(rows, [[tablepro_core::Value::Text("x".to_owned())]]);
+}
+
+/// The script of a sync on D1 or a libSQL server, where foreign keys
+/// stay on and each statement stands alone.
+#[tokio::test]
+async fn no_drop_on_a_server_with_foreign_keys_on_empties_a_table_that_stays() {
+    let parent = "CREATE TABLE parent (id INTEGER PRIMARY KEY)";
+    let child =
+        "CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent (id) ON DELETE CASCADE)";
+    let rows = ["INSERT INTO parent VALUES (1)", "INSERT INTO child VALUES (1, 1)"];
+    let (source, target) = both(&[child], &[parent, child, rows[0], rows[1]]).await;
+    let (source, target) = (source.open().await, target.open().await);
+    let version = SqliteVersion::new(3, 46, 0);
+    let (wanted, standing) = (read(source.as_ref()).await, read(target.as_ref()).await);
+
+    for dialect in [SqliteDialect::d1(version), SqliteDialect::libsql_server(version)] {
+        // The child stays and points at the parent, so there is no drop at all.
+        let held = plan_schema_sync(&compared(&wanted, &standing, target.as_ref()), &dialect);
+        assert!(
+            matches!(&held.refused[..], [table] if matches!(table.refusal, SyncRefusal::ReferencedBy(_))),
+            "{held:?}"
+        );
+        assert_eq!(held.script(&dialect), "");
+
+        // Both go, the child first.
+        let plan = plan_schema_sync(&compared(&[], &standing, target.as_ref()), &dialect);
+        let script = plan.script(&dialect);
+        assert!(!plan.script_undoes_itself(&dialect));
+        assert!(!script.contains("PRAGMA"), "{script}");
+        assert!(
+            script.find("DROP TABLE \"child\"").unwrap() < script.find("DROP TABLE \"parent\"").unwrap(),
+            "{script}"
+        );
+
+        // Another table got a key to the parent since the compare.
+        let file = TestFile::new().await;
+        let other = child.replace("child", "later");
+        let writes = [
+            parent,
+            child,
+            other.as_str(),
+            rows[0],
+            "INSERT INTO later VALUES (1, 1)",
+        ];
+        apply(file.open().await.as_ref(), &writes).await.unwrap();
+        let connection = file.open().await;
+        let editor = connection
+            .open_editor_session(EditorSessionOptions::default(), CancellationToken::new())
+            .await
+            .unwrap();
+        let options = RunOptions::new(CancellationToken::new());
+        let ran = editor
+            .run(UserSql::new(script), options, Collected::default().sink())
+            .await;
+        assert!(
+            !matches!(ran.unwrap().end, RunEnd::Completed),
+            "the check stops the script"
+        );
+        let later = query(connection.as_ref(), "SELECT count(*) FROM later").await;
+        assert_eq!(later.rows, [[tablepro_core::Value::Int(1)]]);
+    }
 }
