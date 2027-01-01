@@ -648,14 +648,8 @@ impl ServiceSync {
     ) -> Result<PassReport, SyncError> {
         self.check_stop()?;
         self.refill_stale_file(session).await?;
-        let teams_wait = self.finish_leaving().await.err();
+        let teams_wait = self.lost_team_left().await;
         self.check_stop()?;
-        if let Some(error) = &teams_wait {
-            tracing::warn!(
-                code = error.code(),
-                "a lost team is still here, so the teams wait for the next pass"
-            );
-        }
         self.finish_saves_before_pass().await?;
         self.count_recovery_wait().await?;
         self.owe_account_choice().await?;
@@ -702,7 +696,7 @@ impl ServiceSync {
             refused_plain: HashSet::new(),
             cut_off: Vec::new(),
             read_to_end: HashSet::new(),
-            teams_wait: teams_wait.map(|error| error.code()),
+            teams_wait,
             report: PassReport::default(),
         };
         if let Err(error) = self.keys.settle_held().await {

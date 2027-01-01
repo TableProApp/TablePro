@@ -31,6 +31,17 @@ use crate::api::state::{ApprovalDecision, ApprovalRow, ConflictRow, Row, RowKey,
 use crate::api::team_library::{TeamConnection, TeamLibraryError, TeamPublish, UnsentState};
 use crate::engine::retryable;
 
+fn removed_connections(planned: &[Planned]) -> Vec<String> {
+    let removed = planned.iter().filter_map(|planned| match planned {
+        Planned::Delete {
+            kind: TeamLibraryKind::Connection,
+            id,
+        } => Some(id.clone()),
+        _ => None,
+    });
+    removed.collect()
+}
+
 // An account that writes a team's library, and the team's switches.
 pub(super) struct Writer {
     pub(super) role: Option<Role>,
@@ -106,16 +117,7 @@ impl ServiceSync {
             changed: edited_on_the_way(scope, &rows, &view, &planned),
             ..Ledger::default()
         };
-        let removed: Vec<String> = planned
-            .iter()
-            .filter_map(|planned| match planned {
-                Planned::Delete {
-                    kind: TeamLibraryKind::Connection,
-                    id,
-                } => Some(id.clone()),
-                _ => None,
-            })
-            .collect();
+        let removed = removed_connections(&planned);
         let named: Vec<String> = targets.iter().map(|target| target.id.clone()).collect();
         // Sealed before the policy read is taken: the keys answer from the state file alone.
         let mut envelopes = self.envelope_writes(scope, &writer, targets, &removed).await?;
