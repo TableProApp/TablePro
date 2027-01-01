@@ -468,22 +468,50 @@ struct SyncApprovalPresentationTests {
         #expect(Self.mode(item) == [.text(used.displayLabel)])
     }
 
-    @Test("An Elasticsearch connection that opens a tunnel shows the mode it was given", arguments: [
-        ([("/sshConfig/enabled", "true")], .disabled),
-        ([("/tunnelCommand/method", "\"kubectl\"")], .disabled),
-        ([("/tunnelCommand/method", "\"awsSSM\"")], .disabled),
-        ([("/sshConfig/enabled", "false")], .verifyIdentity),
-        ([("/tunnelCommand/method", "\"custom\"")], .verifyIdentity),
-        ([("/tunnelCommand/method", "\"awsSSM\""), ("/tunnelCommand/awsTargetKind", "\"fleet\"")], .verifyIdentity)
-    ] as [([(String, String)], SSLMode)])
-    func elasticsearchBehindATunnel(tunnel: [(String, String)], used: TableProPluginKit.SSLMode) {
-        let listed = Self.new("Elasticsearch", [(Self.field("esHosts"), "\"https://a.example.com\"")] + tunnel)
-        let typed = Self.new("Elasticsearch", [("/host", "\"https://a.example.com\"")] + tunnel)
-        let required = Self.new("Elasticsearch", [("/host", "\"a\""), ("/sslConfig/mode", "\"Required\"")] + tunnel)
+    private nonisolated static let openTunnels: [[(String, String)]] = [
+        [("/sshConfig/enabled", "true")],
+        [("/tunnelCommand/method", "\"kubectl\"")],
+        [("/tunnelCommand/method", "\"awsSSM\"")]
+    ]
 
-        #expect(Self.mode(listed) == [.text(used.displayLabel)])
-        #expect(Self.mode(typed) == [.text(used.displayLabel)])
-        #expect(Self.mode(required) == [.text(SSLMode.required.displayLabel)])
+    @Test("Elasticsearch through a tunnel goes by its first server, the only one dialed", arguments: openTunnels, [
+        ("https://a.example.com,http://b.example.com", .verifyIdentity),
+        ("http://a.example.com,https://b.example.com", .disabled),
+        ("a.example.com", .disabled)
+    ] as [(String, SSLMode)])
+    func elasticsearchThroughATunnel(tunnel: [(String, String)], servers: (String, TableProPluginKit.SSLMode)) {
+        let hosts = (Self.field("esHosts"), SyncApprovalFixture.json(servers.0))
+
+        #expect(Self.mode(Self.new("Elasticsearch", [hosts] + tunnel)) == [.text(servers.1.displayLabel)])
+    }
+
+    @Test("Tunnel settings that open no tunnel leave every Elasticsearch server dialed", arguments: [
+        [("/sshConfig/enabled", "false")],
+        [("/tunnelCommand/method", "\"custom\"")],
+        [("/tunnelCommand/method", "\"awsSSM\""), ("/tunnelCommand/awsTargetKind", "\"fleet\"")]
+    ] as [[(String, String)]])
+    func elasticsearchWithoutATunnel(tunnel: [(String, String)]) {
+        let mixed = (Self.field("esHosts"), "\"https://a.example.com,http://b.example.com\"")
+        let secure = (Self.field("esHosts"), "\"https://a.example.com,https://b.example.com\"")
+
+        #expect(Self.mode(Self.new("Elasticsearch", [mixed] + tunnel)) == [.text(SSLMode.disabled.displayLabel)])
+        #expect(Self.mode(Self.new("Elasticsearch", [secure] + tunnel)) == [.text(SSLMode.verifyIdentity.displayLabel)])
+    }
+
+    @Test("Through a tunnel the other drivers show the mode the app passes on", arguments: openTunnels)
+    func otherDriversThroughATunnel(tunnel: [(String, String)]) {
+        func mode(_ type: String, _ fields: [(String, String)], given: String? = nil) -> [SyncApprovalItem.Value] {
+            Self.mode(Self.new(type, fields + tunnel + (given.map { [("/sslConfig/mode", SyncApprovalFixture.json($0))] } ?? [])))
+        }
+        let host = ("/host", "\"db.example.com\"")
+
+        #expect(mode("PostgreSQL", [host]) == [.text(SSLMode.disabled.displayLabel)])
+        #expect(mode("PostgreSQL", [host], given: "Verify CA") == [.text(SSLMode.verifyCa.displayLabel)])
+        #expect(mode("Kafka", [(Self.field("kafkaSecurityProtocol"), "\"SASL_SSL\"")]) == [.text(SSLMode.verifyIdentity.displayLabel)])
+        #expect(mode("Kafka", [host], given: "Required") == [.text(SSLMode.disabled.displayLabel)])
+        #expect(mode("MongoDB", [host]) == [.text(SSLMode.disabled.displayLabel)])
+        // The app refuses an SRV name behind a tunnel, so nothing goes out without TLS.
+        #expect(mode("MongoDB", [host, (Self.field("mongoUseSrv"), "\"true\"")]) == [.text(SSLMode.required.displayLabel)])
     }
 
     @Test("A connection that signs in with a token, or a MongoDB Atlas host, shows the TLS the Mac adds")

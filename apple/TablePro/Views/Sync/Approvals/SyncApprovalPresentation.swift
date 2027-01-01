@@ -387,20 +387,21 @@ internal enum SyncApprovalPresentation {
         var connection = DatabaseConnection(name: "", host: host, type: DatabaseType(rawValue: type ?? ""))
         connection.sslConfig.mode = given
         connection.additionalFields = fields
+        // The port only stands for one: the mode doesn't depend on it.
+        let dialed = tunneled ? DatabaseManager.shared.tunneledConnection(from: connection, localPort: 1) : connection
         switch engine {
         case "Kafka":
             return KafkaSecurityProtocol(fieldValue: fields[KafkaSecurityProtocol.fieldID])
-                .mode(given, off: .disabled, strictest: .verifyIdentity)
+                .mode(dialed.sslConfig.mode, off: .disabled, strictest: .verifyIdentity)
         case "MongoDB" where given == .disabled && connection.usesMongoSrv:
             return .required
-        // A tunnel replaces the host list, so there the given mode decides.
         case "Elasticsearch" where given == .disabled && !tunneled:
             let nodes = ElasticsearchNodes.nodes(
                 hostList: fields[ElasticsearchNodes.hostsField], host: host, port: 0, useTLS: false
             )
             return !nodes.isEmpty && nodes.allSatisfy(\.usesTLS) ? .verifyIdentity : .disabled
         default:
-            return connection.transportSSLConfiguration.mode
+            return dialed.transportSSLConfiguration.mode
         }
     }
 
