@@ -11,6 +11,7 @@ public sealed class TableEdits
     private ResultSet? _source;
     private EditSummary _summary;
     private Grid.GridEdits? _snapshot;
+    private Dictionary<(int Row, int Column), PendingCell>? _binaryCells;
 
     public TableEdits(ITableEditor editor, ResultSet? source, int dataRows)
     {
@@ -50,6 +51,14 @@ public sealed class TableEdits
     // The pending edit on a cell, or null when it shows what was read, for the cell editor's start text.
     public CellEdit? GetCell(int row, int column)
     {
+        _ = Snapshot();
+        if (_binaryCells is { } binary
+            && binary.TryGetValue((row, column), out var raw)
+            && SavedCell.TryHexBytes(raw.Text) is { } bytes)
+        {
+            return new CellEdit.Bytes(bytes);
+        }
+
         if (IsAdded(row))
         {
             var added = row - DataRows;
@@ -123,12 +132,13 @@ public sealed class TableEdits
         DataRows = dataRows;
         _summary = _editor.Pending;
         _snapshot = null;
+        _binaryCells = null;
         Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
     // The same object until the next change, so the grid swaps its edits only when something moved.
-    public Grid.GridEdits Snapshot() => _snapshot ??= Build(_editor.Overlay(_source));
+    public Grid.GridEdits Snapshot() => _snapshot ??= Build(_editor.Overlay(_source), out _binaryCells);
 
     // The pending edits by place, which the session file serializes for recovery.
     public PendingOverlay Overlay() => _editor.Overlay(_source);
@@ -185,6 +195,7 @@ public sealed class TableEdits
     {
         _summary = summary;
         _snapshot = null;
+        _binaryCells = null;
         Version++;
         Changed?.Invoke(this, EventArgs.Empty);
     }
@@ -199,18 +210,39 @@ public sealed class TableEdits
         return (_editor, _source, Places(rows), [.. columns]);
     }
 
-    private static Grid.GridEdits Build(PendingOverlay overlay)
+    private Grid.GridEdits Build(PendingOverlay overlay, out Dictionary<(int Row, int Column), PendingCell>? binary)
     {
         var cells = new Dictionary<(int Row, int Column), Grid.PendingCell>();
+        binary = null;
         foreach (var cell in overlay.Cells)
         {
-            cells[(checked((int)cell.Row), cell.Column)] = Pending(cell.Cell);
+            var key = (checked((int)cell.Row), cell.Column);
+            cells[key] = Pending(cell.Cell);
+            if (cell.Cell.Bytes)
+            {
+                (binary ??= [])[key] = cell.Cell;
+            }
         }
 
         var deleted = new HashSet<int>(overlay.DeletedRows.Select(row => checked((int)row)));
-        var added = overlay.Drafts
-            .Select(draft => (IReadOnlyList<Grid.PendingCell>)[.. draft.Select(Pending)])
-            .ToList();
+        var added = new List<IReadOnlyList<Grid.PendingCell>>(overlay.Drafts.Count);
+        for (var draftIndex = 0; draftIndex < overlay.Drafts.Count; draftIndex++)
+        {
+            var draft = overlay.Drafts[draftIndex];
+            var rowCells = new List<Grid.PendingCell>(draft.Count);
+            for (var column = 0; column < draft.Count; column++)
+            {
+                var cell = draft[column];
+                rowCells.Add(Pending(cell));
+                if (cell.Bytes)
+                {
+                    (binary ??= [])[(DataRows + draftIndex, column)] = cell;
+                }
+            }
+
+            added.Add(rowCells);
+        }
+
         return new Grid.GridEdits(cells, deleted, added);
     }
 

@@ -221,6 +221,10 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         ResultGrid.Data is { RowCount: > 0, ColumnCount: > 0 } data
         && ResultGrid.FocusedRow < data.RowCount && ResultGrid.FocusedColumn < data.ColumnCount;
 
+    internal Func<int, int, CellEdit?>? PendingCellEdit { get; set; }
+
+    internal Func<int, int, Func<ReadOnlyMemory<byte>, string?>?>? BinaryEdit { get; set; }
+
     // The focused cell's whole value, with its pending edit where a table tab holds one.
     internal async Task ViewValueAsync()
     {
@@ -229,10 +233,18 @@ public sealed partial class ResultsPane : UserControl, IResultsView
             return;
         }
 
+        var row = ResultGrid.FocusedRow;
+        var displayColumn = ResultGrid.FocusedColumn;
+        var source = data is EditedGridData edited ? edited.DataColumn(displayColumn) : displayColumn;
         CellValue? value;
         try
         {
-            value = CellValue.Read(data, ShownSet, ResultGrid.FocusedRow, ResultGrid.FocusedColumn);
+            value = CellValue.Read(
+                data,
+                ShownSet,
+                row,
+                displayColumn,
+                pendingEdit: PendingCellEdit?.Invoke(row, source));
         }
         catch (TableProException exception)
         {
@@ -242,7 +254,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
         if (value is not null)
         {
-            await CellValueViewer.ShowAsync(this, value).ConfigureAwait(true);
+            var shown = ShownSet;
+            ReadOnlyMemory<byte>? ReadWhole() =>
+                shown is not null && row < shown.RowCount
+                    ? shown.GetCellBytes(row, source, value.ByteLength)?.Bytes
+                    : null;
+            await CellValueViewer.ShowAsync(this, value, ReadWhole, BinaryEdit?.Invoke(row, source)).ConfigureAwait(true);
         }
     }
 

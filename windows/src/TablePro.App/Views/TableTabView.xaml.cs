@@ -63,6 +63,15 @@ public sealed partial class TableTabView
             restore,
             filters);
         Results.WrapsText = _model.WrapsText;
+        Results.PendingCellEdit = (row, column) => _model.Edits?.GetCell(row, column);
+        Results.BinaryEdit = (row, column) => _model.CanSetBytes(row, column)
+            ? bytes =>
+            {
+                var refusal = _model.SetBytes(row, column, bytes);
+                ShowCellRefusal(refusal);
+                return refusal is null ? null : RefusalText(refusal) ?? Strings.Get("EditCellReadOnly");
+            }
+            : null;
         _model.StateChanged += (_, _) => StateChanged?.Invoke(this, EventArgs.Empty);
         _autoRefreshMenu = new TableAutoRefreshMenu(AutoRefreshMenu.Items, _model.SetAutoRefreshInterval);
         _autoRefreshTimer = DispatcherQueue.CreateTimer();

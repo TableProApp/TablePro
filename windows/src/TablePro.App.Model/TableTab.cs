@@ -925,6 +925,11 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
     public EditRefusal? SetValue(int row, int column, CellValueKind kind) => _rowEditing.SetValue(row, column, kind);
 
+    public bool CanSetBytes(int row, int column) => _rowEditing.CanSetBytes(row, column);
+
+    public EditRefusal? SetBytes(int row, int column, ReadOnlyMemory<byte> bytes) =>
+        _rowEditing.SetBytes(row, column, bytes);
+
     public EditRefusal? AddRow(out int row) => _rowEditing.AddRow(out row);
 
     public EditRefusal? DuplicateRows(IReadOnlyList<int> rows, out int last) => _rowEditing.DuplicateRows(rows, out last);

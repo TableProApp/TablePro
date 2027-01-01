@@ -101,6 +101,15 @@ public sealed partial class QueryTabView
             teams: teamQuery is null ? null : workbench.TeamLibrary,
             teamView: this);
         Results.WrapsText = _model.WrapsText;
+        Results.PendingCellEdit = (row, column) => _model.ResultEdits?.GetCell(row, column);
+        Results.BinaryEdit = (row, column) => _model.CanSetBytes(row, column)
+            ? bytes =>
+            {
+                var refusal = _model.SetBytes(row, column, bytes);
+                ShowCellRefusal(refusal);
+                return refusal is null ? null : RefusalText(refusal) ?? Strings.Get("EditCellReadOnly");
+            }
+            : null;
         SqlText.CompletionSource = new SessionCompletion(share.Session, () => _model.Database, workbench.GetSavedQueriesAsync);
         AutomationProperties.SetName(SqlText, Strings.Format("EditorName", _model.Title));
         ShowDatabase();

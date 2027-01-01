@@ -78,6 +78,19 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
         };
     }
 
+    // Binary columns stay locked for plain text editors; only a file load edits them through CellEdit.Bytes.
+    public static bool CanSetBytes(TableEdits edits, int row, int column)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        if (row < 0 || row >= edits.RowCount || column < 0 || column >= edits.Columns.Count || edits.IsDeleted(row))
+        {
+            return false;
+        }
+
+        var info = edits.Columns[column];
+        return info.TakesBytes && (edits.IsAdded(row) || !info.PrimaryKey);
+    }
+
     // The grid row the save stopped at, as the core named it, clamped into the page.
     public static int? RowOf(long? row) =>
         row is { } value && value >= 0 && value <= int.MaxValue ? checked((int)value) : null;
@@ -132,6 +145,18 @@ internal sealed class EditedRows(ITableEditor editor, TableEdits edits, ResultSe
             _ => CellEdit.ServerDefault.Instance,
         };
         return Apply(row, column, edit);
+    }
+
+    public EditRefusal? SetBytes(int row, int column, ReadOnlyMemory<byte> bytes)
+    {
+        if (!CanSetBytes(edits, row, column))
+        {
+            return EditRefusal.CellLocked.Instance;
+        }
+
+        return edits.SetCell(row, column, new CellEdit.Bytes(bytes)) is { } failure
+            ? new EditRefusal.Invalid(failure)
+            : null;
     }
 
     // The core refuses every row picked when one's key or value cannot be read back exactly, so none is half copied.

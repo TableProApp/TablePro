@@ -8,12 +8,13 @@ using TablePro.App.Model;
 using TablePro.App.Services;
 using TablePro.Graphics;
 using Windows.Graphics.Imaging;
+using Microsoft.Windows.Storage.Pickers;
 using Windows.Storage.Streams;
 
 namespace TablePro.App.Views;
 
-// One cell's whole value, read only: a picture where the system decodes the bytes, JSON laid out, the text, or a
-// binary value's hex dump.
+// One cell's whole value: a picture where the system decodes the bytes, JSON laid out, the text, or a binary value's
+// hex dump, with Save to file and Load from file for binary cells.
 internal static class CellValueViewer
 {
     private const double ViewerHeight = 400;
@@ -34,145 +35,280 @@ internal static class CellValueViewer
         Hex,
     }
 
-    public static async Task ShowAsync(FrameworkElement owner, CellValue value)
+    public static async Task ShowAsync(
+        FrameworkElement owner,
+        CellValue value,
+        Func<ReadOnlyMemory<byte>?>? readWholeBytes = null,
+        Func<ReadOnlyMemory<byte>, string?>? setBytes = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(value);
-        using var picture = value.IsWholeBinary && value.Bytes is { Length: > 0 } bytes
-            ? await DecodeAsync(bytes.ToArray()).ConfigureAwait(true)
+        var current = value;
+        var hasLoadedReplacement = false;
+        Picture? picture = current.IsWholeBinary && current.Bytes is { Length: > 0 } initialBytes
+            ? await DecodeAsync(initialBytes.ToArray()).ConfigureAwait(true)
             : null;
-        var json = value.Json();
-        var modes = new List<Mode>();
-        if (picture is not null)
+        try
         {
-            modes.Add(Mode.Image);
-        }
+            var json = current.Json();
+            var bar = new SelectorBar();
+            AutomationProperties.SetName(bar, Strings.Get("ValueViewerModes"));
+            AutomationProperties.SetAutomationId(bar, "ValueViewerModes");
 
-        if (json is not null)
-        {
-            modes.Add(Mode.Json);
-        }
-
-        modes.Add(value.Bytes is null ? Mode.Text : Mode.Hex);
-
-        var bar = new SelectorBar { Visibility = modes.Count > 1 ? Visibility.Visible : Visibility.Collapsed };
-        AutomationProperties.SetName(bar, Strings.Get("ValueViewerModes"));
-        AutomationProperties.SetAutomationId(bar, "ValueViewerModes");
-        foreach (var mode in modes)
-        {
-            var item = new SelectorBarItem { Text = Strings.Get("ValueViewer" + mode), Tag = mode };
-            AutomationProperties.SetAutomationId(item, "ValueViewer" + mode + "Item");
-            bar.Items.Add(item);
-        }
-
-        var notice = new InfoBar { IsClosable = false, Severity = InfoBarSeverity.Informational, Message = Strings.Get("ValueViewerCut") };
-        AutomationProperties.SetAutomationId(notice, "ValueViewerNotice");
-        var text = new TextBox
-        {
-            IsReadOnly = true,
-            AcceptsReturn = true,
-            IsSpellCheckEnabled = false,
-            TextWrapping = TextWrapping.Wrap,
-            FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-            Height = ViewerHeight,
-            // NULL and DEFAULT are no text, so they show as the grid words them, apart from a value that reads so.
-            PlaceholderText = value.IsDefault ? Strings.Get("GridDefaultText") : value.IsNull ? Strings.Get("GridMenuNull") : string.Empty,
-        };
-        ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
-        AutomationProperties.SetName(text, value.Column);
-        AutomationProperties.SetAutomationId(text, "ValueViewerText");
-        // A picture smaller than the viewer shows at its own size, a larger one fits.
-        var image = new Image
-        {
-            Source = picture?.Source,
-            Stretch = Stretch.Uniform,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            MaxWidth = picture?.Width ?? 0,
-            MaxHeight = Math.Min(ViewerHeight, picture?.Height ?? 0),
-        };
-        AutomationProperties.SetName(image, value.Column);
-        AutomationProperties.SetAutomationId(image, "ValueViewerImage");
-        var copy = new Button { Content = Strings.Get("ValueViewerCopy"), IsEnabled = value.CanCopy };
-        AutomationProperties.SetAutomationId(copy, "ValueViewerCopy");
-        // Copy takes what the chosen view shows, so the clipboard matches its layout and what it says was cut; a
-        // picture copies as one, and a dump as plain hex.
-        string? copied = null;
-        copy.Click += async (_, _) =>
-        {
-            if (copied is null && value.IsWholeBinary && value.Bytes is { } picked)
+            var notice = new InfoBar
             {
-                await CopyPictureAsync(picked.ToArray(), notice).ConfigureAwait(true);
-            }
-            else
-            {
-                Copy(copied ?? value.CopyText() ?? string.Empty, notice);
-            }
-        };
-
-        void Show(Mode mode)
-        {
-            var (shown, cut) = mode switch
-            {
-                Mode.Json => json!.Value,
-                Mode.Hex => value.Dump(),
-                Mode.Text => (value.Text ?? string.Empty, value.TextCut),
-                _ => (string.Empty, false),
+                IsClosable = false,
+                Severity = InfoBarSeverity.Informational,
+                Message = Strings.Get("ValueViewerCut"),
             };
-            // A wrapped line would break the dump's columns.
-            var columns = mode == Mode.Hex;
-            text.TextWrapping = columns ? TextWrapping.NoWrap : TextWrapping.Wrap;
-            ScrollViewer.SetHorizontalScrollBarVisibility(
-                text, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
-            image.Visibility = mode == Mode.Image ? Visibility.Visible : Visibility.Collapsed;
-            text.Visibility = mode == Mode.Image ? Visibility.Collapsed : Visibility.Visible;
-            text.Text = shown;
-            copied = mode switch
+            AutomationProperties.SetAutomationId(notice, "ValueViewerNotice");
+            var text = new TextBox
             {
-                Mode.Image => null,
-                Mode.Hex => value.CopyText(),
-                _ => shown,
+                IsReadOnly = true,
+                AcceptsReturn = true,
+                IsSpellCheckEnabled = false,
+                TextWrapping = TextWrapping.Wrap,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+                Height = ViewerHeight,
+                // NULL and DEFAULT are no text, so they show as the grid words them, apart from a value that reads so.
+                PlaceholderText = current.IsDefault
+                    ? Strings.Get("GridDefaultText")
+                    : current.IsNull ? Strings.Get("GridMenuNull") : string.Empty,
             };
-            notice.Severity = InfoBarSeverity.Informational;
-            notice.Message = Strings.Get("ValueViewerCut");
-            notice.IsOpen = cut;
-        }
-
-        bar.SelectionChanged += (sender, _) =>
-        {
-            if (sender.SelectedItem?.Tag is Mode mode)
+            ScrollViewer.SetVerticalScrollBarVisibility(text, ScrollBarVisibility.Auto);
+            AutomationProperties.SetName(text, current.Column);
+            AutomationProperties.SetAutomationId(text, "ValueViewerText");
+            // A picture smaller than the viewer shows at its own size, a larger one fits.
+            var image = new Image
             {
-                Show(mode);
+                Source = picture?.Source,
+                Stretch = Stretch.Uniform,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                MaxWidth = picture?.Width ?? 0,
+                MaxHeight = Math.Min(ViewerHeight, picture?.Height ?? 0),
+            };
+            AutomationProperties.SetName(image, current.Column);
+            AutomationProperties.SetAutomationId(image, "ValueViewerImage");
+            var copy = new Button { Content = Strings.Get("ValueViewerCopy"), IsEnabled = current.CanCopy };
+            AutomationProperties.SetAutomationId(copy, "ValueViewerCopy");
+            var saveFile = new Button
+            {
+                Content = Strings.Get("ValueViewerSaveFile"),
+                Visibility = current.Bytes is not null ? Visibility.Visible : Visibility.Collapsed,
+                IsEnabled = current.Bytes is not null,
+            };
+            AutomationProperties.SetAutomationId(saveFile, "ValueViewerSaveFile");
+            var loadFile = new Button
+            {
+                Content = Strings.Get("ValueViewerLoadFile"),
+                Visibility = setBytes is not null ? Visibility.Visible : Visibility.Collapsed,
+            };
+            AutomationProperties.SetAutomationId(loadFile, "ValueViewerLoadFile");
+
+            // Copy takes what the chosen view shows, so the clipboard matches its layout and what it says was cut; a
+            // picture copies as one, and a dump as plain hex.
+            string? copied = null;
+            copy.Click += async (_, _) =>
+            {
+                if (copied is null && current.IsWholeBinary && current.Bytes is { } picked)
+                {
+                    await CopyPictureAsync(picked.ToArray(), notice).ConfigureAwait(true);
+                }
+                else
+                {
+                    Copy(copied ?? current.CopyText() ?? string.Empty, notice);
+                }
+            };
+            saveFile.Click += async (_, _) =>
+            {
+                if (owner.XamlRoot is not { } root || current.Bytes is null)
+                {
+                    return;
+                }
+
+                var whole = current.IsWholeBinary || hasLoadedReplacement
+                    ? current.Bytes
+                    : readWholeBytes?.Invoke();
+                if (whole is not { } bytesToSave)
+                {
+                    ShowWarning(notice, Strings.Get("ValueViewerSaveUnavailable"));
+                    return;
+                }
+
+                var picker = new FileSavePicker(root.ContentIslandEnvironment.AppWindowId)
+                {
+                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                    SuggestedFileName = Strings.Get("ValueViewerDefaultFileName"),
+                };
+                picker.FileTypeChoices.Add(Strings.Get("ValueViewerAllFiles"), [".bin"]);
+                var picked = await picker.PickSaveFileAsync();
+                if (picked is null)
+                {
+                    return;
+                }
+
+                try
+                {
+                    CellBinaryFile.Write(picked.Path, bytesToSave.Span);
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    ShowWarning(notice, Strings.Get("ValueViewerSaveFailed"));
+                }
+            };
+
+            void Show(Mode mode)
+            {
+                var (shown, cut) = mode switch
+                {
+                    Mode.Json => json!.Value,
+                    Mode.Hex => current.Dump(),
+                    Mode.Text => (current.Text ?? string.Empty, current.TextCut),
+                    _ => (string.Empty, false),
+                };
+                // A wrapped line would break the dump's columns.
+                var columns = mode == Mode.Hex;
+                text.TextWrapping = columns ? TextWrapping.NoWrap : TextWrapping.Wrap;
+                ScrollViewer.SetHorizontalScrollBarVisibility(
+                    text, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+                image.Visibility = mode == Mode.Image ? Visibility.Visible : Visibility.Collapsed;
+                text.Visibility = mode == Mode.Image ? Visibility.Collapsed : Visibility.Visible;
+                text.Text = shown;
+                copied = mode switch
+                {
+                    Mode.Image => null,
+                    Mode.Hex => current.CopyText(),
+                    _ => shown,
+                };
+                notice.Severity = InfoBarSeverity.Informational;
+                notice.Message = Strings.Get("ValueViewerCut");
+                notice.IsOpen = cut;
             }
-        };
-        bar.SelectedItem = bar.Items[0];
-        Show(modes[0]);
 
-        var top = new Grid { ColumnSpacing = 12 };
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        top.Children.Add(bar);
-        Grid.SetColumn(copy, 1);
-        copy.VerticalAlignment = VerticalAlignment.Center;
-        top.Children.Add(copy);
-        var content = new StackPanel { Spacing = 8 };
-        content.Children.Add(top);
-        content.Children.Add(notice);
-        content.Children.Add(image);
-        content.Children.Add(text);
+            void RebuildModes()
+            {
+                var modes = new List<Mode>();
+                if (picture is not null)
+                {
+                    modes.Add(Mode.Image);
+                }
 
-        var dialog = new ContentDialog
+                if (json is not null)
+                {
+                    modes.Add(Mode.Json);
+                }
+
+                modes.Add(current.Bytes is null ? Mode.Text : Mode.Hex);
+                bar.Items.Clear();
+                foreach (var mode in modes)
+                {
+                    var item = new SelectorBarItem { Text = Strings.Get("ValueViewer" + mode), Tag = mode };
+                    AutomationProperties.SetAutomationId(item, "ValueViewer" + mode + "Item");
+                    bar.Items.Add(item);
+                }
+
+                bar.Visibility = modes.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+                bar.SelectedItem = bar.Items[0];
+                Show(modes[0]);
+            }
+
+            loadFile.Click += async (_, _) =>
+            {
+                if (owner.XamlRoot is not { } root || setBytes is null)
+                {
+                    return;
+                }
+
+                var picker = new FileOpenPicker(root.ContentIslandEnvironment.AppWindowId)
+                {
+                    SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+                };
+                picker.FileTypeFilter.Add("*");
+                var picked = await picker.PickSingleFileAsync();
+                if (picked is null)
+                {
+                    return;
+                }
+
+                var read = CellBinaryFile.Read(picked.Path);
+                switch (read)
+                {
+                    case BinaryFileRead.TooLarge tooLarge:
+                        ShowWarning(
+                            notice,
+                            Strings.Format("ValueViewerFileTooLarge", tooLarge.LimitBytes / (1024 * 1024)));
+                        return;
+                    case BinaryFileRead.Failed:
+                        ShowWarning(notice, Strings.Get("ValueViewerLoadFailed"));
+                        return;
+                    case BinaryFileRead.Ok ok:
+                        if (setBytes(ok.Bytes) is { } refusal)
+                        {
+                            ShowWarning(notice, refusal);
+                            return;
+                        }
+
+                        var previous = picture;
+                        picture = ok.Bytes.Length > 0 ? await DecodeAsync(ok.Bytes.ToArray()).ConfigureAwait(true) : null;
+                        previous?.Dispose();
+                        current = new CellValue(current.Column, null, false, ok.Bytes, ok.Bytes.Length, IsDefault: false);
+                        hasLoadedReplacement = true;
+                        json = null;
+                        text.PlaceholderText = string.Empty;
+                        image.Source = picture?.Source;
+                        image.MaxWidth = picture?.Width ?? 0;
+                        image.MaxHeight = Math.Min(ViewerHeight, picture?.Height ?? 0);
+                        copy.IsEnabled = current.CanCopy;
+                        saveFile.Visibility = Visibility.Visible;
+                        saveFile.IsEnabled = true;
+                        RebuildModes();
+                        return;
+                }
+            };
+
+            bar.SelectionChanged += (sender, _) =>
+            {
+                if (sender.SelectedItem?.Tag is Mode mode)
+                {
+                    Show(mode);
+                }
+            };
+            RebuildModes();
+
+            var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            actions.Children.Add(loadFile);
+            actions.Children.Add(saveFile);
+            actions.Children.Add(copy);
+            var top = new Grid { ColumnSpacing = 12 };
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            top.Children.Add(bar);
+            Grid.SetColumn(actions, 1);
+            top.Children.Add(actions);
+            var content = new StackPanel { Spacing = 8 };
+            content.Children.Add(top);
+            content.Children.Add(notice);
+            content.Children.Add(image);
+            content.Children.Add(text);
+
+            var dialog = new ContentDialog
+            {
+                RequestedTheme = owner.ActualTheme,
+                Title = Strings.Format("ValueViewerTitle", current.Column),
+                // As wide as the dialog lets it be, whichever view shows.
+                Content = new FieldGrid { Children = { content } },
+                CloseButtonText = Strings.Get("ValueViewerClose"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            // ContentDialog caps its width at 548 by default, too narrow for a value.
+            dialog.Resources["ContentDialogMaxWidth"] = ViewerWidth + 48;
+            AutomationProperties.SetAutomationId(dialog, "ValueViewer");
+            await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+        }
+        finally
         {
-            RequestedTheme = owner.ActualTheme,
-            Title = Strings.Format("ValueViewerTitle", value.Column),
-            // As wide as the dialog lets it be, whichever view shows.
-            Content = new FieldGrid { Children = { content } },
-            CloseButtonText = Strings.Get("ValueViewerClose"),
-            DefaultButton = ContentDialogButton.Close,
-        };
-        // ContentDialog caps its width at 548 by default, too narrow for a value.
-        dialog.Resources["ContentDialogMaxWidth"] = ViewerWidth + 48;
-        AutomationProperties.SetAutomationId(dialog, "ValueViewer");
-        await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
+            picture?.Dispose();
+        }
     }
 
     private static void Copy(string text, InfoBar notice)
@@ -200,10 +336,12 @@ internal static class CellValueViewer
         }
     }
 
-    private static void ShowCopyFailed(InfoBar notice)
+    private static void ShowCopyFailed(InfoBar notice) => ShowWarning(notice, Strings.Get("ValueViewerCopyFailed"));
+
+    private static void ShowWarning(InfoBar notice, string message)
     {
         notice.Severity = InfoBarSeverity.Warning;
-        notice.Message = Strings.Get("ValueViewerCopyFailed");
+        notice.Message = message;
         notice.IsOpen = true;
     }
 

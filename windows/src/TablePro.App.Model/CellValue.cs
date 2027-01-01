@@ -33,7 +33,8 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
         int row,
         int column,
         int maxCharacters = MaximumShownCharacters,
-        long maxBytes = MaximumPictureBytes)
+        long maxBytes = MaximumPictureBytes,
+        CellEdit? pendingEdit = null)
     {
         ArgumentNullException.ThrowIfNull(data);
         if (row < 0 || row >= data.RowCount || column < 0 || column >= data.ColumnCount)
@@ -57,6 +58,11 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
         }
 
         var pending = (state & (CellState.Modified | CellState.Inserted)) != 0;
+        if (pending && pendingEdit is CellEdit.Bytes pendingBytes)
+        {
+            return new CellValue(name, null, false, pendingBytes.Value, pendingBytes.Value.Length, IsDefault: false);
+        }
+
         if (pending || rows is null || row >= rows.RowCount)
         {
             // Text the user typed, or text the app holds itself, is in memory already.
@@ -221,4 +227,63 @@ public static class JsonText
     }
 
     private static void NewLine(StringBuilder output, int depth) => output.Append('\n').Append(' ', depth * IndentWidth);
+}
+
+public abstract record BinaryFileRead
+{
+    private BinaryFileRead()
+    {
+    }
+
+    public sealed record Ok(ReadOnlyMemory<byte> Bytes) : BinaryFileRead;
+
+    public sealed record TooLarge(long LimitBytes) : BinaryFileRead;
+
+    public sealed record Failed(string Message) : BinaryFileRead;
+}
+
+// Bounded read and whole-byte write for binary cell files chosen in the value viewer.
+public static class CellBinaryFile
+{
+    public static BinaryFileRead Read(string path, int maxBytes = CellValue.MaximumPictureBytes)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length > maxBytes)
+            {
+                return new BinaryFileRead.TooLarge(maxBytes);
+            }
+
+            using var buffer = new MemoryStream(capacity: (int)stream.Length);
+            var chunk = new byte[Math.Min(81920, maxBytes + 1)];
+            long total = 0;
+            int count;
+            while ((count = stream.Read(chunk, 0, chunk.Length)) > 0)
+            {
+                total += count;
+                if (total > maxBytes)
+                {
+                    return new BinaryFileRead.TooLarge(maxBytes);
+                }
+
+                buffer.Write(chunk, 0, count);
+            }
+
+            return new BinaryFileRead.Ok(buffer.ToArray());
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return new BinaryFileRead.Failed(error.Message);
+        }
+    }
+
+    public static void Write(string path, ReadOnlySpan<byte> bytes)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        stream.Write(bytes);
+    }
 }

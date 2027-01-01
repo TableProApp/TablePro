@@ -129,4 +129,51 @@ public sealed class CellValueTests
         Assert.Null(CellValue.Read(data, null, 1, 0));
         Assert.Null(CellValue.Read(data, null, 0, 2));
     }
+
+    [Fact]
+    public void BinaryFileReadsWritesAndRefusesOversizedFiles()
+    {
+        var directory = Directory.CreateTempSubdirectory("tablepro-bin-").FullName;
+        try
+        {
+            var path = Path.Combine(directory, "sample.bin");
+            byte[] payload = [0xde, 0xad, 0xbe, 0xef];
+            CellBinaryFile.Write(path, payload);
+
+            var ok = Assert.IsType<BinaryFileRead.Ok>(CellBinaryFile.Read(path, maxBytes: 4));
+            var tooLarge = Assert.IsType<BinaryFileRead.TooLarge>(CellBinaryFile.Read(path, maxBytes: 3));
+            var missing = Assert.IsType<BinaryFileRead.Failed>(CellBinaryFile.Read(Path.Combine(directory, "missing.bin")));
+
+            Assert.Equal(payload, ok.Bytes.ToArray());
+            Assert.Equal(3, tooLarge.LimitBytes);
+            Assert.NotEmpty(missing.Message);
+
+            var emptyPath = Path.Combine(directory, "empty.bin");
+            CellBinaryFile.Write(emptyPath, []);
+            var empty = Assert.IsType<BinaryFileRead.Ok>(CellBinaryFile.Read(emptyPath, maxBytes: 4));
+            Assert.Empty(empty.Bytes.ToArray());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SavedCellRoundTripsBinaryEditsIncludingEmptyBytes()
+    {
+        var saved = SavedCell.From(new TablePro.Interop.CellEdit.Bytes(new byte[] { 0x0a, 0xff }));
+        var empty = SavedCell.From(new TablePro.Interop.CellEdit.Bytes(Array.Empty<byte>()));
+
+        var restored = Assert.IsType<TablePro.Interop.CellEdit.Bytes>(saved.ToEdit());
+        var restoredEmpty = Assert.IsType<TablePro.Interop.CellEdit.Bytes>(empty.ToEdit());
+
+        Assert.Equal("Bytes", saved.Kind);
+        Assert.Equal("0x0aff", saved.Text);
+        Assert.Equal(new byte[] { 0x0a, 0xff }, restored.Value.ToArray());
+        Assert.Equal("0x", empty.Text);
+        Assert.Empty(restoredEmpty.Value.ToArray());
+        Assert.Null(new SavedCell { Kind = "Bytes", Text = "0xzz" }.ToEdit());
+        Assert.Null(new SavedCell { Kind = "Bytes", Text = "not-hex" }.ToEdit());
+    }
 }

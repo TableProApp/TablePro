@@ -2779,6 +2779,30 @@ New fingerprint: {2}</value>
   <data name="ValueViewerCopyFailed" xml:space="preserve">
     <value>The value couldn't be put on the clipboard.</value>
   </data>
+  <data name="ValueViewerSaveFile" xml:space="preserve">
+    <value>Save to file...</value>
+  </data>
+  <data name="ValueViewerLoadFile" xml:space="preserve">
+    <value>Load from file...</value>
+  </data>
+  <data name="ValueViewerSaveFailed" xml:space="preserve">
+    <value>The file couldn't be saved.</value>
+  </data>
+  <data name="ValueViewerLoadFailed" xml:space="preserve">
+    <value>The file couldn't be loaded.</value>
+  </data>
+  <data name="ValueViewerFileTooLarge" xml:space="preserve">
+    <value>This file is larger than {0} MB.</value>
+  </data>
+  <data name="ValueViewerSaveUnavailable" xml:space="preserve">
+    <value>The full binary value couldn't be read.</value>
+  </data>
+  <data name="ValueViewerAllFiles" xml:space="preserve">
+    <value>Binary file</value>
+  </data>
+  <data name="ValueViewerDefaultFileName" xml:space="preserve">
+    <value>value.bin</value>
+  </data>
   <data name="GridDefaultText" xml:space="preserve">
     <value>DEFAULT</value>
   </data>
