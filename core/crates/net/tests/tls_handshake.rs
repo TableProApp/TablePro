@@ -164,6 +164,39 @@ impl ResolvesServerCert for MismatchedKey {
     }
 }
 
+// Choosing a certificate trusts who holds its key, not whoever can show it.
+#[tokio::test]
+async fn a_chosen_certificate_without_its_key_is_refused() -> TestResult<()> {
+    let key = KeyPair::generate()?;
+    let mut params = CertificateParams::new(vec!["db.internal".to_owned()])?;
+    params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let certificate = params.self_signed(&key)?;
+    let dir = tempfile::tempdir()?;
+    let chosen = dir.path().join("server.pem");
+    std::fs::write(&chosen, certificate.pem())?;
+    let verify_ca = TlsConfig {
+        mode: TlsMode::VerifyCa,
+        ..verify_full(Some(&chosen))
+    };
+    let chain = vec![certificate.der().clone()];
+
+    let owner = server_config(chain.clone(), private_key(&key))?;
+    assert_eq!(handshake(&verify_ca, owner, "db.internal").await??, b"ok");
+
+    let stolen = CertifiedKey::new(
+        chain,
+        rustls::crypto::aws_lc_rs::sign::any_supported_type(&private_key(&KeyPair::generate()?))?,
+    );
+    let impostor = Arc::new(
+        ServerConfig::builder_with_provider(provider())
+            .with_protocol_versions(rustls::DEFAULT_VERSIONS)?
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(MismatchedKey(Arc::new(stolen)))),
+    );
+    assert!(handshake(&verify_ca, impostor, "db.internal").await?.is_err());
+    Ok(())
+}
+
 #[tokio::test]
 async fn verify_full_with_extra_root_connects() {
     let pki = pki("db.internal").unwrap();
