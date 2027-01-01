@@ -61,7 +61,8 @@ public sealed partial class QueryTabView
         IReadOnlyList<int>? foldedLines = null,
         string? customTitle = null,
         bool? wrapText = null,
-        TeamQueryOrigin? teamQuery = null)
+        TeamQueryOrigin? teamQuery = null,
+        bool stopsAtError = false)
     {
         _workbench = workbench;
         _share = share;
@@ -99,7 +100,8 @@ public sealed partial class QueryTabView
             wrapText: wrapText,
             teamQuery: teamQuery,
             teams: teamQuery is null ? null : workbench.TeamLibrary,
-            teamView: this);
+            teamView: this,
+            stopsAtError: stopsAtError);
         Results.WrapsText = _model.WrapsText;
         SqlText.CompletionSource = new SessionCompletion(share.Session, () => _model.Database, workbench.GetSavedQueriesAsync);
         AutomationProperties.SetName(SqlText, Strings.Format("EditorName", _model.Title));
@@ -444,6 +446,8 @@ public sealed partial class QueryTabView
     }
 
     void IQueryTabView.ShowRefused() => Results.ShowError(Strings.Get("Error_driver_read_only"));
+
+    void IQueryTabView.ShowScriptUndone() => StatusText.Text = Strings.Get("ScriptUndone");
 
     void IQueryTabView.ShowSessionLost(SessionLoss loss) => Results.ShowError(SessionLossText.Stopped(loss));
 

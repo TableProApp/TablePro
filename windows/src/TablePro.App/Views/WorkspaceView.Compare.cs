@@ -41,5 +41,15 @@ public sealed partial class WorkspaceView
 
     private IReadOnlyList<CompareSource> CompareSources() => Host?.CompareSources() ?? [];
 
-    private void OnCompareScript(object? sender, ObjectSource script) => OpenQueryIn(script.Sql, script.Database);
+    // A connection opened or closed in some window, so a comparison's choices changed.
+    internal void CompareSourcesChanged()
+    {
+        foreach (var compare in _tabManager.TabItems.Select(_tabManager.ContentOf).OfType<CompareTabView>())
+        {
+            compare.ListSources();
+        }
+    }
+
+    private void OnCompareScript(object? sender, ObjectSource script) =>
+        OpenQueryIn(script.Sql, script.Database, stopsAtError: true);
 }

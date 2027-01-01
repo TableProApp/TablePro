@@ -474,7 +474,8 @@ public sealed partial class WorkspaceView : UserControl
         bool rolledBack = false,
         SessionTab? restored = null,
         SqlFileRead? onDisk = null,
-        TeamQueryOrigin? teamQuery = null)
+        TeamQueryOrigin? teamQuery = null,
+        bool stopsAtError = false)
     {
         if (_share is null)
         {
@@ -497,7 +498,8 @@ public sealed partial class WorkspaceView : UserControl
                 restored?.FoldedLines,
                 restored?.CustomTitle,
                 restored?.WrapText,
-                teamQuery ?? restored?.TeamQuery),
+                teamQuery ?? restored?.TeamQuery,
+                stopsAtError || restored?.StopsAtError == true),
             Symbol.Document,
             index);
     }

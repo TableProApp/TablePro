@@ -36,6 +36,9 @@ public interface IQueryTabView
 
     void ShowRefused();
 
+    // The script stopped halfway and the tab rolled it back.
+    void ShowScriptUndone();
+
     // The run was not sent, since what the tab had set up went with its connection.
     void ShowSessionLost(SessionLoss loss);
 
@@ -112,6 +115,9 @@ internal sealed record LeavingEditor(ITabEditor Editor, string? Database, bool T
 public sealed partial class QueryTab : IWorkspaceTab
 {
     // What File, Open file takes as SQL, as the picker lists them.
+    // How the core writes it around a SQLite table change (core/crates/core/src/ddl/rebuild_script.rs).
+    private const string ForeignKeysOff = "PRAGMA foreign_keys = OFF";
+
     private static readonly string[] SqlExtensions = [".sql", ".psql", ".pgsql"];
 
     private readonly ITabSession _session;
@@ -119,6 +125,7 @@ public sealed partial class QueryTab : IWorkspaceTab
     private readonly IResultsView _results;
     private readonly DataModel _dataModel;
     private readonly Func<AppSettings> _settings;
+    private readonly bool _stopsAtError;
     private readonly IHistoryRecorder? _history;
     private readonly IQueryFileView? _files;
     private readonly IResultEditView? _resultView;
@@ -174,7 +181,8 @@ public sealed partial class QueryTab : IWorkspaceTab
         bool? wrapText = null,
         TeamQueryOrigin? teamQuery = null,
         TeamLibraryModel? teams = null,
-        ITeamQueryView? teamView = null)
+        ITeamQueryView? teamView = null,
+        bool stopsAtError = false)
     {
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(session);
@@ -192,6 +200,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         _resultView = resultEdits;
         _teams = teams;
         _teamView = teamView;
+        _stopsAtError = stopsAtError;
         _rowEditing = new RowEditing(this, _work);
         // Read once: a later change of the setting is for new tabs, not this one.
         WrapsText = wrapText ?? settings().GridWrapText;
@@ -399,6 +408,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         TeamQuery = TeamQuery,
         FoldedLines = _view.FoldedLines is { Count: > 0 } folded ? [.. folded] : null,
         WrapText = WrapsText,
+        StopsAtError = _stopsAtError,
     };
 
     // The server rolls the transaction back once the app ends, so a relaunch can say so.
@@ -1069,7 +1079,7 @@ public sealed partial class QueryTab : IWorkspaceTab
             var log = new ScriptLog(text, plan.Batches, plan.Warnings, settings.ResultSetsKeptPerRun);
             _scriptRun = editor.RunScript(
                 [.. plan.Batches.Select(planned => planned.Batch)],
-                settings.BatchErrorPolicyFor(plan.Policy),
+                _stopsAtError ? BatchErrorPolicy.StopScript : settings.BatchErrorPolicyFor(plan.Policy),
                 RunOptions(settings),
                 cancellationToken);
             await _results.ShowScriptAsync(_scriptRun, log, cancellationToken).ConfigureAwait(true);
@@ -1087,7 +1097,13 @@ public sealed partial class QueryTab : IWorkspaceTab
                     && log.Statement(batch) is { } statement
                     ? new RunFailure(statement, _view.WordError(failed.Error))
                     : null;
+                var held = WorkspaceNotices.Holds(_results.Transaction);
                 await AfterRunAsync(log.LossTold).ConfigureAwait(true);
+                if (failure is not null || _results.Outcome is not QueryOutcome.Completed)
+                {
+                    await UndoUnfinishedAsync(editor, plan, held, cancellationToken).ConfigureAwait(true);
+                }
+
                 if (_resultView is not null && !_work.IsClosed && _results.ResultSetCount > 0)
                 {
                     ReleaseResult(ResultEditBlock.Script);
@@ -1123,6 +1139,32 @@ public sealed partial class QueryTab : IWorkspaceTab
             {
                 // The run's result stands whether or not the history kept it.
             }
+        }
+    }
+
+    // A script that turned the foreign keys off and stopped halfway would leave them off for what runs here next.
+    private async Task UndoUnfinishedAsync(
+        ITabEditor editor, ScriptPlan plan, bool held, CancellationToken cancellationToken)
+    {
+        if (!_stopsAtError || !ReferenceEquals(_editor, editor)
+            || !plan.Batches.Any(planned => planned.Batch.Text.EndsWith(ForeignKeysOff, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        using var undo = editor.RunScript(
+            [new ScriptBatch("ROLLBACK"), new ScriptBatch("PRAGMA foreign_keys = ON")],
+            BatchErrorPolicy.ContinueNextBatch,
+            RunOptions(_settings()),
+            cancellationToken);
+        await foreach (var _ in undo.ReadEventsAsync(cancellationToken).ConfigureAwait(true))
+        {
+        }
+
+        ShowTransaction(TransactionState.Idle);
+        if (held)
+        {
+            _view.ShowScriptUndone();
         }
     }
 

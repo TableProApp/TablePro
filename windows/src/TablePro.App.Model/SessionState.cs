@@ -99,6 +99,10 @@ public sealed record SessionTab
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool HeldTransaction { get; set; }
 
+    // A script that is only right as a whole, such as a compare's, whose later statements count on the earlier ones.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StopsAtError { get; set; }
+
     // A terminal tab whose program goes on across a reconnect: a shell, which never used the connection.
     [JsonIgnore]
     public bool KeepsRunning { get; set; }

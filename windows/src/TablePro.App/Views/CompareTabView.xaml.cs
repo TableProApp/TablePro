@@ -171,7 +171,7 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         OpenScriptButton.IsEnabled = comparison.Script.Length > 0;
         ShowSameButton.IsEnabled = _rows.Any(row => row.IsSame);
         StatusText.Text = Strings.Plural("CompareFound", summary.Different, summary.Different);
-        if (CompareText.Summary(summary, comparison.RequiresConfirmation) is { Length: > 0 } message)
+        if (CompareText.Summary(summary, comparison) is { Length: > 0 } message)
         {
             Show(InfoBarSeverity.Warning, Strings.Get("CompareReadFirst"), message);
         }
@@ -205,7 +205,8 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         }
     }
 
-    private void ListSources()
+    // A closed connection leaves the list, and the comparison with it.
+    internal void ListSources()
     {
         var session = _share.Session;
         var product = session.Server?.Product;
@@ -287,6 +288,7 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
 
     private async void OnCompare(object sender, RoutedEventArgs e)
     {
+        ListSources();
         if (_source is not { } source)
         {
             return;
@@ -380,6 +382,11 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         }
         catch (OperationCanceledException)
         {
+            return null;
+        }
+        catch (ObjectDisposedException)
+        {
+            ListSources();
             return null;
         }
         catch (TableProException exception)

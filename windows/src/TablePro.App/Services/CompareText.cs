@@ -11,6 +11,8 @@ internal static class CompareText
         TableDiffStatus.OnlyInTarget => Strings.Get("CompareStatusOnlyInTarget"),
         TableDiffStatus.Identical => Strings.Get("CompareStatusIdentical"),
         TableDiffStatus.Unreadable unreadable => Strings.Get("CompareStatusUnreadable" + unreadable.Side),
+        TableDiffStatus.OtherKind { InSource: true } => Strings.Get("CompareStatusOtherKindSource"),
+        TableDiffStatus.OtherKind => Strings.Get("CompareStatusOtherKindTarget"),
         _ when row.Steps.Count == 0 => Strings.Get("CompareStatusDiffersLeft"),
         _ => Strings.Get("CompareStatusDiffers"),
     };
@@ -58,13 +60,15 @@ internal static class CompareText
         SchemaSyncRefusal.DependsOn depends => Strings.Format("CompareRefusedDependsOn", depends.Table.Name),
         SchemaSyncRefusal.Partitioned => Strings.Get("CompareRefusedPartitioned"),
         SchemaSyncRefusal.ForeignKeyClause key => Strings.Format("CompareRefusedForeignKeyClause", key.Key, key.Clause),
+        SchemaSyncRefusal.MayBeHidden => Strings.Get("CompareRefusedMayBeHidden"),
         _ => string.Empty,
     };
 
-    public static string Summary(CompareSummary summary, bool requiresConfirmation) => Strings.Sentences(
+    public static string Summary(CompareSummary summary, SchemaComparison comparison) => Strings.Sentences(
         summary.Dropped > 0 ? Strings.Plural("CompareDrops", summary.Dropped, summary.Dropped) : null,
         summary.LosesData ? Strings.Get("CompareLosesData") : null,
-        !summary.LosesData && requiresConfirmation ? Strings.Get("CompareStopsHalfway") : null,
+        comparison.Script.Length > 0 && comparison.ScriptUndoesItself ? Strings.Get("CompareUndoesItself") : null,
+        comparison.RequiresConfirmation && !comparison.ScriptUndoesItself ? Strings.Get("CompareStopsHalfway") : null,
         summary.Refused > 0 ? Strings.Plural("CompareRefused", summary.Refused, summary.Refused) : null,
         summary.Unreadable > 0 ? Strings.Plural("CompareUnreadable", summary.Unreadable, summary.Unreadable) : null);
 
