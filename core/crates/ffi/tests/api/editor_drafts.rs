@@ -158,7 +158,8 @@ async fn a_write_nobody_waits_for_any_more_still_lands() {
     for round in 0..50 {
         let typed = format!("SELECT {round}");
         let mut write = Box::pin(drafts.write(text("shop"), text(FIRST), typed.clone()));
-        assert!(futures::poll!(&mut write).is_pending());
+        // The write runs on the store's own thread, so it may be done already.
+        let _ = futures::poll!(&mut write);
         drop(write);
 
         let read = drafts.read(text("shop"), text(FIRST)).await.unwrap();
