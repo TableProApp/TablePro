@@ -1,7 +1,7 @@
 // One device as the app wires it: its state file, device store, the key flows and the engine over one set of hooks.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -64,6 +64,7 @@ pub struct Wire {
     marker_refused: AtomicBool,
     items_refused: Mutex<Option<RejectedCode>>,
     envelopes_refused: Mutex<Option<RejectedCode>>,
+    envelopes_sent: AtomicUsize,
     vaults_unanswered: AtomicBool,
     next_vaults_unanswered: AtomicBool,
     vault_made_unheard: AtomicBool,
@@ -108,6 +109,7 @@ impl Wire {
             marker_refused: AtomicBool::new(false),
             items_refused: Mutex::new(None),
             envelopes_refused: Mutex::new(None),
+            envelopes_sent: AtomicUsize::new(0),
             vaults_unanswered: AtomicBool::new(false),
             next_vaults_unanswered: AtomicBool::new(false),
             vault_made_unheard: AtomicBool::new(false),
@@ -200,6 +202,11 @@ impl Wire {
     // The next person taken out of a vault is out, and the answer lost.
     pub fn lose_next_removal(&self) {
         self.removal_unheard.store(true, Ordering::SeqCst);
+    }
+
+    // Saved passwords, and their removals, in every push so far.
+    pub fn envelopes_sent(&self) -> usize {
+        self.envelopes_sent.load(Ordering::SeqCst)
     }
 
     // The same of every envelope. Items land.
@@ -312,6 +319,11 @@ impl Transport for Wire {
 
     async fn push(&self, mut batch: PushBatch) -> Result<PushAnswer, TransportError> {
         self.sent(Call::Push(batch.scope));
+        let envelopes = batch
+            .changes
+            .iter()
+            .filter(|change| change.kind.known() == Some(Kind::SecretEnvelope));
+        self.envelopes_sent.fetch_add(envelopes.count(), Ordering::SeqCst);
         self.link()?;
         let deletes_password = batch
             .changes

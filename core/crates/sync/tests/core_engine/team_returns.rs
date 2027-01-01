@@ -8,7 +8,7 @@ use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{RecordBody, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::team_library::{TeamLibraryControl, UnsentState};
+use tablepro_sync::api::team_library::{TeamLibraryControl, TeamSecrets, UnsentState};
 use tablepro_sync::api::transport::RejectedCode;
 
 use super::envelope_life::{
@@ -180,6 +180,54 @@ async fn a_left_password_goes_up_only_over_the_one_it_replaces_and_for_the_place
                 }
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn someone_back_with_a_role_that_only_reads_sends_no_left_password() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        left_password(&world).await;
+        rotates(&world).await;
+        let (before, sent) = (sealed_password(&world), world.editor.wire.envelopes_sent());
+
+        world
+            .server
+            .set_role(world.team, world.editor.account, Some(Role::Member));
+        confirmed(&world).await;
+        settled(&world).await;
+
+        assert_eq!(world.editor.wire.envelopes_sent(), sent, "encrypted {encrypted}");
+        assert_eq!(sealed_password(&world), before, "encrypted {encrypted}");
+        let reads = UnsentState::Refused {
+            code: "sync.team_library.not_writable".to_owned(),
+        };
+        assert_eq!(states(&world).await, [reads], "encrypted {encrypted}");
+    }
+}
+
+// The list holds one password and the library another: the team's, sealed again for the host this person moved to.
+#[tokio::test]
+async fn a_listed_password_leaves_the_team_s_own_to_follow_a_newer_one() {
+    for encrypted in [false, true] {
+        let world = shop_world(encrypted).await;
+        left_password(&world).await;
+        rotates(&world).await;
+        publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("second"))).await;
+        returns(&world);
+        confirmed(&world).await;
+        settled(&world).await;
+        assert_eq!(states(&world).await, [differs()], "encrypted {encrypted}");
+
+        world.editor.wire.cut_next_push();
+        publish_connection(&world.editor, world.team, connection("Shop", 7000, TeamSecrets::Keep)).await;
+        publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("third"))).await;
+        settled(&world).await;
+
+        for device in [&world.owner, &world.editor] {
+            assert_eq!(passwords(device, &world).await, ["third"], "encrypted {encrypted}");
+        }
+        assert_eq!(states(&world).await, [differs()], "encrypted {encrypted}");
     }
 }
 
