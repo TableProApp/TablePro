@@ -284,6 +284,7 @@ public sealed class VaultPageTests
 
         Assert.True(await page.CreateKeyAsync());
 
+        Assert.Equal([$"request-key {Shop} Ana"], Changes);
         Assert.Equal(new VaultKeyAct.CompareWords("ana"), page.Note?.Act);
     }
 

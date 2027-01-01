@@ -397,7 +397,7 @@ struct VaultPageModelTests {
         #expect(fixture.model.note?.action == .start)
 
         await fixture.model.startKey()
-        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault)])
+        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
         #expect(fixture.model.note?.text.contains("next time it syncs") == true)
     }
 
@@ -499,7 +499,7 @@ struct NewVaultModelTests {
         service.update { $0.failures = [:] }
         #expect(await model.create())
         let made = service.calls.filter { if case .make = $0 { true } else { false } }
-        #expect(made == [.make(team: TeamVaultFixtures.team.id, name: "Production")])
+        #expect(made == [.make(team: TeamVaultFixtures.team.id, name: "Production", owner: TeamVaultFixtures.mina)])
     }
 
     @Test("Making a vault shows as work until the server answers, and nothing can be sent twice meanwhile")

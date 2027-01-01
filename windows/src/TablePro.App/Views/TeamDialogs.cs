@@ -415,7 +415,7 @@ internal static class TeamDialogs
             try
             {
                 change = await (await guard.TeamAsync().ConfigureAwait(true))
-                    .GetKeyChangeAsync(member.Account).ConfigureAwait(true);
+                    .GetKeyChangeAsync(member.Account, member.ShownAs).ConfigureAwait(true);
                 body.Children.Clear();
                 if (change is null)
                 {
@@ -424,6 +424,11 @@ internal static class TeamDialogs
                 }
                 else
                 {
+                    if (change.Pinned.ComparedAs is { } before)
+                    {
+                        body.Children.Add(KeyDialogs.Paragraph(TeamText.Renamed(before, member.ShownAs)));
+                    }
+
                     body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamKeyChangeMessage", name)));
                     body.Children.Add(KeyDialogs.Heading(Strings.Get("TeamNewWords")));
                     body.Children.Add(KeyDialogs.Words(change.Offered.Words));

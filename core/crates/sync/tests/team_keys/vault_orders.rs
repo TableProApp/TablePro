@@ -194,7 +194,11 @@ impl World {
             world.counts(world.people[who].keys[0]);
         }
         let creator = &world.people[CREATOR].computers[0].device;
-        creator.service.request_vault_key(vault).await.unwrap();
+        creator
+            .service
+            .request_vault_key(vault, Some(ShownAs::default()))
+            .await
+            .unwrap();
         world.sync(CREATOR).await;
         world
     }
@@ -464,7 +468,11 @@ impl World {
                 return self.compare_on(who, computer, self.who(*account)).await;
             }
             VaultKey::NoKey { by } => {
-                let _ = self.device(self.who(*by)).service.request_vault_key(self.vault).await;
+                let _ = self
+                    .device(self.who(*by))
+                    .service
+                    .request_vault_key(self.vault, Some(ShownAs::default()))
+                    .await;
                 self.current = None;
                 return;
             }

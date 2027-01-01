@@ -672,7 +672,7 @@ internal sealed partial class FakeTeamCalls : ITeamCalls
     public Task AccountWordsDifferAsync(string account, string identityKey) =>
         Answer($"words differ {account} {identityKey}", true);
 
-    public Task<KeyChange?> GetKeyChangeAsync(string account) => Answer<KeyChange?>($"key change {account}", null);
+    public Task<KeyChange?> GetKeyChangeAsync(string account, ShownAs? shownAs) => Answer<KeyChange?>($"key change {account}", null);
 
     public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared, ShownAs shownAs) =>
         Answer($"accept change {account} {offeredIdentityKey} {compared} as {shownAs?.Name}", true);

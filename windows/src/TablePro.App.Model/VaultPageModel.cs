@@ -371,7 +371,7 @@ public sealed class VaultPageModel
     });
 
     public Task<bool> CreateKeyAsync() =>
-        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId));
+        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId, Owner));
 
     private async Task<bool> RefusedAtRiskAsync(ITeamCalls calls, string account, bool knowing)
     {

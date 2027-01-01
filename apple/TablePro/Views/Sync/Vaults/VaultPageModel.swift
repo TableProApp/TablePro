@@ -345,8 +345,8 @@ internal final class VaultPageModel: ObservableObject {
     }
 
     func startKey() async {
-        await perform(.startingKey, failureTitle: String(localized: "Couldn't Create the Vault's Key")) { [service, vaultID] in
-            _ = try await service.requestVaultKey(vault: vaultID)
+        await perform(.startingKey, failureTitle: String(localized: "Couldn't Create the Vault's Key")) { [service, vaultID, owner] in
+            _ = try await service.requestVaultKey(vault: vaultID, owner: owner)
         }
     }
 

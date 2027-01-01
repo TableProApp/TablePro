@@ -60,7 +60,11 @@ async fn a_new_vault_gets_its_key_from_its_creator_and_the_people_in_it_take_tha
     );
     server.set_vault(vault, team, Some(creator_id));
 
-    let asked = creator.keys.request_vault_key(vault).await.unwrap();
+    let asked = creator
+        .keys
+        .request_vault_key(vault, Some(ShownAs::default()))
+        .await
+        .unwrap();
     assert_eq!(asked, VaultKey::Reading);
     for device in [&owner, &editor, &creator] {
         device.pass().await;
@@ -121,7 +125,11 @@ async fn a_key_waits_while_the_list_of_vaults_does_not_load() {
     server.add_team(vault, &[(owner_id, Role::Owner)]);
     server.set_vault(vault, team, Some(owner_id));
     owner.wire.fail_vault_lists(true);
-    owner.keys.request_vault_key(vault).await.unwrap();
+    owner
+        .keys
+        .request_vault_key(vault, Some(ShownAs::default()))
+        .await
+        .unwrap();
     owner.pass().await;
     owner.wire.fail_vault_lists(false);
     assert_eq!(said(&owner, vault).await, VaultKey::Reading);
@@ -160,7 +168,11 @@ async fn a_key_is_taken_on_the_list_that_loads_after_a_failed_one_in_the_same_pa
     let owner = signed_in(&server, owner_id, "dev_owner").await;
     let dir = tempfile::tempdir().unwrap();
     let editor = joined(&server, editor_id, "dev_editor", dir.path()).await;
-    owner.keys.request_vault_key(vault).await.unwrap();
+    owner
+        .keys
+        .request_vault_key(vault, Some(ShownAs::default()))
+        .await
+        .unwrap();
     owner.pass().await;
     owner
         .keys
@@ -195,7 +207,11 @@ async fn a_request_ends_with_the_vault_and_not_before_the_server_lists_it() {
     let owner = signed_in(&server, owner_id, "dev_owner").await;
     let creator = signed_in(&server, creator_id, "dev_creator").await;
 
-    creator.keys.request_vault_key(vault).await.unwrap();
+    creator
+        .keys
+        .request_vault_key(vault, Some(ShownAs::default()))
+        .await
+        .unwrap();
     creator.pass().await;
     assert_eq!(said(&creator, vault).await, VaultKey::Reading);
 
@@ -235,7 +251,11 @@ pub(super) async fn waiting_on_the_owner(vault: Option<TeamId>) -> Joining {
     let shown = editor.keys.fingerprint(owner_id).await.unwrap();
     editor.keys.account_words_differ(owner_id, shown.ik).await.unwrap();
     if vault.is_some() {
-        owner.keys.request_vault_key(scope).await.unwrap();
+        owner
+            .keys
+            .request_vault_key(scope, Some(ShownAs::default()))
+            .await
+            .unwrap();
     } else {
         owner.keys.create_team_keys(scope).await.unwrap();
     }

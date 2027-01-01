@@ -48,7 +48,7 @@ The rest of a refused set is `change_set`.
 - **The Owner's device does it for someone else's vault only when the person asks there,** and never when it holds a version of that vault.
 - **On `role` or `create_only` it drops the request** and waits to be confirmed like anyone else. It drops it too when the vault is gone from the scopes it was in.
 - **On `change_set` for a version 1 it already sees stored,** it sends the new wraps alone. The version wasn't refused, so it drops nothing.
-- **Before the wrap to the owner,** the owner's newest certificate verifies, no alert is open, and this account compared the owner's words. The core refuses without them.
+- **Before the wrap to the owner,** the owner's newest certificate verifies, no alert is open, and this account compared the owner's words under the name the app shows (0160). The core refuses without them.
 - **Nothing about vaults shows until the server offers it.**
 
 ### Whose key a new device takes

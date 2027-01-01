@@ -47,7 +47,12 @@ async fn shared() -> Shared {
     maker.pass().await;
     compare(&maker, &owner).await;
     compare(&maker, &editor).await;
-    let vault = maker.sync.make_vault(team, "Payments".to_owned()).await.unwrap().id;
+    let vault = maker
+        .sync
+        .make_vault(team, "Payments".to_owned(), Some(ShownAs::default()))
+        .await
+        .unwrap()
+        .id;
     maker.pass().await;
     maker
         .sync

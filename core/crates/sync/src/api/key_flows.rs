@@ -452,9 +452,10 @@ pub trait TeamFlows: Send + Sync {
     }
 
     // The person made this vault here, or pressed Set Up in one without a key: this device starts the key, now or in a
-    // later pass, and remembers that across a restart (0163).
-    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
-        let _ = vault;
+    // later pass, and remembers that across a restart (0163). `owner` is the Owner as the app shows them, None when it
+    // can't say. The key goes to them only if the person compared them as that (0160).
+    async fn request_vault_key(&self, vault: TeamId, owner: Option<ShownAs>) -> Result<VaultKey, SyncError> {
+        let _ = (vault, owner);
         unimplemented("keys.request_vault_key")
     }
 

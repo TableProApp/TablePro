@@ -89,6 +89,11 @@ internal struct TeamKeyChangeSheet: View {
         case .failed(let message):
             NoticeLabel(message, severity: .error)
         case .loaded(let info):
+            if let before = info.pinned.comparedAs {
+                NoticeLabel(TeamKeysPresentation.renamedText(from: before, to: member.shownAs))
+                    .accessibilityIdentifier("team-key-change-renamed")
+            }
+
             Text(String(
                 format: String(
                     localized: """
@@ -136,7 +141,7 @@ internal struct TeamKeyChangeSheet: View {
     private func load() async {
         guard change == .loading else { return }
         do {
-            if let info = try await model.service.accountKeyChange(account: member.account) {
+            if let info = try await model.service.accountKeyChange(account: member.account, shownAs: member.shownAs) {
                 change = .loaded(info)
             } else {
                 change = .settled

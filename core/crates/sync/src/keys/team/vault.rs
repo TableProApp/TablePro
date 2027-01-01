@@ -18,7 +18,7 @@ use crate::api::error::SyncError;
 use crate::api::ids::ScopeName;
 use crate::api::key_flows::{Roster, ShownAs, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker};
 use crate::api::scopes::{Role, TeamMember};
-use crate::api::state::{KeyVersionState, Row, RowKey, StateTxn, VaultRequestRow};
+use crate::api::state::{KeyVersionState, Row, RowKey, RowRange, StateTxn, Table, VaultRequestRow};
 use crate::api::transport::RejectedCode;
 use crate::keys::KeyService;
 
@@ -152,10 +152,11 @@ impl KeyService {
     async fn drop_request(&self, mut txn: Box<dyn StateTxn>, vault: TeamId) -> Result<(), SyncError> {
         txn.delete(&RowKey::VaultRequest(vault)).await?;
         txn.commit().await?;
+        self.owners_shown().remove(&vault);
         Ok(())
     }
 
-    pub(super) async fn request_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
+    pub(super) async fn request_key(&self, vault: TeamId, owner: Option<ShownAs>) -> Result<VaultKey, SyncError> {
         let mut txn = self.begin().await?;
         self.acting(&mut *txn).await?;
         let book = self.load_team(&mut *txn, vault).await?;
@@ -184,9 +185,41 @@ impl KeyService {
             .ok_or(SyncError::TeamNotRead { what: "epoch" })?;
         txn.put(Row::VaultRequest(VaultRequestRow { vault, epoch })).await?;
         txn.commit().await?;
+        match owner {
+            Some(shown) => self.owners_shown().insert(vault, shown),
+            None => self.owners_shown().remove(&vault),
+        };
         self.start_requested(vault).await?;
         self.hooks().pass_soon();
         Ok(self.vault_status(vault).await?.unwrap_or(VaultKey::Reading))
+    }
+
+    // The server says who the Owner is, so one the person compared as someone else waits for the words (0160).
+    async fn owner_as_shown(&self, txn: &mut dyn StateTxn, vault: TeamId, owner: AccountId) -> Result<bool, SyncError> {
+        let shown = self.owners_shown().get(&vault).cloned();
+        Ok(match shown {
+            Some(shown) => !self.compared_under_another_name(txn, owner, &shown).await?,
+            None => false,
+        })
+    }
+
+    // A comparison of someone this device waits for as a vault's Owner answers that wait, under the name shown with it.
+    pub(in crate::keys) async fn owner_compared(
+        &self,
+        txn: &mut dyn StateTxn,
+        account: AccountId,
+        shown_as: &ShownAs,
+    ) -> Result<(), SyncError> {
+        for row in txn.scan(&RowRange::Table(Table::VaultRequests)).await? {
+            let Row::VaultRequest(VaultRequestRow { vault, .. }) = row else {
+                continue;
+            };
+            let owner = self.current_roster(txn, vault).await?.and_then(|roster| roster.owner());
+            if owner == Some(account) {
+                self.owners_shown().insert(vault, shown_as.clone());
+            }
+        }
+        Ok(())
     }
 
     // What the key waits for before it is wrapped to the vault's Owner. Only words the person compared let it go to a
@@ -194,6 +227,7 @@ impl KeyService {
     async fn owner_wait(
         &self,
         facts: &mut ServiceFacts<'_>,
+        vault: TeamId,
         owner: AccountId,
     ) -> Result<Option<VaultKeyWait>, SyncError> {
         if facts.chain_newest(owner).await?.is_none() {
@@ -205,7 +239,9 @@ impl KeyService {
             } else {
                 VaultKeyWait::OwnerKeysChanged { owner }
             }),
-            Some(pin) if pin.how == PinHow::Compared => None,
+            Some(pin) if pin.how == PinHow::Compared && self.owner_as_shown(&mut *facts.txn, vault, owner).await? => {
+                None
+            }
             _ => Some(VaultKeyWait::CompareOwner { owner }),
         })
     }
@@ -251,7 +287,7 @@ impl KeyService {
             if let Some(newest) = facts.chain_newest(owner).await? {
                 facts.offer(&newest).await?;
             }
-            match self.owner_wait(&mut facts, owner).await? {
+            match self.owner_wait(&mut facts, vault, owner).await? {
                 None => {
                     let certificate =
                         roster::current_certificate(&mut facts, owner)
@@ -493,7 +529,7 @@ impl KeyService {
             }
             let owner = roster.owner().filter(|owner| *owner != self.account());
             let wait = match owner {
-                Some(owner) => self.owner_wait(&mut facts, owner).await?,
+                Some(owner) => self.owner_wait(&mut facts, vault, owner).await?,
                 None => None,
             };
             return Ok(Some(VaultKey::Starting {

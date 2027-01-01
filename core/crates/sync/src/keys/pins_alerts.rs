@@ -157,6 +157,7 @@ impl KeyService {
         shown_as: ShownAs,
     ) -> Result<(), SyncError> {
         let account = pin.account;
+        self.owner_compared(txn.as_mut(), account, &shown_as).await?;
         txn.put(Row::ComparedName(ComparedNameRow {
             account,
             shown: shown_as,
@@ -222,7 +223,10 @@ impl KeyService {
         };
         Ok(Some(KeyChange {
             account,
-            pinned: self.fingerprint_of(account, &pin.ik)?,
+            pinned: Fingerprint {
+                compared_as: compared_name(txn, account).await?,
+                ..self.fingerprint_of(account, &pin.ik)?
+            },
             offered: self.fingerprint_of(account, &offered.ik)?,
             offered_ik: offered.ik,
         }))
@@ -278,6 +282,7 @@ impl KeyService {
         .await?;
         match how {
             Acceptance::Compared => {
+                self.owner_compared(txn.as_mut(), account, &shown_as).await?;
                 txn.put(Row::ComparedName(ComparedNameRow {
                     account,
                     shown: shown_as,
