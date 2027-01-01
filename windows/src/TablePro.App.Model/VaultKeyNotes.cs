@@ -138,6 +138,33 @@ public static class VaultKeyNotes
         };
     }
 
+    // For someone who has the vault's key: while the owner doesn't, it can go with the people who do (core ADR 0160).
+    public static VaultKeyNote? OfOwner(TeamKeysModel keys, VaultPerson? owner)
+    {
+        ArgumentNullException.ThrowIfNull(keys);
+        if (keys.Snapshot is not { Holder: true, HoldersKnown: true })
+        {
+            return null;
+        }
+
+        if (owner is null)
+        {
+            return Warning("VaultKey_OwnerUnlisted");
+        }
+
+        if (owner.IsSelf || keys.Member(owner.Account) is not { Holder: false } member)
+        {
+            return null;
+        }
+
+        var compares = keys.CanWrapCurrentVersion
+            && member.Status is not (MemberKeyStatus.NoKeys or MemberKeyStatus.UpdateNeeded);
+        return Info("VaultKey_OwnerCantOpen", Who(owner)) with
+        {
+            Act = compares ? Compare(owner, keysChanged: member.Status == MemberKeyStatus.Alert) : null,
+        };
+    }
+
     private static VaultKeyNote Rotation(TeamKeysModel keys, VaultReader reader)
     {
         if (keys.RotationWaitsFor is not { Count: > 0 } waits)

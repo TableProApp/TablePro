@@ -72,13 +72,16 @@ public sealed class NewVaultModel
     public bool CanChange => Made is null && !MayExist;
 
     // The owner gets into every vault, so none is made before the person sees who that is.
-    public bool CanCreate => Made is not null || (Owner is not null && VaultDraft.IsName(Name));
+    public bool CanCreate => Made is not null || (KnowsOwner && VaultDraft.IsName(Name));
 
     public bool KnowsPeople => Team is not null && _vaults.KnowsPeople(Team.Id);
 
     public IReadOnlyList<TeamPerson> Candidates => Team is null ? [] : _vaults.People(Team.Id);
 
     public VaultPerson? Owner => Candidates.FirstOrDefault(person => person.Role == TeamRole.Owner)?.Person;
+
+    // The core starts no key for an owner nobody here can name.
+    public bool KnowsOwner => Owner is { } owner && (owner.IsSelf || VaultPeople.NameOf(owner) is not null);
 
     // The people picked are the other team's.
     public void Pick(VaultTeam team)
@@ -143,7 +146,7 @@ public sealed class NewVaultModel
             var calls = await _calls().ConfigureAwait(true);
             try
             {
-                Made = await calls.MakeVaultAsync(team, Name.Trim()).ConfigureAwait(true);
+                Made = await calls.MakeVaultAsync(team, Name.Trim(), Owner).ConfigureAwait(true);
                 MayExist = false;
                 return true;
             }

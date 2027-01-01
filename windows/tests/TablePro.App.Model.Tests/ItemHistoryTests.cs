@@ -122,7 +122,7 @@ public sealed partial class ItemHistoryTests
 
         Assert.IsType(expected, outcome);
         Assert.Null(refused);
-        Assert.Contains($"restore {Vault} Query q-1 d1", _calls.Calls);
+        Assert.Contains($"restore {Vault} Query q-1 d1 over nothing", _calls.Calls);
     }
 
     // The outcome of an edit words sync.changed as another sign-in, and a restore means another version.
@@ -188,7 +188,24 @@ public sealed partial class ItemHistoryTests
         var (_, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, read, "d1");
 
         Assert.Null(refused);
-        Assert.Contains($"restore {Vault} Query q-1 d1", _calls.Calls);
+        Assert.Contains($"restore {Vault} Query q-1 d1 over nothing", _calls.Calls);
+    }
+
+    // A colleague can write between the read and the restore, and only the core sees that.
+    [Fact]
+    public async Task ARestoreNamesTheCopyThePersonSaw()
+    {
+        var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
+        var now = Item(TeamItemKind.Query, """{"name":"Orders"}""");
+        var version = Version("""{"name":"Old"}""");
+        var shown = new ItemHistoryRead(new ItemHistory(now, false, [version], "c1"), null);
+        _calls.History = shown.History with { CurrentDigest = "c2" };
+        _calls.Fails["restore"] = SyncErrors.Of("sync.changed");
+
+        var (outcome, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, shown, "d1");
+
+        Assert.Contains($"restore {Vault} Query q-1 d1 over c1", _calls.Calls);
+        Assert.Equal(HistoryStep.LoadAgain, ItemVersions.Next(outcome, refused));
     }
 
     [Theory]

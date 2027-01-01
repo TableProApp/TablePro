@@ -57,8 +57,8 @@ internal static class NewVaultDialog
             teams.IsEnabled = model.CanChange && !editor.IsWorking;
             teams.Visibility = Shown(model.Teams.Count > 1);
             // The owner is in every vault and is never picked. Only the person here can tell that it is the right one.
-            ownerNote.Visibility = Shown(model.Owner is { IsSelf: false } || (model.Owner is null && !made));
-            ownerNote.Text = model.Owner is { } boss
+            ownerNote.Visibility = Shown(model.KnowsOwner ? model.Owner is { IsSelf: false } : !made);
+            ownerNote.Text = model is { KnowsOwner: true, Owner: { } boss }
                 ? Strings.Format("NewVaultOwner", VaultText.FullName(boss))
                 : Strings.Get("NewVaultOwnerUnknown");
             notes.Text = Strings.Sentences(

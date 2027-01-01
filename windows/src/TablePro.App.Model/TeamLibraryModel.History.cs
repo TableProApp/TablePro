@@ -79,6 +79,7 @@ public sealed partial class TeamLibraryModel
         string digest)
     {
         ArgumentNullException.ThrowIfNull(vault);
+        ArgumentNullException.ThrowIfNull(shown);
         var (now, refused) = await ReadHistoryAsync(vault, item).ConfigureAwait(true);
         if (refused is null)
         {
@@ -102,7 +103,8 @@ public sealed partial class TeamLibraryModel
         {
             try
             {
-                return await calls.RestoreItemVersionAsync(vault.TeamId, item, digest).ConfigureAwait(true);
+                return await calls.RestoreItemVersionAsync(vault.TeamId, item, digest, shown.History.CurrentDigest)
+                    .ConfigureAwait(true);
             }
             catch (TableProException exception)
             {
