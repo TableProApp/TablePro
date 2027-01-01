@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_ffi::{
-    Core, DatabaseSession, DumpProgress, DumpScopeArg, FileOpenRequest, HostConfig, HostSecretError, HostSecrets,
-    ProfileKindTag, ResultSet, RunListener, RunOutcome, RunSettings, SecretDeletionTag, SecretItemTag, SecretKindTag,
-    SqlImportEndTag, SqlImportErrorPolicyTag, SqlImportOptionsArg,
+    Core, CoreError, DatabaseSession, DumpProgress, DumpScopeArg, FileIoErrorTag, FileOpenRequest, HostConfig,
+    HostSecretError, HostSecrets, ProfileKindTag, ResultSet, RunListener, RunOutcome, RunSettings, SecretDeletionTag,
+    SecretItemTag, SecretKindTag, SqlImportEndTag, SqlImportErrorPolicyTag, SqlImportOptionsArg,
 };
 
 struct NoSecrets;
@@ -247,5 +247,60 @@ async fn a_file_backup_holds_what_the_write_ahead_log_still_does() {
     let relative = session.back_up_file("copy.db".to_owned(), None).await.unwrap_err();
     assert_eq!(relative.code(), "ffi.export_bad_path");
     copied.close().await.unwrap();
+    session.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_file_restore_replaces_what_the_database_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let (core, session) = seeded(dir.path(), "people.db").await;
+    let backup = dir.path().join("backup.db");
+    let database = dir.path().join("people.db");
+
+    session.back_up_file(backup.display().to_string(), None).await.unwrap();
+    run(&session, "INSERT INTO people VALUES (3, 'Edsger', 9)").await;
+    assert_eq!(count(&session, "people").await.as_deref(), Some("3"));
+
+    let relative = session
+        .restore_from_file("backup.db".to_owned(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(relative.code(), "ffi.restore_bad_path");
+
+    let same_file = session
+        .restore_from_file(database.display().to_string(), None)
+        .await
+        .unwrap_err();
+    let CoreError::Failed { info } = same_file else {
+        panic!("expected busy error, got {same_file:?}");
+    };
+    assert_eq!(info.code, "driver.file_io");
+    assert_eq!(info.io_error, Some(FileIoErrorTag::ResourceBusy));
+
+    session
+        .restore_from_file(backup.display().to_string(), None)
+        .await
+        .unwrap();
+    assert_eq!(count(&session, "people").await.as_deref(), Some("2"));
+
+    let read_only = core
+        .open_file(
+            FileOpenRequest {
+                path: database.display().to_string(),
+                driver_id: None,
+                read_only: true,
+                create: false,
+                key: None,
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let refused = read_only
+        .restore_from_file(backup.display().to_string(), None)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), "driver.read_only");
+    read_only.close().await.unwrap();
     session.close().await.unwrap();
 }

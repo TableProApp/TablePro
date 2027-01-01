@@ -63,6 +63,10 @@ public sealed partial class WorkspaceView : IObjectCommands
 
     SqlTransfer IObjectCommands.Transfer => Transfer;
 
+    bool IObjectCommands.CanBackUpDatabase => CanBackUpDatabase;
+
+    bool IObjectCommands.CanRestoreDatabase => CanRestoreDatabase;
+
     bool IObjectCommands.IsBusy => _activity.IsBusy || _savingPending;
 
     bool IObjectCommands.IsSavingPending => _savingPending;
@@ -133,4 +137,8 @@ public sealed partial class WorkspaceView : IObjectCommands
     Task IObjectCommands.MaintainAsync(ObjectEntry entry, MaintenanceOpInfo info) => MaintainAsync(entry, info);
 
     Task IObjectCommands.ImportCsvAsync(ObjectEntry entry) => ImportCsvAsync(entry);
+
+    Task IObjectCommands.BackUpDatabaseAsync() => BackUpDatabaseAsync();
+
+    Task IObjectCommands.RestoreDatabaseAsync() => RestoreDatabaseAsync();
 }
