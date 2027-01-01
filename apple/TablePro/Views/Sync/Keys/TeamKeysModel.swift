@@ -132,6 +132,15 @@ internal final class TeamKeysModel: ObservableObject {
         member.absence == nil && canWrapCurrentVersion
     }
 
+    func canReconfirm(_ device: TeamStoppedDevice) -> Bool {
+        snapshot.map { TeamKeysPresentation.canReconfirm(device, in: $0) } ?? false
+    }
+
+    // The newest key hangs on this person's new keys, so they are compared, never only accepted.
+    func mustCompare(_ account: String) -> Bool {
+        snapshot?.newestKeyWait?.person.account == account
+    }
+
     func action(for member: TeamMemberKeys) -> TeamMemberAction? {
         snapshot.flatMap { TeamKeysPresentation.action(for: member, in: $0, team: team) }
     }
@@ -297,6 +306,23 @@ internal final class TeamKeysModel: ObservableObject {
             )
             return .unreadable
         }
+    }
+
+    func compareForNewestKey() {
+        guard let snapshot, let wait = snapshot.newestKeyWait else { return }
+        let person = wait.person
+        let listed = snapshot.member(person.account)
+        let member = TeamMemberKeys(
+            account: person.account,
+            name: person.name,
+            email: person.email,
+            isYou: person.isSelf,
+            role: listed?.role ?? .member,
+            status: wait.wordsDiffer ? .wordsDiffer : .alert,
+            isHolder: listed?.isHolder ?? false,
+            absence: listed == nil && snapshot.rosterKnown ? .team : nil
+        )
+        sheet = wait.wordsDiffer ? .confirm(member) : .keyChange(member)
     }
 
     func noticeAction(_ action: TeamKeyNoticeAction) {

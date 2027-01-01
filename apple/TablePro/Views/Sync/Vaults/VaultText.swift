@@ -551,6 +551,8 @@ internal enum VaultText {
                 severity: .warning,
                 action: .compareRestart
             )
+        case .newestKeyWaits(let wait):
+            return note(wait.wordsDiffer ? .wordsDiffer(person: wait.person) : .keysChanged(person: wait.person), for: reader)
         case .rotationDue:
             return VaultKeyNote(
                 text: String(

@@ -160,7 +160,7 @@ internal final class VaultPageModel: ObservableObject {
         case .held:
             // Changes that wait are news to everyone in it, and come before what only holds up whoever is added.
             switch status {
-            case .rotationDue?, .rotationWaits?, .updateNeeded?:
+            case .rotationDue?, .rotationWaits?, .updateNeeded?, .newestKeyWaits?:
                 return status.flatMap { VaultText.note($0, for: reader, firstVaultOf: nil) }
             default:
                 return VaultText.note(keyState, for: reader)
@@ -173,10 +173,14 @@ internal final class VaultPageModel: ObservableObject {
     private var waitsForWordsOf: VaultPersonInfo? {
         switch keyState {
         case .keysChanged(let person), .wordsDiffer(let person),
-             .unconfirmed(.settleAlert(let person)), .refused(.settleAlert(let person)), .held(.settleAlert(let person)?):
-            person
+             .unconfirmed(.settleAlert(let person)), .refused(.settleAlert(let person)):
+            return person
+        case .held(let newcomers):
+            if let newest = keys?.snapshot?.newestKeyWait { return newest.person }
+            guard case .settleAlert(let person)? = newcomers else { return nil }
+            return person
         default:
-            nil
+            return keys?.snapshot?.newestKeyWait?.person
         }
     }
 
@@ -226,7 +230,7 @@ internal final class VaultPageModel: ObservableObject {
     func mustCompare(_ account: String) -> Bool {
         switch keyState {
         case .keysChanged(let person), .starting(.ownerKeysChanged(let person)): person.account == account
-        default: false
+        default: keys?.mustCompare(account) == true
         }
     }
 

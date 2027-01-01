@@ -15,6 +15,7 @@ internal enum TeamKeyStatus: Equatable {
     case stoppedCatchUp(version: UInt32?)
     case restoreWait
     case restartHeld
+    case newestKeyWaits(TeamNewestKeyWait)
     case noKeys(canCreate: Bool)
     // This Mac has not read the team's roster yet, or has the version but not yet who holds it, so no key action is
     // offered (core ADR 0118, 0120).
@@ -65,6 +66,9 @@ internal enum TeamKeysPresentation {
         if snapshot.needsUpdate {
             return .updateNeeded
         }
+        if let wait = snapshot.newestKeyWait {
+            return .newestKeyWaits(wait)
+        }
         // Before the roster is read, no version can mean a team with no keys or one this Mac has not pulled yet.
         guard snapshot.rosterKnown else {
             return .readingKeys
@@ -90,9 +94,25 @@ internal enum TeamKeysPresentation {
         return waits.isEmpty ? .rotationDue : .rotationWaits(for: waits)
     }
 
-    // Wrapping the current version is a write under the team key, so a stopped Mac and a non-holder confirm no one.
+    // Wrapping the current version is a write under the team key, so a stopped Mac and a non-holder confirm no one, and
+    // neither does one whose version isn't the newest.
     static func canWrapCurrentVersion(_ snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> Bool {
         team.managesKeys && snapshot.state == .ok && snapshot.holder && snapshot.version != nil && !snapshot.needsUpdate
+            && snapshot.newestKeyWait == nil
+    }
+
+    // Confirming a stopped device again rotates the key.
+    static func canReconfirm(_ device: TeamStoppedDevice, in snapshot: TeamKeysSnapshot) -> Bool {
+        device.canReconfirm && !snapshot.needsUpdate && snapshot.newestKeyWait == nil
+    }
+
+    static func newestKeyWaitsText(_ wait: TeamNewestKeyWait) -> String {
+        let text = wait.wordsDiffer
+            ? String(localized: """
+                The words or keys of %@ didn't match on one of your devices. Compare them again before this Mac uses the team's newest key.
+                """)
+            : String(localized: "The keys of %@ changed. Compare their words before this Mac uses the team's newest key.")
+        return String(format: text, VaultText.name(wait.person))
     }
 
     static func action(for member: TeamMemberKeys, in snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> TeamMemberAction? {
@@ -502,11 +522,7 @@ internal enum TeamKeysFailureText {
                     """
             )
         case "sync.team_library.key_stopped":
-            return String(
-                localized: """
-                    Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs.
-                    """
-            )
+            return String(localized: "The key wasn't shared or changed, because this Mac doesn't use the newest one yet.")
         case "sync.name_changed":
             return String(localized: "Their name or email isn't the one you compared words under. Compare the words again.")
         case "sync.typed_back_wrong":

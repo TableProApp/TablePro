@@ -99,6 +99,13 @@ nonisolated internal struct TeamCredentialToRotate: Equatable, Sendable, Identif
     var id: String { envelope }
 }
 
+// Whose words come before this Mac uses a newer key it already has. They may have left since, and then no list has them.
+nonisolated internal struct TeamNewestKeyWait: Equatable, Sendable {
+    let person: VaultPersonInfo
+    // Their words or keys didn't match before, so no other keys are on offer to accept.
+    let wordsDiffer: Bool
+}
+
 nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
     let version: UInt32?
     let state: KeyVersionStateTag
@@ -115,6 +122,8 @@ nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
     var rosterKnown = true
     // A newer key of the team, or of this account, is one only a newer TablePro reads (core ADR 0051, Key suites).
     var needsUpdate = false
+    // While set, the core changes no key and confirms nobody.
+    var newestKeyWait: TeamNewestKeyWait?
 
     func member(_ account: String) -> TeamMemberKeys? {
         members.first { $0.account == account }

@@ -323,6 +323,8 @@ struct VaultTextTests {
         let bo = TeamKeysFixtures.member(TeamKeysFixtures.bo, name: "Bo", status: .awaitingConfirmation)
         let statuses: [TeamKeyStatus] = [
             .ended, .updateNeeded, .stoppedCatchUp(version: 2), .restoreWait, .restartHeld, .rotationDue, .rotationWaits(for: [bo]),
+            .newestKeyWaits(TeamKeysFixtures.wait(for: TeamKeysFixtures.bo, name: "Bo")),
+            .newestKeyWaits(TeamKeysFixtures.wait(for: TeamKeysFixtures.bo, name: "Bo", wordsDiffer: true)),
         ]
         let texts = statuses.compactMap { VaultText.note($0, for: reader, firstVaultOf: nil)?.fullText }
         #expect(Set(texts).count == statuses.count)

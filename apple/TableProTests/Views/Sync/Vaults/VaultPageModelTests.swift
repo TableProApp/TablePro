@@ -477,6 +477,53 @@ struct VaultPageModelTests {
         #expect(!fixture.model.mustCompare(TeamKeysFixtures.ana))
     }
 
+    // A first vault has no key state of its own.
+    @Test("A vault whose newest key waits for someone's words names them, offers to compare and confirms nobody", arguments: [
+        (true, false), (true, true), (false, false), (false, true),
+    ])
+    func newestKeyWaits(isFirst: Bool, wordsDiffer: Bool) async throws {
+        let fixture = Fixture(vault: isFirst ? TeamVaultFixtures.team.id : TeamVaultFixtures.vault)
+        fixture.service.update { $0.key = isFirst ? nil : .held(newcomersWait: nil) }
+        let wait = TeamKeysFixtures.wait(for: TeamKeysFixtures.ana, name: "Ana", wordsDiffer: wordsDiffer)
+        let bo = TeamKeysFixtures.member(TeamKeysFixtures.bo, name: "Bo", status: .awaitingConfirmation)
+        let device = TeamKeysFixtures.stoppedDevice()
+        fixture.keys.update {
+            $0.snapshot = TeamKeysFixtures.snapshot(rotationDue: true, members: [bo], stoppedDevices: [device], newestKeyWait: wait)
+        }
+        await fixture.model.load()
+
+        let note = try #require(fixture.model.note)
+        #expect(note.text.hasPrefix("Ana's "))
+        #expect(note.action == .compare(TeamVaultFixtures.ana, keysChanged: !wordsDiffer))
+        #expect(fixture.model.mustCompare(TeamKeysFixtures.ana))
+        let keys = try #require(fixture.model.keys)
+        #expect(keys.action(for: bo) == nil)
+        #expect(!keys.canReconfirm(device))
+        #expect(keys.rotationWaitsFor.isEmpty)
+    }
+
+    @Test("Someone who left is still compared for the newest key of a vault, and is said to be gone")
+    func newestKeyWaitsForSomeoneWhoLeft() async throws {
+        let dan = TeamVaultFixtures.person("dan", "Dan")
+        let fixture = Fixture()
+        fixture.service.update { state in
+            state.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list([TeamVaultFixtures.production()], team: [])
+            state.key = .held(newcomersWait: .settleAlert(person: TeamVaultFixtures.ana))
+        }
+        fixture.keys.update {
+            $0.snapshot = TeamKeysFixtures.snapshot(newestKeyWait: TeamNewestKeyWait(person: dan, wordsDiffer: false))
+        }
+        await fixture.model.load()
+
+        #expect(fixture.model.note?.fullText.contains(TeamKeysPresentation.absenceText("Dan", from: .team)) == true)
+        await fixture.model.askToCompare(dan, keysChanged: true)
+        guard case .keyChange(let member) = fixture.model.keys?.sheet else {
+            Issue.record("no sheet compares the new keys")
+            return
+        }
+        #expect(member.absence == .team)
+    }
+
     // Bo is still in the team, and Dan left it.
     @Test("Someone taken out since is still compared, and gets no key", arguments: [
         (TeamVaultFixtures.bo, TeamAbsence.vault), (TeamVaultFixtures.person("dan", "Dan"), .team),
