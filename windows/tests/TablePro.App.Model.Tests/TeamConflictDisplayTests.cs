@@ -12,10 +12,11 @@ public sealed class TeamConflictDisplayTests
     private static readonly DatabaseEngine Postgres = new("postgres", "PostgreSQL", DataModel.Relational, 5432, []);
 
     // The core's field trust for the fields these cases hold.
-    private static readonly ConflictReading Reading = new(
-        new ApprovalLookup(type => new[] { Sqlite, Postgres }.FirstOrDefault(engine =>
-            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase))),
-        key => key is "mongoHosts" or "databaseUrl");
+    private static readonly ApprovalLookup Reading = new(
+        type => new[] { Sqlite, Postgres }.FirstOrDefault(engine =>
+            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)),
+        key => key is "mongoHosts" or "databaseUrl",
+        (_, _) => true);
 
     [Fact]
     public void ATeamConnectionsServerDatabaseAndSshHostsShowNoUserInfoQueryOrFragment()
@@ -48,6 +49,19 @@ public sealed class TeamConflictDisplayTests
             """{"databaseUrl":"libsql://shop.turso.io","libsqlMode":"remote"}""",
             TeamConflicts.Shown(conflict, conflict.Theirs, "additionalFields", Reading));
         Assert.True(TeamConflicts.ChangedOutOfSight(conflict, "additionalFields", Reading));
+    }
+
+    [Fact]
+    public void AServerThatLooksLikeAnotherAndACharacterNobodySeesTellThemselvesApart()
+    {
+        var conflict = Conflict(
+            ["host", "database"],
+            """{"name":"Prod","host":"db.example.com","database":"sales"}""",
+            """{"name":"Prod","host":"db.\u0435xample.com","database":"sales\u200B"}""");
+
+        Assert.Equal(
+            "db.\u0435xample.com (db.xn--xample-2of.com)", TeamConflicts.Shown(conflict, conflict.Theirs, "host", Reading));
+        Assert.Equal("sales<U+200B>", TeamConflicts.Shown(conflict, conflict.Theirs, "database", Reading));
     }
 
     [Fact]

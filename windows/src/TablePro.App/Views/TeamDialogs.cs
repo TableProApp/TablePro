@@ -92,7 +92,7 @@ internal static class TeamDialogs
             dialog.SecondaryButtonText = Strings.Get("TeamKeepTheirs");
             dialog.CloseButtonText = Strings.Get("TeamDecideLater");
             dialog.DefaultButton = ContentDialogButton.Close;
-            dialog.Content = ConflictBody(library, conflict, new ConflictReading(Lookup(workbench), TableProCore.FieldNamesDestination));
+            dialog.Content = ConflictBody(library, conflict, Lookup(workbench));
             ContentDialogResult answer;
             using (new KeyDialogs.SessionGuard(workbench, dialog))
             {
@@ -121,11 +121,14 @@ internal static class TeamDialogs
     }
 
     // The record's type names its engine by display name, or by this computer's engine id, as on the review page.
-    private static ApprovalLookup Lookup(Workbench workbench) => new(type => workbench.Engines.FirstOrDefault(engine =>
-        string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
+    internal static ApprovalLookup Lookup(Workbench workbench) => new(
+        type => workbench.Engines.FirstOrDefault(engine =>
+            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
+        TableProCore.FieldNamesDestination,
+        TableProCore.TeamCopyReads);
 
-    private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ConflictReading reading)
+    private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ApprovalLookup lookup)
     {
         var body = new StackPanel { Spacing = 12, MaxWidth = 560 };
         body.Children.Add(KeyDialogs.Paragraph(TeamText.ConflictMessage(conflict, library.TeamName(conflict.Record.Scope))));
@@ -153,10 +156,10 @@ internal static class TeamDialogs
                 fields,
                 row++,
                 new TextBlock { Text = TeamText.Field(field), TextWrapping = TextWrapping.Wrap },
-                Value(conflict, conflict.Mine, field, reading),
-                Value(conflict, conflict.Theirs, field, reading));
+                Value(conflict, conflict.Mine, field, lookup),
+                Value(conflict, conflict.Theirs, field, lookup));
             // Without it the two versions read alike and the choice seems to change nothing.
-            if (TeamConflicts.ChangedOutOfSight(conflict, field, reading))
+            if (TeamConflicts.ChangedOutOfSight(conflict, field, lookup))
             {
                 var note = Caption(Strings.Get("SyncApprovalOutOfSight"));
                 fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -188,22 +191,23 @@ internal static class TeamDialogs
     }
 
     // A side that deleted the record holds no field.
-    private static TextBlock Value(TeamConflict conflict, string? side, string field, ConflictReading reading)
+    private static TextBlock Value(TeamConflict conflict, string? side, string field, ApprovalLookup lookup)
     {
         var text = side is null
             ? Strings.Get("TeamValueDeleted")
-            : TeamText.Value(TeamConflicts.Shown(conflict, side, field, reading));
+            : TeamText.Value(TeamConflicts.Shown(conflict, side, field, lookup));
         var block = new TextBlock
         {
             Text = text,
             TextWrapping = TextWrapping.Wrap,
-            MaxLines = 8,
-            TextTrimming = TextTrimming.CharacterEllipsis,
             IsTextSelectionEnabled = true,
         };
+        // A connection's values show whole: a cut one could hide where it goes.
         if (field == "query")
         {
             block.FontFamily = Monospace;
+            block.MaxLines = 8;
+            block.TextTrimming = TextTrimming.CharacterEllipsis;
         }
 
         return block;
@@ -305,12 +309,14 @@ internal static class TeamDialogs
         await shown.ConfigureAwait(true);
     }
 
-    // Confirming wraps the team key to the member; only words that match theirs are confirmed.
+    // Confirming wraps the team key to the member; only words that match theirs are confirmed. gone: what to say of
+    // someone who was taken out since, whom no key goes to.
     public static async Task ConfirmMemberAsync(
         FrameworkElement owner,
         Workbench workbench,
         TeamKeysModel model,
-        MemberKeys member)
+        MemberKeys member,
+        string? gone = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(workbench);
@@ -318,23 +324,31 @@ internal static class TeamDialogs
         ArgumentNullException.ThrowIfNull(member);
         var name = TeamText.MemberName(member);
         var again = member.Status == MemberKeyStatus.WordsDiffer;
+        var shares = model.CanWrapCurrentVersion && gone is null;
         var dialog = KeyDialogs.Dialog(owner, "TeamConfirmMemberDialog");
         dialog.Title = Strings.Format(again ? "TeamCompareName" : "TeamConfirmTitle", name);
-        KeyDialogs.AskToCompare(dialog, Strings.Get(model.CanWrapCurrentVersion ? "TeamConfirmButton" : "TeamWordsMatch"));
+        KeyDialogs.AskToCompare(dialog, Strings.Get(shares ? "TeamConfirmButton" : "TeamWordsMatch"));
         dialog.SecondaryButtonText = Strings.Get("TeamWordsDontMatch");
         dialog.CloseButtonText = Strings.Get("Cancel");
         dialog.IsPrimaryButtonEnabled = false;
         dialog.IsSecondaryButtonEnabled = false;
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
+        if (gone is not null)
+        {
+            body.Children.Add(KeyDialogs.Paragraph(gone));
+        }
+
         if (again)
         {
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("TeamWordsDiffered")));
         }
 
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format(again ? "TeamCompareWordsMessage" : "TeamConfirmMessage", name)));
-        if (model.CanWrapCurrentVersion && TeamEncryptions.IsEncrypted(workbench.TeamLibrary.Team(model.Team.Id)?.Encryption))
+        if (shares && TeamEncryptions.IsEncrypted(workbench.TeamLibrary.Team(model.Team.Id)?.Encryption))
         {
-            body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamConfirmOpensLibrary", name)));
+            body.Children.Add(KeyDialogs.Paragraph(Strings.Format(
+                model.Team.InVault ? "VaultConfirmOpens" : "TeamConfirmOpensLibrary",
+                name)));
         }
 
         var words = new StackPanel();
@@ -365,7 +379,7 @@ internal static class TeamDialogs
         switch (answer)
         {
             case ContentDialogResult.Primary when compared is not null:
-                await model.ConfirmAsync(member, compared).ConfigureAwait(true);
+                await model.ConfirmAsync(member, compared, gone is not null).ConfigureAwait(true);
                 break;
             case ContentDialogResult.Secondary when compared is not null:
                 if (await model.WordsDifferAsync(member.Account, compared).ConfigureAwait(true))
@@ -389,18 +403,22 @@ internal static class TeamDialogs
         await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
     }
 
-    // A member's new keys: this computer pins them once the words match, or without comparing when the person says so.
+    // A member's new keys: this computer pins them once the words match, or without comparing when the person says so and
+    // nothing hangs on them.
     public static async Task KeyChangeAsync(
         FrameworkElement owner,
         Workbench workbench,
         TeamKeysModel model,
-        MemberKeys member)
+        MemberKeys member,
+        bool mustCompare = false,
+        string? gone = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(workbench);
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(member);
         var name = TeamText.MemberName(member);
+        var shares = model.CanWrapCurrentVersion && gone is null;
         var dialog = KeyDialogs.Dialog(owner, "TeamKeyChangeDialog");
         dialog.Title = Strings.Format("TeamKeyChangeTitle", name);
         dialog.CloseButtonText = Strings.Get("Cancel");
@@ -424,6 +442,11 @@ internal static class TeamDialogs
                 }
                 else
                 {
+                    if (gone is not null)
+                    {
+                        body.Children.Add(KeyDialogs.Paragraph(gone));
+                    }
+
                     if (change.Pinned.ComparedAs is { } before)
                     {
                         body.Children.Add(KeyDialogs.Paragraph(TeamText.Renamed(before, member.ShownAs)));
@@ -434,13 +457,14 @@ internal static class TeamDialogs
                     body.Children.Add(KeyDialogs.Words(change.Offered.Words));
                     body.Children.Add(KeyDialogs.Heading(Strings.Get("TeamPreviousWords")));
                     body.Children.Add(KeyDialogs.Words(change.Pinned.Words));
-                    if (model.CanWrapCurrentVersion)
+                    if (shares)
                     {
-                        body.Children.Add(Caption(Strings.Get("TeamKeyChangeShares")));
+                        body.Children.Add(Caption(Strings.Get(
+                            model.Team.InVault ? "VaultKeyChangeShares" : "TeamKeyChangeShares")));
                     }
 
                     KeyDialogs.AskToCompare(dialog, Strings.Get("TeamWordsMatch"));
-                    dialog.SecondaryButtonText = Strings.Get("TeamAcceptWithoutComparing");
+                    dialog.SecondaryButtonText = mustCompare ? string.Empty : Strings.Get("TeamAcceptWithoutComparing");
                 }
             }
             catch (Exception exception) when (KeyErrors.Of(exception) is { } error)
@@ -462,13 +486,16 @@ internal static class TeamDialogs
                 owner,
                 workbench,
                 name,
-                TeamEncryptions.RiskOf(workbench.TeamLibrary.Teams, model.CanWrapCurrentVersion)).ConfigureAwait(true))
+                TeamEncryptions.RiskOf(workbench.TeamLibrary.Teams, shares)).ConfigureAwait(true))
         {
             return;
         }
 
-        await model.AcceptKeyChangeAsync(member, change.OfferedIdentityKey, answer == ContentDialogResult.Primary)
-            .ConfigureAwait(true);
+        await model.AcceptKeyChangeAsync(
+            member,
+            change.OfferedIdentityKey,
+            answer == ContentDialogResult.Primary,
+            gone is not null).ConfigureAwait(true);
     }
 
     // A restart this computer holds (core ADR 0064): there is no accept without comparing the signer's words.
@@ -478,7 +505,7 @@ internal static class TeamDialogs
         ArgumentNullException.ThrowIfNull(workbench);
         ArgumentNullException.ThrowIfNull(model);
         var dialog = KeyDialogs.Dialog(owner, "TeamHeldRestartDialog");
-        dialog.Title = Strings.Get("TeamHeldRestartTitle");
+        dialog.Title = Strings.Get(model.Team.InVault ? "VaultHeldRestartTitle" : "TeamHeldRestartTitle");
         dialog.CloseButtonText = Strings.Get("TeamNotNow");
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
         body.Children.Add(KeyDialogs.Working(Strings.Get("TeamLoadingWords")));
@@ -506,7 +533,8 @@ internal static class TeamDialogs
                         body.Children.Add(new InfoBar
                         {
                             Severity = InfoBarSeverity.Warning,
-                            Message = Strings.Get("TeamNotice_RestartHeldStranger"),
+                            Message = Strings.Get(
+                                model.Team.InVault ? "VaultHeldRestartStranger" : "TeamNotice_RestartHeldStranger"),
                             IsClosable = false,
                             IsOpen = true,
                         });
@@ -514,12 +542,12 @@ internal static class TeamDialogs
                     else
                     {
                         body.Children.Add(KeyDialogs.Paragraph(Strings.Format(
-                            "TeamNotice_RestartHeld",
+                            model.Team.InVault ? "VaultHeldRestartBy" : "TeamNotice_RestartHeld",
                             TeamText.MemberName(signer))));
                     }
 
                     body.Children.Add(KeyDialogs.Paragraph(Strings.Format(
-                        "TeamHeldRestartMessage",
+                        model.Team.InVault ? "VaultHeldRestartMessage" : "TeamHeldRestartMessage",
                         signer is null ? Strings.Get("TeamTheOwner") : TeamText.MemberName(signer),
                         TeamText.Team(model.Team.Name))));
                     body.Children.Add(KeyDialogs.Words(held.Words.Words));

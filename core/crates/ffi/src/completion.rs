@@ -813,7 +813,7 @@ mod tests {
         assert_eq!(defined.first().map(String::as_str), Some("TEXT"));
     }
 
-    #[cfg(feature = "engines")]
+    #[cfg(feature = "hana")]
     #[test]
     fn a_sap_hana_row_table_is_offered_no_spatial_type() {
         let dialect = tablepro_driver_hana::HanaDialect;
@@ -833,7 +833,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "engines")]
+    #[cfg(feature = "hana")]
     #[test]
     fn sap_hana_is_offered_its_own_types_though_it_reads_sql_servers_grammar() {
         let ranked = |word: &str| -> Vec<String> {

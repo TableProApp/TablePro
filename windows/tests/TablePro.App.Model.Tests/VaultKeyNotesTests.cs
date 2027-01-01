@@ -86,7 +86,7 @@ public sealed class VaultKeyNotesTests
         {
             foreach (var reader in Readers)
             {
-                Assert.NotEqual(Me.Account, (VaultKeyNotes.Of(key, reader)?.Act as VaultKeyAct.CompareWords)?.Account);
+                Assert.NotEqual(Me, (VaultKeyNotes.Of(key, reader)?.Act as VaultKeyAct.CompareWords)?.Person);
             }
         }
     }
@@ -98,7 +98,7 @@ public sealed class VaultKeyNotesTests
 
         var owner = Note(compare, s_owner);
         Assert.Equal(["VaultKey_Closed", "VaultEnd_YouCompare"], owner.Lines.Select(line => line.Key));
-        Assert.Equal(new VaultKeyAct.CompareWords("ben"), owner.Act);
+        Assert.Equal(new VaultKeyAct.CompareWords(Ben), owner.Act);
 
         var viewer = Note(compare, s_viewer);
         Assert.Equal("VaultEnd_OwnerCompares", viewer.Lines[1].Key);

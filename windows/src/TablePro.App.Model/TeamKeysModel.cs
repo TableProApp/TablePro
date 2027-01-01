@@ -377,12 +377,13 @@ public sealed class TeamKeysModel
         PerformAsync(TeamKeysWork.Creating, calls => calls.CreateTeamKeysAsync(Team.Id));
 
     // The keys the words on screen stand for are the only ones confirmed: the core refuses if this computer has others by
-    // now. Whoever can't share the team key only settles their own comparison.
-    public Task<bool> ConfirmAsync(MemberKeys member, KeyFingerprint shown)
+    // now. Whoever can't share the team key only settles their own comparison, as
+    // everyone does for a person who is gone.
+    public Task<bool> ConfirmAsync(MemberKeys member, KeyFingerprint shown, bool gone = false)
     {
         ArgumentNullException.ThrowIfNull(member);
         ArgumentNullException.ThrowIfNull(shown);
-        var shares = CanWrapCurrentVersion;
+        var shares = CanWrapCurrentVersion && !gone;
         return PerformAsync(TeamKeysWork.Confirming, async calls =>
         {
             await calls.WordsComparedAsync(member.Account, shown.IdentityKey, member.ShownAs).ConfigureAwait(true);
@@ -402,10 +403,14 @@ public sealed class TeamKeysModel
     }
 
     // Accepting is this computer's pin; an owner or admin then wraps the current version to the new key.
-    public Task<bool> AcceptKeyChangeAsync(MemberKeys member, string offeredIdentityKey, bool compared)
+    public Task<bool> AcceptKeyChangeAsync(
+        MemberKeys member,
+        string offeredIdentityKey,
+        bool compared,
+        bool gone = false)
     {
         ArgumentNullException.ThrowIfNull(member);
-        var reconfirms = CanWrapCurrentVersion;
+        var reconfirms = CanWrapCurrentVersion && !gone;
         return PerformAsync(TeamKeysWork.Accepting, async calls =>
         {
             await calls.AcceptKeyChangeAsync(member.Account, offeredIdentityKey, compared, member.ShownAs).ConfigureAwait(true);

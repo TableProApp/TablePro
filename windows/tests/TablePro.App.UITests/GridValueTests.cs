@@ -45,7 +45,9 @@ public sealed partial class ShellTests
         app.Screenshot("82-value-viewer-image");
         app.Click(app.Find("ValueViewerHexItem"), () => app.TryFind("ValueViewerText") is { IsOffscreen: false });
         Assert.StartsWith(
-            "0x89504e47", ViewerText(app, value => value.StartsWith("0x", StringComparison.Ordinal)), StringComparison.Ordinal);
+            "00000000  89 50 4e 47 0d 0a 1a 0a  00 00 00 0d 49 48 44 52  |.PNG........IHDR|",
+            ViewerText(app, value => value.StartsWith("00000000  ", StringComparison.Ordinal)),
+            StringComparison.Ordinal);
         app.Screenshot("83-value-viewer-hex");
         app.CloseDialog();
     }
