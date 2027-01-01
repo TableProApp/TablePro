@@ -1,6 +1,10 @@
 use std::collections::HashMap;
 
-use tablepro_core::plan::{self, ExplainStep, ExplainVariant, QueryPlan, QueryPlanMissingIndex, QueryPlanNode};
+use tablepro_core::plan::{
+    self, ExplainStep, ExplainVariant, PlanField, PlanFieldChange, PlanFieldValue, PlanNodeChange, PlanNodeChangeKind,
+    PlanNodeMetric, PlanSummaryMetric, PlanUnit, PlanVerdict, QueryPlan, QueryPlanDiff, QueryPlanMissingIndex,
+    QueryPlanNode,
+};
 
 /// A parsed EXPLAIN query plan, for the plan view.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
@@ -124,6 +128,226 @@ pub fn parse_query_plan(format: String, raw_text: String) -> Option<QueryPlanInf
     plan::parse_then(&format, &raw_text, QueryPlanInfo::from)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanUnitTag {
+    Cost,
+    Count,
+    Milliseconds,
+    Bytes,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanNodeMetricTag {
+    EstimatedStartupCost,
+    EstimatedTotalCost,
+    EstimatedRows,
+    EstimatedWidth,
+    ActualStartupTime,
+    ActualTotalTime,
+    ActualRows,
+    ActualLoops,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanSummaryMetricTag {
+    TotalCost,
+    EstimatedRows,
+    PlanningTime,
+    ExecutionTime,
+    NodeCount,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanFieldTag {
+    Summary { value: PlanSummaryMetricTag },
+    Metric { value: PlanNodeMetricTag },
+    Property { key: String },
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum PlanFieldValueTag {
+    Number { value: f64 },
+    Text { value: String },
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PlanFieldChangeInfo {
+    pub field: PlanFieldTag,
+    pub unit: Option<PlanUnitTag>,
+    pub before: Option<PlanFieldValueTag>,
+    pub after: Option<PlanFieldValueTag>,
+    pub delta: Option<f64>,
+    pub ratio: Option<f64>,
+    pub has_change: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanNodeChangeKindTag {
+    Added,
+    Removed,
+    Changed,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct PlanNodeChangeInfo {
+    pub kind: PlanNodeChangeKindTag,
+    pub path: String,
+    pub operation: String,
+    pub relation: Option<String>,
+    pub schema: Option<String>,
+    pub alias: Option<String>,
+    pub field_changes: Vec<PlanFieldChangeInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum PlanVerdictTag {
+    Slower { ratio: f64 },
+    Faster { ratio: f64 },
+    ShapeChanged,
+    ValuesChanged,
+    Unchanged,
+}
+
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct QueryPlanDiffInfo {
+    pub verdict: PlanVerdictTag,
+    pub summary: Vec<PlanFieldChangeInfo>,
+    pub node_changes: Vec<PlanNodeChangeInfo>,
+    pub has_changes: bool,
+}
+
+impl From<PlanUnit> for PlanUnitTag {
+    fn from(unit: PlanUnit) -> Self {
+        match unit {
+            PlanUnit::Cost => Self::Cost,
+            PlanUnit::Count => Self::Count,
+            PlanUnit::Milliseconds => Self::Milliseconds,
+            PlanUnit::Bytes => Self::Bytes,
+        }
+    }
+}
+
+impl From<PlanNodeMetric> for PlanNodeMetricTag {
+    fn from(metric: PlanNodeMetric) -> Self {
+        match metric {
+            PlanNodeMetric::EstimatedStartupCost => Self::EstimatedStartupCost,
+            PlanNodeMetric::EstimatedTotalCost => Self::EstimatedTotalCost,
+            PlanNodeMetric::EstimatedRows => Self::EstimatedRows,
+            PlanNodeMetric::EstimatedWidth => Self::EstimatedWidth,
+            PlanNodeMetric::ActualStartupTime => Self::ActualStartupTime,
+            PlanNodeMetric::ActualTotalTime => Self::ActualTotalTime,
+            PlanNodeMetric::ActualRows => Self::ActualRows,
+            PlanNodeMetric::ActualLoops => Self::ActualLoops,
+        }
+    }
+}
+
+impl From<PlanSummaryMetric> for PlanSummaryMetricTag {
+    fn from(metric: PlanSummaryMetric) -> Self {
+        match metric {
+            PlanSummaryMetric::TotalCost => Self::TotalCost,
+            PlanSummaryMetric::EstimatedRows => Self::EstimatedRows,
+            PlanSummaryMetric::PlanningTime => Self::PlanningTime,
+            PlanSummaryMetric::ExecutionTime => Self::ExecutionTime,
+            PlanSummaryMetric::NodeCount => Self::NodeCount,
+        }
+    }
+}
+
+impl From<PlanField> for PlanFieldTag {
+    fn from(field: PlanField) -> Self {
+        match field {
+            PlanField::Summary(value) => Self::Summary { value: value.into() },
+            PlanField::Metric(value) => Self::Metric { value: value.into() },
+            PlanField::Property(key) => Self::Property { key },
+        }
+    }
+}
+
+impl From<PlanFieldValue> for PlanFieldValueTag {
+    fn from(value: PlanFieldValue) -> Self {
+        match value {
+            PlanFieldValue::Number(value) => Self::Number { value },
+            PlanFieldValue::Text(value) => Self::Text { value },
+        }
+    }
+}
+
+impl From<PlanFieldChange> for PlanFieldChangeInfo {
+    fn from(change: PlanFieldChange) -> Self {
+        let unit = change.field.unit().map(PlanUnitTag::from);
+        let delta = change.delta();
+        let ratio = change.ratio();
+        let has_change = change.has_change();
+        Self {
+            field: change.field.into(),
+            unit,
+            before: change.before.map(PlanFieldValueTag::from),
+            after: change.after.map(PlanFieldValueTag::from),
+            delta,
+            ratio,
+            has_change,
+        }
+    }
+}
+
+impl From<PlanNodeChangeKind> for PlanNodeChangeKindTag {
+    fn from(kind: PlanNodeChangeKind) -> Self {
+        match kind {
+            PlanNodeChangeKind::Added => Self::Added,
+            PlanNodeChangeKind::Removed => Self::Removed,
+            PlanNodeChangeKind::Changed => Self::Changed,
+        }
+    }
+}
+
+impl From<PlanNodeChange> for PlanNodeChangeInfo {
+    fn from(change: PlanNodeChange) -> Self {
+        Self {
+            kind: change.kind.into(),
+            path: change.path,
+            operation: change.operation,
+            relation: change.relation,
+            schema: change.schema,
+            alias: change.alias,
+            field_changes: change.field_changes.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+impl From<PlanVerdict> for PlanVerdictTag {
+    fn from(verdict: PlanVerdict) -> Self {
+        match verdict {
+            PlanVerdict::Slower { ratio } => Self::Slower { ratio },
+            PlanVerdict::Faster { ratio } => Self::Faster { ratio },
+            PlanVerdict::ShapeChanged => Self::ShapeChanged,
+            PlanVerdict::ValuesChanged => Self::ValuesChanged,
+            PlanVerdict::Unchanged => Self::Unchanged,
+        }
+    }
+}
+
+impl From<QueryPlanDiff> for QueryPlanDiffInfo {
+    fn from(diff: QueryPlanDiff) -> Self {
+        let has_changes = diff.has_changes();
+        Self {
+            verdict: diff.verdict.into(),
+            summary: diff.summary.into_iter().map(Into::into).collect(),
+            node_changes: diff.node_changes.into_iter().map(Into::into).collect(),
+            has_changes,
+        }
+    }
+}
+
+/// Compare two EXPLAIN plans directly from raw text. Returns None when either
+/// text fails to parse for `format`, so the app can show a raw line diff instead.
+#[uniffi::export]
+pub fn compare_query_plans(format: String, baseline_raw: String, current_raw: String) -> Option<QueryPlanDiffInfo> {
+    let baseline = plan::parse(&format, &baseline_raw)?;
+    let current = plan::parse(&format, &current_raw)?;
+    Some(QueryPlanDiff::compare(&baseline, &current).into())
+}
+
 #[cfg(all(test, feature = "engines"))]
 mod tests {
     use super::*;
@@ -153,6 +377,22 @@ mod tests {
     #[test]
     fn parse_returns_none_for_an_unknown_format() {
         assert!(parse_query_plan("plainText".to_string(), "anything".to_string()).is_none());
+    }
+
+    #[test]
+    fn compare_reports_shape_change_and_falls_back_on_unparseable_text() {
+        let diff = compare_query_plans(
+            "sqliteQueryPlan".to_owned(),
+            "2\t0\t0\tSCAN people".to_owned(),
+            "2\t0\t0\tSEARCH people USING INDEX idx_name (name=?)".to_owned(),
+        )
+        .expect("diff");
+        assert_eq!(diff.verdict, PlanVerdictTag::ShapeChanged);
+        assert!(diff.has_changes);
+        assert_eq!(diff.node_changes.len(), 2);
+
+        assert!(compare_query_plans("plainText".to_owned(), "a".to_owned(), "b".to_owned()).is_none());
+        assert!(compare_query_plans("postgresJson".to_owned(), "bad".to_owned(), "[]".to_owned()).is_none());
     }
 
     #[test]

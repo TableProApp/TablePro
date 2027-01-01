@@ -3,12 +3,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tablepro_core::dialect::SqlDialect;
+use tablepro_core::plan::{PLAN_VARIANT_KEY_DRIVER, plan_variant_key_declared, plan_variant_key_typed, sql_shape_hash};
 use tablepro_core::sql_syntax::HistoryRecording;
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
-    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_QUERY_BYTES, NewEntry, Outcome,
-    PastQuery, RunDetails, RunSource, StatementType, StatusFilter,
+    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_PLAN_SNAPSHOT_TOTAL_BYTES,
+    MAX_QUERY_BYTES, NewEntry, NewPlanSnapshot, Outcome, PastQuery, PlanSnapshotIdentity, PlanSnapshotScope,
+    PlanSnapshotSummary, RunDetails, RunSource, StatementType, StatusFilter,
 };
 use tablepro_storage::{ConnectionStore, QueryHistory, StoragePaths};
 use uuid::Uuid;
@@ -343,7 +345,85 @@ impl QueryHistoryStore {
                 0 => history.prune(retention_days).await?,
                 kept => history.prune_keeping(retention_days, kept).await?,
             };
+            let _ = history.prune_plan_snapshots(MAX_PLAN_SNAPSHOT_TOTAL_BYTES).await?;
             Ok(report.total())
+        })
+        .await
+    }
+
+    // Saves one EXPLAIN snapshot beside query history. Returns None when withheld by size (> 2 MB).
+    pub async fn record_plan_snapshot(
+        &self,
+        session: Arc<DatabaseSession>,
+        snapshot: PlanSnapshotArg,
+    ) -> Result<Option<String>, CoreError> {
+        let history = self.history.clone();
+        let session = session.session().clone();
+        on_runtime(&self.tasks, async move {
+            let identity = plan_snapshot_identity(
+                &session,
+                &snapshot.subject_sql,
+                snapshot.database_name,
+                snapshot.schema_name,
+                snapshot.variant_key,
+                snapshot.format,
+            );
+            let id = Uuid::new_v4();
+            let capture = NewPlanSnapshot {
+                id,
+                identity,
+                subject_sql: snapshot.subject_sql,
+                raw_plan: snapshot.raw_plan,
+                execution_time_us: snapshot.execution_time_us,
+                captured_at: from_millis(snapshot.captured_at_ms),
+                history_id: snapshot.history_id,
+            };
+            let saved = history.record_plan_snapshot(&capture).await?;
+            Ok(saved.then(|| id.to_string()))
+        })
+        .await
+    }
+
+    pub async fn plan_snapshots(
+        &self,
+        session: Arc<DatabaseSession>,
+        query: PlanSnapshotQueryArg,
+        limit: u32,
+    ) -> Result<Vec<PlanSnapshotSummaryInfo>, CoreError> {
+        let history = self.history.clone();
+        let session = session.session().clone();
+        let limit = usize::try_from(limit).unwrap_or(50);
+        on_runtime(&self.tasks, async move {
+            let identity = plan_snapshot_identity(
+                &session,
+                &query.subject_sql,
+                query.database_name,
+                query.schema_name,
+                query.variant_key,
+                query.format,
+            );
+            let excluding = optional_id(query.excluding_id.as_deref())?;
+            let rows = history.plan_snapshots(&identity, excluding, limit).await?;
+            Ok(rows.into_iter().map(PlanSnapshotSummaryInfo::from).collect())
+        })
+        .await
+    }
+
+    pub async fn plan_snapshot_raw_text(&self, id: String) -> Result<Option<String>, CoreError> {
+        let parsed = optional_id(Some(id.as_str()))?.ok_or_else(|| CoreError::failed("ffi.bad_id", "missing id"))?;
+        let history = self.history.clone();
+        on_runtime(
+            &self.tasks,
+            async move { Ok(history.plan_snapshot_raw_text(parsed).await?) },
+        )
+        .await
+    }
+
+    pub async fn set_plan_snapshot_pinned(&self, id: String, pinned: bool) -> Result<bool, CoreError> {
+        let parsed = optional_id(Some(id.as_str()))?.ok_or_else(|| CoreError::failed("ffi.bad_id", "missing id"))?;
+        let history = self.history.clone();
+        on_runtime(&self.tasks, async move {
+            Ok(history.set_plan_snapshot_pinned(parsed, pinned).await?)
         })
         .await
     }
@@ -674,6 +754,88 @@ impl std::fmt::Debug for QueryHistoryStore {
         f.debug_struct("QueryHistoryStore")
             .field("path", &self.history.path())
             .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanVariantKeyArg {
+    Declared { id: String },
+    Typed { preamble: String },
+    Driver,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanSnapshotArg {
+    pub subject_sql: String,
+    pub database_name: String,
+    pub schema_name: Option<String>,
+    pub variant_key: PlanVariantKeyArg,
+    pub format: String,
+    pub raw_plan: String,
+    pub execution_time_us: i64,
+    pub captured_at_ms: i64,
+    pub history_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanSnapshotQueryArg {
+    pub subject_sql: String,
+    pub database_name: String,
+    pub schema_name: Option<String>,
+    pub variant_key: PlanVariantKeyArg,
+    pub format: String,
+    pub excluding_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlanSnapshotSummaryInfo {
+    pub id: String,
+    pub subject_sql: String,
+    pub execution_time_us: i64,
+    pub captured_at_ms: i64,
+    pub is_pinned: bool,
+    pub byte_count: u64,
+}
+
+impl From<PlanSnapshotSummary> for PlanSnapshotSummaryInfo {
+    fn from(summary: PlanSnapshotSummary) -> Self {
+        Self {
+            id: summary.id.to_string(),
+            subject_sql: summary.subject_sql,
+            execution_time_us: summary.execution_time_us,
+            captured_at_ms: millis(summary.captured_at),
+            is_pinned: summary.is_pinned,
+            byte_count: summary.byte_count as u64,
+        }
+    }
+}
+
+fn plan_snapshot_identity(
+    session: &Session,
+    subject_sql: &str,
+    database_name: String,
+    schema_name: Option<String>,
+    variant_key: PlanVariantKeyArg,
+    format: String,
+) -> PlanSnapshotIdentity {
+    let grammar = session.known_dialect().grammar();
+    let shape_hash = sql_shape_hash(subject_sql, grammar);
+    let variant_key = match variant_key {
+        PlanVariantKeyArg::Declared { id } => plan_variant_key_declared(&id),
+        PlanVariantKeyArg::Typed { preamble } => plan_variant_key_typed(&preamble),
+        PlanVariantKeyArg::Driver => PLAN_VARIANT_KEY_DRIVER.to_owned(),
+    };
+    let metadata = session.metadata();
+    PlanSnapshotIdentity {
+        shape_hash,
+        scope: PlanSnapshotScope {
+            connection_id: metadata.id,
+            driver_id: metadata.driver_id.clone(),
+            database_name,
+            schema_name,
+        },
+        variant_key,
+        format,
     }
 }
 

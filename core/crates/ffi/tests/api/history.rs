@@ -387,3 +387,77 @@ async fn past_queries_are_the_editors_successes_one_row_per_statement_newest_fir
     assert!(found.iter().all(|past| past.connection_id == session.id()));
     assert!(history.past_queries(None, None, 50).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn plan_snapshots_round_trip_and_match_by_sql_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = started(Some(dir.path()));
+    let session = open(&core, &dir.path().join("app.sqlite")).await;
+    let history = core.history().await.unwrap();
+
+    let first = history
+        .record_plan_snapshot(
+            session.clone(),
+            tablepro_ffi::PlanSnapshotArg {
+                subject_sql: "SELECT * FROM people WHERE id = 1".to_owned(),
+                database_name: "app.sqlite".to_owned(),
+                schema_name: None,
+                variant_key: tablepro_ffi::PlanVariantKeyArg::Declared {
+                    id: "estimated".to_owned(),
+                },
+                format: "sqliteQueryPlan".to_owned(),
+                raw_plan: "2\t0\t0\tSCAN people".to_owned(),
+                execution_time_us: 1_500,
+                captured_at_ms: 1_700_000_000_000,
+                history_id: None,
+            },
+        )
+        .await
+        .unwrap()
+        .expect("saved id");
+
+    let second = history
+        .record_plan_snapshot(
+            session.clone(),
+            tablepro_ffi::PlanSnapshotArg {
+                subject_sql: "select * from people where id = 99".to_owned(),
+                database_name: "app.sqlite".to_owned(),
+                schema_name: None,
+                variant_key: tablepro_ffi::PlanVariantKeyArg::Declared {
+                    id: "estimated".to_owned(),
+                },
+                format: "sqliteQueryPlan".to_owned(),
+                raw_plan: "2\t0\t0\tSEARCH people USING INDEX idx_id (id=?)".to_owned(),
+                execution_time_us: 400,
+                captured_at_ms: 1_700_000_001_000,
+                history_id: None,
+            },
+        )
+        .await
+        .unwrap()
+        .expect("saved id");
+
+    let list = history
+        .plan_snapshots(
+            session.clone(),
+            tablepro_ffi::PlanSnapshotQueryArg {
+                subject_sql: "SELECT * FROM people WHERE id = 42".to_owned(),
+                database_name: "app.sqlite".to_owned(),
+                schema_name: None,
+                variant_key: tablepro_ffi::PlanVariantKeyArg::Declared {
+                    id: "estimated".to_owned(),
+                },
+                format: "sqliteQueryPlan".to_owned(),
+                excluding_id: Some(second),
+            },
+            50,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, first);
+    assert!(history.set_plan_snapshot_pinned(first.clone(), true).await.unwrap());
+    let raw = history.plan_snapshot_raw_text(first).await.unwrap().expect("raw");
+    assert!(raw.contains("SCAN people"));
+}
