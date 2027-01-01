@@ -20,6 +20,7 @@ mod outcome;
 #[cfg(test)]
 mod pane_tests;
 mod past_queries;
+mod plan_snapshots;
 mod prune_report;
 #[cfg(test)]
 mod record_ids_migration_tests;
@@ -56,6 +57,10 @@ pub use history_query::HistoryQuery;
 pub use new_entry::NewEntry;
 pub use outcome::Outcome;
 pub use past_queries::{PAST_QUERY_HEAD_CHARS, PAST_QUERY_NAME_CHARS, PastQuery};
+pub use plan_snapshots::{
+    MAX_PLAN_SNAPSHOT_BYTES, MAX_PLAN_SNAPSHOT_LIST_LEN, MAX_PLAN_SNAPSHOT_TOTAL_BYTES, NewPlanSnapshot,
+    PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary,
+};
 pub use prune_report::PruneReport;
 pub use run_details::{RunDetails, RunSource, StatementType};
 pub use status_filter::StatusFilter;
