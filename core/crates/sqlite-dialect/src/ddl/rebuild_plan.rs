@@ -195,32 +195,14 @@ impl Rebuild<'_> {
             let index = TableRef::new(schema.clone(), index.name.clone());
             statements.push(format!("DROP INDEX {}", self.dialect.qualify(&index)));
         }
-        // The rename below checks every view and trigger in the schema,
-        // and fails on one that names a table that is not there.
         let elsewhere: Vec<&SchemaObjectSource> = self.dependents.iter().filter(|object| !self.owned(object)).collect();
-        for kind in [SchemaObjectKind::Trigger, SchemaObjectKind::View] {
-            for object in elsewhere.iter().rev().filter(|object| object.kind == kind) {
-                let keyword = match kind {
-                    SchemaObjectKind::Trigger => "TRIGGER",
-                    _ => "VIEW",
-                };
-                let name = TableRef::new(schema.clone(), object.name.clone());
-                statements.push(format!("DROP {keyword} {}", self.dialect.qualify(&name)));
-            }
-        }
+        statements.extend(self.drops_elsewhere(&elsewhere));
         let created = statements.len();
         statements.push(create);
         let copied = statements.len();
         statements.push(copy);
         if self.carries_sequence() {
-            let sequence = self.dialect.qualify(&TableRef::new(schema.clone(), "sqlite_sequence"));
-            let new_name = text_literal(&temporary.name);
-            statements.push(format!("DELETE FROM {sequence} WHERE name = {new_name}"));
-            statements.push(format!(
-                "INSERT INTO {sequence} (name, seq) SELECT {new_name}, seq FROM {sequence} WHERE name = {} COLLATE \
-                 NOCASE",
-                text_literal(&table.name)
-            ));
+            statements.extend(self.sequence_statements(&temporary));
         }
         let dropped = statements.len();
         statements.push(format!("DROP TABLE {qualified}"));
@@ -299,6 +281,36 @@ impl Rebuild<'_> {
             },
         });
         Ok(plan)
+    }
+
+    /// The rename of the new table checks every view and trigger in the
+    /// schema, and fails on one that names a table that is not there.
+    fn drops_elsewhere(&self, elsewhere: &[&SchemaObjectSource]) -> Vec<String> {
+        let mut drops = Vec::new();
+        for (kind, keyword) in [(SchemaObjectKind::Trigger, "TRIGGER"), (SchemaObjectKind::View, "VIEW")] {
+            for object in elsewhere.iter().rev().filter(|object| object.kind == kind) {
+                let name = TableRef::new(self.original.table.schema.clone(), object.name.clone());
+                drops.push(format!("DROP {keyword} {}", self.dialect.qualify(&name)));
+            }
+        }
+        drops
+    }
+
+    /// The new table goes on counting where the old one stopped.
+    fn sequence_statements(&self, temporary: &TableRef) -> [String; 2] {
+        let table = &self.original.table;
+        let sequence = self
+            .dialect
+            .qualify(&TableRef::new(table.schema.clone(), "sqlite_sequence"));
+        let new_name = text_literal(&temporary.name);
+        [
+            format!("DELETE FROM {sequence} WHERE name = {new_name}"),
+            format!(
+                "INSERT INTO {sequence} (name, seq) SELECT {new_name}, seq FROM {sequence} WHERE name = {} COLLATE \
+                 NOCASE",
+                text_literal(&table.name)
+            ),
+        ]
     }
 
     /// A rebuild that carried on past an error can lack the table, an
