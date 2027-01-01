@@ -224,6 +224,8 @@ pub(crate) struct State {
     pub(crate) record_versions: bool,
     pub(crate) clear_vault_versions: bool,
     pub(crate) versions: BTreeMap<(TeamId, String, String), history::Kept>,
+    // No honest server does it: what is sealed under an older version of a team's key is taken too.
+    pub(crate) takes_older_versions: bool,
     // The current personal key version of an account whose scope holds no `key.version` record, as a test sets it.
     pub(crate) personal_versions: HashMap<AccountId, u32>,
 }
@@ -388,6 +390,7 @@ impl FakeServer {
             record_versions: false,
             clear_vault_versions: false,
             versions: BTreeMap::new(),
+            takes_older_versions: false,
             personal_versions: HashMap::new(),
         };
         state.lineage.push(EpochRow {
@@ -697,6 +700,10 @@ impl FakeServer {
     // The name the server gives a team record's writer.
     pub fn name_writer(&self, account: AccountId, name: &str) {
         self.lock().writer_names.insert(account.to_wire(), name.to_owned());
+    }
+
+    pub fn take_older_versions(&self) {
+        self.lock().takes_older_versions = true;
     }
 
     pub fn set_lapsed(&self, lapsed: bool) {

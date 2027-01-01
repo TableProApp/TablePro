@@ -899,6 +899,24 @@ async fn the_history_says_what_the_vault_has_now_and_which_versions_ask_for_the_
     assert!(asks(&history).iter().all(|(_, asks)| *asks));
 }
 
+// A colleague sealed it again under a key this device doesn't have yet, so nothing here says where it goes.
+#[tokio::test]
+async fn a_password_this_device_can_t_open_yet_is_asked_for() {
+    let world = shop_world().await;
+    owner_saves(&world, connection("Shop 2", PORT, untouched())).await;
+    world.editor.pass().await;
+    let history = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    assert!(!history.versions[0].asks_password);
+
+    let mut sealed = world.row("secret_envelope", &envelope()).fields.unwrap();
+    sealed["kv"] = json!(9);
+    let kind = KindName::of(Kind::SecretEnvelope);
+    world.server.plant_kind(world.scope(), kind, &envelope(), sealed);
+    world.editor.pass().await;
+    let history = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    assert!(history.versions[0].asks_password);
+}
+
 #[tokio::test]
 async fn a_whole_vault_s_history_goes_in_one_call_where_the_server_has_it() {
     let world = world().await;

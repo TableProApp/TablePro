@@ -71,22 +71,7 @@ impl ServiceSync {
         let bases = self.bases_in(scope, kind_of(item.kind)).await?;
         let current = team_copy(bases.iter().find(|base| base.key.record_id == item.id)).cloned();
         if item.kind == TeamLibraryKind::Connection {
-            let mut passwords = Vec::new();
-            for base in self.bases_in(scope, Kind::SecretEnvelope).await? {
-                let id = &base.key.record_id;
-                let Some((_, kind)) = connection_of(id).filter(|(held, _)| library_ids_match(held, &item.id)) else {
-                    continue;
-                };
-                let live = base.fields.as_ref().filter(|_| base.deleted.is_none());
-                let password = match live {
-                    Some(sealed) => match self.open_here(vault, id, sealed).await? {
-                        Some(opened) => Password::For(opened.dest),
-                        None => Password::Unread,
-                    },
-                    None => Password::Gone,
-                };
-                passwords.push((kind, password));
-            }
+            let passwords = self.vault_passwords(vault, &item.id).await?;
             for version in &mut versions {
                 if let VersionContent::Readable { fields, .. } = &version.content {
                     version.asks_password = asks_password(&passwords, current.is_some(), fields);
@@ -95,6 +80,35 @@ impl ServiceSync {
         }
         self.signed_in()?;
         Ok(ItemHistory { current, versions })
+    }
+
+    async fn vault_passwords(&self, vault: TeamId, connection: &str) -> Result<Vec<(SecretKind, Password)>, SyncError> {
+        let scope = ScopeName::Team(vault);
+        let of = |id: &str| {
+            connection_of(id)
+                .filter(|(held, _)| library_ids_match(held, connection))
+                .map(|(_, kind)| kind)
+        };
+        let unopened = self.unopened_envelopes(scope).await?;
+        let mut passwords: Vec<(SecretKind, Password)> = unopened
+            .iter()
+            .filter_map(|id| of(id).map(|kind| (kind, Password::Unread)))
+            .collect();
+        for base in self.bases_in(scope, Kind::SecretEnvelope).await? {
+            let id = &base.key.record_id;
+            let Some(kind) = of(id).filter(|_| !unopened.contains(id)) else {
+                continue;
+            };
+            let password = match base.fields.as_ref().filter(|_| base.deleted.is_none()) {
+                Some(sealed) => match self.open_here(vault, id, sealed).await? {
+                    Some(opened) => Password::For(opened.dest),
+                    None => Password::Unread,
+                },
+                None => Password::Gone,
+            };
+            passwords.push((kind, password));
+        }
+        Ok(passwords)
     }
 
     // The server finds a record by the id exactly as it is stored.

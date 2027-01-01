@@ -400,7 +400,7 @@ impl FakeClient {
         if data.rotation_due {
             return Err(RejectedCode::RotationDue);
         }
-        let current = current_version(state, owner, "team");
+        let current = judged_version(state, owner, "team", body.get("kv"));
         match (body.get("kv").and_then(Value::as_u64), current.map(u64::from)) {
             (Some(kv), Some(current)) if kv < current => return Err(RejectedCode::KeyVersionStale),
             (Some(kv), Some(current)) if kv == current => {}
@@ -1018,6 +1018,16 @@ pub(crate) fn current_version(state: &State, owner: ScopeOwner, purpose: &str) -
     }
 }
 
+// The version a body under `kv` is held against.
+fn judged_version(state: &State, owner: ScopeOwner, purpose: &str, kv: Option<&Value>) -> Option<u32> {
+    let current = current_version(state, owner, purpose)?;
+    if !state.takes_older_versions || purpose != "team" {
+        return Some(current);
+    }
+    let kv = kv.and_then(Value::as_u64).and_then(|kv| u32::try_from(kv).ok());
+    Some(kv.map_or(current, |kv| kv.min(current)))
+}
+
 // An envelope or history entry only under its scope key's current version, and a team envelope not while the team is
 // due a rotation (0051, Scopes and records; Teams).
 fn check_sealed(state: &State, owner: ScopeOwner, kind: &str, fields: &Value) -> Result<(), RejectedCode> {
@@ -1041,7 +1051,7 @@ fn check_sealed(state: &State, owner: ScopeOwner, kind: &str, fields: &Value) ->
     let Some(kv) = fields.get("kv").and_then(Value::as_u64) else {
         return Err(RejectedCode::KeyVersionUnknown);
     };
-    match current_version(state, key_owner, purpose).map(u64::from) {
+    match judged_version(state, key_owner, purpose, fields.get("kv")).map(u64::from) {
         Some(current) if kv < current => Err(RejectedCode::KeyVersionStale),
         Some(current) if kv == current => Ok(()),
         _ => Err(RejectedCode::KeyVersionUnknown),
