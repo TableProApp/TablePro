@@ -3261,6 +3261,9 @@ New fingerprint: {2}</value>
   <data name="ExportFormat_Csv" xml:space="preserve">
     <value>CSV</value>
   </data>
+  <data name="ExportFormat_Tsv" xml:space="preserve">
+    <value>TSV</value>
+  </data>
   <data name="ExportFormat_Json" xml:space="preserve">
     <value>JSON</value>
   </data>

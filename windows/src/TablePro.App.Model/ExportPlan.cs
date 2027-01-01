@@ -36,6 +36,7 @@ public sealed class ExportPlan
         ExportFormat[] formats =
         [
             ExportFormat.Csv,
+            ExportFormat.Tsv,
             ExportFormat.Json,
             ExportFormat.JsonLines,
             ExportFormat.Excel,
@@ -55,6 +56,7 @@ public sealed class ExportPlan
     public static string Extension(ExportFormat format) => format switch
     {
         ExportFormat.Csv => ".csv",
+        ExportFormat.Tsv => ".tsv",
         ExportFormat.Json => ".json",
         ExportFormat.JsonLines => ".jsonl",
         ExportFormat.Excel => ".xlsx",

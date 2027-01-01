@@ -159,6 +159,26 @@ public sealed class ExportTests
     }
 
     [Fact]
+    public async Task TsvOfAResultWritesTabsNullAndQuotedNewlines()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        var path = Beside(database, "people.tsv");
+        using var run = database.Editor.Run(
+            "SELECT id, name, note FROM people ORDER BY id", cancellationToken: cancellationToken);
+        Assert.IsType<QueryOutcome.Completed>(await run.Completion);
+        using var set = run.GetResultSet(0) ?? throw new InvalidOperationException("The read held no set.");
+
+        var rows = await database.Session.ExportRowsAsync(
+            set, 3, ExportFormat.Tsv, null, null, path, cancellationToken: cancellationToken);
+
+        Assert.Equal(3, rows);
+        Assert.Equal(
+            "id\tname\tnote\n1\tAda\tNULL\n2\tGrace\t\"line one\nline two\"\n3\tZoë 👋\t中文\n",
+            await File.ReadAllTextAsync(path, cancellationToken));
+    }
+
+    [Fact]
     public async Task SqlInsertOfAResultWritesIntoQueryResults()
     {
         var cancellationToken = TestContext.Current.CancellationToken;

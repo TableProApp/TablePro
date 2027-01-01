@@ -4,6 +4,7 @@ namespace TablePro.Interop;
 public enum ExportFormat
 {
     Csv,
+    Tsv,
     Json,
     JsonLines,
     Excel,
