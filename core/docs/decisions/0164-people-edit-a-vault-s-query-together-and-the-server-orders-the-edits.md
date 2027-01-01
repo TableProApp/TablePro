@@ -9,7 +9,7 @@
 
 Two things are there now that 0044 did not have: a stream from the server ([0159](0159-the-server-tells-the-apps-when-to-pull.md)) and vaults with roles and their own key ([0160](0160-a-vault-has-its-own-people-and-anyone-with-a-seat-can-make-one.md)).
 
-This record covers the merge, which is the crate `core/crates/live-text`, the encryption, which is in `core/crates/keys`, and what the two ask of the server and the apps. Those are not built yet.
+This record covers the merge, which is the crate `core/crates/live-text`, the encryption, which is in `core/crates/keys`, the session around the two, which is in `core/crates/sync/src/live`, and what they ask of the server and the apps. The apps are not built yet.
 
 ## Decision
 
@@ -27,6 +27,20 @@ This record covers the merge, which is the crate `core/crates/live-text`, the en
 - **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone but its owner. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
 - **The server looks for a repeat before anything else.** A session's last batch gets its number again, also after a mark. If the server refused the second copy, the text would go in twice. An older count is refused with `live_count_used`, also with the same bytes. So a session never has two batches on their way, and a device that starts again reads the log to its end before it sends the stored batch. It never answers "repeat" for a count it has not numbered, since the device would then wait for a batch that never comes.
 - **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET. With no stream the app polls.
+
+### When something goes out
+
+The session has no clock and does no I/O. It says what is due and when to ask again, and the core's runner does it. The server's limits are sized for these rates:
+
+| What | When |
+|---|---|
+| Typing | Every 500 ms, or every 2 s while nobody else has the query open. At once before a save, when someone opens the query, and when the person leaves |
+| A cursor message | 500 ms after the last at the earliest, once the text was quiet for 500 ms. Every 20 s when nothing moved, which is 180 an hour for a query that is only open |
+| A mark | After 500 batches that are together as long as the text, after 2,000 in any case, after a save, and at once under a new key. Never within 10 s of another |
+| A batch the server can't take now | After the time it says, or else 1 s, then twice as long each time up to 60 s |
+| The draft | Before a batch goes out, before the first cursor message of a run, and 500 ms after the first change that isn't stored |
+
+Where several devices could do the same thing, such as a mark or bringing in a saved text, each waits a random time of up to 2 s more.
 
 ### Two inserts at one place
 
@@ -68,7 +82,7 @@ The server refuses the second kind before it gives a number. The core has the sa
   2. The old session reads up to there, without sending. If its batch got a number after all, it takes it as its own. If not, it never will.
   3. The new session joins at the newest snapshot and reads as far. What the old one still has as typing goes in as an edit.
 
-  If the old session can't read that far, or the log has ended, it is as in [When a log ends](#when-a-log-ends).
+  If the old session can't read that far, or the log has ended, it is as in [When a log ends](#when-a-log-ends). One that came from the draft file asks the person in more cases ([The draft on the device](#the-draft-on-the-device)).
 - **A mark that came too soon is dropped,** and never counts as one of the two. Otherwise no typing could go out until the server takes the mark, up to 10 seconds. The next mark is a new one. If the server had numbered it after all, it comes in under this session with a count the device no longer waits for. It moves the window as anyone's mark does, and has no text that could be there twice. A batch written before it comes back and is built again.
 
 ### Marks and snapshots
@@ -124,6 +138,8 @@ context = LP(origin) || scope || LP(kind) || LP(record id) || LP(log id) || u32(
 - **"I have this open" has no log,** so its context has the id of zeros and format 0. Only a cursor message can be made there.
 
 **A device takes a key and its suite from a version record it has verified,** as 0056 says, never from the server or from what came with a message. The name in a message's `suite` is only compared: if it is another one, the device takes nothing. `open_batch` asks the caller for each version and gets a key, "not yet", or "another suite".
+
+**Accepted:** a server can send the vault's next key version and leave out its signer's certificate. That raises no alert, so the device goes on under the key it has. The server could hide the version as well (0056).
 
 **Two keys for each log.** With `VK_kv` the vault's key at version `kv`:
 
@@ -184,7 +200,7 @@ If it is a mark, the window moves in each case from 2 on, once it has its number
 - **Whoever starts a log joins it first, then sends the snapshot at 0.** The server makes the log's id, and both the snapshot's key and `chain(0)` need it. Until the snapshot is there, nobody else can join. A device that joins there works out `chain(0)` from the text itself and refuses another one with `keys.forked`.
 - **In a later snapshot the chain is its writer's word,** like the text. If it is wrong, nothing written later opens for the people who join by it, and the first cursor message they compare shows it.
 
-**When the vault's key changes,** the first device with the new key sends a mark and a snapshot under it at once, unless it is still [undecided](#encryption) about an older one. From that mark on, nothing under the old key counts. Until then, a person taken out of the vault can still write if the server helps them. A cursor message is in no log, so each device refuses one under a key older than its newest, with `keys.stale`.
+**When the vault's key changes,** the first device with the new key sends a mark and a snapshot under it at once, unless it is still [undecided](#encryption) about an older one. From that mark on, nothing under the old key counts. Until then, a person taken out of the vault can still write if the server helps them. So a device that gets a new key asks for the log's end once more. An honest server numbers nothing under an older key after that answer. If one comes that would still count, live editing stops on this device, and the batch is not taken. A batch under an older key from before that answer counts, and the app says that someone who is out by now can have written it. A cursor message is in no log, so each device refuses one under a key older than its newest, with `keys.stale`.
 
 **The device stores the chains since the last mark,** 16 KB at most, with a format number of their own, their position and a hash of the log's context. They go in the same write as `State`: either is useless at another place in the log than the other. Chains of another log or another position are refused with `keys.mismatch`.
 
@@ -225,7 +241,7 @@ A device that was away longer than the server keeps the batches gets the same an
 **What happens to the text.** The editor keeps it, with all typing in it, and the app keeps the old `State` until the rest is settled. A batch that was on its way counts as typing that was not sent.
 
 1. The first device to come back starts a new log from the text that was numbered on it, so the draft goes on. Its own typing not sent yet goes in as the first edit.
-2. The next one compares its own numbered text with the new log's text at number 0. If they are the same, it joins there and its typing not sent yet goes in as a batch built on 0, before it reads the others. Nobody has to do anything.
+2. The next one compares its own numbered text with the new log's text at number 0. If they are the same, it joins there and its typing not sent yet goes in as a batch built on 0, before it reads the others. Nobody has to do anything. A session from the draft file doesn't do this if the new log has a batch from its account ([The draft on the device](#the-draft-on-the-device)).
 3. If they are not, or a mark has passed since, so that nothing built on 0 counts, the app shows both, and what the person picks goes in as an edit, as after a split. The old log may have had batches the first device never saw. A merge would take those for deleted text.
 
 After a restore, what only the server had is gone. A draft is not promised to outlive one, and saved queries come back as 0051 says.
@@ -310,9 +326,17 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 
 **It is a file of its own.** The state file of [0054](0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md) writes its anchor to the device's key store with every commit, which is too much for two batches a second. That anchor is there to show an old copy of the file. An old draft shows by itself: the device reads the log to its end before it sends anything, and finds its own later batches there.
 
-**An old draft never sends its typing by itself.** Someone who restores the folder from a backup while the key is still in the key store puts such a draft back. What it holds as not sent may have gone out since, under a count it doesn't know, and would be in the text twice. So if the log has a batch of this session with a higher count than the draft knows, nothing in the draft goes out: the app shows both texts, as when a log has ended, and the person picks.
+**An old draft never sends its typing by itself.** Someone who restores the folder from a backup while the key is still in the key store puts such a draft back. What it holds as not sent may have gone out since, and would be in the text twice. So nothing in it goes out in these cases. The app shows both texts, as when a log has ended, and the person picks.
 
-**One process has the file.** A lock file beside it is taken before the key is read or made, and before a draft is erased. Without it, two processes that start at once each make a key, and the draft of one never opens again. The second one gets `sync.state.busy`. The lock file is empty and stays.
+- **The log has a batch of this session with a higher count than the draft knows.** This is looked at in every session, also one that was never closed.
+- **The server had ended the session before the new one named it.** Another session may have taken the typing over then. The answer to the new session's request says it in `had_ended`, and an answer without that counts as yes. The old session reads no further, so what it shows is what the person had.
+- **The log ended, and the new one has a batch from this account.** That may be the typing.
+
+The last two are only for a session that came from the draft file. It counts as one until it has read the log to its end without a higher count and the server has then taken a cursor message from it. An ended session gets a refusal for that. A number for a batch says nothing: one that went out before gets its number again, also after the session ended. Opening the query offline and typing for an hour changes nothing either. A crash after the new session's request and before its first draft is stored asks too, once more than needed.
+
+**Known limit:** a virtual machine that is set back while the app runs puts back a session that didn't come from the file. If its typing went out under a new session meanwhile, it is in the text twice. People see that and can undo it.
+
+**One process has the file.** A lock file beside it is taken before the key is read or made, and before a draft is erased. Without it, two processes that start at once each make a key, and the draft of one never opens again. The second one gets `sync.state.busy`. The lock file is empty and stays. A session takes it before it starts, joins or goes on, and keeps it until the app closes the drafts. So no two apps go on from one draft.
 
 **The key** is 32 random bytes for each account, in the device's key store with the keys of 0056. It never leaves the device, and the first draft makes it. It is not derived from the vault's key, since a draft has to open after that key changed, and typing must not be lost when this person is taken out of the vault.
 

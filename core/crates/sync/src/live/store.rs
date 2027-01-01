@@ -107,6 +107,12 @@ impl LiveDrafts {
         &self.path
     }
 
+    // Before a session starts, joins or goes on, until `close`. Two apps would otherwise go on from one draft.
+    pub async fn hold(&self) -> Result<(), SyncError> {
+        let mut held = self.held.lock().await;
+        Ok(self.lock(&mut held)?)
+    }
+
     // A locked device store is an error, not an empty answer: the draft is still there. So is a file another process has.
     pub async fn load(&self, place: &QueryPlace) -> Result<Stored, SyncError> {
         let mut held = self.held.lock().await;
@@ -189,12 +195,15 @@ impl LiveDrafts {
         let mut held = self.held.lock().await;
         // The lock is a file, and an app that never edited together gets none.
         if !std::fs::exists(&self.path).map_err(io)? && self.device_store.load(self.item()).await?.is_none() {
+            *held = Held::default();
             return Ok(());
         }
         self.lock(&mut held)?;
         let key = self.device_store.delete(self.item()).await;
-        self.start_over(&mut held).await?;
+        let file = self.start_over(&mut held).await;
+        // Also after a failure: a draft written under a key the store no longer has never opens again.
         *held = Held::default();
+        file?;
         Ok(key?)
     }
 

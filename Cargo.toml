@@ -107,6 +107,7 @@ tablepro-driver-typesense = { path = "core/crates/drivers/typesense" }
 tablepro-driver-weaviate = { path = "core/crates/drivers/weaviate" }
 tablepro-gcp-auth = { path = "core/crates/drivers/gcp/gcp-auth" }
 tablepro-foreign-import = { path = "core/crates/foreign-import" }
+live-text = { path = "core/crates/live-text" }
 tablepro-keys = { path = "core/crates/keys" }
 tablepro-mcp = { path = "core/crates/mcp" }
 tablepro-net = { path = "core/crates/net" }

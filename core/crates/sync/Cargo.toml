@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+live-text.workspace = true
 tablepro-account.workspace = true
 tablepro-cloud-api.workspace = true
 tablepro-core.workspace = true

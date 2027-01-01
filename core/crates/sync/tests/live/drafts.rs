@@ -178,6 +178,26 @@ async fn of_two_processes_that_start_the_first_draft_only_one_makes_the_key() {
 }
 
 #[tokio::test]
+async fn a_session_keeps_the_drafts_to_itself_before_anything_is_written() {
+    let place = query(1, "a");
+    let device = Device::new();
+    let (first, second) = (device.drafts(), device.drafts());
+    first.hold().await.unwrap();
+
+    assert_eq!(second.hold().await.unwrap_err().code(), StateError::Busy.code());
+    assert_eq!(
+        second.save(&place, &draft(true)).await.unwrap_err().code(),
+        StateError::Busy.code()
+    );
+    assert!(!first.path().exists());
+    assert!(!device.store.holds(&item()));
+
+    // There is nothing to erase yet, and the next app gets in all the same.
+    first.erase().await.unwrap();
+    second.hold().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_row_no_build_writes_takes_no_other_draft_with_it() {
     for change in [
         "UPDATE drafts SET vault = x'01' WHERE query = 'b'",
@@ -405,6 +425,22 @@ async fn erasing_takes_the_file_and_the_key_of_this_account_only() {
     assert_eq!(drafts.load(&place).await.unwrap(), Stored::Nothing);
     assert_eq!(theirs.load(&place).await.unwrap(), stored(draft(true)));
     drafts.erase().await.unwrap();
+}
+
+// Sign Out takes the key with the account's others, while the app may have the drafts open.
+#[tokio::test]
+async fn a_draft_from_after_the_next_sign_in_opens_again() {
+    let place = query(1, "a");
+    let device = Device::with(&[(&place, true)]).await;
+    let drafts = device.drafts();
+    drafts.load(&place).await.unwrap();
+
+    device.store.delete(item()).await.unwrap();
+    drafts.erase().await.unwrap();
+    drafts.save(&place, &draft(false)).await.unwrap();
+    drafts.close().await;
+
+    assert_eq!(device.drafts().load(&place).await.unwrap(), stored(draft(false)));
 }
 
 #[tokio::test]
