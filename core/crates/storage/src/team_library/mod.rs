@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -5,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock};
+use uuid::Uuid;
 
 use crate::document::VersionedDocument;
 use crate::error::StorageError;
@@ -974,6 +976,36 @@ pub fn departed_of_other_owners_blocking(
         }
     }
     Ok(out)
+}
+
+// The ids of the connections every owner's teams share with this device. An owner a delete already marked has none. A
+// file that cannot be read and a marker that cannot be checked are errors, so nobody takes a connection for gone.
+pub(crate) fn connection_ids_blocking(paths: &StoragePaths) -> Result<HashSet<Uuid>, StorageError> {
+    let mut ids = HashSet::new();
+    for path in other_owners(paths, None)? {
+        let marker = marker_for(&path);
+        match std::fs::symlink_metadata(&marker) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => return Err(StorageError::Io { path: marker, source }),
+        }
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(source) => return Err(StorageError::Io { path, source }),
+        };
+        let document = crate::document::decode_document::<TeamLibraryDocument>(&path, &bytes)
+            .map_err(StorageError::DocumentUnavailable)?;
+        ids.extend(
+            document
+                .teams
+                .iter()
+                .flat_map(|team| &team.items)
+                .filter(|item| item.kind == TeamLibraryKind::Connection)
+                .filter_map(|item| Uuid::parse_str(&item.id).ok()),
+        );
+    }
+    Ok(ids)
 }
 
 // Every owner's file but `keep`'s, each marked before it goes: its marker stays until that owner's sync state lets

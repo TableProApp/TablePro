@@ -79,7 +79,7 @@ public sealed record HistoryCursor
 }
 
 // One store per core: every QueryHistory from TableProCore.OpenHistoryAsync reads and writes the same runs.
-public sealed class QueryHistory : IDisposable
+public sealed partial class QueryHistory : IDisposable
 {
     private readonly Native.QueryHistoryStore _store;
 

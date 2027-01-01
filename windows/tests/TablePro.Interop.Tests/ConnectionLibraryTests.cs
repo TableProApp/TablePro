@@ -33,9 +33,9 @@ public sealed class ConnectionLibraryTests : IDisposable
         Assert.Contains(TlsMode.Prefer, postgres.SupportedTlsModes);
         var clickHouse = Assert.Single(_core.Engines, engine => engine.Id == "clickhouse");
         Assert.Equal(TlsMode.VerifyFull, clickHouse.NewConnectionTls(8443));
-        // Cloudflare D1, R2 SQL and Spanner are gated off the shipped build (core ADR 0165).
+        // Spanner also needs a database named but is gated off the shipped build (core ADR 0165).
         Assert.Equal(
-            ["mysql", "oracle"],
+            ["cloudflared1", "cloudflarer2sql", "mysql", "oracle"],
             _core.Engines.Where(engine => engine.DatabaseRequired).Select(engine => engine.Id));
         Assert.Equal(["oracle"], _core.Engines.Where(engine => engine.OffersOracleLogin).Select(engine => engine.Id));
         Assert.Contains(AuthMode.EntraToken, sqlServer.AuthModes);

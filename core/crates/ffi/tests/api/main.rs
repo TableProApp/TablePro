@@ -49,6 +49,8 @@ mod maintenance;
 #[cfg(feature = "engines")]
 mod mcp;
 #[cfg(feature = "engines")]
+mod plan_snapshots;
+#[cfg(feature = "engines")]
 mod projects;
 #[cfg(feature = "engines")]
 mod result_edits;

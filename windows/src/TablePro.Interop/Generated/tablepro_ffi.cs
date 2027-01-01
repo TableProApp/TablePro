@@ -2953,6 +2953,18 @@ static class _UniFFILib {
     
     
     
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -6189,6 +6201,28 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_plan_snapshot_raw_text(ulong @ptr,RustBuffer @id
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_plan_snapshots(ulong @ptr,ulong @session,RustBuffer @query,uint @limit
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_prune(ulong @ptr,uint @retentionDays,uint @maxEntries
     );
 
@@ -6201,6 +6235,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_record(ulong @ptr,ulong @session,RustBuffer @run
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_record_plan_snapshot(ulong @ptr,ulong @session,RustBuffer @snapshot
     );
 
     #if NET8_0_OR_GREATER
@@ -6244,6 +6289,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_set_plan_snapshot_pinned(ulong @ptr,RustBuffer @id,sbyte @pinned
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_statement(ulong @ptr,long @id
     );
 
@@ -6267,6 +6323,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_delete_for_connection(ulong @ptr,RustBuffer @connectionId
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_queryhistorystore_delete_plans_for_connection(ulong @ptr,RustBuffer @connectionId
     );
 
     #if NET8_0_OR_GREATER
@@ -12646,6 +12713,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_compare_query_plans(RustBuffer @format,RustBuffer @baselineRaw,RustBuffer @currentRaw,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_parse_query_plan(RustBuffer @format,RustBuffer @rawText,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -14264,6 +14342,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_mcp_default_port(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_compare_query_plans(
     );
 
     #if NET8_0_OR_GREATER
@@ -17211,6 +17300,28 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_plan_snapshot_raw_text(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_plan_snapshots(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_prune(
     );
 
@@ -17223,6 +17334,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_record(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_record_plan_snapshot(
     );
 
     #if NET8_0_OR_GREATER
@@ -17266,6 +17388,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_set_plan_snapshot_pinned(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_statement(
     );
 
@@ -17289,6 +17422,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_delete_for_connection(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_method_queryhistorystore_delete_plans_for_connection(
     );
 
     #if NET8_0_OR_GREATER
@@ -23093,6 +23237,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_compare_query_plans();
+            if (checksum != 50383) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_compare_query_plans` checksum `50383`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_parse_query_plan();
             if (checksum != 34699) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_parse_query_plan` checksum `34699`, library returned `{checksum}`");
@@ -24695,6 +24845,18 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_plan_snapshot_raw_text();
+            if (checksum != 53983) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_plan_snapshot_raw_text` checksum `53983`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_plan_snapshots();
+            if (checksum != 1282) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_plan_snapshots` checksum `1282`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_prune();
             if (checksum != 17840) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_prune` checksum `17840`, library returned `{checksum}`");
@@ -24704,6 +24866,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_record();
             if (checksum != 57277) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_record` checksum `57277`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_record_plan_snapshot();
+            if (checksum != 42919) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_record_plan_snapshot` checksum `42919`, library returned `{checksum}`");
             }
         }
         {
@@ -24725,6 +24893,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_set_plan_snapshot_pinned();
+            if (checksum != 53202) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_set_plan_snapshot_pinned` checksum `53202`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_statement();
             if (checksum != 53498) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_statement` checksum `53498`, library returned `{checksum}`");
@@ -24740,6 +24914,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_delete_for_connection();
             if (checksum != 38616) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_delete_for_connection` checksum `38616`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_queryhistorystore_delete_plans_for_connection();
+            if (checksum != 61850) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_queryhistorystore_delete_plans_for_connection` checksum `61850`, library returned `{checksum}`");
             }
         }
         {
@@ -39487,9 +39667,15 @@ internal interface IQueryHistoryStore {
     /// <exception cref="CoreException"></exception>
     Task<PastQueryInfo[]> PastQueries(string? @connectionId, string? @projectId, uint @limit);
     /// <exception cref="CoreException"></exception>
+    Task<string?> PlanSnapshotRawText(string @id);
+    /// <exception cref="CoreException"></exception>
+    Task<PlanSnapshotSummaryInfo[]> PlanSnapshots(DatabaseSession @session, PlanSnapshotQueryArg @query, uint @limit);
+    /// <exception cref="CoreException"></exception>
     Task<ulong> Prune(uint @retentionDays, uint @maxEntries);
     /// <exception cref="CoreException"></exception>
     Task<long?> Record(DatabaseSession @session, HistoryRun @run);
+    /// <exception cref="CoreException"></exception>
+    Task<string?> RecordPlanSnapshot(DatabaseSession @session, PlanSnapshotArg @snapshot);
     /// <exception cref="CoreException"></exception>
     Task<HistoryPageInfo> Search(HistoryFilterArg @filter, HistoryCursorArg? @after, uint @limit);
     /// <exception cref="CoreException"></exception>
@@ -39497,11 +39683,15 @@ internal interface IQueryHistoryStore {
     /// <exception cref="CoreException"></exception>
     Task SetPinned(long @id, bool @pinned);
     /// <exception cref="CoreException"></exception>
+    Task<bool> SetPlanSnapshotPinned(string @id, bool @pinned);
+    /// <exception cref="CoreException"></exception>
     Task<string?> Statement(long @id);
     /// <exception cref="CoreException"></exception>
     Task<ulong> DeleteEntries(string[] @recordIds);
     /// <exception cref="CoreException"></exception>
     Task<ulong> DeleteForConnection(string @connectionId);
+    /// <exception cref="CoreException"></exception>
+    Task DeletePlansForConnection(string @connectionId);
     /// <exception cref="CoreException"></exception>
     Task<HistoryEntryInfo[]> Entries(string[] @recordIds);
     /// <exception cref="CoreException"></exception>
@@ -39725,6 +39915,50 @@ internal class QueryHistoryStore : IQueryHistoryStore, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
+    public async Task<string?> PlanSnapshotRawText(string @id) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_queryhistorystore_plan_snapshot_raw_text(thisPtr, FfiConverterString.INSTANCE.Lower(@id));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalString.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<PlanSnapshotSummaryInfo[]> PlanSnapshots(DatabaseSession @session, PlanSnapshotQueryArg @query, uint @limit) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_queryhistorystore_plan_snapshots(thisPtr, FfiConverterTypeDatabaseSession.INSTANCE.Lower(@session), FfiConverterTypePlanSnapshotQueryArg.INSTANCE.Lower(@query), FfiConverterUInt32.INSTANCE.Lower(@limit));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterSequenceTypePlanSnapshotSummaryInfo.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
     public async Task<ulong> Prune(uint @retentionDays, uint @maxEntries) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
@@ -39763,6 +39997,28 @@ internal class QueryHistoryStore : IQueryHistoryStore, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
         // Lift
         (result) => FfiConverterOptionalInt64.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<string?> RecordPlanSnapshot(DatabaseSession @session, PlanSnapshotArg @snapshot) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_queryhistorystore_record_plan_snapshot(thisPtr, FfiConverterTypeDatabaseSession.INSTANCE.Lower(@session), FfiConverterTypePlanSnapshotArg.INSTANCE.Lower(@snapshot));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_rust_buffer(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_rust_buffer(future),
+        // Lift
+        (result) => FfiConverterOptionalString.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -39821,6 +40077,28 @@ internal class QueryHistoryStore : IQueryHistoryStore, IDisposable {
         },
         // Free
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task<bool> SetPlanSnapshotPinned(string @id, bool @pinned) {
+    return await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_queryhistorystore_set_plan_snapshot_pinned(thisPtr, FfiConverterString.INSTANCE.Lower(@id), FfiConverterBoolean.INSTANCE.Lower(@pinned));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_i8(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {
+            return _UniFFILib.ffi_tablepro_ffi_rust_future_complete_i8(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_i8(future),
+        // Lift
+        (result) => FfiConverterBoolean.INSTANCE.Lift(result),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -39887,6 +40165,24 @@ internal class QueryHistoryStore : IQueryHistoryStore, IDisposable {
         (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_u64(future),
         // Lift
         (result) => FfiConverterUInt64.INSTANCE.Lift(result),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task DeletePlansForConnection(string @connectionId) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_queryhistorystore_delete_plans_for_connection(thisPtr, FfiConverterString.INSTANCE.Lower(@connectionId));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
         // Error
         FfiConverterTypeCoreError.INSTANCE
     );
@@ -56458,6 +56754,252 @@ class FfiConverterTypePersonalSyncChoices: FfiConverterRustBuffer<PersonalSyncCh
 
 
 
+internal record PlanFieldChangeInfo (
+    PlanFieldTag Field, 
+    PlanUnitTag? Unit, 
+    PlanFieldValueTag? Before, 
+    PlanFieldValueTag? After, 
+    double? Delta, 
+    double? Ratio, 
+    bool HasChange
+) {
+}
+
+class FfiConverterTypePlanFieldChangeInfo: FfiConverterRustBuffer<PlanFieldChangeInfo> {
+    public static FfiConverterTypePlanFieldChangeInfo INSTANCE = new FfiConverterTypePlanFieldChangeInfo();
+
+    public override PlanFieldChangeInfo Read(BigEndianStream stream) {
+        return new PlanFieldChangeInfo(
+            Field: FfiConverterTypePlanFieldTag.INSTANCE.Read(stream),
+            Unit: FfiConverterOptionalTypePlanUnitTag.INSTANCE.Read(stream),
+            Before: FfiConverterOptionalTypePlanFieldValueTag.INSTANCE.Read(stream),
+            After: FfiConverterOptionalTypePlanFieldValueTag.INSTANCE.Read(stream),
+            Delta: FfiConverterOptionalDouble.INSTANCE.Read(stream),
+            Ratio: FfiConverterOptionalDouble.INSTANCE.Read(stream),
+            HasChange: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(PlanFieldChangeInfo value) {
+        return 0
+            + FfiConverterTypePlanFieldTag.INSTANCE.AllocationSize(value.Field)
+            + FfiConverterOptionalTypePlanUnitTag.INSTANCE.AllocationSize(value.Unit)
+            + FfiConverterOptionalTypePlanFieldValueTag.INSTANCE.AllocationSize(value.Before)
+            + FfiConverterOptionalTypePlanFieldValueTag.INSTANCE.AllocationSize(value.After)
+            + FfiConverterOptionalDouble.INSTANCE.AllocationSize(value.Delta)
+            + FfiConverterOptionalDouble.INSTANCE.AllocationSize(value.Ratio)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasChange);
+    }
+
+    public override void Write(PlanFieldChangeInfo value, BigEndianStream stream) {
+            FfiConverterTypePlanFieldTag.INSTANCE.Write(value.Field, stream);
+            FfiConverterOptionalTypePlanUnitTag.INSTANCE.Write(value.Unit, stream);
+            FfiConverterOptionalTypePlanFieldValueTag.INSTANCE.Write(value.Before, stream);
+            FfiConverterOptionalTypePlanFieldValueTag.INSTANCE.Write(value.After, stream);
+            FfiConverterOptionalDouble.INSTANCE.Write(value.Delta, stream);
+            FfiConverterOptionalDouble.INSTANCE.Write(value.Ratio, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasChange, stream);
+    }
+}
+
+
+
+internal record PlanNodeChangeInfo (
+    PlanNodeChangeKindTag Kind, 
+    string Path, 
+    string Operation, 
+    string? Relation, 
+    string? Schema, 
+    string? Alias, 
+    PlanFieldChangeInfo[] FieldChanges
+) {
+}
+
+class FfiConverterTypePlanNodeChangeInfo: FfiConverterRustBuffer<PlanNodeChangeInfo> {
+    public static FfiConverterTypePlanNodeChangeInfo INSTANCE = new FfiConverterTypePlanNodeChangeInfo();
+
+    public override PlanNodeChangeInfo Read(BigEndianStream stream) {
+        return new PlanNodeChangeInfo(
+            Kind: FfiConverterTypePlanNodeChangeKindTag.INSTANCE.Read(stream),
+            Path: FfiConverterString.INSTANCE.Read(stream),
+            Operation: FfiConverterString.INSTANCE.Read(stream),
+            Relation: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Schema: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Alias: FfiConverterOptionalString.INSTANCE.Read(stream),
+            FieldChanges: FfiConverterSequenceTypePlanFieldChangeInfo.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(PlanNodeChangeInfo value) {
+        return 0
+            + FfiConverterTypePlanNodeChangeKindTag.INSTANCE.AllocationSize(value.Kind)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Path)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Operation)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Relation)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Schema)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Alias)
+            + FfiConverterSequenceTypePlanFieldChangeInfo.INSTANCE.AllocationSize(value.FieldChanges);
+    }
+
+    public override void Write(PlanNodeChangeInfo value, BigEndianStream stream) {
+            FfiConverterTypePlanNodeChangeKindTag.INSTANCE.Write(value.Kind, stream);
+            FfiConverterString.INSTANCE.Write(value.Path, stream);
+            FfiConverterString.INSTANCE.Write(value.Operation, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Relation, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Schema, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Alias, stream);
+            FfiConverterSequenceTypePlanFieldChangeInfo.INSTANCE.Write(value.FieldChanges, stream);
+    }
+}
+
+
+
+internal record PlanSnapshotArg (
+    string SubjectSql, 
+    string DatabaseName, 
+    string? SchemaName, 
+    string VariantId, 
+    string Format, 
+    string RawPlan, 
+    long ExecutionTimeUs, 
+    long CapturedAtMs
+) {
+}
+
+class FfiConverterTypePlanSnapshotArg: FfiConverterRustBuffer<PlanSnapshotArg> {
+    public static FfiConverterTypePlanSnapshotArg INSTANCE = new FfiConverterTypePlanSnapshotArg();
+
+    public override PlanSnapshotArg Read(BigEndianStream stream) {
+        return new PlanSnapshotArg(
+            SubjectSql: FfiConverterString.INSTANCE.Read(stream),
+            DatabaseName: FfiConverterString.INSTANCE.Read(stream),
+            SchemaName: FfiConverterOptionalString.INSTANCE.Read(stream),
+            VariantId: FfiConverterString.INSTANCE.Read(stream),
+            Format: FfiConverterString.INSTANCE.Read(stream),
+            RawPlan: FfiConverterString.INSTANCE.Read(stream),
+            ExecutionTimeUs: FfiConverterInt64.INSTANCE.Read(stream),
+            CapturedAtMs: FfiConverterInt64.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(PlanSnapshotArg value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.SubjectSql)
+            + FfiConverterString.INSTANCE.AllocationSize(value.DatabaseName)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SchemaName)
+            + FfiConverterString.INSTANCE.AllocationSize(value.VariantId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Format)
+            + FfiConverterString.INSTANCE.AllocationSize(value.RawPlan)
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.ExecutionTimeUs)
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.CapturedAtMs);
+    }
+
+    public override void Write(PlanSnapshotArg value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.SubjectSql, stream);
+            FfiConverterString.INSTANCE.Write(value.DatabaseName, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.SchemaName, stream);
+            FfiConverterString.INSTANCE.Write(value.VariantId, stream);
+            FfiConverterString.INSTANCE.Write(value.Format, stream);
+            FfiConverterString.INSTANCE.Write(value.RawPlan, stream);
+            FfiConverterInt64.INSTANCE.Write(value.ExecutionTimeUs, stream);
+            FfiConverterInt64.INSTANCE.Write(value.CapturedAtMs, stream);
+    }
+}
+
+
+
+internal record PlanSnapshotQueryArg (
+    string SubjectSql, 
+    string DatabaseName, 
+    string? SchemaName, 
+    string VariantId, 
+    string Format, 
+    string? ExcludingId
+) {
+}
+
+class FfiConverterTypePlanSnapshotQueryArg: FfiConverterRustBuffer<PlanSnapshotQueryArg> {
+    public static FfiConverterTypePlanSnapshotQueryArg INSTANCE = new FfiConverterTypePlanSnapshotQueryArg();
+
+    public override PlanSnapshotQueryArg Read(BigEndianStream stream) {
+        return new PlanSnapshotQueryArg(
+            SubjectSql: FfiConverterString.INSTANCE.Read(stream),
+            DatabaseName: FfiConverterString.INSTANCE.Read(stream),
+            SchemaName: FfiConverterOptionalString.INSTANCE.Read(stream),
+            VariantId: FfiConverterString.INSTANCE.Read(stream),
+            Format: FfiConverterString.INSTANCE.Read(stream),
+            ExcludingId: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(PlanSnapshotQueryArg value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.SubjectSql)
+            + FfiConverterString.INSTANCE.AllocationSize(value.DatabaseName)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SchemaName)
+            + FfiConverterString.INSTANCE.AllocationSize(value.VariantId)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Format)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.ExcludingId);
+    }
+
+    public override void Write(PlanSnapshotQueryArg value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.SubjectSql, stream);
+            FfiConverterString.INSTANCE.Write(value.DatabaseName, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.SchemaName, stream);
+            FfiConverterString.INSTANCE.Write(value.VariantId, stream);
+            FfiConverterString.INSTANCE.Write(value.Format, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.ExcludingId, stream);
+    }
+}
+
+
+
+internal record PlanSnapshotSummaryInfo (
+    string Id, 
+    string SubjectSql, 
+    long ExecutionTimeUs, 
+    long CapturedAtMs, 
+    bool IsPinned, 
+    ulong ByteCount
+) {
+}
+
+class FfiConverterTypePlanSnapshotSummaryInfo: FfiConverterRustBuffer<PlanSnapshotSummaryInfo> {
+    public static FfiConverterTypePlanSnapshotSummaryInfo INSTANCE = new FfiConverterTypePlanSnapshotSummaryInfo();
+
+    public override PlanSnapshotSummaryInfo Read(BigEndianStream stream) {
+        return new PlanSnapshotSummaryInfo(
+            Id: FfiConverterString.INSTANCE.Read(stream),
+            SubjectSql: FfiConverterString.INSTANCE.Read(stream),
+            ExecutionTimeUs: FfiConverterInt64.INSTANCE.Read(stream),
+            CapturedAtMs: FfiConverterInt64.INSTANCE.Read(stream),
+            IsPinned: FfiConverterBoolean.INSTANCE.Read(stream),
+            ByteCount: FfiConverterUInt64.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(PlanSnapshotSummaryInfo value) {
+        return 0
+            + FfiConverterString.INSTANCE.AllocationSize(value.Id)
+            + FfiConverterString.INSTANCE.AllocationSize(value.SubjectSql)
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.ExecutionTimeUs)
+            + FfiConverterInt64.INSTANCE.AllocationSize(value.CapturedAtMs)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.IsPinned)
+            + FfiConverterUInt64.INSTANCE.AllocationSize(value.ByteCount);
+    }
+
+    public override void Write(PlanSnapshotSummaryInfo value, BigEndianStream stream) {
+            FfiConverterString.INSTANCE.Write(value.Id, stream);
+            FfiConverterString.INSTANCE.Write(value.SubjectSql, stream);
+            FfiConverterInt64.INSTANCE.Write(value.ExecutionTimeUs, stream);
+            FfiConverterInt64.INSTANCE.Write(value.CapturedAtMs, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.IsPinned, stream);
+            FfiConverterUInt64.INSTANCE.Write(value.ByteCount, stream);
+    }
+}
+
+
+
 /// <summary>
 /// A batch Run All sends, with where its text sits in the text planned.
 /// </summary>
@@ -56898,6 +57440,44 @@ class FfiConverterTypeQueryMoveStatusInfo: FfiConverterRustBuffer<QueryMoveStatu
             FfiConverterTypeQueryPlaceTag.INSTANCE.Write(value.To, stream);
             FfiConverterBoolean.INSTANCE.Write(value.HasSource, stream);
             FfiConverterTypeQueryMoveStateTag.INSTANCE.Write(value.State, stream);
+    }
+}
+
+
+
+internal record QueryPlanDiffInfo (
+    PlanVerdictTag Verdict, 
+    PlanFieldChangeInfo[] Summary, 
+    PlanNodeChangeInfo[] NodeChanges, 
+    bool HasChanges
+) {
+}
+
+class FfiConverterTypeQueryPlanDiffInfo: FfiConverterRustBuffer<QueryPlanDiffInfo> {
+    public static FfiConverterTypeQueryPlanDiffInfo INSTANCE = new FfiConverterTypeQueryPlanDiffInfo();
+
+    public override QueryPlanDiffInfo Read(BigEndianStream stream) {
+        return new QueryPlanDiffInfo(
+            Verdict: FfiConverterTypePlanVerdictTag.INSTANCE.Read(stream),
+            Summary: FfiConverterSequenceTypePlanFieldChangeInfo.INSTANCE.Read(stream),
+            NodeChanges: FfiConverterSequenceTypePlanNodeChangeInfo.INSTANCE.Read(stream),
+            HasChanges: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(QueryPlanDiffInfo value) {
+        return 0
+            + FfiConverterTypePlanVerdictTag.INSTANCE.AllocationSize(value.Verdict)
+            + FfiConverterSequenceTypePlanFieldChangeInfo.INSTANCE.AllocationSize(value.Summary)
+            + FfiConverterSequenceTypePlanNodeChangeInfo.INSTANCE.AllocationSize(value.NodeChanges)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasChanges);
+    }
+
+    public override void Write(QueryPlanDiffInfo value, BigEndianStream stream) {
+            FfiConverterTypePlanVerdictTag.INSTANCE.Write(value.Verdict, stream);
+            FfiConverterSequenceTypePlanFieldChangeInfo.INSTANCE.Write(value.Summary, stream);
+            FfiConverterSequenceTypePlanNodeChangeInfo.INSTANCE.Write(value.NodeChanges, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasChanges, stream);
     }
 }
 
@@ -76169,6 +76749,438 @@ class FfiConverterTypePendingKind: FfiConverterRustBuffer<PendingKind> {
 
 
 
+internal record PlanFieldTag {
+    
+    public record Summary (
+        PlanSummaryMetricTag Value
+    ) : PlanFieldTag {}
+    
+    public record Metric (
+        PlanNodeMetricTag Value
+    ) : PlanFieldTag {}
+    
+    public record Property (
+        string Key
+    ) : PlanFieldTag {}
+    
+
+    
+}
+
+class FfiConverterTypePlanFieldTag : FfiConverterRustBuffer<PlanFieldTag>{
+    public static FfiConverterRustBuffer<PlanFieldTag> INSTANCE = new FfiConverterTypePlanFieldTag();
+
+    public override PlanFieldTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new PlanFieldTag.Summary(
+                    FfiConverterTypePlanSummaryMetricTag.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new PlanFieldTag.Metric(
+                    FfiConverterTypePlanNodeMetricTag.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new PlanFieldTag.Property(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanFieldTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PlanFieldTag value) {
+        switch (value) {
+            case PlanFieldTag.Summary variant_value:
+                return 4
+                    + FfiConverterTypePlanSummaryMetricTag.INSTANCE.AllocationSize(variant_value.Value);
+            case PlanFieldTag.Metric variant_value:
+                return 4
+                    + FfiConverterTypePlanNodeMetricTag.INSTANCE.AllocationSize(variant_value.Value);
+            case PlanFieldTag.Property variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Key);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanFieldTag.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(PlanFieldTag value, BigEndianStream stream) {
+        switch (value) {
+            case PlanFieldTag.Summary variant_value:
+                stream.WriteInt(1);
+                FfiConverterTypePlanSummaryMetricTag.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case PlanFieldTag.Metric variant_value:
+                stream.WriteInt(2);
+                FfiConverterTypePlanNodeMetricTag.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case PlanFieldTag.Property variant_value:
+                stream.WriteInt(3);
+                FfiConverterString.INSTANCE.Write(variant_value.Key, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanFieldTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record PlanFieldValueTag {
+    
+    public record Number (
+        double Value
+    ) : PlanFieldValueTag {}
+    
+    public record Text (
+        string Value
+    ) : PlanFieldValueTag {}
+    
+
+    
+}
+
+class FfiConverterTypePlanFieldValueTag : FfiConverterRustBuffer<PlanFieldValueTag>{
+    public static FfiConverterRustBuffer<PlanFieldValueTag> INSTANCE = new FfiConverterTypePlanFieldValueTag();
+
+    public override PlanFieldValueTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new PlanFieldValueTag.Number(
+                    FfiConverterDouble.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new PlanFieldValueTag.Text(
+                    FfiConverterString.INSTANCE.Read(stream)
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanFieldValueTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PlanFieldValueTag value) {
+        switch (value) {
+            case PlanFieldValueTag.Number variant_value:
+                return 4
+                    + FfiConverterDouble.INSTANCE.AllocationSize(variant_value.Value);
+            case PlanFieldValueTag.Text variant_value:
+                return 4
+                    + FfiConverterString.INSTANCE.AllocationSize(variant_value.Value);
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanFieldValueTag.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(PlanFieldValueTag value, BigEndianStream stream) {
+        switch (value) {
+            case PlanFieldValueTag.Number variant_value:
+                stream.WriteInt(1);
+                FfiConverterDouble.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            case PlanFieldValueTag.Text variant_value:
+                stream.WriteInt(2);
+                FfiConverterString.INSTANCE.Write(variant_value.Value, stream);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanFieldValueTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum PlanNodeChangeKindTag: int {
+    Added,
+    Removed,
+    Changed
+}
+
+class FfiConverterTypePlanNodeChangeKindTag: FfiConverterRustBuffer<PlanNodeChangeKindTag> {
+    public static FfiConverterTypePlanNodeChangeKindTag INSTANCE = new FfiConverterTypePlanNodeChangeKindTag();
+
+    public override PlanNodeChangeKindTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return PlanNodeChangeKindTag.Added;
+            case 2: return PlanNodeChangeKindTag.Removed;
+            case 3: return PlanNodeChangeKindTag.Changed;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanNodeChangeKindTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PlanNodeChangeKindTag value) {
+        return 4;
+    }
+
+    public override void Write(PlanNodeChangeKindTag value, BigEndianStream stream) {
+        switch (value) {
+            case PlanNodeChangeKindTag.Added: stream.WriteInt(1); break;
+            case PlanNodeChangeKindTag.Removed: stream.WriteInt(2); break;
+            case PlanNodeChangeKindTag.Changed: stream.WriteInt(3); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanNodeChangeKindTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum PlanNodeMetricTag: int {
+    EstimatedStartupCost,
+    EstimatedTotalCost,
+    EstimatedRows,
+    EstimatedWidth,
+    ActualStartupTime,
+    ActualTotalTime,
+    ActualRows,
+    ActualLoops
+}
+
+class FfiConverterTypePlanNodeMetricTag: FfiConverterRustBuffer<PlanNodeMetricTag> {
+    public static FfiConverterTypePlanNodeMetricTag INSTANCE = new FfiConverterTypePlanNodeMetricTag();
+
+    public override PlanNodeMetricTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return PlanNodeMetricTag.EstimatedStartupCost;
+            case 2: return PlanNodeMetricTag.EstimatedTotalCost;
+            case 3: return PlanNodeMetricTag.EstimatedRows;
+            case 4: return PlanNodeMetricTag.EstimatedWidth;
+            case 5: return PlanNodeMetricTag.ActualStartupTime;
+            case 6: return PlanNodeMetricTag.ActualTotalTime;
+            case 7: return PlanNodeMetricTag.ActualRows;
+            case 8: return PlanNodeMetricTag.ActualLoops;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanNodeMetricTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PlanNodeMetricTag value) {
+        return 4;
+    }
+
+    public override void Write(PlanNodeMetricTag value, BigEndianStream stream) {
+        switch (value) {
+            case PlanNodeMetricTag.EstimatedStartupCost: stream.WriteInt(1); break;
+            case PlanNodeMetricTag.EstimatedTotalCost: stream.WriteInt(2); break;
+            case PlanNodeMetricTag.EstimatedRows: stream.WriteInt(3); break;
+            case PlanNodeMetricTag.EstimatedWidth: stream.WriteInt(4); break;
+            case PlanNodeMetricTag.ActualStartupTime: stream.WriteInt(5); break;
+            case PlanNodeMetricTag.ActualTotalTime: stream.WriteInt(6); break;
+            case PlanNodeMetricTag.ActualRows: stream.WriteInt(7); break;
+            case PlanNodeMetricTag.ActualLoops: stream.WriteInt(8); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanNodeMetricTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum PlanSummaryMetricTag: int {
+    TotalCost,
+    EstimatedRows,
+    PlanningTime,
+    ExecutionTime,
+    NodeCount
+}
+
+class FfiConverterTypePlanSummaryMetricTag: FfiConverterRustBuffer<PlanSummaryMetricTag> {
+    public static FfiConverterTypePlanSummaryMetricTag INSTANCE = new FfiConverterTypePlanSummaryMetricTag();
+
+    public override PlanSummaryMetricTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return PlanSummaryMetricTag.TotalCost;
+            case 2: return PlanSummaryMetricTag.EstimatedRows;
+            case 3: return PlanSummaryMetricTag.PlanningTime;
+            case 4: return PlanSummaryMetricTag.ExecutionTime;
+            case 5: return PlanSummaryMetricTag.NodeCount;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanSummaryMetricTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PlanSummaryMetricTag value) {
+        return 4;
+    }
+
+    public override void Write(PlanSummaryMetricTag value, BigEndianStream stream) {
+        switch (value) {
+            case PlanSummaryMetricTag.TotalCost: stream.WriteInt(1); break;
+            case PlanSummaryMetricTag.EstimatedRows: stream.WriteInt(2); break;
+            case PlanSummaryMetricTag.PlanningTime: stream.WriteInt(3); break;
+            case PlanSummaryMetricTag.ExecutionTime: stream.WriteInt(4); break;
+            case PlanSummaryMetricTag.NodeCount: stream.WriteInt(5); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanSummaryMetricTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal enum PlanUnitTag: int {
+    Cost,
+    Count,
+    Milliseconds,
+    Bytes
+}
+
+class FfiConverterTypePlanUnitTag: FfiConverterRustBuffer<PlanUnitTag> {
+    public static FfiConverterTypePlanUnitTag INSTANCE = new FfiConverterTypePlanUnitTag();
+
+    public override PlanUnitTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1: return PlanUnitTag.Cost;
+            case 2: return PlanUnitTag.Count;
+            case 3: return PlanUnitTag.Milliseconds;
+            case 4: return PlanUnitTag.Bytes;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanUnitTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PlanUnitTag value) {
+        return 4;
+    }
+
+    public override void Write(PlanUnitTag value, BigEndianStream stream) {
+        switch (value) {
+            case PlanUnitTag.Cost: stream.WriteInt(1); break;
+            case PlanUnitTag.Count: stream.WriteInt(2); break;
+            case PlanUnitTag.Milliseconds: stream.WriteInt(3); break;
+            case PlanUnitTag.Bytes: stream.WriteInt(4); break;
+            default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanUnitTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
+internal record PlanVerdictTag {
+    
+    public record Slower (
+        double Ratio
+    ) : PlanVerdictTag {}
+    
+    public record Faster (
+        double Ratio
+    ) : PlanVerdictTag {}
+    
+    public record ShapeChanged: PlanVerdictTag {}
+    
+    
+    public record ValuesChanged: PlanVerdictTag {}
+    
+    
+    public record Unchanged: PlanVerdictTag {}
+    
+    
+
+    
+}
+
+class FfiConverterTypePlanVerdictTag : FfiConverterRustBuffer<PlanVerdictTag>{
+    public static FfiConverterRustBuffer<PlanVerdictTag> INSTANCE = new FfiConverterTypePlanVerdictTag();
+
+    public override PlanVerdictTag Read(BigEndianStream stream) {
+        var value = stream.ReadInt();
+        switch (value) {
+            case 1:
+                return new PlanVerdictTag.Slower(
+                    FfiConverterDouble.INSTANCE.Read(stream)
+                );
+            case 2:
+                return new PlanVerdictTag.Faster(
+                    FfiConverterDouble.INSTANCE.Read(stream)
+                );
+            case 3:
+                return new PlanVerdictTag.ShapeChanged(
+                );
+            case 4:
+                return new PlanVerdictTag.ValuesChanged(
+                );
+            case 5:
+                return new PlanVerdictTag.Unchanged(
+                );
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanVerdictTag.Read()", value));
+        }
+    }
+
+    public override int AllocationSize(PlanVerdictTag value) {
+        switch (value) {
+            case PlanVerdictTag.Slower variant_value:
+                return 4
+                    + FfiConverterDouble.INSTANCE.AllocationSize(variant_value.Ratio);
+            case PlanVerdictTag.Faster variant_value:
+                return 4
+                    + FfiConverterDouble.INSTANCE.AllocationSize(variant_value.Ratio);
+            case PlanVerdictTag.ShapeChanged variant_value:
+                return 4;
+            case PlanVerdictTag.ValuesChanged variant_value:
+                return 4;
+            case PlanVerdictTag.Unchanged variant_value:
+                return 4;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanVerdictTag.AllocationSize()", value));
+        }
+    }
+
+    public override void Write(PlanVerdictTag value, BigEndianStream stream) {
+        switch (value) {
+            case PlanVerdictTag.Slower variant_value:
+                stream.WriteInt(1);
+                FfiConverterDouble.INSTANCE.Write(variant_value.Ratio, stream);
+                break;
+            case PlanVerdictTag.Faster variant_value:
+                stream.WriteInt(2);
+                FfiConverterDouble.INSTANCE.Write(variant_value.Ratio, stream);
+                break;
+            case PlanVerdictTag.ShapeChanged variant_value:
+                stream.WriteInt(3);
+                break;
+            case PlanVerdictTag.ValuesChanged variant_value:
+                stream.WriteInt(4);
+                break;
+            case PlanVerdictTag.Unchanged variant_value:
+                stream.WriteInt(5);
+                break;
+            default:
+                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypePlanVerdictTag.Write()", value));
+        }
+    }
+}
+
+
+
+
+
+
+
 /// <summary>
 /// Cancelling stops the statement and leaves the session open; terminating ends the session.
 /// </summary>
@@ -90649,6 +91661,37 @@ class FfiConverterOptionalTypeQueryMoveSeenArg: FfiConverterRustBuffer<QueryMove
 
 
 
+class FfiConverterOptionalTypeQueryPlanDiffInfo: FfiConverterRustBuffer<QueryPlanDiffInfo?> {
+    public static FfiConverterOptionalTypeQueryPlanDiffInfo INSTANCE = new FfiConverterOptionalTypeQueryPlanDiffInfo();
+
+    public override QueryPlanDiffInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeQueryPlanDiffInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(QueryPlanDiffInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeQueryPlanDiffInfo.INSTANCE.AllocationSize((QueryPlanDiffInfo)value);
+        }
+    }
+
+    public override void Write(QueryPlanDiffInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeQueryPlanDiffInfo.INSTANCE.Write((QueryPlanDiffInfo)value, stream);
+        }
+    }
+}
+
+
+
+
 class FfiConverterOptionalTypeQueryPlanInfo: FfiConverterRustBuffer<QueryPlanInfo?> {
     public static FfiConverterOptionalTypeQueryPlanInfo INSTANCE = new FfiConverterOptionalTypeQueryPlanInfo();
 
@@ -92533,6 +93576,68 @@ class FfiConverterOptionalTypePaneUnavailableTag: FfiConverterRustBuffer<PaneUna
         } else {
             stream.WriteByte(1);
             FfiConverterTypePaneUnavailableTag.INSTANCE.Write((PaneUnavailableTag)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypePlanFieldValueTag: FfiConverterRustBuffer<PlanFieldValueTag?> {
+    public static FfiConverterOptionalTypePlanFieldValueTag INSTANCE = new FfiConverterOptionalTypePlanFieldValueTag();
+
+    public override PlanFieldValueTag? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypePlanFieldValueTag.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(PlanFieldValueTag? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypePlanFieldValueTag.INSTANCE.AllocationSize((PlanFieldValueTag)value);
+        }
+    }
+
+    public override void Write(PlanFieldValueTag? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypePlanFieldValueTag.INSTANCE.Write((PlanFieldValueTag)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypePlanUnitTag: FfiConverterRustBuffer<PlanUnitTag?> {
+    public static FfiConverterOptionalTypePlanUnitTag INSTANCE = new FfiConverterOptionalTypePlanUnitTag();
+
+    public override PlanUnitTag? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypePlanUnitTag.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(PlanUnitTag? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypePlanUnitTag.INSTANCE.AllocationSize((PlanUnitTag)value);
+        }
+    }
+
+    public override void Write(PlanUnitTag? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypePlanUnitTag.INSTANCE.Write((PlanUnitTag)value, stream);
         }
     }
 }
@@ -99761,6 +100866,144 @@ class FfiConverterSequenceTypePersonalDataHitInfo: FfiConverterRustBuffer<Person
 
 
 
+class FfiConverterSequenceTypePlanFieldChangeInfo: FfiConverterRustBuffer<PlanFieldChangeInfo[]> {
+    public static FfiConverterSequenceTypePlanFieldChangeInfo INSTANCE = new FfiConverterSequenceTypePlanFieldChangeInfo();
+
+    public override PlanFieldChangeInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new PlanFieldChangeInfo[length];
+        var readFn = FfiConverterTypePlanFieldChangeInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(PlanFieldChangeInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypePlanFieldChangeInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(PlanFieldChangeInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypePlanFieldChangeInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypePlanNodeChangeInfo: FfiConverterRustBuffer<PlanNodeChangeInfo[]> {
+    public static FfiConverterSequenceTypePlanNodeChangeInfo INSTANCE = new FfiConverterSequenceTypePlanNodeChangeInfo();
+
+    public override PlanNodeChangeInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new PlanNodeChangeInfo[length];
+        var readFn = FfiConverterTypePlanNodeChangeInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(PlanNodeChangeInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypePlanNodeChangeInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(PlanNodeChangeInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypePlanNodeChangeInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
+class FfiConverterSequenceTypePlanSnapshotSummaryInfo: FfiConverterRustBuffer<PlanSnapshotSummaryInfo[]> {
+    public static FfiConverterSequenceTypePlanSnapshotSummaryInfo INSTANCE = new FfiConverterSequenceTypePlanSnapshotSummaryInfo();
+
+    public override PlanSnapshotSummaryInfo[]  Read(BigEndianStream stream) {
+        var length = stream.ReadInt();
+        if (length == 0) {
+            return [];
+        }
+
+        var result = new PlanSnapshotSummaryInfo[length];
+        var readFn = FfiConverterTypePlanSnapshotSummaryInfo.INSTANCE.Read;
+        for (int i = 0; i < length; i++) {
+            result[i] = readFn(stream);
+        }
+        return result;
+    }
+
+    public override int AllocationSize(PlanSnapshotSummaryInfo[]  value) {
+        var sizeForLength = 4;
+
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            return sizeForLength;
+        }
+
+        var allocationSizeFn = FfiConverterTypePlanSnapshotSummaryInfo.INSTANCE.AllocationSize;
+        var sizeForItems = value.Sum(item => allocationSizeFn(item));
+        return sizeForLength + sizeForItems;
+    }
+
+    public override void Write(PlanSnapshotSummaryInfo[] value, BigEndianStream stream) {
+        // details/1-empty-list-as-default-method-parameter.md
+        if (value == null) {
+            stream.WriteInt(0);
+            return;
+        }
+
+        stream.WriteInt(value.Length);
+        var writerFn = FfiConverterTypePlanSnapshotSummaryInfo.INSTANCE.Write;
+        value.ForEach(item => writerFn(item, stream));
+    }
+}
+
+
+
+
 class FfiConverterSequenceTypePlannedScriptBatch: FfiConverterRustBuffer<PlannedScriptBatch[]> {
     public static FfiConverterSequenceTypePlannedScriptBatch INSTANCE = new FfiConverterSequenceTypePlannedScriptBatch();
 
@@ -106538,6 +107781,18 @@ internal static class CoreMethods {
         return FfiConverterUInt16.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_mcp_default_port( ref _status)
+));
+    }
+
+
+    /// <summary>
+    /// Compare two EXPLAIN plans directly from raw text. Returns None when either
+    /// text fails to parse for `format`, so the app can show a raw line diff instead.
+    /// </summary>
+    public static QueryPlanDiffInfo? CompareQueryPlans(string @format, string @baselineRaw, string @currentRaw) {
+        return FfiConverterOptionalTypeQueryPlanDiffInfo.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_compare_query_plans(FfiConverterString.INSTANCE.Lower(@format), FfiConverterString.INSTANCE.Lower(@baselineRaw), FfiConverterString.INSTANCE.Lower(@currentRaw), ref _status)
 ));
     }
 

@@ -868,7 +868,7 @@ internal sealed partial class AppSession : IDisposable
                 Window.Close();
             }
 
-            if (!Retry.WhileFalse(() => _application.HasExited, TimeSpan.FromSeconds(5), throwOnTimeout: false).Success)
+            if (!Retry.WhileFalse(ExitedOrAsked, TimeSpan.FromSeconds(5), throwOnTimeout: false, ignoreException: true).Success)
             {
                 _application.Kill();
             }
@@ -876,5 +876,21 @@ internal sealed partial class AppSession : IDisposable
 
         _application.Dispose();
         _automation.Dispose();
+    }
+
+    // A test may leave edits in a connection form, and the app asks about them before it quits.
+    private bool ExitedOrAsked()
+    {
+        if (_application.HasExited)
+        {
+            return true;
+        }
+
+        if ((OpenWindow("New connection") ?? OpenWindow("Edit connection")) is { } form)
+        {
+            TryFind("SecondaryButton", form)?.AsButton().Invoke();
+        }
+
+        return false;
     }
 }
