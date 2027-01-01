@@ -6911,13 +6911,134 @@ New fingerprint: {2}</value>
     <value>Query plan: the output has no tree to show</value>
   </data>
   <data name="PlanModes" xml:space="preserve">
-    <value>Tree or raw</value>
+    <value>Tree, raw, or compare</value>
   </data>
   <data name="PlanTreeMode" xml:space="preserve">
     <value>Tree</value>
   </data>
   <data name="PlanRawMode" xml:space="preserve">
     <value>Raw</value>
+  </data>
+  <data name="PlanCompareMode" xml:space="preserve">
+    <value>Compare</value>
+  </data>
+  <data name="PlanCompareBaselineName" xml:space="preserve">
+    <value>Baseline plan</value>
+  </data>
+  <data name="PlanComparePin" xml:space="preserve">
+    <value>Pin baseline</value>
+  </data>
+  <data name="PlanComparePinnedPrefix" xml:space="preserve">
+    <value>[Pinned]</value>
+  </data>
+  <data name="PlanCompareFieldChange" xml:space="preserve">
+    <value>{0}: {1} -> {2}</value>
+    <comment>{0} is the field name, {1} is the baseline value, {2} is the current value.</comment>
+  </data>
+  <data name="PlanCompareEmptyTitle" xml:space="preserve">
+    <value>No earlier plans</value>
+  </data>
+  <data name="PlanCompareNoEarlierRuns" xml:space="preserve">
+    <value>Run this EXPLAIN again after a change to compare the two plans.</value>
+  </data>
+  <data name="PlanCompareNotSaved" xml:space="preserve">
+    <value>This plan wasn't saved, so it can't be used as a baseline later.</value>
+  </data>
+  <data name="PlanCompareUnavailableTitle" xml:space="preserve">
+    <value>Comparison unavailable</value>
+  </data>
+  <data name="PlanCompareUnavailableBody" xml:space="preserve">
+    <value>The query history store couldn't be opened.</value>
+  </data>
+  <data name="PlanCompareMissingSnapshot" xml:space="preserve">
+    <value>This plan is no longer stored.</value>
+  </data>
+  <data name="PlanCompareSummaryMetric" xml:space="preserve">
+    <value>Metric</value>
+  </data>
+  <data name="PlanCompareSummaryBaseline" xml:space="preserve">
+    <value>Baseline</value>
+  </data>
+  <data name="PlanCompareSummaryCurrent" xml:space="preserve">
+    <value>Current</value>
+  </data>
+  <data name="PlanCompareSummaryChange" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="PlanCompareNodeChanges" xml:space="preserve">
+    <value>Node changes</value>
+  </data>
+  <data name="PlanCompareNoNodeChanges" xml:space="preserve">
+    <value>No node changes.</value>
+  </data>
+  <data name="PlanCompareNodeAdded" xml:space="preserve">
+    <value>Added</value>
+  </data>
+  <data name="PlanCompareNodeRemoved" xml:space="preserve">
+    <value>Removed</value>
+  </data>
+  <data name="PlanCompareNodeChanged" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="PlanCompareVerdictSlower" xml:space="preserve">
+    <value>Slower ({0})</value>
+  </data>
+  <data name="PlanCompareVerdictFaster" xml:space="preserve">
+    <value>Faster ({0})</value>
+  </data>
+  <data name="PlanCompareVerdictShapeChanged" xml:space="preserve">
+    <value>Plan shape changed</value>
+  </data>
+  <data name="PlanCompareVerdictValuesChanged" xml:space="preserve">
+    <value>Plan values changed</value>
+  </data>
+  <data name="PlanCompareVerdictUnchanged" xml:space="preserve">
+    <value>No measurable change</value>
+  </data>
+  <data name="PlanCompareRawNotice" xml:space="preserve">
+    <value>Couldn't show both plans as trees, so they're compared as text.</value>
+  </data>
+  <data name="PlanCompareRawTruncated" xml:space="preserve">
+    <value>Output truncated for display</value>
+  </data>
+  <data name="PlanCompareSummaryTotalCost" xml:space="preserve">
+    <value>Cost</value>
+  </data>
+  <data name="PlanCompareSummaryEstimatedRows" xml:space="preserve">
+    <value>Estimated rows</value>
+  </data>
+  <data name="PlanCompareSummaryPlanningTime" xml:space="preserve">
+    <value>Planning time</value>
+  </data>
+  <data name="PlanCompareSummaryExecutionTime" xml:space="preserve">
+    <value>Execution time</value>
+  </data>
+  <data name="PlanCompareSummaryNodeCount" xml:space="preserve">
+    <value>Node count</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedStartupCost" xml:space="preserve">
+    <value>Estimated startup cost</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedTotalCost" xml:space="preserve">
+    <value>Estimated total cost</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedRows" xml:space="preserve">
+    <value>Estimated rows</value>
+  </data>
+  <data name="PlanCompareMetricEstimatedWidth" xml:space="preserve">
+    <value>Estimated width</value>
+  </data>
+  <data name="PlanCompareMetricActualStartupTime" xml:space="preserve">
+    <value>Actual startup time</value>
+  </data>
+  <data name="PlanCompareMetricActualTotalTime" xml:space="preserve">
+    <value>Actual total time</value>
+  </data>
+  <data name="PlanCompareMetricActualRows" xml:space="preserve">
+    <value>Actual rows</value>
+  </data>
+  <data name="PlanCompareMetricActualLoops" xml:space="preserve">
+    <value>Actual loops</value>
   </data>
   <data name="PlanTreeName" xml:space="preserve">
     <value>Plan tree</value>

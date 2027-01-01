@@ -356,10 +356,12 @@ public sealed partial class QueryTabView
         try
         {
             StatusText.Text = Strings.Get("StatusExplaining");
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
             await using var editor = await _share.Session.OpenEditorAsync(_model.Database, cancel.Token)
                 .ConfigureAwait(true);
             var outcome = await QueryPlans.ExplainAsync(editor, variant, statement, cancellationToken: cancel.Token)
                 .ConfigureAwait(true);
+            stopwatch.Stop();
             if (cancel.IsCancellationRequested || _closed)
             {
                 return;
@@ -368,10 +370,12 @@ public sealed partial class QueryTabView
             switch (outcome)
             {
                 case ExplainOutcome.Parsed parsed:
-                    Results.ShowPlan(parsed.Plan, parsed.Plan.RawText);
+                    await ShowExplainedPlanAsync(variant, statement, parsed.Plan, parsed.Plan.RawText, stopwatch.Elapsed, cancel.Token)
+                        .ConfigureAwait(true);
                     break;
                 case ExplainOutcome.RawText raw:
-                    Results.ShowPlan(null, raw.Text);
+                    await ShowExplainedPlanAsync(variant, statement, null, raw.Text, stopwatch.Elapsed, cancel.Token)
+                        .ConfigureAwait(true);
                     break;
                 case ExplainOutcome.Failed failed:
                     Results.ShowError(failed.Error);
@@ -397,6 +401,67 @@ public sealed partial class QueryTabView
                 Results.ShowError(exception.Error);
             }
         }
+    }
+
+    private async Task ShowExplainedPlanAsync(
+        ExplainVariant variant,
+        string statement,
+        QueryPlan? plan,
+        string rawText,
+        TimeSpan elapsed,
+        CancellationToken cancellationToken)
+    {
+        var session = _share.Session;
+        var history = await _workbench.GetHistoryAsync().ConfigureAwait(true);
+        if (cancellationToken.IsCancellationRequested || _closed)
+        {
+            return;
+        }
+
+        var database = _model.Database ?? session.Database ?? session.Name;
+        var variantKey = new PlanVariantKey.Declared(variant.Id);
+        string? snapshotId = null;
+        var skipped = false;
+        if (history is not null && !string.IsNullOrWhiteSpace(rawText))
+        {
+            try
+            {
+                snapshotId = await history.RecordPlanSnapshotAsync(
+                        session,
+                        new PlanSnapshotCapture(
+                            statement,
+                            database,
+                            null,
+                            variantKey,
+                            variant.Format,
+                            rawText,
+                            elapsed,
+                            DateTimeOffset.UtcNow),
+                        cancellationToken)
+                    .ConfigureAwait(true);
+                skipped = snapshotId is null;
+            }
+            catch (Exception exception) when (exception is TableProException or ObjectDisposedException)
+            {
+                skipped = true;
+            }
+        }
+
+        if (cancellationToken.IsCancellationRequested || _closed)
+        {
+            return;
+        }
+
+        var context = new QueryPlanContext(
+            statement,
+            database,
+            null,
+            variantKey,
+            variant.Format,
+            elapsed,
+            snapshotId,
+            skipped);
+        Results.ShowPlan(plan, rawText, context, session, history);
     }
 
     // After a run, and after the assistant's settings or the connection's policy changed.

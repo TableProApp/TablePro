@@ -449,7 +449,12 @@ public sealed partial class ResultsPane : UserControl, IResultsView
 
     // The plan the tab's Explain command built, shown over the results area with its own Tree and Raw modes. A null
     // plan means the output did not parse, so only its raw text shows.
-    internal void ShowPlan(QueryPlan? plan, string rawText)
+    internal void ShowPlan(
+        QueryPlan? plan,
+        string rawText,
+        QueryPlanContext? compareContext = null,
+        DatabaseSession? session = null,
+        QueryHistory? history = null)
     {
         ArgumentNullException.ThrowIfNull(rawText);
         CloseFind(refocus: false);
@@ -458,7 +463,7 @@ public sealed partial class ResultsPane : UserControl, IResultsView
         LeaveScript();
         Release();
         _showsPlan = true;
-        _planView.Show(plan, rawText);
+        _planView.Show(plan, rawText, compareContext, session, history);
         ViewBar.Visibility = Visibility.Collapsed;
         ResultsArea.Visibility = Visibility.Visible;
         ShowResultViews();
