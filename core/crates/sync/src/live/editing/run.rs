@@ -530,6 +530,11 @@ impl Run {
                 false
             }
             LiveNews::Moved { .. } => true,
+            // The read says why, and the session stops with that. If it gets an answer all the same, it goes on reading.
+            LiveNews::Refused => {
+                self.lost_touch();
+                true
+            }
         };
         self.inner.kick.notify_one();
         self.inner.tell();

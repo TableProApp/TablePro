@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use percent_encoding::utf8_percent_encode;
 use reqwest::header::HeaderMap;
 use reqwest::{Method, StatusCode};
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tablepro_keys::body::{parse_sealed, parse_sealed_snapshot, sealed_json};
@@ -173,6 +174,8 @@ struct EventWire<'a> {
     number: Option<u64>,
     #[serde(default)]
     ended: bool,
+    #[serde(default)]
+    refused: Option<IgnoredAny>,
     #[serde(borrow, default)]
     batch: Option<&'a RawValue>,
     #[serde(borrow, default)]
@@ -268,7 +271,9 @@ pub(super) fn event(data: &str) -> Option<LiveEvent> {
     let Ok(ScopeName::Team(vault)) = ScopeName::parse(&event.scope) else {
         return None;
     };
-    let news = if event.ended {
+    let news = if event.refused.is_some() {
+        LiveNews::Refused
+    } else if event.ended {
         LiveNews::Ended
     } else if let Some(presence) = event.presence {
         LiveNews::Shown(shown(presence)?)

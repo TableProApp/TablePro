@@ -93,6 +93,8 @@ pub enum LiveNews {
     // have yet, read the log.
     Moved { number: Option<u64> },
     Ended,
+    // The stream opened without the query. The server gives one reason for all, and the log's own answer has the real one.
+    Refused,
 }
 
 #[derive(Clone)]

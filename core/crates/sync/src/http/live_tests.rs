@@ -393,6 +393,8 @@ fn an_event_it_can_t_read_asks_for_the_log_and_one_of_nothing_it_knows_is_left_o
     assert_eq!(nameless.news, moved, "it may be another log's");
     assert_eq!(about(json!({})).unwrap().news, LiveNews::Moved { number: Some(4) });
     assert_eq!(about(json!({"ended": true})).unwrap().news, LiveNews::Ended);
+    let left_out = json!({"scope": TEAM, "record_id": "a", "refused": "not_found"}).to_string();
+    assert_eq!(super::event(&left_out).unwrap().news, LiveNews::Refused);
     assert!(about(json!({"presence": {"account": "nobody"}})).is_none());
     assert!(about(json!({"scope": "personal"})).is_none());
     let bare = super::event(&json!({"scope": TEAM, "record_id": "a"}).to_string()).unwrap();

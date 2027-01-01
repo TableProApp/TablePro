@@ -155,6 +155,18 @@ impl Server {
         }
     }
 
+    // The device's stream opens, but not for this query.
+    fn leaves_out(&self, device: &Device) {
+        self.ears.lock().unwrap().retain(|(id, _)| *id != device.id);
+        device.feed.opened(&[place()]);
+        device.feed.heard(&LiveEvent {
+            query: place(),
+            epoch: None,
+            log: None,
+            news: LiveNews::Refused,
+        });
+    }
+
     fn goes_offline(&self, device: &Device, offline: bool) {
         if offline {
             self.offline.lock().unwrap().insert(device.id);
@@ -652,6 +664,27 @@ async fn without_a_stream_it_reads_the_log_every_few_seconds() {
     world.server.stream(&ana, false);
     theirs.type_at(8, ", 2");
     same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+}
+
+#[tokio::test]
+async fn a_query_the_stream_leaves_out_stops_with_the_log_s_answer_or_goes_on_reading() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    world.server.leaves_out(&ana);
+    theirs.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    theirs.type_at(11, ", 3");
+    same(&mut mine, &mut theirs, "SELECT 1, 2, 3").await;
+
+    *world.server.refuses.lock().unwrap() = Some(refused(Refused::Over(Over::Person)));
+    world.server.stream(&ana, true);
+    world.server.leaves_out(&ana);
+    let stopped = LivePhase::Stopped {
+        code: "sync.not_found",
+        again: true,
+    };
+    until(|| mine.phase() == stopped).await;
+    assert!(ana.feed.followed().borrow().is_empty());
 }
 
 #[tokio::test]
