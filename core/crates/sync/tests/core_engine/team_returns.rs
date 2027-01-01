@@ -8,12 +8,13 @@ use tablepro_sync::api::control::SyncControl;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{RecordBody, ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::team_library::{TeamLibraryControl, TeamSecrets, UnsentState};
+use tablepro_sync::api::team_library::{TeamLibraryControl, UnsentState};
 use tablepro_sync::api::transport::RejectedCode;
 
 use super::envelope_life::{
-    clearing, envelope, everyone_catches_up, keep_mine, passwords, remove, setting, shop_world,
+    clearing, envelope, everyone_catches_up, keep_mine, passwords, remove, setting, shop_world, untouched,
 };
+use super::team_encryption::opened_row;
 use super::team_library_sealed::{
     CONNECTION, LIBRARY_CONNECTION, SECOND, World, approve_all, connection, id, publish, publish_connection, query,
     sql, unsent,
@@ -93,8 +94,7 @@ async fn moves_host(world: &World, encrypted: bool) {
     fields["port"] = json!(7000);
     if encrypted {
         let version = world.owner.keys.team_keys(world.team).await.unwrap().version;
-        let sealed = world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap();
-        let rv = u32::try_from(sealed["rv"].as_u64().unwrap()).unwrap();
+        let rv = opened_row(world, LIBRARY_CONNECTION, &id(CONNECTION)).await.rv.get();
         fields = world
             .seal(
                 &world.owner,
@@ -220,7 +220,7 @@ async fn a_listed_password_leaves_the_team_s_own_to_follow_a_newer_one() {
         assert_eq!(states(&world).await, [differs()], "encrypted {encrypted}");
 
         world.editor.wire.cut_next_push();
-        publish_connection(&world.editor, world.team, connection("Shop", 7000, TeamSecrets::Keep)).await;
+        publish_connection(&world.editor, world.team, connection("Shop", 7000, untouched())).await;
         publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("third"))).await;
         settled(&world).await;
 
@@ -237,10 +237,14 @@ async fn a_left_password_held_back_by_a_due_rotation_never_goes_over_a_newer_one
     for encrypted in [false, true] {
         let world = shop_world(encrypted).await;
         left_password(&world).await;
+        let before = sealed_password(&world);
         returns(&world);
+        // The editor still holds the key, so its own pass would end a rotation that is due only once.
+        world.server.keep_rotation_due(world.team);
         syncs_unconfirmed(&world).await;
-        world.editor.pass().await;
+        assert_eq!(sealed_password(&world), before, "encrypted {encrypted}");
 
+        world.server.set_rotation_due(world.team, false);
         rotates(&world).await;
         publish_connection(&world.owner, world.team, connection("Shop", 5432, setting("newer"))).await;
         confirmed(&world).await;
