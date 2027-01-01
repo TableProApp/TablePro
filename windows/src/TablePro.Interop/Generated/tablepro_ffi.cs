@@ -46278,6 +46278,7 @@ internal record AccountStatusInfo (
     string[] Features, 
     LicenseInfo[] Licenses, 
     long? EntitlementExpiresAtSecs, 
+    long? AnswerStandsUntilSecs, 
     bool OfflineFile, 
     string? SessionId, 
     EntitlementProblemTag? Problem, 
@@ -46299,6 +46300,7 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             Features: FfiConverterSequenceString.INSTANCE.Read(stream),
             Licenses: FfiConverterSequenceTypeLicenseInfo.INSTANCE.Read(stream),
             EntitlementExpiresAtSecs: FfiConverterOptionalInt64.INSTANCE.Read(stream),
+            AnswerStandsUntilSecs: FfiConverterOptionalInt64.INSTANCE.Read(stream),
             OfflineFile: FfiConverterBoolean.INSTANCE.Read(stream),
             SessionId: FfiConverterOptionalString.INSTANCE.Read(stream),
             Problem: FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.Read(stream),
@@ -46317,6 +46319,7 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Features)
             + FfiConverterSequenceTypeLicenseInfo.INSTANCE.AllocationSize(value.Licenses)
             + FfiConverterOptionalInt64.INSTANCE.AllocationSize(value.EntitlementExpiresAtSecs)
+            + FfiConverterOptionalInt64.INSTANCE.AllocationSize(value.AnswerStandsUntilSecs)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.OfflineFile)
             + FfiConverterOptionalString.INSTANCE.AllocationSize(value.SessionId)
             + FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.AllocationSize(value.Problem)
@@ -46333,6 +46336,7 @@ class FfiConverterTypeAccountStatusInfo: FfiConverterRustBuffer<AccountStatusInf
             FfiConverterSequenceString.INSTANCE.Write(value.Features, stream);
             FfiConverterSequenceTypeLicenseInfo.INSTANCE.Write(value.Licenses, stream);
             FfiConverterOptionalInt64.INSTANCE.Write(value.EntitlementExpiresAtSecs, stream);
+            FfiConverterOptionalInt64.INSTANCE.Write(value.AnswerStandsUntilSecs, stream);
             FfiConverterBoolean.INSTANCE.Write(value.OfflineFile, stream);
             FfiConverterOptionalString.INSTANCE.Write(value.SessionId, stream);
             FfiConverterOptionalTypeEntitlementProblemTag.INSTANCE.Write(value.Problem, stream);
