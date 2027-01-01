@@ -315,6 +315,66 @@ fn elasticsearch_takes_tls_from_an_https_node_and_no_user_name_beside_an_api_key
 }
 
 #[test]
+fn a_tunnel_goes_to_the_list_s_first_server_with_the_tls_its_entry_asks_for() {
+    for (driver, field_name, list, tls, server) in [
+        (
+            "elasticsearch",
+            "esHosts",
+            "https://es1.internal:9243,https://es2.internal:9243",
+            "disable",
+            ("es1.internal", 9243, TlsMode::VerifyFull),
+        ),
+        (
+            "elasticsearch",
+            "esHosts",
+            "https://es1.internal",
+            "require",
+            ("es1.internal", 443, TlsMode::Require),
+        ),
+        (
+            "elasticsearch",
+            "esHosts",
+            "es1.internal,https://es2.internal",
+            "disable",
+            ("es1.internal", 9200, TlsMode::Disable),
+        ),
+        (
+            "kafka",
+            "kafkaBootstrapServers",
+            "k1.internal:9093,localhost:9092",
+            "verify_full",
+            ("k1.internal", 9093, TlsMode::VerifyFull),
+        ),
+    ] {
+        let written = over_ssh(record(driver, "localhost", 9092, tls, json!({field_name: list})));
+        let saved = opened(written.clone());
+
+        assert_eq!((saved.host.as_str(), saved.port, saved.tls.mode), server, "{list}");
+        assert_eq!(recorded(&saved), written, "{list}");
+    }
+}
+
+#[test]
+fn a_host_moved_behind_a_tunnel_takes_the_list_s_first_entry_with_it() {
+    let fields = json!({"esHosts": "https://es1.internal:9243,https://es2.internal:9243"});
+    let saved = opened(over_ssh(record("elasticsearch", "localhost", 9200, "disable", fields)));
+
+    let moved = edited(&saved, |saved| saved.host = "es3.internal".to_owned());
+    let direct = edited(&moved, |saved| saved.ssh = None);
+
+    assert_eq!(
+        field(&moved, "esHosts"),
+        Some("es3.internal:9243,https://es2.internal:9243")
+    );
+    for saved in [&moved, &direct] {
+        assert_eq!(
+            (saved.host.as_str(), saved.tls.mode),
+            ("es3.internal", TlsMode::VerifyFull)
+        );
+    }
+}
+
+#[test]
 fn a_mongodb_cluster_s_name_is_a_seed_list_and_a_server_s_is_not() {
     let atlas = "shop.ab1cd.mongodb.net";
     for (host, fields, seed_list, mode) in [
@@ -437,6 +497,41 @@ fn redis_behind_sentinel_or_in_a_cluster_is_refused_and_one_server_is_not() {
         assert_eq!(mode("redis", named), None, "{named}");
     }
     assert_eq!(mode("postgres", "cluster"), None);
+}
+
+#[test]
+fn a_tunnel_opens_the_first_node_of_a_redis_cluster_as_one_server() {
+    let redis = |mode: &str, tls: &str, fields: Value| {
+        let mut saved = record("redis", "localhost", 6379, tls, fields);
+        let all = &mut saved.details.additional_fields;
+        all.insert("redisMode".to_owned(), mode.to_owned());
+        all.insert(
+            "redisClusterHosts".to_owned(),
+            "n1.internal:7000,n2.internal".to_owned(),
+        );
+        saved
+    };
+    let written = over_ssh(redis("cluster", "disable", json!({})));
+
+    let saved = opened(written.clone());
+    let moved = edited(&saved, |saved| saved.host = "n3.internal".to_owned());
+    let direct = edited(&saved, |saved| saved.ssh = None);
+    let renamed = edited(&direct, |saved| saved.port = 6380);
+    let iam = opened(over_ssh(redis("cluster", "disable", json!({"awsAuth": "profile"}))));
+    let sentinel = opened(over_ssh(redis("sentinel", "disable", json!({}))));
+
+    assert_eq!((saved.host.as_str(), saved.port), ("n1.internal", 7000));
+    assert_eq!(saved.refused_sign_in(), None);
+    assert_eq!(recorded(&saved), written);
+    assert_eq!(field(&moved, "redisClusterHosts"), Some("n3.internal:7000,n2.internal"));
+    assert_eq!(direct.host, "localhost");
+    assert_eq!(direct.refused_sign_in(), Some(ConfigError::RedisModeUnsupported));
+    assert_eq!(
+        field(&renamed, "redisClusterHosts"),
+        Some("n1.internal:7000,n2.internal")
+    );
+    assert_eq!(iam.tls.mode, TlsMode::Require);
+    assert_eq!(sentinel.refused_sign_in(), Some(ConfigError::RedisModeUnsupported));
 }
 
 #[test]

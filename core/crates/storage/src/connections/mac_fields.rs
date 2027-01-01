@@ -20,12 +20,14 @@ const ES_HOSTS: &str = "esHosts";
 const ES_AUTH_METHOD: &str = "esAuthMethod";
 const AWS_AUTH: &str = "awsAuth";
 const REDIS_MODE: &str = "redisMode";
+const REDIS_CLUSTER: &str = "redisClusterHosts";
 const TRINO_AUTH_METHOD: &str = "trinoAuthMethod";
 
 const ATLAS: &str = ".mongodb.net";
 
 const KAFKA_PORT: u16 = 9092;
 const ES_PORT: u16 = 9200;
+const REDIS_PORT: u16 = 6379;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MacEngine {
@@ -33,6 +35,7 @@ pub(super) enum MacEngine {
     Kafka,
     Etcd,
     Elasticsearch,
+    RedisCluster,
     // An engine the Mac signs in to with an IAM token.
     Iam,
 }
@@ -46,6 +49,7 @@ impl MacEngine {
             // The Mac names this one as the core does.
             "etcd" if names == EngineNames::Core => Some(Self::Etcd),
             "elasticsearch" => Some(Self::Elasticsearch),
+            "redis" if saved.redis_mode() == RedisMode::Cluster => Some(Self::RedisCluster),
             _ if saved.names_iam_sign_in() => Some(Self::Iam),
             _ => None,
         }
@@ -56,7 +60,7 @@ impl MacEngine {
         match self {
             Self::Kafka => saved.field(KAFKA_PROTOCOL).is_none(),
             Self::Etcd => saved.field(ETCD_TLS_MODE).is_none(),
-            Self::MongoDb | Self::Elasticsearch | Self::Iam => false,
+            Self::MongoDb | Self::Elasticsearch | Self::RedisCluster | Self::Iam => false,
         }
     }
 
@@ -70,12 +74,15 @@ impl MacEngine {
                 }
             }
             Self::Elasticsearch => saved.open_elasticsearch(tunnelled),
-            // A token is never sent in the clear. The Cloud SQL proxy's own hop is encrypted and takes no TLS.
-            Self::Iam => {
-                if saved.may_send_an_iam_login_in_the_clear() {
-                    saved.tls.mode = TlsMode::Require;
+            Self::RedisCluster => {
+                // Without a tunnel the sign-in is refused, and the record's host is none of the cluster's.
+                if tunnelled {
+                    let servers = listed(saved.field(REDIS_CLUSTER), REDIS_PORT);
+                    saved.take_first(&servers, tunnelled);
                 }
+                saved.raise_tls_for_iam();
             }
+            Self::Iam => saved.raise_tls_for_iam(),
         }
     }
 
@@ -92,7 +99,8 @@ impl MacEngine {
                 }
             }
             Self::Elasticsearch => saved.write_elasticsearch(before),
-            Self::Iam => {}
+            Self::RedisCluster if saved.is_tunnelled() => saved.move_listed(REDIS_CLUSTER, REDIS_PORT, before),
+            Self::RedisCluster | Self::Iam => {}
         }
     }
 }
@@ -108,12 +116,14 @@ impl SavedConnection {
                 .then_some(ConfigError::KafkaScramUnsupported),
             // The password beside this one is an AWS secret key.
             "mongodb" if self.names_mongo_mechanism("MONGODB-AWS") => Some(ConfigError::MongoSignInUnsupported),
-            // The servers are in the mode's own list, and the record's host can be none of them.
-            "redis" => self
-                .field(REDIS_MODE)
-                .map(|mode| mode.trim().to_ascii_lowercase())
-                .filter(|mode| matches!(mode.as_str(), "sentinel" | "cluster"))
-                .map(|_| ConfigError::RedisModeUnsupported),
+            // The servers are in the mode's own list, and the record's host can be none of them. Through a tunnel the Mac
+            // opens one node of a cluster as a server of its own.
+            "redis" => match self.redis_mode() {
+                RedisMode::Sentinel => true,
+                RedisMode::Cluster => !self.is_tunnelled(),
+                RedisMode::OneServer => false,
+            }
+            .then_some(ConfigError::RedisModeUnsupported),
             _ => None,
         }
     }
@@ -132,7 +142,7 @@ impl SavedConnection {
 
     /// A form's TLS mode that the next read would raise again without a word.
     pub fn refuse_iam_without_tls(&self) -> Result<(), StorageError> {
-        match self.names_iam_sign_in() && self.may_send_an_iam_login_in_the_clear() {
+        match self.may_send_an_iam_login_in_the_clear() {
             true => Err(StorageError::IamNeedsTls { id: self.id }),
             false => Ok(()),
         }
@@ -161,8 +171,25 @@ impl SavedConnection {
         }
     }
 
+    // The Cloud SQL proxy's own hop is encrypted and takes no TLS.
     fn may_send_an_iam_login_in_the_clear(&self) -> bool {
-        self.device.cloud_sql_proxy.is_none() && matches!(self.tls.mode, TlsMode::Disable | TlsMode::Prefer)
+        self.names_iam_sign_in()
+            && self.device.cloud_sql_proxy.is_none()
+            && matches!(self.tls.mode, TlsMode::Disable | TlsMode::Prefer)
+    }
+
+    fn raise_tls_for_iam(&mut self) {
+        if self.may_send_an_iam_login_in_the_clear() {
+            self.tls.mode = TlsMode::Require;
+        }
+    }
+
+    fn redis_mode(&self) -> RedisMode {
+        match self.field(REDIS_MODE).map(|mode| mode.trim().to_ascii_lowercase()) {
+            Some(mode) if mode == "sentinel" => RedisMode::Sentinel,
+            Some(mode) if mode == "cluster" => RedisMode::Cluster,
+            _ => RedisMode::OneServer,
+        }
     }
 
     fn names_mongo_mechanism(&self, name: &str) -> bool {
@@ -290,10 +317,7 @@ impl SavedConnection {
         let nodes = es_nodes(self.field(ES_HOSTS));
         let servers: Vec<NetworkEndpoint> = nodes.iter().map(|(server, _)| server.clone()).collect();
         self.take_first(&servers, tunnelled);
-        let asks_for_tls = match tunnelled {
-            true => false,
-            false => nodes.iter().any(|(server, https)| *https && self.is_at(server)),
-        };
+        let asks_for_tls = nodes.iter().any(|(server, https)| *https && self.is_at(server));
         if asks_for_tls && self.tls.mode == TlsMode::Disable {
             self.tls.mode = TlsMode::VerifyFull;
         }
@@ -341,10 +365,10 @@ impl SavedConnection {
         }
     }
 
-    // A tunnel forwards to the record's host and port; without one the Mac dials the list, which a record written before
-    // the list was part of the form does not repeat in its host.
+    // The Mac dials the list, which a record written before the list was part of the form does not repeat in its host. Its
+    // tunnel forwards to the list's first server.
     fn take_first(&mut self, servers: &[NetworkEndpoint], tunnelled: bool) {
-        if tunnelled || servers.iter().any(|server| self.is_at(server)) {
+        if !tunnelled && servers.iter().any(|server| self.is_at(server)) {
             return;
         }
         if let Some(first) = servers.first() {
@@ -417,6 +441,13 @@ impl NamedServer {
 
 fn is_at(host: &str, port: u16, server: &NetworkEndpoint) -> bool {
     server.port() == port && server.host().eq_ignore_ascii_case(host.trim())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RedisMode {
+    OneServer,
+    Sentinel,
+    Cluster,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

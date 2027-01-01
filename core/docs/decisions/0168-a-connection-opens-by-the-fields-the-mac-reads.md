@@ -21,7 +21,7 @@ Some of the Mac's drivers decide where a connection goes, whether it is TLS and 
    | MongoDB | A seed list the Mac looks up and any `*.mongodb.net` host are at least Required, through a tunnel too: Atlas takes no plain connection |
    | Kafka | `kafkaSecurityProtocol`: TLS for SSL and SASL_SSL, at Verify Identity where the record says Disabled; the login only for SASL |
    | etcd | `etcdTlsMode`, and a value this build doesn't know is checked in full. `VerifyCA` is refused (`UnsupportedTlsMode`), since the etcd driver has no such mode |
-   | Elasticsearch | An `https://` node is checked in full where the record says Disabled |
+   | Elasticsearch | An `https://` node is checked in full where the record says Disabled, through a tunnel too, under the node's own name |
    | IAM | At least Required, unless the Cloud SQL proxy carries the connection |
 
 5. **A record without the field keeps its own TLS mode.** The Mac's form always writes the field, so such a record was made elsewhere and connects with that mode today. The first edit here writes the field, a new name included, and the Mac then agrees. Opening the connection or moving it in the list writes nothing.
@@ -30,9 +30,9 @@ Some of the Mac's drivers decide where a connection goes, whether it is TLS and 
 6. **What a person set here wins over a guess.** The Mac takes any `*.mongodb.net` host for a seed list. Here a shard's or a federated database's host, one behind a tunnel, one in a list and one whose record has network options are not. `mongoUseSrv` set to `true` always counts.
 7. **A MongoDB list that holds the record's host stays whole and in order, and one without it is ignored.** The Mac keeps the two in step, so an earlier Windows or Linux build moved the host and left the list. Going back to the list would send the new password to the old server.
 
-   Kafka and Elasticsearch go the other way: a list without the host wins over the host, as on the Mac. The Mac dials the list, and a record from before its form had one doesn't repeat it in the host. No released Windows or Linux build had these drivers, so none moved a host and left the list.
+   Kafka and Elasticsearch go the other way: a list without the host wins over the host, as on the Mac. The Mac dials the list, and a record from before its form had one doesn't repeat it in the host. Through a tunnel the Mac forwards to the list's first server, and so does the core. No released Windows or Linux build had these drivers, so none moved a host and left the list.
 8. **A seed list without TLS, which only Linux can make, stays out of `mongoUseSrv`**, since the Mac looks none up in the clear.
-9. **A sign-in no driver here has is refused before the connection is dialed**, with an error that names the setting: Kafka with SCRAM and MongoDB with AWS IAM. So is Redis behind Sentinel or in a cluster, whose servers are in the mode's own list. IAM on the SQL engines, Redis and Cassandra, X.509 on MongoDB and a JWT on Trino are refused only where there is no password, since a person can have given one. An edit that turns TLS off for an IAM connection is refused too (`StorageError::IamNeedsTls`), since the next read would raise it again.
+9. **A sign-in no driver here has is refused before the connection is dialed**, with an error that names the setting: Kafka with SCRAM and MongoDB with AWS IAM. So is Redis behind Sentinel or in a cluster, whose servers are in the mode's own list. Through a tunnel a cluster opens its list's first node as one server, as on the Mac, and keys on the other nodes can't be reached. IAM on the SQL engines, Redis and Cassandra, X.509 on MongoDB and a JWT on Trino are refused only where there is no password, since a person can have given one. An edit that turns TLS off for an IAM connection is refused too (`StorageError::IamNeedsTls`), since the next read would raise it again.
 10. **The store knows whose names it holds.** etcd is called the same on the Mac and in the core, so `ConnectionStore::naming` says which app the list belongs to, and the Apple apps' lists are left alone.
 
 ## Consequences
