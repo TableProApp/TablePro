@@ -138,19 +138,27 @@ enum StructureTableRebuildHandler {
             /// it rides at the end of the same transaction rather than forcing a second one. A drop
             /// lands after the rebuild has replayed the indexes it inherited, which is what makes it
             /// take effect rather than being undone by the replay.
+            let script = SQLScriptText(databaseType: driver.connection.type)
             let trailing = try SchemaStatementGenerator(tableName: tableName, schema: schema, pluginDriver: pluginDriver)
                 .generate(changes: partitionTrailing)
-                .map(\.sql)
+                .map { script.endedBySemicolon($0.sql) }
 
             let fingerprint = try? await pluginDriver.columnReorderSchemaFingerprint(
                 table: tableName, schema: schema
             )
-            return (plan.appending(statements: trailing), fingerprint)
+            let indexes = partitionTrailing.compactMap { change -> String? in
+                switch change {
+                case .addIndex(let index), .modifyIndex(_, let index): index.name
+                default: nil
+                }
+            }
+            return (plan, RebuildAddition(statements: trailing, indexes: indexes), fingerprint)
         }
 
         return StructureRebuildPlanRunner.Prepared(
             plan: prepared.0,
-            fingerprint: prepared.1,
+            added: prepared.1,
+            fingerprint: prepared.2,
             scope: scope,
             tableName: tableName
         )
@@ -230,23 +238,6 @@ enum StructureTableRebuildHandler {
             addedForeignKeys: addedForeignKeys,
             droppedForeignKeys: droppedForeignKeys,
             alteredColumns: alteredColumns
-        )
-    }
-}
-
-private extension PluginColumnReorderPlan {
-    func appending(statements extra: [String]) -> PluginColumnReorderPlan {
-        guard !extra.isEmpty else { return self }
-        return PluginColumnReorderPlan(
-            statements: statements + extra,
-            prologue: prologue,
-            epilogue: epilogue,
-            compensation: compensation,
-            isTransactional: isTransactional,
-            cost: cost,
-            caveats: caveats,
-            isRunnable: isRunnable,
-            verifications: verifications
         )
     }
 }

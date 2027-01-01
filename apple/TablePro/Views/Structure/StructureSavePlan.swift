@@ -15,7 +15,7 @@ internal enum StructureSavePlan {
         case .alter(let script):
             script.statements.map(\.sql)
         case .rebuild(let prepared):
-            prepared.plan.scriptStatements
+            prepared.scriptStatements
         }
     }
 }
@@ -92,6 +92,7 @@ internal extension StructureEditingSession {
                 tableName: prepared.tableName,
                 scope: prepared.scope,
                 plan: prepared.plan,
+                added: prepared.added,
                 action: nil
             )
             coordinator.activeSheet = .tableRebuildReview

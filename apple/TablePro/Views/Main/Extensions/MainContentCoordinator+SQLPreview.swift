@@ -71,9 +71,7 @@ extension MainContentCoordinator {
     // A table using what the catalog queries miss is better rebuilt by hand than by a button that reports success.
     // Opened on the plan's scope: the script names no database, so elsewhere it rebuilds a same-named table.
     func openTableRebuildScriptInEditor(_ request: TableRebuildReviewRequest) {
-        let script = request.scriptStatements
-            .map { $0.hasSuffix(";") ? $0 : $0 + ";" }
-            .joined(separator: "\n\n")
+        let script = request.scriptStatements.joined(separator: "\n\n")
         WindowManager.shared.openTab(
             payload: EditorTabPayload(
                 connectionId: request.scope.connectionId,

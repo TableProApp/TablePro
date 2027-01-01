@@ -36,13 +36,8 @@ public struct PluginPlanVerification: Sendable, Equatable {
     }
 }
 
-/// The statements that put a table's columns into a wanted order.
-///
-/// A plan carries DDL and nothing else: no `BEGIN`, no `COMMIT`, no `ROLLBACK`. Whoever runs it
-/// owns the transaction, because both places that can are already opening one. TablePro's own
-/// execution path does it through `DatabaseDriver.beginTransaction`, and the query editor's Run All
-/// wraps a multi-statement script the same way, so a plan that spelled the transaction out in SQL
-/// would nest inside theirs and fail.
+// `statements` holds no BEGIN or COMMIT, as whoever runs the plan opens the transaction. `scriptStatements` is the text
+// for running it anywhere else, and brings its own.
 public struct PluginColumnReorderPlan: Sendable, Equatable {
     /// The DDL, in order, to run inside that transaction.
     public let statements: [String]
@@ -84,6 +79,8 @@ public struct PluginColumnReorderPlan: Sendable, Equatable {
     /// over a lost grant or a half-applied rebuild.
     public let isRunnable: Bool
 
+    internal let rebuildScript: SQLiteRebuildScript?
+
     public init(
         statements: [String],
         prologue: [String] = [],
@@ -95,6 +92,32 @@ public struct PluginColumnReorderPlan: Sendable, Equatable {
         isRunnable: Bool = true,
         verifications: [PluginPlanVerification]
     ) {
+        self.init(
+            statements: statements,
+            prologue: prologue,
+            epilogue: epilogue,
+            compensation: compensation,
+            isTransactional: isTransactional,
+            cost: cost,
+            caveats: caveats,
+            isRunnable: isRunnable,
+            verifications: verifications,
+            rebuildScript: nil
+        )
+    }
+
+    internal init(
+        statements: [String],
+        prologue: [String],
+        epilogue: [String],
+        compensation: [String],
+        isTransactional: Bool,
+        cost: PluginColumnReorderCost,
+        caveats: [String],
+        isRunnable: Bool,
+        verifications: [PluginPlanVerification],
+        rebuildScript: SQLiteRebuildScript?
+    ) {
         self.statements = statements
         self.prologue = prologue
         self.epilogue = epilogue
@@ -104,6 +127,7 @@ public struct PluginColumnReorderPlan: Sendable, Equatable {
         self.caveats = caveats
         self.isRunnable = isRunnable
         self.verifications = verifications
+        self.rebuildScript = rebuildScript
     }
 
     /// The initializer as it shipped before plans could carry checks.
@@ -137,9 +161,13 @@ public struct PluginColumnReorderPlan: Sendable, Equatable {
         )
     }
 
-    /// Everything the plan runs, in order, for showing the user and for handing to an editor. The
-    /// transaction is deliberately absent: the reader's Run All supplies it.
-    public var scriptStatements: [String] { prologue + statements + verifications.map(\.sql) + epilogue }
+    // A tool that carries on after an error would follow a failed copy with the DROP TABLE, so the text has to hold
+    // without the app around it.
+    public var scriptStatements: [String] {
+        if let rebuildScript { return rebuildScript.statements(of: self) }
+        let checked = statements + verifications.map(\.sql)
+        return prologue + (isTransactional ? ["BEGIN"] + checked + ["COMMIT"] : checked) + epilogue
+    }
 }
 
 /// Turns a wanted column order into the moves an engine's positional primitive can actually make.

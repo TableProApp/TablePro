@@ -25,9 +25,12 @@ enum StructureRebuildPlanRunner {
     /// is about to drop and absent from the one that replaces it.
     struct Prepared {
         let plan: PluginColumnReorderPlan
+        var added = RebuildAddition()
         let fingerprint: String?
         let scope: DatabaseScope
         let tableName: String
+
+        var scriptStatements: [String] { plan.scriptStatements(adding: added) }
     }
 
     enum RunError: LocalizedError {
@@ -81,6 +84,7 @@ enum StructureRebuildPlanRunner {
     /// no review, a metadata-only reorder, passes false and is confirmed by the gate per level.
     nonisolated static func authorizationRequest(
         plan: PluginColumnReorderPlan,
+        added: RebuildAddition = RebuildAddition(),
         scope: DatabaseScope,
         databaseType: DatabaseType,
         operationDescription: String,
@@ -91,7 +95,7 @@ enum StructureRebuildPlanRunner {
         return OperationRequest(
             connectionId: scope.connectionId,
             databaseType: databaseType,
-            sql: plan.scriptStatements.joined(separator: "\n"),
+            sql: plan.scriptStatements(adding: added).joined(separator: "\n"),
             kind: plan.cost == .tableRebuild ? .destructiveQuery : .schemaMutation,
             caller: .userInterface,
             capabilities: capabilities,
@@ -114,12 +118,14 @@ enum StructureRebuildPlanRunner {
         gate: any ExecutionGate = ExecutionGateProvider.shared
     ) async throws {
         let plan = prepared.plan
+        let statements = plan.statements + prepared.added.statements
         let scope = prepared.scope
         let tableName = prepared.tableName
 
         let decision = await gate.authorize(
             authorizationRequest(
                 plan: plan,
+                added: prepared.added,
                 scope: scope,
                 databaseType: databaseType,
                 operationDescription: operationDescription,
@@ -168,12 +174,13 @@ enum StructureRebuildPlanRunner {
 
             var completed = 0
             do {
-                for sql in plan.statements {
+                let known = await problems(plan.verifications, driver: driver)
+                for sql in statements {
                     logger.info("\(operationDescription, privacy: .public): \(sql, privacy: .private)")
                     _ = try await driver.execute(query: sql)
                     completed += 1
                 }
-                try await runVerifications(plan.verifications, driver: driver)
+                try await runVerifications(plan.verifications, known: known, driver: driver)
                 if usesTransaction {
                     try await driver.commitTransaction()
                 }
@@ -188,7 +195,7 @@ enum StructureRebuildPlanRunner {
                 } else if completed > 0 {
                     leftover = await undo(
                         plan,
-                        completed: completed,
+                        ran: Array(statements.prefix(completed)),
                         insideOpenTransaction: plan.isTransactional && owner == .session,
                         driver: driver
                     )
@@ -205,21 +212,33 @@ enum StructureRebuildPlanRunner {
         }
     }
 
-    /// Runs the plan's checks and turns a row into a refusal.
-    ///
-    /// A check that returns rows found something wrong with what the statements just did, which is
-    /// only visible by reading its result; a check that raises found something the engine refuses
-    /// outright, and that propagates the way any failed statement does.
-    nonisolated private static func runVerifications(
+    // A check that can't run yet, such as one of a key that is still to come, has found nothing.
+    nonisolated private static func problems(
         _ verifications: [PluginPlanVerification],
         driver: any DatabaseDriver
-    ) async throws {
+    ) async -> [[[PluginCellValue]]] {
+        var problems: [[[PluginCellValue]]] = []
         for verification in verifications {
-            let result = try await driver.execute(query: verification.sql)
-            guard !result.rows.isEmpty else { continue }
-            throw RunError.verificationFailed(
-                String(format: verification.failureMessageFormat, result.rows.count)
-            )
+            problems.append((try? await driver.execute(query: verification.sql))?.rows ?? [])
+        }
+        return problems
+    }
+
+    // Only a problem that came with the change refuses it: one that was there before is not its doing.
+    nonisolated private static func runVerifications(
+        _ verifications: [PluginPlanVerification],
+        known: [[[PluginCellValue]]],
+        driver: any DatabaseDriver
+    ) async throws {
+        for (verification, known) in zip(verifications, known) {
+            var left = Dictionary(grouping: known, by: \.self).mapValues(\.count)
+            let new = try await driver.execute(query: verification.sql).rows.filter { row in
+                guard let count = left[row], count > 0 else { return true }
+                left[row] = count - 1
+                return false
+            }
+            guard !new.isEmpty else { continue }
+            throw RunError.verificationFailed(String(format: verification.failureMessageFormat, new.count))
         }
     }
 
@@ -251,16 +270,16 @@ enum StructureRebuildPlanRunner {
     // An engine whose DDL commits statement by statement has nothing to roll back, so the plan carries statements that put back what ran.
     nonisolated private static func undo(
         _ plan: PluginColumnReorderPlan,
-        completed: Int,
+        ran: [String],
         insideOpenTransaction: Bool,
         driver: any DatabaseDriver
     ) async -> Leftover? {
         // The user's transaction holds them, and only the user may end it.
         guard !insideOpenTransaction else {
-            return .pendingInOpenTransaction(Array(plan.statements.prefix(completed)))
+            return .pendingInOpenTransaction(ran)
         }
         guard !plan.compensation.isEmpty else {
-            return .ran(Array(plan.statements.prefix(completed)))
+            return .ran(ran)
         }
         var failed: [String] = []
         for sql in plan.compensation {
