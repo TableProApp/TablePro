@@ -11,7 +11,7 @@ internal static class ItemHistoryText
         ArgumentNullException.ThrowIfNull(version);
         return Strings.Format(
             "HistoryVersion",
-            version.WrittenBy is { } person ? VaultText.Name(person) : Strings.Get("HistoryDeletedAccount"),
+            version.WrittenBy is { } person ? Name(VaultText.Name(person)) : Strings.Get("HistoryDeletedAccount"),
             version.WrittenAt.LocalDateTime);
     }
 
@@ -23,7 +23,7 @@ internal static class ItemHistoryText
             version.ThisDevice
                 ? Strings.Get("HistoryThisComputer")
                 : version.DeviceName is { Length: > 0 } device
-                    ? Strings.Format("HistoryDevice", SyncApprovalItems.Visible(device))
+                    ? Strings.Format("HistoryDevice", Name(device))
                     : null,
             version.State != ItemVersionState.Readable
                 ? Strings.Get("HistoryState_" + version.State)
@@ -32,13 +32,21 @@ internal static class ItemHistoryText
 
     public static string Kind(TeamItemKind kind) => Strings.Get("HistoryKind_" + kind);
 
+    // Someone else typed it: what it hides shows, and it is cut short as the approval review's titles are.
+    public static string Name(string? name) => SyncApprovalItems.Title(name) ?? Strings.Get("SyncApprovalUnnamed");
+
     public static string Name(TeamItem? item) => ItemVersions.Name(item) ?? Strings.Get("SyncApprovalUnnamed");
+
+    public static string Vault(string? name) => SyncApprovalItems.Title(name) ?? TeamText.Team(null);
 
     // A row of the approval review, with the names this app has for what the review never asks about.
     public static ApprovalRow Row(ApprovalRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        return row.Label is null && row.Id.LastIndexOf('/') == 0 ? row with { Key = TeamText.Field(row.Id[1..]) } : row;
+        return row.Label is null && row.Id.LastIndexOf('/') == 0
+            && Strings.Get("TeamField_" + row.Id[1..]) is { Length: > 0 } label
+            ? row with { Key = label }
+            : row;
     }
 
     public static string Failure(CoreError error)
@@ -48,6 +56,7 @@ internal static class ItemHistoryText
         {
             "sync.network" => Strings.Get("HistoryNeedsNetwork"),
             "sync.not_found" => Strings.Get("HistoryNotFound"),
+            "sync.license_expired" or "sync.feature_required" => Strings.Get("VaultError_NoChanges"),
             _ => TeamText.Failure(error),
         };
     }

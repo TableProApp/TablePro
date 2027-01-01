@@ -51,8 +51,24 @@ public static class ItemVersions
     {
         ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(version);
-        return read.History.Current is { } current && version.Item is { } item
-            && SyncApprovalItems.Compare(Kind(item.Kind), current.FieldsJson, item.FieldsJson, ApprovalLookup.None).Count == 0;
+        return read.History.Current is { } current && version.Item is { } item && Alike(current, item);
+    }
+
+    // Whether the question the person answered would read otherwise now.
+    public static bool Moved(ItemHistoryRead shown, ItemHistoryRead now, string digest)
+    {
+        ArgumentNullException.ThrowIfNull(shown);
+        ArgumentNullException.ThrowIfNull(now);
+        bool AsksPassword(ItemHistoryRead read) =>
+            read.History.Versions.Any(version => version.Digest == digest && version.AsksPassword);
+        var same = (shown.History.Current, now.History.Current) switch
+        {
+            ({ } before, { } after) => Alike(before, after),
+            (null, null) => true,
+            _ => false,
+        };
+        return !same || (now.History.UnsentEdit && !shown.History.UnsentEdit)
+            || (AsksPassword(now) && !AsksPassword(shown));
     }
 
     public static bool CanRestore(ItemHistoryRead read, ItemVersion version)
@@ -71,17 +87,23 @@ public static class ItemVersions
     }
 
     // The rows of the approval review, so a restore asks about a connection in the same words and leaves out nothing it
-    // would ask about. NameOf gives a folder's or a connection's name by its id.
+    // would ask about. NameOf gives a folder's or a connection's name by its id. WholeAddress, as the restore question
+    // asks: the version's address shows whether it changes or not.
     public static IReadOnlyList<ApprovalRow> Rows(
         ItemHistoryRead read,
         TeamItem version,
         ApprovalLookup lookup,
-        Func<TeamItemRef, string?> nameOf)
+        Func<TeamItemRef, string?> nameOf,
+        bool wholeAddress = false)
     {
         ArgumentNullException.ThrowIfNull(nameOf);
         var whole = ShowsWhole(read, version);
         var rows = SyncApprovalItems.Compare(
-            Kind(version.Kind), whole ? null : read.History.Current?.FieldsJson, version.FieldsJson, lookup);
+            Kind(version.Kind),
+            whole ? null : read.History.Current?.FieldsJson,
+            version.FieldsJson,
+            lookup,
+            wholeAddress && version.Kind == TeamItemKind.Connection);
         return version.Kind == TeamItemKind.Connection
             ? rows
             : [.. rows.Where(row => !whole || row.Id != "/sort_order").Select(row => Named(row, nameOf))];
@@ -107,9 +129,11 @@ public static class ItemVersions
             notes.Add(RestoreNote.UnsentEditGivesWay);
         }
 
-        if (version.Item is { } item && waiting.Any(approval => approval.Record.Scope == vault
+        // A value refused earlier is in no list, and only tells this computer's copy from the vault's.
+        var differs = read is { Local: { } local, History.Current: { } current } && !Alike(current, local);
+        if (version.Item is { } item && (differs || waiting.Any(approval => approval.Record.Scope == vault
             && approval.Record.Kind == Kind(item.Kind)
-            && string.Equals(approval.Record.RecordId, item.Id, StringComparison.OrdinalIgnoreCase)))
+            && string.Equals(approval.Record.RecordId, item.Id, StringComparison.OrdinalIgnoreCase))))
         {
             notes.Add(RestoreNote.AnswersReview);
         }
@@ -129,8 +153,7 @@ public static class ItemVersions
             using var document = JsonDocument.Parse(item.FieldsJson);
             return document.RootElement.ValueKind == JsonValueKind.Object
                 && document.RootElement.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
-                && name.GetString()?.Trim() is { Length: > 0 } text
-                ? SyncApprovalItems.Visible(text)
+                ? SyncApprovalItems.Title(name.GetString())
                 : null;
         }
         catch (JsonException)
@@ -138,6 +161,9 @@ public static class ItemVersions
             return null;
         }
     }
+
+    private static bool Alike(TeamItem one, TeamItem other) =>
+        SyncApprovalItems.Compare(Kind(one.Kind), one.FieldsJson, other.FieldsJson, ApprovalLookup.None).Count == 0;
 
     private static string Kind(TeamItemKind kind) => kind switch
     {

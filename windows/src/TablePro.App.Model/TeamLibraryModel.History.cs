@@ -37,10 +37,18 @@ public sealed partial class TeamLibraryModel
         return read;
     }
 
+    // After a pass: the versions come from the server and the copy beside them from this computer, which the next poll
+    // alone would bring up to date.
     public Task<(ItemHistoryRead? Read, CoreError? Failure)> ReadHistoryAsync(
         TeamDestination vault,
         TeamItemRef item) => AskAsync(vault, async (calls, owner) =>
         {
+            await calls.SyncNowAsync().ConfigureAwait(true);
+            if (vault.Session != _session())
+            {
+                throw new TableProException(KeyErrors.Changed);
+            }
+
             var history = await calls.GetItemVersionsAsync(vault.TeamId, item).ConfigureAwait(true);
             var teams = await calls.GetTeamLibraryAsync(owner).ConfigureAwait(true);
             var local = teams.FirstOrDefault(team => team.TeamId == vault.TeamId)?.Items.FirstOrDefault(each =>
@@ -51,14 +59,34 @@ public sealed partial class TeamLibraryModel
     public Task<(IReadOnlyList<DeletedVaultItem>? Items, CoreError? Failure)> ReadDeletedItemsAsync(TeamDestination vault) =>
         AskAsync(vault, (calls, _) => calls.GetDeletedVaultItemsAsync(vault.TeamId));
 
-    // Refused is the core's own error, whose code says what to do next; Outcome words the rest as any edit's.
+    // Refused is the core's own error, whose code says what to do next; Outcome words the rest as any edit's. Shown is
+    // what the person answered about: once the vault's copy is another, nothing is restored and they look again.
     public async Task<(TeamPublishOutcome Outcome, CoreError? Refused)> RestoreVersionAsync(
         TeamDestination vault,
         TeamItemRef item,
+        ItemHistoryRead shown,
         string digest)
     {
         ArgumentNullException.ThrowIfNull(vault);
-        CoreError? refused = null;
+        var (now, refused) = await ReadHistoryAsync(vault, item).ConfigureAwait(true);
+        if (refused is null)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+            refused = now is null || ItemVersions.Moved(shown, now, digest)
+                ? Refusal("sync.changed")
+                : RestoreRefusal(vault.TeamId);
+        }
+
+        if (vault.Session != _session())
+        {
+            return (TeamPublishOutcome.SignedOut.Instance, null);
+        }
+
+        if (refused is not null)
+        {
+            return (new TeamPublishOutcome.Failed(refused.Code), refused);
+        }
+
         var outcome = await PublishAsync(vault, async (calls, _) =>
         {
             try
@@ -73,6 +101,16 @@ public sealed partial class TeamLibraryModel
         }).ConfigureAwait(true);
         return (outcome, refused);
     }
+
+    // The plan, the role or the vault can end while the person reads the question.
+    private CoreError? RestoreRefusal(string team) => (Team(team), HistoryOf(team)) switch
+    {
+        (null, _) or (_, null) => Refusal("sync.not_found"),
+        ({ Paused: true }, _) => Refusal("sync.license_expired"),
+        _ => CanRestore(team) ? null : Refusal("sync.vault_role_required"),
+    };
+
+    private static CoreError Refusal(string code) => new(code, [code], "the restore was not sent", null, null);
 
     // Item null clears the whole vault's.
     public async Task<CoreError?> ClearHistoryAsync(TeamDestination vault, TeamItemRef? item)

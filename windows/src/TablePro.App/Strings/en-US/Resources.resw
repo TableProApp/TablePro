@@ -1135,11 +1135,11 @@
     <value>Version history...</value>
   </data>
   <data name="HistoryTitle" xml:space="preserve">
-    <value>Versions of {0}</value>
+    <value>Versions of "{0}"</value>
     <comment>{0} is the item's name.</comment>
   </data>
   <data name="HistoryExplain" xml:space="preserve">
-    <value>{0} keeps the last 10 versions of each item, for everyone in it. Passwords aren't kept.</value>
+    <value>{0} keeps the last 10 versions of each item, for everyone in it. Saved passwords aren't kept, but one typed into a query, a URL or a startup command is.</value>
     <comment>{0} is the vault.</comment>
   </data>
   <data name="HistoryLoading" xml:space="preserve">
@@ -1197,6 +1197,9 @@
   <data name="HistoryChangesHeading" xml:space="preserve">
     <value>What restoring changes</value>
   </data>
+  <data name="HistoryAddressHeading" xml:space="preserve">
+    <value>What restoring changes, and the whole address it connects to</value>
+  </data>
   <data name="HistoryWholeHeading" xml:space="preserve">
     <value>What this version has</value>
   </data>
@@ -1207,7 +1210,7 @@
     <value>Restore</value>
   </data>
   <data name="HistoryRestoreTitle" xml:space="preserve">
-    <value>Restore this version of {0}?</value>
+    <value>Restore this version of "{0}"?</value>
     <comment>{0} is the item's name.</comment>
   </data>
   <data name="HistoryRestoreMessage" xml:space="preserve">
@@ -1225,7 +1228,7 @@
     <value>Your change on this computer that isn't sent yet is dropped.</value>
   </data>
   <data name="HistoryNote_AnswersReview" xml:space="preserve">
-    <value>Changes to this item wait for your approval. Restoring answers them: what this version has applies on this computer too.</value>
+    <value>Changes to this item wait for your approval, or this computer kept its own values. Restoring answers only the ones it changes: what this version has there applies on this computer too.</value>
   </data>
   <data name="HistoryRestored" xml:space="preserve">
     <value>The version is restored.</value>
@@ -1243,24 +1246,31 @@
     <value>Clear history</value>
   </data>
   <data name="HistoryClearTitle" xml:space="preserve">
+    <value>Clear the history of "{0}"?</value>
+    <comment>{0} is the item's name.</comment>
+  </data>
+  <data name="HistoryClearVaultTitle" xml:space="preserve">
     <value>Clear the history of {0}?</value>
-    <comment>{0} is an item or a vault.</comment>
+    <comment>{0} is the vault.</comment>
   </data>
   <data name="HistoryClearMessage" xml:space="preserve">
-    <value>Its earlier versions are deleted for everyone in {0}, and nobody can restore them.</value>
+    <value>Its earlier versions are deleted for everyone in {0}. This can't be undone.</value>
     <comment>{0} is the vault.</comment>
   </data>
   <data name="HistoryClearStays" xml:space="preserve">
     <value>The item itself stays as it is.</value>
   </data>
   <data name="HistoryClearDeleted" xml:space="preserve">
-    <value>The item stays deleted and can't come back.</value>
+    <value>The item stays deleted and can't come back. Computers that had it still keep its last version.</value>
   </data>
-  <data name="HistoryClearPassword" xml:space="preserve">
+  <data name="HistoryClearPassword_Query" xml:space="preserve">
     <value>If a password was ever in the query, change that password too: someone may have copied it.</value>
   </data>
+  <data name="HistoryClearPassword_Connection" xml:space="preserve">
+    <value>If a password was ever typed into its URL or a command, change that password too: someone may have copied it.</value>
+  </data>
   <data name="HistoryClearVaultMessage" xml:space="preserve">
-    <value>The earlier versions of every item in {0}, deleted ones too, are deleted for everyone, and nobody can restore them. The items stay as they are, and deleted ones can't come back. If a password was ever in a query, change that password too: someone may have copied it.</value>
+    <value>The earlier versions of every item in {0}, deleted ones too, are deleted for everyone. This can't be undone. The items stay as they are, and deleted ones can't come back. Computers that had a deleted item still keep its last version. If a password was ever typed into a query, a URL or a command, change that password too: someone may have copied it.</value>
     <comment>{0} is the vault.</comment>
   </data>
   <data name="HistoryCleared" xml:space="preserve">

@@ -216,17 +216,28 @@ public static class SyncApprovalItems
     }
 
     // Two copies of one team item, told apart in the review's own rows; From null shows what To sets, as for a new record.
-    public static IReadOnlyList<ApprovalRow> Compare(string kind, string? from, string to, ApprovalLookup lookup)
+    // WholeAddress adds where To's connection leads and how it gets there, for what didn't change: a row without From.
+    public static IReadOnlyList<ApprovalRow> Compare(
+        string kind,
+        string? from,
+        string to,
+        ApprovalLookup lookup,
+        bool wholeAddress = false)
     {
         ArgumentNullException.ThrowIfNull(kind);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(lookup);
         var fields = new List<FieldApproval>();
         Walk(Members(from), Members(to), string.Empty, fields);
-        return from is not null && fields.All(field => Unchanged(field.Current, field.Pulled, PathOf(field.Field, kind)))
-            ? []
-            : Item(new RecordApproval(new SyncRecord(string.Empty, kind, string.Empty), null, from is null, string.Empty, fields), lookup)
-                .Rows;
+        if (from is not null && !wholeAddress
+            && fields.All(field => Unchanged(field.Current, field.Pulled, PathOf(field.Field, kind))))
+        {
+            return [];
+        }
+
+        var record = new RecordApproval(
+            new SyncRecord(string.Empty, kind, string.Empty), null, from is null, string.Empty, fields);
+        return Item(record, lookup, wholeAddress).Rows;
     }
 
     // As the core walks a record: into an object either copy holds, and any other value whole.
@@ -328,7 +339,10 @@ public static class SyncApprovalItems
         return shown.ToString();
     }
 
-    private static ApprovalItem Item(RecordApproval record, ApprovalLookup lookup)
+    private static bool IsAddress(IReadOnlyList<string> path) =>
+        Array.IndexOf(Order, path[0]) is >= 0 and var at && at <= Array.IndexOf(Order, "ssl_config");
+
+    private static ApprovalItem Item(RecordApproval record, ApprovalLookup lookup, bool wholeAddress = false)
     {
         var kind = record.Record.Kind;
         var recordKind = KindOf(kind);
@@ -339,7 +353,10 @@ public static class SyncApprovalItems
         bool Matters(FieldApproval field)
         {
             var path = PathOf(field.Field, kind);
-            return record.NewRecord ? SetsSomething(field.Pulled, path) : !Unchanged(field.Current, field.Pulled, path);
+            return record.NewRecord
+                ? SetsSomething(field.Pulled, path)
+                : !Unchanged(field.Current, field.Pulled, path)
+                    || (wholeAddress && IsAddress(path) && SetsSomething(field.Pulled, path));
         }
 
         ApprovalRow Row(FieldApproval field)
@@ -347,7 +364,9 @@ public static class SyncApprovalItems
             var path = PathOf(field.Field, kind);
             var (label, key) = LabelOf(path, engine);
             var fileEngine = engine is { DefaultPort: null };
-            var from = record.NewRecord ? null : ValueOf(field.Current, path, fileEngine, lookup);
+            var from = record.NewRecord || (wholeAddress && Unchanged(field.Current, field.Pulled, path))
+                ? null
+                : ValueOf(field.Current, path, fileEngine, lookup);
             var to = ValueOf(field.Pulled, path, fileEngine, lookup);
             return new ApprovalRow(field.Field, label, key, from, to)
             {
@@ -360,7 +379,8 @@ public static class SyncApprovalItems
         // Nobody decides a record that shows nothing, so one that sets or changes nothing shows all it sent.
         var fields = named.Where(Matters).ToList() is { Count: > 0 } matter ? matter : named;
         var rows = fields.Select(Row).ToList();
-        if (isConnection && record.NewRecord && ConnectsInTheClear(record, type, engine))
+        if (isConnection && (record.NewRecord || (wholeAddress && rows.TrueForAll(row => row.Id != TlsModeMember)))
+            && ConnectsInTheClear(record, type, engine))
         {
             var off = Word(ApprovalWord.TlsDisable);
             rows.RemoveAll(row => row.Id == TlsModeMember);
@@ -398,7 +418,8 @@ public static class SyncApprovalItems
     private static string? Pulled(RecordApproval record, string pointer) =>
         EntryValue(Parse(record.Fields.FirstOrDefault(field => field.Field == pointer)?.Pulled));
 
-    private static string? Title(string? name) =>
+    // A name as a title or a sentence takes it, null without one.
+    public static string? Title(string? name) =>
         name?.Trim() is { Length: > 0 } trimmed ? Cut(Visible(trimmed)) : null;
 
     private static string Cut(string shown) => shown.Length > NameLimit ? shown[..NameLimit] + "..." : shown;

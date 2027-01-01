@@ -93,7 +93,7 @@ public sealed class ItemHistoryTests
         _session = "session-2";
 
         var (read, failure) = await library.ReadHistoryAsync(vault, Query);
-        var (outcome, _) = await library.RestoreVersionAsync(vault, Query, "d1");
+        var (outcome, _) = await library.RestoreVersionAsync(vault, Query, Shown, "d1");
 
         Assert.Null(read);
         Assert.Equal(KeyErrors.Changed.Code, failure?.Code);
@@ -113,7 +113,7 @@ public sealed class ItemHistoryTests
         var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
         _calls.Restored = new TeamPublish(edits, conflicts, unsent, null);
 
-        var (outcome, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, "d1");
+        var (outcome, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, Shown, "d1");
 
         Assert.IsType(expected, outcome);
         Assert.Null(refused);
@@ -127,10 +127,99 @@ public sealed class ItemHistoryTests
         var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
         _calls.Fails["restore"] = SyncErrors.Of("sync.changed");
 
-        var (outcome, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, "d1");
+        var (outcome, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, Shown, "d1");
 
         Assert.Equal("sync.changed", refused?.Code);
         Assert.Equal(HistoryStep.LoadAgain, ItemVersions.Next(outcome, refused));
+    }
+
+    [Fact]
+    public async Task TheVersionsAreReadAfterASync()
+    {
+        var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
+
+        await library.ReadHistoryAsync(library.Destination(Vault), Query);
+
+        var calls = _calls.Calls.ToList();
+        Assert.InRange(calls.IndexOf("sync now"), 0, calls.IndexOf($"versions {Vault} Query q-1") - 1);
+    }
+
+    [Fact]
+    public async Task WithoutTheServerNoVersionShowsAndNoneIsRestored()
+    {
+        var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
+        _calls.Fails["sync"] = SyncErrors.Of("sync.network");
+
+        var (read, failure) = await library.ReadHistoryAsync(library.Destination(Vault), Query);
+        _calls.Fails["sync"] = SyncErrors.Of("sync.network");
+        var (_, refused) = await library.RestoreVersionAsync(library.Destination(Vault), Query, Shown, "d1");
+
+        Assert.Null(read);
+        Assert.Equal("sync.network", failure?.Code);
+        Assert.Equal("sync.network", refused?.Code);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("versions", StringComparison.Ordinal)
+            || call.StartsWith("restore", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("""{"name":"Orders","query":"SELECT 1"}""", """{"name":"Orders","query":"SELECT 2"}""")]
+    [InlineData("""{"name":"Orders"}""", null)]
+    [InlineData(null, """{"name":"Orders"}""")]
+    public async Task ACopyThatChangedDuringTheQuestionIsLookedAtAgain(string? shown, string? now)
+    {
+        ItemHistory With(string? fields) => new(fields is null ? null : Item(TeamItemKind.Query, fields), false, []);
+        var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
+        _calls.History = With(now);
+
+        var (outcome, refused) = await library.RestoreVersionAsync(
+            library.Destination(Vault), Query, new ItemHistoryRead(With(shown), null), "d1");
+
+        Assert.Equal("sync.changed", refused?.Code);
+        Assert.Equal(HistoryStep.LoadAgain, ItemVersions.Next(outcome, refused));
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("restore", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AQuestionThatWouldLoseMoreNowIsAskedAgain()
+    {
+        var version = Version("""{"name":"Orders"}""");
+        ItemHistoryRead With(bool unsent, bool asks) =>
+            new(new ItemHistory(null, unsent, [version with { AsksPassword = asks }]), null);
+
+        Assert.True(ItemVersions.Moved(With(false, false), With(true, false), "d1"));
+        Assert.True(ItemVersions.Moved(With(false, false), With(false, true), "d1"));
+        Assert.False(ItemVersions.Moved(With(true, true), With(false, false), "d1"));
+    }
+
+    [Theory]
+    [InlineData("plan", "sync.license_expired")]
+    [InlineData("role", "sync.vault_role_required")]
+    [InlineData("history", "sync.not_found")]
+    [InlineData("vault", "sync.not_found")]
+    public async Task WhatEndedDuringTheQuestionRestoresNothing(string ended, string code)
+    {
+        var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, true));
+        var vault = library.Destination(Vault);
+        switch (ended)
+        {
+            case "plan":
+                _calls.Statuses = [new TeamScopeStatus(Vault, null, true, false, null)];
+                break;
+            case "role":
+                _calls.HistoryAccess[Vault] = new ItemHistoryAccess.Available(false, false, false);
+                break;
+            case "history":
+                _calls.HistoryAccess[Vault] = new ItemHistoryAccess.Unavailable();
+                break;
+            default:
+                _calls.Teams = [];
+                break;
+        }
+
+        var (_, refused) = await library.RestoreVersionAsync(vault, Query, Shown, "d1");
+
+        Assert.Equal(code, refused?.Code);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("restore", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -192,6 +281,43 @@ public sealed class ItemHistoryTests
             rows.Select(row => row.Id));
         Assert.Equal((new ApprovalValue.Text("db.new"), new ApprovalValue.Text("db.old")), (rows[0].From, rows[0].To));
         Assert.True(ItemVersions.CanRestore(read, version));
+    }
+
+    [Fact]
+    public void TheRestoreQuestionShowsTheWholeAddressWhateverChanges()
+    {
+        const string Now = """
+            {"name":"Prod","type":"PostgreSQL","host":"db.one","port":5432,"username":"app","database":"shop",
+             "color":"Red","sshConfig":{"enabled":true,"host":"bastion"},"additionalFields":{"databaseUrl":"postgres://db.one/shop"},
+             "sslConfig":{"mode":"Required"},"safeModeLevel":"silent"}
+            """;
+        var version = Version(Now.Replace("silent", "readOnly", StringComparison.Ordinal), TeamItemKind.Connection);
+        var read = Read(Item(TeamItemKind.Connection, Now), version);
+
+        var rows = ItemVersions.Rows(read, version.Item!, Lookup, _ => null, wholeAddress: true);
+
+        Assert.Equal(["/safeModeLevel"], Rows(read, version).Select(row => row.Id));
+        Assert.Equal(
+            [
+                "/type", "/host", "/port", "/database", "/username", "/additionalFields/databaseUrl",
+                "/sshConfig/enabled", "/sshConfig/host", "/sslConfig/mode", "/safeModeLevel",
+            ],
+            rows.Select(row => row.Id));
+        Assert.Equal(["/safeModeLevel"], rows.Where(row => row.From is not null).Select(row => row.Id));
+        Assert.Equal(new ApprovalValue.Text("db.one"), rows[1].To);
+    }
+
+    [Fact]
+    public void TheRestoreQuestionSaysWhenAConnectionGoesWithoutTls()
+    {
+        const string Now = """{"name":"Prod","type":"PostgreSQL","host":"db.one","color":"Red"}""";
+        var version = Version(Now.Replace("Red", "Blue", StringComparison.Ordinal), TeamItemKind.Connection);
+
+        var rows = ItemVersions.Rows(
+            Read(Item(TeamItemKind.Connection, Now), version), version.Item!, Lookup, _ => null, wholeAddress: true);
+
+        Assert.Equal(
+            new ApprovalValue.Word(ApprovalWord.TlsDisable), Assert.Single(rows, row => row.Id == "/sslConfig/mode").To);
     }
 
     [Theory]
@@ -269,12 +395,32 @@ public sealed class ItemHistoryTests
         Assert.Empty(ItemVersions.Notes(Read(null, version), version with { AsksPassword = false }, Vault, [other]));
     }
 
+    // A value refused before is in no list of what waits.
+    [Fact]
+    public void TheQuestionSaysWhenThisComputersCopyIsNotTheVaults()
+    {
+        var version = Version("""{"name":"Prod","host":"db.old"}""", TeamItemKind.Connection);
+        var read = new ItemHistoryRead(
+            new ItemHistory(Item(TeamItemKind.Connection, """{"name":"Prod","host":"db.new"}"""), false, [version]),
+            Item(TeamItemKind.Connection, """{"name":"Prod","host":"db.old"}"""));
+
+        Assert.Equal([RestoreNote.AnswersReview], ItemVersions.Notes(read, version, Vault, []));
+        Assert.Empty(ItemVersions.Notes(read with { Local = read.History.Current }, version, Vault, []));
+    }
+
     [Theory]
     [InlineData("""{"name":" Orders "}""", "Orders")]
     [InlineData("""{"name":""}""", null)]
     [InlineData("not json", null)]
+    [InlineData("""{"name":"Ana\nProd"}""", "Ana<U+000A>Prod")]
     public void ADeletedItemIsCalledByItsLastName(string fields, string? expected) =>
         Assert.Equal(expected, ItemVersions.Name(Item(TeamItemKind.Query, fields)));
+
+    [Fact]
+    public void ALongNameIsCutShort() =>
+        Assert.Equal(new string('a', 80) + "...", SyncApprovalItems.Title(new string('a', 81)));
+
+    private static ItemHistoryRead Shown => new(new ItemHistory(null, false, []), null);
 
     private static IReadOnlyList<ApprovalRow> Rows(ItemHistoryRead read, ItemVersion version) =>
         ItemVersions.Rows(read, version.Item!, Lookup, _ => null);

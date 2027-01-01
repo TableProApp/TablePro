@@ -29,13 +29,14 @@ internal static class ItemHistoryDialogs
         ArgumentNullException.ThrowIfNull(item);
         var library = workbench.TeamLibrary;
         var destination = library.Destination(vault);
+        var shownName = ItemHistoryText.Name(name);
         Func<Task<Said>>? work = null;
         ItemHistoryRead? read = null;
-        Said? said = null;
+        List<Said> said = [];
         var picked = 0;
-        while (workbench.SignInSession == destination.Session)
+        while (workbench.SignInSession == destination.Session && library.Team(vault) is not null)
         {
-            var dialog = Dialog(owner, "ItemHistoryDialog", Strings.Format("HistoryTitle", name));
+            var dialog = Dialog(owner, "ItemHistoryDialog", Strings.Format("HistoryTitle", shownName));
             var body = new StackPanel { Spacing = 12, Width = Width };
             dialog.Content = Scroller(body);
             var step = HistoryStep.None;
@@ -43,7 +44,11 @@ internal static class ItemHistoryDialogs
             void Draw()
             {
                 body.Children.Clear();
-                Say(body, said, shell, dialog, chosen => step = chosen);
+                foreach (var each in said)
+                {
+                    Say(body, each, shell, dialog, chosen => step = chosen);
+                }
+
                 var access = library.HistoryOf(vault);
                 dialog.PrimaryButtonText = string.Empty;
                 dialog.SecondaryButtonText = access is { CanClear: true } && read is { History.Versions.Count: > 0 }
@@ -51,7 +56,7 @@ internal static class ItemHistoryDialogs
                     : string.Empty;
                 if (access is null || read is not { } shown)
                 {
-                    if (said is null)
+                    if (said.Count == 0)
                     {
                         body.Children.Add(KeyDialogs.Paragraph(Strings.Get("HistoryNotFound")));
                     }
@@ -59,7 +64,7 @@ internal static class ItemHistoryDialogs
                     return;
                 }
 
-                body.Children.Add(KeyDialogs.Paragraph(Strings.Format("HistoryExplain", library.TeamName(vault) ?? string.Empty)));
+                body.Children.Add(KeyDialogs.Paragraph(Strings.Format("HistoryExplain", VaultName(workbench, vault))));
                 if (shown.History.Versions.Count == 0)
                 {
                     body.Children.Add(KeyDialogs.Paragraph(Strings.Get("HistoryNoVersions")));
@@ -94,10 +99,10 @@ internal static class ItemHistoryDialogs
                 if (work is { } run)
                 {
                     work = null;
-                    said = await run().ConfigureAwait(true);
+                    said = [await run().ConfigureAwait(true)];
                 }
 
-                if (said?.Step == HistoryStep.AccessAgain)
+                if (said.Any(each => each.Step == HistoryStep.AccessAgain))
                 {
                     await library.RefreshAsync().ConfigureAwait(true);
                 }
@@ -110,8 +115,15 @@ internal static class ItemHistoryDialogs
 
                 if (failure is not null)
                 {
-                    said = new Said(ItemHistoryText.Failure(failure), InfoBarSeverity.Error, ItemVersions.Next(failure.Code));
-                    if (said.Step == HistoryStep.AccessAgain)
+                    // Beside what the restore or the clearing said, which holds whether the list loads again or not.
+                    var missed = new Said(
+                        ItemHistoryText.Failure(failure), InfoBarSeverity.Error, ItemVersions.Next(failure.Code));
+                    if (said.TrueForAll(each => each.Text != missed.Text))
+                    {
+                        said.Add(missed);
+                    }
+
+                    if (missed.Step == HistoryStep.AccessAgain)
                     {
                         await library.RefreshAsync().ConfigureAwait(true);
                     }
@@ -133,7 +145,7 @@ internal static class ItemHistoryDialogs
             }
 
             ContentDialogResult answer;
-            using (new KeyDialogs.SessionGuard(workbench, dialog))
+            using (new KeyDialogs.SessionGuard(workbench, dialog, vault))
             {
                 answer = await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
             }
@@ -143,17 +155,18 @@ internal static class ItemHistoryDialogs
                 return;
             }
 
-            said = null;
+            said = [];
             if (answer == ContentDialogResult.Primary && read is { } from && from.History.Versions[picked] is { Item: not null } version)
             {
-                if (await AskToRestoreAsync(owner, workbench, vault, name, from, version).ConfigureAwait(true))
+                if (await AskToRestoreAsync(owner, workbench, vault, shownName, from, version).ConfigureAwait(true))
                 {
-                    work = () => RestoreAsync(library, destination, item, version);
+                    work = () => RestoreAsync(library, destination, item, from, version);
                 }
             }
             else if (answer == ContentDialogResult.Secondary && read is not null)
             {
-                if (await AskToClearAsync(owner, workbench, vault, item.Kind, name, read.History.Current is null).ConfigureAwait(true))
+                var isDeleted = read.History.Current is null;
+                if (await AskToClearAsync(owner, workbench, vault, item.Kind, shownName, isDeleted).ConfigureAwait(true))
                 {
                     work = () => ClearAsync(library, destination, item);
                 }
@@ -175,11 +188,16 @@ internal static class ItemHistoryDialogs
         var library = workbench.TeamLibrary;
         var destination = library.Destination(vault);
         var picked = 0;
-        while (workbench.SignInSession == destination.Session && library.HistoryOf(vault) is not null)
+        while (true)
         {
             var (items, failure) = await library.ReadDeletedItemsAsync(destination).ConfigureAwait(true);
+            if (workbench.SignInSession != destination.Session || library.Team(vault) is null)
+            {
+                return;
+            }
+
             var dialog = Dialog(
-                owner, "DeletedItemsDialog", Strings.Format("HistoryDeletedTitle", library.TeamName(vault) ?? string.Empty));
+                owner, "DeletedItemsDialog", Strings.Format("HistoryDeletedTitle", VaultName(workbench, vault)));
             var body = new StackPanel { Spacing = 12, Width = Width };
             var list = new ListView { SelectionMode = ListViewSelectionMode.Single };
             if (failure is not null)
@@ -212,7 +230,7 @@ internal static class ItemHistoryDialogs
 
             dialog.Content = Scroller(body);
             ContentDialogResult answer;
-            using (new KeyDialogs.SessionGuard(workbench, dialog))
+            using (new KeyDialogs.SessionGuard(workbench, dialog, vault))
             {
                 answer = await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true);
             }
@@ -233,13 +251,15 @@ internal static class ItemHistoryDialogs
         ArgumentNullException.ThrowIfNull(workbench);
         var library = workbench.TeamLibrary;
         var destination = library.Destination(vault);
-        var name = library.TeamName(vault) ?? string.Empty;
+        var name = VaultName(workbench, vault);
         if (!await KeyDialogs.ConfirmAsync(
             owner,
-            Strings.Format("HistoryClearTitle", name),
+            Strings.Format("HistoryClearVaultTitle", name),
             Strings.Format("HistoryClearVaultMessage", name),
             Strings.Get("HistoryClear"),
-            "ClearVaultHistoryDialog").ConfigureAwait(true))
+            "ClearVaultHistoryDialog",
+            workbench,
+            vault).ConfigureAwait(true) || workbench.SignInSession != destination.Session)
         {
             return;
         }
@@ -248,6 +268,11 @@ internal static class ItemHistoryDialogs
         if (said.Step == HistoryStep.AccessAgain)
         {
             await library.RefreshAsync().ConfigureAwait(true);
+        }
+
+        if (workbench.SignInSession != destination.Session)
+        {
+            return;
         }
 
         var dialog = Dialog(owner, "VaultHistoryClearedDialog", name);
@@ -296,9 +321,11 @@ internal static class ItemHistoryDialogs
         TeamLibraryModel library,
         TeamDestination vault,
         TeamItemRef item,
+        ItemHistoryRead shown,
         ItemVersion version)
     {
-        var (outcome, refused) = await library.RestoreVersionAsync(vault, item, version.Digest ?? string.Empty).ConfigureAwait(true);
+        var (outcome, refused) = await library.RestoreVersionAsync(
+            vault, item, shown, version.Digest ?? string.Empty).ConfigureAwait(true);
         var step = ItemVersions.Next(outcome, refused);
         if (refused is not null)
         {
@@ -336,7 +363,7 @@ internal static class ItemHistoryDialogs
         var body = new StackPanel { Spacing = 12, Width = Width };
         body.Children.Add(KeyDialogs.Paragraph(Strings.Format(
             read.History.Current is null ? "HistoryRestoreDeletedMessage" : "HistoryRestoreMessage",
-            workbench.TeamLibrary.TeamName(vault) ?? string.Empty)));
+            VaultName(workbench, vault))));
         foreach (var note in ItemVersions.Notes(read, version, vault, workbench.Approvals.Records))
         {
             body.Children.Add(KeyDialogs.Paragraph(ItemHistoryText.Note(note)));
@@ -344,11 +371,11 @@ internal static class ItemHistoryDialogs
 
         if (version.Item is { Kind: TeamItemKind.Connection })
         {
-            AddDetails(body, workbench, vault, read, version);
+            AddDetails(body, workbench, vault, read, version, wholeAddress: true);
         }
 
         dialog.Content = Scroller(body);
-        using var guard = new KeyDialogs.SessionGuard(workbench, dialog);
+        using var guard = new KeyDialogs.SessionGuard(workbench, dialog, vault);
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
@@ -362,11 +389,16 @@ internal static class ItemHistoryDialogs
             owner,
             Strings.Format("HistoryClearTitle", name),
             Strings.Sentences(
-                Strings.Format("HistoryClearMessage", workbench.TeamLibrary.TeamName(vault) ?? string.Empty),
+                Strings.Format("HistoryClearMessage", VaultName(workbench, vault)),
                 Strings.Get(isDeleted ? "HistoryClearDeleted" : "HistoryClearStays"),
-                kind == TeamItemKind.Query ? Strings.Get("HistoryClearPassword") : null),
+                kind == TeamItemKind.Folder ? null : Strings.Get("HistoryClearPassword_" + kind)),
             Strings.Get("HistoryClear"),
-            "ClearHistoryDialog");
+            "ClearHistoryDialog",
+            workbench,
+            vault);
+
+    private static string VaultName(Workbench workbench, string vault) =>
+        ItemHistoryText.Vault(workbench.TeamLibrary.TeamName(vault));
 
     // True when the history shows again afterwards.
     private static async Task<bool> FollowAsync(HistoryStep step, FrameworkElement owner, Workbench workbench, IShell? shell)
@@ -398,13 +430,8 @@ internal static class ItemHistoryDialogs
         }
     }
 
-    private static void Say(StackPanel body, Said? said, IShell? shell, ContentDialog dialog, Action<HistoryStep> choose)
+    private static void Say(StackPanel body, Said said, IShell? shell, ContentDialog dialog, Action<HistoryStep> choose)
     {
-        if (said is null)
-        {
-            return;
-        }
-
         var bar = new InfoBar { Message = said.Text, Severity = said.Severity, IsClosable = false, IsOpen = true };
         AutomationProperties.SetAutomationId(bar, "HistoryAnswer");
         if (StepButton(said.Step, shell) is { } text)
@@ -464,7 +491,8 @@ internal static class ItemHistoryDialogs
         Workbench workbench,
         string vault,
         ItemHistoryRead read,
-        ItemVersion version)
+        ItemVersion version,
+        bool wholeAddress = false)
     {
         if (version.Item is not { } item)
         {
@@ -472,7 +500,8 @@ internal static class ItemHistoryDialogs
             return;
         }
 
-        var rows = ItemVersions.Rows(read, item, TeamDialogs.Lookup(workbench), named => NameOf(workbench, vault, named));
+        var rows = ItemVersions.Rows(
+            read, item, TeamDialogs.Lookup(workbench), named => NameOf(workbench, vault, named), wholeAddress);
         if (rows.Count == 0)
         {
             body.Children.Add(KeyDialogs.Paragraph(Strings.Get("HistoryNothingChanges")));
@@ -480,7 +509,9 @@ internal static class ItemHistoryDialogs
         }
 
         body.Children.Add(KeyDialogs.Heading(Strings.Get(
-            ItemVersions.ShowsWhole(read, item) ? "HistoryWholeHeading" : "HistoryChangesHeading")));
+            ItemVersions.ShowsWhole(read, item) ? "HistoryWholeHeading"
+            : wholeAddress ? "HistoryAddressHeading"
+            : "HistoryChangesHeading")));
         foreach (var row in rows)
         {
             body.Children.Add(SyncApprovalsView.Field(ItemHistoryText.Row(row)));

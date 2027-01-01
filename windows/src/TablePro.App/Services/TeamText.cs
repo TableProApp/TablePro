@@ -104,7 +104,7 @@ internal static class TeamText
     // A field's label where this app names it; the key as the record holds it otherwise.
     public static string Field(string field) => Strings.Get("TeamField_" + field) is { Length: > 0 } label
         ? label
-        : field;
+        : SyncApprovalItems.Visible(field);
 
     public static string Value(string? value) => value switch
     {

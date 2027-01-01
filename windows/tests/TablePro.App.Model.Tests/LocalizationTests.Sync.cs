@@ -220,6 +220,7 @@ public sealed partial class LocalizationTests
     {
         var names = Enum.GetValues<RestoreNote>().Select(note => "HistoryNote_" + note)
             .Concat(Enum.GetValues<TeamItemKind>().Select(kind => "HistoryKind_" + kind))
+            .Concat(new[] { TeamItemKind.Query, TeamItemKind.Connection }.Select(kind => "HistoryClearPassword_" + kind))
             .Concat(new[] { ItemVersionState.Deleted, ItemVersionState.Unreadable }
                 .SelectMany(state => new[] { "HistoryState_" + state, "HistoryDetail_" + state }));
 
