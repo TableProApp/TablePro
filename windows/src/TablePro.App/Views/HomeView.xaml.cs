@@ -661,7 +661,7 @@ public sealed partial class HomeView : UserControl
         else if (item.Node.TeamNotice is { } notice)
         {
             e.Handled = true;
-            _ = RunNoticeAsync(notice.Notice);
+            _ = RunNoticeAsync(notice);
         }
     }
 
@@ -685,7 +685,7 @@ public sealed partial class HomeView : UserControl
                 break;
             case VirtualKey.Enter when !Selecting && item.Node.TeamNotice is { } notice:
                 e.Handled = true;
-                await RunNoticeAsync(notice.Notice).ConfigureAwait(true);
+                await RunNoticeAsync(notice).ConfigureAwait(true);
                 break;
             case VirtualKey.F2 when item.CanRename:
                 e.Handled = true;
@@ -813,7 +813,7 @@ public sealed partial class HomeView : UserControl
         {
             var run = new MenuFlyoutItem { Text = act };
             AutomationProperties.SetAutomationId(run, "MenuTeamNotice");
-            run.Click += async (_, _) => await RunNoticeAsync(notice.Notice).ConfigureAwait(true);
+            run.Click += async (_, _) => await RunNoticeAsync(notice).ConfigureAwait(true);
             menu.Items.Add(run);
         }
         else if (item.Node.Group is { } group)
@@ -898,15 +898,19 @@ public sealed partial class HomeView : UserControl
         ]
         : [];
 
-    private async Task RunNoticeAsync(TeamLibraryNotice notice)
+    private async Task RunNoticeAsync(TeamNoticeRow notice)
     {
-        switch (TeamLibraryNotices.ActionOf(notice))
+        switch (TeamLibraryNotices.ActionOf(notice.Notice))
         {
             case TeamLibraryNoticeAction.ShowWords:
                 await TeamDialogs.OwnWordsAsync(this, _workbench).ConfigureAwait(true);
                 break;
             case TeamLibraryNoticeAction.OpenAccountKeys:
                 _shell.ShowAccountKeys();
+                break;
+            // The vault's page says what its key needs, and holds the button.
+            case TeamLibraryNoticeAction.OpenTeamKeys when _workbench.VaultOf(notice.Team) is { } team:
+                _shell.ShowVault(team, notice.Team);
                 break;
             case TeamLibraryNoticeAction.OpenTeamKeys:
                 _shell.ShowTeamKeys();

@@ -130,6 +130,47 @@ public sealed class VaultPageTests
     }
 
     [Fact]
+    public async Task NewsThatComesDuringAFlowIsReadOnceItEnds()
+    {
+        _calls.VaultKey = new VaultKey.KeysChanged(Ben);
+        var page = await OpenAsync(Vault(more: Member(Ben, TeamRole.Editor)));
+        Assert.True(page.MustCompare("ben"));
+        var words = new TaskCompletionSource();
+
+        var flow = page.RunFlowAsync(() => words.Task);
+        _calls.VaultKey = new VaultKey.Held(null);
+        var before = _calls.Calls.Count;
+        await page.FollowChangeAsync();
+        await page.FollowChangeAsync();
+        Assert.True(page.InFlow);
+        Assert.Equal(before, _calls.Calls.Count);
+
+        words.SetResult();
+        await flow;
+
+        Assert.False(page.InFlow || page.MustCompare("ben"));
+        Assert.Single(_calls.Calls.Skip(before), call => call == $"vault-key {Shop}");
+    }
+
+    [Fact]
+    public async Task AFlowThatReadTheVaultAfterTheNewsReadsItNoSecondTime()
+    {
+        var page = await OpenAsync(Vault());
+        var before = _calls.Calls.Count;
+
+        await page.RunFlowAsync(async () =>
+        {
+            await page.FollowChangeAsync();
+            await page.LoadAsync();
+        });
+        Assert.Single(_calls.Calls.Skip(before), call => call == $"vault-key {Shop}");
+
+        before = _calls.Calls.Count;
+        await page.RunFlowAsync(() => Task.CompletedTask);
+        Assert.Equal(before, _calls.Calls.Count);
+    }
+
+    [Fact]
     public async Task ANameIsTrimmedAndHasItsLimit()
     {
         var page = await OpenAsync(Vault());
@@ -198,6 +239,21 @@ public sealed class VaultPageTests
 
         Assert.True(page.IsGone);
         Assert.Equal([$"remove-person {Shop} me True"], Changes);
+    }
+
+    [Fact]
+    public async Task TheTitleTellsTwoVaultsOfOneNameApart()
+    {
+        var page = await OpenAsync(Vault(TeamRole.Owner, canDelete: true));
+        Assert.Equal("Shop", page.Title);
+
+        _calls.Vaults = List(Vault(id: "team_a"), Vault(TeamRole.Owner, canDelete: true));
+        await page.LoadAsync();
+        Assert.Equal("Shop (2)", page.Title);
+
+        _calls.Vaults = List(Vault(TeamRole.Owner, canDelete: true));
+        await page.LoadAsync();
+        Assert.Equal("Shop", page.Title);
     }
 
     [Fact]
@@ -284,7 +340,7 @@ public sealed class VaultPageTests
 
         Assert.True(await page.CreateKeyAsync());
 
-        Assert.Equal(new VaultKeyAct.CompareWords("ana"), page.Note?.Act);
+        Assert.Equal(new VaultKeyAct.CompareWords(Ana), page.Note?.Act);
     }
 
     [Fact]
@@ -295,9 +351,62 @@ public sealed class VaultPageTests
 
         Assert.True(page.MustCompare("ana"));
         Assert.False(page.MustCompare("ben"));
-        Assert.Equal(new VaultKeyAct.CompareWords("ana", KeysChanged: true), page.Note?.Act);
+        Assert.Equal(new VaultKeyAct.CompareWords(Ana, KeysChanged: true), page.Note?.Act);
         // The team's list can come after the vault's, and the dialog needs the member either way.
         Assert.Equal("Ana", page.Member("ana")?.Name);
+    }
+
+    // Dan left the team, and Cleo only the vault.
+    [Theory]
+    [InlineData("dan", "VaultPersonGone_Team")]
+    [InlineData("cleo", "VaultPersonGone_Vault")]
+    public async Task SomeoneTakenOutSinceIsStillComparedAndGetsNoKey(string account, string gone)
+    {
+        var person = new VaultPerson(account, "Someone", null, false);
+        _calls.VaultKey = new VaultKey.KeysChanged(person);
+        var page = await OpenAsync(Vault());
+
+        Assert.Equal(gone, page.Note?.Lines[^1].Key);
+        var compare = await page.AskToCompareAsync(Assert.IsType<VaultKeyAct.CompareWords>(page.Note?.Act));
+
+        Assert.True(compare.NewKeys && page.MustCompare(account));
+        Assert.Equal((account, "Someone"), (compare.Person.Account, compare.Person.Name));
+        Assert.Equal(gone, compare.Gone?.Key);
+
+        Assert.True(await page.Keys!.AcceptKeyChangeAsync(compare.Person, "new-ik", compared: true, gone: true));
+        Assert.Contains($"accept change {account} new-ik True as Someone", _calls.Calls);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("confirm", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCoreSaysWhetherSomeoneTakenOutHasNewKeysToCompare(bool offered)
+    {
+        var dan = new VaultPerson("dan", null, null, false);
+        var words = new KeyFingerprint("ik", ["a"], "qr");
+        _calls.KeyChange = offered ? new KeyChange("dan", words, words, "new-ik") : null;
+        _calls.VaultKey = new VaultKey.Held(new VaultKeyEnd.SettleAlert(dan));
+        var page = await OpenAsync(Vault());
+
+        // Nobody can take out someone who is gone.
+        Assert.DoesNotContain("VaultEnd_NeverMatchRemove", page.Note!.Lines.Select(line => line.Key));
+        var compare = await page.AskToCompareAsync(Assert.IsType<VaultKeyAct.CompareWords>(page.Note.Act));
+
+        Assert.Equal(offered, compare.NewKeys);
+        Assert.Equal(offered ? MemberKeyStatus.Alert : MemberKeyStatus.WordsDiffer, compare.Person.Status);
+    }
+
+    [Fact]
+    public async Task WhoeverIsStillInTheVaultIsNotSaidToBeGone()
+    {
+        _calls.VaultKey = new VaultKey.KeysChanged(Ben);
+        var page = await OpenAsync(Vault(more: Member(Ben, TeamRole.Editor)));
+
+        Assert.Null((await page.AskToCompareAsync(new VaultKeyAct.CompareWords(Ben, KeysChanged: true))).Gone);
+        Assert.Equal("VaultKey_NewestWaits", page.Note?.Lines[^1].Key);
+        Assert.Null(page.Absence(Ana));
+        Assert.Null(page.Absence(Me));
     }
 
     [Fact]
@@ -328,11 +437,91 @@ public sealed class VaultPageTests
     public async Task AFirstVaultsKeyIsItsTeams()
     {
         _calls.VaultKey = null;
-        _calls.Keys = _calls.Keys! with { Version = null };
+        _calls.Keys = _calls.Keys! with { Holder = false };
         var page = await OpenAsync(Vault(id: Team, name: "Everyone"));
 
         Assert.Equal("VaultKey_FirstClosed", page.Note?.Lines[0].Key);
         Assert.Equal(new VaultWord.Text("Acme"), page.Note?.Lines[0].Words[0]);
+    }
+
+    [Theory]
+    [InlineData(TeamRole.Owner, "VaultKey_FirstNoKeyYou")]
+    [InlineData(TeamRole.Admin, "VaultKey_FirstNoKey")]
+    [InlineData(TeamRole.Member, "VaultKey_FirstNoKey")]
+    public async Task OnlyTheNoteSaysThatNobodyHasAFirstVaultsKey(TeamRole role, string note)
+    {
+        _calls.VaultKey = null;
+        _calls.Keys = _calls.Keys! with
+        {
+            Version = null,
+            Holder = false,
+            Members = [Unconfirmed(Me), Unconfirmed(Ben)],
+        };
+        var cleo = Member(Cleo, TeamRole.Editor, keys: false);
+        var page = await OpenAsync(Vault(role, id: Team, name: "Everyone", more: [Member(Ben, TeamRole.Editor), cleo]));
+
+        Assert.Equal(note, page.Note?.Lines[0].Key);
+        Assert.Equal(role == TeamRole.Owner, page.Note?.Act is VaultKeyAct.CreateTeamKeys);
+        Assert.All(page.Vault!.People, member => Assert.Null(page.Status(member, "Acme")));
+        Assert.Equal("VaultPerson_NoSeat", page.Status(cleo with { HasSeat = false }, "Acme")?.Key);
+    }
+
+    // The key's holders are known only to a computer that opens the vault, which reads everyone else as unconfirmed.
+    [Theory]
+    [InlineData(true, null, "VaultPerson_Unconfirmed")]
+    [InlineData(false, "VaultPerson_UnconfirmedYou", null)]
+    public async Task WhoWaitsIsSaidOnlyWhereItIsKnown(bool holder, string? me, string? ben)
+    {
+        _calls.Keys = _calls.Keys! with
+        {
+            Holder = holder,
+            Members =
+            [
+                holder ? Unconfirmed(Me) with { Status = MemberKeyStatus.Holder, Holder = true } : Unconfirmed(Me),
+                Unconfirmed(Ana) with { Holder = true },
+                Unconfirmed(Ben),
+            ],
+        };
+        var page = await OpenAsync(Vault(more: Member(Ben, TeamRole.Editor)));
+
+        Assert.Equal(me, page.Status(Member(Me, TeamRole.Admin), "Acme")?.Key);
+        Assert.Equal(ben, page.Status(Member(Ben, TeamRole.Editor), "Acme")?.Key);
+    }
+
+    [Theory]
+    [InlineData(Team)]
+    [InlineData(Shop)]
+    public async Task AnEndedPlanMakesNoFirstKey(string id)
+    {
+        _calls.VaultKey = id == Team ? null : new VaultKey.NoKey(Me);
+        _calls.Keys = _calls.Keys! with { Version = null, Holder = false };
+        var page = await OpenAsync(Vault(TeamRole.Owner, id: id), paused: true);
+
+        Assert.NotNull(page.Note);
+        Assert.Null(page.Note.Act);
+    }
+
+    private static MemberKeys Unconfirmed(VaultPerson person) => new(
+        person.Account,
+        person.Name,
+        person.Email,
+        person.IsSelf,
+        TeamRole.Admin,
+        MemberKeyStatus.AwaitingConfirmation,
+        false);
+
+    [Fact]
+    public async Task ARefusalTheNextReadGetsTooIsSaidOnce()
+    {
+        var page = await OpenAsync(Vault());
+        _calls.Fails["rename-vault"] = SyncErrors.Of("sync.server");
+        _calls.Fails["vaults"] = SyncErrors.Of("sync.server");
+
+        await page.RenameAsync("Store");
+
+        Assert.Equal("sync.server", page.Failure?.Error.Code);
+        Assert.Equal("sync.server", page.LoadFailure?.Code);
+        Assert.Null(page.ShownLoadFailure);
     }
 
     [Fact]

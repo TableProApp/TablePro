@@ -2,6 +2,16 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
+// What someone who was taken out is no longer in.
+public enum VaultAbsence
+{
+    Vault,
+    Team,
+}
+
+// The words a key waits for. NewKeys: the person compares keys on offer, not the ones known here.
+public sealed record VaultComparison(MemberKeys Person, bool NewKeys, VaultLine? Gone);
+
 public static class VaultPeople
 {
     // Null when neither the name nor the email is known here: an older server tells them only to the team's managers.
@@ -23,16 +33,17 @@ public static class VaultPeople
     public static MemberKeys Keys(VaultMember member)
     {
         ArgumentNullException.ThrowIfNull(member);
-        var person = member.Person;
-        return new MemberKeys(
-            person.Account,
-            person.Name,
-            person.Email,
-            person.IsSelf,
-            member.Role,
-            MemberKeyStatus.AwaitingConfirmation,
-            false);
+        return Keys(member.Person, member.Role, MemberKeyStatus.AwaitingConfirmation);
     }
+
+    public static MemberKeys Keys(VaultPerson person, TeamRole role, MemberKeyStatus status)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        return new MemberKeys(person.Account, person.Name, person.Email, person.IsSelf, role, status, false);
+    }
+
+    public static VaultLine Gone(VaultPerson person, VaultAbsence absence) =>
+        new("VaultPersonGone_" + absence, new VaultWord.Person(person));
 
     // Null for someone who opens the vault: only what is in the way is said.
     public static VaultLine? Status(VaultMember member, MemberKeyStatus? keys, string team)

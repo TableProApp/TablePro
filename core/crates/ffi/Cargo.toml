@@ -18,12 +18,9 @@ engines = [
     "cassandra",
     "clickhouse",
     "duckdb",
-    "elasticsearch",
     "etcd",
-    "hana",
     "influxdb",
     "kafka",
-    "kingbasees",
     "libsql",
     "memcached",
     "mongodb",
@@ -34,24 +31,28 @@ engines = [
     "qdrant",
     "redis",
     "sqlite",
-    "starrocks",
     "surrealdb",
     "trino",
     "typesense",
     "weaviate",
 ]
-# The engines the release can't validate: the cloud ones no one here can open without a live account, and Neo4j, a
-# scaffold that can't connect until the core gains a graph model (core ADR 0165). Off by default so the release ships
-# only what it can validate; CI builds and tests the FFI with this on so the crates and their wiring cannot rot.
+# The engines the release can't validate (core ADR 0165): the cloud ones no one here can open without a live account,
+# Neo4j, a scaffold that can't connect until the core gains a graph model, and Elasticsearch, SAP HANA, KingbaseES and
+# StarRocks, which no one has run against a real server yet. Off by default so the release ships only what it can
+# validate; CI builds and tests the FFI with this on so the crates and their wiring cannot rot.
 engines-unvalidated = [
     "bigquery",
     "bigtable",
     "cloudflared1",
     "cloudflarer2sql",
+    "elasticsearch",
     "firestore",
+    "hana",
+    "kingbasees",
     "neo4j",
     "snowflake",
     "spanner",
+    "starrocks",
 ]
 # One feature per engine, for an app that links only some, as Android does.
 bigquery = ["dep:tablepro-driver-bigquery"]

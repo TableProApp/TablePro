@@ -20,12 +20,33 @@ public sealed class SyncApprovalItemsTests
 
     private static readonly DatabaseEngine Sqlite = new("sqlite", "SQLite", DataModel.Relational, null, ["sqlite"]);
 
-    private static readonly ApprovalLookup Lookup = new(
-        type => new[] { Postgres, SqlServer, Sqlite }.FirstOrDefault(engine =>
-            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
+    private static readonly DatabaseEngine LibSql = new("libsql", "libSQL", DataModel.Relational, 8080, [])
+    {
+        SupportedTlsModes = [TlsMode.Disable, TlsMode.Require, TlsMode.VerifyFull],
+    };
 
-    private static readonly FieldApproval StillPostgres = Field("/type", "\"PostgreSQL\"", "\"PostgreSQL\"");
+    private static readonly DatabaseEngine TlsOnly = new("tlsonly", "TLS only", DataModel.Relational, 443, [])
+    {
+        SupportedTlsModes = [TlsMode.VerifyFull],
+    };
+
+    private static readonly DatabaseEngine DuckDb = new("duckdb", "DuckDB", DataModel.Relational, null, ["duckdb"]);
+
+    private static readonly DatabaseEngine Oracle = new("oracle", "Oracle", DataModel.Relational, 1521, []);
+
+    // The core's field trust for the fields these cases hold.
+    private static readonly ApprovalLookup Lookup = new(
+        type => new[] { Postgres, SqlServer, Sqlite, LibSql, TlsOnly, DuckDb, Oracle }.FirstOrDefault(engine =>
+            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
+        key => key is "databaseUrl" or "duckdbFilePath" or "duckdbHost" or "oracleServiceName",
+        TeamReads);
+
+    // The core's answer for the members these cases hold.
+    private static bool TeamReads(string field, string json) =>
+        field is not ("/sshProfileId" or "/sshConfig/privateKeyPath" or "/sslConfig/caCertificatePath" or "/sslConfig/serverName"
+            or "/sshConfig/jumpHosts/0/privateKeyPath" or "/sshConfig/jumpHosts/0/zone" or "/additionalFields/zoneHint")
+        && (!field.StartsWith("/additionalFields/", StringComparison.Ordinal) || json.StartsWith('"'));
 
     [Fact]
     public void AChangedTeamConnectionShowsEachValueFromThisPcsToThePulledOne()
@@ -50,12 +71,128 @@ public sealed class SyncApprovalItemsTests
             Field("/type", null, "\"PostgreSQL\""),
             Field("/host", null, "\"db.new\""),
             Field("/username", null, "\"\""),
-            Field("/sshConfig/enabled", null, "false"),
-            Field("/sshProfileId", null, "null")));
+            Field("/sshProfileId", null, "null"),
+            Field("/sslConfig/mode", null, "\"Required\"")));
 
         Assert.True(item.IsNew);
-        Assert.Equal([ApprovalLabel.Type, ApprovalLabel.Host], item.Rows.Select(row => row.Label));
+        Assert.Equal(
+            [ApprovalLabel.Type, ApprovalLabel.Host, ApprovalLabel.Encryption], item.Rows.Select(row => row.Label));
         Assert.All(item.Rows, row => Assert.Null(row.From));
+    }
+
+    // Approving applies each of them, and a newer build may use one this build doesn't.
+    [Fact]
+    public void ANewConnectionShowsEveryValueItHasWhateverItsModesSay()
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/username", null, "\"app\""),
+            Field("/authMode", null, "\"kerberos\""),
+            Field("/redisDatabase", null, "3"),
+            Field("/sshConfig/enabled", null, "false"),
+            Field("/sshConfig/host", null, "\"bastion\""),
+            Field("/sshConfig/remoteFilePath", null, "\"/srv/a.db\""),
+            Field("/sslConfig/mode", null, "\"Disabled\""),
+            Field("/sslConfig/caCertificatePath", null, "\"ca.pem\""),
+            Field("/tunnelCommand/method", null, "\"kubectl\""),
+            Field("/tunnelCommand/awsTarget", null, "\"i-0123456789abcdef0\"")));
+
+        Assert.Equal(
+            [
+                ApprovalLabel.Type, ApprovalLabel.UserName, ApprovalLabel.Authentication, ApprovalLabel.DatabaseIndex,
+                ApprovalLabel.SshTunnel, ApprovalLabel.SshHost, ApprovalLabel.RemoteFile, ApprovalLabel.TunnelMethod,
+                ApprovalLabel.SsmTarget, ApprovalLabel.Encryption, ApprovalLabel.CaCertificate,
+            ],
+            item.Rows.Select(row => row.Label));
+    }
+
+    [Fact]
+    public void AConnectionThatChangesItsTypeShowsEveryOtherChange()
+    {
+        var item = Item(Record(
+            "moved",
+            newRecord: false,
+            Field("/type", "\"PostgreSQL\"", "\"libSQL\""),
+            Driver("databaseUrl", null, "libsql://shop.example.com"),
+            Field("/redisDatabase", "0", "3")));
+
+        Assert.Equal(["type", "redis_database", "databaseUrl"], item.Rows.Select(row => row.Key));
+    }
+
+    [Theory]
+    [InlineData("PostgreSQL", null, true)]
+    [InlineData("An engine to come", null, true)]
+    [InlineData("libSQL", "http://shop.example.com", true)]
+    [InlineData("Turso", "http://shop.example.com", true)]
+    [InlineData("libSQL", "libsql://shop.example.com", false)]
+    [InlineData("libSQL", null, false)]
+    [InlineData("SQLite", null, false)]
+    [InlineData("TLS only", null, false)]
+    public void ANewConnectionWithoutTlsSaysSo(string type, string? url, bool says)
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, $"\"{type}\""),
+            Driver("databaseUrl", null, url)));
+
+        var off = item.Rows.Where(row => row.Label == ApprovalLabel.Encryption).ToList();
+        Assert.Equal(says ? 1 : 0, off.Count);
+        Assert.All(off, row => Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), row.To));
+    }
+
+    [Theory]
+    [InlineData("/sslConfigNote", true)]
+    [InlineData("/sslConfig/serverName", false)]
+    public void OnlyAMemberOfTheTlsSettingsSpeaksForThem(string field, bool says)
+    {
+        var item = Item(Record("new", newRecord: true, Field("/type", null, "\"PostgreSQL\""), Field(field, null, "\"x\"")));
+
+        Assert.Equal(
+            new ApprovalValue.Word(says ? ApprovalWord.TlsDisable : ApprovalWord.TlsVerifyFull),
+            Row(item, ApprovalLabel.Encryption).To);
+    }
+
+    [Theory]
+    [InlineData("PostgreSQL", true)]
+    [InlineData("SQLite", false)]
+    public void TlsSettingsWithoutAModeReadAsFullVerification(string type, bool says)
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, $"\"{type}\""),
+            Field("/sslConfig/mode", null, "5")));
+
+        Assert.Equal(says, Row(item, ApprovalLabel.Encryption).To == new ApprovalValue.Word(ApprovalWord.TlsVerifyFull));
+    }
+
+    // The URL decides, so the mode beside it would promise a check nobody makes.
+    [Fact]
+    public void ALibSqlUrlWithoutTlsOverridesTheModeInTheReview()
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"libSQL\""),
+            Field("/sslConfig/mode", null, "\"Verify Identity\""),
+            Driver("databaseUrl", null, "http://shop.example.com")));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), Row(item, ApprovalLabel.Encryption).To);
+    }
+
+    [Fact]
+    public void ALibSqlServerBehindATunnelWithoutTlsSaysSo()
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"libSQL\""),
+            Field("/sshConfig/enabled", null, "true")));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), Row(item, ApprovalLabel.Encryption).To);
     }
 
     [Fact]
@@ -64,8 +201,6 @@ public sealed class SyncApprovalItemsTests
         var item = Item(Record(
             "team-row",
             newRecord: false,
-            StillPostgres,
-            Field("/sshConfig/enabled", "true", "true"),
             Field("/sshConfig/host", "\"bastion\"", "\"jump\""),
             Field("/sslConfig/caCertificatePath", "\"a.pem\"", "\"b.pem\"")));
 
@@ -74,27 +209,24 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void ASqlServerSignInReadsInTheFormsWordsAndNoOtherEngineShowsIt()
+    public void ASqlServerSignInReadsInTheFormsWords()
     {
         FieldApproval[] signIn =
         [
             Field(
                 "/additionalFields/mssqlAuthMethod",
-                "{\"id\":\"mssqlAuthMethod\",\"value\":\"sql\"}",
-                "{\"id\":\"mssqlAuthMethod\",\"value\":\"entra\"}"),
-            Field("/additionalFields/entraSignIn", null, "{\"id\":\"entraSignIn\",\"value\":\"token\"}"),
+                "\"sql\"",
+                "\"entra\""),
+            Driver("entraSignIn", null, "token"),
         ];
 
-        var shown = Item(Record(
-            "orders", newRecord: false, [Field("/type", "\"SQL Server\"", "\"SQL Server\""), .. signIn]));
-        var other = Item(Record("shop", newRecord: false, [StillPostgres, .. signIn]));
+        var shown = Item(Record("orders", newRecord: false, signIn));
 
         var method = Row(shown, ApprovalLabel.Authentication);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthPassword), method.From);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthEntraId), method.To);
         Assert.Equal(
             new ApprovalValue.Word(ApprovalWord.EntraAccessToken), Row(shown, ApprovalLabel.EntraSignIn).To);
-        Assert.Empty(other.Rows);
     }
 
     [Theory]
@@ -120,74 +252,64 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void AFileEngineShowsItsFileAndNoServerRows()
+    public void AFileEnginesDatabaseIsItsFile()
     {
         var item = Item(Record(
             "file",
-            newRecord: false,
-            Field("/type", "\"SQLite\"", "\"SQLite\""),
-            Field("/host", "\"a\"", "\"b\""),
-            Field("/database", "\"C:\\\\a.db\"", "\"C:\\\\b.db\""),
-            Field("/sshConfig/host", "\"a\"", "\"b\""),
-            Field("/sslConfig/mode", "\"Disabled\"", "\"Required\"")));
+            newRecord: true,
+            Field("/type", null, "\"SQLite\""),
+            Field("/host", null, "\"b\""),
+            Field("/database", null, "\"C:\\\\b.db\"")));
 
-        var row = Assert.Single(item.Rows, row => row.Label != ApprovalLabel.Type);
-        Assert.Equal(ApprovalLabel.File, row.Label);
-        Assert.Equal(new ApprovalValue.Text("C:\\b.db"), row.To);
+        Assert.Equal([ApprovalLabel.Type, ApprovalLabel.Host, ApprovalLabel.File], item.Rows.Select(row => row.Label));
+        Assert.Equal(new ApprovalValue.Text("C:\\b.db"), Row(item, ApprovalLabel.File).To);
     }
 
     [Fact]
-    public void WindowsAuthenticationShowsWhereTheEngineHasItAndHidesTheUserName()
+    public void WindowsAuthenticationReadsInTheFormsWords()
     {
-        var sqlServer = Item(Record(
+        var item = Item(Record(
             "mssql",
             newRecord: false,
-            Field("/type", "\"SQL Server\"", "\"SQL Server\""),
             Field("/authMode", "\"password\"", "\"kerberos\""),
             Field("/username", "\"sa\"", "\"admin\"")));
-        var postgres = Item(Record("pg", newRecord: false, StillPostgres, Field("/authMode", "\"password\"", "\"kerberos\"")));
 
-        var auth = Assert.Single(sqlServer.Rows, row => row.Label == ApprovalLabel.Authentication);
-        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthPassword), auth.From);
-        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthWindows), auth.To);
-        Assert.DoesNotContain(sqlServer.Rows, row => row.Label == ApprovalLabel.UserName);
-        Assert.DoesNotContain(postgres.Rows, row => row.Label == ApprovalLabel.Authentication);
+        Assert.Equal([ApprovalLabel.UserName, ApprovalLabel.Authentication], item.Rows.Select(row => row.Label));
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthPassword), item.Rows[1].From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.AuthWindows), item.Rows[1].To);
     }
 
     [Fact]
-    public void TheTlsRowsFollowTheModeAsTheFormDoes()
+    public void TurningTlsOffShowsItAndTheFilesItNoLongerUses()
     {
-        var off = Item(Record(
+        var item = Item(Record(
             "shop",
             newRecord: false,
-            StillPostgres,
             Field("/sslConfig/mode", "\"Required\"", "\"Disabled\""),
-            Field("/sslConfig/caCertificatePath", null, "\"ca.pem\""),
-            Field("/sslConfig/clientCertificatePath", null, "\"client.pem\"")));
-        var verifying = Item(Record(
-            "shop",
-            newRecord: false,
-            StillPostgres,
-            Field("/sslConfig/mode", "\"Required\"", "\"Verify Identity\""),
             Field("/sslConfig/caCertificatePath", null, "\"ca.pem\""),
             Field("/sslConfig/serverName", null, "\"db.internal\"")));
 
-        var mode = Assert.Single(off.Rows);
-        Assert.Equal(ApprovalLabel.Encryption, mode.Label);
-        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsRequire), mode.From);
-        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), mode.To);
         Assert.Equal(
             [ApprovalLabel.Encryption, ApprovalLabel.CaCertificate, ApprovalLabel.CertificateHostName],
-            verifying.Rows.Select(row => row.Label));
+            item.Rows.Select(row => row.Label));
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsRequire), item.Rows[0].From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), item.Rows[0].To);
     }
 
     [Fact]
-    public void AnEngineThisBuildDoesNotHoldShowsEveryValue()
+    public void AConnectionThatLosesItsTlsReadsAsOff()
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/sslConfig/mode", "\"Required\"", null)));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), Row(item, ApprovalLabel.Encryption).To);
+    }
+
+    [Fact]
+    public void AChangedConnectionShowsEveryValue()
     {
         var item = Item(Record(
             "other",
             newRecord: false,
-            Field("/type", "\"Oracle\"", "\"Oracle\""),
             Field("/sshConfig/remoteFilePath", null, "\"/srv/a.db\""),
             Field("/networkOptions/replicaSet", null, "\"rs0\"")));
 
@@ -196,25 +318,11 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void ARemoteFileIsNeverThisPcsForAnEngineItHolds()
-    {
-        var item = Item(Record(
-            "shop",
-            newRecord: false,
-            StillPostgres,
-            Field("/sshConfig/enabled", "false", "true"),
-            Field("/sshConfig/remoteFilePath", null, "\"/srv/a.db\"")));
-
-        Assert.Equal([ApprovalLabel.SshTunnel], item.Rows.Select(row => row.Label));
-    }
-
-    [Fact]
     public void ChoicesReadInTheFormsWords()
     {
         var item = Item(Record(
             "shop",
             newRecord: false,
-            StillPostgres,
             Field("/safeModeLevel", "\"silent\"", "\"safeModeFull\""),
             Field("/aiPolicy", "\"never\"", "\"alwaysAllow\""),
             Field("/externalAccess", "\"blocked\"", "\"readWrite\""),
@@ -231,33 +339,338 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void ADriverFieldDoesNotShowForAnEngineThisPcConnectsToThroughTheCore()
+    public void DriverFieldsShowAfterTheValuesTheFormHas()
     {
-        var onlyDriverFields = Item(Record(
+        var item = Item(Record(
             "shop",
             newRecord: false,
-            StillPostgres,
-            Field("/additionalFields/usePgpass", "{\"id\":\"usePgpass\",\"value\":\"false\"}", null),
-            Field("/additionalFields/promptForPassword", "{\"id\":\"promptForPassword\",\"value\":\"\"}", null)));
-        var withHost = Item(Record(
-            "shop",
-            newRecord: false,
-            StillPostgres,
-            Field("/additionalFields/awsAuth", null, "{\"id\":\"awsAuth\",\"value\":\"profile\"}"),
+            Driver("usePgpass", "false", "true"),
+            Driver("awsAuth", null, "profile"),
             Field("/host", "\"db.local\"", "\"db.other\"")));
 
-        Assert.Empty(onlyDriverFields.Rows);
-        Assert.Equal([ApprovalLabel.Host], withHost.Rows.Select(row => row.Label));
+        Assert.Equal(["host", "usePgpass", "awsAuth"], item.Rows.Select(row => row.Key));
+        Assert.Equal(
+            (new ApprovalValue.Text("false"), new ApprovalValue.Text("true")),
+            (item.Rows[1].From, item.Rows[1].To));
+        Assert.Equal(
+            (new ApprovalValue.Word(ApprovalWord.NotSet), new ApprovalValue.Text("profile")),
+            (item.Rows[2].From, item.Rows[2].To));
     }
 
     [Fact]
-    public void ADriverFieldReadsByItsIdAndValueForAnEngineThisBuildDoesNotHold()
+    public void ALibSqlConnectionsDatabaseUrlShowsTheServerItMovesTo()
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: false,
+            Driver("databaseUrl", "libsql://shop.example.com", "https://ana:pw@other.example.net:8443/shop?authToken=t"),
+            Driver("libsqlMode", "local", "remote")));
+
+        Assert.Equal(["databaseUrl", "libsqlMode"], item.Rows.Select(row => row.Key));
+        Assert.Equal(new ApprovalValue.Text("libsql://shop.example.com"), item.Rows[0].From);
+        Assert.Equal(new ApprovalValue.Text("https://other.example.net:8443/shop"), item.Rows[0].To);
+        Assert.Equal(new ApprovalValue.Text("remote"), item.Rows[1].To);
+    }
+
+    [Theory]
+    [InlineData("libSQL", "databaseUrl", "libsql://shop.example.com")]
+    [InlineData("libSQL", "libsqlMode", "remote")]
+    [InlineData("DuckDB", "duckdbFilePath", "other.duckdb")]
+    [InlineData("DuckDB", "duckdbMode", "local")]
+    [InlineData("Oracle", "oracleServiceName", "OTHER")]
+    [InlineData("Oracle", "oracleSID", "OTHER")]
+    [InlineData("Oracle", "oracleConnectionType", "sid")]
+    [InlineData("Oracle", "oracleRole", "sysdba")]
+    [InlineData("Oracle", "oracleNetworkEncryption", "rejected")]
+    [InlineData("PostgreSQL", "usePgpass", "true")]
+    [InlineData("PostgreSQL", "awsAuth", "profile")]
+    public void ANewConnectionShowsItsDriverFields(string type, string id, string value)
+    {
+        var item = Item(Record(
+            "new", newRecord: true, Field("/type", null, $"\"{type}\""), Driver(id, null, value)));
+
+        Assert.Contains(item.Rows, row => row.Key == id);
+    }
+
+    [Fact]
+    public void ADriverFieldThatChangesOnlyInAHiddenPartSaysSo()
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: false,
+            Driver("databaseUrl", "libsql://a:1@shop.example.com", "libsql://b:2@shop.example.com")));
+
+        var row = Assert.Single(item.Rows);
+        Assert.Equal(row.From, row.To);
+        Assert.True(row.ChangedOutOfSight);
+    }
+
+    [Theory]
+    [InlineData("sales#old@2024.duckdb", "sales#new@2024.duckdb", "sales#new@2024.duckdb")]
+    [InlineData("sales.duckdb", "md:sales?motherduck_token=t", "md:sales")]
+    public void ADuckDbConnectionsFilePathShowsTheFileItOpens(string from, string to, string shown)
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: false,
+            Driver("duckdbFilePath", from, to)));
+
+        var row = Assert.Single(item.Rows);
+        Assert.Equal(ApprovalLabel.File, row.Label);
+        Assert.Equal((new ApprovalValue.Text(from), new ApprovalValue.Text(shown)), (row.From, row.To));
+    }
+
+    [Fact]
+    public void TwoFilesOfADuckDbConnectionEachNameTheirMember()
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: true,
+            Field("/type", null, "\"DuckDB\""),
+            Field("/database", null, "\"b.duckdb\""),
+            Driver("duckdbFilePath", null, "c.duckdb")));
+
+        Assert.Equal([null, "database", "duckdbFilePath"], item.Rows.Select(row => row.Member));
+    }
+
+    [Theory]
+    [InlineData("oracleConnectionType", "service", "sid", ApprovalLabel.OracleConnectionType, ApprovalWord.OracleSid)]
+    [InlineData("oracleRole", "normal", "sysdba", ApprovalLabel.OracleRole, ApprovalWord.OracleRoleSysDba)]
+    [InlineData(
+        "oracleNetworkEncryption",
+        "required",
+        "rejected",
+        ApprovalLabel.OracleNetworkEncryption,
+        ApprovalWord.OracleEncryptionRejected)]
+    public void AnOracleSettingReadsInTheFormsWords(string id, string from, string to, ApprovalLabel label, ApprovalWord word)
+    {
+        var item = Item(Record(
+            "shop", newRecord: false, Driver(id, from, to)));
+
+        Assert.Equal(new ApprovalValue.Word(word), Row(item, label).To);
+    }
+
+    [Theory]
+    [InlineData("oracleServiceName", ApprovalLabel.OracleServiceName)]
+    [InlineData("oracleSID", ApprovalLabel.OracleSid)]
+    public void AnOracleConnectionShowsTheDatabaseItMovesTo(string id, ApprovalLabel label)
+    {
+        var item = Item(Record(
+            "shop", newRecord: false, Driver(id, "ORDERS", "OTHER")));
+
+        Assert.Equal(new ApprovalValue.Text("OTHER"), Row(item, label).To);
+    }
+
+    [Fact]
+    public void EachChangedDriverFieldOfAConnectionHereShowsWhateverItsEngine()
+    {
+        string[] ids =
+        [
+            "awsEndpointUrl", "databaseUrl", "esHosts", "etcdTlsMode", "kafkaBootstrapServers", "kafkaSecurityProtocol",
+            "mongoHosts", "mongoUseSrv", "redisClusterHosts", "redisSentinelHosts", "fromANewerBuild",
+        ];
+        var item = Item(Record("shop", newRecord: false, [.. ids.Select(id => Driver(id, "a", "b"))]));
+
+        Assert.Equal(ids, item.Rows.Select(row => row.Key));
+        Assert.All(item.Rows, row => Assert.Equal(new ApprovalValue.Text("b"), row.To));
+    }
+
+    [Theory]
+    [InlineData("mongoUseSrv", "true", "true")]
+    [InlineData("poolSize", "5", "5")]
+    [InlineData("oracleRole", "{\"value\":\"sysdba\"}", "{\"value\":\"sysdba\"}")]
+    public void ADriverFieldThatIsNoTextShowsItsJsonAndThatNothingUsesIt(string id, string json, string shown)
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/additionalFields/" + id, null, json)));
+
+        var row = Assert.Single(item.Rows);
+        Assert.Equal(shown, row.To switch
+        {
+            ApprovalValue.Text text => text.Value,
+            ApprovalValue.NotRecognized other => other.Value,
+            _ => null,
+        });
+        Assert.True(row.Unused == ApprovalUnused.FromTeam || row.To is ApprovalValue.NotRecognized);
+    }
+
+    [Fact]
+    public void ADatabaseUrlThatIsNoTextDoesNotSpeakForTls()
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"libSQL\""),
+            Field("/additionalFields/databaseUrl", null, "{\"value\":\"http://shop.example.com\"}")));
+
+        Assert.DoesNotContain(item.Rows, row => row.Label == ApprovalLabel.Encryption);
+        Assert.Equal(ApprovalUnused.FromTeam, Row(item, ApprovalLabel.DatabaseUrl).Unused);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("false")]
+    [InlineData("\"true\"")]
+    public void SshSettingsOfATunnelThatIsNotOnSaySo(string? enabled)
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/sshConfig/host", null, "\"bastion\""),
+            Field("/sshConfig/enabled", null, enabled)));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Off), Row(item, ApprovalLabel.SshTunnel).To);
+        Assert.Equal(new ApprovalValue.Text("bastion"), Row(item, ApprovalLabel.SshHost).To);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("\"true\"")]
+    public void ATunnelThatIsNoLongerOnReadsAsOff(string? pulled)
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/sshConfig/enabled", "true", pulled)));
+
+        var row = Assert.Single(item.Rows);
+        Assert.Equal((new ApprovalValue.Word(ApprovalWord.On), new ApprovalValue.Word(ApprovalWord.Off)), (row.From, row.To));
+    }
+
+    [Fact]
+    public void AnSshTunnelThatIsOnAddsNoRow()
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/sshConfig/enabled", null, "true"),
+            Field("/sshConfig/host", null, "\"bastion\"")));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.On), Row(item, ApprovalLabel.SshTunnel).To);
+    }
+
+    [Fact]
+    public void APresetWithoutAMethodSaysThereIsNoTunnel()
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/tunnelCommand/awsTarget", null, "\"i-0123456789abcdef0\"")));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.None), Row(item, ApprovalLabel.TunnelMethod).To);
+    }
+
+    [Theory]
+    [InlineData("\"instance\"", null)]
+    [InlineData(null, null)]
+    [InlineData("\"fleet\"", ApprovalUnused.FromTeam)]
+    public void AnSsmPresetForATargetThisBuildDoesNotKnowSaysItIsNotUsed(string? kind, ApprovalUnused? unused)
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/tunnelCommand/method", null, "\"awsSSM\""),
+            Field("/tunnelCommand/awsTargetKind", null, kind)));
+
+        Assert.Equal(unused, Row(item, ApprovalLabel.TunnelMethod).Unused);
+    }
+
+    [Theory]
+    [InlineData("\"kubectl\"", null, "awsTargetKind awsTarget awsTagKey awsTagValue awsProfile awsRegion")]
+    [InlineData("\"awsSSM\"", null, "kubernetesResource kubernetesNamespace kubernetesContext awsTagKey awsTagValue")]
+    [InlineData("\"awsSSM\"", "\"instance\"", "kubernetesResource kubernetesNamespace kubernetesContext awsTagKey awsTagValue")]
+    [InlineData("\"awsSSM\"", "\"tag\"", "kubernetesResource kubernetesNamespace kubernetesContext awsTarget")]
+    [InlineData("\"custom\"", "\"tag\"", "")]
+    public void ATunnelSaysWhichMembersItsMethodAndTargetIgnore(string method, string? kind, string ignored)
+    {
+        string[] members =
+        [
+            "kubernetesResource", "kubernetesNamespace", "kubernetesContext", "awsTarget", "awsTagKey", "awsTagValue",
+            "awsProfile", "awsRegion",
+        ];
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            [
+                Field("/type", null, "\"PostgreSQL\""),
+                Field("/tunnelCommand/method", null, method),
+                Field("/tunnelCommand/awsTargetKind", null, kind),
+                .. members.Select(member => Field("/tunnelCommand/" + member, null, "\"x\"")),
+            ]));
+
+        var expected = ignored.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(member => member != "awsTargetKind" || kind is not null);
+        Assert.Equal(
+            expected.Order(StringComparer.Ordinal),
+            item.Rows.Where(row => row.Unused == ApprovalUnused.ByTunnel).Select(row => row.Id["/tunnelCommand/".Length..])
+                .Order(StringComparer.Ordinal));
+    }
+
+    // The record doesn't name the method or the kind, so only what changed can speak.
+    [Theory]
+    [InlineData("/tunnelCommand/awsTargetKind", "\"tag\"", ApprovalUnused.ByTunnel)]
+    [InlineData("/tunnelCommand/method", "\"kubectl\"", ApprovalUnused.ByTunnel)]
+    [InlineData("/tunnelCommand/method", "\"awsSSM\"", null)]
+    [InlineData("/host", "\"b\"", null)]
+    public void AChangedTunnelMarksOnlyWhatItsOwnChangesTellOf(string field, string pulled, ApprovalUnused? unused)
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: false,
+            Field(field, "\"a\"", pulled),
+            Field("/tunnelCommand/awsTarget", null, "\"i-0123456789abcdef0\"")));
+
+        Assert.Equal(unused, Row(item, ApprovalLabel.SsmTarget).Unused);
+    }
+
+    [Fact]
+    public void AValueNoTeamConnectionUsesSaysSo()
+    {
+        var item = Item(Record(
+            "shop",
+            newRecord: false,
+            Field("/host", "\"a\"", "\"b\""),
+            Field("/sshProfileId", null, "\"AAAAAAAA-0000-0000-0000-000000000001\""),
+            Field("/sshConfig/privateKeyPath", "\"C:/old\"", null),
+            Field("/sslConfig/caCertificatePath", null, "\"C:/ca.pem\""),
+            Driver("zoneHint", null, "eu")));
+
+        Assert.Null(Row(item, ApprovalLabel.Host).Unused);
+        Assert.All(
+            item.Rows.Where(row => row.Label != ApprovalLabel.Host),
+            row => Assert.Equal(ApprovalUnused.FromTeam, row.Unused));
+    }
+
+    [Theory]
+    [InlineData("SQLite", ApprovalUnused.ByEngine)]
+    [InlineData("PostgreSQL", null)]
+    [InlineData("An engine to come", null)]
+    public void AnEncryptionModeTheDatabaseHasNoUseForSaysSo(string type, ApprovalUnused? unused)
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, $"\"{type}\""),
+            Field("/sslConfig/mode", null, "\"Required\"")));
+
+        Assert.Equal(unused, Row(item, ApprovalLabel.Encryption).Unused);
+    }
+
+    [Fact]
+    public void ARecordThatSetsNothingShowsWhatItSent()
+    {
+        var item = Item(Record("new", newRecord: true, Field("/username", null, "\"\"")));
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Empty), Row(item, ApprovalLabel.UserName).To);
+    }
+
+    [Fact]
+    public void ADriverFieldReadsByItsId()
     {
         var item = Item(Record(
             "other",
             newRecord: false,
-            Field("/type", "\"Oracle\"", "\"Oracle\""),
-            Field("/additionalFields/authSource", "{\"id\":\"authSource\",\"value\":\"\"}", "{\"id\":\"authSource\",\"value\":\"admin\"}")));
+            Driver("authSource", "", "admin")));
 
         var row = Assert.Single(item.Rows);
         Assert.Null(row.Label);
@@ -306,6 +719,7 @@ public sealed class SyncApprovalItemsTests
         Assert.Equal([ApprovalLabel.UserName, ApprovalLabel.SshProfile], item.Rows.Select(row => row.Label));
         Assert.Equal(Row(item, ApprovalLabel.UserName).From, Row(item, ApprovalLabel.UserName).To);
         Assert.Equal(Row(item, ApprovalLabel.SshProfile).From, Row(item, ApprovalLabel.SshProfile).To);
+        Assert.True(Row(item, ApprovalLabel.SshProfile).ChangedOutOfSight);
     }
 
     [Fact]
@@ -331,6 +745,127 @@ public sealed class SyncApprovalItemsTests
         Assert.Equal(new ApprovalValue.Code("{\"caCertificatePath\":\"C:/ca.pem\",\"mode\":\"Required\"}"), Row(item, ApprovalLabel.Tls).To);
     }
 
+    // The core reads each as another value than its text says.
+    [Theory]
+    [InlineData("/safeModeLevel", "Read only")]
+    [InlineData("/aiPolicy", "Never")]
+    [InlineData("/externalAccess", "Read only")]
+    [InlineData("/authMode", "Password")]
+    [InlineData("/sshConfig/authMethod", "ssh agent")]
+    [InlineData("/sslConfig/mode", "Disabled.")]
+    [InlineData("/tunnelCommand/awsTargetKind", "Tag")]
+    public void AValueWithNoWordInAFieldThatHasThemSaysSo(string field, string value)
+    {
+        var item = Item(Record("shop", newRecord: false, Field(field, null, $"\"{value}\"")));
+
+        Assert.Equal(new ApprovalValue.NotRecognized(value), Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData("oracleNetworkEncryption", "Required")]
+    [InlineData("oracleConnectionType", "SID")]
+    [InlineData("oracleRole", "SYSDBA")]
+    [InlineData("mssqlAuthMethod", "Entra")]
+    [InlineData("entraSignIn", "Browser")]
+    public void ADriverValueWithNoWordInAFieldThatHasThemSaysSo(string id, string value)
+    {
+        var item = Item(Record("shop", newRecord: false, Driver(id, null, value)));
+
+        Assert.Equal(new ApprovalValue.NotRecognized(value), Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData("None", ApprovalWord.None)]
+    [InlineData("agent", ApprovalWord.SshAgent)]
+    [InlineData("publicKey", ApprovalWord.SshPrivateKey)]
+    public void AnSshMethodReadsAsTheCoreTakesIt(string method, ApprovalWord word)
+    {
+        var item = Item(Record("shop", newRecord: false, Field("/sshConfig/authMethod", null, $"\"{method}\"")));
+
+        Assert.Equal(new ApprovalValue.Word(word), Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData(0x200B)]
+    [InlineData(0x200C)]
+    [InlineData(0x200D)]
+    [InlineData(0x2060)]
+    [InlineData(0xFEFF)]
+    [InlineData(0x00AD)]
+    [InlineData(0x00A0)]
+    [InlineData(0x3164)]
+    [InlineData(0x2800)]
+    [InlineData(0xFE0F)]
+    public void ACharacterNobodySeesShowsItsCodePoint(int character)
+    {
+        var item = Item(Record(
+            "shop", newRecord: false, Field("/username", "\"sales\"", $"\"sales\\u{character:X4}\"")));
+
+        Assert.Equal(new ApprovalValue.Text($"sales<U+{character:X4}>"), Assert.Single(item.Rows).To);
+    }
+
+    [Fact]
+    public void AnEmojiOfSeveralCharactersStaysWholeInAName()
+    {
+        var name = "\u26A0\uFE0F \U0001F468\u200D\U0001F469\u200D\U0001F467 Prod";
+
+        Assert.Equal(name, Item(Record("name", newRecord: false, name: name)).Title);
+    }
+
+    // Two values that differ only there would read alike.
+    [Fact]
+    public void AnEmojisJoinersShowInAValue() =>
+        Assert.Equal("\u26A0<U+FE0F>", SyncApprovalItems.Visible("\u26A0\uFE0F"));
+
+    [Theory]
+    [InlineData("a^\u200Db", "a^<U+200D>b")]
+    [InlineData("a`\u200Db", "a`<U+200D>b")]
+    [InlineData("20\u00B0\u200DC", "20\u00B0<U+200D>C")]
+    [InlineData("\u00A9\uFE0F Ana", "\u00A9<U+FE0F> Ana")]
+    [InlineData("\U0001F468\u200D\u200D\U0001F469", "\U0001F468<U+200D><U+200D>\U0001F469")]
+    [InlineData("\U0001F468\u200D", "\U0001F468<U+200D>")]
+    [InlineData("\u26A0\uFE0F\uFE0F", "\u26A0\uFE0F<U+FE0F>")]
+    public void AJoinerOutsideAnEmojiShowsItsCodePointInANameToo(string name, string shown) =>
+        Assert.Equal(shown, Item(Record("name", newRecord: false, name: name)).Title);
+
+    [Theory]
+    [InlineData("/host", "\"db.\\u0435xample.com\"", "db.\u0435xample.com (db.xn--xample-2of.com)")]
+    [InlineData("/sshConfig/host", "\"b\\u00FCcher.example\"", "b\u00FCcher.example (xn--bcher-kva.example)")]
+    [InlineData("/database", "\"b\\u00FCcher\"", "b\u00FCcher")]
+    public void AServerNamedOutsideAsciiAlsoShowsTheNameItIsLookedUpBy(string field, string pulled, string shown)
+    {
+        var item = Item(Record("shop", newRecord: false, Field(field, null, pulled)));
+
+        Assert.Equal(new ApprovalValue.Text(shown), Assert.Single(item.Rows).To);
+        Assert.False(item.Rows[0].LeavesOut);
+    }
+
+    [Fact]
+    public void AnUrlNamedOutsideAsciiAlsoShowsTheNameItIsLookedUpBy()
+    {
+        var item = Item(Record(
+            "shop", newRecord: false, Driver("databaseUrl", null, "libsql://b\u00FCcher.example:8443/a")));
+
+        Assert.Equal(
+            new ApprovalValue.Text("libsql://b\u00FCcher.example:8443/a (xn--bcher-kva.example)"),
+            Assert.Single(item.Rows).To);
+    }
+
+    [Theory]
+    [InlineData("/database", "\"sales#prod\"", true)]
+    [InlineData("/database", "\"sales\"", false)]
+    [InlineData("/host", "\"ana@db.example.com\"", true)]
+    [InlineData("/networkOptions/moreHosts", "[\"a.example.com\",\"ana@b.example.com\"]", true)]
+    [InlineData("/networkOptions/moreHosts", "[\"a.example.com\"]", false)]
+    [InlineData("/sshConfig/jumpHosts", "[{\"host\":\"ana@hop.example.com\"}]", true)]
+    [InlineData("/username", "\"ana@db#1\"", false)]
+    public void ANewConnectionSaysWhenAValueShowsWithoutAPart(string field, string pulled, bool leavesOut)
+    {
+        var item = Item(Record("new", newRecord: true, Field("/type", null, "\"PostgreSQL\""), Field(field, null, pulled)));
+
+        Assert.Equal(leavesOut, item.Rows.Single(row => row.Id == field).LeavesOut);
+    }
+
     [Fact]
     public void AHiddenCharacterShowsItsCodePoint()
     {
@@ -349,7 +884,7 @@ public sealed class SyncApprovalItemsTests
             Field(
                 "/sshConfig/jumpHosts",
                 "[]",
-                "[{\"id\":\"h1\",\"host\":\"bastion\",\"port\":22,\"username\":\"ops\",\"authMethod\":\"SSH Agent\",\"zone\":\"eu\"}]")));
+                "[{\"id\":\"h1\",\"host\":\"bastion\",\"port\":22,\"username\":\"ops\",\"authMethod\":\"Password\",\"privateKeyPath\":\"~/id\",\"zone\":\"eu\"}]")));
 
         var row = Row(item, ApprovalLabel.JumpHosts);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.None), row.From);
@@ -359,8 +894,12 @@ public sealed class SyncApprovalItemsTests
                 new ApprovalMember(ApprovalLabel.UserName, "username", new ApprovalValue.Text("ops")),
                 new ApprovalMember(ApprovalLabel.Host, "host", new ApprovalValue.Text("bastion")),
                 new ApprovalMember(ApprovalLabel.Port, "port", new ApprovalValue.Text("22")),
-                new ApprovalMember(ApprovalLabel.Authentication, "authMethod", new ApprovalValue.Word(ApprovalWord.SshAgent)),
-                new ApprovalMember(null, "zone", new ApprovalValue.Text("eu")),
+                new ApprovalMember(ApprovalLabel.Authentication, "authMethod", new ApprovalValue.NotRecognized("Password")),
+                new ApprovalMember(ApprovalLabel.PrivateKey, "privateKeyPath", new ApprovalValue.Text("~/id"))
+                {
+                    Unused = ApprovalUnused.FromTeam,
+                },
+                new ApprovalMember(null, "zone", new ApprovalValue.Text("eu")) { Unused = ApprovalUnused.FromTeam },
             ],
             line);
     }
@@ -371,7 +910,6 @@ public sealed class SyncApprovalItemsTests
         var item = Item(Record(
             "other",
             newRecord: false,
-            Field("/type", "\"Oracle\"", "\"Oracle\""),
             Field("/sshConfig/totp", "1", "2"),
             Field("/sshConfig/enabled", "false", "true")));
 
@@ -397,7 +935,6 @@ public sealed class SyncApprovalItemsTests
         var item = Item(Record(
             "urls",
             newRecord: false,
-            StillPostgres,
             Field("/host", "\"db.local\"", "\"admin:s3cret@db.other\""),
             Field("/database", "\"billing\"", "\"orders?sslpassword=x\""),
             Field("/sshConfig/enabled", "true", "true"),
@@ -437,14 +974,11 @@ public sealed class SyncApprovalItemsTests
     {
         var item = Item(Record(
             "relative",
-            newRecord: false,
-            Field("/type", "\"SQLite\"", "\"SQLite\""),
-            Field("/database", "\"report#old@2024.sqlite\"", "\"report#new@2024.sqlite\"")));
+            newRecord: true,
+            Field("/type", null, "\"SQLite\""),
+            Field("/database", null, "\"report#new@2024.sqlite\"")));
 
-        var row = Row(item, ApprovalLabel.File);
-        Assert.Equal(new ApprovalValue.Text("report#old@2024.sqlite"), row.From);
-        Assert.Equal(new ApprovalValue.Text("report#new@2024.sqlite"), row.To);
-        Assert.False(row.ChangedOutOfSight);
+        Assert.Equal(new ApprovalValue.Text("report#new@2024.sqlite"), Row(item, ApprovalLabel.File).To);
     }
 
     [Fact]
@@ -465,6 +999,7 @@ public sealed class SyncApprovalItemsTests
             [
                 ApprovalLabel.Type, ApprovalLabel.TunnelMethod, ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTagKey,
                 ApprovalLabel.SsmTagValue, ApprovalLabel.AwsProfile, ApprovalLabel.AwsRegion,
+                ApprovalLabel.Encryption,
             ],
             item.Rows.Select(row => row.Label));
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelAwsSsm), Row(item, ApprovalLabel.TunnelMethod).To);
@@ -473,12 +1008,11 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void OnlyTheMembersOfThePresetsMethodShow()
+    public void AnotherTunnelMethodShowsWhatComesAndWhatGoes()
     {
         var item = Item(Record(
             "k8s",
             newRecord: false,
-            StillPostgres,
             Field("/tunnelCommand/awsTarget", "\"i-0123456789abcdef0\"", null),
             Field("/tunnelCommand/awsRegion", "\"eu-west-1\"", null),
             Field("/tunnelCommand/kubernetesContext", null, "\"prod\""),
@@ -489,7 +1023,7 @@ public sealed class SyncApprovalItemsTests
         Assert.Equal(
             [
                 ApprovalLabel.TunnelMethod, ApprovalLabel.KubernetesResource, ApprovalLabel.KubernetesNamespace,
-                ApprovalLabel.KubernetesContext,
+                ApprovalLabel.KubernetesContext, ApprovalLabel.SsmTarget, ApprovalLabel.AwsRegion,
             ],
             item.Rows.Select(row => row.Label));
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelAwsSsm), Row(item, ApprovalLabel.TunnelMethod).From);
@@ -497,12 +1031,11 @@ public sealed class SyncApprovalItemsTests
     }
 
     [Fact]
-    public void OnlyTheRowsOfTheSsmTargetKindShow()
+    public void AnotherSsmTargetKindShowsWhatComesAndWhatGoes()
     {
         var byTag = Item(Record(
             "ssm",
             newRecord: false,
-            StillPostgres,
             Field("/tunnelCommand/awsTagKey", null, "\"Role\""),
             Field("/tunnelCommand/awsTagValue", null, "\"bastion\""),
             Field("/tunnelCommand/awsTarget", "\"i-0123456789abcdef0\"", null),
@@ -510,34 +1043,36 @@ public sealed class SyncApprovalItemsTests
         var byId = Item(Record(
             "ssm",
             newRecord: false,
-            StillPostgres,
             Field("/tunnelCommand/awsTagKey", "\"Role\"", null),
             Field("/tunnelCommand/awsTarget", null, "\"mi-0123456789abcdef0\""),
             Field("/tunnelCommand/awsTargetKind", "\"tag\"", "\"instance\"")));
 
         Assert.Equal(
-            [ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTagKey, ApprovalLabel.SsmTagValue],
+            [ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTarget, ApprovalLabel.SsmTagKey, ApprovalLabel.SsmTagValue],
             byTag.Rows.Select(row => row.Label));
         Assert.Equal(
             new ApprovalValue.Word(ApprovalWord.SsmTargetInstance),
             Row(byTag, ApprovalLabel.SsmTargetKind).From);
-        Assert.Equal([ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTarget], byId.Rows.Select(row => row.Label));
+        Assert.Equal(
+            [ApprovalLabel.SsmTargetKind, ApprovalLabel.SsmTarget, ApprovalLabel.SsmTagKey],
+            byId.Rows.Select(row => row.Label));
         Assert.Equal(new ApprovalValue.Text("mi-0123456789abcdef0"), Row(byId, ApprovalLabel.SsmTarget).To);
     }
 
     [Fact]
-    public void APulledCustomCommandReadsAsNotUsedFromATeamAndShowsNoMembers()
+    public void APulledCustomCommandReadsAsNotUsedFromATeam()
     {
         var item = Item(Record(
             "legacy",
             newRecord: false,
-            StillPostgres,
             Field("/tunnelCommand/kubernetesResource", "\"service/postgres\"", "\"service/other\""),
             Field("/tunnelCommand/awsTarget", null, "\"i-0123456789abcdef0\""),
             Field("/tunnelCommand/method", "\"kubectl\"", "\"custom\"")));
 
-        var row = Assert.Single(item.Rows);
-        Assert.Equal(ApprovalLabel.TunnelMethod, row.Label);
+        Assert.Equal(
+            [ApprovalLabel.TunnelMethod, ApprovalLabel.KubernetesResource, ApprovalLabel.SsmTarget],
+            item.Rows.Select(row => row.Label));
+        var row = item.Rows[0];
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelKubectl), row.From);
         Assert.Equal(new ApprovalValue.Word(ApprovalWord.TunnelCustomNotFromTeam), row.To);
     }
@@ -548,14 +1083,12 @@ public sealed class SyncApprovalItemsTests
         var item = Item(Record(
             "newer",
             newRecord: false,
-            StillPostgres,
             Field("/tunnelCommand/gcpInstance", null, "\"db-proxy\""),
             Field("/tunnelCommand/kubernetesResource", null, "\"service/postgres\""),
             Field("/tunnelCommand/method", "\"awsSSM\"", "\"kube\\u202Ectl\"")));
 
-        var row = Assert.Single(item.Rows);
-        Assert.Equal(ApprovalLabel.TunnelMethod, row.Label);
-        Assert.Equal(new ApprovalValue.NotFromTeam("kube<U+202E>ctl"), row.To);
+        Assert.Equal(3, item.Rows.Count);
+        Assert.Equal(new ApprovalValue.NotFromTeam("kube<U+202E>ctl"), Row(item, ApprovalLabel.TunnelMethod).To);
     }
 
     [Fact]
@@ -564,7 +1097,6 @@ public sealed class SyncApprovalItemsTests
         var item = Item(Record(
             "newer",
             newRecord: false,
-            StillPostgres,
             Field("/tunnelCommand/kubernetesPort", null, "5432"),
             Field("/tunnelCommand/method", "\"awsSSM\"", "\"kubectl\"")));
 
@@ -587,6 +1119,12 @@ public sealed class SyncApprovalItemsTests
     private static ApprovalRow Row(ApprovalItem item, ApprovalLabel label) => Assert.Single(item.Rows, row => row.Label == label);
 
     private static FieldApproval Field(string field, string? current, string? pulled) => new(field, current, pulled, "f");
+
+    private static FieldApproval Driver(string id, string? current, string? pulled)
+    {
+        static string? Entry(string? value) => value is null ? null : $"\"{value}\"";
+        return Field("/additionalFields/" + id, Entry(current), Entry(pulled));
+    }
 
     [Fact]
     public void EachVaultsChangesStandUnderItsName()

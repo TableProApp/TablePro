@@ -34,6 +34,24 @@ public sealed class TeamVaultsTests
     }
 
     [Fact]
+    public async Task ATeamKeepsItsNameWhenALaterVaultIsListedFirst()
+    {
+        var later = Scope(Shop, Team, name: "Shop") with { TeamName = null };
+        var vaults = Model();
+        vaults.Follow([later, Scope(Team)]);
+        Assert.Equal([new VaultTeam(Team, "Acme")], vaults.Teams);
+
+        // Without its first vault here, the account still knows the name.
+        var account = new TeamVaultsModel(
+            () => Task.FromResult<ITeamCalls>(_calls),
+            _time,
+            () => Task.FromResult<IReadOnlyList<VaultTeam>>([new VaultTeam(Team, "Acme")]));
+        account.Follow([later]);
+        await account.ReadMembershipsAsync();
+        Assert.Equal([new VaultTeam(Team, "Acme")], account.Teams);
+    }
+
+    [Fact]
     public void ATeamOffersVaultsOnceThereIsOneToPickOrToMake()
     {
         var first = Vault(id: Team, name: "Everyone");

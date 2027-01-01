@@ -72,6 +72,34 @@ public sealed class CellValueTests
     }
 
     [Fact]
+    public void ABinaryValueDumpsAsOffsetHexAndText()
+    {
+        byte[] sample = [.. "Hello, TablePro!"u8, 0x00, 0x01, 0xff, 0x20, 0x7f, 0x7e];
+        var value = new CellValue("body", null, false, sample, sample.Length, IsDefault: false);
+
+        var (dump, cut) = value.Dump();
+
+        Assert.False(cut);
+        Assert.Equal(
+            "00000000  48 65 6c 6c 6f 2c 20 54  61 62 6c 65 50 72 6f 21  |Hello, TablePro!|\n" +
+            "00000010  00 01 ff 20 7f 7e                                 |... .~|",
+            dump);
+        Assert.Equal((string.Empty, false), new CellValue("body", null, false, Array.Empty<byte>(), 0, IsDefault: false).Dump());
+    }
+
+    [Fact]
+    public void CopyTakesTheBytesTheDumpShowsAndBothStayWithinTheirLimit()
+    {
+        var value = new CellValue("body", null, false, new byte[1024 * 1024], 1024 * 1024, IsDefault: false);
+
+        var (dump, cut) = value.Dump();
+
+        Assert.True(cut);
+        Assert.InRange(dump.Length, 1, CellValue.MaximumShownCharacters);
+        Assert.Equal(dump.Split('\n').Length * 16, (value.CopyText()!.Length - 2) / 2);
+    }
+
+    [Fact]
     public void LongTextKeepsItsStartWithoutSplittingACharacterAndHasNoJsonLayout()
     {
         var text = "[" + new string('1', CellValue.MaximumShownCharacters - 2) + "👋" + "]";

@@ -34,6 +34,7 @@ public sealed class VaultPageModel
     private readonly Func<KeysTeam, TeamKeysModel> _makeKeys;
     // A load still out when a newer one starts lands nowhere.
     private int _generation;
+    private bool _changedInFlow;
 
     public VaultPageModel(
         VaultTeam team,
@@ -81,6 +82,13 @@ public sealed class VaultPageModel
     public CoreError? LoadFailure { get; private set; }
 
     public CoreError? KeysFailure => LoadFailure is null ? Keys?.LoadFailure : null;
+
+    // A refused change reads the vault again, and the same refusal is said once.
+    public CoreError? ShownLoadFailure => (LoadFailure ?? KeysFailure) is { } load
+        && load.Code != Failure?.Error.Code && load.Code != Keys?.Failure?.Code ? load : null;
+
+    // A flow is one action with its questions and dialogs, and the page runs one at a time.
+    public bool InFlow { get; private set; }
 
     public VaultWork? Work { get; private set; }
 
@@ -142,7 +150,35 @@ public sealed class VaultPageModel
         return TakesChanges && Work is null && typed != Vault?.Name && VaultDraft.IsName(typed);
     }
 
-    public VaultKeyNote? Note
+    // What is in someone's way, null for nothing. While nobody has the key, only the note says so.
+    public VaultLine? Status(VaultMember member, string team)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        if (member.HasSeat && (Key is VaultKey.NoKey || Keys?.Status == TeamKeyStatus.NoKeys))
+        {
+            return null;
+        }
+
+        var status = Keys?.Member(member.Person.Account)?.Status;
+        if (status == MemberKeyStatus.AwaitingConfirmation && !KnowsWaits(member))
+        {
+            status = null;
+        }
+
+        return VaultPeople.Status(member, status, team);
+    }
+
+    // Everyone reads as unconfirmed to a computer that can't open the vault itself.
+    private bool KnowsWaits(VaultMember member) => member.Person.IsSelf
+        ? Keys?.Status is TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin
+        : Keys?.Snapshot is { Holder: true };
+
+    // An ended plan starts no key.
+    public VaultKeyNote? Note => KeyNote is { Act: VaultKeyAct.CreateKey or VaultKeyAct.CreateTeamKeys } note && IsPaused
+        ? note with { Act = null }
+        : KeyNote;
+
+    private VaultKeyNote? KeyNote
     {
         get
         {
@@ -151,7 +187,7 @@ public sealed class VaultPageModel
                 return null;
             }
 
-            var reader = new VaultReader(role, Owner);
+            var reader = new VaultReader(role, Owner, Absence);
             switch (Key)
             {
                 case null:
@@ -181,8 +217,99 @@ public sealed class VaultPageModel
             ? VaultPeople.Keys(member)
             : null);
 
+    // A key can wait for the words of someone who was taken out since. Null for whoever is still in the vault.
+    public VaultAbsence? Absence(VaultPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        if (person.IsSelf || Vault?.People.Any(each => each.Person.Account == person.Account) != false)
+        {
+            return null;
+        }
+
+        return _vaults.People(Team.Id).FirstOrDefault(each => each.Person.Account == person.Account) switch
+        {
+            null when KnowsPeople => VaultAbsence.Team,
+            // The owner opens every vault, listed or not.
+            { Role: TeamRole.Owner } => null,
+            _ => VaultAbsence.Vault,
+        };
+    }
+
+    public async Task<VaultComparison> AskToCompareAsync(VaultKeyAct.CompareWords act)
+    {
+        ArgumentNullException.ThrowIfNull(act);
+        var person = act.Person;
+        if (Absence(person) is not { } absence)
+        {
+            var member = Member(person.Account)
+                ?? VaultPeople.Keys(person, TeamRole.Member, MemberKeyStatus.AwaitingConfirmation);
+            return new VaultComparison(
+                member,
+                member.Status == MemberKeyStatus.Alert
+                    || (act.KeysChanged && member.Status != MemberKeyStatus.WordsDiffer),
+                null);
+        }
+
+        // No list has their status any more, and only the core knows whether other keys are on offer.
+        var newKeys = act.KeysChanged || await OffersKeysAsync(person.Account).ConfigureAwait(true);
+        return new VaultComparison(
+            VaultPeople.Keys(
+                person,
+                TeamRole.Member,
+                newKeys ? MemberKeyStatus.Alert : MemberKeyStatus.WordsDiffer),
+            newKeys,
+            VaultPeople.Gone(person, absence));
+    }
+
+    private async Task<bool> OffersKeysAsync(string account)
+    {
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            return await calls.GetKeyChangeAsync(account).ConfigureAwait(true) is not null;
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            // The dialog meets the same error and says it.
+            return false;
+        }
+    }
+
+    // Sync news. A flow asks about what the page showed, so news that comes during one is read as it ends.
+    public Task FollowChangeAsync()
+    {
+        _changedInFlow |= InFlow;
+        return InFlow ? Task.CompletedTask : LoadAsync();
+    }
+
+    public async Task RunFlowAsync(Func<Task> flow)
+    {
+        ArgumentNullException.ThrowIfNull(flow);
+        if (InFlow)
+        {
+            return;
+        }
+
+        InFlow = true;
+        Raise();
+        try
+        {
+            await flow().ConfigureAwait(true);
+            if (_changedInFlow)
+            {
+                await LoadAsync().ConfigureAwait(true);
+            }
+        }
+        finally
+        {
+            InFlow = false;
+            Raise();
+        }
+    }
+
     public async Task LoadAsync()
     {
+        _changedInFlow = false;
         if (IsGone)
         {
             return;
