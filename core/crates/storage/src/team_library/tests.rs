@@ -141,6 +141,28 @@ fn fields_must_be_an_object() {
     assert!(matches!(refused, Err(StorageError::Schema(_))));
 }
 
+// The version before drops the field when it writes, and the version after reads a file without it.
+#[test]
+fn a_file_that_does_not_say_whether_a_team_takes_changes_and_one_with_more_than_this_build_knows_both_read() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let store = TeamLibraryStore::new(&paths(&root), owner("o", "a"));
+    store
+        .update_local_blocking("team_a", |local| {
+            local.synced_at_ms = Some(5);
+            local.pull_only = true;
+        })
+        .expect("kept");
+    let file = std::fs::read_to_string(store.path()).expect("the file");
+    let member = "\"pull_only\"";
+    assert_eq!(file.matches(member).count(), 1);
+
+    std::fs::write(store.path(), file.replace(member, "\"later_field\"")).expect("rewritten");
+    let read = store.local_blocking("team_a").expect("read");
+
+    assert_eq!(read.synced_at_ms, Some(5));
+    assert!(!read.pull_only);
+}
+
 #[test]
 fn writes_raise_the_sequence_and_a_restore_starts_a_generation() {
     let root = tempfile::tempdir().expect("tempdir");

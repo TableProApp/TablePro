@@ -146,7 +146,11 @@ struct ColumnTypeCorpusRunner: Sendable {
         } else if let edit = column.edit {
             do {
                 page = try await save(edit, table: table, page: page, columnInfo: columnInfo)
-                report.record(column, .edit, problems: [])
+                var problems: [String] = []
+                for text in column.refuse {
+                    problems += await refusalProblems(of: text, table: table, page: page, columnInfo: columnInfo)
+                }
+                report.record(column, .edit, problems: problems)
             } catch {
                 report.record(column, .edit, problems: [describe(error)])
                 // The exports compare against what the table holds now, whatever the save did.
@@ -325,6 +329,25 @@ struct ColumnTypeCorpusRunner: Sendable {
     }
 
     // MARK: - Save
+
+    private func refusalProblems(
+        of text: String,
+        table: String,
+        page: Read,
+        columnInfo: [PluginColumnInfo]
+    ) async -> [String] {
+        let edit = ColumnTypeCorpus.Edit(row: nil, text: text, hex: nil, cell: text)
+        do {
+            _ = try await save(edit, table: table, page: page, columnInfo: columnInfo)
+            return ["\(text) was saved and has to be refused"]
+        } catch {
+            do {
+                return differences(try await browse(table, columnNames: page.columns), from: page, what: "after \(text) was refused")
+            } catch {
+                return ["reading back after \(text): \(describe(error))"]
+            }
+        }
+    }
 
     private func save(
         _ edit: ColumnTypeCorpus.Edit,

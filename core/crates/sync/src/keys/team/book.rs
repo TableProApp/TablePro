@@ -563,10 +563,10 @@ impl TeamBook {
     }
 
     // Whose open alert has `step` hold the next version, and how that one starts: its signer's, or that of someone who
-    // confirmed them on the way. The row stays as it is, so this is only what the person is told. Nobody is named when
-    // `step` would refuse the version whichever alerts are settled. Two still name its signer, and stop the team here
-    // once that key is accepted: one they wrote before they changed their key, and a restart over a version this account
-    // holds. An honest server takes nothing under the version held either way. One that still does is not caught here.
+    // confirmed them on the way. The row stays as it is. The person is told this, and nothing goes up under the version
+    // held or in place of the next one meanwhile (`check_next_not_held`). Nobody is named when `step` would refuse the
+    // version whichever alerts are settled. Two still name its signer, and stop the team here once that key is accepted:
+    // one they wrote before they changed their key, and a restart over a version this account holds.
     pub(crate) async fn held_behind_key_change(
         &self,
         facts: &mut dyn TeamFacts,
@@ -600,6 +600,17 @@ impl TeamBook {
         // until then the device can't refuse it either.
         let account = self.kept_out_by_alert(row, record, false, facts).await?;
         Ok(account.map(|account| (account, record.start)))
+    }
+
+    // For whatever goes to the server under the version held, or as the one after it.
+    pub(crate) async fn check_next_not_held(&self, facts: &mut dyn TeamFacts) -> Result<(), SyncError> {
+        match self.held_behind_key_change(facts).await? {
+            Some((_, Start::Over)) => Err(KeysError::RestartHeld.into()),
+            Some((_, Start::Next)) => Err(SyncError::NotAllowed {
+                what: "use a team key before the words of whoever changed it are compared",
+            }),
+            None => Ok(()),
+        }
     }
 
     // Whose open alert keeps the signer of `record` from counting as a holder, if settling the alerts would change that: in

@@ -2603,6 +2603,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "%1$@ does not fit the type %2$@ in the column %3$@." : {
+
+    },
     "%1$@ has type %2$@, which MongoDB does not have. Choose a type from the list." : {
       "localizations" : {
         "ko" : {

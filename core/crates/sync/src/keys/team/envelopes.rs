@@ -137,6 +137,16 @@ impl KeyService {
                 code: RejectedCode::RotationDue,
             });
         }
+        // The row still says that this version is in order, and the server may take it, as one restored from a backup
+        // made before the next one does (0064, 0152).
+        let mut cache = FactsCache::default();
+        let mut facts = ServiceFacts {
+            service: self,
+            txn: &mut *txn,
+            scope: ScopeName::Team(team),
+            cache: &mut cache,
+        };
+        sealing.0.check_next_not_held(&mut facts).await?;
         Ok(sealing)
     }
 

@@ -244,6 +244,9 @@ pub struct TeamLibraryLocal {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub synced_at_ms: Option<i64>,
+    // The server took no change of the team when it last answered. False from a file that doesn't say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pull_only: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub published: Vec<TeamLibraryRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
