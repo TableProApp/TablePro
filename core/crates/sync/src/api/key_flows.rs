@@ -112,6 +112,11 @@ pub trait AccountFlows: Send + Sync {
         unimplemented("keys.fingerprint")
     }
 
+    // Who the person compared here, by the name and email the last comparison was made under.
+    async fn compared_names(&self) -> Result<Vec<(AccountId, ShownAs)>, SyncError> {
+        unimplemented("keys.compared_names")
+    }
+
     // A scanned `TPF1:` code against the account's pinned IK. `Matches` and `Differs` count as `words_compared` and
     // `account_words_differ` do; anyone else's code says nothing about the account.
     async fn compare_qr(&self, account: AccountId, text: String, shown_as: ShownAs) -> Result<ScannedCode, SyncError> {
@@ -452,9 +457,11 @@ pub trait TeamFlows: Send + Sync {
     }
 
     // The person made this vault here, or pressed Set Up in one without a key: this device starts the key, now or in a
-    // later pass, and remembers that across a restart (0163).
-    async fn request_vault_key(&self, vault: TeamId) -> Result<VaultKey, SyncError> {
-        let _ = vault;
+    // later pass, and remembers that across a restart (0163). `owner` is the Owner as the app shows them, None when it
+    // can't say. The key goes to them only if the person compared them as that (0160). The app calls this again once the
+    // words match where this wait asked for them: a comparison made elsewhere says nothing of who the Owner is.
+    async fn request_vault_key(&self, vault: TeamId, owner: Option<ShownAs>) -> Result<VaultKey, SyncError> {
+        let _ = (vault, owner);
         unimplemented("keys.request_vault_key")
     }
 
@@ -884,6 +891,13 @@ pub struct ShownAs {
 }
 
 impl ShownAs {
+    pub fn names_someone(&self) -> bool {
+        [&self.name, &self.email]
+            .into_iter()
+            .flatten()
+            .any(|shown| !shown.trim().is_empty())
+    }
+
     pub fn same_person(&self, other: &Self) -> bool {
         let name = |shown: &Self| shown.name.as_deref().map(|name| name.trim().nfc().collect::<String>());
         let email = |shown: &Self| shown.email.as_deref().map(|email| email.trim().to_lowercase());
@@ -1245,6 +1259,15 @@ pub struct TeamKeys {
     // A newer key of the team, or of this account, is of a suite this build does not know: what the rest says is of the
     // older key, and no team key action runs before an update (0051, Key suites).
     pub needs_update: bool,
+    pub next_waits_for: Option<NextVersionWait>,
+}
+
+// Whose changed key the version after the one held waits behind (0152). They may have left the team since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NextVersionWait {
+    pub account: AccountId,
+    // Their words or keys didn't match on one of this account's devices.
+    pub words_differ: bool,
 }
 
 impl TeamKeys {
@@ -1397,6 +1420,8 @@ pub enum VaultKeyWait {
     OwnerWordsDiffer { owner: AccountId },
     // The vault hasn't got the Owner's newest certificate. The server or the Owner's app brings it.
     OwnerKeys { owner: AccountId },
+    // The server names no Owner, or the app showed one with no name and email. `request_vault_key` with their name goes on.
+    OwnerUnknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

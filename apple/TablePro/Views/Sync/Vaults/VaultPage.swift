@@ -128,7 +128,7 @@ private struct VaultOutsiderContent: View {
             ForEach(vault.people, id: \.person.account) { member in
                 VaultPersonRow(
                     title: VaultText.title(member.person),
-                    status: VaultText.status(of: member, keys: nil, teamName: team.name)
+                    status: VaultText.status(of: member, keys: nil, teamName: team.name, vaultHasKey: vault.hasKey, readerOpensIt: false)
                 ) {
                     Text(verbatim: VaultText.permission(of: member))
                         .foregroundStyle(.secondary)
@@ -150,7 +150,7 @@ private struct VaultContent: View {
 
         if let note = model.note {
             Section {
-                VaultKeyNoteRow(note: note, isWorking: model.work == .startingKey, isDisabled: isBusy) { perform($0) }
+                VaultKeyNoteRow(note: note, isWorking: model.work == .startingKey || keys.work == .creating, isDisabled: isBusy) { perform($0) }
             }
         }
 
@@ -159,9 +159,9 @@ private struct VaultContent: View {
                 NoticeLabel(VaultText.noSeatNote(team: model.team.name), severity: .info)
                     .accessibilityIdentifier("vault-no-seat")
             }
-        } else if model.manages, model.isPaused {
+        } else if model.isPaused {
             Section {
-                NoticeLabel(VaultText.pausedNote, severity: .info)
+                NoticeLabel(model.manages ? VaultText.pausedNote : TeamLibrarySyncDescription.pausedNote, severity: .info)
                     .accessibilityIdentifier("vault-paused")
             }
         }
@@ -183,6 +183,8 @@ private struct VaultContent: View {
         if model.takesChanges {
             naming
         }
+
+        VaultHistorySection(vaultID: model.vaultID)
 
         Section {
             Button(String(localized: "Show My Words…")) { keys.sheet = .ownWords }
@@ -212,7 +214,14 @@ private struct VaultContent: View {
             ForEach(vault.people, id: \.person.account) { member in
                 VaultPersonRow(
                     title: VaultText.title(member.person),
-                    status: VaultText.status(of: member, keys: keys.snapshot?.member(member.person.account), teamName: model.team.name)
+                    status: VaultText.status(
+                        of: member,
+                        keys: keys.snapshot?.member(member.person.account),
+                        teamName: model.team.name,
+                        vaultHasKey: vault.hasKey,
+                        readerOpensIt: keys.snapshot?.holder == true,
+                        keysOnTheWay: model.waitsForKeys(of: member.person.account)
+                    )
                 ) {
                     if let member = keys.snapshot?.member(member.person.account) {
                         TeamMemberKeyButton(model: keys, member: member)
@@ -290,10 +299,10 @@ private struct VaultContent: View {
         switch action {
         case .start:
             Task { await model.startKey() }
-        case .compare(let account, let keysChanged):
-            guard let member = member(account) else { return }
-            let isChange = member.status == .alert || (keysChanged && member.status != .wordsDiffer)
-            keys.sheet = isChange ? .keyChange(member) : .confirm(member)
+        case .createTeamKeys:
+            Task { await keys.createKeys() }
+        case .compare(let person, let keysChanged):
+            Task { await model.askToCompare(person, keysChanged: keysChanged) }
         case .showMyWords:
             keys.sheet = .ownWords
         case .checkAgain:
@@ -302,21 +311,6 @@ private struct VaultContent: View {
             keys.sheet = .heldRestart
         case .changeKeyWithoutThem:
             keys.asksRotationWithoutThem = true
-        }
-    }
-
-    // The team's list can come after the vault's, and the words are read by account alone.
-    private func member(_ account: String) -> TeamMemberKeys? {
-        keys.snapshot?.member(account) ?? vault.people.first { $0.person.account == account }.map {
-            TeamMemberKeys(
-                account: account,
-                name: $0.person.name,
-                email: $0.person.email,
-                isYou: $0.person.isSelf,
-                role: $0.role,
-                status: .awaitingConfirmation,
-                isHolder: false
-            )
         }
     }
 }
@@ -406,17 +400,21 @@ private struct VaultPresentations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $keys.sheet) { sheet in
+            .sheet(item: $keys.sheet, onDismiss: { model.endComparison() }) { sheet in
                 switch sheet {
                 case .confirm(let member):
-                    TeamMemberConfirmSheet(model: keys, member: member, opensLibrary: true)
+                    TeamMemberConfirmSheet(model: keys, member: member, opensLibrary: true) {
+                        await model.wordsMatched(member.account)
+                    }
                 case .keyChange(let member):
                     TeamKeyChangeSheet(
                         model: keys,
                         member: member,
                         opensLibrary: true,
                         allowsUncompared: !model.mustCompare(member.account)
-                    )
+                    ) {
+                        await model.wordsMatched(member.account)
+                    }
                 case .heldRestart:
                     TeamRestartHeldSheet(model: keys)
                 case .ownWords:

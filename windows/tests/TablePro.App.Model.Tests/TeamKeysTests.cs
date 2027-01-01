@@ -103,6 +103,65 @@ public sealed class TeamKeysTests
         Assert.False(admin.CheckedJustNow);
     }
 
+    // Comparing settles this computer's own pin; whoever it is about gets no key from it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ANewerKeyThatWaitsForSomeonesWordsConfirmsNobody(bool wordsDiffer)
+    {
+        var ben = Member("B", wordsDiffer ? MemberKeyStatus.WordsDiffer : MemberKeyStatus.Alert);
+        var waits = new NextVersionWait(new VaultPerson("B", "Ben", null, false), wordsDiffer);
+        var admin = Model(Admin);
+        _calls.Keys = Keys(members: [ben, Member("C", MemberKeyStatus.AwaitingConfirmation)]) with
+        {
+            NextVersionWaitsFor = waits,
+            RotationDue = true,
+        };
+        await admin.LoadAsync();
+
+        Assert.Equal(TeamKeyStatus.NewestWaits, admin.Status);
+        Assert.Equal((true, false), (admin.MustCompare("B"), admin.MustCompare("C")));
+        Assert.False(admin.CanWrapCurrentVersion);
+        Assert.Null(admin.ActionFor(admin.Member("C")!));
+        Assert.True(await admin.AcceptKeyChangeAsync(ben, "IK", compared: true));
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("confirm", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task AStoppedDeviceIsConfirmedAgainOnlyOnceTheNewestKeyIsInUse()
+    {
+        var device = new StoppedDevice("B", "Ben", null, false, "D", 2, CanReconfirm: true, ConfirmedAgain: false);
+        var admin = Model(Admin);
+        Assert.False(admin.CanConfirmAgain(device));
+
+        var waits = new NextVersionWait(new VaultPerson("C", "Cleo", null, false), false);
+        _calls.Keys = Keys() with { NextVersionWaitsFor = waits };
+        await admin.LoadAsync();
+        Assert.False(admin.CanConfirmAgain(device));
+
+        _calls.Keys = Keys() with { NeedsUpdate = true };
+        await admin.LoadAsync();
+        Assert.False(admin.CanConfirmAgain(device));
+
+        _calls.Keys = Keys();
+        await admin.LoadAsync();
+        Assert.True(admin.CanConfirmAgain(device));
+        Assert.False(admin.CanConfirmAgain(device with { CanReconfirm = false }));
+    }
+
+    [Fact]
+    public void ANewerKeyThatWaitsComesBeforeAnOfferToMakeOne()
+    {
+        var waits = new NextVersionWait(new VaultPerson("B", "Ben", null, false), false);
+
+        Assert.Equal(
+            TeamKeyStatus.NewestWaits,
+            TeamKeysModel.StatusOf(Keys(version: null) with { NextVersionWaitsFor = waits }, Owner));
+        Assert.Equal(
+            TeamKeyStatus.StoppedCatchUp,
+            TeamKeysModel.StatusOf(Keys(state: TeamKeyState.Stopped) with { NextVersionWaitsFor = waits }, Owner));
+    }
+
     [Fact]
     public async Task ADueRotationNamesTheHoldersItWaitsForAndGoesOnWithoutThem()
     {

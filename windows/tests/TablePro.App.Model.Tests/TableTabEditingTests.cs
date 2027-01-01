@@ -662,6 +662,29 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public async Task ARestoreDropsTheRowsTheOpenEditAndTheStructureWithoutAskingOrSaving()
+    {
+        _session.Designer = new FakeTableDesigner(ArtistDraft());
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        _view.HasOpenEdit = true;
+        _view.CommitsOpenEdit = false;
+        var design = Assert.IsType<TableDesign>(await _tab.OpenDesignAsync(new FakeDesignView()));
+        design.SetColumnName(design.Columns[1], "title");
+        Assert.True(_tab.HasDatabaseChanges);
+
+        await _tab.DropDatabaseChangesAsync();
+        _view.CommitsOpenEdit = true;
+        await _tab.RefreshAsync();
+
+        Assert.False(_tab.HasDatabaseChanges);
+        Assert.Equal("name", design.Columns[1].Current.Name);
+        Assert.Empty(_view.ReloadsAsked);
+        Assert.Empty(Editor.Saves);
+        Assert.Equal(2, _session.Queries.Count);
+    }
+
+    [Fact]
     public async Task SaveBeforeAReloadWritesEveryChangeThenGoesOn()
     {
         await _tab.RunAsync();

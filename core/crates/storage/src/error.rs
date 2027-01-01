@@ -95,6 +95,9 @@ pub enum StorageError {
     #[error("the saved connection {id} no longer opens the file its access was chosen for")]
     ConnectionFileMoved { id: uuid::Uuid },
 
+    #[error("the saved connection {id} signs in with IAM on the Mac, which takes an encrypted connection")]
+    IamNeedsTls { id: uuid::Uuid },
+
     #[error("no group has the id {id}")]
     GroupNotFound { id: uuid::Uuid },
 
@@ -171,6 +174,7 @@ impl StorageError {
             Self::ImportOutdated => "storage.import_outdated",
             Self::ConnectionNotFound { .. } => "storage.connection_not_found",
             Self::ConnectionFileMoved { .. } => "storage.connection_file_moved",
+            Self::IamNeedsTls { .. } => "storage.iam_needs_tls",
             Self::GroupNotFound { .. } => "storage.group_not_found",
             Self::GroupExists { .. } => "storage.group_exists",
             Self::GroupNameTaken { .. } => "storage.group_name_taken",
@@ -209,6 +213,7 @@ mod tests {
         let codes = [
             StorageError::ConnectionNotFound { id }.code(),
             StorageError::ConnectionFileMoved { id }.code(),
+            StorageError::IamNeedsTls { id }.code(),
             StorageError::GroupNotFound { id }.code(),
             StorageError::GroupExists { id }.code(),
             StorageError::GroupNameTaken {
@@ -234,6 +239,7 @@ mod tests {
             [
                 "storage.connection_not_found",
                 "storage.connection_file_moved",
+                "storage.iam_needs_tls",
                 "storage.group_not_found",
                 "storage.group_exists",
                 "storage.group_name_taken",

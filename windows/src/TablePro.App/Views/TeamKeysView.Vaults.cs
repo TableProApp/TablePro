@@ -20,7 +20,11 @@ public sealed partial class TeamKeysView
         var vaults = _workbench.TeamVaults;
         var titles = vaults.Titles(team.Id);
         return vaults.Offers(team.Id)
-            ? vaults.List(team.Id)!.Vaults.Select(vault => $"{vault.Id}\t{titles[vault.Id]}\t{VaultText.Detail(vault)}")
+            ?
+            [
+                .. vaults.List(team.Id)!.Vaults.Select(vault => $"{vault.Id}\t{titles[vault.Id]}\t{VaultText.Detail(vault)}"),
+                $"{vaults.CanMake(team.Id)}\t{vaults.ReachedLimit(team.Id)}",
+            ]
             : vaults.FailureOf(team.Id) is { } failure ? [team.Id + failure.Code] : [];
     }
 
@@ -38,6 +42,8 @@ public sealed partial class TeamKeysView
                 {
                     TeamsHost.Children.Add(VaultCard(team, vault, titles[vault.Id] ?? vault.Name));
                 }
+
+                AddNewVault(team, list);
             }
             else if (vaults.FailureOf(team.Id) is { } failure)
             {
@@ -52,6 +58,27 @@ public sealed partial class TeamKeysView
         if (vaults.Offered.Count > 0 && _models.Count > 0)
         {
             TeamsHost.Children.Add(Heading(Strings.Get("TeamKeysHeading")));
+        }
+    }
+
+    private void AddNewVault(VaultTeam team, TeamVaultList list)
+    {
+        var vaults = _workbench.TeamVaults;
+        if (vaults.CanMake(team.Id))
+        {
+            TeamsHost.Children.Add(Card(
+                "NewVaultCard",
+                Strings.Get("NewVaultCard"),
+                Strings.Get("NewVaultMessage"),
+                ActionButton("NewVault", "NewVaultButton", () => NewVaultDialog.ShowAsync(this, _workbench, _shell, team))));
+        }
+        else if (vaults.ReachedLimit(team.Id) is { } limit)
+        {
+            TeamsHost.Children.Add(VaultDialogs.Note(Strings.Format("VaultLimitNote", TeamText.Team(team.Name), limit)));
+        }
+        else if (list.CanMake && vaults.IsPaused(team.Id))
+        {
+            TeamsHost.Children.Add(VaultDialogs.Note(Strings.Get("VaultListPausedNote")));
         }
     }
 

@@ -62,8 +62,11 @@ internal struct TeamLibraryDestination: Sendable {
 // what it holds for the sign-in in front of the app and publishes through it, under M1's rules:
 // - Sign Out and a switch of server or account list the unsent edits and ask Upload, Discard or Cancel, and the
 //   account's Team Library data is deleted, verified, once it has signed out (`signOut(through:)`).
-// - An involuntary sign-out, or losing team_library, keeps the data with its owner (server and account) for that owner's
-//   next sign-in. A sign-in by another owner deletes it and names the edits that went.
+// - An involuntary sign-out keeps the data with its owner (server and account) for that owner's next sign-in. A sign-in
+//   by another owner deletes it and names the edits that went.
+// - Once the server said team_library is gone, as when the plan ended, what this Mac holds shows and takes no change.
+//   Too long without an answer it shows nothing, whatever the last one said: who was removed from the team and stays
+//   offline keeps no library.
 // - Nothing of a sign-in shows once it ends, and a publish is bound to the sign-in shown when its team was picked.
 // - Quitting asks nothing: the edits wait on disk.
 @MainActor
@@ -84,6 +87,8 @@ internal final class TeamLibrary: ObservableObject {
     // Each team's encryption, by its scope name; a team the core has said nothing about is missing.
     @Published private(set) var encryption: [String: TeamEncryptionStatus] = [:]
     @Published private(set) var waits: [TeamLibraryWait] = []
+    // What each vault's server said of its items' earlier versions, by its scope name.
+    @Published private(set) var history: [String: ItemHistoryAccessTag] = [:]
     @Published private(set) var moves = QueryMoveList()
     // The vaults the lists show apart. Empty while no team has a second one, so the lists stay as they were.
     @Published private(set) var vaults: [TeamLibraryVault] = []
@@ -98,6 +103,8 @@ internal final class TeamLibrary: ObservableObject {
     // What was typed with others in a vault this account lost, and never reached them.
     @Published private(set) var keptLiveTexts: [UnsentLiveTextInfo] = []
     private(set) var ownedTeamIDs: Set<String> = []
+    // What the account says before any team answers, so a restart offline knows it too.
+    private var planTakesChanges = false
     // False from a change of the library until a read of it commits, so nobody takes the text from before for news.
     private(set) var isContentCurrent = false
     private var roles: [String: TeamRoleTag?] = [:]
@@ -168,6 +175,16 @@ internal final class TeamLibrary: ObservableObject {
         unsent.count
     }
 
+    var publishableTeams: [TeamLibraryTeam] {
+        writableTeams.filter { editableTeamIDs.contains($0.id) }
+    }
+
+    // Nil asks for the one list of a library with no second vault.
+    func isViewOnly(_ scopeID: String?) -> Bool {
+        let scopes = scopeID.map { id in vaultScopes.filter { $0.id == id } } ?? vaultScopes
+        return !scopes.isEmpty && scopes.allSatisfy(\.isPaused)
+    }
+
     func start() {
         guard observers.isEmpty else { return }
         source.changes
@@ -185,6 +202,12 @@ internal final class TeamLibrary: ObservableObject {
     // Taken when the person picks the team, before any confirmation waits.
     func destination(_ teamID: String) -> TeamLibraryDestination {
         TeamLibraryDestination(teamID: teamID, sessionID: shownSession, owner: owner)
+    }
+
+    // False once its sign-in ended or this account no longer has the vault, and stays so.
+    func isOpen(_ destination: TeamLibraryDestination) -> Bool {
+        destination.sessionID != nil && destination.sessionID == shownSession
+            && vaultScopes.contains { $0.id == destination.teamID }
     }
 
     func teamName(of teamID: String) -> String? {
@@ -215,6 +238,25 @@ internal final class TeamLibrary: ObservableObject {
     func discardLiveText(_ kept: UnsentLiveTextInfo) async throws {
         try await source.engine().discardLiveText(vault: kept.vault, queryId: kept.queryId)
         keptLiveTexts.removeAll { $0 == kept }
+    }
+
+    // A call on a vault's versions for the sign-in `vault` was opened in, whose answer is dropped once it ends.
+    func readHistory<Value: Sendable>(
+        in vault: TeamLibraryDestination,
+        _ call: (any TeamLibraryEngine, TeamLibraryOwnerArg) async throws -> Value
+    ) async throws -> Value {
+        guard let session = vault.sessionID, let owner = vault.owner, session == shownSession else {
+            throw TeamLibraryFailure.signedOut
+        }
+        let engine = try await source.engine()
+        guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+        let value = try await call(engine, owner)
+        guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+        return value
+    }
+
+    func confirmingAccount<Value>(_ call: () async throws -> Value) async throws -> Value {
+        try await stepUp.run(call)
     }
 
     func discardUnsent(team teamID: String) async throws {
@@ -279,7 +321,14 @@ internal final class TeamLibrary: ObservableObject {
                 vaultKeys[vault.teamId] = try? await engine.vaultKey(vault: vault.teamId)
             }
             let keptLiveTexts = (try? await engine.unsentLiveTexts())?.filter { $0.blocked != nil } ?? self.keptLiveTexts
+            var history: [String: ItemHistoryAccessTag] = [:]
+            for team in teams {
+                history[team.teamId] = (try? await engine.itemHistoryAccess(vault: team.teamId)) ?? self.history[team.teamId]
+            }
             guard started == generation, session == shownSession else { return }
+            if history != self.history {
+                self.history = history
+            }
             let liveVaultIDs = Set(teams.map(\.teamId).filter { (try? engine.canEditTogether(vault: $0)) == true })
             if liveVaultIDs != self.liveVaultIDs { self.liveVaultIDs = liveVaultIDs }
             if keptLiveTexts != self.keptLiveTexts { self.keptLiveTexts = keptLiveTexts }
@@ -298,7 +347,8 @@ internal final class TeamLibrary: ObservableObject {
             guard started == generation, session == shownSession else { return }
             Self.logger.error("Reading the team library failed: \(error.publicLogShape, privacy: .public)")
             readFailure = TeamLibraryFailure(error)
-            if publishing == 0 {
+            // An account that never had the library misses nothing.
+            if publishing == 0, planTakesChanges || !vaultScopes.isEmpty {
                 status = .failed(TeamLibraryFailure(error))
             }
         }
@@ -440,8 +490,8 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
-    // A call on saved queries for the sign-in `destination` was picked in, and the library read again after it.
-    func onSavedQueries<Value: Sendable>(
+    // An edit for the sign-in `destination` was picked in, and the library read again after it.
+    func onEngine<Value: Sendable>(
         for destination: TeamLibraryDestination,
         creatingKeysOf team: TeamLibraryTeam? = nil,
         _ call: (any TeamLibraryEngine, TeamLibraryOwnerArg) async throws -> Value
@@ -470,7 +520,7 @@ internal final class TeamLibrary: ObservableObject {
             await refresh()
             return value
         } catch {
-            Self.logger.error("A call on the team's saved queries failed: \(error.publicLogShape, privacy: .public)")
+            Self.logger.error("An edit of the team library failed: \(error.publicLogShape, privacy: .public)")
             isContentCurrent = false
             await refresh()
             throw error
@@ -480,12 +530,13 @@ internal final class TeamLibrary: ObservableObject {
     // Nil when this account can save to the team. The roles come from the first read of the teams, so it reads once more
     // before it says no.
     func saveBlock(of teamID: String) async -> TeamSaveBlock? {
-        if writableTeams.contains(where: { $0.id == teamID }) { return nil }
+        if editableTeamIDs.contains(teamID) { return nil }
         await readForBlockedSaves()
-        if writableTeams.contains(where: { $0.id == teamID }) { return nil }
+        if editableTeamIDs.contains(teamID) { return nil }
         guard account.access.state.isSignedIn else { return .signedOut }
         guard shownSession != nil else { return .noSeat }
         guard isContentCurrent else { return .unread(readFailure ?? .offline) }
+        if writableTeams.contains(where: { $0.id == teamID }) { return .paused }
         guard let role = roles[teamID] else { return .noSeat }
         return role == nil ? .unread(.offline) : .viewer
     }
@@ -559,6 +610,7 @@ internal final class TeamLibrary: ObservableObject {
             guard session == shownSession else { throw .failed(.signedOut) }
         }
         guard let team = writableTeams.first(where: { $0.id == destination.teamID }) else { throw .notWritable }
+        guard editableTeamIDs.contains(team.id) else { throw .failed(.licenseExpired) }
         publishing += 1
         status = .syncing
         defer {
@@ -636,8 +688,7 @@ internal final class TeamLibrary: ObservableObject {
 
     // MARK: - Sign Out
 
-    // The edits Sign Out lists, read from the engine whatever shows, since a lost team_library hides the library but
-    // keeps its edits. The failure says why they could not be read.
+    // The edits Sign Out lists, read from the engine whatever shows. The failure says why they could not be read.
     func unsentChanges() async -> Result<[String], TeamLibraryFailure> {
         guard let owner else { return .failure(.unavailable) }
         do {
@@ -725,13 +776,17 @@ internal final class TeamLibrary: ObservableObject {
 
     // MARK: - Sign-ins
 
-    // The session ends for good the moment the account reports another sign-in, a sign-out of any kind, or a lost
-    // team_library: nothing of it shows from here on.
+    // The session ends for good the moment the account reports another sign-in or a sign-out of any kind: nothing of it
+    // shows from here on.
     private func follow(_ state: AccountState) {
         guard state.isRestored else { return }
-        let session = state.isSignedIn && FeatureAccess.resolve(.teamLibrary, state: state) != .notIncluded
-            ? state.sessionID
-            : nil
+        let access = FeatureAccess.resolve(.teamLibrary, state: state)
+        planTakesChanges = access == .available
+        if !planTakesChanges {
+            editableTeamIDs = []
+            moveTeams = []
+        }
+        let session = state.isSignedIn && Self.shows(access, state: state) ? state.sessionID : nil
         if session != shownSession {
             generation += 1
             signIn += 1
@@ -759,6 +814,15 @@ internal final class TeamLibrary: ObservableObject {
         Task {
             await adopt(next, discarding: discarded, restoredAtLaunch: isLaunch, isProduction: isProduction, signIn: adopted)
             await refresh()
+        }
+    }
+
+    private static func shows(_ access: ProFeatureAccess, state: AccountState) -> Bool {
+        switch access {
+        case .available: true
+        // A Mac over the device limit reads as one without the feature, though no plan ended.
+        case .notIncluded, .expired, .refreshFailed: state.answerStands && !state.isPastDeviceLimit
+        case .signedOut, .interactiveSignInRequired: false
         }
     }
 
@@ -820,6 +884,7 @@ internal final class TeamLibrary: ObservableObject {
         lastStatuses = []
         encryption = [:]
         waits = []
+        history = [:]
         moves.entries = []
         editableTeamIDs = []
         moveTeams = []
@@ -839,13 +904,15 @@ internal final class TeamLibrary: ObservableObject {
     }
 
     private func commit(
-        teams: [TeamLibraryTeamInfo],
+        teams held: [TeamLibraryTeamInfo],
         statuses: [TeamScopeStatusInfo],
         unsent reading: Result<[UnsentTeamEditInfo], TeamLibraryFailure>,
         encryption: [String: TeamEncryptionStatus],
         vaultKeys: [String: VaultKeyInfo],
         moves: [QueryMoveEntry]
     ) {
+        // The core keeps a team this account left for the edits still unsent, without a role.
+        let teams = planTakesChanges ? held : held.filter { $0.role != nil }
         let next = TeamLibraryContent(teams: teams)
         var unsent = self.unsent
         var unsentFailure: TeamLibraryFailure?
@@ -870,8 +937,8 @@ internal final class TeamLibrary: ObservableObject {
                 forgetRowSecrets(Array(gone))
             }
         }
-        let pullOnly = Set(statuses.filter(\.pullOnly).map(\.teamId))
-        let listed = TeamLibraryVault.list(of: teams, paused: pullOnly)
+        let paused = Set(planTakesChanges ? statuses.filter(\.pullOnly).map(\.teamId) : teams.map(\.teamId))
+        let listed = TeamLibraryVault.list(of: teams, paused: paused)
         let vaultsChanged = listed != vaults
         if vaultsChanged {
             vaults = listed
@@ -884,7 +951,7 @@ internal final class TeamLibrary: ObservableObject {
         if kept != keptEdits {
             keptEdits = kept
         }
-        let scopes = TeamLibraryScope.list(of: teams, paused: pullOnly)
+        let scopes = TeamLibraryScope.list(of: teams, paused: paused)
         if scopes != vaultScopes {
             vaultScopes = scopes
         }
@@ -932,7 +999,7 @@ internal final class TeamLibrary: ObservableObject {
             self.moves.entries = moves
         }
         ownedTeamIDs = Set(teams.filter { $0.role == .owner }.map(\.teamId))
-        let editable = Set(writable.map(\.id)).subtracting(pullOnly)
+        let editable = Set(writable.map(\.id)).subtracting(paused)
         if editable != editableTeamIDs {
             editableTeamIDs = editable
         }
@@ -948,7 +1015,8 @@ internal final class TeamLibrary: ObservableObject {
     }
 
     private var currentStatus: TeamLibrarySyncStatus {
-        Self.status(of: lastStatuses, besides: Set(waits.filter { !$0.reason.yieldsToOthers }.map(\.teamID)))
+        guard planTakesChanges else { return vaultScopes.isEmpty ? .idle : .failed(.licenseExpired) }
+        return Self.status(of: lastStatuses, besides: Set(waits.filter { !$0.reason.yieldsToOthers }.map(\.teamID)))
     }
 
     nonisolated private static func problem(of teamID: String, in statuses: [TeamScopeStatusInfo]) -> String? {

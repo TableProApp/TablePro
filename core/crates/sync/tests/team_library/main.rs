@@ -18,6 +18,7 @@ mod cut_short;
 mod delete;
 mod icloud;
 mod import;
+mod left;
 mod move_answers;
 mod moves;
 mod publish;

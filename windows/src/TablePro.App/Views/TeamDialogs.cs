@@ -126,7 +126,12 @@ internal static class TeamDialogs
             string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
             || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
         TableProCore.FieldNamesDestination,
-        TableProCore.TeamCopyReads);
+        TableProCore.TeamCopyReads)
+    {
+        Server = TableProCore.TeamCopyServer,
+        Held = record => workbench.TeamLibrary.Team(record.Scope)?.Connections.FirstOrDefault(row =>
+            string.Equals(row.Id, record.RecordId, StringComparison.OrdinalIgnoreCase))?.Copy.FieldsJson,
+    };
 
     private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ApprovalLookup lookup)
     {
@@ -319,8 +324,8 @@ internal static class TeamDialogs
     }
 
     // Confirming wraps the team key to the member; only words that match theirs are confirmed. gone: what to say of
-    // someone who was taken out since, whom no key goes to.
-    public static async Task ConfirmMemberAsync(
+    // someone who was taken out since, whom no key goes to. True once the words matched and this computer keeps that.
+    public static async Task<bool> ConfirmMemberAsync(
         FrameworkElement owner,
         Workbench workbench,
         TeamKeysModel model,
@@ -375,7 +380,7 @@ internal static class TeamDialogs
             {
                 if (compared.ComparedAs is { } before)
                 {
-                    body.Children.Insert(0, KeyDialogs.Paragraph(TeamText.Renamed(before, member.ShownAs)));
+                    body.Children.Insert(gone is null ? 0 : 1, KeyDialogs.Paragraph(TeamText.Renamed(before, member.ShownAs)));
                 }
 
                 dialog.IsPrimaryButtonEnabled = true;
@@ -388,17 +393,16 @@ internal static class TeamDialogs
         switch (answer)
         {
             case ContentDialogResult.Primary when compared is not null:
-                await model.ConfirmAsync(member, compared, gone is not null).ConfigureAwait(true);
-                break;
+                return await model.ConfirmAsync(member, compared, gone is not null).ConfigureAwait(true);
             case ContentDialogResult.Secondary when compared is not null:
                 if (await model.WordsDifferAsync(member.Account, compared).ConfigureAwait(true))
                 {
                     await MismatchAsync(owner, Strings.Format("TeamMismatchTitle", name)).ConfigureAwait(true);
                 }
 
-                break;
+                return false;
             default:
-                break;
+                return false;
         }
     }
 
@@ -413,8 +417,8 @@ internal static class TeamDialogs
     }
 
     // A member's new keys: this computer pins them once the words match, or without comparing when the person says so and
-    // nothing hangs on them.
-    public static async Task KeyChangeAsync(
+    // nothing hangs on them. True only for words that matched.
+    public static async Task<bool> KeyChangeAsync(
         FrameworkElement owner,
         Workbench workbench,
         TeamKeysModel model,
@@ -442,7 +446,7 @@ internal static class TeamDialogs
             try
             {
                 change = await (await guard.TeamAsync().ConfigureAwait(true))
-                    .GetKeyChangeAsync(member.Account).ConfigureAwait(true);
+                    .GetKeyChangeAsync(member.Account, member.ShownAs).ConfigureAwait(true);
                 body.Children.Clear();
                 if (change is null)
                 {
@@ -454,6 +458,11 @@ internal static class TeamDialogs
                     if (gone is not null)
                     {
                         body.Children.Add(KeyDialogs.Paragraph(gone));
+                    }
+
+                    if (change.Pinned.ComparedAs is { } before)
+                    {
+                        body.Children.Add(KeyDialogs.Paragraph(TeamText.Renamed(before, member.ShownAs)));
                     }
 
                     body.Children.Add(KeyDialogs.Paragraph(Strings.Format("TeamKeyChangeMessage", name)));
@@ -482,7 +491,7 @@ internal static class TeamDialogs
 
         if (change is null || answer is not (ContentDialogResult.Primary or ContentDialogResult.Secondary))
         {
-            return;
+            return false;
         }
 
         if (answer == ContentDialogResult.Secondary
@@ -492,14 +501,13 @@ internal static class TeamDialogs
                 name,
                 TeamEncryptions.RiskOf(workbench.TeamLibrary.Teams, shares)).ConfigureAwait(true))
         {
-            return;
+            return false;
         }
 
-        await model.AcceptKeyChangeAsync(
-            member,
-            change.OfferedIdentityKey,
-            answer == ContentDialogResult.Primary,
-            gone is not null).ConfigureAwait(true);
+        var matched = answer == ContentDialogResult.Primary;
+        var kept = await model.AcceptKeyChangeAsync(member, change.OfferedIdentityKey, matched, gone is not null)
+            .ConfigureAwait(true);
+        return kept && matched;
     }
 
     // A restart this computer holds (core ADR 0064): there is no accept without comparing the signer's words.

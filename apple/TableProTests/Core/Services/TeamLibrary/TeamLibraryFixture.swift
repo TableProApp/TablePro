@@ -46,6 +46,8 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     let encryption = FakeTeamEncryption()
     // What `FakeLiveEditing.swift` answers with.
     let live = FakeLiveEditing()
+    // What `FakeItemHistory.swift` answers with.
+    let versionBook = FakeItemHistory()
 
     init(teams: [TeamLibraryTeamInfo] = [TeamLibraryFixture.acme()], owner: TeamLibraryOwnerArg = TeamLibraryFixture.owner) {
         self.teams = teams
@@ -346,8 +348,12 @@ final class TeamLibraryFixture {
     private(set) var library: TeamLibrary!
     private(set) var savedQueryPushes = 0
 
-    init(engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(), signedIn: Bool = true) async throws {
-        account = try AccountFixture()
+    init(
+        engine: FakeTeamLibraryEngine = FakeTeamLibraryEngine(),
+        signedIn: Bool = true,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) async throws {
+        account = try AccountFixture(now: now)
         await account.server.set { $0.features = ["team_library"] }
         if signedIn {
             try await account.signIn()

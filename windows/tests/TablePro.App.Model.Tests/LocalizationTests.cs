@@ -13,6 +13,9 @@ public sealed partial class LocalizationTests
         .GetCustomAttributes<AssemblyMetadataAttribute>()
         .Single(attribute => attribute.Key == "Sources").Value!;
 
+    private static readonly string StringsFile =
+        Path.Combine(Sources, "TablePro.App", "Strings", "en-US", "Resources.resw");
+
     private static readonly string[] UiProjects = ["TablePro.App", "TablePro.Editor", "TablePro.DataGrid", "TablePro.Terminal"];
 
     private static readonly HashSet<string> ShownAttributes = new(StringComparer.Ordinal)
@@ -71,6 +74,36 @@ public sealed partial class LocalizationTests
         }
 
         Assert.Empty(found);
+    }
+
+    // MakePri refuses both, and only a build on Windows runs it.
+    [Fact]
+    public void NoStringTakesTheNameOfAnotherOrOfAUid()
+    {
+        var names = XDocument.Load(StringsFile).Root!.Elements("data")
+            .Select(data => data.Attribute("name")!.Value).ToList();
+        var twice = names.GroupBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .Where(group => group.Count() > 1).Select(group => group.Key);
+        var scopes = names.SelectMany(ScopesOf).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var clashes = names.Where(scopes.Contains);
+
+        Assert.Empty(twice);
+        Assert.Empty(clashes);
+        Assert.Equal("A", ScopesOf("A.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name").First());
+    }
+
+    // Every part before a dot, but the dots of a namespace in brackets.
+    private static IEnumerable<string> ScopesOf(string name)
+    {
+        var depth = 0;
+        for (var at = 0; at < name.Length; at++)
+        {
+            depth += name[at] switch { '[' => 1, ']' => -1, _ => 0 };
+            if (name[at] == '.' && depth == 0)
+            {
+                yield return name[..at];
+            }
+        }
     }
 
     [Fact]
@@ -226,6 +259,12 @@ public sealed partial class LocalizationTests
     [Theory]
     [InlineData("config.duckdb_not_a_file")]
     [InlineData("config.oracle_network_encryption")]
+    [InlineData("config.iam_sign_in_unsupported")]
+    [InlineData("config.kafka_scram_unsupported")]
+    [InlineData("config.mongo_sign_in_unsupported")]
+    [InlineData("config.password_needs_tls")]
+    [InlineData("config.redis_mode_unsupported")]
+    [InlineData("config.trino_jwt_unsupported")]
     [InlineData("transport.tunnel_command_unsupported")]
     [InlineData("ssh.open_ssh_client_missing")]
     public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>
@@ -255,13 +294,21 @@ public sealed partial class LocalizationTests
     public void ARedirectNamesTheAddressItWentTo(string name) =>
         Assert.Contains("{0}", s_strings.Value[name], StringComparison.Ordinal);
 
+    [Theory]
+    [InlineData("ffi.export_bad_path")]
+    [InlineData("ffi.restore_bad_path")]
+    public void EveryCodeForAPathThatIsNotWholeIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
+
     [Fact]
     public void AnUnreachableSupabaseHostNamesTheSessionPooler() =>
         Assert.Contains("Session pooler", s_strings.Value["Error_connect_supabase_direct_host"], StringComparison.Ordinal);
 
-    [Fact]
-    public void AChoiceForAFileTheConnectionLeftIsWorded() =>
-        Assert.Contains("Error_storage_connection_file_moved", s_strings.Value);
+    [Theory]
+    [InlineData("storage.connection_file_moved")]
+    [InlineData("storage.iam_needs_tls")]
+    public void EveryCodeASaveOfTheFormIsRefusedWithIsWorded(string code) =>
+        Assert.Contains("Error_" + code.Replace('.', '_'), s_strings.Value);
 
     [Theory]
     [InlineData("Error_driver_file_access_off")]
@@ -406,7 +453,7 @@ public sealed partial class LocalizationTests
             .Any(part => part is "bin" or "obj"));
 
     private static Dictionary<string, string> ReadStrings() => XDocument
-        .Load(Path.Combine(Sources, "TablePro.App", "Strings", "en-US", "Resources.resw"))
+        .Load(StringsFile)
         .Root!.Elements("data")
         .ToDictionary(
             data => data.Attribute("name")!.Value,
@@ -457,7 +504,7 @@ public sealed partial class LocalizationTests
     private static partial Regex StringsCall();
 
     // A refusal names no object and asks nothing.
-    [GeneratedRegex(@"^(?:Drop|Truncate|Maintenance|ReplaceSavedQuery)\w*(?<!Refused)Title$")]
+    [GeneratedRegex(@"^(?:Drop|Truncate|Maintenance|ReplaceSavedQuery|RestoreConfirm)\w*(?<!Refused)Title$")]
     private static partial Regex ObjectQuestion();
 
     [GeneratedRegex(@"_(?:zero|one|two|few|many)$")]

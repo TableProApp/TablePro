@@ -40,7 +40,7 @@ use crate::api::device_store::HostDeviceStore;
 use crate::api::error::SyncError;
 use crate::api::ids::{DeviceRowId, EpochId, IdempotencyKey, KindName, ScopeName};
 use crate::api::key_flows::{
-    DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster, SessionPhase, VaultMaker,
+    DraftId, KeyHooks, KeyNotice, KeyNoticeKind, NoticeId, PendingReset, Roster, SessionPhase, ShownAs, VaultMaker,
 };
 use crate::api::state::{
     KeyObjectRow, KeyTrust, KeysSettled, Row, RowKey, RowRange, ScopeRow, Served, StateStore, StateTxn, Table,
@@ -130,6 +130,9 @@ pub struct KeyService {
     met_rotations: Mutex<HashMap<TeamId, MetRotation>>,
     // Whom this person put in a team and compared before, until the next roster read there.
     added: Mutex<BTreeSet<(TeamId, AccountId)>>,
+    // Whom the app showed as the Owner of each vault this device starts the key of. Gone with the app, and then the
+    // person compares the Owner again (0160).
+    owners_shown: Mutex<HashMap<TeamId, ShownAs>>,
     // The last scopes body listed no personal scope: the plan gives no keys and the account never had any (0051, Gates).
     personal_unlisted: AtomicBool,
     // A restore lost this device's approval, which nothing puts back (0051, After a restore). Each push-back says so
@@ -173,6 +176,7 @@ impl KeyService {
             taken_back: Mutex::new(HashMap::new()),
             met_rotations: Mutex::new(HashMap::new()),
             added: Mutex::new(BTreeSet::new()),
+            owners_shown: Mutex::default(),
             personal_unlisted: AtomicBool::new(false),
             approval_lost: AtomicBool::new(false),
             epochs_left: Mutex::default(),
@@ -204,6 +208,10 @@ impl KeyService {
 
     pub(crate) fn added(&self) -> MutexGuard<'_, BTreeSet<(TeamId, AccountId)>> {
         lock(&self.added)
+    }
+
+    pub(crate) fn owners_shown(&self) -> MutexGuard<'_, HashMap<TeamId, ShownAs>> {
+        lock(&self.owners_shown)
     }
 
     pub(crate) fn met_rotations(&self) -> MutexGuard<'_, HashMap<TeamId, MetRotation>> {

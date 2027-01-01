@@ -100,6 +100,10 @@ nonisolated internal final class CoreAccountBackend: AccountBackend, SyncAccount
         return CoreAccountMapping.access(service.featureAccess(feature: code))
     }
 
+    func answerStandsUntil() -> Date? {
+        service?.answerStandsUntilSecs().map { Date(timeIntervalSince1970: TimeInterval($0)) }
+    }
+
     func planFor(code: String) -> String? {
         service?.planFor(feature: code)
     }

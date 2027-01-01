@@ -10,7 +10,7 @@ import Foundation
 // change: an approval still binds to the whole value.
 public enum ConnectionDestinationText {
     public static func shown(_ value: String) -> String {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.trimmed(value)
         // Unicode scalars, not characters: a combining mark joins a delimiter into a character that no longer equals it.
         let scalars = Array(trimmed.unicodeScalars)
         guard !isLocalPath(scalars) else { return trimmed }
@@ -29,9 +29,61 @@ public enum ConnectionDestinationText {
     // A file engine's database: a path stays as typed, even with a `#` or `@` in its name, while MotherDuck's `md:` and a
     // URL name a server and carry a token in the query.
     public static func shownFile(_ value: String) -> String {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = Self.trimmed(value)
         let remote = trimmed.contains("://") || trimmed.lowercased().hasPrefix("md:")
-        return remote ? shown(trimmed) : trimmed
+        return remote ? shownHost(trimmed) : trimmed
+    }
+
+    // Letters of two alphabets can look alike, so a server named outside ASCII also shows the name it is looked up by.
+    public static func shownHost(_ value: String) -> String {
+        let shown = Self.shown(value)
+        let scalars = Array(shown.unicodeScalars)
+        guard !isLocalPath(scalars) else { return shown }
+        let names = segments(of: scalars)
+            .flatMap { segment in
+                segment.prefix { $0 != "/" }.split { $0 == "," || $0 == "\\" || $0 == "@" }
+            }
+            .map { name in text(name.prefix { $0 != ":" }) }
+            .filter { name in name != "\u{2026}" && name.unicodeScalars.contains(where: isForeignLetter) }
+            .map(lookedUp)
+        return names.isEmpty ? shown : shown + " (" + names.joined(separator: ", ") + ")"
+    }
+
+    // A server's database, which only a URL names a server in.
+    public static func shownDatabase(_ value: String) -> String {
+        value.contains("://") ? shownHost(value) : shown(value)
+    }
+
+    // Whether the text a value shows as leaves a part of it out.
+    public static func leavesOut(_ value: String, shownAs shown: String) -> Bool {
+        !shown.unicodeScalars.starts(with: value.unicodeScalars)
+    }
+
+    // A format character hides or reorders text, and a reader marks it itself.
+    private static func isForeignLetter(_ scalar: Unicode.Scalar) -> Bool {
+        !scalar.isASCII && scalar.properties.generalCategory != .format
+    }
+
+    // Foundation's whitespace set holds U+200B, which changes the value and shows nothing.
+    private static func trimmed(_ value: String) -> String {
+        let scalars = Array(value.unicodeScalars)
+        guard let first = scalars.firstIndex(where: { !$0.properties.isWhitespace }),
+              let last = scalars.lastIndex(where: { !$0.properties.isWhitespace })
+        else { return "" }
+        return text(scalars[first ... last])
+    }
+
+    private static func lookedUp(_ host: String) -> String {
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        if let encoded = components.encodedHost, !encoded.isEmpty, !encoded.contains("%"),
+           encoded.unicodeScalars.allSatisfy(\.isASCII) {
+            return encoded
+        }
+        return host.unicodeScalars.map { scalar in
+            scalar.isASCII ? String(scalar) : "<U+" + String(format: "%04X", scalar.value) + ">"
+        }.joined()
     }
 
     // From the root, the home folder, a Windows drive or share. `//host` is a URL without its scheme.

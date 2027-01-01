@@ -71,7 +71,12 @@ internal struct TeamKeysPage: View {
             case .confirm(let member):
                 TeamMemberConfirmSheet(model: model, member: member, opensLibrary: encryption.status.isOn)
             case .keyChange(let member):
-                TeamKeyChangeSheet(model: model, member: member, opensLibrary: encryption.status.isOn)
+                TeamKeyChangeSheet(
+                    model: model,
+                    member: member,
+                    opensLibrary: encryption.status.isOn,
+                    allowsUncompared: !model.mustCompare(member.account)
+                )
             case .heldRestart:
                 TeamRestartHeldSheet(model: model)
             case .restart:
@@ -126,7 +131,7 @@ internal struct TeamKeysPage: View {
 
         TeamEncryptionSection(model: encryption)
 
-        TeamKeyStatusSection(model: model, encrypted: encryption.status.isOn)
+        TeamKeyStatusSection(model: model, encrypted: encryption.status.isOn, isPaused: vaults.isPaused(model.team.id))
 
         if !model.notices.isEmpty {
             TeamKeyNoticesSection(model: model)
@@ -144,6 +149,11 @@ internal struct TeamKeysPage: View {
             TeamCredentialsSection(credentials: model.credentials)
         }
 
+        // With vaults, each one's own page has it.
+        if !vaults.offersVaults(model.team.id) {
+            VaultHistorySection(vaultID: model.team.id)
+        }
+
         Section {
             Button(String(localized: "Show My Words…")) { model.sheet = .ownWords }
         }
@@ -154,6 +164,7 @@ private struct TeamKeyStatusSection: View {
     @ObservedObject var model: TeamKeysModel
     // Its library waits on the team key too, not only its passwords.
     let encrypted: Bool
+    let isPaused: Bool
 
     var body: some View {
         Section(String(localized: "Team Key")) {
@@ -214,8 +225,15 @@ private struct TeamKeyStatusSection: View {
                 NoticeLabel(String(localized: "The team key was started over. Compare the words of the owner who did it before this Mac uses it.")),
                 title: String(localized: "Compare Words…")
             ) { model.sheet = .heldRestart }
+        case .newestKeyWaits(let wait):
+            actionRow(NoticeLabel(TeamKeysPresentation.newestKeyWaitsText(wait)), title: String(localized: "Compare Words…")) {
+                model.compareForNewestKey()
+            }
         case .noKeys(let canCreate):
-            if canCreate {
+            if canCreate, isPaused {
+                Text("This team has no keys yet. You can create them once its plan or the server's license is renewed.")
+                    .foregroundStyle(.secondary)
+            } else if canCreate {
                 actionRow(
                     Text(verbatim: encrypted
                         ? String(localized: "This team has no keys yet. Create them to share connections and queries with the team.")
@@ -436,7 +454,7 @@ internal struct TeamStoppedDevicesSection: View {
         Section {
             ForEach(snapshot.stoppedDevices) { device in
                 SettingsRecordRow(title: title(device), subtitle: subtitle(device)) {
-                    if device.canReconfirm, !snapshot.needsUpdate {
+                    if model.canReconfirm(device) {
                         Button(String(localized: "Confirm Again…")) { model.pendingReconfirm = device }
                             .fixedSize()
                             .disabled(model.work != nil)

@@ -6,8 +6,8 @@ use tablepro_core::{AuthMode, ExternalAccess, NetworkOptions};
 use tablepro_records::cloudkit::library::{icon_for_symbol, symbol_for_icon};
 use tablepro_storage::{
     ConnectionDetails, ConnectionGroup, ConnectionGroupName, ConnectionList, ConnectionProject, ConnectionTag,
-    ConnectionTagName, CredentialPassword, CredentialProfile, DeviceOnly, LibraryWrite, NamedServer, SavedConnection,
-    SshProfile, StorageError,
+    ConnectionTagName, CredentialPassword, CredentialProfile, DeviceOnly, EngineNames, LibraryWrite, NamedServer,
+    SavedConnection, SshProfile, StorageError,
 };
 use uuid::Uuid;
 
@@ -273,6 +273,12 @@ impl From<&SavedConnection> for LibraryConnectionRecord {
     }
 }
 
+// The Apple apps' library names an engine as the Mac does, and etcd's two names are one.
+pub(crate) const ENGINE_NAMES: EngineNames = match cfg!(any(target_os = "macos", target_os = "ios")) {
+    true => EngineNames::Mac,
+    false => EngineNames::Core,
+};
+
 // Over the stored entry, as a form's save is: the file and the access change only through the store's setters, so
 // moving to another file takes the access back, the Mac's file follows, and neither changes for a connection the Mac
 // opens elsewhere (core ADR 0146).
@@ -285,7 +291,7 @@ pub(crate) fn stored_connection(
     let (mut saved, file) = connection_from(id, record, before)?;
     let Some(before) = before else {
         saved.set_database_file(file);
-        saved.settle_libsql_server();
+        saved.settle_recorded_server(ENGINE_NAMES);
         take_oracle_login(&mut saved, oracle);
         return Ok(saved);
     };
@@ -419,8 +425,15 @@ fn connection_from(
             host: server.host,
             port: server.port,
             tls_mode: server.tls_mode.into(),
+            username: server.username,
+            options: server
+                .network_options
+                .map(|options| serde_json::from_str(&options))
+                .transpose()
+                .map_err(|error| CoreError::failed("library.invalid_network_options", error.to_string()))?
+                .unwrap_or_default(),
         };
-        saved.restore_recorded_server(recorded, server.tunnelled);
+        saved.restore_recorded_server(recorded, server.tunnelled, ENGINE_NAMES);
     }
     Ok((saved, connection.database))
 }

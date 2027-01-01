@@ -30,6 +30,18 @@ impl KeyService {
         })
     }
 
+    pub(crate) async fn names_compared(&self) -> Result<Vec<(AccountId, ShownAs)>, SyncError> {
+        let _serial = self.serialized().await;
+        let rows = self.begin().await?.scan(&RowRange::Table(Table::ComparedNames)).await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::ComparedName(row) => Some((row.account, row.shown)),
+                _ => None,
+            })
+            .collect())
+    }
+
     // Whether a comparison of the account stands on this device, but not for what the app shows it as now.
     pub(crate) async fn compared_under_another_name(
         &self,
@@ -222,7 +234,10 @@ impl KeyService {
         };
         Ok(Some(KeyChange {
             account,
-            pinned: self.fingerprint_of(account, &pin.ik)?,
+            pinned: Fingerprint {
+                compared_as: compared_name(txn, account).await?,
+                ..self.fingerprint_of(account, &pin.ik)?
+            },
             offered: self.fingerprint_of(account, &offered.ik)?,
             offered_ik: offered.ik,
         }))

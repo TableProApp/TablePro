@@ -52,7 +52,8 @@ enum TeamKeysFixtures {
         soleConfirmer: Bool = false,
         holdersKnown: Bool = true,
         rosterKnown: Bool = true,
-        needsUpdate: Bool = false
+        needsUpdate: Bool = false,
+        newestKeyWait: TeamNewestKeyWait? = nil
     ) -> TeamKeysSnapshot {
         TeamKeysSnapshot(
             version: version,
@@ -69,7 +70,27 @@ enum TeamKeysFixtures {
             soleConfirmer: soleConfirmer,
             holdersKnown: holdersKnown,
             rosterKnown: rosterKnown,
-            needsUpdate: needsUpdate
+            needsUpdate: needsUpdate,
+            newestKeyWait: newestKeyWait
+        )
+    }
+
+    static func wait(for account: String, name: String?, wordsDiffer: Bool = false) -> TeamNewestKeyWait {
+        TeamNewestKeyWait(
+            person: VaultPersonInfo(account: account, name: name, email: nil, isSelf: false),
+            wordsDiffer: wordsDiffer
+        )
+    }
+
+    static func stoppedDevice(canReconfirm: Bool = true) -> TeamStoppedDevice {
+        TeamStoppedDevice(
+            account: ana,
+            device: "device-1",
+            ownerName: "Ana",
+            deviceName: nil,
+            version: 2,
+            canReconfirm: canReconfirm,
+            isConfirmedAgain: false
         )
     }
 
@@ -185,7 +206,7 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         try answer("accountWordsDiffer", call: .wordsDiffer(account: account, ik: ik)) { _ in }
     }
 
-    func accountKeyChange(account: String) async throws -> KeyChangeInfo? {
+    func accountKeyChange(account: String, shownAs: ShownAsInfo?) async throws -> KeyChangeInfo? {
         try answer("accountKeyChange") { $0.keyChanges[account] }
     }
 

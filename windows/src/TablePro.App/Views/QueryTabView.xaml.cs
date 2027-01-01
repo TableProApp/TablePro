@@ -413,6 +413,10 @@ public sealed partial class QueryTabView
 
     public Task<bool> ConfirmCloseAsync(bool offerSave) => _model.ConfirmCloseAsync(offerSave);
 
+    public bool HasDatabaseChanges => _model.HasDatabaseChanges;
+
+    public Task DropDatabaseChangesAsync() => _model.DropDatabaseChangesAsync();
+
     public Task CloseAsync() => _model.CloseAsync();
 
     // Ctrl+S: the result's rows while the grid has focus and they edit, else the file, as Save As when there is none.
@@ -639,6 +643,8 @@ public sealed partial class QueryTabView
     void IRowEditView.ShowSaveCancelled() => StatusText.Text = Strings.Get("SaveCancelled");
 
     bool IRowEditView.CommitOpenEdit() => Results.GridView.CommitEdit();
+
+    void IRowEditView.DiscardOpenEdit() => Results.GridView.CancelEdit();
 
     void IRowEditView.FocusRow(int row)
     {

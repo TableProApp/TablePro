@@ -39,6 +39,9 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
     if saved.opens_elsewhere() {
         return Err(DriverError::from(ConfigError::DuckDbNotAFile).into());
     }
+    if let Some(refused) = saved.refused_sign_in() {
+        return Err(DriverError::from(refused).into());
+    }
     let target = if driver.capabilities().is_file_based() {
         let endpoint = FileEndpoint::open_existing(PathBuf::from(&saved.database))
             .map_err(DriverError::from)?
@@ -68,7 +71,8 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
             endpoint,
             ssh,
             credentials,
-            database: Some(saved.database_to_open().to_owned()).filter(|name| !name.trim().is_empty()),
+            database: Some(saved.database_to_open().to_owned())
+                .filter(|name| !name.trim().is_empty() && !saved.opens_a_cluster_node()),
             tls: saved.tls.clone(),
             options: NetworkOptions {
                 oracle: saved.oracle_login(),
@@ -90,6 +94,7 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
             .with_editor_timeout(QueryTimeout::from_seconds(saved.query_timeout_secs)),
         safe_mode,
         connect_timeout: saved.connect_timeout(),
+        tls_not_used: saved.goes_without_preferred_tls(),
     })
 }
 
@@ -136,7 +141,8 @@ mod tests {
     use secrecy::ExposeSecret;
     use tablepro_core::credentials::{SecretKind, SecretVault};
     use tablepro_core::{
-        SafeModeLevel, SshDestinationPart, SshDestinationProblem, SshFailure, TlsConfig, TransportError,
+        ConnectionWarning, SafeModeLevel, SshDestinationPart, SshDestinationProblem, SshFailure, TlsConfig, TlsMode,
+        TransportError,
     };
     use tablepro_storage::{KeyringCredentials, KeyringError};
     use tablepro_test_support::{ConnectionScript, FakeDriver, FakeSecretVault};
@@ -144,6 +150,7 @@ mod tests {
 
     use super::*;
     use crate::connect::NoStoredCredentials;
+    use crate::fakes::FakeConnector;
 
     fn drivers() -> DriverRegistry {
         let mut drivers = DriverRegistry::new();
@@ -683,6 +690,126 @@ mod tests {
             panic!("expected a server");
         };
         assert!(matches!(&credentials, Credentials::AccessToken(token) if token.expose_secret() == "eyJ0.eyJh.c2ln"));
+    }
+
+    fn named(driver: &'static str, field: (&str, &str)) -> (SavedConnection, DriverRegistry) {
+        let mut connection = saved(None);
+        driver.clone_into(&mut connection.driver_id);
+        connection
+            .details
+            .additional_fields
+            .insert(field.0.to_owned(), field.1.to_owned());
+        connection.open_recorded_server(tablepro_storage::EngineNames::Core);
+        let mut registry = DriverRegistry::new();
+        registry.register(Arc::new(
+            FakeDriver::connecting(&FakeDriver::NETWORK_CAPABILITIES, ConnectionScript::default()).with_id(driver),
+        ));
+        (connection, registry)
+    }
+
+    #[test]
+    fn a_cluster_s_node_behind_a_tunnel_is_opened_on_its_only_database() {
+        let (mut cluster, registry) = named("redis", ("redisMode", "cluster"));
+        cluster.database = "3".to_owned();
+        cluster.ssh = Some(bastion(SavedSshAuth::Agent));
+        let mut alone = cluster.clone();
+        alone.details.additional_fields.clear();
+        let database = |saved: &SavedConnection| match saved_request(saved, &registry).unwrap().target {
+            RequestTarget::Network { database, .. } => database,
+            RequestTarget::File(_) => panic!("expected a server"),
+        };
+
+        assert_eq!(database(&cluster), None);
+        assert_eq!(database(&alone).as_deref(), Some("3"));
+    }
+
+    #[test]
+    fn oracle_warns_that_a_record_on_preferred_opened_without_tls_and_not_one_on_disabled() {
+        let warnings = |mode| {
+            let (mut oracle, registry) = named("oracle", ("note", ""));
+            oracle.tls = TlsConfig::disabled();
+            oracle.tls.mode = mode;
+            oracle.open_recorded_server(tablepro_storage::EngineNames::Core);
+            let request = saved_request(&oracle, &registry).unwrap();
+            let RequestTarget::Network { tls, .. } = &request.target else {
+                panic!("expected a server");
+            };
+            assert_eq!(tls.mode, TlsMode::Disable);
+            let (pending, _) = FakeConnector::pending_session(request, ConnectionScript::default());
+            pending.warnings()
+        };
+
+        assert_eq!(warnings(TlsMode::Prefer), [ConnectionWarning::TlsNotUsed]);
+        assert_eq!(warnings(TlsMode::Disable), []);
+    }
+
+    #[tokio::test]
+    async fn an_iam_sign_in_is_refused_without_a_password_and_uses_one_that_is_stored() {
+        let (iam, registry) = named("postgres", ("awsAuth", "profile"));
+        let vault = Arc::new(FakeSecretVault::new());
+        let connect = || async {
+            resolve_saved(
+                &iam,
+                &registry,
+                &KeyringCredentials::for_saved(vault.clone(), &iam),
+                CredentialInteraction::Unattended,
+                CredentialDemand::default(),
+            )
+            .await
+        };
+
+        let refused = connect().await.unwrap_err();
+        vault
+            .store(
+                iam.id,
+                SecretKind::DatabasePassword,
+                &SecretString::from("s3cret"),
+                "Prod",
+            )
+            .await
+            .unwrap();
+        let stored = connect().await.unwrap();
+
+        assert_eq!(
+            refused,
+            ConnectError::Driver(DriverError::Config(ConfigError::IamSignInUnsupported))
+        );
+        let RequestTarget::Network { credentials, .. } = stored.request.target else {
+            panic!("expected a server");
+        };
+        assert!(matches!(&credentials, Credentials::Password { password, .. } if password.expose_secret() == "s3cret"));
+    }
+
+    #[tokio::test]
+    async fn a_record_that_takes_no_login_asks_the_keyring_for_nothing() {
+        let (open, registry) = named("kafka", ("kafkaSecurityProtocol", "PLAINTEXT"));
+
+        let resolved = resolve_saved(
+            &open,
+            &registry,
+            &KeyringCredentials::for_saved(Arc::new(FakeSecretVault::new()), &open),
+            CredentialInteraction::Unattended,
+            CredentialDemand::default(),
+        )
+        .await
+        .unwrap();
+
+        let RequestTarget::Network { credentials, .. } = resolved.request.target else {
+            panic!("expected a server");
+        };
+        assert!(
+            matches!(&credentials, Credentials::Password { username, password } if username.is_empty() && password.expose_secret().is_empty())
+        );
+    }
+
+    #[test]
+    fn a_mongodb_connection_that_signs_in_with_aws_is_refused_before_it_is_dialed() {
+        let (aws, registry) = named("mongodb", ("mongoAuthMechanism", "MONGODB-AWS"));
+
+        assert_eq!(
+            saved_request(&aws, &registry).unwrap_err(),
+            ConnectError::Driver(DriverError::Config(ConfigError::MongoSignInUnsupported))
+        );
     }
 
     #[test]

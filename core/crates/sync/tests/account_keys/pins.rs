@@ -738,6 +738,8 @@ async fn the_name_someone_was_compared_under_goes_with_the_comparison() {
     let scan = device.service.compare_qr(member.account, words.qr, ana()).await;
     assert_eq!(scan.unwrap(), ScannedCode::Matches);
     assert_eq!(compared_as().await, Some(ana()));
+    let names = device.service.compared_names().await.unwrap();
+    assert_eq!(names, [(member.account, ana())]);
     device
         .service
         .account_words_differ(member.account, words.ik)
@@ -759,6 +761,11 @@ async fn the_name_someone_was_compared_under_goes_with_the_comparison() {
             ik: Ed25519Seed::generate().unwrap(),
         };
         offer(&device, scope, &reset.certificate(av)).await.unwrap();
+        let change = device.service.key_change(member.account).await.unwrap().unwrap();
+        assert_eq!(
+            (change.pinned.compared_as, change.offered.compared_as),
+            (Some(ana()), None)
+        );
         let offered = reset.ik.public().unwrap();
         device
             .service

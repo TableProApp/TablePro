@@ -312,6 +312,10 @@ public sealed partial class TableTabView
 
     public Task<bool> ConfirmCloseAsync(bool offerSave) => _model.ConfirmCloseAsync(offerSave);
 
+    public bool HasDatabaseChanges => _model.HasDatabaseChanges;
+
+    public Task DropDatabaseChangesAsync() => _model.DropDatabaseChangesAsync();
+
     AutoRefreshHost ITableTabView.AutoRefreshHost
     {
         get
@@ -487,7 +491,7 @@ public sealed partial class TableTabView
     // The grid's editor and the Details pane's fields keep what was typed, as one open edit.
     private bool CommitOpenEdits() => Results.GridView.CommitEdit() && _details?.CommitDraft() != false;
 
-    void ITableTabView.DiscardOpenEdit()
+    void IRowEditView.DiscardOpenEdit()
     {
         Results.GridView.CancelEdit();
         _details?.CancelDraft();

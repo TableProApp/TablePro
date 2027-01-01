@@ -25,11 +25,14 @@ mod import_file;
 mod library;
 mod libsql;
 mod list;
+mod mac_fields;
+mod mac_tls;
 mod mssql;
 mod oracle;
 mod placement;
 mod profiles;
 mod projects;
+mod recorded_server;
 mod saved_connection;
 mod secret_owner;
 mod ssh;
@@ -47,18 +50,19 @@ pub use details::{
     SshRouteTarget, TunnelCommand, TunnelCommandMethod, VaultAuth, VaultDatabaseRole,
 };
 use document::{ConnectionsDocument, decode};
-pub use driver_names::{DRIVER_TYPES, core_driver, wire_type};
+pub use driver_names::{DRIVER_TYPES, EngineNames, core_driver, wire_type};
 pub use file_access::{ALLOW_FILE_ACCESS_FIELD, FILE_ACCESS_PATH_FIELD, offers_file_access};
 pub use file_edit::FileEdit;
 pub use handover::{HandedProfile, ProfileHandoverPlan, PulledProfileDeletion};
 use import_file::unclaimed_name;
 pub use import_file::{ImportChange, ImportEntry, ImportPreview, ImportReport};
 pub use library::{LibraryRead, LibraryWrite, Rebuilt};
-pub use libsql::{NamedServer, RecordedServer};
 pub use list::{ConnectionList, ConnectionListSnapshot, ConnectionListState};
+pub use mac_tls::{MAC_TLS, MacTls};
 pub use mssql::login_mode_of;
 pub use profiles::{CredentialPassword, CredentialProfile, SshProfile};
 pub use projects::ProjectMembership;
+pub use recorded_server::{NamedServer, RecordedServer};
 pub use saved_connection::SavedConnection;
 pub use secret_owner::{SecretOwner, SecretOwnerKind};
 pub use ssh::{
@@ -109,6 +113,7 @@ pub struct ConnectionStore {
 
 struct StoreInner {
     path: PathBuf,
+    names: EngineNames,
     state: Mutex<StoreState>,
     snapshot: watch::Sender<ConnectionListSnapshot>,
     journal: JournalSlot,
@@ -120,6 +125,10 @@ struct StoreInner {
 
 impl ConnectionStore {
     pub fn new(paths: &crate::StoragePaths) -> Self {
+        Self::naming(paths, EngineNames::Core)
+    }
+
+    pub fn naming(paths: &crate::StoragePaths, names: EngineNames) -> Self {
         let (snapshot, _) = watch::channel(ConnectionListSnapshot {
             revision: 0,
             state: ConnectionListState::Loading,
@@ -127,6 +136,7 @@ impl ConnectionStore {
         Self {
             inner: Arc::new(StoreInner {
                 path: paths.connections_file(),
+                names,
                 state: Mutex::new(StoreState::Unloaded),
                 snapshot,
                 journal: JournalSlot::default(),
@@ -214,6 +224,9 @@ impl ConnectionStore {
         let mut document = before.clone();
         let stored = before.connections.iter().find(|saved| saved.id == id);
         let mut connection = entry(stored)?;
+        if let Some(stored) = stored {
+            connection.name_tls_for_the_mac(stored, self.inner.names);
+        }
         document.settle_place(&mut connection, stored.map(|saved| (saved.group_id, saved.order)));
         document.connections.release(id);
         // In place: entries of one order sort by where the list keeps them, as a Mac library's often do.
@@ -363,6 +376,7 @@ impl ConnectionStore {
         change(&mut changed)?;
         // The keyring files the entry's secrets under its id.
         changed.id = id;
+        changed.name_tls_for_the_mac(&before, self.inner.names);
         let kept = Some((before.group_id, changed.order));
         document.settle_place(&mut changed, kept);
         document.connections[index] = changed;
@@ -463,7 +477,7 @@ impl ConnectionStore {
                     StoreState::Unloaded | StoreState::Unavailable(_, None) => false,
                 };
                 if !unchanged {
-                    let decoded = decode(path, found.as_deref());
+                    let decoded = decode(path, found.as_deref(), self.inner.names);
                     *state = match decoded {
                         Ok(document) => StoreState::Ready(Box::new(document), found),
                         Err(problem) => StoreState::Unavailable(problem, Some(found)),

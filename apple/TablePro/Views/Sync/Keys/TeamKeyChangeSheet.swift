@@ -15,6 +15,7 @@ internal struct TeamKeyChangeSheet: View {
     let opensLibrary: Bool
     // Off where a vault's key hangs on the new keys: a server can make those up (core ADR 0163).
     var allowsUncompared = true
+    var onMatch: @MainActor () async -> Void = {}
 
     // Comparing words is a check by eye, so Return never confirms it (HIG Alerts: no default where people should read).
     internal static let wordsMatchKeys = DialogFooterKeys(primaryTakesReturn: false)
@@ -44,7 +45,7 @@ internal struct TeamKeyChangeSheet: View {
                 content
             }
         } auxiliary: {
-            if allowsUncompared, case .loaded(let info) = change {
+            if allowsUncompared, member.absence == nil, case .loaded(let info) = change {
                 Button(String(localized: "Accept Without Comparing…")) { uncompared = Uncompared(info: info) }
                     .disabled(model.work != nil)
                     .accessibilityIdentifier("team-key-change-accept-uncompared")
@@ -68,7 +69,7 @@ internal struct TeamKeyChangeSheet: View {
                 message: TeamKeysPresentation.uncomparedWarning(
                     member,
                     team: model.team.name,
-                    sharesKey: model.canWrapCurrentVersion,
+                    sharesKey: model.sharesKey(with: member),
                     opensLibrary: opensLibrary
                 ),
                 verb: String(localized: "Accept Without Comparing")
@@ -89,6 +90,15 @@ internal struct TeamKeyChangeSheet: View {
         case .failed(let message):
             NoticeLabel(message, severity: .error)
         case .loaded(let info):
+            if let absence = member.absence {
+                NoticeLabel(TeamKeysPresentation.absenceText(member.displayName, from: absence), severity: .info)
+                    .accessibilityIdentifier("team-key-change-absent")
+            }
+            if let before = info.pinned.comparedAs {
+                NoticeLabel(TeamKeysPresentation.renamedText(from: before, to: member.shownAs))
+                    .accessibilityIdentifier("team-key-change-renamed")
+            }
+
             Text(String(
                 format: String(
                     localized: """
@@ -113,7 +123,7 @@ internal struct TeamKeyChangeSheet: View {
                     .padding(8)
             }
 
-            if model.canWrapCurrentVersion {
+            if model.sharesKey(with: member) {
                 Text(verbatim: sharesKeyNote)
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -136,7 +146,7 @@ internal struct TeamKeyChangeSheet: View {
     private func load() async {
         guard change == .loading else { return }
         do {
-            if let info = try await model.service.accountKeyChange(account: member.account) {
+            if let info = try await model.service.accountKeyChange(account: member.account, shownAs: member.shownAs) {
                 change = .loaded(info)
             } else {
                 change = .settled
@@ -149,6 +159,7 @@ internal struct TeamKeyChangeSheet: View {
     private func accept(_ info: KeyChangeInfo, compared: Bool) {
         Task {
             if await model.acceptKeyChange(member, offeredIk: info.offeredIk, compared: compared) {
+                if compared { await onMatch() }
                 dismiss()
             }
         }

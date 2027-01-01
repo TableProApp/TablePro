@@ -1,3 +1,4 @@
+use tablepro_core::ConfigError;
 use tablepro_core::credentials::{SecretError, SecretKind};
 use thiserror::Error;
 
@@ -38,6 +39,9 @@ pub enum CredentialError {
     /// The user dismissed the prompt.
     #[error("the credential prompt was cancelled")]
     Cancelled,
+    // The record asks for a login no driver here has, and there is no password to use in its place.
+    #[error(transparent)]
+    SignIn(#[from] ConfigError),
 }
 
 impl CredentialError {
@@ -47,6 +51,7 @@ impl CredentialError {
         match self {
             Self::Keyring(..) => "credential.keyring",
             Self::Cancelled => "credential.cancelled",
+            Self::SignIn(..) => "credential.sign_in",
         }
     }
 }

@@ -27,6 +27,14 @@ internal static partial class Mapping
         item.UpdatedAtMs is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
         item.Connection is { } connection ? new TeamConnectionCopy(connection, item.FieldsJson) : null);
 
+    public static TeamCopyServer Server(Native.TeamCopyServerInfo server) => new(
+        server.Host,
+        server.Port,
+        Tls(server.TlsMode),
+        server.Username,
+        server.DnsSeedList,
+        server.RefusedSignIn);
+
     public static TeamScopeStatus TeamStatus(Native.TeamScopeStatusInfo status) => new(
         status.TeamId,
         status.LastSyncedMs is { } at ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null,
@@ -176,6 +184,7 @@ internal static partial class Mapping
         HoldersKnown = keys.HoldersKnown,
         RosterKnown = keys.RosterKnown,
         NeedsUpdate = keys.NeedsUpdate,
+        NextVersionWaitsFor = keys.NextVersionWaitsFor is { } waits ? new NextVersionWait(Person(waits.Person), waits.WordsDiffer) : null,
     };
 
     private static TeamItemKind Kind(Native.TeamLibraryKindTag kind) => kind switch

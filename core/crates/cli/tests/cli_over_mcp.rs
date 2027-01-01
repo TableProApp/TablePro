@@ -147,6 +147,7 @@ async fn open_session(dir: &Path, file: &Path, id: Uuid, create: bool) -> Arc<Se
         target: RequestTarget::File(endpoint),
         workspace_settings: WorkspaceSettings::workspace(false),
         safe_mode: SafeModeLevel::Silent,
+        tls_not_used: false,
     };
     let pending = connector
         .establish(request, CredentialInteraction::Unattended, CancellationToken::new())

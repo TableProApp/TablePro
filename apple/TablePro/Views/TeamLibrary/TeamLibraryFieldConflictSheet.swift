@@ -125,14 +125,10 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
                     Self.value(of: field, in: $0, kind: kind, team: connection, traits: connection?.theirsTraits)
                 }
             )
-            row.changedOutOfSight = compares && connection != nil && Self.destinationFields.contains(field)
-                && row.mine == row.theirs && Self.raw(mine?[field]) != Self.raw(theirs?[field])
+            row.changedOutOfSight = compares && connection != nil && row.mine == row.theirs && Self.raw(mine?[field]) != Self.raw(theirs?[field])
             return [row]
         }
     }
-
-    // A team connection's members that name a server or URL, which a team member may have typed with a password in it.
-    private static let destinationFields: Set<String> = ["host", "database", "sshConfig"]
 
     // What a team connection's values are read with: each side's driver form, from the type that side names, since a
     // conflict can change the type too.
@@ -160,15 +156,22 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
                 let left = mineFields?[id]
                 let right = theirsFields?[id]
                 if compares, left == right { return nil }
-                var row = Row(
-                    field: "additionalFields/" + id,
-                    label: SyncApprovalPresentation.driverLabel(id, traits: theirsTraits ?? mineTraits),
+                var shown = (
                     mine: mine.map { _ in value(left, id: id, traits: mineTraits) },
                     theirs: theirs.map { _ in value(right, id: id, traits: theirsTraits) }
                 )
-                let named = SyncApprovalPresentation.namesDestination(["additional_fields", id])
-                    || [left, right].contains { $0?.contains("://") == true }
-                row.changedOutOfSight = compares && named && row.mine == row.theirs
+                if compares, shown.mine == shown.theirs, shown.mine != .hidden {
+                    // A field left unset reads at its default, which says nothing beside that same value.
+                    if left == nil { shown.mine = .notSet }
+                    if right == nil { shown.theirs = .notSet }
+                }
+                var row = Row(
+                    field: "additionalFields/" + id,
+                    label: SyncApprovalPresentation.driverLabel(id, traits: theirsTraits ?? mineTraits),
+                    mine: shown.mine,
+                    theirs: shown.theirs
+                )
+                row.changedOutOfSight = compares && row.mine == row.theirs
                 return row
             }
         }
@@ -191,6 +194,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
             case .text(let shown): return .text(shown)
             case .code(let shown): return .code(shown)
             case .lines(let lines): return .text(lines.joined(separator: "; "))
+            case .empty: return .empty
             case .notSet: return .notSet
             case .hidden: return .hidden
             }
@@ -235,7 +239,8 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
             }
             let shown: String = switch (team, field) {
             case (.some, "database") where traits?.connectionMode == .fileBased: ConnectionDestinationText.shownFile(text)
-            case (.some, "host"), (.some, "database"): ConnectionDestinationText.shown(text)
+            case (.some, "host"): ConnectionDestinationText.shownHost(text)
+            case (.some, "database"): ConnectionDestinationText.shownDatabase(text)
             default: text
             }
             return .text(TeamLibraryConflictText.visible(shown, keepingLineBreaks: false))
@@ -264,13 +269,13 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
     private static func withShownHosts(_ ssh: [String: Any]) -> [String: Any] {
         var shown = ssh
         if let host = ssh["host"] as? String {
-            shown["host"] = ConnectionDestinationText.shown(host)
+            shown["host"] = ConnectionDestinationText.shownHost(host)
         }
         if let hops = ssh["jumpHosts"] as? [[String: Any]] {
             shown["jumpHosts"] = hops.map { hop in
                 var hop = hop
                 if let host = hop["host"] as? String {
-                    hop["host"] = ConnectionDestinationText.shown(host)
+                    hop["host"] = ConnectionDestinationText.shownHost(host)
                 }
                 return hop
             }
@@ -279,7 +284,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
     }
 
     // Known fields in the order the item's editor shows them, then any field a newer build wrote, by name.
-    private static func ordered(_ fields: [String], kind: String) -> [String] {
+    static func ordered(_ fields: [String], kind: String) -> [String] {
         let known = knownOrder(of: kind)
         return fields.sorted { left, right in
             switch (known.firstIndex(of: left), known.firstIndex(of: right)) {
@@ -291,7 +296,8 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         }
     }
 
-    private static func knownOrder(of kind: String) -> [String] {
+    // Every member the core knows of the kind.
+    static func knownOrder(of kind: String) -> [String] {
         switch kind {
         case "library_connection":
             [
@@ -317,7 +323,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
     }
 
     // A field a newer build wrote keeps its wire name, which is a technical term.
-    private static func label(of field: String, kind: String) -> String {
+    static func label(of field: String, kind: String) -> String {
         switch (kind, field) {
         case (_, "name"): String(localized: "Name")
         case ("library_connection", "type"): String(localized: "Type")
@@ -356,16 +362,49 @@ internal enum TeamLibraryConflictText {
 
     static func visible(_ text: String, keepingLineBreaks: Bool) -> String {
         var shown = String.UnicodeScalarView()
-        for scalar in text.unicodeScalars {
-            if keepingLineBreaks, scalar == "\n" || scalar == "\r" || scalar == "\t" {
-                shown.append(scalar)
-            } else if isHidden(scalar) {
+        let scalars = Array(text.unicodeScalars)
+        var follows = Joining.nothing
+        for (index, scalar) in scalars.enumerated() {
+            let isLineBreak = scalar == "\n" || scalar == "\r" || scalar == "\t"
+            let keeps: Bool
+            switch (follows, scalar) {
+            // Between two pictures it makes one of them, and hides nothing.
+            case (.picture, "\u{200D}"):
+                keeps = index + 1 < scalars.count && Joining(scalars[index + 1]) != .nothing
+                follows = .nothing
+            // It turns a character drawn in the text's own color into a picture.
+            case (.sign, "\u{FE0F}"):
+                keeps = true
+                follows = .picture
+            default:
+                keeps = keepingLineBreaks && isLineBreak
+                follows = Joining(scalar)
+            }
+            if !keeps, isHidden(scalar) {
                 shown.append(contentsOf: "<U+\(String(format: "%04X", scalar.value))>".unicodeScalars)
             } else {
                 shown.append(scalar)
             }
         }
         return String(shown)
+    }
+
+    private enum Joining {
+        case nothing
+        case picture
+        // Such as the heart in Dingbats, a picture only with U+FE0F after it.
+        case sign
+
+        init(_ scalar: Unicode.Scalar) {
+            let properties = scalar.properties
+            if !scalar.isASCII, properties.isEmojiPresentation || properties.isEmojiModifier {
+                self = .picture
+            } else if (0x2190 ... 0x2BFF).contains(scalar.value), properties.isEmoji {
+                self = .sign
+            } else {
+                self = .nothing
+            }
+        }
     }
 
     // One line, cut at `nameLimit` characters.
@@ -376,11 +415,21 @@ internal enum TeamLibraryConflictText {
     }
 
     private static func isHidden(_ scalar: Unicode.Scalar) -> Bool {
-        switch scalar.value {
-        case 0x061C, 0x200E, 0x200F, 0x202A ... 0x202E, 0x2066 ... 0x2069, 0x2028, 0x2029:
-            true
+        switch scalar.properties.generalCategory {
+        case .control, .format, .lineSeparator, .paragraphSeparator:
+            return true
+        case .spaceSeparator:
+            return scalar != " "
         default:
-            scalar.properties.generalCategory == .control
+            // Blank though Unicode calls them letters, marks or symbols: the joiner, the Hangul and Khmer fillers, the
+            // Mongolian and other variation selectors, and the empty Braille cell.
+            switch scalar.value {
+            case 0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x180B ... 0x180F, 0x2800, 0x3164, 0xFE00 ... 0xFE0F, 0xFFA0,
+                 0xE0100 ... 0xE01EF:
+                return true
+            default:
+                return false
+            }
         }
     }
 }
@@ -565,7 +614,7 @@ private struct TeamLibraryConflictFieldTable: View {
         row: TeamLibraryFieldConflictPresentation.Row
     ) -> some View {
         let shown = value ?? .notSet
-        return TeamLibraryConflictValueCell(value: shown)
+        return TeamLibraryConflictValueCell(value: shown, isSQL: row.field == "query")
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(title) + Text(verbatim: ", ") + Text(verbatim: TeamLibraryConflictValueCell.spoken(shown)))
@@ -575,6 +624,8 @@ private struct TeamLibraryConflictFieldTable: View {
 
 private struct TeamLibraryConflictValueCell: View {
     let value: TeamLibraryFieldConflictPresentation.Value
+    // Only SQL is cut: a cut connection value could hide where it goes.
+    let isSQL: Bool
 
     static func spoken(_ value: TeamLibraryFieldConflictPresentation.Value) -> String {
         switch value {
@@ -589,12 +640,12 @@ private struct TeamLibraryConflictValueCell: View {
         switch value {
         case .text(let text):
             Text(text)
-                .lineLimit(3)
+                .lineLimit(nil)
                 .textSelection(.enabled)
         case .code(let code):
             Text(code)
                 .font(.system(.callout, design: .monospaced))
-                .lineLimit(4)
+                .lineLimit(isSQL ? 4 : nil)
                 .textSelection(.enabled)
                 .help(code)
         case .empty, .notSet, .hidden:

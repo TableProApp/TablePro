@@ -1,8 +1,8 @@
 //! The TLS conformance suite against a MongoDB that takes only TLS, and a
 //! second server beside it that takes only clients with a certificate:
-//! once over a direct route, where the client library sets up TLS
-//! against the system store and the CA file, and once over an SSH-style
-//! forward, where the driver's relay does.
+//! once over a direct route, where the driver's relay does TLS with a CA
+//! file and the client library without one, and once over an SSH-style
+//! forward, where the relay always does.
 
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
@@ -127,9 +127,8 @@ impl TlsConformanceEngine for MongoTlsEngine {
         ErrorCategory::Tls
     }
 
-    /// The client library checks each server under its own name, so the
-    /// mismatch comes from reaching the server by an address the
-    /// certificate does not carry.
+    /// The override applies only through SSH, so the mismatch comes from
+    /// reaching the server by an address the certificate does not carry.
     fn name_mismatch_connect_options(&self, tls: TlsConfig) -> ConnectOptions {
         let address = (self.fixture.host(), self.fixture.port())
             .to_socket_addrs()

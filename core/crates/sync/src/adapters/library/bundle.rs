@@ -428,7 +428,7 @@ pub fn team_connection(id: Uuid, bundle: &Value, names: DriverNames) -> SavedCon
         ..DeviceOnly::default()
     };
     // Again, now that the copy's own tunnel is known.
-    saved.open_libsql_server();
+    saved.open_recorded_server(names.engine_names());
     saved
 }
 

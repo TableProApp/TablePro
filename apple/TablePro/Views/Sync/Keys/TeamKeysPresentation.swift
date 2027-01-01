@@ -15,6 +15,7 @@ internal enum TeamKeyStatus: Equatable {
     case stoppedCatchUp(version: UInt32?)
     case restoreWait
     case restartHeld
+    case newestKeyWaits(TeamNewestKeyWait)
     case noKeys(canCreate: Bool)
     // This Mac has not read the team's roster yet, or has the version but not yet who holds it, so no key action is
     // offered (core ADR 0118, 0120).
@@ -65,6 +66,9 @@ internal enum TeamKeysPresentation {
         if snapshot.needsUpdate {
             return .updateNeeded
         }
+        if let wait = snapshot.newestKeyWait {
+            return .newestKeyWaits(wait)
+        }
         // Before the roster is read, no version can mean a team with no keys or one this Mac has not pulled yet.
         guard snapshot.rosterKnown else {
             return .readingKeys
@@ -90,9 +94,25 @@ internal enum TeamKeysPresentation {
         return waits.isEmpty ? .rotationDue : .rotationWaits(for: waits)
     }
 
-    // Wrapping the current version is a write under the team key, so a stopped Mac and a non-holder confirm no one.
+    // Wrapping the current version is a write under the team key, so a stopped Mac and a non-holder confirm no one, and
+    // neither does one whose version isn't the newest.
     static func canWrapCurrentVersion(_ snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> Bool {
         team.managesKeys && snapshot.state == .ok && snapshot.holder && snapshot.version != nil && !snapshot.needsUpdate
+            && snapshot.newestKeyWait == nil
+    }
+
+    // Confirming a stopped device again rotates the key.
+    static func canReconfirm(_ device: TeamStoppedDevice, in snapshot: TeamKeysSnapshot) -> Bool {
+        device.canReconfirm && !snapshot.needsUpdate && snapshot.newestKeyWait == nil
+    }
+
+    static func newestKeyWaitsText(_ wait: TeamNewestKeyWait) -> String {
+        let text = wait.wordsDiffer
+            ? String(localized: """
+                The words or keys of %@ didn't match on one of your devices. Compare them again before this Mac uses the team's newest key.
+                """)
+            : String(localized: "The keys of %@ changed. Compare their words before this Mac uses the team's newest key.")
+        return String(format: text, VaultText.name(wait.person))
     }
 
     static func action(for member: TeamMemberKeys, in snapshot: TeamKeysSnapshot, team: TeamKeysTeam) -> TeamMemberAction? {
@@ -310,9 +330,46 @@ internal enum TeamKeysPresentation {
         )
     }
 
+    static func absenceText(_ name: String, from absence: TeamAbsence) -> String {
+        let text = switch absence {
+        case .vault: String(localized: "%@ is no longer in this vault. Comparing their words doesn't give them its key.")
+        case .team: String(localized: "%@ is no longer in the team. Comparing their words doesn't give them any key.")
+        }
+        return String(format: text, name)
+    }
+
+    static func differedText(_ member: TeamMemberKeys) -> String {
+        member.absence == nil
+            ? String(localized: "Their words or keys didn't match on one of your devices. This Mac won't give them a team key until they do.")
+            : String(localized: "Their words or keys didn't match on one of your devices.")
+    }
+
+    // Someone out of the team has no page of it, so no place is named for their words.
+    static func compareInstructions(_ member: TeamMemberKeys, page: String) -> String {
+        if member.absence == .team {
+            return String(format: String(localized: "Ask %@ to check their own six words, then compare them with these."), member.displayName)
+        }
+        let text = member.status == .wordsDiffer
+            ? String(localized: "Ask %@ to check their own words under Settings > Account > Teams > %@ > Show My Words, then compare them with these.")
+            : String(localized: "Ask %@ to read the six words under Settings > Account > Teams > %@ > Show My Words. Confirm only if they match these.")
+        return String(format: text, member.displayName, page)
+    }
+
+    static func mismatchTitle(_ member: TeamMemberKeys) -> String {
+        member.absence == nil
+            ? String(format: String(localized: "Don't Confirm “%@”"), member.displayName)
+            : String(format: String(localized: "%@'s Words Don't Match"), member.displayName)
+    }
+
     // Another owner or admin, and this account's other devices, know nothing of it.
-    static var mismatchText: String {
-        String(localized: """
+    static func mismatchText(_ member: TeamMemberKeys? = nil) -> String {
+        guard member?.absence == nil else {
+            return String(localized: """
+                Ask them to check their own words, then compare again. If they still don't match, someone may be standing in for them: \
+                tell the person who runs your TablePro server.
+                """)
+        }
+        return String(localized: """
             This Mac won't give them the key of any team you share until their words match. Another owner or admin still can. Ask them \
             to check their own words, then compare again. If they still don't match, someone may be standing in for them: tell the \
             person who runs your TablePro server.
@@ -464,6 +521,8 @@ internal enum TeamKeysFailureText {
                     key has changed.
                     """
             )
+        case "sync.team_library.key_stopped":
+            return String(localized: "The key wasn't shared or changed, because this Mac doesn't use the newest one yet.")
         case "sync.name_changed":
             return String(localized: "Their name or email isn't the one you compared words under. Compare the words again.")
         case "sync.typed_back_wrong":

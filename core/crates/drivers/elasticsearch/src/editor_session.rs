@@ -5,6 +5,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use http::StatusCode;
 use hyper::body::Bytes;
+use serde_json::value::RawValue;
 use tablepro_core::column::{ColumnType, ResultColumn};
 use tablepro_core::{
     CallOptions, DriverError, EditorSession, EditorSessionId, EditorSessionOptions, EditorSessionState,
@@ -165,15 +166,94 @@ async fn emit(sink: &mut dyn ResultSink, body: &[u8]) -> SinkFlow {
     .await
 }
 
-/// The JSON answer, pretty-printed. A body that is not JSON is shown as it
+/// The JSON answer, indented for reading. The raw text is laid out rather
+/// than reparsed, so the server's digits (a wide integer, a long decimal)
+/// and its object key order stand. A body that is not JSON is shown as it
 /// came.
 fn pretty(body: &[u8]) -> String {
-    match serde_json::from_slice::<serde_json::Value>(body) {
-        Ok(value) => {
-            serde_json::to_string_pretty(&value).unwrap_or_else(|_| String::from_utf8_lossy(body).into_owned())
+    match std::str::from_utf8(body) {
+        Ok(text) if serde_json::from_slice::<&RawValue>(body).is_ok() => {
+            indent(text).unwrap_or_else(|| text.trim().to_owned())
         }
+        Ok(text) => text.trim().to_owned(),
         Err(_) => String::from_utf8_lossy(body).trim().to_owned(),
     }
+}
+
+/// Lay out valid JSON from its own bytes: two spaces a level, a space
+/// after `:`, a line per element, empty `{}` and `[]` left closed. Bytes
+/// inside a string, escapes included, are copied untouched, so numbers
+/// and key order never change. `None` if the braces do not balance.
+fn indent(text: &str) -> Option<String> {
+    let bytes = text.trim().as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + bytes.len() / 4);
+    let mut depth: usize = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if in_string {
+            out.push(byte);
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        match byte {
+            b' ' | b'\t' | b'\n' | b'\r' => {}
+            b'"' => {
+                in_string = true;
+                out.push(byte);
+            }
+            b'{' | b'[' => {
+                let close = if byte == b'{' { b'}' } else { b']' };
+                if let Some((next, close_byte)) = next_significant(bytes, i + 1)
+                    && close_byte == close
+                {
+                    out.push(byte);
+                    out.push(close);
+                    i = next + 1;
+                    continue;
+                }
+                out.push(byte);
+                depth += 1;
+                newline(&mut out, depth);
+            }
+            b'}' | b']' => {
+                depth = depth.checked_sub(1)?;
+                newline(&mut out, depth);
+                out.push(byte);
+            }
+            b',' => {
+                out.push(byte);
+                newline(&mut out, depth);
+            }
+            b':' => out.extend_from_slice(b": "),
+            _ => out.push(byte),
+        }
+        i += 1;
+    }
+    (!in_string && depth == 0)
+        .then(|| String::from_utf8(out).ok())
+        .flatten()
+}
+
+fn newline(out: &mut Vec<u8>, depth: usize) {
+    out.push(b'\n');
+    out.extend(std::iter::repeat_n(b' ', depth * 2));
+}
+
+/// The next non-whitespace byte from `from`, with its index.
+fn next_significant(bytes: &[u8], from: usize) -> Option<(usize, u8)> {
+    (from..bytes.len())
+        .map(|index| (index, bytes[index]))
+        .find(|(_, byte)| !byte.is_ascii_whitespace())
 }
 
 fn bound(run: Option<Duration>, statement: Option<Duration>) -> Option<Instant> {
@@ -193,6 +273,28 @@ mod tests {
     fn a_json_body_is_pretty_printed_and_other_text_is_kept() {
         assert_eq!(pretty(br#"{"ok":true}"#), "{\n  \"ok\": true\n}");
         assert_eq!(pretty(b"not json"), "not json");
+    }
+
+    #[test]
+    fn key_order_and_wide_numbers_are_shown_as_the_server_sent_them() {
+        let body = br#"{"zebra":9007199254740993,"alpha":0.1000000000000000055}"#;
+        assert_eq!(
+            pretty(body),
+            "{\n  \"zebra\": 9007199254740993,\n  \"alpha\": 0.1000000000000000055\n}"
+        );
+    }
+
+    #[test]
+    fn braces_and_quotes_inside_a_string_are_left_alone() {
+        let body = br#"{"q":"a {b} [c] \"d\": e"}"#;
+        assert_eq!(pretty(body), "{\n  \"q\": \"a {b} [c] \\\"d\\\": e\"\n}");
+    }
+
+    #[test]
+    fn empty_objects_and_arrays_stay_closed() {
+        assert_eq!(pretty(br#"{"a":[],"b":{}}"#), "{\n  \"a\": [],\n  \"b\": {}\n}");
+        assert_eq!(pretty(b"[]"), "[]");
+        assert_eq!(pretty(b"{}"), "{}");
     }
 
     #[test]

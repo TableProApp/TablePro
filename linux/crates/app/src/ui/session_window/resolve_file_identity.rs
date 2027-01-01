@@ -47,6 +47,7 @@ pub(crate) fn file_request(
         target: RequestTarget::File(endpoint),
         workspace_settings: WorkspaceSettings::workspace(false),
         safe_mode: SafeModeLevel::Silent,
+        tls_not_used: false,
     };
     if read_only {
         request.open_read_only();

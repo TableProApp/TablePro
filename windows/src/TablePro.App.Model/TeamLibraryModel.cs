@@ -410,6 +410,7 @@ public sealed partial class TeamLibraryModel
             var unsent = await calls.GetUnsentTeamEditsAsync(owner).ConfigureAwait(true);
             var conflicts = await calls.GetConflictsAsync().ConfigureAwait(true);
             var moves = await calls.GetQueryMovesAsync(owner).ConfigureAwait(true);
+            var histories = await HistoriesAsync(calls, teams).ConfigureAwait(true);
             var keptLiveTexts = await ReadKeptLiveTextsAsync(calls).ConfigureAwait(true);
             if (generation != _generation)
             {
@@ -421,6 +422,7 @@ public sealed partial class TeamLibraryModel
             Statuses = statuses;
             Unsent = unsent;
             _moves = moves;
+            _histories = histories;
             KeptLiveTexts = keptLiveTexts;
             _liveVaults = [.. Teams.Select(team => team.TeamId).Where(vault => AllowsLiveEditing(calls, vault))];
             LoadFailure = null;
@@ -652,6 +654,7 @@ public sealed partial class TeamLibraryModel
         Unsent = [];
         Conflicts = [];
         _moves = [];
+        _histories = [];
         LoadFailure = null;
         ConflictFailure = null;
         ForgetKept();

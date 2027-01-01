@@ -40,8 +40,8 @@ internal final class TeamKeysLiveService: TeamKeysService {
         try await service().accountWordsDiffer(account: account, ik: ik)
     }
 
-    func accountKeyChange(account: String) async throws -> KeyChangeInfo? {
-        try await service().accountKeyChange(account: account)
+    func accountKeyChange(account: String, shownAs: ShownAsInfo?) async throws -> KeyChangeInfo? {
+        try await service().accountKeyChange(account: account, shownAs: shownAs)
     }
 
     func acceptKeyChange(account: String, offeredIk: String, compared: Bool, shownAs: ShownAsInfo) async throws {
@@ -128,7 +128,8 @@ internal final class TeamKeysLiveService: TeamKeysService {
             soleConfirmer: info.soleConfirmer,
             holdersKnown: info.holdersKnown,
             rosterKnown: info.rosterKnown,
-            needsUpdate: info.needsUpdate
+            needsUpdate: info.needsUpdate,
+            newestKeyWait: info.nextVersionWaitsFor.map { TeamNewestKeyWait(person: $0.person, wordsDiffer: $0.wordsDiffer) }
         )
     }
 }

@@ -43,6 +43,12 @@ nonisolated internal struct TeamKeysTeam: Hashable, Sendable {
     }
 }
 
+// What someone who was taken out is no longer in.
+nonisolated internal enum TeamAbsence: Equatable, Sendable {
+    case vault
+    case team
+}
+
 nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
     let account: String
     let name: String?
@@ -52,6 +58,8 @@ nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
     let status: MemberKeyStatusTag
     // Whether they hold the current key, which neither `updateNeeded` nor `awaitingConfirmation` says.
     let isHolder: Bool
+    // A key can still wait for the words of someone who was taken out. Comparing them settles that, and no key goes to them.
+    var absence: TeamAbsence?
 
     var id: String { account }
 
@@ -91,6 +99,13 @@ nonisolated internal struct TeamCredentialToRotate: Equatable, Sendable, Identif
     var id: String { envelope }
 }
 
+// Whose words come before this Mac uses a newer key it already has. They may have left since, and then no list has them.
+nonisolated internal struct TeamNewestKeyWait: Equatable, Sendable {
+    let person: VaultPersonInfo
+    // Their words or keys didn't match before, so no other keys are on offer to accept.
+    let wordsDiffer: Bool
+}
+
 nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
     let version: UInt32?
     let state: KeyVersionStateTag
@@ -107,6 +122,8 @@ nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
     var rosterKnown = true
     // A newer key of the team, or of this account, is one only a newer TablePro reads (core ADR 0051, Key suites).
     var needsUpdate = false
+    // While set, the core changes no key and confirms nobody.
+    var newestKeyWait: TeamNewestKeyWait?
 
     func member(_ account: String) -> TeamMemberKeys? {
         members.first { $0.account == account }
@@ -121,7 +138,7 @@ nonisolated internal protocol TeamKeysService: AnyObject, Sendable {
     func compareFingerprintQr(account: String, text: String, shownAs: ShownAsInfo) async throws -> ScannedCodeInfo
     func wordsCompared(account: String, ik: String, shownAs: ShownAsInfo) async throws
     func accountWordsDiffer(account: String, ik: String) async throws
-    func accountKeyChange(account: String) async throws -> KeyChangeInfo?
+    func accountKeyChange(account: String, shownAs: ShownAsInfo?) async throws -> KeyChangeInfo?
     func acceptKeyChange(account: String, offeredIk: String, compared: Bool, shownAs: ShownAsInfo) async throws
     func createTeamKeys(team: String) async throws
     func confirmMember(team: String, account: String, shownAs: ShownAsInfo) async throws

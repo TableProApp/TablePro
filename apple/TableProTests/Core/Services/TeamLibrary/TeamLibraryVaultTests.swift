@@ -71,6 +71,23 @@ struct TeamLibraryVaultTests {
         #expect(vaults.map(\.canWrite) == [true, false])
     }
 
+    @Test("With one of two teams paused, its vaults alone are marked, and only the other team is offered to publish to")
+    func onePausedTeam() async throws {
+        let globex = TeamLibraryTeamInfo(teamId: "team_globex", name: "Globex", role: .owner, canWrite: true, items: [])
+        let engine = FakeTeamLibraryEngine(teams: [Self.first(), Self.production(), globex])
+        engine.hold(statuses: [TeamLibraryFixture.team, Self.vault].map {
+            TeamScopeStatusInfo(teamId: $0, lastSyncedMs: nil, pullOnly: true, writeForbidden: false, problem: nil)
+        })
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+
+        #expect(fixture.library.isViewOnly(TeamLibraryFixture.team))
+        #expect(fixture.library.isViewOnly(Self.vault))
+        #expect(!fixture.library.isViewOnly("team_globex"))
+        #expect(!fixture.library.isViewOnly(nil))
+        #expect(fixture.library.publishableTeams.map(\.id) == ["team_globex"])
+    }
+
     @Test("A connection in two vaults shows in both, and the first vault's keeps the row it had alone")
     func sameConnectionInTwoVaults() async throws {
         let shared = TeamLibraryFixture.connection("C1", name: "Prod")

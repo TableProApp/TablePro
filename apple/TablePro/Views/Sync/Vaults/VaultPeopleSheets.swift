@@ -191,7 +191,12 @@ internal struct NewVaultSheet: View {
             finish()
         } cancel: {
             // The vault is on the server by then, so its page opens with whoever got in.
-            if model.madeVault != nil { finish() } else { dismiss() }
+            if model.madeVault != nil {
+                finish()
+                return
+            }
+            dismiss()
+            if model.mayExist { Task { await model.readPeople() } }
         }
         .onAppear { isNameFocused = true }
     }
@@ -222,7 +227,7 @@ private struct NewVaultForm: View {
                 Form {
                     TextField(String(localized: "Name"), text: $model.name, prompt: Text("Production"))
                         .focused(isNameFocused)
-                        .disabled(isMade || model.isWorking)
+                        .disabled(!model.canChange || model.isWorking)
                         .accessibilityIdentifier("new-vault-name")
                     if model.teams.count > 1 {
                         Picker(String(localized: "Team"), selection: $model.teamID) {
@@ -230,7 +235,7 @@ private struct NewVaultForm: View {
                                 Text(verbatim: team.name).tag(team.id)
                             }
                         }
-                        .disabled(isMade || model.isWorking)
+                        .disabled(!model.canChange || model.isWorking)
                         .accessibilityIdentifier("new-vault-team")
                     }
                     LabeledContent(String(localized: "People")) {
@@ -260,11 +265,26 @@ private struct NewVaultForm: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(verbatim: VaultText.nameNote)
                         Text(verbatim: VaultText.permissionsNote)
-                        Text(verbatim: VaultText.onlyHolderNote(owner: model.owner))
+                        if let owner = model.knownOwner {
+                            Text(verbatim: VaultText.onlyHolderNote(owner: owner))
+                        }
                     }
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                    if model.missesOwner {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            NoticeLabel(VaultText.unknownOwnerNote)
+                                .accessibilityIdentifier("new-vault-owner-unknown")
+                            // Until the list is read, the people above have this button.
+                            if model.knowsPeople {
+                                Button(String(localized: "Try Again")) { Task { await model.readPeople() } }
+                                    .fixedSize()
+                                    .disabled(model.isWorking)
+                            }
+                        }
+                    }
                 }
 
                 if model.isNameTooLong {
@@ -280,7 +300,7 @@ private struct NewVaultForm: View {
         } actions: {
             DialogButtons(
                 primary: DialogAction(
-                    isMade ? String(localized: "Try Again") : String(localized: "Create Vault"),
+                    isMade || model.mayExist ? String(localized: "Try Again") : String(localized: "Create Vault"),
                     isEnabled: model.canCreate,
                     identifier: "new-vault-create"
                 ) {

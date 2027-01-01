@@ -3,11 +3,22 @@ use std::error::Error as StdError;
 use rustls::{CertificateError, Error as RustlsError};
 use tablepro_core::TlsFailure;
 
+use super::chosen_certificate::is_an_authority;
+
 pub fn classify(error: &(dyn StdError + 'static)) -> Option<(TlsFailure, String)> {
+    rustls_error(error).map(|error| (failure_for(error), error.to_string()))
+}
+
+/// Whether a client library's own check refused the server's certificate for being marked as an authority.
+pub fn refused_as_an_authority(error: &(dyn StdError + 'static)) -> bool {
+    matches!(rustls_error(error), Some(RustlsError::InvalidCertificate(refused)) if is_an_authority(refused))
+}
+
+fn rustls_error<'a>(error: &'a (dyn StdError + 'static)) -> Option<&'a RustlsError> {
     let mut current: Option<&(dyn StdError + 'static)> = Some(error);
     while let Some(candidate) = current {
         if let Some(rustls_error) = candidate.downcast_ref::<RustlsError>() {
-            return Some((failure_for(rustls_error), rustls_error.to_string()));
+            return Some(rustls_error);
         }
         current = match candidate.downcast_ref::<std::io::Error>() {
             Some(io_error) => io_error.get_ref().map(|inner| inner as &(dyn StdError + 'static)),
@@ -95,6 +106,23 @@ mod tests {
     }
 
     #[test]
+    fn only_the_mark_of_an_authority_reads_as_refused_for_it() {
+        let marked = CertificateError::Other(OtherError(Arc::new(webpki::Error::CaUsedAsEndEntity)));
+        let other = CertificateError::Other(OtherError(Arc::new(webpki::Error::BadDer)));
+        let refused = |error: CertificateError| {
+            refused_as_an_authority(&io::Error::new(
+                io::ErrorKind::InvalidData,
+                RustlsError::InvalidCertificate(error),
+            ))
+        };
+
+        assert!(refused(marked));
+        assert!(!refused(other));
+        assert!(!refused(CertificateError::UnknownIssuer));
+        assert!(!refused_as_an_authority(&io::Error::other("plain")));
+    }
+
+    #[test]
     fn thiserror_wrapper_source_chain_reaches_rustls_error() {
         let wrapped = ConnectFailed(RustlsError::InvalidCertificate(CertificateError::NotValidForName));
         assert_eq!(failure(&wrapped), Some(TlsFailure::NameMismatch));
@@ -136,7 +164,7 @@ mod tests {
                 TlsFailure::ServerRefusedTls,
             ),
             (RustlsError::DecryptError, TlsFailure::Other),
-            // A client library's own check of a certificate marked as an authority. Choosing it there changes nothing.
+            // A client library's own check of a certificate marked as an authority. Its driver knows if choosing it helps.
             (
                 RustlsError::InvalidCertificate(CertificateError::Other(OtherError(Arc::new(
                     webpki::Error::CaUsedAsEndEntity,

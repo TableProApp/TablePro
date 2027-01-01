@@ -38,5 +38,14 @@ public sealed class ClosedTabs
         return last;
     }
 
+    // A tab can close with recovered edits nobody answered for, which reopening it would put back.
+    public void DropEdits()
+    {
+        for (var index = 0; index < _closed.Count; index++)
+        {
+            _closed[index] = _closed[index] with { Tab = _closed[index].Tab with { Edits = null } };
+        }
+    }
+
     public void Clear() => _closed.Clear();
 }
