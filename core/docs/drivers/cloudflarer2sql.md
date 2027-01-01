@@ -1,6 +1,6 @@
 # Cloudflare R2 SQL
 
-Driver id `cloudflarer2sql`, crate `core/crates/drivers/cloudflarer2sql`. It speaks the R2 SQL query API over HTTPS, on a hyper-util client whose connector dials through the transport and whose TLS is hyper-rustls with the driver's own rustls config, the same stack the ClickHouse and libSQL drivers use. There is no client crate: R2 SQL has no Rust SDK on crates.io, and its wire format is one JSON request and one JSON reply. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
+Driver id `cloudflarer2sql`, crate `core/crates/drivers/cloudflarer2sql`. It speaks the Basin SQL (formerly R2 SQL) query API over HTTPS, on a hyper-util client whose connector dials through the transport and whose TLS is hyper-rustls with the driver's own rustls config, the same stack the ClickHouse and libSQL drivers use. There is no client crate: R2 SQL has no Rust SDK on crates.io, and its wire format is one JSON request and one JSON reply. The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
 R2 SQL answers read-only queries against Apache Iceberg tables held in an R2 bucket's data catalog. The engine has no writes, no DDL, no transactions, no foreign keys and no bound parameters, and one reply carries at most 10,000 rows.
 
@@ -15,13 +15,13 @@ The API addresses a bucket by a Cloudflare account id, an API token and a bucket
 | API token | Password (required) | Sent as `Authorization: Bearer <token>`, marked sensitive. |
 | Bucket | Database (required) | Names the Iceberg catalog a query runs against; part of the URL. |
 
-The connect dialog labels these Username, Password and Database until the core grows fields of its own for an account-scoped HTTP engine. The token needs the R2 SQL, R2 Data Catalog and R2 Storage permissions for the account.
+The connect dialog labels these Username, Password and Database until the core grows fields of its own for an account-scoped HTTP engine. The token needs the Basin SQL (formerly R2 SQL), Basin Catalog (formerly R2 Data Catalog) and R2 Storage permissions for the account.
 
 ## Requests and connections
 
 HTTP has no login and no long-lived session:
 
-- Every request is one `POST` to `https://api.sql.cloudflarestorage.com:443/api/v1/accounts/{account}/r2-sql/query/{bucket}`, with `Content-Type: application/json`, `Accept: application/json` and the bearer token, carrying `{"query": "..."}`.
+- Every request is one `POST` to `https://api.sql.cloudflarestorage.com:443/api/v1/accounts/{account}/basin-sql/query/{bucket}`, with `Content-Type: application/json`, `Accept: application/json` and the bearer token, carrying `{"query": "..."}`. Cloudflare renamed the path segment from `r2-sql` to `basin-sql` at GA; the old one is undocumented now.
 - hyper keeps idle connections for 10 s. The URL names only the service, for the `Host` header and the TLS name, so an SSH forward never needs a DNS lookup of a name only the far side can resolve.
 - A redirect is never followed, so the token cannot leak to another host.
 - The connect is the first request, `SHOW NAMESPACES`, within the connect and login timeouts together. R2 SQL names no server version, so it only has to answer. A refused token or a failed handshake shows up there.
@@ -35,9 +35,9 @@ There are no system tables, so the sidebar reads the three statements R2 SQL ans
 
 - Schemas are the bucket's namespaces, from `SHOW NAMESPACES`.
 - A namespace's tables come from `SHOW TABLES IN <namespace>`.
-- A table's columns come from `DESCRIBE <namespace>.<table>`: `column_name`, `type`, `required` (inverted into nullability) and `doc` (the column comment).
+- A table's columns come from `DESCRIBE <namespace>.<table>`: the name from `column_name`, `name` or `column`, the type from `type` or `data_type`, `required` (inverted into nullability) and `doc` (the column comment). A result whose name and type columns fit none of those shows the table without column details rather than erroring.
 
-`SHOW`'s result columns are not documented and the engines R2 SQL resembles disagree on their order, so a namespace or table name is read from the first column whose name is one those engines use, or from the result's sole column. Every result is read by column name, never by position.
+Neither `SHOW`'s nor `DESCRIBE`'s result columns are documented, and the engines R2 SQL resembles disagree on their names and order, so a name is read from the first column whose name is one those engines use, or from the result's sole column. Every result is read by column name, never by position.
 
 ## Values
 
@@ -73,7 +73,7 @@ None. `WriteAtomicity::StatementByStatement` is set because the trait needs a va
 
 ## Dialect
 
-R2 SQL's grammar is Apache DataFusion's, close to PostgreSQL: double-quoted identifiers, `TRUE`/`FALSE`, `LIKE ... ESCAPE` with a backslash, and `LIMIT`/`OFFSET` paging. There is no DataFusion grammar variant in the core yet, so the dialect reuses `SqlGrammar::PostgreSql` for lexing and history. The API binds no parameters, so every value is written inline as a literal: numbers bare, text and temporal values quoted, bytes as `X'..'`. `EXPLAIN` prepends `EXPLAIN` and returns DataFusion's text plan.
+R2 SQL's grammar is Apache DataFusion's, close to PostgreSQL: double-quoted identifiers, `TRUE`/`FALSE`, `LIKE ... ESCAPE` with a backslash, and `LIMIT`/`OFFSET` paging. There is no DataFusion grammar variant in the core yet, so the dialect reuses `SqlGrammar::PostgreSql` for lexing and history. The API binds no parameters, so every value is written inline as a literal: numbers bare, text and temporal values quoted, bytes as `X'..'`. `EXPLAIN` prepends `EXPLAIN`; the plan comes back as text and shows as-is (`PLAIN_TEXT`, never parsed into a structured plan), so an unexpected shape still displays.
 
 ## Tests
 
