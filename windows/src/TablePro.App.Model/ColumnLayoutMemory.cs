@@ -89,6 +89,9 @@ public sealed class ColumnLayoutMemory
         ForgetPrefix(TableMemoryKey.Part(connection) + "." + TableMemoryKey.Part(database) + ".");
     }
 
+    // A deleted connection's tables in each of its databases.
+    public void ForgetConnection(string connection) => ForgetPrefix(TableMemoryKey.Part(connection) + ".");
+
     // The schemas holding a kept layout under the connection and database; null for a table named with no schema.
     public IReadOnlyList<string?> SchemasWithLayouts(string connection, string? database)
     {

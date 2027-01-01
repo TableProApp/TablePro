@@ -99,4 +99,21 @@ public sealed class TableFilterMemoryTests : IDisposable
         Assert.Null(memory.Recall(connection, "shop", partition));
         Assert.NotNull(memory.Recall(connection, "shop", Artist));
     }
+    [Fact]
+    public void ADeletedConnectionTakesTheFiltersOfEachOfItsDatabases()
+    {
+        var memory = new TableFilterMemory(Path);
+        var deleted = TableFilterMemory.ConnectionKey(Guid.NewGuid(), null);
+        var other = TableFilterMemory.ConnectionKey(Guid.NewGuid(), null);
+        memory.Remember(deleted, "shop", Artist, ByName);
+        memory.Remember(deleted, null, Artist, ByName);
+        memory.Remember(other, "shop", Artist, ByName);
+
+        memory.ForgetConnection(deleted);
+
+        var again = new TableFilterMemory(Path);
+        Assert.Null(again.Recall(deleted, "shop", Artist));
+        Assert.Null(again.Recall(deleted, null, Artist));
+        Assert.NotNull(again.Recall(other, "shop", Artist));
+    }
 }

@@ -260,8 +260,12 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
     public IReadOnlyList<FilterPreset> FilterPresets => _filterPresets?.Presets(Table) ?? [];
 
+    // What the table reads with when it opens, in place of the filter it last had.
     public TableFilter? DefaultFilter => _filterPresets?.DefaultFilter(Table);
 
+    public bool ShowsDefaultFilter => DefaultFilter is { } filter && TableFilters.Same(filter, Filter);
+
+    // These throw when the file refuses the change.
     public FilterPreset? SaveFilterPreset(string name, TableFilter filter)
     {
         ArgumentNullException.ThrowIfNull(name);

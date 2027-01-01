@@ -2,9 +2,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use tablepro_core::filter::FilterSet;
-use tablepro_storage::DocumentProblem;
 use tablepro_storage::document::{load_document_blocking, write_document_blocking};
 use tablepro_storage::filter_presets::{FilterPreset, FilterPresetsDocument};
+use tablepro_storage::{DocumentProblem, StorageError};
 use uuid::Uuid;
 
 use crate::error::CoreError;
@@ -51,8 +51,9 @@ fn stored_preset(record: FilterPresetRecord) -> Result<FilterPreset, CoreError> 
 }
 
 // Each table's saved filter presets and optional default filter in one file on this device. A scope is the app's key
-// for a connection and database. The file is read once and written whole on each change; one a newer TablePro wrote
-// is never written over.
+// for a connection and database. The file is read once and written whole on each change. One a newer TablePro wrote is
+// never written over, and a change that cannot be written is refused and not kept, so the menu never lists a preset
+// that is gone after a restart.
 #[derive(uniffi::Object)]
 pub struct FilterPresetStore {
     path: PathBuf,
@@ -73,7 +74,7 @@ impl FilterPresetStore {
         })
     }
 
-    // Changes stay in memory and the file as it is, as for a file a newer TablePro wrote.
+    // A newer TablePro wrote the file, or it could not be read: it stays as it is and every change is refused.
     pub fn is_protected(&self) -> bool {
         self.problem.is_some()
     }
@@ -100,12 +101,9 @@ impl FilterPresetStore {
         preset: FilterPresetRecord,
     ) -> Result<FilterPresetRecord, CoreError> {
         let preset = stored_preset(preset)?;
-        let mut document = self.document();
-        let saved = document
-            .save_preset(&scope, schema.as_deref(), &table, preset)
-            .ok_or_else(|| CoreError::failed("filter_preset.empty_name", "the preset needs a name"))?;
-        self.write_if_allowed(&document)?;
-        Ok(saved.into())
+        self.edit(|document| document.save_preset(&scope, schema.as_deref(), &table, preset))?
+            .map(FilterPresetRecord::from)
+            .ok_or_else(|| StorageError::EmptyName.into())
     }
 
     pub fn rename_preset(
@@ -117,12 +115,7 @@ impl FilterPresetStore {
         name: String,
     ) -> Result<Option<String>, CoreError> {
         let id = parse_id(&id)?;
-        let mut document = self.document();
-        let renamed = document.rename_preset(&scope, schema.as_deref(), &table, id, &name);
-        if renamed.is_some() {
-            self.write_if_allowed(&document)?;
-        }
-        Ok(renamed)
+        self.edit(|document| document.rename_preset(&scope, schema.as_deref(), &table, id, &name))
     }
 
     pub fn delete_preset(
@@ -133,12 +126,7 @@ impl FilterPresetStore {
         id: String,
     ) -> Result<bool, CoreError> {
         let id = parse_id(&id)?;
-        let mut document = self.document();
-        let removed = document.delete_preset(&scope, schema.as_deref(), &table, id);
-        if removed {
-            self.write_if_allowed(&document)?;
-        }
-        Ok(removed)
+        self.edit(|document| document.delete_preset(&scope, schema.as_deref(), &table, id))
     }
 
     pub fn set_default_filter(
@@ -149,37 +137,26 @@ impl FilterPresetStore {
         filter: Option<TableFilterArg>,
     ) -> Result<(), CoreError> {
         let filter = filter.map(FilterSet::from);
-        let mut document = self.document();
-        if document.set_default_filter(&scope, schema.as_deref(), &table, filter) {
-            self.write_if_allowed(&document)?;
-        }
+        self.edit(|document| document.set_default_filter(&scope, schema.as_deref(), &table, filter))?;
         Ok(())
     }
 
+    // Every scope that starts with `prefix`, as for a deleted connection or a dropped database.
     pub fn forget_scopes(&self, prefix: String) -> Result<(), CoreError> {
-        let mut document = self.document();
-        if document.forget_scopes(|scope| scope.starts_with(&prefix)) {
-            self.write_if_allowed(&document)?;
-        }
-        Ok(())
+        self.forget(|document| document.forget_scopes(|scope| scope.starts_with(&prefix)))
     }
 
     pub fn forget_schema(&self, scope: String, schema: Option<String>) -> Result<(), CoreError> {
-        let mut document = self.document();
-        if document.forget_schema(&scope, schema.as_deref()) {
-            self.write_if_allowed(&document)?;
-        }
-        Ok(())
+        self.forget(|document| document.forget_schema(&scope, schema.as_deref()))
     }
 
+    // Keeps only the schema's tables named, as after a drop took tables no tab showed.
     pub fn keep_tables(&self, scope: String, schema: Option<String>, tables: Vec<String>) -> Result<(), CoreError> {
-        let mut document = self.document();
-        if document.keep_tables(&scope, schema.as_deref(), |table| {
-            tables.iter().any(|kept| kept == table)
-        }) {
-            self.write_if_allowed(&document)?;
-        }
-        Ok(())
+        self.forget(|document| {
+            document.keep_tables(&scope, schema.as_deref(), |table| {
+                tables.iter().any(|kept| kept == table)
+            })
+        })
     }
 
     pub fn schemas(&self, scope: String) -> Vec<Option<String>> {
@@ -192,13 +169,35 @@ impl FilterPresetStore {
         self.document.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn write_if_allowed(&self, document: &FilterPresetsDocument) -> Result<(), CoreError> {
-        if self.problem.is_some() {
+    // What the person asked for: written, or refused with the document as it was.
+    fn edit<T>(&self, change: impl FnOnce(&mut FilterPresetsDocument) -> T) -> Result<T, CoreError> {
+        if let Some(problem) = &self.problem {
+            return Err(CoreError::failed(problem.code(), problem.to_string()));
+        }
+        let mut document = self.document();
+        let mut next = document.clone();
+        let answer = change(&mut next);
+        if next != *document {
+            self.write(&next)?;
+            *document = next;
+        }
+        Ok(answer)
+    }
+
+    // What goes with a dropped table or a deleted connection is gone from memory even when the write fails, and the
+    // next write takes it out of the file.
+    fn forget(&self, change: impl FnOnce(&mut FilterPresetsDocument) -> bool) -> Result<(), CoreError> {
+        let mut document = self.document();
+        if !change(&mut document) || self.problem.is_some() {
             return Ok(());
         }
+        self.write(&document)
+    }
+
+    fn write(&self, document: &FilterPresetsDocument) -> Result<(), CoreError> {
         write_document_blocking(&self.path, document).map_err(|error| {
             tracing::warn!(%error, "filter presets could not be saved");
-            CoreError::failed("filter_preset.save_failed", error.to_string())
+            error.into()
         })
     }
 }
@@ -294,24 +293,74 @@ mod tests {
     }
 
     #[test]
-    fn newer_version_file_is_protected_and_left_untouched() {
+    fn a_change_to_a_newer_versions_file_is_refused_and_the_file_stays() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("filter-presets.json");
         let newer = r#"{"version":2,"connections":{"future":{}}}"#;
         std::fs::write(&path, newer).unwrap();
-
         let store = FilterPresetStore::open(path.display().to_string());
+        let scope = || "conn.db".to_owned();
+        let table = || "orders".to_owned();
+        let preset = sample(&Uuid::from_u128(1).to_string(), "Open", "open");
+
         assert!(store.is_protected());
-        let saved = store
-            .save_preset(
-                "conn.db".to_owned(),
-                None,
-                "orders".to_owned(),
-                sample(&Uuid::from_u128(1).to_string(), "Open", "open"),
-            )
-            .unwrap();
-        assert_eq!(saved.name, "Open");
-        assert_eq!(store.presets("conn.db".to_owned(), None, "orders".to_owned()).len(), 1);
+        let saved = store.save_preset(scope(), None, table(), preset.clone());
+        let chosen = store.set_default_filter(scope(), None, table(), Some(preset.filter));
+        store.forget_scopes("future".to_owned()).unwrap();
+
+        assert_eq!(saved.unwrap_err().code(), "storage.document_newer_version");
+        assert_eq!(chosen.unwrap_err().code(), "storage.document_newer_version");
+        assert!(store.presets(scope(), None, table()).is_empty());
+        assert_eq!(store.default_filter(scope(), None, table()), None);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+    }
+
+    #[test]
+    fn a_change_that_cannot_be_written_is_not_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("data");
+        let path = folder.join("filter-presets.json").display().to_string();
+        let store = FilterPresetStore::open(path);
+        let scope = || "conn.db".to_owned();
+        let table = || "orders".to_owned();
+        let id = Uuid::from_u128(1).to_string();
+        let kept = store
+            .save_preset(scope(), None, table(), sample(&id, "Open", "open"))
+            .unwrap();
+        // A file where the folder was refuses every write, on each platform and as root.
+        std::fs::remove_dir_all(&folder).unwrap();
+        std::fs::write(&folder, "in the way").unwrap();
+
+        let second = sample(&Uuid::from_u128(2).to_string(), "Closed", "closed");
+        assert!(store.save_preset(scope(), None, table(), second).is_err());
+        assert!(
+            store
+                .rename_preset(scope(), None, table(), id.clone(), "Renamed".to_owned())
+                .is_err()
+        );
+        assert!(store.delete_preset(scope(), None, table(), id).is_err());
+        assert!(
+            store
+                .set_default_filter(scope(), None, table(), Some(kept.filter.clone()))
+                .is_err()
+        );
+
+        assert_eq!(store.presets(scope(), None, table()), [kept]);
+        assert_eq!(store.default_filter(scope(), None, table()), None);
+    }
+
+    #[test]
+    fn a_preset_needs_a_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = FilterPresetStore::open(dir.path().join("filter-presets.json").display().to_string());
+
+        let unnamed = store.save_preset(
+            "conn.db".to_owned(),
+            None,
+            "orders".to_owned(),
+            sample(&Uuid::from_u128(1).to_string(), "  ", "open"),
+        );
+
+        assert_eq!(unnamed.unwrap_err().code(), "storage.empty_name");
     }
 }

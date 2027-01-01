@@ -2,15 +2,17 @@ using TablePro.Interop;
 
 namespace TablePro.App.Model;
 
-// Saved filter presets and optional default filter for one table, scoped to one connection and database.
+// One table's filter presets and its default filter, scoped to one connection and database. A change the file refuses
+// throws, and nothing of it is kept.
 public interface ITableFilterPresets
 {
     IReadOnlyList<FilterPreset> Presets(TableName table);
 
     TableFilter? DefaultFilter(TableName table);
 
-    FilterPreset? SavePreset(TableName table, FilterPreset preset);
+    FilterPreset SavePreset(TableName table, FilterPreset preset);
 
+    // Null when the preset is gone.
     string? RenamePreset(TableName table, Guid id, string name);
 
     bool DeletePreset(TableName table, Guid id);
@@ -43,58 +45,38 @@ public sealed class FilterPresetMemory : IDisposable
         return _file.DefaultFilter(ScopeOf(connection, database), table.Schema, table.Name);
     }
 
-    public FilterPreset? SavePreset(string connection, string? database, TableName table, FilterPreset preset)
+    public FilterPreset SavePreset(string connection, string? database, TableName table, FilterPreset preset)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(preset);
-        try
-        {
-            return _file.SavePreset(ScopeOf(connection, database), table.Schema, table.Name, preset);
-        }
-        catch (TableProException)
-        {
-            return null;
-        }
+        return _file.SavePreset(ScopeOf(connection, database), table.Schema, table.Name, preset);
     }
 
     public string? RenamePreset(string connection, string? database, TableName table, Guid id, string name)
     {
         ArgumentNullException.ThrowIfNull(table);
         ArgumentNullException.ThrowIfNull(name);
-        try
-        {
-            return _file.RenamePreset(ScopeOf(connection, database), table.Schema, table.Name, id, name);
-        }
-        catch (TableProException)
-        {
-            return null;
-        }
+        return _file.RenamePreset(ScopeOf(connection, database), table.Schema, table.Name, id, name);
     }
 
     public bool DeletePreset(string connection, string? database, TableName table, Guid id)
     {
         ArgumentNullException.ThrowIfNull(table);
-        try
-        {
-            return _file.DeletePreset(ScopeOf(connection, database), table.Schema, table.Name, id);
-        }
-        catch (TableProException)
-        {
-            return false;
-        }
+        return _file.DeletePreset(ScopeOf(connection, database), table.Schema, table.Name, id);
     }
 
     public void SetDefaultFilter(string connection, string? database, TableName table, TableFilter? filter)
     {
         ArgumentNullException.ThrowIfNull(table);
-        Write(() => _file.SetDefaultFilter(ScopeOf(connection, database), table.Schema, table.Name, filter));
+        _file.SetDefaultFilter(ScopeOf(connection, database), table.Schema, table.Name, filter);
     }
 
+    // A dropped table's presets go with it, so a table made again under its name starts without them.
     public void ForgetTable(string connection, string? database, TableName table)
     {
         ArgumentNullException.ThrowIfNull(table);
         var scope = ScopeOf(connection, database);
-        Write(() =>
+        Forget(() =>
         {
             _file.SetDefaultFilter(scope, table.Schema, table.Name, null);
             foreach (var preset in _file.Presets(scope, table.Schema, table.Name))
@@ -107,17 +89,18 @@ public sealed class FilterPresetMemory : IDisposable
     public void ForgetSchema(string connection, string? database, string schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        Write(() => _file.ForgetSchema(ScopeOf(connection, database), schema));
+        Forget(() => _file.ForgetSchema(ScopeOf(connection, database), schema));
     }
 
     public void ForgetDatabase(string connection, string database)
     {
         ArgumentNullException.ThrowIfNull(database);
-        Write(() => _file.ForgetScopes(ScopeOf(connection, database)));
+        Forget(() => _file.ForgetScopes(ScopeOf(connection, database)));
     }
 
+    // A deleted connection's presets in each of its databases.
     public void ForgetConnection(string connection) =>
-        Write(() => _file.ForgetScopes(TableMemoryKey.Part(connection) + "."));
+        Forget(() => _file.ForgetScopes(TableMemoryKey.Part(connection) + "."));
 
     public IReadOnlyList<string?> SchemasWithPresets(string connection, string? database) =>
         _file.Schemas(ScopeOf(connection, database));
@@ -125,7 +108,7 @@ public sealed class FilterPresetMemory : IDisposable
     public void ForgetMissing(string connection, string? database, string? schema, IReadOnlySet<string> present)
     {
         ArgumentNullException.ThrowIfNull(present);
-        Write(() => _file.KeepTables(ScopeOf(connection, database), schema, [.. present]));
+        Forget(() => _file.KeepTables(ScopeOf(connection, database), schema, [.. present]));
     }
 
     public void Dispose() => _file.Dispose();
@@ -133,11 +116,12 @@ public sealed class FilterPresetMemory : IDisposable
     private static string ScopeOf(string connection, string? database) =>
         TableMemoryKey.Part(connection) + "." + TableMemoryKey.Part(database) + ".";
 
-    private static void Write(Action write)
+    // Nobody asked for this write, and the next one tries again.
+    private static void Forget(Action forget)
     {
         try
         {
-            write();
+            forget();
         }
         catch (TableProException)
         {
@@ -150,7 +134,7 @@ public sealed class FilterPresetMemory : IDisposable
 
         public TableFilter? DefaultFilter(TableName table) => memory.DefaultFilter(connection, database, table);
 
-        public FilterPreset? SavePreset(TableName table, FilterPreset preset) =>
+        public FilterPreset SavePreset(TableName table, FilterPreset preset) =>
             memory.SavePreset(connection, database, table, preset);
 
         public string? RenamePreset(TableName table, Guid id, string name) =>

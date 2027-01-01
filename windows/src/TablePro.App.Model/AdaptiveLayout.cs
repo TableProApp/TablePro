@@ -23,6 +23,13 @@ public static class AdaptiveLayout
 
     public static bool FilterRuleOnOneLine(double barWidth) => barWidth >= FilterRuleOnOneLineFrom;
 
+    // Apply and Clear share the line of Match and Presets while each keeps the width it asks for.
+    public static bool FilterCommandsBeside(double barWidth, double spacing, IReadOnlyList<double> wanted)
+    {
+        ArgumentNullException.ThrowIfNull(wanted);
+        return wanted.Sum() + (spacing * Math.Max(0, wanted.Count - 1)) <= barWidth;
+    }
+
     public static bool TitleBarNames(double windowWidth) => windowWidth >= WorkspaceLayout.MediumWidth;
 
     // A third of the tab, and never less than one rule on two lines.

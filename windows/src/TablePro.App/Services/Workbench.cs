@@ -586,13 +586,20 @@ internal sealed partial class Workbench : IDisposable
             savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
             history is null ? null : id => history.DeleteForConnectionAsync(id),
             history is null ? null : id => history.DeletePlansForConnectionAsync(id)).ConfigureAwait(true);
-        var key = TableFilterMemory.ConnectionKey(connectionId, null);
-        FilterPresets.ForgetConnection(key);
-        HighlightRules.ForgetConnection(key);
+        ForgetTables(connectionId);
         if (deleteHistory && history is not null)
         {
             HistoryCleared?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    private void ForgetTables(Guid connectionId)
+    {
+        var key = TableFilterMemory.ConnectionKey(connectionId, null);
+        TableFilters.ForgetConnection(key);
+        FilterPresets.ForgetConnection(key);
+        ColumnLayouts.ForgetConnection(key);
+        HighlightRules.ForgetConnection(key);
     }
 
     // The Chinook sample is copied out of the app once, so edits to it stay.

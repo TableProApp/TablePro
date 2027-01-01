@@ -67,4 +67,44 @@ public sealed partial class ShellTests
         Assert.True(app.Find("CopyDdlButton").IsEnabled);
         app.Screenshot("52-table-ddl");
     }
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AFilterIsSavedAsAPresetAndOpensTheTable(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.Click(app.FindByName("Track", app.Find("ObjectTree")), () => app.TryFind("TableStatus") is not null);
+        AppSession.WaitForText(app.Find("TableStatus"), text => text.Contains(" of 3,503", StringComparison.Ordinal));
+        app.Find("FilterButton").Patterns.Toggle.Pattern.Toggle();
+        app.Front();
+        var column = app.Find("FilterColumn0").AsComboBox();
+        column.Select("GenreId");
+        column.Collapse();
+        app.Find("FilterValue0").AsTextBox().Text = "5";
+
+        app.Find("FilterPresetsButton").AsButton().Invoke();
+        app.FindMenuItem("Save filter as preset...").Patterns.Invoke.Pattern.Invoke();
+        app.Find("FilterPresetNameBox").AsTextBox().Text = "Rock and roll";
+        app.Screenshot("54-filter-preset-name");
+        app.PressDialogButton();
+
+        app.Find("FilterPresetsButton").AsButton().Invoke();
+        app.FindMenuItem("Rock and roll").Patterns.Invoke.Pattern.Invoke();
+        AppSession.WaitForText(app.Find("TableStatus"), text => text.StartsWith("Rows: 12 ", StringComparison.Ordinal));
+        app.Find("FilterPresetsButton").AsButton().Invoke();
+        app.FindMenuItem("Open this table with the applied filter").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("FilterIsDefault") is { IsOffscreen: false },
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+
+        app.Find("FilterPresetsButton").AsButton().Invoke();
+        Assert.NotNull(app.FindMenuItem("Rock and roll (default)"));
+        app.Screenshot("55-filter-presets");
+        app.FindMenuItem("Remove default filter").Patterns.Invoke.Pattern.Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("FilterIsDefault") is null or { IsOffscreen: true },
+            AppSession.Wait,
+            throwOnTimeout: false).Success);
+    }
 }

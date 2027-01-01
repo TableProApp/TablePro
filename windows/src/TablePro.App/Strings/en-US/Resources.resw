@@ -3500,23 +3500,32 @@ New fingerprint: {2}</value>
   <data name="FilterPresetDefaultLabel" xml:space="preserve">
     <value>{0} (default)</value>
   </data>
+  <data name="FilterPresetDefault" xml:space="preserve">
+    <value>Default filter</value>
+  </data>
+  <data name="FilterIsDefault.Text" xml:space="preserve">
+    <value>Default filter</value>
+  </data>
+  <data name="FilterPresetsUnchanged" xml:space="preserve">
+    <value>Your presets weren't changed. {0}</value>
+  </data>
   <data name="FilterPresetSaveCurrent" xml:space="preserve">
-    <value>Save current filter as preset...</value>
+    <value>Save filter as preset...</value>
   </data>
   <data name="FilterPresetSetDefault" xml:space="preserve">
-    <value>Set as default filter</value>
+    <value>Open this table with the applied filter</value>
   </data>
   <data name="FilterPresetClearDefault" xml:space="preserve">
-    <value>Clear default filter</value>
+    <value>Remove default filter</value>
   </data>
   <data name="FilterPresetManage" xml:space="preserve">
     <value>Manage presets</value>
   </data>
-  <data name="FilterPresetRenameItem" xml:space="preserve">
-    <value>Rename {0}...</value>
+  <data name="FilterPresetRename" xml:space="preserve">
+    <value>Rename...</value>
   </data>
-  <data name="FilterPresetDeleteItem" xml:space="preserve">
-    <value>Delete {0}</value>
+  <data name="FilterPresetDelete" xml:space="preserve">
+    <value>Delete</value>
   </data>
   <data name="FilterPresetSaveTitle" xml:space="preserve">
     <value>Save filter preset</value>

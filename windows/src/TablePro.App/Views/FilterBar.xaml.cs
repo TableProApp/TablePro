@@ -183,6 +183,25 @@ public sealed partial class FilterBar : UserControl
         }
     }
 
+    private void OnFooterSizeChanged(object sender, SizeChangedEventArgs e) => ArrangeFooter();
+
+    // Larger text or a narrow tab puts Apply and Clear on a line of their own.
+    private void ArrangeFooter()
+    {
+        FrameworkElement[] parts = [MatchBox, PresetsButton, ApplyButton, ClearButton];
+        var beside = AdaptiveLayout.FilterCommandsBeside(
+            Footer.ActualWidth,
+            Footer.ColumnSpacing,
+            [.. parts.Where(part => part.Visibility == Visibility.Visible).Select(part => part.DesiredSize.Width)]);
+        Grid.SetRow(Commands, beside ? 0 : 1);
+        Grid.SetColumn(Commands, beside ? 2 : 0);
+        Grid.SetColumnSpan(Commands, beside ? 1 : 3);
+        // Match gives up width before Presets is cut off.
+        var matchFills = !beside && MatchBox.Visibility == Visibility.Visible;
+        MatchColumn.Width = matchFills ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
+        CommandsColumn.Width = matchFills ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
+    }
+
     // Built again on each add and remove, so each row's AutomationId and name number it as it now stands.
     private void ShowRules(TableFilterDraft draft)
     {
@@ -379,8 +398,11 @@ public sealed partial class FilterBar : UserControl
         LoadingRing.Visibility = loading ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void UpdateMatch() =>
+    private void UpdateMatch()
+    {
         MatchBox.Visibility = _draft is { ShowsMatch: true } ? Visibility.Visible : Visibility.Collapsed;
+        ArrangeFooter();
+    }
 
     private void UpdateCommands()
     {
@@ -389,6 +411,7 @@ public sealed partial class FilterBar : UserControl
         ClearButton.IsEnabled = ready;
         PresetsButton.Visibility = _tab.HasFilterPresets ? Visibility.Visible : Visibility.Collapsed;
         PresetsButton.IsEnabled = ready;
+        IsDefaultText.Visibility = _tab.ShowsDefaultFilter ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void OnPresetsMenuOpening(object sender, object e)
@@ -399,84 +422,106 @@ public sealed partial class FilterBar : UserControl
             return;
         }
 
+        Sync(draft);
         var presets = _tab.FilterPresets;
         var defaultFilter = _tab.DefaultFilter;
-        var currentFilter = CurrentDraftFilter(draft) ?? _tab.Filter;
+        // A default no preset holds is listed too, so there is always a row that says what it is.
+        if (defaultFilter is not null && !presets.Any(preset => TableFilters.Same(preset.Filter, defaultFilter)))
+        {
+            PresetsMenu.Items.Add(ApplyItem(Strings.Get("FilterPresetDefault"), "FilterPresetDefault", defaultFilter));
+        }
+
         foreach (var preset in presets)
         {
             var isDefault = defaultFilter is not null && TableFilters.Same(preset.Filter, defaultFilter);
-            var label = isDefault ? Strings.Format("FilterPresetDefaultLabel", preset.Name) : preset.Name;
-            var item = new MenuFlyoutItem { Text = label };
-            AutomationProperties.SetAutomationId(item, "FilterPresetItem_" + preset.Id.ToString("N"));
-            item.Click += async (_, _) => await ApplyPresetAsync(preset.Filter).ConfigureAwait(true);
-            PresetsMenu.Items.Add(item);
+            PresetsMenu.Items.Add(ApplyItem(
+                isDefault ? Strings.Format("FilterPresetDefaultLabel", preset.Name) : preset.Name,
+                "FilterPresetItem_" + preset.Id.ToString("N"),
+                preset.Filter));
         }
 
-        if (presets.Count > 0)
+        if (PresetsMenu.Items.Count > 0)
         {
             PresetsMenu.Items.Add(new MenuFlyoutSeparator());
         }
 
-        var save = new MenuFlyoutItem
-        {
-            Text = Strings.Get("FilterPresetSaveCurrent"),
-            IsEnabled = currentFilter is not null,
-        };
-        AutomationProperties.SetAutomationId(save, "FilterPresetSaveCurrent");
+        // A row missing its value is said on a click, as Apply says it.
+        var nothingTyped = draft.TryBuild(out var typed, out _) && typed is null;
+        var save = MenuItem(Strings.Get("FilterPresetSaveCurrent"), "FilterPresetSaveCurrent");
+        save.IsEnabled = !nothingTyped;
         save.Click += async (_, _) => await SavePresetAsync().ConfigureAwait(true);
         PresetsMenu.Items.Add(save);
 
-        var setDefault = new MenuFlyoutItem
-        {
-            Text = Strings.Get("FilterPresetSetDefault"),
-            IsEnabled = currentFilter is not null,
-        };
-        AutomationProperties.SetAutomationId(setDefault, "FilterPresetSetDefault");
-        setDefault.Click += (_, _) =>
-        {
-            if (_tab.IsClosed)
-            {
-                return;
-            }
-
-            var current = _draft is { } active ? CurrentDraftFilter(active) : null;
-            if ((current ?? _tab.Filter) is { } filter)
-            {
-                _tab.SetDefaultFilter(filter);
-            }
-        };
+        var applied = _tab.Filter;
+        var setDefault = MenuItem(Strings.Get("FilterPresetSetDefault"), "FilterPresetSetDefault");
+        setDefault.IsEnabled = applied is not null && !_tab.ShowsDefaultFilter;
+        setDefault.Click += (_, _) => Change(() => _tab.SetDefaultFilter(applied));
         PresetsMenu.Items.Add(setDefault);
 
         if (defaultFilter is not null)
         {
-            var clearDefault = new MenuFlyoutItem { Text = Strings.Get("FilterPresetClearDefault") };
-            AutomationProperties.SetAutomationId(clearDefault, "FilterPresetClearDefault");
-            clearDefault.Click += (_, _) => _tab.SetDefaultFilter(null);
+            var clearDefault = MenuItem(Strings.Get("FilterPresetClearDefault"), "FilterPresetClearDefault");
+            clearDefault.Click += (_, _) => Change(() => _tab.SetDefaultFilter(null));
             PresetsMenu.Items.Add(clearDefault);
         }
 
-        if (presets.Count > 0)
+        if (presets.Count == 0)
         {
-            PresetsMenu.Items.Add(new MenuFlyoutSeparator());
-            var manage = new MenuFlyoutSubItem { Text = Strings.Get("FilterPresetManage") };
-            foreach (var preset in presets)
-            {
-                var rename = new MenuFlyoutItem { Text = Strings.Format("FilterPresetRenameItem", preset.Name) };
-                rename.Click += async (_, _) => await RenamePresetAsync(preset).ConfigureAwait(true);
-                manage.Items.Add(rename);
-                var remove = new MenuFlyoutItem { Text = Strings.Format("FilterPresetDeleteItem", preset.Name) };
-                remove.Click += (_, _) => _tab.DeleteFilterPreset(preset.Id);
-                manage.Items.Add(remove);
-            }
-
-            PresetsMenu.Items.Add(manage);
+            return;
         }
+
+        PresetsMenu.Items.Add(new MenuFlyoutSeparator());
+        var manage = new MenuFlyoutSubItem { Text = Strings.Get("FilterPresetManage") };
+        AutomationProperties.SetAutomationId(manage, "FilterPresetManage");
+        foreach (var preset in presets)
+        {
+            var id = preset.Id.ToString("N");
+            var one = new MenuFlyoutSubItem { Text = preset.Name };
+            var rename = MenuItem(Strings.Get("FilterPresetRename"), "FilterPresetRename_" + id);
+            rename.Click += async (_, _) => await RenamePresetAsync(preset).ConfigureAwait(true);
+            one.Items.Add(rename);
+            var remove = MenuItem(Strings.Get("FilterPresetDelete"), "FilterPresetDelete_" + id);
+            remove.Click += (_, _) => Change(() => _tab.DeleteFilterPreset(preset.Id));
+            one.Items.Add(remove);
+            manage.Items.Add(one);
+        }
+
+        PresetsMenu.Items.Add(manage);
     }
 
-    private TableFilter? CurrentDraftFilter(TableFilterDraft draft)
+    private static MenuFlyoutItem MenuItem(string text, string automationId)
     {
-        Sync(draft);
-        return draft.TryBuild(out var filter, out _) ? filter : null;
+        var item = new MenuFlyoutItem { Text = text };
+        AutomationProperties.SetAutomationId(item, automationId);
+        return item;
+    }
+
+    private MenuFlyoutItem ApplyItem(string text, string automationId, TableFilter filter)
+    {
+        var item = MenuItem(text, automationId);
+        item.Click += async (_, _) => await ApplyPresetAsync(filter).ConfigureAwait(true);
+        return item;
+    }
+
+    // A change the file refused is said, since nothing of it was kept.
+    private void Change(Action change)
+    {
+        if (_tab.IsClosed)
+        {
+            return;
+        }
+
+        MessageBar.IsOpen = false;
+        try
+        {
+            change();
+        }
+        catch (TableProException exception)
+        {
+            ShowMessage(Strings.Format("FilterPresetsUnchanged", Strings.Error(exception.Error)), retry: false);
+        }
+
+        UpdateCommands();
     }
 
     private async Task ApplyPresetAsync(TableFilter filter)
@@ -496,9 +541,26 @@ public sealed partial class FilterBar : UserControl
         ShowDraft(Fresh(filter, draft.Choices));
     }
 
+    // The rows as typed, applied or not.
     private async Task SavePresetAsync()
     {
-        if (_draft is not { } draft || (CurrentDraftFilter(draft) ?? _tab.Filter) is not { } filter)
+        if (_draft is not { } draft)
+        {
+            return;
+        }
+
+        Sync(draft);
+        if (!draft.TryBuild(out var filter, out var problem))
+        {
+            if (problem is not null)
+            {
+                ShowProblem(problem);
+            }
+
+            return;
+        }
+
+        if (filter is null)
         {
             return;
         }
@@ -507,9 +569,9 @@ public sealed partial class FilterBar : UserControl
             Strings.Get("FilterPresetSaveTitle"),
             Strings.Get("FilterPresetSaveAction"),
             string.Empty).ConfigureAwait(true);
-        if (name is not null && !_tab.IsClosed)
+        if (name is not null)
         {
-            _tab.SaveFilterPreset(name, filter);
+            Change(() => _tab.SaveFilterPreset(name, filter));
         }
     }
 
@@ -519,9 +581,9 @@ public sealed partial class FilterBar : UserControl
             Strings.Get("FilterPresetRenameTitle"),
             Strings.Get("FilterPresetRenameAction"),
             preset.Name).ConfigureAwait(true);
-        if (name is not null && !_tab.IsClosed)
+        if (name is not null)
         {
-            _tab.RenameFilterPreset(preset.Id, name);
+            Change(() => _tab.RenameFilterPreset(preset.Id, name));
         }
     }
 
@@ -540,7 +602,7 @@ public sealed partial class FilterBar : UserControl
             Title = title,
             Content = box,
             PrimaryButtonText = action,
-            CloseButtonText = Strings.Get("ValueViewerClose"),
+            CloseButtonText = Strings.Get("Cancel"),
             DefaultButton = ContentDialogButton.Primary,
             IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(initial),
         };

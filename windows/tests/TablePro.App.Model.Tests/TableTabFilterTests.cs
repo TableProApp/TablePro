@@ -10,6 +10,11 @@ public sealed class TableTabFilterTests
         [new FilterRule("Name", FilterOperator.Contains, new FilterValue.One("AC"))],
         null);
 
+    private static readonly TableFilter ById = new(
+        FilterCombinator.And,
+        [new FilterRule("ArtistId", FilterOperator.Equal, new FilterValue.One("1"))],
+        null);
+
     private readonly FakeSession _session = new() { TableRows = 3_503, FilteredRows = 1_200 };
     private readonly FakeTableView _view = new();
     private readonly FakeResults _results = new();
@@ -497,7 +502,61 @@ public sealed class TableTabFilterTests
         Assert.Null(New(filters: memory).Filter);
     }
 
-    private TableTab New(SessionTab? restore = null, ObjectKind kind = ObjectKind.Table, ITableFilters? filters = null)
+    [Fact]
+    public async Task ATableOpensWithItsDefaultFilterOverTheOneItLastHad()
+    {
+        var last = new MemoryFilters();
+        last.Remember(new TableName(null, "Artist"), ById);
+        var presets = new MemoryPresets { Default = ByName };
+
+        var tab = New(filters: last, presets: presets);
+        await tab.RunAsync();
+
+        Assert.Same(ByName, tab.Filter);
+        Assert.Same(ByName, _session.PageFilters[^1]);
+        Assert.True(tab.ShowsDefaultFilter);
+
+        await tab.ApplyFilterAsync(ById);
+        Assert.False(tab.ShowsDefaultFilter);
+        Assert.Same(ByName, New(filters: last, presets: presets).Filter);
+    }
+
+    // A tab from the last run, and one a foreign key opened, come with the filter they are to show.
+    [Fact]
+    public void ATabThatComesWithItsOwnFilterKeepsItOverTheDefault()
+    {
+        var presets = new MemoryPresets { Default = ByName };
+        var followed = new SessionTab { Kind = TabKind.Table, Table = "Artist", Filter = SavedFilter.From(ById) };
+        var cleared = new SessionTab { Kind = TabKind.Table, Table = "Artist" };
+
+        Assert.True(TableFilters.Same(ById, New(followed, presets: presets).Filter));
+        Assert.Null(New(cleared, presets: presets).Filter);
+    }
+
+    [Fact]
+    public async Task ADefaultFilterOnAColumnThatIsGoneCanBeRemovedSoTheTableOpens()
+    {
+        var presets = new MemoryPresets { Default = ByName };
+        _session.RefusesFilter = true;
+        var broken = New(presets: presets);
+        await broken.RunAsync();
+        Assert.DoesNotContain(_session.PageFilters, filter => filter is null);
+
+        broken.SetDefaultFilter(null);
+        await broken.ApplyFilterAsync(null);
+        Assert.Null(broken.Filter);
+
+        var again = New(presets: presets);
+        await again.RunAsync();
+        Assert.Null(again.Filter);
+        Assert.Equal(3_503, again.Page.Total);
+    }
+
+    private TableTab New(
+        SessionTab? restore = null,
+        ObjectKind kind = ObjectKind.Table,
+        ITableFilters? filters = null,
+        ITableFilterPresets? presets = null)
     {
         var tab = new TableTab(
             _session,
@@ -507,9 +566,27 @@ public sealed class TableTabFilterTests
             kind,
             () => new AppSettings(),
             restore,
-            filters);
+            filters,
+            presets);
         _view.Tab = tab;
         return tab;
+    }
+
+    private sealed class MemoryPresets : ITableFilterPresets
+    {
+        public TableFilter? Default { get; set; }
+
+        public IReadOnlyList<FilterPreset> Presets(TableName table) => [];
+
+        public TableFilter? DefaultFilter(TableName table) => Default;
+
+        public FilterPreset SavePreset(TableName table, FilterPreset preset) => preset;
+
+        public string? RenamePreset(TableName table, Guid id, string name) => null;
+
+        public bool DeletePreset(TableName table, Guid id) => false;
+
+        public void SetDefaultFilter(TableName table, TableFilter? filter) => Default = filter;
     }
 
     private sealed class MemoryFilters : ITableFilters
