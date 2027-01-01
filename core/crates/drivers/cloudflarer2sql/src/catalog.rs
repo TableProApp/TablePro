@@ -1,11 +1,12 @@
 //! The sidebar's reads, built on the statements R2 SQL answers without
 //! scanning data: `SHOW NAMESPACES`, `SHOW TABLES IN` and `DESCRIBE`.
 //!
-//! Every result is read by column name. `DESCRIBE`'s columns are
-//! documented (`column_name`, `type`, `required`, `doc`); `SHOW`'s are
-//! not, and the engines R2 SQL resembles disagree on their order, so the
-//! name is found among the names those engines use, or taken from a
-//! result that has just one column.
+//! Every result is read by column name. Neither `DESCRIBE`'s columns nor
+//! `SHOW`'s are documented, and the engines R2 SQL resembles disagree on
+//! their names and order, so a name is found among the names those engines
+//! use, or taken from a result that has just one column. A `DESCRIBE`
+//! whose name and type columns fit none of them shows the table without
+//! column details.
 
 use tablepro_core::column::ColumnDefault;
 use tablepro_core::meta::{ObjectInfo, ObjectKind, SchemaInfo};
@@ -22,6 +23,12 @@ const NAMESPACE_COLUMNS: &[&str] = &[
     "databaseName",
 ];
 const TABLE_COLUMNS: &[&str] = &["table_name", "tableName", "name"];
+
+/// The column a `DESCRIBE` names a column's name in, across the engines R2
+/// SQL resembles.
+const DESCRIBE_NAME_COLUMNS: &[&str] = &["column_name", "name", "column"];
+/// The column it names a column's type in.
+const DESCRIBE_TYPE_COLUMNS: &[&str] = &["type", "data_type"];
 
 /// The namespaces a `SHOW NAMESPACES` listed, as schemas.
 pub(crate) fn list_schemas(body: &QueryBody) -> Result<Vec<SchemaInfo>, DriverError> {
@@ -43,18 +50,27 @@ pub(crate) fn list_tables(body: &QueryBody, namespace: &str) -> Result<Vec<Objec
         .collect())
 }
 
-/// The columns a `DESCRIBE <namespace>.<table>` listed.
+/// The columns a `DESCRIBE <namespace>.<table>` listed. A result whose
+/// name and type columns fit none of the known spellings shows the table
+/// without column details rather than failing.
 pub(crate) fn columns(body: &QueryBody) -> Result<Vec<ColumnInfo>, DriverError> {
-    let has = |name: &str| body.schema.iter().any(|field| field.name == name);
-    if !has("column_name") || !has("type") {
-        return Err(unexpected("DESCRIBE", body));
-    }
+    let (Some(name_column), Some(type_column)) = (
+        first_present(body, DESCRIBE_NAME_COLUMNS),
+        first_present(body, DESCRIBE_TYPE_COLUMNS),
+    ) else {
+        let names: Vec<&str> = body.schema.iter().map(|field| field.name.as_str()).collect();
+        tracing::warn!(
+            columns = ?names,
+            "a DESCRIBE returned columns TablePro does not recognize; showing the table without column details"
+        );
+        return Ok(Vec::new());
+    };
     Ok(body
         .rows
         .iter()
         .filter_map(|row| {
-            let name = cell_text(row, "column_name").filter(|name| !name.is_empty())?;
-            let type_name = cell_text(row, "type").unwrap_or_default();
+            let name = cell_text(row, &name_column).filter(|name| !name.is_empty())?;
+            let type_name = cell_text(row, &type_column).unwrap_or_default();
             let comment = cell_text(row, "doc").filter(|doc| !doc.is_empty());
             Some(ColumnInfo {
                 name,
@@ -69,6 +85,14 @@ pub(crate) fn columns(body: &QueryBody) -> Result<Vec<ColumnInfo>, DriverError> 
             })
         })
         .collect())
+}
+
+/// The first of `candidates` the result has a column for.
+fn first_present(body: &QueryBody, candidates: &[&str]) -> Option<String> {
+    candidates
+        .iter()
+        .find(|name| body.schema.iter().any(|field| &field.name == *name))
+        .map(|name| (*name).to_owned())
 }
 
 /// The sorted, non-empty names in the first column whose name is one the
@@ -190,12 +214,41 @@ mod tests {
     }
 
     #[test]
-    fn describe_without_the_known_columns_is_reported() {
+    fn describe_accepts_the_name_and_data_type_spellings() {
+        let body = body(
+            r#"[{"name":"name","descriptor":{"type":{"name":"utf8"}}},
+                {"name":"data_type","descriptor":{"type":{"name":"utf8"}}}]"#,
+            r#"[{"name":"id","data_type":"int64"},{"name":"note","data_type":"utf8"}]"#,
+        );
+
+        let columns = columns(&body).expect("columns");
+        assert_eq!(
+            columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(),
+            ["id", "note"]
+        );
+        assert_eq!(columns[0].column_type.name, "BIGINT");
+    }
+
+    #[test]
+    fn describe_accepts_the_column_spelling() {
+        let body = body(
+            r#"[{"name":"column","descriptor":{"type":{"name":"utf8"}}},
+                {"name":"type","descriptor":{"type":{"name":"utf8"}}}]"#,
+            r#"[{"column":"id","type":"int64"}]"#,
+        );
+
+        let columns = columns(&body).expect("columns");
+        assert_eq!(columns[0].name, "id");
+        assert_eq!(columns[0].column_type.name, "BIGINT");
+    }
+
+    #[test]
+    fn describe_without_known_columns_shows_the_table_without_details() {
         let body = body(
             r#"[{"name":"col","descriptor":{"type":{"name":"utf8"}}}]"#,
             r#"[{"col":"id"}]"#,
         );
 
-        assert!(matches!(columns(&body), Err(DriverError::Protocol(_))));
+        assert!(columns(&body).expect("no error").is_empty());
     }
 }
