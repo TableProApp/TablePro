@@ -54,8 +54,9 @@ fn apple_failure(text: &str) -> TlsFailure {
 #[cfg(test)]
 mod tests {
     use std::io;
+    use std::sync::Arc;
 
-    use rustls::{AlertDescription, InvalidMessage};
+    use rustls::{AlertDescription, InvalidMessage, OtherError};
     use thiserror::Error;
 
     use super::*;
@@ -88,7 +89,7 @@ mod tests {
             (-1, TlsFailure::Other),
         ] {
             let text = io::Error::other(format!("“localhost” certificate: no: {code}"));
-            let other = CertificateError::Other(rustls::OtherError(std::sync::Arc::new(text)));
+            let other = CertificateError::Other(OtherError(Arc::new(text)));
             assert_eq!(failure(&RustlsError::InvalidCertificate(other)), Some(expected));
         }
     }
@@ -135,6 +136,13 @@ mod tests {
                 TlsFailure::ServerRefusedTls,
             ),
             (RustlsError::DecryptError, TlsFailure::Other),
+            // A client library's own check of a certificate marked as an authority. Choosing it there changes nothing.
+            (
+                RustlsError::InvalidCertificate(CertificateError::Other(OtherError(Arc::new(
+                    webpki::Error::CaUsedAsEndEntity,
+                )))),
+                TlsFailure::Other,
+            ),
         ];
         for (error, expected) in cases {
             assert_eq!(failure(&error), Some(expected), "{error:?}");
