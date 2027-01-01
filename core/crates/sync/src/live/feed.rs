@@ -1,7 +1,7 @@
 // Which queries the sign-in's one event stream follows, and who hears of them (0164). It is empty while nobody edits
 // together, and then nothing keeps the stream open.
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use tokio::sync::{mpsc, watch};
 
@@ -30,7 +30,7 @@ struct Ears {
 }
 
 struct Inner {
-    keys: Arc<dyn KeyFlows>,
+    keys: Weak<dyn KeyFlows>,
     ears: Mutex<Ears>,
     followed: watch::Sender<Vec<QueryPlace>>,
 }
@@ -39,7 +39,7 @@ struct Inner {
 pub struct LiveFeed(Arc<Inner>);
 
 impl LiveFeed {
-    pub fn new(keys: Arc<dyn KeyFlows>) -> Self {
+    pub fn new(keys: Weak<dyn KeyFlows>) -> Self {
         Self(Arc::new(Inner {
             keys,
             ears: Mutex::default(),
@@ -71,7 +71,7 @@ impl LiveFeed {
         if queries.is_empty() {
             return None;
         }
-        let proof = self.0.keys.dpop_key().await.ok().flatten()?;
+        let proof = self.0.keys.upgrade()?.dpop_key().await.ok().flatten()?;
         Some(Follow {
             queries: queries.to_vec(),
             proof,

@@ -13,6 +13,7 @@ mod envelope_life;
 mod history;
 mod import;
 mod ledger;
+mod live;
 mod moves;
 mod pass;
 mod placed;
@@ -61,6 +62,7 @@ use crate::engine::Fence;
 
 pub use delete::keep_team_pins;
 pub use departed::keep_departed_queries;
+pub use live::{SavedVaultQuery, VaultEditing};
 pub(in crate::service) use plan::with_unknown_members;
 
 pub(crate) const LIBRARY_KINDS: [TeamLibraryKind; 3] = [

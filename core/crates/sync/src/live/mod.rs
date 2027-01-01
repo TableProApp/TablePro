@@ -13,8 +13,11 @@ pub use calls::{
     NotTaken, Shown,
 };
 pub use draft::{Draft, SentBatch};
-pub use editing::{LiveEditing, LiveListener, LiveParts, LivePerson, LivePhase, LiveQuery, LiveState, LiveTaken};
+pub use editing::{
+    LiveEditing, LiveListener, LiveParts, LivePerson, LivePhase, LiveQuery, LiveState, LiveTaken, OpenTexts, UnsentText,
+};
 pub use feed::LiveFeed;
+pub use live_text::{Edit, Selection, UndoStep};
 pub use session::{
     Dice, Due, Here, LiveError, LiveSession, LogName, Millis, Numbered, Out, Over, Received, Refused, SavedOutside,
     TakenOver,

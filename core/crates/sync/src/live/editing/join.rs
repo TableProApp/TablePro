@@ -84,7 +84,7 @@ impl Opening<'_> {
             }
             tokio::time::sleep(STARTING_AGAIN).await;
         };
-        let newest = self.parts.keys.vault_sealing_key(place.vault).await?.version();
+        let newest = self.parts.keys()?.vault_sealing_key(place.vault).await?.version();
         let origin = &self.parts.origin;
         let made = |session, batches, end, started| Next {
             session,
@@ -146,14 +146,14 @@ impl Opening<'_> {
     }
 
     async fn proof(&self) -> Result<crate::api::transport::DpopKey, NotJoined> {
-        match self.parts.keys.dpop_key().await? {
+        match self.parts.keys()?.dpop_key().await? {
             Some(proof) => Ok(proof),
             None => Err(NotTaken::from(TransportError::DeviceNotApproved).into()),
         }
     }
 
     async fn held(&self, version: Version) -> Result<Arc<VaultKeyAt>, NotJoined> {
-        let key = self.parts.keys.vault_key_at(self.place.vault, version).await?;
+        let key = self.parts.keys()?.vault_key_at(self.place.vault, version).await?;
         match key {
             VaultKeyAt::Held(_) => Ok(Arc::new(key)),
             VaultKeyAt::NotYet | VaultKeyAt::NeedsUpdate => Err(waits_for_key()),
@@ -175,10 +175,26 @@ fn gone() -> NotJoined {
     }
 }
 
-// The first time, with no session from before.
-pub(super) async fn first(parts: &Parts, place: &QueryPlace, saved: &str) -> Result<State, LiveError> {
+pub(super) async fn start_over(parts: &Parts, place: &QueryPlace) -> Result<(), LiveError> {
+    let refused = |not: NotTaken| LiveError::NotJoined {
+        code: code_of(&not.error),
+        wait: None,
+    };
     let opening = Opening { parts, place };
-    let fresh = opening.join(saved, None).await.map_err(|not| match not {
+    let proof = opening.proof().await.map_err(into_error)?;
+    let join = JoinLive {
+        session: LiveSessionId(Uuid::new_v4()),
+        format: live_text::limits::FORMAT,
+        replaces: None,
+    };
+    let joined = parts.transport.join_live(place, join, &proof).await.map_err(refused)?;
+    let proof = opening.proof().await.map_err(into_error)?;
+    let ended = parts.transport.end_live(place, joined.name.log, &proof).await;
+    ended.map_err(refused)
+}
+
+fn into_error(not: NotJoined) -> LiveError {
+    match not {
         NotJoined::Failed(error) => error,
         NotJoined::Refused { why, code } => LiveError::NotJoined {
             code,
@@ -187,7 +203,13 @@ pub(super) async fn first(parts: &Parts, place: &QueryPlace, saved: &str) -> Res
                 _ => None,
             },
         },
-    })?;
+    }
+}
+
+// The first time, with no session from before.
+pub(super) async fn first(parts: &Parts, place: &QueryPlace, saved: &str) -> Result<State, LiveError> {
+    let opening = Opening { parts, place };
+    let fresh = opening.join(saved, None).await.map_err(into_error)?;
     let now = parts.now();
     let Next {
         session,

@@ -23,6 +23,14 @@ use crate::live::{LogName, Numbered, Over, Refused, SentBatch};
 
 const SAVED: &str = "SELECT 1";
 
+fn texts(tab: &str) -> OpenTexts<'_> {
+    OpenTexts {
+        saved: SAVED,
+        waiting: None,
+        tab,
+    }
+}
+
 fn place() -> QueryPlace {
     QueryPlace {
         vault: TeamId(Uuid::from_u128(1)),
@@ -414,7 +422,8 @@ impl Device {
             server: Arc::clone(server),
             misses: Mutex::default(),
         });
-        let feed = LiveFeed::new(Arc::clone(&keys) as Arc<dyn KeyFlows>);
+        let weak = Arc::downgrade(&keys);
+        let feed = LiveFeed::new(weak.clone());
         let account = AccountId(Uuid::from_u128(id));
         let folder = folder.join(id.to_string());
         let editing = LiveEditing::new(LiveParts {
@@ -424,7 +433,7 @@ impl Device {
                 server: Arc::clone(server),
                 id,
             }),
-            keys: Arc::clone(&keys) as Arc<dyn KeyFlows>,
+            keys: weak,
             drafts: LiveDrafts::at(
                 &folder,
                 origin(),
@@ -445,7 +454,7 @@ impl Device {
     }
 
     async fn open(&self, server: &Server, text: &str) -> Editor {
-        let query = self.editing.open(place(), SAVED, text, Arc::new(Silent)).await.unwrap();
+        let query = self.editing.open(place(), texts(text), Arc::new(Silent)).await.unwrap();
         server.stream(self, true);
         let text = query.attach().encode_utf16().collect();
         Editor { query, text }
@@ -694,9 +703,10 @@ async fn what_never_went_out_is_there_after_a_restart_and_goes_out_then() {
 
     let ana = world.device(1);
     let unsent = ana.editing.unsent().await.unwrap();
-    assert_eq!(unsent.iter().map(|draft| &draft.place).collect::<Vec<_>>(), [&place()]);
+    let text = Some("SELECT 1, 2".to_owned());
+    assert_eq!(unsent, [UnsentText { place: place(), text }]);
     // Still offline: the text is there, and nothing is asked of the person.
-    let query = ana.editing.open(place(), SAVED, SAVED, Arc::new(Silent)).await.unwrap();
+    let query = ana.editing.open(place(), texts(SAVED), Arc::new(Silent)).await.unwrap();
     let text = query.attach().encode_utf16().collect();
     let mut mine = Editor { query, text };
     assert_eq!(mine.text(), "SELECT 1, 2");

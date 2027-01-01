@@ -226,6 +226,10 @@ impl Run {
         }
     }
 
+    pub(super) fn is_stored(&self) -> bool {
+        self.inner.lock().session.is_stored()
+    }
+
     // True once it is on the disk.
     pub(super) async fn store(&self) -> bool {
         let draft = {
@@ -257,8 +261,7 @@ impl Run {
     }
 
     async fn send_again(&self) {
-        let stored = self.inner.lock().session.is_stored();
-        let stored = stored || self.store().await;
+        let stored = self.is_stored() || self.store().await;
         let taken = {
             let mut state = self.inner.lock();
             let name = name(&state.session);
@@ -271,7 +274,8 @@ impl Run {
 
     // The key is asked for each message, since the vault may have a new one or none any more by now.
     async fn seal(&self) {
-        let key = match self.inner.parts.keys.vault_sealing_key(self.inner.place.vault).await {
+        let sealing = async { self.inner.parts.keys()?.vault_sealing_key(self.inner.place.vault).await };
+        let key = match sealing.await {
             Ok(key) => key,
             Err(error) => {
                 tracing::debug!(code = error.code(), "no key to seal a live message with");
@@ -380,7 +384,8 @@ impl Run {
 
     // None when a live call has to wait, or this device may not make one.
     pub(super) async fn proof(&self) -> Result<DpopKey, Refused> {
-        match self.inner.parts.keys.dpop_key().await {
+        let keys = self.inner.parts.keys().map_err(|_| Refused::Later(None))?;
+        match keys.dpop_key().await {
             Ok(Some(proof)) => Ok(proof),
             Ok(None) => self.answered(Err(TransportError::DeviceNotApproved.into())),
             Err(error) => {
@@ -652,13 +657,14 @@ impl Run {
         if let Some(key) = keys.get(&version) {
             return Arc::clone(key);
         }
-        let key = match self
-            .inner
-            .parts
-            .keys
-            .vault_key_at(self.inner.place.vault, version)
-            .await
-        {
+        let read = async {
+            self.inner
+                .parts
+                .keys()?
+                .vault_key_at(self.inner.place.vault, version)
+                .await
+        };
+        let key = match read.await {
             Ok(key) => Arc::new(key),
             Err(error) => {
                 tracing::debug!(code = error.code(), "a vault key was not read");

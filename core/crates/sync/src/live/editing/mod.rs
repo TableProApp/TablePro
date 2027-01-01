@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use live_text::{Change, UndoStep, with_plain_line_ends};
-use tablepro_keys::encoding::{AccountId, Origin};
+use tablepro_keys::encoding::{AccountId, Origin, TeamId};
 use tokio::time::Instant;
 use uuid::Uuid;
 
@@ -23,7 +23,7 @@ pub use self::state::{LivePerson, LivePhase, LiveState, LiveTaken};
 use super::calls::LiveTransport;
 use super::feed::LiveFeed;
 use super::session::{LiveError, LiveSession, Millis};
-use super::store::{HeldDraft, LiveDrafts, QueryPlace, Stored};
+use super::store::{LiveDrafts, QueryPlace, Stored};
 use crate::api::error::{StateError, SyncError};
 use crate::api::key_flows::KeyFlows;
 use crate::engine::{Clock, Journal};
@@ -34,7 +34,8 @@ pub struct LiveParts {
     pub origin: Origin,
     pub account: AccountId,
     pub transport: Arc<dyn LiveTransport>,
-    pub keys: Arc<dyn KeyFlows>,
+    // Not held: a query the app still has keeps no state file open once the sign-in's service is gone.
+    pub keys: Weak<dyn KeyFlows>,
     pub drafts: LiveDrafts,
     pub feed: LiveFeed,
     // Asks for a pass when a live message needs a key the next pull may bring.
@@ -46,7 +47,7 @@ struct Parts {
     origin: Origin,
     account: AccountId,
     transport: Arc<dyn LiveTransport>,
-    keys: Arc<dyn KeyFlows>,
+    keys: Weak<dyn KeyFlows>,
     drafts: LiveDrafts,
     feed: LiveFeed,
     journal: Journal,
@@ -58,6 +59,26 @@ impl Parts {
     fn now(&self) -> Millis {
         u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
+
+    fn keys(&self) -> Result<Arc<dyn KeyFlows>, SyncError> {
+        self.keys.upgrade().ok_or(SyncError::Cancelled)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct OpenTexts<'a> {
+    // The query as the server has it.
+    pub saved: &'a str,
+    // As it was saved on this device, when that has not gone up yet.
+    pub waiting: Option<&'a str>,
+    pub tab: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsentText {
+    pub place: QueryPlace,
+    // The whole text of the tab. None for a draft of a later version of the app.
+    pub text: Option<String>,
 }
 
 pub struct LiveEditing {
@@ -95,14 +116,13 @@ impl LiveEditing {
         }
     }
 
-    // On the runtime. `saved` is the query's saved text and `text` what the person has in the tab. A new log starts from
-    // the saved one, and the rest goes in as the person's first edit. With a log or a draft there already,
-    // `LiveQuery::attach` has another text than `text`, and the app keeps what the person typed in a tab of its own.
+    // On the runtime. A new log starts from the saved text, and the rest goes in as the person's first edit. With a log
+    // or a draft there already, `LiveQuery::attach` has another text than the tab, and the app keeps what the person
+    // typed in a tab of its own.
     pub async fn open(
         &self,
         place: QueryPlace,
-        saved: &str,
-        text: &str,
+        texts: OpenTexts<'_>,
         listener: Arc<dyn LiveListener>,
     ) -> Result<LiveQuery, LiveError> {
         if self.closed.load(Ordering::SeqCst) {
@@ -117,7 +137,7 @@ impl LiveEditing {
         };
         let restored = match draft {
             Some(draft) => {
-                let newest = parts.keys.vault_sealing_key(place.vault).await?.version();
+                let newest = parts.keys()?.vault_sealing_key(place.vault).await?.version();
                 let restored = LiveSession::restore(&parts.origin, &place, parts.account, &draft, newest, dice);
                 restored
                     .inspect_err(|error| tracing::warn!(code = error.code(), "a live draft does not go on"))
@@ -128,9 +148,14 @@ impl LiveEditing {
         let state = match restored {
             Some(session) => State::new(place.vault, session, false),
             None => {
-                let mut state = join::first(parts, &place, &with_plain_line_ends(saved)).await?;
+                let mut state = join::first(parts, &place, &with_plain_line_ends(texts.saved)).await?;
                 if state.started {
-                    type_the_rest(&mut state.session, parts.now(), &with_plain_line_ends(text))?;
+                    let (session, now) = (&mut state.session, parts.now());
+                    if let Some(waiting) = texts.waiting.map(with_plain_line_ends) {
+                        type_the_rest(session, now, &waiting)?;
+                        session.saves(now, &waiting);
+                    }
+                    type_the_rest(session, now, &with_plain_line_ends(texts.tab))?;
                 }
                 state
             }
@@ -147,29 +172,72 @@ impl LiveEditing {
         Ok(LiveQuery { inner, task })
     }
 
-    // What Sign Out and the loss of a vault ask about: the drafts with typing that never went out.
-    pub async fn unsent(&self) -> Result<Vec<HeldDraft>, SyncError> {
-        let held = self.parts.drafts.held().await?;
-        Ok(held.into_iter().filter(|draft| draft.unsent).collect())
+    // What Sign Out and the loss of a vault ask about: the typing that never went out.
+    pub async fn unsent(&self) -> Result<Vec<UnsentText>, SyncError> {
+        for inner in self.running() {
+            let run = Run::new(inner);
+            if !run.is_stored() {
+                run.store().await;
+            }
+        }
+        let drafts = &self.parts.drafts;
+        let mut unsent = Vec::new();
+        for held in drafts.held().await?.into_iter().filter(|held| held.unsent) {
+            let text = match drafts.load(&held.place).await? {
+                Stored::Draft(draft) => draft.text(),
+                Stored::Nothing | Stored::Newer => None,
+            };
+            unsent.push(UnsentText {
+                place: held.place,
+                text,
+            });
+        }
+        Ok(unsent)
+    }
+
+    // The drafts of these vaults with nothing in them that the server doesn't have.
+    pub async fn forget_sent(&self, lost: impl Fn(TeamId) -> bool) -> Result<(), SyncError> {
+        let drafts = &self.parts.drafts;
+        for held in drafts.held().await? {
+            if !held.unsent && lost(held.place.vault) {
+                drafts.discard(&held.place).await?;
+            }
+        }
+        Ok(())
+    }
+
+    // The person was offered the text, or has it in a tab.
+    pub async fn discard(&self, place: &QueryPlace) -> Result<(), SyncError> {
+        self.parts.drafts.discard(place).await
+    }
+
+    // For the vault's Owner and Admins, when the log's snapshot opens for nobody: this log ends for everyone, and the
+    // next `open` starts one from the saved text.
+    pub async fn start_over(&self, place: &QueryPlace) -> Result<(), LiveError> {
+        join::start_over(&self.parts, place).await
     }
 
     // The app is done with the sign-in, or opens sync again. What was typed is in the draft file.
     pub async fn close(&self) {
         self.closed.store(true, Ordering::SeqCst);
-        let open: Vec<Arc<Inner>> = {
-            let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-            open.drain(..).filter_map(|inner| inner.upgrade()).collect()
-        };
-        for inner in open {
-            if *inner.done.borrow() {
-                continue;
-            }
+        for inner in self.running() {
             let run = Run::new(Arc::clone(&inner));
             run.store().await;
             inner.lock().stopped = Some((CLOSED, false));
             inner.tell();
         }
         self.parts.drafts.close().await;
+    }
+
+    // A Sign Out that failed leaves the person signed in.
+    pub fn open_again(&self) {
+        self.closed.store(false, Ordering::SeqCst);
+    }
+
+    fn running(&self) -> Vec<Arc<Inner>> {
+        let open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let held = open.iter().filter_map(Weak::upgrade);
+        held.filter(|inner| !*inner.done.borrow()).collect()
     }
 
     // At Sign Out, after the person was asked about what `unsent` says.

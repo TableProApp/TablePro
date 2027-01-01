@@ -36,6 +36,7 @@ use tablepro_sync::http::{Binding, HttpTransport};
 use tablepro_sync::keys::{KeyService, KeyServiceParts};
 use tablepro_sync::service::{ServiceMode, ServiceParts, ServiceSync};
 
+use crate::live::LiveHost;
 use crate::names::SeenRows;
 use crate::open::HostAccount;
 use crate::team_library::TeamLibraryHost;
@@ -259,6 +260,7 @@ pub struct ServiceEngine {
     pub journal: Journal,
     pub binding: Option<Binding>,
     pub seen_rows: SeenRows,
+    pub(crate) live: Option<LiveHost>,
     stop: StopSignal,
     // The scheduler and the event stream's task, taken when the app closes the service.
     tasks: Mutex<Vec<EngineTask>>,
@@ -401,7 +403,7 @@ impl ServiceEngine {
             let session = binding
                 .as_ref()
                 .and_then(|binding| binding.session_id().map(str::to_owned));
-            host.attach(&sync, store, session, origin).await;
+            host.attach(&sync, store, session, origin.clone()).await;
         }
         // The wait comes from the sign-in the app kept, outside the file, on every open until the person chooses, so a
         // file put back from a backup cannot lose it. The last file stays until then, for the count.
@@ -409,6 +411,14 @@ impl ServiceEngine {
             sync.hold_for_account_choice().await?;
         }
         sync.read_counts().await;
+        let live = LiveHost::new(
+            hosts.team_library.as_ref(),
+            &origin,
+            &keys,
+            &link.transport,
+            &hosts.device_store,
+            &journal,
+        );
         let scheduler = spawn(
             Arc::clone(&sync) as Arc<dyn Pass>,
             wake,
@@ -418,6 +428,7 @@ impl ServiceEngine {
         let events = listen(
             link.transport,
             sync.signal().clone(),
+            live.as_ref().map(|live| live.feed.clone()),
             stop.clone(),
             Arc::new(SystemClock),
         );
@@ -431,6 +442,7 @@ impl ServiceEngine {
             journal,
             binding,
             seen_rows: SeenRows::default(),
+            live,
             stop,
             tasks: Mutex::new(vec![scheduler, events]),
             _stores: stores,
@@ -448,6 +460,9 @@ impl ServiceEngine {
     // pass still run.
     async fn close(&self) {
         self.stop.stop();
+        if let Some(live) = &self.live {
+            live.hub.close().await;
+        }
         let tasks = std::mem::take(&mut *lock(&self.tasks));
         for task in tasks {
             task.end().await;

@@ -101,6 +101,13 @@ struct WireBatch {
 }
 
 impl Draft {
+    // What the editor had, typing that never went out included. None when it doesn't read.
+    pub(super) fn text(&self) -> Option<String> {
+        let state = live_text::State::read(&self.state).ok()?;
+        // Nothing is hashed for it.
+        Some(live_text::Session::restore(state, |_| [0; 32]).ok()?.text())
+    }
+
     pub(super) fn write(&self) -> Result<Vec<u8>, SyncError> {
         let wire = Wire {
             epoch: self.epoch.0,

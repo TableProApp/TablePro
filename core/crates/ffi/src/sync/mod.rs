@@ -9,6 +9,7 @@ mod host;
 mod key_records;
 mod keys;
 mod legacy;
+mod live;
 mod moves;
 mod open;
 mod profile_handover;
@@ -42,6 +43,10 @@ pub use keys::{
 };
 pub use legacy::{
     HostLegacyMirror, LegacyMetadataArg, LegacyRecordArg, LegacyStandingArg, LegacyStandingTag, LegacyTombstoneArg,
+};
+pub use live::{
+    LiveEditInfo, LivePersonInfo, LivePhaseInfo, LiveQueryListener, LiveRangeInfo, LiveSelectionInfo, LiveStateInfo,
+    LiveStepInfo, LiveTakenInfo, LiveUndoStepTag, UnsentLiveTextInfo, VaultLiveQuery,
 };
 pub use query_moves::{
     QueryCopyInfo, QueryMoveInfo, QueryMoveKeepTag, QueryMoveSeenArg, QueryMoveStateTag, QueryMoveStatusInfo,
