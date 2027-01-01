@@ -79,6 +79,7 @@ public sealed partial class DatabaseSession
     private static Native.ExportFormatTag NativeFormat(ExportFormat format) => format switch
     {
         ExportFormat.Csv => Native.ExportFormatTag.Csv,
+        ExportFormat.Tsv => Native.ExportFormatTag.Tsv,
         ExportFormat.Json => Native.ExportFormatTag.Json,
         ExportFormat.JsonLines => Native.ExportFormatTag.JsonLines,
         ExportFormat.Excel => Native.ExportFormatTag.Excel,
