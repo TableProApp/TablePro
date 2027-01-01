@@ -425,6 +425,42 @@ fn an_atlas_host_changed_to_a_server_of_their_own_is_not_looked_up_and_keeps_its
 }
 
 #[test]
+fn redis_behind_sentinel_or_in_a_cluster_is_refused_and_one_server_is_not() {
+    let mode = |driver: &str, mode: &str| {
+        record(driver, "db.example.com", 6379, "disable", json!({"redisMode": mode})).refused_sign_in()
+    };
+
+    for named in ["sentinel", "cluster", " Cluster "] {
+        assert_eq!(mode("redis", named), Some(ConfigError::RedisModeUnsupported), "{named}");
+    }
+    for named in ["standalone", "single", "", "other"] {
+        assert_eq!(mode("redis", named), None, "{named}");
+    }
+    assert_eq!(mode("postgres", "cluster"), None);
+}
+
+#[test]
+fn trino_with_a_jwt_is_refused_only_where_there_is_no_password() {
+    let method = |driver: &str, method: &str| {
+        record(
+            driver,
+            "db.example.com",
+            8443,
+            "require",
+            json!({"trinoAuthMethod": method}),
+        )
+    };
+
+    assert_eq!(method("trino", "jwt").refused_sign_in(), None);
+    assert_eq!(
+        method("trino", "jwt").refused_without_password(),
+        Some(ConfigError::TrinoJwtUnsupported)
+    );
+    assert_eq!(method("trino", "password").refused_without_password(), None);
+    assert_eq!(method("mysql", "jwt").refused_without_password(), None);
+}
+
+#[test]
 fn an_iam_sign_in_asks_for_tls_on_the_engines_that_have_one() {
     for (driver, method, tls, mode) in [
         ("postgres", "profile", "disable", TlsMode::Require),

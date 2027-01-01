@@ -18,6 +18,8 @@ const ETCD_TLS_MODE: &str = "etcdTlsMode";
 const ES_HOSTS: &str = "esHosts";
 const ES_AUTH_METHOD: &str = "esAuthMethod";
 const AWS_AUTH: &str = "awsAuth";
+const REDIS_MODE: &str = "redisMode";
+const TRINO_AUTH_METHOD: &str = "trinoAuthMethod";
 
 const ATLAS: &str = ".mongodb.net";
 
@@ -97,7 +99,8 @@ impl MacEngine {
 }
 
 impl SavedConnection {
-    /// The login the record asks for where no driver here has it, which would otherwise sign in another way.
+    /// The login or kind of server the record asks for where no driver here has it, which would otherwise sign in another
+    /// way or reach another server.
     pub fn refused_sign_in(&self) -> Option<ConfigError> {
         match self.driver_id.as_str() {
             "kafka" if self.kafka_protocol().is_some_and(|protocol| protocol.sasl) => self
@@ -106,6 +109,12 @@ impl SavedConnection {
                 .then_some(ConfigError::KafkaScramUnsupported),
             // The password beside this one is an AWS secret key.
             "mongodb" if self.names_mongo_mechanism("MONGODB-AWS") => Some(ConfigError::MongoSignInUnsupported),
+            // The servers are in the mode's own list, and the record's host can be none of them.
+            "redis" => self
+                .field(REDIS_MODE)
+                .map(|mode| mode.trim().to_ascii_lowercase())
+                .filter(|mode| matches!(mode.as_str(), "sentinel" | "cluster"))
+                .map(|_| ConfigError::RedisModeUnsupported),
             _ => None,
         }
     }
@@ -115,8 +124,11 @@ impl SavedConnection {
         if self.names_iam_sign_in() {
             return Some(ConfigError::IamSignInUnsupported);
         }
-        (self.driver_id == "mongodb" && self.names_mongo_mechanism("MONGODB-X509"))
-            .then_some(ConfigError::MongoSignInUnsupported)
+        match self.driver_id.as_str() {
+            "mongodb" if self.names_mongo_mechanism("MONGODB-X509") => Some(ConfigError::MongoSignInUnsupported),
+            "trino" if self.field(TRINO_AUTH_METHOD) == Some("jwt") => Some(ConfigError::TrinoJwtUnsupported),
+            _ => None,
+        }
     }
 
     /// Whether the record says its server takes no login, so no password is read or asked for.
