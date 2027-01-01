@@ -228,7 +228,13 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
     func textView(_ textView: TextView, willReplaceContentsIn range: NSRange, with string: String) {
         guard let vimEngine else { return }
         let undoManager = textView.undoManager
-        let source: VimEditSource = undoManager?.isUndoing == true ? .undo : undoManager?.isRedoing == true ? .redo : .edit
+        let source: VimEditSource = if undoManager?.isUndoing == true {
+            .undo
+        } else if undoManager?.isRedoing == true {
+            .redo
+        } else {
+            textView.isApplyingRemoteEdits ? .remote : .edit
+        }
         vimEngine.textWillChange(in: range, with: string, source: source)
     }
 
@@ -237,9 +243,10 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
         foldPreview.dismiss()
 
         let isLargeDocument = textView.textStorage.length > Self.languageServiceLengthLimit
+        let isRemote = textView.isApplyingRemoteEdits
 
         Task { [weak self] in
-            if !isLargeDocument {
+            if !isLargeDocument, !isRemote {
                 self?.inlineSuggestionManager?.handleTextChange()
             }
             self?.vimCursorManager?.updatePosition()
@@ -252,9 +259,13 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
             NotificationCenter.default.post(name: NSView.frameDidChangeNotification, object: textView)
         }
 
-        uppercaseKeywordIfNeeded(textView: textView, range: range, string: string)
+        if !isRemote { uppercaseKeywordIfNeeded(textView: textView, range: range, string: string) }
         statementRunController.scheduleControlsRefresh(in: controller)
         refreshDiagnostics(in: controller, isLargeDocument: isLargeDocument)
+    }
+
+    func textViewDidApplyRemoteEdits(controller: TextViewController, shift: PositionShift) {
+        inlineSuggestionManager?.textDidShift(shift)
     }
 
     func textViewDidReplaceDocument(controller: TextViewController) {
@@ -280,7 +291,8 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
     }
 
     func textViewDidChangeSelection(controller: TextViewController, newPositions: [CursorPosition]) {
-        inlineSuggestionManager?.handleSelectionChange()
+        let isRemote = controller.textView.isApplyingRemoteEdits
+        if !isRemote { inlineSuggestionManager?.handleSelectionChange() }
         vimEngine?.selectionDidChange()
         vimCursorManager?.updatePosition()
         statementRunController.refreshHighlight(in: controller)
@@ -289,7 +301,7 @@ final class SQLEditorCoordinator: ObservableObject, TextViewCoordinator, TextVie
         // land in the same place instead of hugging whichever edge they came from. The editor's own
         // `scrollSelectionToVisible` deliberately scrolls the minimum distance, which is right when the user is
         // extending a selection and wrong when they are stepping through matches.
-        guard !isEditorFirstResponder else { return }
+        guard !isEditorFirstResponder, !isRemote else { return }
         guard let range = newPositions.first?.range, range.location != NSNotFound else { return }
 
         // Defer to next run loop to let EmphasisManager finish its work first.

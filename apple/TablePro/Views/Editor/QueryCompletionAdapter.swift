@@ -24,6 +24,23 @@ final class QueryCompletionAdapter: CodeSuggestionDelegate {
             let ranked = rankedPrefix.lowercased()
             return candidatesTruncated ? typed == ranked : typed.hasPrefix(ranked)
         }
+
+        // False when an edit touches the word.
+        mutating func move(through shift: PositionShift, caret: Int, length: Int) -> Bool {
+            let start = min(tokenStart, replacementRange.location)
+            let end = max(caret, NSMaxRange(replacementRange))
+            guard !shift.touches(NSRange(location: start, length: end - start)) else { return false }
+            tokenStart = shift.moved(tokenStart, .after)
+            replacementRange = NSRange(
+                location: shift.moved(replacementRange.location, .after),
+                length: replacementRange.length
+            )
+            if let quoted = quotedName, let closeFromEnd = quoted.closeFromEnd {
+                let close = shift.moved(length - closeFromEnd, .after)
+                quotedName = QuotedName(name: quoted.name, closeFromEnd: shift.moved(length, .after) - close)
+            }
+            return true
+        }
     }
 
     // Typing lands before a closed name's close, so the close keeps its distance from the end of the text.
@@ -55,6 +72,9 @@ final class QueryCompletionAdapter: CodeSuggestionDelegate {
     )?
     private var favoriteKeywords: [String: (name: String, query: String)] = [:]
     private var session: Session?
+    // What others typed since the oldest request still running read the text.
+    private var shiftsInRequests: [PositionShift] = []
+    private var runningRequests = 0
 
     private let maximumPrefixLength = 500
 
@@ -133,6 +153,13 @@ final class QueryCompletionAdapter: CodeSuggestionDelegate {
         let offset = liveCursorPosition.range.location
         guard offset >= 0, offset <= text.length else { return nil }
 
+        let firstShift = shiftsInRequests.count
+        runningRequests += 1
+        defer {
+            runningRequests -= 1
+            if runningRequests == 0 { shiftsInRequests = [] }
+        }
+
         let service = service
         let localStart = service.tokenStart(in: text, endingAt: offset)
         var statement: QueryStatementHint?
@@ -154,7 +181,7 @@ final class QueryCompletionAdapter: CodeSuggestionDelegate {
         let tokenStart = result.quotedName == nil ? localStart : result.replacementRange.location
         let prefixRange = NSRange(location: tokenStart, length: offset - tokenStart)
         let prefix = text.substring(with: prefixRange)
-        session = Session(
+        var answer = Session(
             candidates: result.candidates,
             replacementRange: result.replacementRange,
             tokenStart: tokenStart,
@@ -164,11 +191,24 @@ final class QueryCompletionAdapter: CodeSuggestionDelegate {
             rankedPrefix: prefix,
             candidatesTruncated: result.candidatesTruncated
         )
+        var caret = offset
+        var length = text.length
+        for shift in shiftsInRequests[firstShift...] {
+            guard answer.move(through: shift, caret: caret, length: length) else { return nil }
+            caret = shift.moved(caret, .before)
+            length = shift.moved(length, .after)
+        }
+        session = answer
 
         return CodeSuggestionResponse(
             items: result.items.map { SQLSuggestionEntry(item: $0) },
-            windowPosition: liveCursorPosition,
-            prefix: CodeSuggestionPrefix(range: prefixRange, text: prefix)
+            windowPosition: caret == offset
+                ? liveCursorPosition
+                : CursorPosition(range: NSRange(location: caret, length: 0)),
+            prefix: CodeSuggestionPrefix(
+                range: NSRange(location: answer.tokenStart, length: caret - answer.tokenStart),
+                text: prefix
+            )
         )
     }
 
@@ -189,6 +229,17 @@ final class QueryCompletionAdapter: CodeSuggestionDelegate {
         guard let session, !textView.textView.hasMarkedText(),
               let prefix = typedPrefix(in: textView, at: cursorPosition, for: session) else { return false }
         return !session.holdsEveryMatch(for: prefix)
+    }
+
+    func completionTextWillShift(textView: TextViewController, by shift: PositionShift) -> Bool {
+        if runningRequests > 0 { shiftsInRequests.append(shift) }
+        guard var moved = session else { return runningRequests > 0 }
+        guard let caret = textView.cursorPositions.first?.range.location,
+              moved.move(through: shift, caret: caret, length: textView.textView.textStorage.length) else {
+            return false
+        }
+        session = moved
+        return true
     }
 
     private func typedPrefix(in textView: TextViewController, at cursorPosition: CursorPosition, for session: Session) -> String? {

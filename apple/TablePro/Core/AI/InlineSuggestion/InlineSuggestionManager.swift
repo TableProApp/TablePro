@@ -82,6 +82,26 @@ final class InlineSuggestionManager {
         }
     }
 
+    // A suggestion still on its way was asked for at the old place, and the next key asks again.
+    func textDidShift(_ shift: PositionShift) {
+        requestTask?.cancel()
+        requestTask = nil
+        guard let suggestion = currentSuggestion else { return }
+        let replaced = suggestion.replacementRange ?? NSRange(location: suggestionOffset, length: 0)
+        guard !shift.touches(replaced), !shift.touches(NSRange(location: suggestionOffset, length: 0)) else {
+            dismissSuggestion()
+            return
+        }
+        suggestionOffset = shift.moved(suggestionOffset, .before)
+        currentSuggestion = InlineSuggestion(
+            id: suggestion.id,
+            text: suggestion.text,
+            replacementRange: suggestion.replacementRange.map(shift.moved),
+            replacementText: suggestion.replacementText
+        )
+        renderer.show(suggestion.text, at: suggestionOffset)
+    }
+
     // MARK: - Suggestion Scheduling
 
     private func scheduleSuggestion() {

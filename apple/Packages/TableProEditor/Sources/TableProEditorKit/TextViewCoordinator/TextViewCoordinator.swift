@@ -6,6 +6,7 @@
 //
 
 import AppKit
+import TableProTextEngine
 
 /// A protocol that can be used to receive extra state change messages from <doc:SourceEditorView>.
 ///
@@ -52,6 +53,9 @@ public protocol TextViewCoordinator: AnyObject {
     /// - Parameter newPositions: The new positions of the cursors.
     func textViewDidChangeSelection(controller: TextViewController, newPositions: [CursorPosition])
 
+    /// Called after someone else's edits went in, for whoever keeps positions of its own.
+    func textViewDidApplyRemoteEdits(controller: TextViewController, shift: PositionShift)
+
     /// Called when the pointer comes to rest on a collapsed fold's placeholder, and again when it leaves one.
     ///
     /// The editor resolves this itself because it is the only thing that knows where a placeholder is drawn: a
@@ -74,6 +78,7 @@ public extension TextViewCoordinator {
     func textViewDidChangeText(controller: TextViewController) { }
     func textViewDidReplaceDocument(controller: TextViewController) { }
     func textViewDidChangeSelection(controller: TextViewController, newPositions: [CursorPosition]) { }
+    func textViewDidApplyRemoteEdits(controller: TextViewController, shift: PositionShift) { }
     func textViewDidChangeHoveredFold(controller: TextViewController, hit: CollapsedFoldHit?) { }
     func destroy() { }
 }

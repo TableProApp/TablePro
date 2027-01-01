@@ -82,8 +82,22 @@ public class CEUndoManager: UndoManager {
     override public var undoCount: Int { undoStack.count }
     override public var redoCount: Int { redoStack.count }
 
-    override public var canUndo: Bool { !undoStack.isEmpty }
-    override public var canRedo: Bool { !redoStack.isEmpty }
+    override public var canUndo: Bool { sharedHistory?.canUndo ?? !undoStack.isEmpty }
+    override public var canRedo: Bool { sharedHistory?.canRedo ?? !redoStack.isEmpty }
+
+    /// Set while other people edit this text too. This manager then keeps no steps of its own: it says which edits
+    /// belong to one step and applies what the shared history answers.
+    public weak var sharedHistory: (any SharedTextHistory)? {
+        didSet {
+            guard sharedHistory !== oldValue else { return }
+            clearStack()
+            lastShared = nil
+            shouldBreakNextGroup = true
+        }
+    }
+
+    // The last recorded edit, which says whether the next one goes on with it.
+    private var lastShared: Mutation?
 
     /// A stack of operations that can be undone.
     private var undoStack: [UndoGroup] = []
@@ -120,6 +134,12 @@ public class CEUndoManager: UndoManager {
         // every inverse range pointing at the text it was recorded against.
         textView.acceptComposition()
 
+        if let sharedHistory {
+            _isUndoing = true
+            applyShared(sharedHistory.undo(), to: textView, will: .NSUndoManagerWillUndoChange, did: .NSUndoManagerDidUndoChange)
+            _isUndoing = false
+            return
+        }
         guard let item = undoStack.popLast() else {
             NSSound.beep()
             return
@@ -152,6 +172,12 @@ public class CEUndoManager: UndoManager {
         }
         textView.acceptComposition()
 
+        if let sharedHistory {
+            _isRedoing = true
+            applyShared(sharedHistory.redo(), to: textView, will: .NSUndoManagerWillRedoChange, did: .NSUndoManagerDidRedoChange)
+            _isRedoing = false
+            return
+        }
         guard let item = redoStack.popLast() else {
             NSSound.beep()
             return
@@ -176,6 +202,22 @@ public class CEUndoManager: UndoManager {
         NotificationCenter.default.post(name: .NSUndoManagerDidRedoChange, object: self)
         undoStack.append(item)
         _isRedoing = false
+    }
+
+    private func applyShared(
+        _ edits: [TextReplacement]?,
+        to textView: TextView,
+        will: Notification.Name,
+        did: Notification.Name
+    ) {
+        lastShared = nil
+        guard let edits else {
+            NSSound.beep()
+            return
+        }
+        NotificationCenter.default.post(name: will, object: self)
+        textView.applySharedUndo(edits)
+        NotificationCenter.default.post(name: did, object: self)
     }
 
     /// Each inverse range is where its text sat right after its own mutation. Mutations applied after it and in front
@@ -269,10 +311,37 @@ public class CEUndoManager: UndoManager {
     /// - Parameter mutation: The mutation to register for undo/redo
     public func registerMutation(_ mutation: TextMutation) {
         removeAllActions()
-        guard let textStorage = textView?.textStorage, isRecording else {
+        guard let textStorage = textView?.textStorage else { return }
+        if let sharedHistory {
+            let step = sharedStep(for: mutation, in: textStorage)
+            sharedHistory.record(TextReplacement(range: mutation.range, string: mutation.string), step: step)
             return
         }
+        guard isRecording else { return }
         push(Mutation(mutation: mutation, inverse: textStorage.inverseMutation(for: mutation)))
+    }
+
+    private func sharedStep(for mutation: TextMutation, in textStorage: NSTextStorage) -> SharedEditStep {
+        guard isRecording else { return .unrecorded }
+        let new = Mutation(mutation: mutation, inverse: textStorage.inverseMutation(for: mutation))
+        let joins = !shouldBreakNextGroup
+            && lastShared.map { isGrouping || shouldContinueGroup(new, lastMutation: $0) } ?? false
+        lastShared = new
+        shouldBreakNextGroup = false
+        return joins ? .joined : .new
+    }
+
+    /// Typing goes on as one step although someone else's edit moved it.
+    func shiftSharedStep(through shift: PositionShift) {
+        guard let last = lastShared else { return }
+        let side: PositionShift.Side = last.mutation.range.isEmpty ? .after : .before
+        let location = shift.moved(last.mutation.range.location, side)
+        let moved = TextMutation(
+            string: last.mutation.string,
+            range: NSRange(location: location, length: last.mutation.range.length),
+            limit: last.mutation.limit
+        )
+        lastShared = Mutation(mutation: moved, inverse: last.inverse)
     }
 
     /// Records text already in the document as if it had just been typed there.
@@ -283,6 +352,14 @@ public class CEUndoManager: UndoManager {
     public func registerInsertions(in ranges: [NSRange]) {
         removeAllActions()
         guard let textStorage = textView?.textStorage, isRecording else {
+            return
+        }
+        if let sharedHistory {
+            let written = ranges.filter { !$0.isEmpty }.sorted { $0.location < $1.location }
+            guard !written.isEmpty else { return }
+            sharedHistory.recordComposition(in: written, step: isGrouping && !shouldBreakNextGroup ? .joined : .new)
+            lastShared = nil
+            shouldBreakNextGroup = false
             return
         }
         var length = textStorage.length - ranges.reduce(0) { $0 + $1.length }

@@ -202,6 +202,47 @@ extension GlobalStateSuites {
             #expect(widened.contains("TRUE"))
         }
 
+        // MARK: - Someone else's edits
+
+        @MainActor
+        @Test("an open popup keeps its word when someone else types above it", .upperCaseKeywords)
+        func remoteEditAboveKeepsTheSession() async {
+            let (controller, adapter) = await openedPopup(on: "SELECT * FROM gt_user WHERE t")
+            let above = [TextReplacement(range: NSRange(location: 0, length: 0), string: "-- a\n")]
+            #expect(adapter.completionTextWillShift(textView: controller, by: PositionShift(above)))
+            controller.applyRemoteEdits(above)
+            controller.textView.setText("-- a\nSELECT * FROM gt_user WHERE true")
+            let labels = adapter.completionOnCursorMove(
+                textView: controller,
+                cursorPosition: cursor(atEndOf: controller.textView.string)
+            )?.map(\.label)
+            #expect(labels?.first == "TRUE")
+        }
+
+        @MainActor
+        @Test("an edit at the word being completed ends the popup")
+        func remoteEditAtTheWordEndsTheSession() async {
+            let opened = "SELECT * FROM gt_user WHERE t"
+            let (controller, adapter) = await openedPopup(on: opened)
+            for location in [opened.utf16.count - 1, opened.utf16.count] {
+                let edit = TextReplacement(range: NSRange(location: location, length: 0), string: "x")
+                #expect(!adapter.completionTextWillShift(textView: controller, by: PositionShift([edit])))
+            }
+        }
+
+        @MainActor
+        private func openedPopup(on text: String) async -> (TextViewController, QueryCompletionAdapter) {
+            let controller = EditorControllerFixture.make(string: text)
+            controller.setCursorPositions([cursor(atEndOf: text)])
+            let adapter = QueryCompletionAdapter(schemaProvider: nil, databaseType: .mysql)
+            _ = await adapter.completionSuggestionsRequested(
+                textView: controller,
+                cursorPosition: cursor(atEndOf: text),
+                isManualTrigger: false
+            )
+            return (controller, adapter)
+        }
+
         // MARK: - The session pool
 
         /// An open popup re-ranks against what the session kept rather than asking again, so the
