@@ -34,6 +34,9 @@
                     <Color x:Key="ConnectionColor_slate">#A9B4BF</Color>
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="FieldErrorTextStyle" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+            </Style>
             <!-- The spacing the Windows settings guidance gives between setting cards. -->
             <x:Double x:Key="SettingsCardSpacing">4</x:Double>
             <Style x:Key="SettingsSectionHeaderStyle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
