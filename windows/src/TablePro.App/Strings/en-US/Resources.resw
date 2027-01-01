@@ -2712,6 +2712,9 @@ New fingerprint: {2}</value>
   <data name="Error_edit_invalid_date" xml:space="preserve">
     <value>Enter a date as YYYY-MM-DD.</value>
   </data>
+  <data name="Error_edit_date_out_of_range" xml:space="preserve">
+    <value>This date is outside the range the column can hold.</value>
+  </data>
   <data name="Error_edit_invalid_time" xml:space="preserve">
     <value>Enter a time as HH:MM:SS.</value>
   </data>

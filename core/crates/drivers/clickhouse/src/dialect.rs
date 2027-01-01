@@ -1,3 +1,6 @@
+use std::ops::RangeInclusive;
+
+use chrono::NaiveDate;
 use tablepro_core::ServerInfo;
 use tablepro_core::column::{
     BoolStorage, ColumnInfo, ColumnKind, ColumnType, FloatWidth, IntegerWidth, SqlExpression, TemporalZone, TextLength,
@@ -20,7 +23,7 @@ use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
 use crate::array_text::{array_text, float_array_json, float_json, read_array};
 use crate::cell_seed::CellPlan;
-use crate::clickhouse_type::ClickHouseType;
+use crate::clickhouse_type::{ClickHouseType, day_range};
 use crate::instant_key::{InstantKey, reads_as};
 use crate::nested_text::{float_json as nested_float_json, server_text};
 use crate::param_value::param_name;
@@ -210,6 +213,13 @@ impl SqlDialect for ClickHouseDialect {
         Some(self)
     }
 
+    fn refuse_misfit(&self, value: &Value, column: &ColumnType) -> Result<(), EditParseError> {
+        match day_range(&column.name, self.version()) {
+            Some(days) if !holds_days_of(&days, value) => Err(EditParseError::DateOutOfRange),
+            _ => Ok(()),
+        }
+    }
+
     fn ddl(&self) -> Option<&dyn DdlDialect> {
         Some(self)
     }
@@ -277,6 +287,16 @@ impl ArrayTextDialect for ClickHouseDialect {
     fn read_array(&self, text: &str, column: &ColumnType) -> Result<Value, EditParseError> {
         read_array(text, column)
     }
+}
+
+fn holds_days_of(days: &RangeInclusive<NaiveDate>, value: &Value) -> bool {
+    let day = match value {
+        Value::Array(elements) => return elements.iter().all(|element| holds_days_of(days, element)),
+        Value::Date(date) => date.finite().copied(),
+        Value::Timestamp(stamp) => stamp.finite().map(|stamp| stamp.date()),
+        _ => return true,
+    };
+    day.is_some_and(|day| days.contains(&day))
 }
 
 pub(crate) fn quote(name: &str) -> String {
@@ -849,6 +869,58 @@ mod tests {
             parse_edit_text_with(r#"["300"]"#, &bytes, EditContext::InsertDraft, None, Some(&dialect())).is_err(),
             "the server would store 44"
         );
+    }
+
+    #[test]
+    fn a_date_the_server_would_move_is_refused() {
+        use tablepro_core::edit::{EditContext, parse_edit_text_with};
+
+        let read = |type_name: &str, minor, text: &str| {
+            let dialect = ClickHouseDialect { major: 26, minor };
+            parse_edit_text_with(text, &column(type_name), EditContext::UpdateRow, None, Some(&dialect)).map(drop)
+        };
+        for (type_name, held, moved) in [
+            ("Date", ["1970-01-01", "2149-06-06"], ["1969-12-31", "2149-06-07"]),
+            (
+                "Nullable(Date)",
+                ["1970-01-01", "2149-06-06"],
+                ["1960-01-01", "infinity"],
+            ),
+            (
+                "DateTime('UTC')",
+                ["1970-01-01 00:00:00", "2106-02-07 06:28:15"],
+                ["1960-01-01 00:00:00", "2107-01-01 00:00:00"],
+            ),
+            (
+                "LowCardinality(Date32)",
+                ["1900-01-01", "2299-12-31"],
+                ["1899-12-31", "2300-01-01"],
+            ),
+            (
+                "DateTime64(3, 'UTC')",
+                ["1900-01-01 00:00:00", "2299-12-31 00:00:00"],
+                ["1800-01-01 00:00:00", "2400-01-01 00:00:00"],
+            ),
+            (
+                "Array(Date)",
+                ["['1970-01-01']", "[]"],
+                ["['2024-01-01', '1960-01-01']", r#"["1960-01-01"]"#],
+            ),
+        ] {
+            for text in held {
+                assert_eq!(read(type_name, 3, text), Ok(()), "{type_name} {text}");
+            }
+            for text in moved {
+                assert_eq!(
+                    read(type_name, 3, text),
+                    Err(EditParseError::DateOutOfRange),
+                    "{type_name} {text}"
+                );
+            }
+        }
+        assert_eq!(read("DateTime64(3)", 7, "1800-01-01 00:00:00"), Ok(()));
+        assert!(read("Date32", 7, "1800-01-01").is_err());
+        assert_eq!(read("Date32", 8, "1800-01-01"), Ok(()));
     }
 
     #[test]

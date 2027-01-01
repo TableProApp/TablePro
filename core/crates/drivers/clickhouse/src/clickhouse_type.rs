@@ -1,5 +1,7 @@
 use std::collections::HashMap;
+use std::ops::RangeInclusive;
 
+use chrono::NaiveDate;
 use clickhouse_types::data_types::{DataTypeNode, DateTimePrecision};
 use tablepro_core::column::{
     BoolStorage, CatalogType, ColumnKind, ColumnType, FloatWidth, IntegerKind, IntegerWidth, NetworkFamily, ReadForm,
@@ -123,6 +125,34 @@ fn value_type(node: &DataTypeNode) -> &DataTypeNode {
         DataTypeNode::Nullable(inner) | DataTypeNode::LowCardinality(inner) => value_type(inner),
         other => other,
     }
+}
+
+/// The days a date or time type, or an array of one, holds. The server
+/// takes a day past them and stores the nearest end (measured on 26.3 and
+/// 26.8), and later releases hold more.
+pub(crate) fn day_range(type_name: &str, version: (u32, u32)) -> Option<RangeInclusive<NaiveDate>> {
+    let node = parse_node(type_name.trim())?;
+    let mut node = &node;
+    while let DataTypeNode::Nullable(inner)
+    | DataTypeNode::LowCardinality(inner)
+    | DataTypeNode::SimpleAggregateFunction(_, inner)
+    | DataTypeNode::Array(inner) = node
+    {
+        node = inner;
+    }
+    let years = |widened_in| match version >= widened_in {
+        true => ((0, 1, 1), (9999, 12, 31)),
+        false => ((1900, 1, 1), (2299, 12, 31)),
+    };
+    let (first, last) = match node {
+        DataTypeNode::Date => ((1970, 1, 1), (2149, 6, 6)),
+        DataTypeNode::DateTime(_) => ((1970, 1, 1), (2106, 2, 7)),
+        DataTypeNode::Date32 => years((26, 8)),
+        DataTypeNode::DateTime64(..) => years((26, 7)),
+        _ => return None,
+    };
+    let day = |(year, month, day)| NaiveDate::from_ymd_opt(year, month, day);
+    Some(day(first)?..=day(last)?)
 }
 
 fn is_nullable(node: &DataTypeNode) -> bool {
