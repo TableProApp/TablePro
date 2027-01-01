@@ -282,6 +282,8 @@ impl ServiceSync {
                 Some(_) => session.info(scope).is_some(),
                 None => self.scope_row(scope).await?.is_none_or(|row| listed(&row)),
             };
+            // A lost team has no row either, so only the server's answer says the account is back.
+            let back = session.info(scope).is_some();
             // The team's own copy names nothing to someone who may not open it, and a deletion has no other.
             let hidden = self.team_hidden(scope).await?;
             let local = self.team_local(scope).await?;
@@ -324,7 +326,7 @@ impl ServiceSync {
                     },
                     name: password.name.clone(),
                     deletion: false,
-                    state: left_state(password.refused.clone(), reached),
+                    state: left_state(password.refused.clone(), reached, back),
                 });
             }
             for unsent in diff {
@@ -355,7 +357,7 @@ impl ServiceSync {
                     name: name_of(imported.fields.as_ref())
                         .or_else(|| name_of(imported.base_fields.as_ref().filter(|_| !hidden))),
                     deletion: imported.fields.is_none(),
-                    state: left_state(imported.refused, reached),
+                    state: left_state(imported.refused, reached, back),
                     item: TeamItemRef {
                         kind: imported.kind,
                         id: imported.id,
@@ -522,8 +524,8 @@ fn unreached() -> UnsentState {
 }
 
 // The stored loss outlives the return to the team until a pass gets through.
-fn left_state(refused: Option<String>, reached: bool) -> UnsentState {
-    match refused.filter(|code| !reached || code != TeamLibraryError::UnknownTeam.code()) {
+fn left_state(refused: Option<String>, reached: bool, back: bool) -> UnsentState {
+    match refused.filter(|code| !back || code != TeamLibraryError::UnknownTeam.code()) {
         Some(code) => UnsentState::Refused { code },
         None if reached => UnsentState::Waiting,
         None => unreached(),

@@ -323,6 +323,10 @@ internal final class AccountSettingsModel: ObservableObject {
             services.isSignedIn && services.access.state.sessionID == session
         }
         var changes = await teamLibrary.unsentChanges()
+        // Lost as of the last pass: since then someone may have added the account again.
+        if (try? changes.get())?.areAllLost == true {
+            changes = await teamLibrary.upload().unsent
+        }
         var failure: TeamLibraryFailure?
         let erasesKeys = await keys.holdsKeys()
         let liveTexts = await teamLibrary.unsentLiveTextCount()

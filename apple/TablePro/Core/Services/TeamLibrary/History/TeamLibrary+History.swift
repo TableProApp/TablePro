@@ -17,9 +17,14 @@ extension TeamLibrary {
         )
     }
 
-    // Whether what this account deletes from the vault now can come back from its deleted items.
-    func restoresDeleted(in vaultID: String) -> Bool {
-        historyAccess(of: vaultID)?.canRestore == true
+    // Whether an item this account deletes now can come back as it is here. The server keeps only sealed copies (core ADR
+    // 0161), and it has none of an unsent change.
+    func restoresDeleted(_ item: TeamLibraryItemRef, in vaultID: String) -> Bool {
+        guard historyAccess(of: vaultID)?.canRestore == true, unsentFailure == nil,
+              let status = encryption[vaultID], status.state == .sealed, !status.hasItemsInTheClear
+        else { return false }
+        let key = QueryItemKey(item)
+        return !unsent.contains { $0.teamId == vaultID && QueryItemKey($0.item) == key }
     }
 
     var historyVaultIDs: Set<String> {

@@ -20,9 +20,9 @@ public sealed partial class TeamLibraryModel
 
     // The server keeps the copy a deletion replaces, with no end date, but only a sealed one (core ADR 0161). What it
     // hasn't taken of an item is nowhere else.
-    public bool CanRestoreDeleted(IEnumerable<(string Team, TeamItemRef Item)> items) => items.All(each =>
+    public bool CanRestoreDeleted(IEnumerable<(string Team, TeamItemRef Item)> items) => LoadFailure is null && items.All(each =>
         CanRestore(each.Team)
-        && Team(each.Team) is { Encryption.State: TeamEncryptionState.Sealed }
+        && Team(each.Team) is { Encryption.State: TeamEncryptionState.Sealed, WaitingItems: 0 }
         && !Unsent.Any(edit => edit.TeamId == each.Team && edit.Item.Kind == each.Item.Kind
             && string.Equals(edit.Item.Id, each.Item.Id, StringComparison.OrdinalIgnoreCase)));
 

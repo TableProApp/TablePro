@@ -23,17 +23,18 @@ internal enum TeamLibraryDeletion {
         static func connections(
             _ connections: [TeamLibraryConnection],
             teamName: (String) -> String?,
-            restores: (String) -> Bool
+            restores: (Item) -> Bool
         ) -> Self {
+            let items = connections.map { Item(teamID: $0.teamID, reference: TeamLibraryItemRef(kind: .connection, id: $0.id)) }
             let teamIDs = Set(connections.map(\.teamID))
             let format = connectionsFormat(
                 isOne: connections.count == 1,
                 inOneVault: teamIDs.count == 1,
-                restores: teamIDs.allSatisfy(restores)
+                restores: items.allSatisfy(restores)
             )
             let teams = teamIDs.map { name(teamName($0)) }.sorted()
             return Self(
-                items: connections.map { Item(teamID: $0.teamID, reference: TeamLibraryItemRef(kind: .connection, id: $0.id)) },
+                items: items,
                 title: ConnectionDeleteConfirmation(
                     connectionNames: connections.map(\.connection.name),
                     deletesLinkedSavedQueries: false
@@ -74,20 +75,21 @@ internal enum TeamLibraryDeletion {
             return .query(
                 query,
                 teamName: { library.teamName(of: $0) },
-                restores: { library.restoresDeleted(in: $0) }
+                restores: { library.restoresDeleted($0.reference, in: $0.teamID) }
             )
         }
 
         static func query(
             _ query: TeamLibraryQuery,
             teamName: (String) -> String?,
-            restores: (String) -> Bool
+            restores: (Item) -> Bool
         ) -> Self {
-            let format = restores(query.teamID)
+            let item = Item(teamID: query.teamID, reference: TeamLibraryItemRef(kind: .query, id: query.id))
+            let format = restores(item)
                 ? String(localized: "It’s deleted for everyone in %@. It can be restored from the vault’s deleted items.")
                 : String(localized: "It’s deleted for everyone in %@. This can’t be undone.")
             return Self(
-                items: [Item(teamID: query.teamID, reference: TeamLibraryItemRef(kind: .query, id: query.id))],
+                items: [item],
                 title: String(format: String(localized: "Delete “%@”?"), query.name),
                 message: String(format: format, name(teamName(query.teamID)))
             )
