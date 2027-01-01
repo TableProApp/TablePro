@@ -13,12 +13,12 @@ using Windows.Storage.Streams;
 namespace TablePro.App.Views;
 
 // One cell's whole value, read only: a picture where the system decodes the bytes, JSON laid out, the text, or a
-// binary value's hex. The offset and character columns of a hex dump wait for the core's (roadmap C-11).
+// binary value's hex dump.
 internal static class CellValueViewer
 {
     private const double ViewerHeight = 400;
 
-    // Wide enough for 64 bytes of hex on a line at the default size.
+    // Wide enough for a 16-byte hex dump line (78 characters) at the default size.
     private const double ViewerWidth = 720;
 
     private const int DecodedSide = 2048;
@@ -95,7 +95,7 @@ internal static class CellValueViewer
         var copy = new Button { Content = Strings.Get("ValueViewerCopy"), IsEnabled = value.CanCopy };
         AutomationProperties.SetAutomationId(copy, "ValueViewerCopy");
         // Copy takes what the chosen view shows, so the clipboard matches its layout and what it says was cut; a
-        // picture copies as one.
+        // picture copies as one, and a dump as plain hex.
         string? copied = null;
         copy.Click += async (_, _) =>
         {
@@ -114,14 +114,24 @@ internal static class CellValueViewer
             var (shown, cut) = mode switch
             {
                 Mode.Json => json!.Value,
-                Mode.Hex => value.Hex(),
+                Mode.Hex => value.Dump(),
                 Mode.Text => (value.Text ?? string.Empty, value.TextCut),
                 _ => (string.Empty, false),
             };
+            // A wrapped line would break the dump's columns.
+            var columns = mode == Mode.Hex;
+            text.TextWrapping = columns ? TextWrapping.NoWrap : TextWrapping.Wrap;
+            ScrollViewer.SetHorizontalScrollBarVisibility(
+                text, columns ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
             image.Visibility = mode == Mode.Image ? Visibility.Visible : Visibility.Collapsed;
             text.Visibility = mode == Mode.Image ? Visibility.Collapsed : Visibility.Visible;
             text.Text = shown;
-            copied = mode == Mode.Image ? null : shown;
+            copied = mode switch
+            {
+                Mode.Image => null,
+                Mode.Hex => value.CopyText(),
+                _ => shown,
+            };
             notice.Severity = InfoBarSeverity.Informational;
             notice.Message = Strings.Get("ValueViewerCut");
             notice.IsOpen = cut;

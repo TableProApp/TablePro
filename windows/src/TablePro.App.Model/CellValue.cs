@@ -13,7 +13,8 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
     // A TextBox lays out all it holds, so the viewer shows a long value's start.
     public const int MaximumShownCharacters = 1_000_000;
 
-    public const int MaximumHexBytes = 256 * 1024;
+    // A dump writes 79 characters for 16 bytes, so this many stay under MaximumShownCharacters.
+    public const int MaximumHexBytes = 192 * 1024;
 
     // A picture is decoded only when read whole, so this bounds what a binary cell copies into the app.
     public const int MaximumPictureBytes = 16 * 1024 * 1024;
@@ -88,7 +89,8 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
 
     public bool CanCopy => Text is not null || Bytes is not null;
 
-    // The viewer shows only a start of a long value, so that start is what Copy takes, never more than was read.
+    // The viewer shows only a start of a long value, so that start is what Copy takes, never more than was read. A
+    // binary value copies as the 0x hex the grid shows, which other tools read and a dump's columns get in the way of.
     public string? CopyText() => Bytes is not null ? Hex().Text : Text;
 
     // The 0x form of the first MaximumHexBytes, the way the grid shows a binary value.
@@ -99,9 +101,24 @@ public sealed record CellValue(string Column, string? Text, bool TextCut, ReadOn
             return (string.Empty, false);
         }
 
-        var shown = bytes.Span[..Math.Min(bytes.Length, MaximumHexBytes)];
+        var shown = HexBytes(bytes);
         return ("0x" + Convert.ToHexStringLower(shown), shown.Length < ByteLength);
     }
+
+    // The same bytes as Hex, in the core's columns.
+    public (string Text, bool Cut) Dump()
+    {
+        if (Bytes is not { } bytes)
+        {
+            return (string.Empty, false);
+        }
+
+        var shown = HexBytes(bytes);
+        return (HexDump.Format(shown), shown.Length < ByteLength);
+    }
+
+    private static ReadOnlySpan<byte> HexBytes(ReadOnlyMemory<byte> bytes) =>
+        bytes.Span[..Math.Min(bytes.Length, MaximumHexBytes)];
 
     // A text cut short is not one JSON value, so only a whole text has a JSON layout.
     public (string Text, bool Cut)? Json() => Text is { } text && !TextCut ? JsonText.Indent(text, MaximumShownCharacters) : null;
