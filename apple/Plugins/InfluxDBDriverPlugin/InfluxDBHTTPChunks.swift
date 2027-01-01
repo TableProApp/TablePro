@@ -2,17 +2,43 @@ import Foundation
 import TableProInfluxDBCore
 
 // The body of a streamed read as the socket delivers it. It is the task's delegate, not the session's, so the
-// session's own delegate still answers the server trust challenge. The transfer is suspended as each chunk is handed
-// over and resumed once the decoder is done with it, so undecoded body never piles up.
+// session's own delegate still answers the server trust challenge. The transfer pauses only once the decoder is far
+// behind: URLSession can lose the end of one that is paused as its last bytes arrive, and the read then hangs until its
+// timeout.
 final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDelegate, @unchecked Sendable {
     // An error body is a message for the user; InfluxDB's run to a few hundred bytes.
     private static let errorBodyByteCap = 65_536
+
+    // What arrived and is not read yet.
+    struct Backlog {
+        static let pauseByteCount = 4_194_304
+        static let resumeByteCount = 1_048_576
+
+        private var byteCount = 0
+        private var isPaused = false
+
+        // True when the transfer has to pause.
+        mutating func received(_ count: Int) -> Bool {
+            byteCount += count
+            guard !isPaused, byteCount >= Self.pauseByteCount else { return false }
+            isPaused = true
+            return true
+        }
+
+        // True when the transfer has to go on.
+        mutating func finishedReading(_ count: Int) -> Bool {
+            byteCount -= count
+            guard isPaused, byteCount <= Self.resumeByteCount else { return false }
+            isPaused = false
+            return true
+        }
+    }
 
     private let stream: AsyncThrowingStream<Data, Error>
     private let continuation: AsyncThrowingStream<Data, Error>.Continuation
     private let lock = NSLock()
     private var task: URLSessionDataTask?
-    private var isTransferSuspended = false
+    private var backlog = Backlog()
     private var refusal: Error?
     private var failedResponse: HTTPURLResponse?
     private var failureBody = Data()
@@ -26,13 +52,15 @@ final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDe
         continuation.onTermination = { _ in task.cancel() }
     }
 
-    // The task is torn down on every way out. A reader that throws leaves it suspended mid-body with nothing left to
-    // resume it, which would hold the connection open until the driver disconnects.
+    // The task is torn down on every way out. A reader that throws can leave it suspended mid-body with nothing left
+    // to resume it, which would hold the connection open until the driver disconnects.
     func forEachChunk(_ body: (Data) async throws -> Void) async throws {
         defer { endTransfer() }
         for try await chunk in stream {
             try await body(chunk)
-            resumeTransfer()
+            lock.withLock {
+                if backlog.finishedReading(chunk.count) { task?.resume() }
+            }
         }
     }
 
@@ -63,11 +91,9 @@ final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDe
         }
         guard !isFailure else { return }
 
-        // Suspended under the lock and before the reader sees the chunk, so the flag and the task never disagree.
+        // Counted before the reader sees the chunk, so the reader never takes off bytes that are not on the count yet.
         lock.withLock {
-            guard !isTransferSuspended else { return }
-            isTransferSuspended = true
-            dataTask.suspend()
+            if backlog.received(data.count) { dataTask.suspend() }
         }
         continuation.yield(data)
     }
@@ -88,19 +114,10 @@ final class InfluxDBHTTPChunks: PluginRedirectRefusingDelegate, URLSessionDataDe
         continuation.finish(throwing: failure)
     }
 
-    private func resumeTransfer() {
-        lock.withLock {
-            guard isTransferSuspended else { return }
-            isTransferSuspended = false
-            task?.resume()
-        }
-    }
-
     private func endTransfer() {
         let outstanding = lock.withLock { () -> URLSessionDataTask? in
             let current = task
             task = nil
-            isTransferSuspended = false
             return current
         }
         outstanding?.cancel()
