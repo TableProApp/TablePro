@@ -237,7 +237,7 @@ impl State {
     }
 
     // What belongs on the disk now and isn't there.
-    pub(super) fn to_store(&mut self) -> Option<Result<Draft, LiveError>> {
+    pub(super) fn draft_to_store(&mut self) -> Option<Result<Draft, LiveError>> {
         if self.waits_for_kept {
             let mine = self.stays.as_mut()?;
             return mine.store_at.take().map(|_| Ok(mine.draft.clone()));
@@ -275,7 +275,7 @@ impl State {
                 }) => {
                     let from = came.batch.head.from;
                     if from.session != self.session.id() {
-                        self.people.saw(from, now);
+                        self.people.wrote(from, now);
                     }
                     brought.under_older_key |= under_older_key;
                     if !edits.is_empty() {

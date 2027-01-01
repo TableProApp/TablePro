@@ -234,7 +234,7 @@ impl Run {
     // True once it is on the disk.
     pub(super) async fn store(&self) -> bool {
         let _one = self.inner.storing.lock().await;
-        let Some(draft) = self.inner.lock().to_store() else {
+        let Some(draft) = self.inner.lock().draft_to_store() else {
             return true;
         };
         let stored = match draft {

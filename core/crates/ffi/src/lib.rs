@@ -305,6 +305,10 @@ pub use sync::{
     TeamWaitingInfo, device_item_class, fingerprint_qr_modules,
 };
 pub use sync::{
+    LiveEditInfo, LivePersonInfo, LivePhaseInfo, LiveQueryListener, LiveRangeInfo, LiveSelectionInfo, LiveStateInfo,
+    LiveStepInfo, LiveTakenInfo, LiveTextBlockInfo, LiveUndoStepTag, UnsentLiveTextInfo, VaultLiveQuery,
+};
+pub use sync::{
     LocalUseInfo, TeamCopyServerInfo, TeamDeclinedArg, TeamFolderArg, TeamImportedEditArg, TeamLibraryImportArg,
     TeamLibraryItemInfo, TeamLibraryItemRef, TeamLibraryKindTag, TeamLibraryOwnerArg, TeamLibraryTeamInfo,
     TeamPublishInfo, TeamQueryArg, TeamScopeStatusInfo, UnsentTeamEditInfo, UnsentTeamEditTag,

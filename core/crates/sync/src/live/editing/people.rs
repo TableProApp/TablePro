@@ -20,6 +20,13 @@ impl People {
         self.0.insert(who.session, (who.account, now));
     }
 
+    // A batch brings nobody in: the log has those of people who left, and one can be taken after its writer went.
+    pub(super) fn wrote(&mut self, who: Sender, now: Millis) {
+        if let Some((_, at)) = self.0.get_mut(&who.session) {
+            *at = now;
+        }
+    }
+
     pub(super) fn left(&mut self, who: Sender) -> bool {
         self.0.remove(&who.session).is_some()
     }

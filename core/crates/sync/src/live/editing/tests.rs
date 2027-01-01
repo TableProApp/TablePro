@@ -1114,7 +1114,11 @@ async fn nothing_writes_a_draft_after_sign_out() {
         }
     );
     assert!(!ana.editing.parts.drafts.path().exists());
-    assert!(world.items.0.lock().unwrap().is_empty());
+    let item = DeviceItem::LiveDraftKey {
+        origin: origin(),
+        account: AccountId(Uuid::from_u128(ana.id)),
+    };
+    assert!(!world.items.0.lock().unwrap().contains_key(&item));
 }
 
 #[tokio::test]

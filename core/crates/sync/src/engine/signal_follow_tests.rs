@@ -186,7 +186,8 @@ async fn in_the_background_the_stream_is_open_while_a_query_is_followed_and_no_l
     assert!(asked(&server).is_empty());
 
     let (following, _heard) = feed.follow(&query("kept"));
-    tokio::time::sleep(Duration::from_secs(60)).await;
+    // Shorter than the silence after which a stream counts as lost.
+    tokio::time::sleep(Duration::from_secs(20)).await;
     assert_eq!(asked(&server), [["kept".to_owned()]]);
     assert!(signal.is_open());
 
