@@ -57,14 +57,18 @@ extension TeamLibrary {
         try await readHistory(in: vault) { engine, _ in try await engine.deletedVaultItems(vault: vault.teamID) }
     }
 
+    // `currentDigest` is of the vault's copy the person saw, nil for a deleted item. The core replaces no other copy.
     func restore(
         _ item: TeamLibraryItemRef,
         digest: String,
+        currentDigest: String?,
         in vault: TeamLibraryDestination
     ) async throws -> TeamLibraryPublishResult {
         let isVault = writableTeams.first { $0.id == vault.teamID }?.isVault == true
         let publish = try await onEngine(for: vault) { engine, _ in
-            try await engine.restoreItemVersion(vault: vault.teamID, item: item, digest: digest)
+            try await engine.restoreItemVersion(
+                vault: vault.teamID, item: item, digest: digest, currentDigest: currentDigest
+            )
         }
         return try Self.result(of: publish, inVault: isVault)
     }

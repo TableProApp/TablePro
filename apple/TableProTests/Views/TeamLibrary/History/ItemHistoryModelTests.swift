@@ -27,9 +27,8 @@ struct ItemHistoryModelTests {
         )
         fixture.engine.versionBook.update {
             $0.access = access
-            $0.info = ItemHistoryInfo(
-                current: now,
-                unsentEdit: false,
+            $0.info = ItemHistoryFixture.info(
+                now,
                 versions: [ItemHistoryFixture.version(2, now), ItemHistoryFixture.version(1, old)]
             )
         }
@@ -56,7 +55,7 @@ struct ItemHistoryModelTests {
     }
 
     private func restored(_ fixture: TeamLibraryFixture) -> Bool {
-        fixture.engine.versionBook.calls.contains(.restore(ItemHistoryFixture.query, digest: "d1"))
+        fixture.engine.versionBook.calls.contains { if case .restore = $0 { true } else { false } }
     }
 
     @Test("Nothing of it is offered where the server keeps no versions, or none has answered yet")
@@ -100,7 +99,10 @@ struct ItemHistoryModelTests {
         await model.restore(try question(1, in: model))
 
         let versions = FakeItemHistory.Call.versions(ItemHistoryFixture.query)
-        #expect(fixture.engine.versionBook.calls == [versions, versions, .restore(ItemHistoryFixture.query, digest: "d1"), versions])
+        let restore = FakeItemHistory.Call.restore(
+            ItemHistoryFixture.query, digest: "d1", currentDigest: ItemHistoryFixture.digest(of: now)
+        )
+        #expect(fixture.engine.versionBook.calls == [versions, versions, restore, versions])
         #expect(model.outcome == "The version is restored.")
         #expect(model.problem == nil)
         #expect(model.work == nil)
@@ -120,17 +122,36 @@ struct ItemHistoryModelTests {
         #expect(model.outcome == nil)
     }
 
-    @Test("What went wrong with a restore stays after the versions were read again")
+    @Test("A copy that changes while the restore goes out is replaced by nothing, says so and shows once it is read again")
     func refusalStays() async throws {
         let fixture = try await fixture()
-        fixture.engine.versionBook.update { $0.failures["restore"] = TeamConflictFixture.failure("sync.changed") }
+        let newer = ItemHistoryFixture.queryItem("select 3")
+        fixture.engine.versionBook.update {
+            $0.failures["restore"] = TeamConflictFixture.failure("sync.changed")
+            $0.infoAfterRestore = ItemHistoryFixture.info(newer, versions: [ItemHistoryFixture.version(1, old)])
+        }
         let model = model(fixture)
         await model.load()
 
         await model.restore(try question(1, in: model))
 
-        #expect(model.problem?.step == .loadAgain)
+        #expect(model.problem?.text == ItemHistoryPresentation.changed.text)
+        #expect(model.outcome == nil)
         #expect(fixture.engine.versionBook.calls.last == .versions(ItemHistoryFixture.query))
+        #expect(model.history?.current == newer)
+    }
+
+    @Test("A deleted item comes back with no copy to replace")
+    func restoresADeletedItem() async throws {
+        let fixture = try await fixture()
+        fixture.engine.versionBook.update { $0.info = ItemHistoryFixture.info(nil, versions: [ItemHistoryFixture.version(1, old)]) }
+        let model = model(fixture)
+        await model.load()
+
+        await model.restore(try question(1, in: model))
+
+        #expect(fixture.engine.versionBook.calls.contains(.restore(ItemHistoryFixture.query, digest: "d1", currentDigest: nil)))
+        #expect(model.outcome == "The version is restored.")
     }
 
     @Test("The versions are read after a sync, so the vault's copy beside them is today's")
@@ -174,7 +195,7 @@ struct ItemHistoryModelTests {
             engine: FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [held])])
         )
         fixture.engine.versionBook.update {
-            $0.info = ItemHistoryInfo(current: held, unsentEdit: false, versions: [ItemHistoryFixture.version(1, old)])
+            $0.info = ItemHistoryFixture.info(held, versions: [ItemHistoryFixture.version(1, old)])
         }
         fixture.library.start()
         try await waitUntil { !fixture.library.history.isEmpty && !fixture.library.content.connections.isEmpty }
@@ -200,8 +221,7 @@ struct ItemHistoryModelTests {
         let question = try question(1, in: model)
         let newer = ItemHistoryFixture.queryItem("select 3")
         fixture.engine.versionBook.update {
-            $0.info.current = newer
-            $0.info.versions.insert(ItemHistoryFixture.version(3, newer), at: 0)
+            $0.info = ItemHistoryFixture.info(newer, versions: [ItemHistoryFixture.version(3, newer)] + $0.info.versions)
         }
 
         await model.restore(question)

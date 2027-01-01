@@ -90,14 +90,13 @@ internal struct TeamKeyChangeSheet: View {
         case .failed(let message):
             NoticeLabel(message, severity: .error)
         case .loaded(let info):
-            if let before = info.pinned.comparedAs {
-                NoticeLabel(TeamKeysPresentation.renamedText(from: before, to: member.shownAs))
-                    .accessibilityIdentifier("team-key-change-renamed")
-            }
-
             if let absence = member.absence {
                 NoticeLabel(TeamKeysPresentation.absenceText(member.displayName, from: absence), severity: .info)
                     .accessibilityIdentifier("team-key-change-absent")
+            }
+            if let before = info.pinned.comparedAs {
+                NoticeLabel(TeamKeysPresentation.renamedText(from: before, to: member.shownAs))
+                    .accessibilityIdentifier("team-key-change-renamed")
             }
 
             Text(String(

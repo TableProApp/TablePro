@@ -10,7 +10,9 @@ import TableProFFI
 nonisolated protocol ItemHistoryEngine: Sendable {
     func itemHistoryAccess(vault: String) async throws -> ItemHistoryAccessTag
     func itemVersions(vault: String, item: TeamLibraryItemRef) async throws -> ItemHistoryInfo
-    func restoreItemVersion(vault: String, item: TeamLibraryItemRef, digest: String) async throws -> TeamPublishInfo
+    func restoreItemVersion(
+        vault: String, item: TeamLibraryItemRef, digest: String, currentDigest: String?
+    ) async throws -> TeamPublishInfo
     func clearItemHistory(vault: String, item: TeamLibraryItemRef) async throws
     func clearVaultHistory(vault: String) async throws
     func deletedVaultItems(vault: String) async throws -> [DeletedVaultItemInfo]

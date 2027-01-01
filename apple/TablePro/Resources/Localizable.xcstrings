@@ -16153,6 +16153,9 @@
     "%@ owns the team and can open this vault too. Until they or someone you add has its key, only you can open it. If you leave before that, everything in it is lost." : {
 
     },
+    "%@ owns the team and can't open this vault yet. If everyone who can open it leaves or loses their keys, what is in it is lost." : {
+
+    },
     "%@ picks up the change right away." : {
       "localizations" : {
         "fr" : {
@@ -301418,6 +301421,9 @@
     "Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed." : {
 
     },
+    "Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs." : {
+
+    },
     "Nothing changes in the database until you save." : {
       "localizations" : {
         "fr" : {
@@ -428254,6 +428260,9 @@
         }
       }
     },
+    "TablePro can't tell who owns the team, or whether the Owner can open this vault. If everyone who can open it leaves or loses their keys, what is in it is lost." : {
+
+    },
     "TablePro can't turn text into a %2$@ value for %1$@." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -483583,6 +483592,9 @@
         }
       }
     },
+    "The team takes no new vault, or you're no longer in it." : {
+
+    },
     "The team's key is being replaced, so passwords wait. Publish again in a moment." : {
       "localizations" : {
         "fr" : {
@@ -487270,6 +487282,9 @@
     "The vault is made, but not everyone is in it yet." : {
 
     },
+    "The vault may be there already, so its name can't change now. Trying again makes no second one." : {
+
+    },
     "The vault's connections, queries and saved passwords go from your lists, and from your other devices once those sync. You stay in “%@”, and your own connections and queries stay." : {
 
     },
@@ -487992,6 +488007,9 @@
 
     },
     "Their name or email isn't the one you compared words under. Compare the words again." : {
+
+    },
+    "Their newest keys aren't here yet" : {
 
     },
     "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone." : {

@@ -219,7 +219,8 @@ private struct VaultContent: View {
                         keys: keys.snapshot?.member(member.person.account),
                         teamName: model.team.name,
                         vaultHasKey: vault.hasKey,
-                        readerOpensIt: keys.snapshot?.holder == true
+                        readerOpensIt: keys.snapshot?.holder == true,
+                        keysOnTheWay: model.waitsForKeys(of: member.person.account)
                     )
                 ) {
                     if let member = keys.snapshot?.member(member.person.account) {

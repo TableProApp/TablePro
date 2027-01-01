@@ -28,7 +28,7 @@ nonisolated internal protocol TeamVaultsService: AnyObject, Sendable {
     func requestVaultKey(vault: String, owner: VaultPersonInfo?) async throws -> VaultKeyInfo
 }
 
-nonisolated private extension VaultPersonInfo {
+nonisolated extension VaultPersonInfo {
     var shownAs: ShownAsInfo { ShownAsInfo(name: name, email: email) }
 }
 

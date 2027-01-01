@@ -242,6 +242,24 @@ struct VaultTextTests {
         #expect(VaultText.onlyHolderNote(owner: TeamVaultFixtures.you).contains("your recovery key"))
     }
 
+    @Test("An Owner who has keys is never said to have set up none, whatever the server lists")
+    func ownersKeysOnTheWay() {
+        func status(hasKeys: Bool, onTheWay: Bool, _ keys: MemberKeyStatusTag? = nil) -> String? {
+            VaultText.status(
+                of: TeamVaultFixtures.member(TeamVaultFixtures.mina, .owner, hasKeys: hasKeys),
+                keys: keys.map { TeamKeysFixtures.member("mina", name: "Mina", role: .owner, status: $0) },
+                teamName: "Acme",
+                vaultHasKey: true,
+                readerOpensIt: false,
+                keysOnTheWay: onTheWay
+            )
+        }
+        #expect(status(hasKeys: false, onTheWay: true) == "Their newest keys aren't here yet")
+        #expect(status(hasKeys: true, onTheWay: true, .noKeys) == "Their newest keys aren't here yet")
+        #expect(status(hasKeys: true, onTheWay: true) == nil)
+        #expect(status(hasKeys: false, onTheWay: false) == "Hasn't set up their keys")
+    }
+
     @Test("Your own row speaks to you")
     func ownStatus() {
         func status(hasSeat: Bool = true, _ status: MemberKeyStatusTag) -> String? {
