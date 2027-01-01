@@ -66,7 +66,7 @@ nonisolated enum ClickHouseCellValue {
     ) throws(Misfit) {
         switch (item, type.kind) {
         case (.null, _):
-            guard type.isNullable else { throw Misfit(value: "NULL", typeName: type.name) }
+            guard type.takesNull else { throw Misfit(value: "NULL", typeName: type.name) }
         case (.list(let items), .array(let element)):
             for item in items { try check(item, of: element, times: &times) }
         case (.list(let items), .tuple(let fields)):
@@ -150,6 +150,8 @@ nonisolated enum ClickHouseCellValue {
         let halves = unsigned.split(maxSplits: 1, omittingEmptySubsequences: false) { $0 == "e" || $0 == "E" }
         let parts = halves[0].split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         let written = parts.joined()
+        // The server reads `.`, `-` and `e5` as 0.
+        guard !written.isEmpty else { return text.isEmpty }
         guard isDigits(written[...]), let exponent = halves.count > 1 ? Int(halves[1]) : 0 else { return true }
         let digits = written.drop { $0 == "0" }
         let significant = digits.reversed().drop { $0 == "0" }.count
@@ -160,7 +162,8 @@ nonisolated enum ClickHouseCellValue {
     }
 
     private static func fitsFloat(_ text: String, isInfinite: Bool?) -> Bool {
-        isInfinite != true || !text.contains(where: \.isNumber)
+        // Before 26.8 the server reads `.` as 0.
+        signAndRest(of: text).rest != "." && (isInfinite != true || !text.contains(where: \.isNumber))
     }
 
     // 26.3 reads any 36 characters.
@@ -219,7 +222,8 @@ nonisolated private extension ClickHouseCellValue {
                 return list(from: "(", to: ")") { $0 < fields.count ? fields[$0] : nil }
             default:
                 let start = rest.startIndex
-                guard let item = take("'") ? string() : word() else { return nil }
+                let isOpen = type.isOther && rest.first.map("[({".unicodeScalars.contains) == true
+                guard let item = isOpen ? nested() : take("'") ? string() : word() else { return nil }
                 guard case .text(let text, _) = item else { return item }
                 return .text(text, at: start..<rest.startIndex)
             }
@@ -238,12 +242,40 @@ nonisolated private extension ClickHouseCellValue {
             while let element = type(items.count), let next = item(of: element) {
                 items.append(next)
                 skipSpace()
-                if take(close) { return .list(items) }
-                guard take(separator(items.count)) else { return nil }
+                let next = separator(items.count)
+                if next == ",", take(close) { return .list(items) }
+                guard take(next) else { return nil }
+                // The server takes one comma before the end: `[1,]`, `{'a':1,}`, and `(1,)` for a tuple of one.
+                skipSpace()
+                if next == ",", open != "(" || (items.count == 1 && type(1) == nil), take(close) { return .list(items) }
             }
-            skipSpace()
-            // `(1,)`, a tuple of one.
-            return open == "(" && items.count == 1 && type(1) == nil && take(close) ? .list(items) : nil
+            return nil
+        }
+
+        // What a Variant or a Dynamic holds may be a list of its own, which the server prints bare.
+        private mutating func nested() -> Item? {
+            var text = String.UnicodeScalarView()
+            var open: [Unicode.Scalar] = []
+            var quote: Unicode.Scalar?
+            while let scalar = rest.popFirst() {
+                text.append(scalar)
+                switch scalar {
+                case "\\":
+                    guard let escaped = rest.popFirst() else { return nil }
+                    text.append(escaped)
+                case "'", "\"":
+                    quote = quote == nil ? scalar : quote == scalar ? nil : quote
+                case "[" where quote == nil: open.append("]")
+                case "(" where quote == nil: open.append(")")
+                case "{" where quote == nil: open.append("}")
+                case "]" where quote == nil, ")" where quote == nil, "}" where quote == nil:
+                    guard open.popLast() == scalar else { return nil }
+                    if open.isEmpty { return .text(String(text)) }
+                default:
+                    break
+                }
+            }
+            return nil
         }
 
         // Only a number or a date is read further, and neither has an escape.

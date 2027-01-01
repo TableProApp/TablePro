@@ -23,8 +23,7 @@ nonisolated struct ClickHouseTypedValue {
             return
         }
         guard let item = ClickHouseCellValue.item(text, of: type) else {
-            self.init(unchecked: text, for: type)
-            return
+            throw ClickHouseCellValue.Misfit(value: text.trimmingCharacters(in: .whitespaces), typeName: type.name)
         }
         let sent = try ClickHouseCellValue.sent(text, as: item, of: type)
         let value = PluginCellValue.text(sent.text)
@@ -36,18 +35,15 @@ nonisolated struct ClickHouseTypedValue {
         } else if type.isNullable, type.name != "String" {
             // Into a Nullable type the server casts text it cannot read as NULL. Into the type inside, it fails.
             self.init(value, sql: "CAST(? AS \(type.name))")
-        } else {
-            self.init(unchecked: sent.text, for: type)
-        }
-    }
-
-    // ClickHouse casts no String to a Map, which an UPDATE needs, but does to an array of them.
-    private init(unchecked text: String, for type: ClickHouseCellType) {
-        if case .map = type.kind {
+        } else if type.isDynamic {
+            // INSERT data for a Dynamic is read as text, which a bare `{p1:String}` is too.
+            self.init(value, sql: "CAST(? AS String)")
+        } else if case .map = type.kind {
+            // ClickHouse casts no String to a Map, which an UPDATE needs, but does to an array of them.
             let list = ClickHousePluginDriver.escapeStringLiteral("Array(\(type.name))")
-            self.init(.text("[\(text)]"), sql: "CAST(?, '\(list)')[1]")
+            self.init(.text("[\(sent.text)]"), sql: "CAST(?, '\(list)')[1]")
         } else {
-            self.init(.text(text))
+            self.init(value)
         }
     }
 
@@ -62,6 +58,10 @@ nonisolated struct ClickHouseTypedValue {
             let type = types[name] ?? ClickHouseCellType(name, server: server)
             types[name] = type
             do throws(ClickHouseCellValue.Misfit) {
+                // An INSERT stores NULL in a Map as {}.
+                if case .map = type.kind, value.isNull {
+                    throw ClickHouseCellValue.Misfit(value: "NULL", typeName: type.name)
+                }
                 return try ClickHouseTypedValue(value, for: type)
             } catch {
                 throw ClickHouseError(message: String(

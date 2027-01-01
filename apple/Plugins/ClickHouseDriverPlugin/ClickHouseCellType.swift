@@ -46,6 +46,17 @@ nonisolated struct ClickHouseCellType {
         kind = Self.kind(of: name, server: server)
     }
 
+    var isOther: Bool {
+        if case .other = kind { true } else { false }
+    }
+
+    // In a list. A Variant and a Dynamic hold NULL without a Nullable.
+    var takesNull: Bool {
+        isNullable || name.hasPrefix("Variant(") || isDynamic
+    }
+
+    var isDynamic: Bool { name == "Dynamic" || name.hasPrefix("Dynamic(") }
+
     var holdsFloats: Bool {
         switch kind {
         case .float: true
@@ -105,6 +116,7 @@ nonisolated struct ClickHouseCellType {
         case "Array": return arguments.first.map { .array(inner($0)) } ?? .other
         case "Map": return arguments.count == 2 ? .map(inner(arguments[0]), inner(arguments[1])) : .other
         case "Tuple": return .tuple(arguments.map { inner(withoutFieldName($0)) })
+        case "Nested": return .array(inner("Tuple(\(arguments.joined(separator: ", ")))"))
         case "Point": return .tuple([inner("Float64"), inner("Float64")])
         case "Ring", "LineString": return .array(inner("Point"))
         case "Polygon", "MultiLineString": return .array(inner("Ring"))

@@ -151,7 +151,7 @@ struct ColumnTypeCorpusRunner: Sendable {
                     problems += await refusalProblems(of: text, table: table, page: page, columnInfo: columnInfo)
                     problems += await importProblems(of: text, storedAs: nil, table: table, page: page)
                 }
-                if !column.refuse.isEmpty, let text = edit.text {
+                if corpus.engine == "clickhouse", let text = edit.text {
                     problems += await importProblems(of: text, storedAs: edit.cell, table: table, page: page)
                 }
                 report.record(column, .edit, problems: problems)

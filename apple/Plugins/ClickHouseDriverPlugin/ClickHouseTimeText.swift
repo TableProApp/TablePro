@@ -83,9 +83,15 @@ nonisolated enum ClickHouseTimeText: Equatable {
     // A whole date in one of these shapes, and a clock after it. The server fills in what is missing (`2024` is January 1),
     // reads `1 2 2024` as 02:00, moves 25:00 to the next day and a year past the range to the end of it.
     private static func isReadable(_ text: String, in moment: ClickHouseCellType.Moment) -> Bool {
-        let months = #/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/#
+        // `Fri Jan  5 10:00:00 2024`
+        if let parts = text.wholeMatch(of: #/([A-Za-z]{3} [A-Za-z]{3} +\d{1,2}) (\d{2}:\d{2}:\d{2}) (\d{4})/#)?.output {
+            return isReadable("\(parts.1) \(parts.3) \(parts.2)", in: moment)
+        }
+        // 26.3 reads the first three letters of a month and skips the rest, so `marraskuu` is March.
+        let months = #/jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?/#
+        let weekdays = #/mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?/#
         let worded = Regex {
-            Optionally(#/(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,? +/#)
+            Optionally { weekdays; #/,? +/# }
             ChoiceOf {
                 Regex { #/\d{1,2}[ \-]/#; months; #/[ \-]/# }
                 Regex { months; #/ +\d{1,2},? +/# }
@@ -101,7 +107,7 @@ nonisolated enum ClickHouseTimeText: Equatable {
             guard let first = Int(date.output.1), let second = Int(date.output.3),
                   first == second || max(first, second) > 12 else { return false }
             (year, rest) = (date.output.4, text[date.range.upperBound...])
-        } else if let date = text.prefixMatch(of: #/(\d{4})[\/.\- ]\d{1,2}[\/.\- ]\d{1,2}/#) {
+        } else if let date = text.prefixMatch(of: #/(\d{4})([\/.\- ])\d{1,2}\2\d{1,2}/#) {
             (year, rest) = (date.output.1, text[date.range.upperBound...])
         } else {
             return false
@@ -114,12 +120,12 @@ nonisolated enum ClickHouseTimeText: Equatable {
     }
 
     private static func isReadableClock(_ text: Substring, fractionDigits: Int) -> Bool {
-        let shape = #/(?:T| +)(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?: ?[AaPp][Mm])?(?: ?(?:Z|UTC|GMT|[+\-](\d{1,2})(?::?(\d{2}))?))?/#
+        let shape = #/(?:T| +)(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)( ?[AaPp][Mm])?(?: ?(?:Z|UTC|GMT|[+\-](\d{1,2})(?::?(\d{2}))?))?/#
         guard let match = text.wholeMatch(of: shape) else { return false }
-        let hours = match.output.2.flatMap { Int($0) } ?? 0
-        let minutes = match.output.3.flatMap { Int($0) } ?? 0
+        let hours = match.output.3.flatMap { Int($0) } ?? 0
+        let minutes = match.output.4.flatMap { Int($0) } ?? 0
         return hours < 24 && minutes < 60
-            && ClickHouseCellValue.fitsClock(match.output.1, hours: 0...23, fractionDigits: fractionDigits)
+            && ClickHouseCellValue.fitsClock(match.output.1, hours: match.output.2 == nil ? 0...23 : 1...12, fractionDigits: fractionDigits)
     }
 
     private static func isDigits(_ text: Substring) -> Bool {

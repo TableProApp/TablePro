@@ -31,9 +31,9 @@ struct ClickHouseCellValueTests {
             ["115792089237316195423570985008687907853269984665640564039457584007913129639935"],
             ["115792089237316195423570985008687907853269984665640564039457584007913129639936"]
         ),
-        ("Decimal(4, 2)", ["99.99", "-0.10", "1.500", "0012.5", "1e1", "150e-1", "0.000"], ["100", "1.239", "1e2", "15e-3"]),
+        ("Decimal(4, 2)", ["99.99", "-0.10", "1.500", "0012.5", "1e1", "150e-1", "0.000"], ["100", "1.239", "1e2", "15e-3", ".", "-", "+", "-.", "e5"]),
         ("Decimal(3)", ["999", "1.0"], ["1000", "0.5"]),
-        ("Float64", ["1e308", "inf", "-nan"], ["1e400", "-1e400"]),
+        ("Float64", ["1e308", "inf", "-nan", ".5", "1."], ["1e400", "-1e400", ".", "-."]),
         ("Float32", ["3.4028235e38"], ["1e39"]),
         (
             "Date",
@@ -151,7 +151,9 @@ struct ClickHouseCellValueTests {
             "1/5/2024", "01/05/2024 10:00:00", "01-05-2024", "01.05.2024", "0/5/2024", "0/13/2024", "0/0/2024", "0 Jan 2024",
             "2024-01-00 10:00 PM", "1/5/24", "1/13-2024",
             "2024", "2024-01", "2024.5", "12,2024", "1 2 2024", "05 Jan 2024 25", "05 Jan 2024 10",
-            "05 Jan 2024 10:00:00 +9900", "05 Jan 2024 10:00:00 +24", "05 Jan 2024 10:00 EST", "5 Foo 2024", "00"
+            "05 Jan 2024 10:00:00 +9900", "05 Jan 2024 10:00:00 +24", "05 Jan 2024 10:00 EST", "5 Foo 2024", "00",
+            "2024/1-5 10:00 PM", "2024 1-5 10:00 PM", "5-marraskuu-2024", "5 Janu 2024", "05 Jan 2024 13:00 AM",
+            "2024-01-05 00:30 PM", "Fri Jan  0 10:00:00 2024", "Fri Jan  5 25:00:00 2024", "Fri Jan  5 10:00:00 1960"
         ]),
         ("DateTime64(3, 'UTC')", [
             "", "5", "-5", "12.5", "000001", "5000000000.1234", "1700000000123456", "20240105.5", "00000101", "300000-01-01",
@@ -177,6 +179,8 @@ struct ClickHouseCellValueTests {
         ("DateTime", "5-January-2024 10:00", "parseDateTimeBestEffort(?)"),
         ("DateTime", "Fri, 05 Jan 2024 10:00:00 -0500", "parseDateTimeBestEffort(?)"),
         ("DateTime", "jan 5, 2024 10:00:00 GMT", "parseDateTimeBestEffort(?)"),
+        ("DateTime", "Fri Jan  5 00:00:00 2024", "parseDateTimeBestEffort(?)"),
+        ("DateTime", "2024-01-05 12:30 AM", "parseDateTimeBestEffort(?)"),
         ("DateTime64(6, 'Asia/Tokyo')", "1960-01-05T10:00:00Z", "parseDateTime64BestEffort(?, 6, 'Asia/Tokyo')"),
         ("DateTime", "2024-01-05 10:00:00+530", "parseDateTimeBestEffort(?)")
     ])
@@ -217,10 +221,9 @@ struct ClickHouseCellValueTests {
     }
 
     @Test("Text no rule reads is left to the server", arguments: [
-        ("twelve", "UInt8"), ("1.5", "Int32"), ("", "Decimal(4, 2)"), (".", "Decimal(4, 2)"),
+        ("twelve", "UInt8"), ("1.5", "Int32"), ("", "Decimal(4, 2)"),
         ("abc", "FixedString(2)"), ("300", "String"),
-        ("[300", "Array(UInt8)"), ("[300] x", "Array(UInt8)"), ("(300)", "Array(UInt8)"), ("[['a']]", "Array(UInt8)"),
-        ("(300,1)", "Tuple(UInt8)"), ("{'a'}", "Map(String, UInt8)"), ("a0eebc99", "UUID"), ("300", "AggregateFunction(sum, UInt8)")
+        ("a0eebc99", "UUID"), ("300", "AggregateFunction(sum, UInt8)")
     ])
     func unreadTextPasses(text: String, type: String) {
         #expect(misfit(text, type) == nil)
@@ -241,9 +244,59 @@ struct ClickHouseCellValueTests {
         #expect(misfit(text, type) == refused)
     }
 
-    @Test("NULL fits where the element is Nullable, and nesting past the type is not read")
+    // The server stores `[ , ]` as [0] and `{'a':1}, {'b':2}`, sent to it in an array, as {'a':1}.
+    @Test("Text that is not one whole list is refused", arguments: [
+        ("Array(UInt8)", ["", "NULL", "[300", "[300] x", "(300)", "[['a']]", "[ , ]", "[1,,]", "[1,", "[1],[2]"]),
+        ("Tuple(UInt8)", ["(300,1)", "(1,,)"]),
+        ("Tuple(UInt8, String)", ["(1,'a',)"]),
+        ("Map(String, UInt8)", ["", " ", "NULL", "{'a'}", "{'a':}", "{'a':1,'b'}", "{'a':1}, {'b':2}", "{'a':1}]", "{,}", "{'a':1,,}"])
+    ])
+    func unreadListsAreRefused(type: String, refused: [String]) {
+        for text in refused {
+            #expect(misfit(text, type) != nil, "\(text) in \(type)")
+        }
+    }
+
+    @Test("The comma the server takes before the end of a list hides no value", arguments: [
+        ("[300,]", "Array(UInt8)"), ("[[1,],[300 , ],]", "Array(Array(UInt8))"), ("{'a':300,}", "Map(String, UInt8)"),
+        ("(300,)", "Tuple(UInt8)"), ("[(300,'x')]", "Nested(a UInt8, b String)")
+    ])
+    func closingComma(text: String, type: String) {
+        #expect(misfit(text, type) == "300")
+        #expect(misfit(text.replacing("300", with: "3"), type) == nil)
+    }
+
+    // A Variant prints an array bare, a Dynamic a map, and a JSON its text in quotes.
+    @Test("A value of an open type is taken as the server prints it", arguments: [
+        ("{'a':[1,2],'b':'x,y}','c':NULL,'d':7}", "Map(String, Variant(Array(UInt8), String, UInt8))"),
+        ("{'a':'1','c':NULL,'d':{'k':'v]','l':\"}\"},'f':'(1,\\'b\\')'}", "Map(String, Dynamic)"),
+        ("{'a':'{\"x\":1,\"y\":[1,{\"z\":\"b}c,d\"}]}','b':'{}'}", "Map(String, JSON)"),
+        ("['a',1,NULL,[1,2]]", "Array(Variant(Array(UInt8), String, UInt8))"),
+        ("(NULL,'{}')", "Tuple(Dynamic, JSON(a UInt8))")
+    ])
+    func openTypes(text: String, type: String) {
+        #expect(sent(text, type, server: "26.3.1")?.parameter == .text(type.hasPrefix("Map") ? "[\(text)]" : text))
+    }
+
+    // INSERT data for a Dynamic is read as text, so a bare `{p1:String}` is what was stored.
+    @Test("A value for a Dynamic column is sent in a cast", arguments: ["Dynamic", "Dynamic(max_types=4)"])
+    func dynamicIsCast(type: String) {
+        let sent = sent("300", type, server: "26.3.1")
+        #expect(sent?.sql == "CAST(? AS String)")
+        #expect(sent?.parameter == "300")
+    }
+
+    // An INSERT stores NULL as {}. A new row's untouched cells are NULL too, so only an import can tell.
+    @Test("An imported NULL is refused by a Map")
+    func importedNull() {
+        #expect(throws: ClickHouseError.self) {
+            _ = try ClickHouseTypedValue.values([.null], typeNames: ["Map(String, UInt8)"], server: nil)
+        }
+    }
+
+    @Test("NULL fits where the element is Nullable, and nesting past the type is refused")
     func nullAndDepth() {
         #expect(misfit("[NULL]", "Array(LowCardinality(Nullable(String)))") == nil)
-        #expect(misfit(String(repeating: "[", count: 200_000), "Array(Array(UInt8))") == nil)
+        #expect(misfit(String(repeating: "[", count: 200_000), "Array(Array(UInt8))") != nil)
     }
 }

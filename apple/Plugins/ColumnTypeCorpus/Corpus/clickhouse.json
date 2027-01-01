@@ -225,6 +225,25 @@
       "edit": {"text": "{\"k\": \"v\"}", "cell": "{\"k\":\"v\"}"}
     },
     {
+      "type": "Dynamic",
+      "covers": [],
+      "values": [{"sql": "'x'", "cell": "x"}, {"sql": "1::UInt8", "cell": "1"}],
+      "edit": {"text": "{'a':[1]}", "cell": "{'a':[1]}"}
+    },
+    {
+      "type": "Map(String, Dynamic)",
+      "covers": [],
+      "values": [{"sql": "map('a', 1::Dynamic, 'b', NULL::Dynamic)", "cell": "{'a':'1','b':NULL}"}],
+      "edit": {"text": "{'c':'x','d':NULL,'e':{'k':'v'}}", "cell": "{'c':'x','d':NULL,'e':{'k':'v'}}"},
+      "skip": {"sql": "26.3 reads no map literal into Dynamic values (53), 26.8 does"}
+    },
+    {
+      "type": "Array(Variant(Array(UInt8), String))",
+      "covers": [],
+      "values": [{"sql": "['a', [1, 2]::Array(UInt8), NULL]", "cell": "['a',[1,2],NULL]"}],
+      "edit": {"text": "[[3,4],NULL,'b,]']", "cell": "[[3,4],NULL,'b,]']"}
+    },
+    {
       "type": "UUID",
       "values": [{"sql": "'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'", "cell": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"}],
       "edit": {"text": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12", "cell": "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12"},
