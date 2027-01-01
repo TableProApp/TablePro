@@ -470,6 +470,25 @@ pub async fn ask_restored(txn: &mut dyn StateTxn, scope: ScopeName) -> Result<()
     Ok(())
 }
 
+// The values of a record refused whole wait again, so the review lists it once more.
+pub async fn ask_refused(txn: &mut dyn StateTxn, key: &RecordKey) -> Result<(), SyncError> {
+    if !awaits(txn, key).await? {
+        return Ok(());
+    }
+    for row in rows_of(txn, key).await? {
+        if matches!(row.decision, ApprovalDecision::Rejected { .. }) {
+            txn.put(Row::Approval(ApprovalRow {
+                decision: ApprovalDecision::Waiting {
+                    kept: Some(Value::Null),
+                },
+                ..row
+            }))
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 // What the person calls a record: its name, else its settings category.
 fn display_name(fields: &Value) -> Option<String> {
     ["name", "category"]

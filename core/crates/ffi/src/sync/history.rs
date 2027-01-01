@@ -64,13 +64,16 @@ pub struct ItemVersionInfo {
     pub asks_password: bool,
 }
 
-// What a restore changes is a version's `item` against `current`: `connection` of each has the host, port, user and
-// tunnel.
+// What a restore changes for everyone is a version's `item` against `current`: `connection` of each has the host, port,
+// user and tunnel. With no `current`, or none of the connection in `team_library`, all of it is new to this computer, so
+// the app shows the whole address before it asks, not a comparison.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct ItemHistoryInfo {
     // The item as the vault has it. `team_library` has this computer's copy, which keeps the old value of one that waits
     // for approval or was refused here. None once the item is deleted.
     pub current: Option<TeamLibraryItemInfo>,
+    // This computer has an edit of the item that the vault doesn't have yet. A restore takes its place, so say so before it asks.
+    pub unsent_edit: bool,
     // Newest first. `current` isn't one of them.
     pub versions: Vec<ItemVersionInfo>,
 }
@@ -169,6 +172,7 @@ impl SyncService {
             };
             Ok(ItemHistoryInfo {
                 current: history.current.map(|fields| item_of(&item, fields, drivers)),
+                unsent_edit: history.unsent_edit,
                 versions: history
                     .versions
                     .into_iter()
@@ -182,7 +186,8 @@ impl SyncService {
     // Writes the version over the copy the vault has now, or brings a deleted item back, and answers as any edit does. No
     // `edits` means the vault already has it like this, though this computer can hold another value in review. A value in
     // review that the version changes for everyone is answered by it. `digest` is the version's as it was shown;
-    // `sync.changed` when the server doesn't have it any more.
+    // `sync.changed` when the server doesn't have it any more. `sync.team_library.needs_approval` for a connection this
+    // computer never took, as it waits for approval or was refused: it is in `approvals` then, and is decided first.
     pub async fn restore_item_version(
         &self,
         vault: String,

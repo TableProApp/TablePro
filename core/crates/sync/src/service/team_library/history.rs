@@ -78,8 +78,14 @@ impl ServiceSync {
                 }
             }
         }
+        let key = RecordKey::new(scope, kind_of(item.kind), item.id);
+        let unsent_edit = self.team_diff(scope).await?.iter().any(|unsent| unsent.key == key);
         self.signed_in()?;
-        Ok(ItemHistory { current, versions })
+        Ok(ItemHistory {
+            current,
+            unsent_edit,
+            versions,
+        })
     }
 
     async fn vault_passwords(&self, vault: TeamId, connection: &str) -> Result<Vec<(SecretKind, Password)>, SyncError> {
@@ -181,10 +187,25 @@ impl ServiceSync {
         };
         let published = self.publish(vault, plan, &[]).await;
         // A publish can fail after its write, which then goes up later and is still a restore.
-        if published.is_err() && self.nothing_unsent(&key).await {
+        if self.nothing_unsent(&key).await {
             self.restoring().remove(&key);
         }
+        if let Err(SyncError::TeamLibrary(TeamLibraryError::NeedsApproval)) = &published {
+            self.review_again(&key).await?;
+        }
         published
+    }
+
+    // No review lists a refused connection, so one refused here could never be decided again, nor restored.
+    async fn review_again(&self, key: &RecordKey) -> Result<(), SyncError> {
+        let session = self.session.lock().await;
+        self.check_stop()?;
+        let mut txn = begin(&self.state).await?;
+        approval::ask_refused(txn.as_mut(), key).await?;
+        txn.commit().await?;
+        drop(session);
+        self.refresh_counts().await;
+        Ok(())
     }
 
     pub async fn clear_item_history(&self, vault: TeamId, item: &TeamItemRef) -> Result<(), SyncError> {
@@ -357,6 +378,10 @@ fn restored(
     if held.is_none() && view.elsewhere.took(published, kind, &item.id) {
         return Err(TeamLibraryError::ItemGone);
     }
+    let name = KindName::of(kind_of(kind));
+    if held.is_none() && view.review.contains(&name, &item.id) {
+        return Err(TeamLibraryError::NeedsApproval);
+    }
     let member = match kind {
         TeamLibraryKind::Folder => Some("parent_client_id"),
         TeamLibraryKind::Query => Some("folder_client_id"),
@@ -377,18 +402,11 @@ fn restored(
     // A member a vault never carries stays as it is here, whatever the version says of it.
     let mut fields = with_members_of(kind_of(kind), scope, &fields, here, &BTreeSet::new());
     let mut reviewed = Vec::new();
-    for row in view.review.rows(&KindName::of(kind_of(kind)), &item.id) {
-        let wanted = get(Some(&fields), &row.field).cloned();
-        let answers = wanted.as_ref() != get(team, &row.field);
-        // A connection held whole has no value here to go back to.
-        let kept = match held {
-            Some(held) => match row.decision.held_back() {
-                Some(kept) => kept.clone(),
-                None => get(Some(&held.fields), &row.field).cloned().unwrap_or(Value::Null),
-            },
-            None => wanted.unwrap_or(Value::Null),
-        };
-        if !answers && held.is_some() {
+    for row in view.review.rows(&name, &item.id) {
+        let answers = get(Some(&fields), &row.field) != get(team, &row.field);
+        let kept = row.decision.held_back().or(get(here, &row.field));
+        let kept = kept.cloned().unwrap_or(Value::Null);
+        if !answers {
             set(&mut fields, &row.field, (!kept.is_null()).then(|| kept.clone()));
         }
         if answers != matches!(row.decision, ApprovalDecision::Restored { .. }) {

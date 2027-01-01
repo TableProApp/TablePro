@@ -658,6 +658,10 @@ async fn not_taken(world: &World, refused: bool) {
 }
 
 async fn restore_shop(world: &World, name: &str, port: u16) -> TeamPublish {
+    try_restore_shop(world, name, port).await.unwrap()
+}
+
+async fn try_restore_shop(world: &World, name: &str, port: u16) -> Result<TeamPublish, SyncError> {
     let listed = world
         .editor
         .sync
@@ -676,7 +680,6 @@ async fn restore_shop(world: &World, name: &str, port: u16) -> TeamPublish {
         .sync
         .restore_version(world.team, &shop(), chosen.unwrap())
         .await
-        .unwrap()
 }
 
 // Someone broke the address, and a person who didn't take it puts the old one back for everyone.
@@ -774,31 +777,65 @@ async fn a_restore_that_waits_to_go_up_keeps_its_answer_until_it_is_dropped() {
     }
 }
 
-// The connection is new to this device, which holds all of it back.
+// The connection is new to this device, which holds all of it back. A version with the same address is no smaller question:
+// the app would show that a name changes, and bring in an address nobody accepted here.
 #[tokio::test]
-async fn a_restore_over_a_connection_this_device_never_took_goes_up() {
+async fn a_connection_this_device_never_took_is_decided_before_a_restore() {
     for refused in [false, true] {
-        let world = world().await;
-        publish_connection(&world.owner, world.team, connection("Shop", PORT, setting("s3cret"))).await;
-        owner_saves(&world, connection("Shop", MOVED, untouched())).await;
-        not_taken(&world, refused).await;
-        assert_eq!(held_here(&world.editor, &world), None);
+        for moved in [false, true] {
+            let case = format!("refused {refused}, moved {moved}");
+            let world = world().await;
+            publish_connection(&world.owner, world.team, connection("Shop", PORT, setting("s3cret"))).await;
+            not_taken(&world, refused).await;
+            let port = if moved { MOVED } else { PORT };
+            owner_saves(&world, connection("Shop 2", port, untouched())).await;
+            world.editor.pass().await;
+            if refused && moved {
+                refuse_all(&world.editor).await;
+            }
+            assert_eq!(asks(&world.editor).await, usize::from(!refused), "{case}");
 
-        let restored = restore_shop(&world, "Shop", PORT).await;
+            let stopped = try_restore_shop(&world, "Shop", PORT).await.unwrap_err();
 
-        assert_eq!((restored.unsent, restored.problem), (0, None), "refused {refused}");
-        assert_eq!(
-            vault_has(&world).await,
-            (json!("Shop"), json!(PORT)),
-            "refused {refused}"
-        );
-        assert_eq!(
-            here(&world.editor, &world),
-            (json!("Shop"), json!(PORT)),
-            "refused {refused}"
-        );
-        assert_eq!(asks(&world.editor).await, 0, "refused {refused}");
+            assert_eq!(stopped.code(), "sync.team_library.needs_approval", "{case}");
+            assert_eq!(vault_has(&world).await, (json!("Shop 2"), json!(port)), "{case}");
+            for _ in 0..2 {
+                assert_eq!(held_here(&world.editor, &world), None, "{case}");
+                assert_eq!(asks(&world.editor).await, 1, "{case}");
+                world.editor.pass().await;
+            }
+
+            approve_all(&world.editor).await;
+            assert_eq!(here(&world.editor, &world), (json!("Shop 2"), json!(port)), "{case}");
+            let restored = restore_shop(&world, "Shop", PORT).await;
+            assert_eq!((restored.unsent, restored.problem), (0, None), "{case}");
+            assert_eq!(vault_has(&world).await, (json!("Shop"), json!(PORT)), "{case}");
+            assert_eq!(here(&world.editor, &world), (json!("Shop"), json!(PORT)), "{case}");
+        }
     }
+}
+
+// The vault already says what the version says, so nothing else shows that a restore drops the edit.
+#[tokio::test]
+async fn the_history_says_that_an_edit_here_has_not_gone_up() {
+    let world = shop_world().await;
+    owner_saves(&world, connection("Shop 2", PORT, untouched())).await;
+    owner_saves(&world, connection("Shop", PORT, untouched())).await;
+    world.editor.pass().await;
+    let history = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    assert!(!history.unsent_edit);
+
+    world.editor.wire.cut_next_push();
+    let edited = publish_connection(&world.editor, world.team, connection("Shop X", PORT, untouched())).await;
+    assert!(edited.unsent > 0);
+    let history = world.editor.sync.item_versions(world.team, &shop()).await.unwrap();
+    assert!(history.unsent_edit);
+    assert_eq!(history.current.unwrap()["name"], "Shop");
+
+    world.editor.wire.cut_next_push();
+    restore_shop(&world, "Shop", PORT).await;
+    assert_eq!(here(&world.editor, &world), (json!("Shop"), json!(PORT)));
+    assert_eq!(vault_has(&world).await, (json!("Shop"), json!(PORT)));
 }
 
 // The colleague's move took the password along, or set a new one. This device took it from the pull, though the port
