@@ -938,7 +938,9 @@ mod tests {
                 );
             }
         }
-        assert_eq!(read("DateTime64(3)", 7, "1800-01-01 00:00:00"), Ok(()));
+        assert_eq!(read("DateTime64(3)", 7, "0001-01-01 00:00:00"), Ok(()));
+        assert!(read("DateTime64(3)", 7, "0000-12-31 00:00:00").is_err());
+        assert_eq!(read("Date32", 8, "0000-01-01"), Ok(()));
         assert!(read("Date32", 7, "1800-01-01").is_err());
         assert_eq!(read("Date32", 8, "1800-01-01"), Ok(()));
     }

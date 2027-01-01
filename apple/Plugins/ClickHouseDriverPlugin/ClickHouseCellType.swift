@@ -60,9 +60,9 @@ nonisolated struct ClickHouseCellType {
     private static func kind(of name: String, server: ClickHouseServerVersion?) -> Kind {
         func inner(_ name: String) -> ClickHouseCellType { ClickHouseCellType(name, server: server) }
         // Measured on 26.3 and 26.8: the older one moves a date past its range to the end of it.
-        func years(widenedIn release: Int) -> ClosedRange<String> {
+        func years(widenedIn release: Int, from first: String) -> ClosedRange<String> {
             let isWide = server?.isAtLeast(major: 26, minor: release) ?? true
-            return isWide ? "0000-01-01"..."9999-12-31" : "1900-01-01"..."2299-12-31"
+            return isWide ? first..."9999-12-31" : "1900-01-01"..."2299-12-31"
         }
         let (base, arguments) = call(name) ?? (name, [])
         let numbers = arguments.compactMap { Int($0) }
@@ -73,12 +73,13 @@ nonisolated struct ClickHouseCellType {
         case "Float32": return .float(isDouble: false)
         case "BFloat16": return .brainFloat
         case "Date": return .date("1970-01-01"..."2149-06-06")
-        case "Date32": return .date(years(widenedIn: 8))
+        case "Date32": return .date(years(widenedIn: 8, from: "0000-01-01"))
         case "DateTime":
             let zone = arguments.first.flatMap { TimeZone(identifier: $0.trimmingCharacters(in: ["'"])) }
             // The server's own zone is not known here, so these are the days the ends fall on in any zone.
             return zone.map { .instant(in: $0) } ?? .moment("1969-12-31"..."2106-02-07", fractionDigits: 0)
-        case "DateTime64": return .moment(years(widenedIn: 7), fractionDigits: numbers.first ?? 3)
+        // The year 0 is stored as 1970 or as this year (measured on 26.8).
+        case "DateTime64": return .moment(years(widenedIn: 7, from: "0001-01-01"), fractionDigits: numbers.first ?? 3)
         case "Time": return .duration(fractionDigits: 0)
         case "Time64": return .duration(fractionDigits: numbers.first ?? 3)
         case "UUID": return .uuid

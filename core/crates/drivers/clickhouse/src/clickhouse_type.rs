@@ -149,8 +149,8 @@ impl HeldRange {
         {
             node = inner;
         }
-        let years = |widened_in| match version >= widened_in {
-            true => ((0, 1, 1), (9999, 12, 31)),
+        let years = |widened_in, first_year| match version >= widened_in {
+            true => ((first_year, 1, 1), (9999, 12, 31)),
             false => ((1900, 1, 1), (2299, 12, 31)),
         };
         let (first, last) = match node {
@@ -162,8 +162,9 @@ impl HeldRange {
                 // The server's zone is not known here, so these are the days the ends fall on in any zone.
                 ((1969, 12, 31), (2106, 2, 7))
             }
-            DataTypeNode::Date32 => years((26, 8)),
-            DataTypeNode::DateTime64(..) => years((26, 7)),
+            DataTypeNode::Date32 => years((26, 8), 0),
+            // The year 0 is stored as 1970 or as this year (measured on 26.8).
+            DataTypeNode::DateTime64(..) => years((26, 7), 1),
             _ => return None,
         };
         let day = |(year, month, day)| NaiveDate::from_ymd_opt(year, month, day);
