@@ -171,11 +171,20 @@ internal final class VaultPageModel: ObservableObject {
             case .rotationDue?, .rotationWaits?, .updateNeeded?, .newestKeyWaits?:
                 return status.flatMap { VaultText.note($0, for: reader, firstVaultOf: nil) }
             default:
-                return VaultText.note(keyState, for: reader)
+                return VaultText.note(keyState, for: reader) ?? ownerNote
             }
         default:
             return VaultText.note(keyState, for: reader)
         }
+    }
+
+    // For someone who has the vault's key: while the Owner doesn't, it can go with the people who do (core ADR 0160).
+    private var ownerNote: VaultKeyNote? {
+        guard let keys, let snapshot = keys.snapshot, snapshot.holder, snapshot.holdersKnown else { return nil }
+        guard let owner else { return VaultText.unlistedOwnerNote }
+        guard !owner.isSelf, let member = snapshot.member(owner.account), !member.isHolder else { return nil }
+        let compares = keys.canWrapCurrentVersion && member.status != .noKeys && member.status != .updateNeeded
+        return VaultText.ownerCantOpenNote(owner, action: compares ? .compare(owner, keysChanged: member.status == .alert) : nil)
     }
 
     private var waitsForWordsOf: VaultPersonInfo? {
@@ -204,11 +213,12 @@ internal final class VaultPageModel: ObservableObject {
     func askToCompare(_ person: VaultPersonInfo, keysChanged: Bool) async {
         guard let keys else { return }
         // Read at the click: the key can wait for something else by the time the sheet opens.
-        let asked = ownerToCompare(person.account)
+        let asks = isOwnerToCompare(person.account)
         guard let absence = absence(of: person) else {
             let member = keys.snapshot?.member(person.account) ?? memberKeys(of: person, status: .awaitingConfirmation)
             let isChange = member.status == .alert || (keysChanged && member.status != .wordsDiffer)
-            ownerAsked = asked
+            // Under the name the words are compared for, which is the one the core keeps.
+            ownerAsked = asks ? VaultPersonInfo(account: member.account, name: member.name, email: member.email, isSelf: false) : nil
             keys.sheet = isChange ? .keyChange(member) : .confirm(member)
             return
         }
@@ -221,7 +231,8 @@ internal final class VaultPageModel: ObservableObject {
         guard keys === self.keys, keys.sheet == nil else { return }
         var member = memberKeys(of: person, status: isChange ? .alert : .wordsDiffer)
         member.absence = absence
-        ownerAsked = asked
+        // The sheet says that comparing gives them no key.
+        ownerAsked = nil
         keys.sheet = isChange ? .keyChange(member) : .confirm(member)
     }
 
@@ -447,12 +458,12 @@ internal final class VaultPageModel: ObservableObject {
     }
 
     // Only the note says who owns the vault, so words compared from anywhere else don't start its key (core ADR 0160).
-    private func ownerToCompare(_ account: String) -> VaultPersonInfo? {
+    private func isOwnerToCompare(_ account: String) -> Bool {
         switch keyState {
         case .starting(.compareOwner(let owner)), .starting(.ownerKeysChanged(let owner)), .starting(.ownerWordsDiffer(let owner)):
-            owner.account == account ? owner : nil
+            owner.account == account
         default:
-            nil
+            false
         }
     }
 

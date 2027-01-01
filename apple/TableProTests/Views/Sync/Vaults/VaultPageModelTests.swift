@@ -486,6 +486,78 @@ struct VaultPageModelTests {
         #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
     }
 
+    @Test("An Owner on neither list is compared and gets no key, as the sheet says")
+    func absentOwnerGetsNoKey() async {
+        let fixture = Fixture()
+        fixture.service.update { state in
+            let people = [TeamVaultFixtures.member(TeamVaultFixtures.you, .admin)]
+            state.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list(
+                [TeamVaultFixtures.production(people: people)],
+                team: [TeamVaultFixtures.teamPerson(TeamVaultFixtures.you, .admin)]
+            )
+            state.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.mina))
+        }
+        await fixture.model.load()
+
+        await fixture.model.askToCompare(TeamVaultFixtures.mina, keysChanged: false)
+        guard case .confirm(let member)? = fixture.model.keys?.sheet else {
+            Issue.record("no sheet compares the words")
+            return
+        }
+        #expect(member.absence == .team)
+        await fixture.model.wordsMatched("mina")
+        #expect(fixture.service.calls.isEmpty)
+    }
+
+    @Test("The key is asked for under the name the sheet compared, which can be newer than the note's")
+    func asksUnderTheComparedName() async {
+        let fixture = Fixture()
+        fixture.service.update { $0.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.mina)) }
+        let renamed = TeamKeysFixtures.member("mina", name: "Mina Pham", role: .owner, status: .awaitingConfirmation)
+        fixture.keys.update { $0.snapshot = TeamKeysFixtures.snapshot(members: [renamed]) }
+        await fixture.model.load()
+
+        await fixture.model.askToCompare(TeamVaultFixtures.mina, keysChanged: false)
+        await fixture.model.wordsMatched("mina")
+        let compared = VaultPersonInfo(account: renamed.account, name: renamed.name, email: renamed.email, isSelf: false)
+        #expect(compared.name == "Mina Pham")
+        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: compared)])
+    }
+
+    @Test("Whoever has the key is told while the Owner hasn't, and can compare their words where that helps", arguments: [
+        (MemberKeyStatusTag.noKeys, false), (.updateNeeded, false), (.awaitingConfirmation, true), (.alert, true),
+    ])
+    func ownerWithoutTheKey(status: MemberKeyStatusTag, compares: Bool) async {
+        let fixture = Fixture()
+        let mina = TeamKeysFixtures.member("mina", name: "Mina", role: .owner, status: status)
+        fixture.service.update { $0.key = .held(newcomersWait: nil) }
+        fixture.keys.update { $0.snapshot = TeamKeysFixtures.snapshot(members: [mina]) }
+        await fixture.model.load()
+        #expect(fixture.model.note?.text.hasPrefix("Mina owns the team and can't open this vault yet.") == true)
+        #expect(fixture.model.note?.action == (compares ? .compare(TeamVaultFixtures.mina, keysChanged: status == .alert) : nil))
+
+        fixture.keys.update { $0.snapshot = TeamKeysFixtures.snapshot(holder: false, members: [mina]) }
+        await fixture.model.load()
+        #expect(fixture.model.note == nil)
+
+        fixture.keys.update {
+            $0.snapshot = TeamKeysFixtures.snapshot(members: [TeamKeysFixtures.member("mina", name: "Mina", role: .owner, status: .holder)])
+        }
+        await fixture.model.load()
+        #expect(fixture.model.note == nil)
+    }
+
+    @Test("A vault whose list names no Owner says so to whoever has the key")
+    func unlistedOwner() async {
+        let fixture = Fixture([TeamVaultFixtures.first(), TeamVaultFixtures.production(people: [
+            TeamVaultFixtures.member(TeamVaultFixtures.you, .admin),
+        ])])
+        fixture.service.update { $0.key = .held(newcomersWait: nil) }
+        fixture.keys.update { $0.snapshot = TeamKeysFixtures.snapshot() }
+        await fixture.model.load()
+        #expect(fixture.model.note == VaultText.unlistedOwnerNote)
+    }
+
     @Test("Words that match once the plan ended start no key")
     func endedPlanStartsNoKey() async throws {
         let fixture = Fixture()
@@ -855,6 +927,44 @@ struct NewVaultModelTests {
         let ended = TeamVaults(service: FakeTeamVaultsService([]), hasLibrary: { false })
         _ = try await ended.load(TeamVaultFixtures.team.id)
         #expect(VaultSettings.newVaultRequest(in: TeamVaultFixtures.team, of: ended) == nil)
+    }
+
+    @Test("After a lost answer the name and the team stay, and trying again asks for the same vault")
+    func lostAnswer() async throws {
+        let service = FakeTeamVaultsService()
+        service.update { $0.failures["makeVault"] = TeamKeysFixtures.failure("sync.network") }
+        let model = try await model(service)
+        model.name = "Production"
+        #expect(await model.create() == false)
+        #expect(model.mayExist)
+        #expect(model.failure?.contains("Trying again makes no second one.") == true)
+
+        #expect(!model.canChange)
+
+        model.name = "Staging"
+        service.update { $0.failures["makeVault"] = TeamKeysFixtures.failure("sync.seat_required") }
+        #expect(await model.create() == false)
+        #expect(model.mayExist)
+
+        service.update { $0.failures = [:] }
+        #expect(await model.create())
+        #expect(!model.mayExist)
+        #expect(model.madeVault?.name == "Production")
+        let made = service.calls.filter { if case .make = $0 { true } else { false } }
+        #expect(!made.isEmpty && made.allSatisfy { $0 == .make(team: TeamVaultFixtures.team.id, name: "Production", owner: TeamVaultFixtures.mina) })
+    }
+
+    @Test("A refusal that leaves no vault frees the name", arguments: [
+        "sync.not_found", "sync.validation_failed", "sync.too_many_vaults", "sync.seat_required",
+    ])
+    func refusalFreesTheName(code: String) async throws {
+        let service = FakeTeamVaultsService()
+        service.update { $0.failures["makeVault"] = TeamKeysFixtures.failure(code) }
+        let model = try await model(service)
+        model.name = "Production"
+        #expect(await model.create() == false)
+        #expect(model.canChange)
+        #expect(model.failure?.contains("may be there already") == false)
     }
 
     @Test("A refused vault stays in the sheet with what was typed, and why")

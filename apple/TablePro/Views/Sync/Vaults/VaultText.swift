@@ -790,6 +790,41 @@ internal enum VaultText {
         )
     }
 
+    static func ownerCantOpenNote(_ owner: VaultPersonInfo, action: VaultKeyAction?) -> VaultKeyNote {
+        VaultKeyNote(
+            text: String(
+                format: String(localized: """
+                    %@ owns the team and can't open this vault yet. If everyone who can open it leaves or loses their keys, what is in it \
+                    is lost.
+                    """),
+                name(owner)
+            ),
+            severity: .info,
+            action: action
+        )
+    }
+
+    static var unlistedOwnerNote: VaultKeyNote {
+        VaultKeyNote(
+            text: String(localized: """
+                TablePro can't tell who owns the team, or whether the Owner can open this vault. If everyone who can open it leaves or loses \
+                their keys, what is in it is lost.
+                """),
+            severity: .warning
+        )
+    }
+
+    // Of a new vault. Not found is the team here, never the vault.
+    static func makeFailure(_ error: any Error, mayExist: Bool) -> String? {
+        var reason = failure(error, naming: true)
+        if case .Failed(let info)? = error as? CoreError, info.code == "sync.not_found" {
+            reason = String(localized: "The team takes no new vault, or you're no longer in it.")
+        }
+        guard mayExist else { return reason }
+        let note = String(localized: "The vault may be there already, so its name can't change now. Trying again makes no second one.")
+        return reason.map { joined($0, note) } ?? note
+    }
+
     // The one who has the vault's key alone, told when they make it (core ADR 0160).
     static func onlyHolderNote(owner: VaultPersonInfo) -> String {
         guard !owner.isSelf else {
