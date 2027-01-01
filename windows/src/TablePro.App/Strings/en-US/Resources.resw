@@ -9030,6 +9030,9 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalLabel_UserName" xml:space="preserve">
     <value>User name</value>
   </data>
+  <data name="SyncApprovalLabel_SignIn" xml:space="preserve">
+    <value>Sign-in</value>
+  </data>
   <data name="SyncApprovalLabel_Authentication" xml:space="preserve">
     <value>Authentication</value>
   </data>
@@ -9351,6 +9354,21 @@ New fingerprint: {2}</value>
   <data name="SyncApprovalUnused_ByTunnel" xml:space="preserve">
     <value>{0} (not used by this tunnel)</value>
     <comment>{0} is a tunnel setting's value, such as an AWS region. The connection's tunnel is of another kind and doesn't read it.</comment>
+  </data>
+  <data name="SyncApprovalUnused_BySeedList" xml:space="preserve">
+    <value>{0} (not used, since the servers are looked up by name)</value>
+    <comment>{0} is a port number.</comment>
+  </data>
+  <data name="SyncApprovalUnused_OnlyByMac" xml:space="preserve">
+    <value>{0} (used only by TablePro for macOS)</value>
+    <comment>{0} is a setting's value, such as true.</comment>
+  </data>
+  <data name="SyncApprovalInstead" xml:space="preserve">
+    <value>{0} (another setting decides this, not {1})</value>
+    <comment>{0} is what this computer uses, such as a host or an encryption mode. {1} is what the connection's own field says.</comment>
+  </data>
+  <data name="SyncApprovalRefused" xml:space="preserve">
+    <value>This app can't sign in the way this connection asks for.</value>
   </data>
   <data name="SyncApprovalNotFromTeam" xml:space="preserve">
     <value>{0} (not used from a team)</value>

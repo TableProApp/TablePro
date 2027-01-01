@@ -21,6 +21,7 @@ public sealed partial class SyncApprovalsView : UserControl
     // The records on screen, never ones read since, so each digest Approve all sends matches what the person saw.
     private IReadOnlyList<RecordApproval> _shown = [];
     private IReadOnlyList<TeamVaultRow> _vaults = [];
+    private IReadOnlyList<string?> _held = [];
     private bool _hadRecords;
 
     internal SyncApprovalsView(Workbench workbench, Action leave)
@@ -54,13 +55,20 @@ public sealed partial class SyncApprovalsView : UserControl
         _ = _workbench.Approvals.RefreshAsync();
     }
 
-    // Drawn again only for another name or vault, since that takes the keyboard off its button.
+    // Drawn again only for another name or vault, or another copy to compare with, since that takes the keyboard off its
+    // button.
     private void OnTeamsChanged(object? sender, EventArgs e)
     {
-        if (!_vaults.SequenceEqual(_workbench.TeamLibrary.Vaults))
+        if (!_vaults.SequenceEqual(_workbench.TeamLibrary.Vaults) || !_held.SequenceEqual(Held()))
         {
             Render();
         }
+    }
+
+    private List<string?> Held()
+    {
+        var lookup = TeamDialogs.Lookup(_workbench);
+        return [.. _workbench.Approvals.Records.Select(record => lookup.Held(record.Record))];
     }
 
     private void OnChanged(object? sender, EventArgs e)
@@ -84,6 +92,7 @@ public sealed partial class SyncApprovalsView : UserControl
     {
         var model = _workbench.Approvals;
         _vaults = _workbench.TeamLibrary.Vaults;
+        _held = Held();
         var items = SyncApprovalItems.Items(model.Records, TeamDialogs.Lookup(_workbench));
         IntroText.Text = Strings.Get(_vaults.Count > 0 ? "SyncApprovalsIntroInVaults" : "SyncApprovalsIntro");
         ShowStatus(model);
@@ -287,7 +296,7 @@ public sealed partial class SyncApprovalsView : UserControl
             line.Inlines.Add(new Run { Text = Arrow });
         }
 
-        line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To, row.Unused) });
+        line.Inlines.Add(new Run { Text = ApprovalText.Value(row) });
         if (ApprovalText.Note(row) is { } note)
         {
             line.Inlines.Add(new LineBreak());
