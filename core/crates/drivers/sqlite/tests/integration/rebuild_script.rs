@@ -22,6 +22,11 @@ CREATE VIEW old_pets AS SELECT id, name FROM pets WHERE age > 10;
 INSERT INTO pets VALUES (1, 'Rex', 'a', 3), (2, 'Ada', 'b', 12);
 INSERT INTO visits VALUES (10, 1), (11, 2);";
 
+/// A key other tables point at stays as it is, so its edits need a table
+/// nothing points at.
+const NO_KEY_TO_PETS: &str = "DROP TABLE visits; CREATE TABLE visits (id INTEGER PRIMARY KEY, pet INTEGER); \
+                              INSERT INTO visits VALUES (10, 1), (11, 2)";
+
 type Edit = fn(&mut TableDraft);
 
 fn column<'a>(draft: &'a mut TableDraft, name: &str) -> &'a mut tablepro_core::ddl::DraftColumn {
@@ -52,7 +57,8 @@ const REFUSED: [(&str, &str, Edit); 8] = [
     }),
     (
         "a duplicate key",
-        "INSERT INTO pets VALUES (3, 'Bo', 'a', 1)",
+        "DROP TABLE visits; CREATE TABLE visits (id INTEGER PRIMARY KEY, pet INTEGER); \
+         INSERT INTO pets VALUES (3, 'Bo', 'a', 1)",
         |draft| {
             column(draft, "id").primary_key = false;
             column(draft, "code").primary_key = true;
@@ -284,18 +290,19 @@ async fn a_script_that_no_longer_fits_the_table_changes_nothing() {
         column(draft, "id").primary_key = false;
         column(draft, "age").primary_key = true;
     };
-    let cases: [(&str, Edit); 4] = [
-        ("ALTER TABLE pets ADD COLUMN owner TEXT", retype),
-        ("CREATE INDEX pets_by_age ON pets (age)", retype),
+    let cases: [(&str, &str, Edit); 4] = [
+        ("SELECT 1", "ALTER TABLE pets ADD COLUMN owner TEXT", retype),
+        ("SELECT 1", "CREATE INDEX pets_by_age ON pets (age)", retype),
         (
+            "SELECT 1",
             "DROP VIEW old_pets; CREATE VIEW old_pets AS SELECT id FROM pets",
             retype,
         ),
-        ("INSERT INTO pets VALUES (3, 'Bo', 'c', NULL)", rowid),
+        (NO_KEY_TO_PETS, "INSERT INTO pets VALUES (3, 'Bo', 'c', NULL)", rowid),
     ];
-    for (since, edit) in cases {
+    for (rows, since, edit) in cases {
         for stops in [true, false] {
-            let file = filled("SELECT 1").await;
+            let file = filled(rows).await;
             let connection = file.open().await;
             let dialect = connection.dialect();
             let script = planned(connection.as_ref(), dialect.ddl().unwrap(), edit)

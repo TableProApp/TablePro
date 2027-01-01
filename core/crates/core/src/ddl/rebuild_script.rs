@@ -298,7 +298,7 @@ mod tests {
     fn step(plan: DdlPlan) -> SyncStep {
         let table = TableRef::unqualified("t");
         SyncStep {
-            review: ChangeReview::drop_table(&table, &plan),
+            review: ChangeReview::create(&plan),
             table,
             action: SyncAction::Drop,
             plan,
