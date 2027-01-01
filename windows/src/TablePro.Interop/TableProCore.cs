@@ -94,6 +94,14 @@ public sealed class TableProCore : IDisposable
         return Native.CoreMethods.ConnectionFieldNamesDestination(key);
     }
 
+    // Whether a connection made from a team's copy uses the member a FieldApproval names, with this JSON value.
+    public static bool TeamCopyReads(string field, string json)
+    {
+        ArgumentNullException.ThrowIfNull(field);
+        ArgumentNullException.ThrowIfNull(json);
+        return Native.CoreMethods.TeamCopyReads(field, json);
+    }
+
     // Jump hosts as OpenSSH's -J takes them, user@host:port separated by commas; throws TableProException with code
     // ssh.invalid_destination for a list a connect would refuse.
     public static void CheckJumpHosts(string list)

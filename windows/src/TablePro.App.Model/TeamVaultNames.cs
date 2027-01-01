@@ -53,8 +53,8 @@ public static class TeamVaultNames
     private static Dictionary<string, string?> Numbered(IEnumerable<(string Id, string? Name, bool IsFirst)> vaults)
     {
         var all = vaults.OrderByDescending(vault => vault.IsFirst).ThenBy(vault => vault.Id, StringComparer.Ordinal).ToList();
-        var taken = all.Select(vault => vault.Name).OfType<string>().ToHashSet(StringComparer.CurrentCultureIgnoreCase);
-        var given = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase);
+        var taken = all.Select(vault => vault.Name).OfType<string>().ToHashSet(StringComparer.InvariantCultureIgnoreCase);
+        var given = new HashSet<string>(StringComparer.InvariantCultureIgnoreCase);
         var titles = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (var vault in all)
         {

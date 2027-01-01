@@ -67,6 +67,8 @@ public sealed partial class SettingsView : UserControl
             _workbench.SettingsSynced += OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
             _workbench.TeamLibraryChanged += OnSyncChanged;
+            _workbench.TeamVaults.Changed -= OnSyncChanged;
+            _workbench.TeamVaults.Changed += OnSyncChanged;
             // The Team keys card shows once the teams are read.
             _workbench.RefreshTeamLibrary();
             ShowAccount();
@@ -86,6 +88,7 @@ public sealed partial class SettingsView : UserControl
             _workbench.PolicyChanged -= OnUsageDataPolicyChanged;
             _workbench.SettingsSynced -= OnSettingsSynced;
             _workbench.TeamLibraryChanged -= OnSyncChanged;
+            _workbench.TeamVaults.Changed -= OnSyncChanged;
         };
     }
 

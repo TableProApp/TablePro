@@ -53,7 +53,7 @@ public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls, IVaultCalls
 
     Task CreateTeamKeysAsync(string team);
 
-    Task ConfirmMemberAsync(string team, string account);
+    Task ConfirmMemberAsync(string team, string account, ShownAs shownAs);
 
     Task RotateTeamKeyAsync(string team, IReadOnlyList<string> remove);
 
@@ -67,15 +67,15 @@ public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls, IVaultCalls
 
     Task<KeyFingerprint> GetOwnFingerprintAsync();
 
-    Task<KeyFingerprint> GetAccountFingerprintAsync(string account);
+    Task<KeyFingerprint> GetAccountFingerprintAsync(string account, ShownAs? shownAs);
 
-    Task WordsComparedAsync(string account, string identityKey);
+    Task WordsComparedAsync(string account, string identityKey, ShownAs shownAs);
 
     Task AccountWordsDifferAsync(string account, string identityKey);
 
     Task<KeyChange?> GetKeyChangeAsync(string account);
 
-    Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared);
+    Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared, ShownAs shownAs);
 
     Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync();
 

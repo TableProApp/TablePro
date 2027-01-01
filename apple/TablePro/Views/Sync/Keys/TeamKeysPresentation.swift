@@ -319,6 +319,20 @@ internal enum TeamKeysPresentation {
             """)
     }
 
+    // Names both, since the sheet's title shows no email.
+    static func renamedText(from before: ShownAsInfo, to now: ShownAsInfo) -> String {
+        String(
+            format: String(localized: "You compared words with them as %1$@. The server now shows them as %2$@. Compare the words again."),
+            fullName(before),
+            fullName(now)
+        )
+    }
+
+    private static func fullName(_ shown: ShownAsInfo) -> String {
+        guard let name = shown.name else { return shown.email ?? String(localized: "Unknown person") }
+        return shown.email.map { "\(name) (\($0))" } ?? name
+    }
+
     static func codeText(_ comparison: TeamCodeComparison, of member: TeamMemberKeys, in snapshot: TeamKeysSnapshot?) -> String {
         switch comparison {
         case .matches:
@@ -450,6 +464,8 @@ internal enum TeamKeysFailureText {
                     key has changed.
                     """
             )
+        case "sync.name_changed":
+            return String(localized: "Their name or email isn't the one you compared words under. Compare the words again.")
         case "sync.typed_back_wrong":
             return String(localized: "The groups you typed don't match the recovery key. Check them and try again.")
         case "sync.unknown":

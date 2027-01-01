@@ -11,7 +11,7 @@ use tablepro_records::envelope::SecretKind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{
-    ApprovalFlows, DeviceFlows, KeyState, LockCause, ResetFlows, ResetKind, SessionPhase, TeamFlows,
+    ApprovalFlows, DeviceFlows, KeyState, LockCause, ResetFlows, ResetKind, SessionPhase, ShownAs, TeamFlows,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{RowKey, RowRange, Table};
@@ -432,10 +432,10 @@ async fn an_owner_s_confirmation_in_the_old_epoch_asks_for_a_pass_and_works_afte
 
     let epoch = server.restore(&server.backup());
     a.wake.take();
-    let first = a.keys.confirm_member(team, member).await;
+    let first = a.keys.confirm_member(team, member, ShownAs::default()).await;
     let asked = a.wake.take();
     a.pass().await;
-    a.keys.confirm_member(team, member).await.unwrap();
+    a.keys.confirm_member(team, member, ShownAs::default()).await.unwrap();
     b.pass().await;
 
     assert_epoch_changed(&first);

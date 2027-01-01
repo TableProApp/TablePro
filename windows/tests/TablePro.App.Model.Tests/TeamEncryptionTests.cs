@@ -78,6 +78,16 @@ public sealed class TeamEncryptionTests
         Assert.Equal(action is { } offered ? [offered] : [], row!.Actions);
     }
 
+    [Theory]
+    [InlineData(TeamEncryptionState.Off)]
+    [InlineData(TeamEncryptionState.Undone)]
+    public void AnEndedPlanTurnsNoEncryptionOn(TeamEncryptionState state)
+    {
+        var view = View(state) with { Paused = true };
+
+        Assert.Empty(TeamEncryptionRow.Of(view.Encryption, KeysTeam.Of(view), null, Now)!.Actions);
+    }
+
     [Fact]
     public void BeforeTheServerSaidAnythingThereIsNoRow() => Assert.Null(Row(null));
 

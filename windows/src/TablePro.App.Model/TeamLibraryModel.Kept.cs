@@ -16,13 +16,17 @@ public sealed partial class TeamLibraryModel
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
     private readonly HashSet<string> _copiedKept = new(StringComparer.Ordinal);
 
+    // Teams the account left once the plan ended, which the core still names for their unsent edits.
+    private readonly HashSet<string> _left = new(StringComparer.Ordinal);
+
     // The core keeps them until the person discards them (core ADR 0051).
     public IReadOnlyList<KeptTeamEdits> Kept
     {
         get
         {
             var lost = Unsent
-                .Where(edit => edit is { State: UnsentTeamEditState.Refused, Code: UnknownTeam })
+                .Where(edit => edit is { State: UnsentTeamEditState.Refused, Code: UnknownTeam }
+                    || _left.Contains(edit.TeamId))
                 .Select(edit => edit.TeamId)
                 .ToHashSet(StringComparer.Ordinal);
             return [.. Unsent.Where(edit => lost.Contains(edit.TeamId))
@@ -73,20 +77,29 @@ public sealed partial class TeamLibraryModel
         return failure;
     }
 
-    private void RememberNames()
+    private void ShowTeams(IReadOnlyList<TeamView> views)
     {
-        foreach (var team in Teams)
+        foreach (var team in views)
         {
             if (!string.IsNullOrWhiteSpace(team.Name))
             {
                 _names[team.TeamId] = team.Name;
             }
         }
+
+        _left.Clear();
+        if (_planEnded())
+        {
+            _left.UnionWith(views.Where(team => team.Role is null).Select(team => team.TeamId));
+        }
+
+        Teams = _left.Count == 0 ? views : [.. views.Where(team => !_left.Contains(team.TeamId))];
     }
 
     private void ForgetKept()
     {
         _names.Clear();
         _copiedKept.Clear();
+        _left.Clear();
     }
 }

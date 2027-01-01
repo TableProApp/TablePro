@@ -376,6 +376,7 @@ impl KeyService {
             ik: *ik,
             words: fingerprint_words(&digest).into_iter().map(str::to_owned).collect(),
             qr: qr_text(&digest),
+            compared_as: None,
         })
     }
 }

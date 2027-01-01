@@ -29,7 +29,7 @@ internal final class TeamRestartSelection: ObservableObject {
         if case .loaded? = words[account] { return }
         words[account] = .loading
         do {
-            let fingerprint = try await service.accountFingerprint(account: account)
+            let fingerprint = try await service.accountFingerprint(account: account, shownAs: nil)
             words[account] = .loaded(fingerprint)
         } catch {
             words[account] = .failed(TeamKeysFailureText.message(error) ?? String(localized: "Couldn't load their words."))
@@ -54,7 +54,7 @@ internal final class TeamRestartSelection: ObservableObject {
         var moved: [String] = []
         for account in roster {
             guard let seen = compared[account] else { continue }
-            let current = try? await service.accountFingerprint(account: account)
+            let current = try? await service.accountFingerprint(account: account, shownAs: nil)
             if current == seen {
                 accounts.append(account)
             } else {

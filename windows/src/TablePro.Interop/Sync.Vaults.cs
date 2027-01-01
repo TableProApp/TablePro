@@ -149,7 +149,8 @@ public sealed partial class TableProSync
         ArgumentException.ThrowIfNullOrEmpty(vault);
         ArgumentNullException.ThrowIfNull(person);
         var native = Mapping.Role(role);
-        return CoreCall.RunAsync(() => _service.PutVaultPerson(vault, person.Account, native));
+        var shownAs = new ShownAs(person.Name, person.Email).ToNative();
+        return CoreCall.RunAsync(() => _service.PutVaultPerson(vault, person.Account, native, shownAs));
     }
 
     public async Task<VaultRemovalRisk?> GetVaultRemovalRiskAsync(string vault, string account)

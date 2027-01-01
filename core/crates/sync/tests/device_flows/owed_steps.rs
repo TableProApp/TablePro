@@ -11,7 +11,9 @@ use tablepro_keys::scope_key::KeyRef;
 use tablepro_keys::wrap::scope_key_target;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{KindName, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, DeviceFlows, ReviewedMember, StopAction, StopFlows, TeamFlows};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, DeviceFlows, ReviewedMember, ShownAs, StopAction, StopFlows, TeamFlows,
+};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyTrust, PendingFlow, Row, RowKey, ScopeRow, StoppedCause};
 use tablepro_sync::api::transport::{RejectedCode, ServiceTransport, TransportError};
@@ -90,7 +92,10 @@ async fn stage() -> Stage {
     m.genesis().await;
     team_pass(&m, team).await;
     team_pass(&a, team).await;
-    a.service.confirm_member(team, member).await.unwrap();
+    a.service
+        .confirm_member(team, member, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&c, team).await;
     Stage {
         server,
@@ -474,7 +479,10 @@ async fn a_recovery_on_a_new_device_leaves_a_team_already_rotated_for_its_new_ke
     let r = m.genesis().await;
     team_pass(&m, team).await;
     team_pass(&o, team).await;
-    o.service.confirm_member(team, member).await.unwrap();
+    o.service
+        .confirm_member(team, member, ShownAs::default())
+        .await
+        .unwrap();
     let d = Device::new(&server, member, "dev_d").await;
     d.pull().await;
     team_pass(&d, team).await;
@@ -634,8 +642,11 @@ async fn approved_after_a_rotation() -> Approved {
     for device in [&o, &m, &a] {
         team_pass(device, team).await;
     }
-    a.service.confirm_member(team, other).await.unwrap();
-    a.service.confirm_member(team, member).await.unwrap();
+    a.service.confirm_member(team, other, ShownAs::default()).await.unwrap();
+    a.service
+        .confirm_member(team, member, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&o, team).await;
     refilling(&a, team, true).await;
     rotate_keeping_only_self(&a, &r).await;

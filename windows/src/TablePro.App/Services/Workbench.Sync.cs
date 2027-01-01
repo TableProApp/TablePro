@@ -10,6 +10,7 @@ internal sealed partial class Workbench
     private SyncHost? _sync;
     private TeamLibraryModel? _teamLibrary;
     private TeamLibraryOwners? _teamLibraryOwners;
+    private TeamVaultsModel? _teamVaults;
     private SyncApprovals? _approvals;
     private (AccountState State, string? Id)? _syncSignIn;
     private SynchronizationContext? _syncContext;
@@ -37,6 +38,28 @@ internal sealed partial class Workbench
     // The team library of the sign-in in front (docs/decisions/0031-team-library-and-team-keys.md).
     public TeamLibraryModel TeamLibrary => _teamLibrary ??= OpenTeamLibrary();
 
+    // Each team's vaults as the server lists them (docs/decisions/0066-a-page-for-each-vault.md).
+    public TeamVaultsModel TeamVaults => _teamVaults ??= new TeamVaultsModel(
+        () => Sync.GetTeamCallsAsync(),
+        memberships: ReadMembershipsAsync);
+
+    private async Task<IReadOnlyList<VaultTeam>> ReadMembershipsAsync()
+    {
+        if (await GetAccountAsync().ConfigureAwait(true) is not { } account)
+        {
+            return [];
+        }
+
+        var profile = await account.GetProfileAsync().ConfigureAwait(true);
+        return [.. profile.Teams.Select(membership => new VaultTeam(membership.Team.Id, membership.Team.Name))];
+    }
+
+    // The team of a scope that is a later vault and has a page; null for a team's first, whose key is the team's.
+    public VaultTeam? VaultOf(string scope) =>
+        TeamLibrary.Team(scope)?.VaultOf is { } team && TeamVaults.List(team) is not null
+            ? TeamVaults.Teams.FirstOrDefault(each => each.Id == team)
+            : null;
+
     // The one account whose Team Library data this computer keeps; a sign-in by another deletes the rest.
     public TeamLibraryOwners TeamLibraryOwners =>
         _teamLibraryOwners ??= new TeamLibraryOwners(Core.DeleteOtherTeamLibraryDataAsync);
@@ -45,11 +68,17 @@ internal sealed partial class Workbench
     // service already open, since the team scopes run whatever the provider.
     public SyncApprovals Approvals => _approvals ??= OpenApprovals();
 
-    // The plan's team_library and a sign-in, which every team view asks first.
-    public bool TeamLibraryAvailable => SignInSession is not null && Gate(PlanFeatures.TeamLibrary) is null;
+    // Which every team view asks first. Once the plan ended the teams stay to read, each of them paused.
+    public bool TeamLibraryAvailable => TeamLibraryAccess != TeamLibraryAccess.Hidden;
 
-    // Reads the teams again while the plan holds them, and only the conflicts while it does not, since personal ones need
-    // just a sign-in (core ADR 0104); another sign-in clears them first. A view opens the service to read; a sync event
+    private TeamLibraryAccess TeamLibraryAccess => TeamLibraryGate.Of(
+        AccountStatus,
+        _readAccount?.Access(PlanFeatures.TeamLibrary),
+        _readAccount?.AnswerStandsUntil,
+        DateTimeOffset.UtcNow);
+
+    // Reads the teams again while they show, and only the conflicts while they do not, since personal ones need just a
+    // sign-in (core ADR 0104); another sign-in clears them first. A view opens the service to read; a sync event
     // reads only from one already open, since a failed open raises another event.
     public void RefreshTeamLibrary(bool open = true)
     {
@@ -63,6 +92,10 @@ internal sealed partial class Workbench
         if (TeamLibraryAvailable)
         {
             _ = library.RefreshAsync();
+            if (open)
+            {
+                _ = TeamVaults.ReadMembershipsAsync();
+            }
         }
         else if (SignInSession is not null)
         {
@@ -72,7 +105,11 @@ internal sealed partial class Workbench
 
     private TeamLibraryModel OpenTeamLibrary()
     {
-        var library = new TeamLibraryModel(() => Sync.GetTeamCallsAsync(), () => SignInSession, StepUp);
+        var library = new TeamLibraryModel(
+            () => Sync.GetTeamCallsAsync(),
+            () => SignInSession,
+            StepUp,
+            () => TeamLibraryAccess != TeamLibraryAccess.Full);
         library.Changed += (_, _) =>
         {
             if (library.Owner is not null)
@@ -81,6 +118,7 @@ internal sealed partial class Workbench
             }
 
             ForgetGoneTeamRows(library);
+            TeamVaults.Follow(TeamLibraryAvailable ? library.Teams : null);
             TeamLibraryChanged?.Invoke(this, EventArgs.Empty);
         };
         SyncChanged += (_, _) => RefreshTeamLibrary(open: false);

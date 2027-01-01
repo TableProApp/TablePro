@@ -67,7 +67,7 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
             null => null,
             { State: TeamEncryptionState.Off } off => new TeamEncryptionRow(
                 team.IsOwner ? TeamEncryptionLine.Off : TeamEncryptionLine.OffAskOwner,
-                team.IsOwner ? [TeamEncryptionAction.TurnOn] : [])
+                team.StartsKeys ? [TeamEncryptionAction.TurnOn] : [])
             {
                 RequiredAfter = off.RequiredAfter,
                 Overdue = off.RequiredAfter is { } date && date <= now,
@@ -76,7 +76,7 @@ public sealed record TeamEncryptionRow(TeamEncryptionLine Line, IReadOnlyList<Te
             { State: TeamEncryptionState.Sealing } => OfConversion(conversion),
             { State: TeamEncryptionState.Sealed } => OfSealed(team, conversion, waitingItems),
             { State: TeamEncryptionState.Undone } when team.IsOwner =>
-                new(TeamEncryptionLine.UndoneOwner, [TeamEncryptionAction.TurnOnAgain]),
+                new(TeamEncryptionLine.UndoneOwner, team.StartsKeys ? [TeamEncryptionAction.TurnOnAgain] : []),
             { State: TeamEncryptionState.Undone } => new(TeamEncryptionLine.Undone, []),
             { State: TeamEncryptionState.ServerTooOld } => new(TeamEncryptionLine.ServerTooOld, []),
             _ => new(TeamEncryptionLine.ServerCannot, []),

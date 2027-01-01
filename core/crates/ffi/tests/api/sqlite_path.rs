@@ -159,8 +159,8 @@ fn free(cursor: u64) {
 fn every_engine_is_listed_and_sqlite_opens_files() {
     let drivers = core().drivers();
 
-    // The cloud engines gated off the shipped build (core ADR 0165) link only with engines-unvalidated.
-    let expected = if cfg!(feature = "engines-unvalidated") { 32 } else { 24 };
+    // The engines gated off the shipped build (core ADR 0165) link only with engines-unvalidated.
+    let expected = if cfg!(feature = "engines-unvalidated") { 32 } else { 20 };
     assert_eq!(drivers.len(), expected);
     let sqlite = drivers.iter().find(|driver| driver.id == "sqlite").unwrap();
     assert!(

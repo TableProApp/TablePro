@@ -3,7 +3,7 @@
 
 use tablepro_keys::encoding::{AccountId, TeamId, random_uuid};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, TeamFlows, VaultKey, VaultKeyWait};
+use tablepro_sync::api::key_flows::{AccountFlows, ShownAs, TeamFlows, VaultKey, VaultKeyWait};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::RowKey;
 use tablepro_sync::api::team_library::TeamLibraryControl;
@@ -74,9 +74,17 @@ async fn a_new_vault_gets_its_key_from_its_creator_and_the_people_in_it_take_tha
 
     let creator = creator.restarted().await;
     let shown = creator.keys.fingerprint(owner_id).await.unwrap();
-    creator.keys.words_compared(owner_id, shown.ik).await.unwrap();
+    creator
+        .keys
+        .words_compared(owner_id, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
     creator.pass().await;
-    creator.keys.confirm_member(vault, editor_id).await.unwrap();
+    creator
+        .keys
+        .confirm_member(vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     // The pass that brings the key asks who made the vault, and an earlier answer doesn't stand in for it.
     editor.wire.fail_vault_lists(true);
     editor.pass().await;
@@ -124,7 +132,11 @@ async fn a_key_waits_while_the_list_of_vaults_does_not_load() {
     editor.pass().await;
     editor.wire.fail_vault_lists(false);
     owner.pass().await;
-    owner.keys.confirm_member(vault, editor_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     let editor = editor.restarted().await;
 
     editor.wire.fail_vault_lists(true);
@@ -150,7 +162,11 @@ async fn a_key_is_taken_on_the_list_that_loads_after_a_failed_one_in_the_same_pa
     let editor = joined(&server, editor_id, "dev_editor", dir.path()).await;
     owner.keys.request_vault_key(vault).await.unwrap();
     owner.pass().await;
-    owner.keys.confirm_member(vault, editor_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
 
     // The server refuses the query as if the vault were encrypted, so the pass asks for the scopes and pulls again.
     editor.wire.set_offline(true);
@@ -224,7 +240,11 @@ pub(super) async fn waiting_on_the_owner(vault: Option<TeamId>) -> Joining {
         owner.keys.create_team_keys(scope).await.unwrap();
     }
     owner.pass().await;
-    owner.keys.confirm_member(scope, editor_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(scope, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     editor.pass().await;
     assert!(!editor.keys.team_keys(scope).await.unwrap().holder);
     Joining {
@@ -237,7 +257,11 @@ pub(super) async fn waiting_on_the_owner(vault: Option<TeamId>) -> Joining {
 
 pub(super) async fn match_words(device: &Device, account: AccountId) {
     let shown = device.keys.fingerprint(account).await.unwrap();
-    device.keys.words_compared(account, shown.ik).await.unwrap();
+    device
+        .keys
+        .words_compared(account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
 }
 
 async fn forget_scope(device: &Device, scope: TeamId) {

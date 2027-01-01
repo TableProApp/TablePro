@@ -646,7 +646,8 @@ internal sealed partial class FakeTeamCalls : ITeamCalls
 
     public Task CreateTeamKeysAsync(string team) => Answer($"create {team}", true);
 
-    public Task ConfirmMemberAsync(string team, string account) => Answer($"confirm {team} {account}", true);
+    public Task ConfirmMemberAsync(string team, string account, ShownAs shownAs) =>
+        Answer($"confirm {team} {account} as {shownAs?.Name}", true);
 
     public Task RotateTeamKeyAsync(string team, IReadOnlyList<string> remove) =>
         Answer($"rotate {team} {string.Join(',', remove)}", true);
@@ -662,19 +663,21 @@ internal sealed partial class FakeTeamCalls : ITeamCalls
     public Task<KeyFingerprint> GetOwnFingerprintAsync() =>
         Answer("own words", new KeyFingerprint("own-ik", ["a", "b", "c", "d", "e"], "qr"));
 
-    public Task<KeyFingerprint> GetAccountFingerprintAsync(string account) =>
+    public Task<KeyFingerprint> GetAccountFingerprintAsync(string account, ShownAs? shownAs) =>
         Answer($"words {account}", new KeyFingerprint("their-ik", ["f", "g", "h", "i", "j"], "qr"));
 
-    public Task WordsComparedAsync(string account, string identityKey) =>
-        Answer($"words match {account} {identityKey}", true);
+    public Task WordsComparedAsync(string account, string identityKey, ShownAs shownAs) =>
+        Answer($"words match {account} {identityKey} as {shownAs?.Name}", true);
 
     public Task AccountWordsDifferAsync(string account, string identityKey) =>
         Answer($"words differ {account} {identityKey}", true);
 
-    public Task<KeyChange?> GetKeyChangeAsync(string account) => Answer<KeyChange?>($"key change {account}", null);
+    public Task<KeyChange?> GetKeyChangeAsync(string account) => Answer($"key change {account}", KeyChange);
 
-    public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared) =>
-        Answer($"accept change {account} {offeredIdentityKey} {compared}", true);
+    public KeyChange? KeyChange { get; set; }
+
+    public Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared, ShownAs shownAs) =>
+        Answer($"accept change {account} {offeredIdentityKey} {compared} as {shownAs?.Name}", true);
 
     public Task<IReadOnlyList<KeyNotice>> GetKeyNoticesAsync() => Answer("notices", Notices);
 

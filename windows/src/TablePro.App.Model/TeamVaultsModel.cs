@@ -208,7 +208,7 @@ public sealed class TeamVaultsModel
         _following = true;
         _views = scopes;
         var named = scopes.GroupBy(scope => scope.VaultOf ?? scope.TeamId, StringComparer.Ordinal)
-            .Select(group => new VaultTeam(group.Key, group.First().TeamName))
+            .Select(group => new VaultTeam(group.Key, NameOf(group.Key, group)))
             .ToList();
         Teams = [.. named
             .Concat(_memberOf.Where(team => named.All(each => each.Id != team.Id)))
@@ -245,6 +245,11 @@ public sealed class TeamVaultsModel
             Changed?.Invoke(this, EventArgs.Empty);
         }
     }
+
+    // A later vault can come first, and it doesn't know its team's name.
+    private string? NameOf(string team, IEnumerable<TeamView> scopes) =>
+        scopes.OrderBy(scope => scope.TeamId != team).Select(scope => scope.TeamName).FirstOrDefault(name => name is not null)
+            ?? _memberOf.FirstOrDefault(each => each.Id == team)?.Name;
 
     // The failure is kept for the page; the next sync event reads again.
     private async Task ReadAsync(string team)

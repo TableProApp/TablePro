@@ -14,13 +14,14 @@ use crate::api::error::StateError;
 use crate::api::ids::{
     ChangeTag, Cursor, DeviceRowId, EpochId, FileId, IdempotencyKey, KindName, RecordKey, ScopeName,
 };
+use crate::api::key_flows::ShownAs;
 use crate::api::scopes::{LineageEpoch, Role, ScopePolicies};
 use crate::api::state::{
-    ApprovalDecision, ApprovalRow, BaseRow, BindingRow, ConflictRow, DeferredRow, DeletedHistoryRow, FloorCopy,
-    HeldReason, HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow,
-    KeyPinRow, KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow, OutboxRow,
-    PendingFlow, Provider, PushWait, RefusedRow, Row, ScopeRow, SealedFloorRow, SealedIdRow, SealedMarkRow, SentRecord,
-    Served, Standing, StandingRow, StoppedCause, StoreRow, StoresKindRow, Table, TeamJoinRow, TeamScopeRow,
+    ApprovalDecision, ApprovalRow, BaseRow, BindingRow, ComparedNameRow, ConflictRow, DeferredRow, DeletedHistoryRow,
+    FloorCopy, HeldReason, HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow,
+    KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow,
+    OutboxRow, PendingFlow, Provider, PushWait, RefusedRow, Row, ScopeRow, SealedFloorRow, SealedIdRow, SealedMarkRow,
+    SentRecord, Served, Standing, StandingRow, StoppedCause, StoreRow, StoresKindRow, Table, TeamJoinRow, TeamScopeRow,
     VaultRequestRow, ZoneDeletionRow,
 };
 use crate::api::transport::{DeletedReason, PulledRecord, ServiceMeta};
@@ -514,6 +515,10 @@ pub(crate) fn columns(row: &Row) -> Vec<u8> {
             out.maybe(row.team, |out, team| out.text(&ScopeName::Team(team).wire()))
                 .maybe(row.name.as_deref(), Writer::text);
         }
+        Row::ComparedName(row) => {
+            out.maybe(row.shown.name.as_deref(), Writer::text)
+                .maybe(row.shown.email.as_deref(), Writer::text);
+        }
         Row::VaultRequest(row) => {
             out.bytes(row.epoch.0.as_bytes());
         }
@@ -855,6 +860,7 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
             local_id: read.text("local id")?,
             root: version(read.int("id root")?)?,
         }),
+        Table::ComparedNames => Row::ComparedName(compared_name_row(&mut keys, &mut read)?),
         Table::VaultRequests => Row::VaultRequest(VaultRequestRow {
             vault: team_scope(&mut keys, "requested vault")?,
             epoch: EpochId(uuid(read.present("request epoch")?)?),
@@ -887,6 +893,16 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
     keys.end()?;
     read.end()?;
     Ok(row)
+}
+
+fn compared_name_row(keys: &mut Reader<'_>, read: &mut Reader<'_>) -> Result<ComparedNameRow, StateError> {
+    Ok(ComparedNameRow {
+        account: AccountId(uuid(keys.present("account")?)?),
+        shown: ShownAs {
+            name: read.maybe(text)?,
+            email: read.maybe(text)?,
+        },
+    })
 }
 
 fn team_scope(keys: &mut Reader<'_>, what: &'static str) -> Result<TeamId, StateError> {

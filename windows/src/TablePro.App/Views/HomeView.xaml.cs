@@ -512,7 +512,7 @@ public sealed partial class HomeView : UserControl
             LibraryNodeKind.Recent => (Strings.Get("SectionRecent"), string.Empty, Symbol.Clock),
             LibraryNodeKind.AllConnections => (Strings.Get("SectionConnections"), string.Empty, Symbol.Library),
             LibraryNodeKind.Group => (node.Title, string.Empty, Symbol.Folder),
-            LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), TeamSectionDetail(), Symbol.People),
+            LibraryNodeKind.TeamLibrary => (Strings.Get("SectionTeamLibrary"), LibraryDetail(), Symbol.People),
             LibraryNodeKind.Vault => (TeamText.Team(node.Title), VaultDetail(node.Vault!), Symbol.People),
             LibraryNodeKind.TeamConnection => (node.Title, Describe(node.TeamConnection!.Connection), Symbol.Library),
             LibraryNodeKind.TeamNotice => (
@@ -661,7 +661,7 @@ public sealed partial class HomeView : UserControl
         else if (item.Node.TeamNotice is { } notice)
         {
             e.Handled = true;
-            _ = RunNoticeAsync(notice.Notice);
+            _ = RunNoticeAsync(notice);
         }
     }
 
@@ -685,7 +685,7 @@ public sealed partial class HomeView : UserControl
                 break;
             case VirtualKey.Enter when !Selecting && item.Node.TeamNotice is { } notice:
                 e.Handled = true;
-                await RunNoticeAsync(notice.Notice).ConfigureAwait(true);
+                await RunNoticeAsync(notice).ConfigureAwait(true);
                 break;
             case VirtualKey.F2 when item.CanRename:
                 e.Handled = true;
@@ -813,7 +813,7 @@ public sealed partial class HomeView : UserControl
         {
             var run = new MenuFlyoutItem { Text = act };
             AutomationProperties.SetAutomationId(run, "MenuTeamNotice");
-            run.Click += async (_, _) => await RunNoticeAsync(notice.Notice).ConfigureAwait(true);
+            run.Click += async (_, _) => await RunNoticeAsync(notice).ConfigureAwait(true);
             menu.Items.Add(run);
         }
         else if (item.Node.Group is { } group)
@@ -852,14 +852,14 @@ public sealed partial class HomeView : UserControl
     private IReadOnlyList<TeamConnectionRow> TeamConnectionRows()
     {
         _shownTeamRows = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
-        _shownTeamDetail = TeamSectionDetail();
+        _shownTeamDetail = LibraryDetail();
         return _shownTeamRows;
     }
 
     private bool TeamRowsShown()
     {
         IReadOnlyList<TeamConnectionRow> now = _workbench.TeamLibraryAvailable ? _workbench.TeamLibrary.Connections : [];
-        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && TeamSectionDetail() == _shownTeamDetail
+        return now.Select(Shown).SequenceEqual(_shownTeamRows.Select(Shown)) && LibraryDetail() == _shownTeamDetail
             && TeamNotices().SequenceEqual(_shownTeamNotices) && Vaults().SequenceEqual(_shownVaults);
     }
 
@@ -872,6 +872,14 @@ public sealed partial class HomeView : UserControl
     {
         var waits = TeamSectionDetail(vault.Id);
         return waits.Length > 0 || vault.TakesChanges ? waits : Strings.Get("VaultReadOnly");
+    }
+
+    // A row for every team together, which only a plan that ended closes to all of them.
+    private string LibraryDetail()
+    {
+        var waits = TeamSectionDetail();
+        var teams = _workbench.TeamLibrary.Teams;
+        return waits.Length > 0 || teams.Count == 0 || !teams.All(team => team.Paused) ? waits : Strings.Get("VaultReadOnly");
     }
 
     // Why a team lists no connections here, or why its changes wait.
@@ -890,15 +898,19 @@ public sealed partial class HomeView : UserControl
         ]
         : [];
 
-    private async Task RunNoticeAsync(TeamLibraryNotice notice)
+    private async Task RunNoticeAsync(TeamNoticeRow notice)
     {
-        switch (TeamLibraryNotices.ActionOf(notice))
+        switch (TeamLibraryNotices.ActionOf(notice.Notice))
         {
             case TeamLibraryNoticeAction.ShowWords:
                 await TeamDialogs.OwnWordsAsync(this, _workbench).ConfigureAwait(true);
                 break;
             case TeamLibraryNoticeAction.OpenAccountKeys:
                 _shell.ShowAccountKeys();
+                break;
+            // The vault's page says what its key needs, and holds the button.
+            case TeamLibraryNoticeAction.OpenTeamKeys when _workbench.VaultOf(notice.Team) is { } team:
+                _shell.ShowVault(team, notice.Team);
                 break;
             case TeamLibraryNoticeAction.OpenTeamKeys:
                 _shell.ShowTeamKeys();

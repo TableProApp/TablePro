@@ -30,6 +30,7 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             Table::TeamScopes,
             Table::TeamJoins,
             Table::VaultRequests,
+            Table::ComparedNames,
         ],
         2 => &[
             Table::ZoneDeletions,
@@ -39,6 +40,7 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             Table::TeamScopes,
             Table::TeamJoins,
             Table::VaultRequests,
+            Table::ComparedNames,
         ],
         3 => &[
             Table::SealedFloors,
@@ -47,10 +49,17 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             Table::TeamScopes,
             Table::TeamJoins,
             Table::VaultRequests,
+            Table::ComparedNames,
         ],
-        4 | 5 => &[Table::TeamScopes, Table::TeamJoins, Table::VaultRequests],
-        6 => &[Table::TeamJoins, Table::VaultRequests],
-        7 => &[Table::VaultRequests],
+        4 | 5 => &[
+            Table::TeamScopes,
+            Table::TeamJoins,
+            Table::VaultRequests,
+            Table::ComparedNames,
+        ],
+        6 => &[Table::TeamJoins, Table::VaultRequests, Table::ComparedNames],
+        7 => &[Table::VaultRequests, Table::ComparedNames],
+        8 => &[Table::ComparedNames],
         // A newer format the open admitted: this build's commits keep the tables it knows, so the file says it is in
         // this build's format again, and the newer build clears the tables it added when it opens the file next (0105).
         newer if newer > SCHEMA_VERSION => {
@@ -69,7 +78,7 @@ pub(super) async fn rows(tx: &mut Transaction<'static, Sqlite>) -> Result<bool, 
             .await
             .map_err(sql)?;
     }
-    // Schemas 2 to 7 kept every row of schema 1's tables as schema 8 does.
+    // Schemas 2 to 8 kept every row of schema 1's tables as schema 9 does.
     let tables: &[Table] = match binding.schema_version {
         1 => &[Table::Scopes, Table::KeyObjects, Table::KeyPins],
         _ => &[],

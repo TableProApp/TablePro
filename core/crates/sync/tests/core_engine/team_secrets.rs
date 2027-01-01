@@ -11,7 +11,7 @@ use tablepro_keys::envelope::EnvelopeId;
 use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
-use tablepro_sync::api::key_flows::TeamFlows;
+use tablepro_sync::api::key_flows::{ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{Row, RowRange, Table};
 use tablepro_sync::api::team_library::{
@@ -120,8 +120,16 @@ async fn world() -> World {
     let editor = joined(&server, editor_id, "dev_editor", dir.path()).await;
     let viewer = joined(&server, viewer_id, "dev_viewer", dir.path()).await;
     owner.pass().await;
-    owner.keys.confirm_member(team, editor_id).await.unwrap();
-    owner.keys.confirm_member(team, viewer_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, editor_id, ShownAs::default())
+        .await
+        .unwrap();
+    owner
+        .keys
+        .confirm_member(team, viewer_id, ShownAs::default())
+        .await
+        .unwrap();
     editor.pass().await;
     viewer.pass().await;
     World {

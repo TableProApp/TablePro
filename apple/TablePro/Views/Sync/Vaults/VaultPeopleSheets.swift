@@ -313,7 +313,7 @@ internal struct DeleteVaultSheet: View {
     private var isUsed: Bool { vault.role == .owner }
 
     private var isConfirmed: Bool {
-        !isUsed || typed.trimmingCharacters(in: .whitespacesAndNewlines) == vault.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        !isUsed || typed.trimmingCharacters(in: .whitespacesAndNewlines) == model.title.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
@@ -325,7 +325,7 @@ internal struct DeleteVaultSheet: View {
         ) {
             if isUsed {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: String(format: String(localized: "To delete it, type “%@”."), vault.name))
+                    Text(verbatim: String(format: String(localized: "To delete it, type “%@”."), model.title))
                     TextField(String(localized: "Vault name"), text: $typed)
                         .labelsHidden()
                         .focused($isNameFocused)
