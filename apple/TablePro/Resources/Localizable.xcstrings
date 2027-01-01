@@ -33779,6 +33779,9 @@
         }
       }
     },
+    "%lld changes not sent" : {
+
+    },
     "%lld changes on this Mac aren't uploaded yet." : {
 
     },
@@ -41344,6 +41347,9 @@
           }
         }
       }
+    },
+    "1 change not sent" : {
+
     },
     "1 change on this Mac isn't uploaded yet." : {
 
