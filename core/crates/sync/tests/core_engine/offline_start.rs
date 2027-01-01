@@ -1,12 +1,14 @@
 // Team edits saved after the app started with no network (0054, The offline queue is on disk): kept on what the last
 // pull said of the team, and judged again once the server answers.
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::scopes::{LibraryState, Role};
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, UnsentState};
+use tablepro_sync::api::team_library::{
+    LibraryPlace, QueryMoveState, TeamItemRef, TeamLibraryControl, TeamLibraryError, TeamPublish, UnsentState,
+};
 use tablepro_sync::api::transport::{RejectedCode, TransportError};
 use tablepro_sync_testing::service::Policies;
 
@@ -17,8 +19,8 @@ use super::envelope_life::{
 };
 use super::team_encryption::{pushes, settle, turn_on};
 use super::team_library_sealed::{
-    CONNECTION, FIRST, QUERY, SECOND, World, connection, id, problem, publish, publish_connection, query, sql,
-    unsealed_world, unsent,
+    CONNECTION, FIRST, QUERY, SECOND, World, connection, id, mover, moving, problem, publish, publish_connection,
+    query, shared_world, sql, unsealed_world, unsent,
 };
 
 async fn started_offline(device: Device) -> Device {
@@ -125,6 +127,34 @@ async fn a_team_whose_plan_ended_takes_nothing_after_an_offline_start_until_the_
     assert!(!takes_nothing(&world).await, "renewed");
     world.editor = started_offline(world.editor).await;
     assert!(!takes_nothing(&world).await, "renewed before the start");
+}
+
+#[tokio::test]
+async fn a_move_into_a_team_whose_plan_ended_stays_blocked_and_no_other_begins_after_an_offline_start() {
+    let world = shared_world().await;
+    let (editor, queries) = mover(&world).await;
+    let another = SECOND + 1;
+    queries.put(
+        &id(another).to_uppercase(),
+        json!({"name": "Visits", "query": "select 3", "sort_order": 1}),
+    );
+    let into = |query| moving(LibraryPlace::Personal, LibraryPlace::Team(world.team), query);
+    editor.wire.set_offline(true);
+    let begun = editor.sync.move_queries(into(SECOND)).await.unwrap();
+    world.server.set_lapsed(true);
+    editor.wire.set_offline(false);
+    editor.pass().await;
+    let editor = started_offline(editor).await;
+
+    let shown = editor.sync.query_moves().await.unwrap();
+    let refused = editor.sync.move_queries(into(another)).await;
+
+    let code = TeamLibraryError::PullOnly.code().to_owned();
+    assert_eq!((begun.moved, begun.waiting), (0, 1));
+    assert_eq!(shown[0].state, QueryMoveState::Blocked { code: code.clone() });
+    assert_eq!(refused.unwrap_err().code(), code);
+    assert!(queries.get(&id(another).to_uppercase()).is_some());
+    assert_eq!(sql(&editor, world.team, another), None);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

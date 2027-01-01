@@ -85,8 +85,8 @@ struct CoreAccountMappingTests {
     ) -> AccountStatusInfo {
         AccountStatusInfo(
             state: state, accountId: account, email: nil, name: nil, features: [], licenses: [],
-            entitlementExpiresAtSecs: nil, answerStandsUntilSecs: nil, offlineFile: false, sessionId: session,
-            problem: nil, remembered: true, hasPaid: false, signInMethod: method
+            entitlementExpiresAtSecs: nil, offlineFile: false, sessionId: session, problem: nil, remembered: true,
+            hasPaid: false, signInMethod: method
         )
     }
 
@@ -188,8 +188,7 @@ struct CoreAccountMappingTests {
         )
         let status = AccountStatusInfo(
             state: .signedIn, accountId: "acct_1", email: "ada@example.com", name: "Ada", features: ["icloud_sync"],
-            licenses: [], entitlementExpiresAtSecs: 1_800_000_000, answerStandsUntilSecs: nil,
-            offlineFile: true, sessionId: "session-1",
+            licenses: [], entitlementExpiresAtSecs: 1_800_000_000, offlineFile: true, sessionId: "session-1",
             problem: .deviceLimitReached(devices: [holder]), remembered: true, hasPaid: true, signInMethod: .licenseKey
         )
 
