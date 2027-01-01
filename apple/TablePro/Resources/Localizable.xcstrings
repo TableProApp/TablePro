@@ -301415,10 +301415,10 @@
         }
       }
     },
-    "Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs." : {
+    "Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed." : {
 
     },
-    "Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed." : {
+    "Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs." : {
 
     },
     "Nothing changes in the database until you save." : {
@@ -460898,9 +460898,6 @@
         }
       }
     },
-    "The key wasn't shared or changed, because this Mac doesn't use the newest one yet." : {
-
-    },
     "The key's type is unknown, so its value cannot be written safely." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -503656,7 +503653,7 @@
     "This Mac can't tell who owns the team, and the Owner has to open “%@” too. Once their name shows under People, create the key." : {
 
     },
-    "This Mac can't tell who owns the team, and the Owner has to open the vault too. You can make it now. Once their name shows under People, create its key there." : {
+    "This Mac can't tell who owns the team, and the Owner has to open the vault too." : {
 
     },
     "This Mac can't use the team key right now." : {

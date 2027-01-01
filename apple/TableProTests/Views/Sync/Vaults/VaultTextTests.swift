@@ -242,15 +242,6 @@ struct VaultTextTests {
         #expect(VaultText.onlyHolderNote(owner: TeamVaultFixtures.you).contains("your recovery key"))
     }
 
-    @Test("Who makes a vault in a team whose Owner the list doesn't name reads that its key waits for that", arguments: [
-        nil, VaultPersonInfo(account: "mina", name: nil, email: nil, isSelf: false),
-    ])
-    func unnamedOwner(owner: VaultPersonInfo?) {
-        let note = VaultText.onlyHolderNote(owner: owner)
-        #expect(note.hasPrefix("This Mac can't tell who owns the team"))
-        #expect(note.contains("Once their name shows under People, create its key there."))
-    }
-
     @Test("An Owner who has keys is never said to have set up none, whatever the server lists")
     func ownersKeysOnTheWay() {
         func status(hasKeys: Bool, onTheWay: Bool, _ keys: MemberKeyStatusTag? = nil) -> String? {

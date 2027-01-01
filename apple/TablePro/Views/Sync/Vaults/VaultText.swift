@@ -791,13 +791,7 @@ internal enum VaultText {
     }
 
     // The one who has the vault's key alone, told when they make it (core ADR 0160).
-    static func onlyHolderNote(owner: VaultPersonInfo?) -> String {
-        guard let owner, owner.isSelf || owner.name != nil || owner.email != nil else {
-            return String(localized: """
-                This Mac can't tell who owns the team, and the Owner has to open the vault too. You can make it now. Once their name shows \
-                under People, create its key there.
-                """)
-        }
+    static func onlyHolderNote(owner: VaultPersonInfo) -> String {
         guard !owner.isSelf else {
             return String(localized: """
                 Until someone you add can open the vault, you're the only one with its key. If you lose your devices and your recovery key, \
@@ -811,6 +805,10 @@ internal enum VaultText {
                 """),
             name(owner)
         )
+    }
+
+    static var unknownOwnerNote: String {
+        String(localized: "This Mac can't tell who owns the team, and the Owner has to open the vault too.")
     }
 
     static var permissionsNote: String {

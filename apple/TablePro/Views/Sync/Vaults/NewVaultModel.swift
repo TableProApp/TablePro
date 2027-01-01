@@ -35,6 +35,7 @@ internal final class NewVaultModel: ObservableObject {
     }
 
     func readPeople() async {
+        failure = nil
         do {
             try await vaults.load(teamID)
         } catch {
@@ -52,10 +53,15 @@ internal final class NewVaultModel: ObservableObject {
 
     var owner: VaultPersonInfo? { candidates.first { $0.role == .owner }?.person }
 
+    // Nil while the list names nobody as the Owner, who has to open the vault too.
+    var knownOwner: VaultPersonInfo? {
+        owner.flatMap { $0.isSelf || $0.name != nil || $0.email != nil ? $0 : nil }
+    }
+
     var isNameTooLong: Bool { trimmedName.unicodeScalars.count > VaultDraft.nameLimit }
 
     var canCreate: Bool {
-        !isWorking && (madeVault != nil || !trimmedName.isEmpty && !isNameTooLong)
+        !isWorking && (madeVault != nil || !trimmedName.isEmpty && !isNameTooLong && knownOwner != nil)
     }
 
     // True once the vault is there with everyone in it.
@@ -69,7 +75,7 @@ internal final class NewVaultModel: ObservableObject {
             vault = madeVault.id
         } else {
             do {
-                vault = try await vaults.service.makeVault(team: teamID, name: trimmedName, owner: owner)
+                vault = try await vaults.service.makeVault(team: teamID, name: trimmedName, owner: knownOwner)
                 madeVault = (vault, trimmedName)
             } catch {
                 failure = VaultText.failure(error, naming: true)
