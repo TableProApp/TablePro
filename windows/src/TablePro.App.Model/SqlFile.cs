@@ -76,6 +76,20 @@ public sealed class SqlFileEncodingException : IOException
 // Another program wrote the file while it was being saved, so its text was left in place.
 public sealed class SqlFileChangedException(string filePath) : IOException($"{filePath} changed while it was being saved.");
 
+// Nothing can be created in the file's folder, where a save writes first, so the file was left as it was.
+public sealed class SqlFileFolderException(string folder, Exception inner)
+    : IOException($"No file can be created in {folder}.", inner)
+{
+    public string Folder { get; } = folder;
+}
+
+// The file was gone before its new version could take its name, so the one beside it is the only copy.
+public sealed class SqlFileLeftBesideException(string writtenPath, Exception inner)
+    : IOException($"The file is in {writtenPath}.", inner)
+{
+    public string WrittenPath { get; } = writtenPath;
+}
+
 // The encoding comes from the byte order mark, else strict UTF-8, else Latin-1, which takes any bytes.
 public static class SqlFile
 {
@@ -146,39 +160,39 @@ public static class SqlFile
             throw new SqlFileEncodingException(path, format.Encoding, Unstorable(exception), exception);
         }
 
-        var full = Path.GetFullPath(path);
+        var full = Target(path);
+        WriteBeside(full, format.ByteOrderMark ? Mark(format.Encoding) : [], body, replaces ?? Stamp(full));
+        return Stamp(full) ?? throw new FileNotFoundException(null, full);
+    }
+
+    // A failed write leaves the file at `full` as it was, and nothing beside it.
+    internal static void WriteBeside(string full, ReadOnlySpan<byte> mark, ReadOnlySpan<byte> body, SqlFileStamp? replaced)
+    {
         var temporary = Path.Combine(
             Path.GetDirectoryName(full) ?? string.Empty,
             $".{Path.GetFileName(full)}.{Path.GetRandomFileName()}.tmp");
-        var replaced = replaces ?? Stamp(full);
-        var moved = false;
         try
         {
-            using (var stream = CreateBeside(temporary, full))
+            using (var stream = CreateIn(Path.GetDirectoryName(full) ?? string.Empty, temporary, full))
             {
-                if (format.ByteOrderMark)
-                {
-                    stream.Write(Mark(format.Encoding));
-                }
-
+                stream.Write(mark);
                 stream.Write(body);
                 // On disk before the move is, so a power cut after it cannot leave a file of zeros.
                 stream.Flush(flushToDisk: true);
             }
 
             Place(temporary, full, replaced);
-            moved = true;
         }
-        finally
+        catch (Exception exception) when (replaced is not null && !File.Exists(full) && File.Exists(temporary))
         {
             // A replace that fails halfway can leave the new file as the only copy.
-            if (!moved && (replaced is null || File.Exists(full)))
-            {
-                TryDelete(temporary);
-            }
+            throw new SqlFileLeftBesideException(temporary, exception);
         }
-
-        return Stamp(full) ?? throw new FileNotFoundException(null, full);
+        catch
+        {
+            TryDelete(temporary);
+            throw;
+        }
     }
 
     // Moves the file written beside `full` over it. A `full` that no longer has the stamp `replaced` was written by another
@@ -203,6 +217,25 @@ public static class SqlFile
         }
     });
 
+    // A link stays a link: what it points at is written.
+    internal static string Target(string path)
+    {
+        var info = new FileInfo(Path.GetFullPath(path));
+        return info.LinkTarget is null ? info.FullName : info.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? info.FullName;
+    }
+
+    private static FileStream CreateIn(string folder, string temporary, string destination)
+    {
+        try
+        {
+            return CreateBeside(temporary, destination);
+        }
+        catch (UnauthorizedAccessException exception)
+        {
+            throw new SqlFileFolderException(folder, exception);
+        }
+    }
+
     // On Windows the new bytes take the access list of the file they replace from the first write, not the folder's.
     private static FileStream CreateBeside(string temporary, string destination)
     {
@@ -213,9 +246,9 @@ public static class SqlFile
             {
                 security = new FileInfo(destination).GetAccessControl(AccessControlSections.Access);
             }
-            catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+            catch (Exception exception) when (exception is UnauthorizedAccessException or IOException or InvalidOperationException)
             {
-                // The access list cannot be read; File.Replace still carries it over once the write is done.
+                // The access list cannot be read, as on some network shares; File.Replace still carries it over once the write is done.
             }
 
             if (security is not null)
@@ -245,7 +278,17 @@ public static class SqlFile
     public static SqlFileStamp? Stamp(string path)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
-        var info = new FileInfo(path);
+        FileInfo info;
+        try
+        {
+            info = new FileInfo(Target(path));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A link that leads nowhere is no file.
+            return null;
+        }
+
         return info.Exists ? new SqlFileStamp(info.LastWriteTimeUtc, info.Length) : null;
     }
 

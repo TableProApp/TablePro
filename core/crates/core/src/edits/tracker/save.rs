@@ -5,7 +5,8 @@ use super::super::outcome::{PendingState, SaveOutcome, SaveSnapshot, TrackerReje
 use super::super::save_batch::{SaveBatch, SaveTarget};
 use super::super::touch::Touch;
 use super::super::tracker_delta::TrackerDelta;
-use super::super::undo_op::UndoOp;
+use super::super::undo_memory::Steps;
+use super::super::undo_op::HeldStep;
 use super::row_key::{KeyValue, RowKey};
 use super::{DraftRow, InFlightSave, SetAside, StatementSource, TabChangeTracker, dedup};
 use crate::dml::BuildSqlError;
@@ -167,18 +168,23 @@ impl TabChangeTracker {
                 })
                 .collect();
         }
-        let undo: Option<VecDeque<UndoOp>> = self.undo.iter().map(|op| op.relayout(layout)).collect();
-        let redo: Option<VecDeque<UndoOp>> = self.redo.iter().map(|op| op.relayout(layout)).collect();
-        match (self.set_aside.len() == set_aside, undo, redo) {
-            (true, Some(undo), Some(redo)) => {
-                self.undo = undo;
-                self.redo = redo;
-            }
-            // A step back would bring a change to a place it no longer has.
-            _ => {
-                self.undo.clear();
-                self.redo.clear();
-            }
+        let moved = |steps: &VecDeque<HeldStep>| -> Option<VecDeque<HeldStep>> {
+            steps
+                .iter()
+                .map(|step| Some(HeldStep::new(step.op.relayout(layout)?, step.age)))
+                .collect()
+        };
+        {
+            let mut steps = self.history.steps();
+            *steps = match (
+                self.set_aside.len() == set_aside,
+                moved(&steps.undo),
+                moved(&steps.redo),
+            ) {
+                (true, Some(undo), Some(redo)) => Steps { undo, redo },
+                // A step back would bring a change to a place it no longer has.
+                _ => Steps::default(),
+            };
         }
         dedup(&mut rows);
         TrackerDelta {
@@ -353,8 +359,7 @@ impl TabChangeTracker {
         });
         // The history describes edits against rows as they were read,
         // and the saved ones are now the rows themselves.
-        self.undo.clear();
-        self.redo.clear();
+        self.history.clear();
         dedup(&mut rows);
         TrackerDelta {
             removed_drafts,

@@ -62,6 +62,7 @@ impl ExportProgress {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ExportFormatTag {
     Csv,
+    Tsv,
     Json,
     JsonLines,
     Excel,
@@ -184,8 +185,8 @@ impl From<CsvOptions> for CsvExportOptions {
 #[uniffi::export]
 impl DatabaseSession {
     // Only the first `visible_columns` columns, since a table page carries row addresses after them. SQL INSERT with no
-    // table writes into `query_results`, as the macOS app names a query result's table. `csv` is read for CSV and
-    // ignored for every other format.
+    // table writes into `query_results`, as the macOS app names a query result's table. `csv` is read for CSV and TSV,
+    // whose delimiter is always a tab, and ignored for every other format.
     #[expect(
         clippy::too_many_arguments,
         reason = "the rows, their format and options, table and file, and the app's progress and cancel"
@@ -410,6 +411,13 @@ impl Recipe {
     fn writer(&self, columns: Arc<[ResultColumn]>, dialect: Option<Arc<dyn SqlDialect>>) -> Result<Writer, CoreError> {
         let encoder: Box<dyn RowEncoder> = match self.format {
             ExportFormatTag::Csv => Box::new(CsvEncoder::new(columns, self.csv.clone())),
+            ExportFormatTag::Tsv => Box::new(CsvEncoder::new(
+                columns,
+                CsvOptions {
+                    delimiter: CsvDelimiter::Tab,
+                    ..self.csv.clone()
+                },
+            )),
             ExportFormatTag::Json => Box::new(JsonArrayEncoder::new(columns)),
             ExportFormatTag::JsonLines => Box::new(JsonLinesEncoder::new(columns)),
             ExportFormatTag::Markdown => Box::new(MarkdownEncoder::new(columns)),

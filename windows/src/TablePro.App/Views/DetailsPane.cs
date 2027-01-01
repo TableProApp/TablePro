@@ -324,7 +324,7 @@ internal sealed partial class DetailsPane : UserControl
     private void ShowMark(FieldEntry entry)
     {
         var edited = _model.Edits is { } edits && !edits.IsAdded(entry.Row)
-            && edits.GetCell(entry.Row, entry.Field.Column) is not null;
+            && edits.IsEdited(entry.Row, entry.Field.Column);
         entry.Type.Text = edited ? Strings.Format("DetailsTypeEdited", entry.Field.TypeName) : entry.Field.TypeName;
         CutText.SetTip(entry.Type, entry.Type.Text);
         entry.Type.Style = (Style)Application.Current.Resources[

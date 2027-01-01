@@ -717,6 +717,7 @@ internal static partial class Mapping
         CellEdit.Text text => new Native.CellEdit.Text(text.Value),
         CellEdit.Float number => new Native.CellEdit.Float(number.Value),
         CellEdit.Toggle flag => new Native.CellEdit.Toggle(flag.Value),
+        CellEdit.Bytes binary => new Native.CellEdit.Bytes(binary.Value.ToArray()),
         CellEdit.Null => new Native.CellEdit.Null(),
         _ => new Native.CellEdit.Default(),
     };
@@ -726,6 +727,7 @@ internal static partial class Mapping
         Native.CellEdit.Text text => new CellEdit.Text(text.TextValue),
         Native.CellEdit.Float number => new CellEdit.Float(number.Value),
         Native.CellEdit.Toggle flag => new CellEdit.Toggle(flag.Value),
+        Native.CellEdit.Bytes binary => new CellEdit.Bytes(binary.BytesValue),
         Native.CellEdit.Null => CellEdit.Null.Instance,
         _ => CellEdit.ServerDefault.Instance,
     };

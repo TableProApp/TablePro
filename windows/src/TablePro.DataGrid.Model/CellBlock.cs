@@ -142,11 +142,13 @@ public sealed class CellBlock
     }
 
     // Text the user typed, shown as the core shows a value: cut at the cap, control characters and breaks as spaces.
-    public void AddTyped(ReadOnlySpan<char> text, CellState marks)
+    // `isStart` says the text is only the start of the value, so it is marked as cut at any length.
+    public void AddTyped(ReadOnlySpan<char> text, CellState marks, bool isStart = false)
     {
-        var cut = MaxCharacters > 0 && text.Length > MaxCharacters;
-        if (cut)
+        var cut = isStart;
+        if (MaxCharacters > 0 && text.Length > MaxCharacters)
         {
+            cut = true;
             var end = char.IsHighSurrogate(text[MaxCharacters - 1]) ? MaxCharacters - 1 : MaxCharacters;
             text = text[..end];
         }

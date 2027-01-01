@@ -157,6 +157,7 @@ fn stored_value(cell: Cell<'_>) -> HighlightValue<'static> {
 // DEFAULT is the server's to fill, so no rule reads it yet.
 fn edited_value(cell: &PendingCell) -> HighlightValue<'static> {
     match cell.kind {
+        PendingKind::Value if cell.byte_length.is_some() => HighlightValue::NonText,
         PendingKind::Value => HighlightValue::Text(Cow::Owned(cell.text.clone())),
         PendingKind::Null => HighlightValue::Null,
         PendingKind::Default => HighlightValue::Unavailable,
@@ -274,6 +275,7 @@ mod tests {
                         text: "error".to_owned(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                 },
                 OverlayCell {
@@ -284,6 +286,7 @@ mod tests {
                         text: String::new(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                 },
             ],
@@ -296,12 +299,14 @@ mod tests {
                         text: "1".to_owned(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                     PendingCell {
                         kind: PendingKind::Value,
                         text: "Error".to_owned(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                 ],
             }],
@@ -312,6 +317,32 @@ mod tests {
         assert_eq!(rows, [0, 3]);
         assert_eq!(highlighter.rows(3, 1).len(), 1);
         assert!(highlighter.rows(4, 5).is_empty());
+    }
+
+    #[test]
+    fn a_loaded_file_is_no_text_to_a_rule() {
+        let highlighter = set().highlighter(vec![rule("status", FilterOpTag::Eq, Some("0xabab"))]);
+        let pending = |byte_length| GridOverlay {
+            cells: vec![OverlayCell {
+                row: 0,
+                column: 1,
+                cell: PendingCell {
+                    kind: PendingKind::Value,
+                    text: "0xabab".to_owned(),
+                    float: false,
+                    toggle: false,
+                    byte_length,
+                },
+            }],
+            modified_rows: vec![0],
+            deleted_rows: Vec::new(),
+            drafts: Vec::new(),
+        };
+
+        highlighter.set_overlay(pending(None));
+        assert_eq!(highlighter.rows(0, 1).len(), 1);
+        highlighter.set_overlay(pending(Some(2)));
+        assert!(highlighter.rows(0, 1).is_empty());
     }
 
     #[test]
