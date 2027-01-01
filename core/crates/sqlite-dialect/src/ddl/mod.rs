@@ -17,8 +17,8 @@ use tablepro_core::ddl::ddl_sql::{column_list, default_sql, index_keys_sql, pare
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
     DdlOperation, DdlPlan, DdlPrecondition, DraftColumn, DropTableOptions, GeneratedStorage, MaintenanceInfo,
-    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, TableChanges, TableDefinition,
-    TableDraft, TruncateTableOptions, refuse_options,
+    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, ScriptGuard, TableChanges,
+    TableDefinition, TableDraft, TruncateTableOptions, refuse_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, TableRef};
@@ -32,7 +32,7 @@ pub(crate) use self::create_table_source::{
 };
 use self::declared_shape::readable;
 use crate::catalog::MAIN_SCHEMA;
-use crate::dialect::SqliteDialect;
+use crate::dialect::{SqliteDialect, SqliteHost};
 
 /// A change ALTER TABLE cannot make rebuilds the table, so every change
 /// is offered. The rebuild needs the table's stored CREATE TABLE, and
@@ -78,6 +78,13 @@ impl DdlDialect for SqliteDialect {
 
     fn sql_dialect(&self) -> &dyn SqlDialect {
         self
+    }
+
+    fn script_guard(&self) -> ScriptGuard {
+        match self.host() {
+            SqliteHost::Library => ScriptGuard::ForeignKeysOff,
+            SqliteHost::LibSqlServer | SqliteHost::D1 => ScriptGuard::StatementsAlone,
+        }
     }
 
     /// On D1 and without a readable CREATE TABLE no rebuild runs, so no foreign key

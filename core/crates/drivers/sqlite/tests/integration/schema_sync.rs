@@ -1,6 +1,7 @@
 //! One database file made like another by the plan of a schema sync.
 
-use tablepro_core::Connection;
+use std::sync::Arc;
+
 use tablepro_core::ddl::TableDefinition;
 use tablepro_core::meta::TableRef;
 use tablepro_core::schema_diff::{
@@ -8,7 +9,11 @@ use tablepro_core::schema_diff::{
     plan_schema_sync,
 };
 
-use crate::support::{TestFile, apply, call, query};
+use tablepro_core::{Connection, EditorSession, EditorSessionOptions, RunOptions, UserSql, Value};
+use tablepro_sqlite_dialect::{SqliteDialect, SqliteVersion};
+use tokio_util::sync::CancellationToken;
+
+use crate::support::{Collected, TestFile, apply, call, query, run};
 
 async fn read(connection: &dyn Connection) -> Vec<TableDefinition> {
     let listed = query(
@@ -229,4 +234,140 @@ async fn a_unique_column_the_source_lacks_is_dropped() {
 
     let rows = query(target.as_ref(), "SELECT a FROM t").await.rows;
     assert_eq!(rows, [[tablepro_core::Value::Text("x".to_owned())]]);
+}
+
+async fn editor(connection: &dyn Connection) -> Arc<dyn EditorSession> {
+    connection
+        .open_editor_session(EditorSessionOptions::default(), CancellationToken::new())
+        .await
+        .unwrap()
+}
+
+/// Every statement on its own, in a tool that carries on after an error.
+async fn run_apart(session: &dyn EditorSession, script: &str) {
+    for sql in script.split_inclusive(";\n") {
+        let options = RunOptions::new(CancellationToken::new());
+        // A statement that fails is what the tool carries on after.
+        let _ = session
+            .run(UserSql::new(sql), options, Collected::default().sink())
+            .await;
+    }
+}
+
+const OWNED: [&str; 7] = [
+    "CREATE TABLE owners (id INTEGER PRIMARY KEY)",
+    "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner INTEGER REFERENCES owners (id) ON DELETE CASCADE)",
+    "CREATE TABLE visits (id INTEGER PRIMARY KEY, pet INTEGER REFERENCES pets (id) ON DELETE CASCADE)",
+    "CREATE VIEW all_pets AS SELECT id FROM pets",
+    "INSERT INTO owners VALUES (1)",
+    "INSERT INTO pets VALUES (1, 1)",
+    "INSERT INTO visits VALUES (1, 1)",
+];
+
+fn on_their_own() -> [SqliteDialect; 2] {
+    let version = SqliteVersion::new(3, 46, 0);
+    [SqliteDialect::d1(version), SqliteDialect::libsql_server(version)]
+}
+
+/// D1 and a libSQL server keep foreign keys on, whatever a PRAGMA said
+/// before, so a DROP TABLE empties the tables that point at the table.
+#[tokio::test]
+async fn no_drop_where_foreign_keys_stay_on_empties_a_table_that_points_at_it() {
+    let without_key = [
+        "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner INTEGER)",
+        OWNED[2],
+        OWNED[3],
+    ];
+    let sources: [&[&str]; 3] = [&without_key, &[OWNED[1], OWNED[2], OWNED[3]], &[]];
+    for source in sources {
+        for dialect in on_their_own() {
+            let (source, file) = both(source, &OWNED).await;
+            let (source, target) = (source.open().await, file.open().await);
+            let diff = compared(
+                &read(source.as_ref()).await,
+                &read(target.as_ref()).await,
+                target.as_ref(),
+            );
+            let plan = plan_schema_sync(&diff, &dialect);
+            let script = plan.script(&dialect);
+            let session = editor(target.as_ref()).await;
+
+            run_apart(session.as_ref(), &script).await;
+
+            session.close().await;
+            let live: Vec<&str> = script.lines().filter(|line| line.starts_with("DROP TABLE")).collect();
+            assert!(live.iter().all(|line| line.contains("visits")), "{script}");
+            assert!(!script.contains("PRAGMA"), "{script}");
+            let pets = query(target.as_ref(), "SELECT count(*) FROM pets").await.rows;
+            assert_eq!(pets, [[Value::Int(1)]], "{script}");
+            if !read(source.as_ref()).await.is_empty() {
+                let visits = query(target.as_ref(), "SELECT count(*) FROM visits").await.rows;
+                assert_eq!(visits, [[Value::Int(1)]], "{script}");
+            }
+        }
+    }
+}
+
+/// SQLite rolls back by itself on a full disk or an interrupt. Wherever
+/// that happens, a tool that carries on makes all of the change or none.
+#[tokio::test]
+async fn a_rollback_by_sqlite_itself_anywhere_in_a_syncs_script_leaves_no_half() {
+    let source = [
+        "CREATE TABLE owners (id INTEGER PRIMARY KEY)",
+        "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner TEXT REFERENCES owners (id) ON DELETE CASCADE)",
+        "CREATE VIEW all_pets AS SELECT id FROM pets",
+    ];
+    let schema = "SELECT type, name, sql FROM sqlite_schema ORDER BY type, name";
+    let (source, first) = both(&source, &OWNED).await;
+    let wanted = read(source.open().await.as_ref()).await;
+    let target = first.open().await;
+    let before = query(target.as_ref(), schema).await.rows;
+    let dialect = target.dialect();
+    let ddl = dialect.ddl().unwrap();
+    let plan = plan_schema_sync(&compared(&wanted, &read(target.as_ref()).await, target.as_ref()), ddl);
+    let script = plan.script(ddl);
+    assert!(script.starts_with("-- Run this with no transaction open"), "{script}");
+    let statements: Vec<&str> = script.split("\n\n").collect();
+    let begin = statements.iter().position(|sql| *sql == "BEGIN;").unwrap();
+    let commit = statements.iter().position(|sql| *sql == "COMMIT;").unwrap();
+
+    let session = editor(target.as_ref()).await;
+    run_apart(session.as_ref(), &script).await;
+    session.close().await;
+    let made = query(target.as_ref(), schema).await.rows;
+    assert_ne!(made, before, "{script}");
+
+    for at in begin + 1..commit {
+        let file = TestFile::new().await;
+        let connection = file.open().await;
+        apply(connection.as_ref(), &OWNED).await.unwrap();
+        let session = editor(connection.as_ref()).await;
+        for (index, sql) in statements.iter().enumerate() {
+            if index == at {
+                run(session.as_ref(), "ROLLBACK").await;
+            }
+            run_apart(session.as_ref(), sql).await;
+        }
+
+        session.close().await;
+        let after = query(connection.as_ref(), schema).await.rows;
+        // Before the first change nothing is lost yet, so the script makes all of it.
+        let expected = if statements[begin..at].contains(&"SAVEPOINT tablepro_rebuild;") {
+            &before
+        } else {
+            &made
+        };
+        assert_eq!(&after, expected, "rolled back before {}", statements[at]);
+        for table in ["owners", "pets", "visits"] {
+            let count = query(connection.as_ref(), &format!("SELECT count(*) FROM {table}"))
+                .await
+                .rows;
+            assert_eq!(
+                count,
+                [[Value::Int(1)]],
+                "{table}, rolled back before {}",
+                statements[at]
+            );
+        }
+    }
 }
