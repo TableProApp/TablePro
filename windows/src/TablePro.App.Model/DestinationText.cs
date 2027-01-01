@@ -33,6 +33,22 @@ public static class DestinationText
         return remote ? Shown(trimmed) : value;
     }
 
+    // A driver's field, which goes by its id: one named a path is a file, one the core's field trust calls a destination
+    // or that holds a URL is a server, and any other reads as typed.
+    public static string ShownField(string? id, string value, Func<string, bool> namesDestination)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        ArgumentNullException.ThrowIfNull(namesDestination);
+        if (id?.EndsWith("Path", StringComparison.Ordinal) == true)
+        {
+            return ShownFile(value);
+        }
+
+        return (id is not null && namesDestination(id)) || value.Contains("://", StringComparison.Ordinal)
+            ? Shown(value)
+            : value;
+    }
+
     // The server and database a team row's question names, with no user name: the file a file engine opens, else
     // host, port and database.
     public static string Connection(SavedConnection connection, bool isFileEngine)

@@ -84,11 +84,12 @@ public sealed partial class SyncApprovalsView : UserControl
     {
         var model = _workbench.Approvals;
         _vaults = _workbench.TeamLibrary.Vaults;
-        var items = SyncApprovalItems.Items(model.Records, Lookup());
+        var items = SyncApprovalItems.Items(model.Records, TeamDialogs.Lookup(_workbench));
         IntroText.Text = Strings.Get(_vaults.Count > 0 ? "SyncApprovalsIntroInVaults" : "SyncApprovalsIntro");
         ShowStatus(model);
-        ApproveAllButton.IsEnabled = items.Count > 0 && !model.IsDeciding;
-        _shown = [.. items.Select(item => item.Record)];
+        // Nobody approves what the page can't show.
+        _shown = [.. items.Where(item => item.Rows.Count > 0).Select(item => item.Record)];
+        ApproveAllButton.IsEnabled = _shown.Count > 0 && !model.IsDeciding;
         RecordsHost.Children.Clear();
         if (items.Count == 0)
         {
@@ -193,13 +194,17 @@ public sealed partial class SyncApprovalsView : UserControl
             Strings.Get(item.IsNew ? "SyncApprovalDontApplyNewHint" : "SyncApprovalDontApplyHint"),
             model,
             () => model.DecideAsync(item.Record, approve: false)));
-        actions.Children.Add(DecisionButton(
-            "SyncApprovalApprove",
-            "SyncApprovalApprove",
-            Strings.Format("SyncApprovalApproveName", title),
-            Strings.Get("SyncApprovalApproveHint"),
-            model,
-            () => model.DecideAsync(item.Record, approve: true)));
+        if (item.Rows.Count > 0)
+        {
+            actions.Children.Add(DecisionButton(
+                "SyncApprovalApprove",
+                "SyncApprovalApprove",
+                Strings.Format("SyncApprovalApproveName", title),
+                Strings.Get("SyncApprovalApproveHint"),
+                model,
+                () => model.DecideAsync(item.Record, approve: true)));
+        }
+
         var card = new SettingsExpander
         {
             Header = title,
@@ -215,7 +220,6 @@ public sealed partial class SyncApprovalsView : UserControl
             card.Items.Add(Field(row));
         }
 
-        // Only values this computer never uses, or that read the same, waited, and the record still needs a decision.
         if (item.Rows.Count == 0)
         {
             var nothing = new SettingsCard { Header = Strings.Get("SyncApprovalNothingShown") };
@@ -332,9 +336,4 @@ public sealed partial class SyncApprovalsView : UserControl
         AutomationProperties.SetAutomationId(card, automationId);
         return card;
     }
-
-    // The record's type names its engine by display name, or by this computer's engine id.
-    private ApprovalLookup Lookup() => new(type => _workbench.Engines.FirstOrDefault(engine =>
-        string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
 }

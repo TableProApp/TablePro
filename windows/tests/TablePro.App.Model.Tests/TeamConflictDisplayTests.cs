@@ -12,9 +12,9 @@ public sealed class TeamConflictDisplayTests
     private static readonly DatabaseEngine Postgres = new("postgres", "PostgreSQL", DataModel.Relational, 5432, []);
 
     // The core's field trust for the fields these cases hold.
-    private static readonly ConflictReading Reading = new(
-        new ApprovalLookup(type => new[] { Sqlite, Postgres }.FirstOrDefault(engine =>
-            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase))),
+    private static readonly ApprovalLookup Reading = new(
+        type => new[] { Sqlite, Postgres }.FirstOrDefault(engine =>
+            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)),
         key => key is "mongoHosts" or "databaseUrl");
 
     [Fact]

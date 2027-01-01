@@ -8681,7 +8681,7 @@ New fingerprint: {2}</value>
     <value>Unnamed</value>
   </data>
   <data name="SyncApprovalNothingShown" xml:space="preserve">
-    <value>Nothing this computer uses changes.</value>
+    <value>This version of TablePro can't show what changed here. Update TablePro to review it.</value>
   </data>
   <data name="SyncApprovalNew_TeamConnection" xml:space="preserve">
     <value>New Team Library connection</value>
@@ -8802,6 +8802,23 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalLabel_AuthenticationDatabase" xml:space="preserve">
     <value>Authentication database</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleConnectionType" xml:space="preserve">
+    <value>Connection type</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleServiceName" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleSid" xml:space="preserve">
+    <value>SID</value>
+    <comment>An Oracle database instance's ID; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalLabel_OracleRole" xml:space="preserve">
+    <value>Role</value>
+  </data>
+  <data name="SyncApprovalLabel_OracleNetworkEncryption" xml:space="preserve">
+    <value>Network encryption</value>
+    <comment>Oracle's own encryption, which works without SSL/TLS.</comment>
   </data>
   <data name="SyncApprovalLabel_ReplicaSet" xml:space="preserve">
     <value>Replica set</value>
@@ -9008,6 +9025,41 @@ New fingerprint: {2}</value>
   </data>
   <data name="SyncApprovalWord_EntraBrowser" xml:space="preserve">
     <value>Browser</value>
+  </data>
+  <data name="SyncApprovalWord_OracleServiceName" xml:space="preserve">
+    <value>Service name</value>
+  </data>
+  <data name="SyncApprovalWord_OracleSid" xml:space="preserve">
+    <value>SID</value>
+    <comment>An Oracle database instance's ID; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleRoleNormal" xml:space="preserve">
+    <value>Normal</value>
+    <comment>An Oracle sign-in with neither the SYSDBA nor the SYSOPER privilege.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleRoleSysDba" xml:space="preserve">
+    <value>SYSDBA</value>
+    <comment>An Oracle privilege; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleRoleSysOper" xml:space="preserve">
+    <value>SYSOPER</value>
+    <comment>An Oracle privilege; keep it as it is.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionAccepted" xml:space="preserve">
+    <value>Accepted</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionRequested" xml:space="preserve">
+    <value>Requested</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionRequired" xml:space="preserve">
+    <value>Required</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
+  </data>
+  <data name="SyncApprovalWord_OracleEncryptionRejected" xml:space="preserve">
+    <value>Rejected</value>
+    <comment>A level of Oracle's network encryption, as the server's sqlnet.ora spells it.</comment>
   </data>
   <data name="SyncApprovalWord_TunnelKubectl" xml:space="preserve">
     <value>kubectl port-forward</value>

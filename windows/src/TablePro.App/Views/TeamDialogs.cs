@@ -92,7 +92,7 @@ internal static class TeamDialogs
             dialog.SecondaryButtonText = Strings.Get("TeamKeepTheirs");
             dialog.CloseButtonText = Strings.Get("TeamDecideLater");
             dialog.DefaultButton = ContentDialogButton.Close;
-            dialog.Content = ConflictBody(library, conflict, new ConflictReading(Lookup(workbench), TableProCore.FieldNamesDestination));
+            dialog.Content = ConflictBody(library, conflict, Lookup(workbench));
             ContentDialogResult answer;
             using (new KeyDialogs.SessionGuard(workbench, dialog))
             {
@@ -121,11 +121,13 @@ internal static class TeamDialogs
     }
 
     // The record's type names its engine by display name, or by this computer's engine id, as on the review page.
-    private static ApprovalLookup Lookup(Workbench workbench) => new(type => workbench.Engines.FirstOrDefault(engine =>
-        string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)));
+    internal static ApprovalLookup Lookup(Workbench workbench) => new(
+        type => workbench.Engines.FirstOrDefault(engine =>
+            string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
+        TableProCore.FieldNamesDestination);
 
-    private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ConflictReading reading)
+    private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ApprovalLookup lookup)
     {
         var body = new StackPanel { Spacing = 12, MaxWidth = 560 };
         body.Children.Add(KeyDialogs.Paragraph(TeamText.ConflictMessage(conflict, library.TeamName(conflict.Record.Scope))));
@@ -153,10 +155,10 @@ internal static class TeamDialogs
                 fields,
                 row++,
                 new TextBlock { Text = TeamText.Field(field), TextWrapping = TextWrapping.Wrap },
-                Value(conflict, conflict.Mine, field, reading),
-                Value(conflict, conflict.Theirs, field, reading));
+                Value(conflict, conflict.Mine, field, lookup),
+                Value(conflict, conflict.Theirs, field, lookup));
             // Without it the two versions read alike and the choice seems to change nothing.
-            if (TeamConflicts.ChangedOutOfSight(conflict, field, reading))
+            if (TeamConflicts.ChangedOutOfSight(conflict, field, lookup))
             {
                 var note = Caption(Strings.Get("SyncApprovalOutOfSight"));
                 fields.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -188,22 +190,23 @@ internal static class TeamDialogs
     }
 
     // A side that deleted the record holds no field.
-    private static TextBlock Value(TeamConflict conflict, string? side, string field, ConflictReading reading)
+    private static TextBlock Value(TeamConflict conflict, string? side, string field, ApprovalLookup lookup)
     {
         var text = side is null
             ? Strings.Get("TeamValueDeleted")
-            : TeamText.Value(TeamConflicts.Shown(conflict, side, field, reading));
+            : TeamText.Value(TeamConflicts.Shown(conflict, side, field, lookup));
         var block = new TextBlock
         {
             Text = text,
             TextWrapping = TextWrapping.Wrap,
-            MaxLines = 8,
-            TextTrimming = TextTrimming.CharacterEllipsis,
             IsTextSelectionEnabled = true,
         };
+        // A connection's values show whole: a cut one could hide where it goes.
         if (field == "query")
         {
             block.FontFamily = Monospace;
+            block.MaxLines = 8;
+            block.TextTrimming = TextTrimming.CharacterEllipsis;
         }
 
         return block;
