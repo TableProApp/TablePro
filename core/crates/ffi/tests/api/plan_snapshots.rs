@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use tablepro_ffi::{Core, PlanSnapshotArg, PlanSnapshotQueryArg, QueryHistoryStore};
+use tablepro_ffi::{Core, FileOpenRequest, PlanSnapshotArg, PlanSnapshotQueryArg, QueryHistoryStore};
 
 use super::projects::{connected, core};
 
@@ -119,6 +119,7 @@ async fn two_pinned(dir: &Path) -> (Arc<QueryHistoryStore>, Arc<Core>, [String; 
         history.set_plan_snapshot_pinned(id.clone(), true).await.unwrap();
         connections.push(session.id());
         plans.push(id);
+        session.close().await.unwrap();
     }
     (
         history,
@@ -151,6 +152,31 @@ async fn only_a_clear_takes_the_pinned_plan_of_a_connection_that_is_gone() {
         .unwrap();
 
     assert_eq!(kept(&history, &plans).await, [false, false]);
+}
+
+// Its id is a new one each time, so the library never holds it.
+#[tokio::test]
+async fn a_clear_keeps_the_pinned_plan_of_a_file_that_is_open_without_being_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let (history, core, _, _) = two_pinned(dir.path()).await;
+    let request = FileOpenRequest {
+        path: dir.path().join("first.sqlite").display().to_string(),
+        driver_id: None,
+        read_only: false,
+        create: false,
+        key: None,
+    };
+    let file = core.open_file(request, None).await.unwrap();
+    let plan = plan_of("SELECT * FROM people", "2\t0\t0\tSCAN people", 1_700_000_000);
+    let plan = history.record_plan_snapshot(file.clone(), plan).await.unwrap().unwrap();
+    history.set_plan_snapshot_pinned(plan.clone(), true).await.unwrap();
+
+    history.clear().await.unwrap();
+    assert!(history.plan_snapshot_raw_text(plan.clone()).await.unwrap().is_some());
+    file.close().await.unwrap();
+    history.clear().await.unwrap();
+
+    assert!(history.plan_snapshot_raw_text(plan).await.unwrap().is_none());
 }
 
 // Each leaves the history unable to say that a connection is gone, so a clear takes the other plans and no pinned one.
