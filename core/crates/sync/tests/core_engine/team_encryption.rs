@@ -1,10 +1,12 @@
 // Turning a team's encryption on, end to end on the fake server (0152, Turning it on): the start, the conversion through
 // kills, lost answers and other devices, what the owner decides, and what a server that lies about it gets.
 
+use secrecy::SecretString;
 use serde_json::{Value, json};
 use tablepro_keys::encoding::{AccountId, KeyPurpose, uuid_to_wire};
 use tablepro_keys::keys::ScopeKey;
 use tablepro_records::Kind;
+use tablepro_records::envelope::SecretKind;
 use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
@@ -18,11 +20,13 @@ use tablepro_sync::api::team_encryption::{
     TeamAccess, TeamConversion, TeamConversionPhase, TeamEncryption, TeamEncryptionBlocker, TeamItemDecision,
     TeamRestartPreview, TeamRiskReason, TeamUndecidedReason,
 };
-use tablepro_sync::api::team_library::{TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecrets, UnsentState};
+use tablepro_sync::api::team_library::{
+    SecretsLeftOut, TeamItemRef, TeamLibraryControl, TeamPublish, TeamSecret, TeamSecrets, UnsentState,
+};
 use tablepro_sync::api::transport::{LibraryPerson, RejectedCode, TransportError};
 
 use super::device::{Call, Device};
-use super::envelope_life::{envelope, passwords};
+use super::envelope_life::{answer, clearing, copies_here, envelope, password_lives, passwords, remove};
 use super::harness::{new_account, typed_back};
 use super::team_library_sealed::{
     CONNECTION, FIRST, LIBRARY_CONNECTION, QUERY, SECOND, World, approve_all, connection, fields, floor, holds, id,
@@ -2258,6 +2262,185 @@ async fn an_unencrypted_team_s_new_password_waits_for_the_owner_s_words_with_its
     world.owner.pass().await;
     approve_all(&world.owner).await;
     assert_eq!(passwords(&world.owner, &world).await, ["s3cret"]);
+}
+
+// As above, with a restart. Accepting the owner's key ends the team's key here, since this account held the version
+// before. The password can't go any more, so the person is told, and the connection goes once they clear it.
+#[tokio::test]
+async fn an_unencrypted_team_s_new_password_waits_with_its_connection_once_the_key_ended() {
+    let world = restarted_by_a_reset_owner(unsealed_world().await).await;
+    let editor = &world.editor;
+    let sent = publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!(
+        (sent.edits, sent.unsent, sent.problem.as_deref()),
+        (2, 2, Some("sync.team_library.not_confirmed"))
+    );
+
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+
+    let keys = editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(keys.state, KeyVersionState::Ended);
+    let stored = |kind: &str, record: String| world.server.stored(world.scope(), kind, &record);
+    assert!(stored(LIBRARY_CONNECTION, id(CONNECTION)).is_none());
+    assert!(stored("secret_envelope", envelope()).is_none());
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, TeamSecrets::Keep)).await;
+    assert_eq!(
+        (sent.unsent, sent.problem.as_deref()),
+        (1, Some("sync.team_library.key_ended"))
+    );
+
+    // One save that also sets another secret waits whole, so the connection never goes without what it set.
+    let both = TeamSecrets::Edit {
+        set: vec![TeamSecret {
+            kind: SecretKind::SshPassword,
+            value: SecretString::from("tunnel".to_owned()),
+        }],
+        cleared: vec![SecretKind::Password],
+    };
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, both)).await;
+    assert_eq!(
+        (sent.unsent, sent.problem.as_deref(), sent.secrets_left_out),
+        (
+            1,
+            Some("sync.team_library.key_ended"),
+            Some(SecretsLeftOut::NotConfirmed)
+        )
+    );
+    assert!(stored(LIBRARY_CONNECTION, id(CONNECTION)).is_none());
+
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, clearing())).await;
+    assert_eq!((sent.unsent, sent.problem, sent.secrets_left_out), (0, None, None));
+    assert!(stored(LIBRARY_CONNECTION, id(CONNECTION)).is_some());
+    assert!(stored("secret_envelope", envelope()).is_none());
+}
+
+// The team's own password can't be cleared without the key, so the connection waits until the person discards the edit.
+#[tokio::test]
+async fn once_the_key_ended_a_connection_with_the_team_s_password_goes_after_a_discard() {
+    let world = unsealed_world().await;
+    let sent = publish_connection(&world.editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!((sent.edits, sent.unsent, sent.problem), (2, 0, None));
+    let world = restarted_by_a_reset_owner(world).await;
+    let editor = &world.editor;
+    let other = TeamSecrets::Set(vec![TeamSecret {
+        kind: SecretKind::Password,
+        value: SecretString::from("0ther".to_owned()),
+    }]);
+    publish_connection(editor, world.team, connection("Store", 5432, other)).await;
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+    let name = || world.row(LIBRARY_CONNECTION, &id(CONNECTION)).fields.unwrap()["name"].clone();
+    let password_revision = world.row("secret_envelope", &envelope()).revision;
+    assert_eq!(name(), "Shop");
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, clearing())).await;
+    assert_eq!(
+        (sent.unsent, sent.problem.as_deref(), sent.secrets_left_out),
+        (
+            1,
+            Some("sync.team_library.key_ended"),
+            Some(SecretsLeftOut::NotConfirmed)
+        )
+    );
+    assert_eq!(name(), "Shop");
+
+    editor.sync.discard_team_edits(Some(world.team)).await.unwrap();
+    let sent = publish_connection(editor, world.team, connection("Store", 5432, TeamSecrets::Keep)).await;
+    assert_eq!((sent.unsent, sent.problem), (0, None));
+    assert_eq!(name(), "Store");
+    assert_eq!(world.row("secret_envelope", &envelope()).revision, password_revision);
+}
+
+// With no password of its own waiting the connection goes up, and the publish says that the team keeps the password, also
+// one sealed under the new key, which this device holds unopened.
+#[tokio::test]
+async fn once_the_key_ended_clearing_the_team_s_password_says_that_it_stays() {
+    for newer in [false, true] {
+        let world = unsealed_world().await;
+        let first = if newer { TeamSecrets::Keep } else { password() };
+        publish_connection(&world.editor, world.team, connection("Shop", 5432, first)).await;
+        world.owner.pass().await;
+        approve_all(&world.owner).await;
+        let world = restarted_by_a_reset_owner(world).await;
+        let editor = &world.editor;
+        if newer {
+            let sent = publish_connection(&world.owner, world.team, connection("Shop", 5432, password())).await;
+            assert_eq!((sent.unsent, sent.problem), (0, None));
+        }
+        accept_the_owner_s_new_key(&world, editor).await;
+        for _ in 0..2 {
+            editor.pass().await;
+        }
+        assert_eq!(copies_here(editor, &world), usize::from(!newer));
+
+        let sent = publish_connection(editor, world.team, connection("Store", 5432, clearing())).await;
+        assert_eq!(
+            (sent.unsent, sent.problem, sent.secrets_left_out),
+            (0, None, Some(SecretsLeftOut::NotConfirmed)),
+            "newer {newer}"
+        );
+        let connection = world.row(LIBRARY_CONNECTION, &id(CONNECTION));
+        assert_eq!(connection.fields.unwrap()["name"], "Store");
+        assert!(password_lives(&world), "newer {newer}");
+    }
+}
+
+// The removal took the team's password, and the copy kept for Keep Mine is cleared with the rest.
+#[tokio::test]
+async fn once_the_key_ended_keep_mine_brings_back_no_password_the_person_cleared() {
+    let world = unsealed_world().await;
+    publish(&world.editor, world.team, vec![query(SECOND, "Orders", "select 2")]).await;
+    publish_connection(&world.editor, world.team, connection("Shop", 5432, password())).await;
+    world.owner.pass().await;
+    approve_all(&world.owner).await;
+    world.editor.wire.cut_next_push();
+    let renamed = connection("Shop 2", 5432, TeamSecrets::Keep);
+    assert_eq!(publish_connection(&world.editor, world.team, renamed).await.unsent, 1);
+    remove(&world.owner, &world).await;
+    world.editor.pass().await;
+    let world = restarted_by_a_reset_owner(world).await;
+    let editor = &world.editor;
+    accept_the_owner_s_new_key(&world, editor).await;
+    for _ in 0..2 {
+        editor.pass().await;
+    }
+    let keys = editor.keys.team_keys(world.team).await.unwrap();
+    assert_eq!(keys.state, KeyVersionState::Ended);
+    assert_eq!(copies_here(editor, &world), 1);
+
+    let sent = publish_connection(editor, world.team, connection("Shop 3", 5432, clearing())).await;
+    assert_eq!((sent.conflicts, sent.secrets_left_out), (1, None));
+    assert_eq!(copies_here(editor, &world), 0);
+    answer(editor, ConflictChoice::KeepMine).await;
+    editor.pass().await;
+    let connection = world.row(LIBRARY_CONNECTION, &id(CONNECTION));
+    assert!(connection.deleted.is_none());
+    assert!(!password_lives(&world));
+    assert_eq!(copies_here(editor, &world), 0);
+}
+
+// A deletion has nothing sealed in it, so the password doesn't outlive its connection on the server.
+#[tokio::test]
+async fn a_removed_connection_s_password_goes_while_the_words_wait() {
+    let world = unsealed_world().await;
+    let editor = &world.viewer;
+    an_admin_and_an_editor(&world).await;
+    let sent = publish_connection(editor, world.team, connection("Shop", 5432, password())).await;
+    assert_eq!((sent.edits, sent.unsent, sent.problem), (2, 0, None));
+    the_owner_changes_their_key(&world).await;
+    the_owner_rotates_after_it(&world).await;
+    let sealing = editor.keys.vault_sealing_key(world.team).await.unwrap_err();
+    assert_eq!(sealing.code(), "sync.not_allowed");
+
+    let removed = remove(editor, &world).await;
+    assert_eq!((removed.unsent, removed.problem), (0, None));
+    for (kind, record) in [(LIBRARY_CONNECTION, id(CONNECTION)), ("secret_envelope", envelope())] {
+        assert!(world.row(kind, &record).deleted.is_some(), "{kind}");
+    }
 }
 
 // The server lost the restart, so the old version is its current one again and it takes what is sealed under it.

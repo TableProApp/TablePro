@@ -138,8 +138,8 @@ impl KeyService {
                 code: RejectedCode::RotationDue,
             });
         }
-        // The row still says that this version is in order, and the server may take it: one restored from a backup, or
-        // one that wants to read what goes up (0064, 0152).
+        // The row still says that this version is in order, and the server may take it, as one restored from a backup
+        // made before the next one does (0064, 0152).
         let mut cache = FactsCache::default();
         let mut facts = ServiceFacts {
             service: self,

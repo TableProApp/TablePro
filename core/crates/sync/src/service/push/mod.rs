@@ -557,15 +557,17 @@ impl ServiceSync {
         let kept_off = self.kept_off(scope).await?;
         let left = self.left_behind(scope).await?;
         let mut left_drops = Vec::new();
-        // A team this device can't rotate yet is as due as one the server says is (0108), and a next version that waits
-        // for the person to compare words ends this one just the same (0064).
-        let secrets_wait = self.waits_for_rotation(scope).await? || self.waits_for_words(scope).await?;
+        // A team this device can't rotate yet is as due as one the server says is (0108).
+        let unrotated = self.waits_for_rotation(scope).await?;
+        // A next version that waits for the person to compare words ends this one just the same (0064).
+        let words_wait = self.waits_for_words(scope).await?;
+        let passwords_wait = unrotated || words_wait || self.hooks.holds_secrets(scope);
         for adapter in self.adapters.in_scope(scope) {
             let kind = adapter.kind();
             let sealed = super::sealed::is_sealed(scope, &KindName::of(kind));
             if kind_off(row.policies, scope, kind)
                 || !categories.syncs(kind)
-                || (kind == Kind::SecretEnvelope && (secrets_wait || !self.seals(ctx, row)))
+                || (kind == Kind::SecretEnvelope && (unrotated || !self.seals(ctx, row)))
                 || (sealed && (ctx.sealing.is_none() || writing.is_none()))
                 // `team_pending` reads an encrypted team's items, and one that waits sends none.
                 || (matches!(mode, TeamPush::Sealed(_) | TeamPush::Waits(_)) && library_kind(kind).is_some())
@@ -672,8 +674,12 @@ impl ServiceSync {
                     .map(|id| RecordKey::new(scope, kind, id.clone())),
             );
             refusals.drop_unless(&refused, scope, kind, named.as_ref(), &standing);
-            if secrets_wait && kind == Kind::LibraryConnection {
+            if passwords_wait && kind == Kind::LibraryConnection {
                 self.hold_for_passwords(ctx, row, &mut pending).await?;
+            }
+            // A deletion has nothing sealed in it.
+            if words_wait && kind == Kind::SecretEnvelope {
+                pending.retain(|pending| pending.op == PendingOp::Delete);
             }
             if kind == Kind::HistoryEntry {
                 out.extend(self.sealed(ctx, pending).await?);

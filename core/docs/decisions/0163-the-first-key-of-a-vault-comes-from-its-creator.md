@@ -256,6 +256,7 @@ A creator can leave, or reset their keys, before the Owner's app ever read the k
 - **An approval passes it on,** also when a device is approved again. A later match is then repeated on each device that got it.
 - **Recovery forgets it.** A device set up with the Recovery Key starts with no pins, so the person is met for the first time again.
 - **A server can keep a match from ending it.** It makes up a key with a higher `av`, signed by itself, and the person has to answer that first. It could do the same to any alert before.
+- **A made-up key can hold a team's changes back, also after the server is put right.** It is a new key for a teammate this device pinned, and a restart signed by it. The device sends nothing under the team's key until the person answers, and it keeps what it got. No answer turns the offered key down: accepting it is all that ends the wait, and that is the wrong one here. No secret leaks, and a server can refuse every change anyway. An answer that drops the offered key is [#5891](https://github.com/TableProApp/TablePro/issues/5891).
 - **A key offered later raises no notice,** since the alert is open already. The row then says that the keys changed.
 - **An approval needs none of this.** Words that differ end the request there, and the next request has new words.
 

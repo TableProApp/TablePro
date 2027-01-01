@@ -113,6 +113,7 @@ impl ServiceSync {
                 _ => None,
             })
             .collect();
+        let named: Vec<String> = targets.iter().map(|target| target.id.clone()).collect();
         // Sealed before the policy read is taken: the keys answer from the state file alone.
         let mut envelopes = self.envelope_writes(scope, &writer, targets, &removed).await?;
         self.leave_behind(scope, &planned, &mut envelopes).await?;
@@ -121,11 +122,25 @@ impl ServiceSync {
         drop(read);
         drop(session);
         if planned.is_empty() && envelopes.is_empty() {
-            return Ok(TeamPublish {
+            let mut publish = TeamPublish {
                 secrets_left_out: envelopes.left_out,
                 left_out,
                 ..TeamPublish::default()
-            });
+            };
+            // An earlier publish may have left the connection waiting for the key, so it isn't up without its secrets.
+            if publish.secrets_left_out.is_some()
+                && let Some(problem) = self.key_problem(scope).await?
+            {
+                let _session = self.session.lock().await;
+                let waiting = self.team_diff(scope).await?.into_iter().filter(|unsent| {
+                    unsent.kind == TeamLibraryKind::Connection
+                        && unsent.state != UnsentState::Conflict
+                        && named.iter().any(|id| library_ids_match(id, &unsent.key.record_id))
+                });
+                publish.unsent = u32::try_from(waiting.count()).unwrap_or(u32::MAX);
+                publish.problem = (publish.unsent > 0).then_some(problem);
+            }
+            return Ok(publish);
         }
         let second = self.run_pass(PassReason::Person).await;
         let session = self.session.lock().await;
@@ -148,16 +163,25 @@ impl ServiceSync {
             if publish.problem.is_none() && self.waits_for_rotation(scope).await? {
                 publish.problem = Some(TeamLibraryError::RotationDue.code().to_owned());
             }
-            if publish.problem.is_none()
-                && let ScopeName::Team(team) = scope
-                && self.waits_for_words(scope).await?
-            {
-                publish.problem = Some(self.no_key_error(team).await?.code().to_owned());
-            }
+        }
+        // A connection waits with a password of an earlier publish too.
+        if publish.unsent > 0 && publish.problem.is_none() {
+            publish.problem = self.key_problem(scope).await?;
         }
         publish.secrets_left_out = envelopes.left_out;
         publish.left_out = left_out;
         Ok(publish)
+    }
+
+    // Why this device can't seal under the team's key now, when the key itself is why.
+    async fn key_problem(&self, scope: ScopeName) -> Result<Option<String>, SyncError> {
+        let ScopeName::Team(team) = scope else {
+            return Ok(None);
+        };
+        if !self.waits_for_words(scope).await? && !self.hooks.holds_secrets(scope) {
+            return Ok(None);
+        }
+        Ok(Some(self.no_key_error(team).await?.code().to_owned()))
     }
 
     // An app that can encrypt never starts a team's library unencrypted (0152, New teams). Before the server answered,
