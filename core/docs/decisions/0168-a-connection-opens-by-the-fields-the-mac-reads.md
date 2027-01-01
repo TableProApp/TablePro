@@ -46,7 +46,7 @@ Some of the Mac's drivers decide where a connection goes, whether it is TLS and 
 
     SQL Server is where this differs from the Mac, which starts a new connection on Preferred and encrypts only the sign-in, unless the server insists on more. The queries and results can then be read on the way, and the core's driver has no such mode. Every server since SQL Server 2005 has at least a certificate of its own, and Required doesn't check it, so next to none is lost.
 
-    The record keeps Preferred until a person chooses another mode. The form shows the mode that opens. Required can't be put into a SQL Server record that says Preferred from Windows or Linux, because the form shows that mode already.
+    The record keeps Preferred until a person chooses another mode. The form shows the mode that opens. On Windows and Linux, a SQL Server record that says Preferred can't be set to Required in one step, because the form shows that mode already. Save another mode first, then Required.
 
 ## Consequences
 
