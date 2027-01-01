@@ -7640,7 +7640,7 @@ dependencies = [
 [[package]]
 name = "sqlx-core"
 version = "0.9.1"
-source = "git+https://github.com/TableProApp/sqlx?rev=642b5cec1deb0f3d801c27b4221ad9e40a4f6712#642b5cec1deb0f3d801c27b4221ad9e40a4f6712"
+source = "git+https://github.com/TableProApp/sqlx?rev=f291e958aed72f1a1c3c27c930fff96efd672362#f291e958aed72f1a1c3c27c930fff96efd672362"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -7716,7 +7716,7 @@ dependencies = [
 [[package]]
 name = "sqlx-mysql"
 version = "0.9.1"
-source = "git+https://github.com/TableProApp/sqlx?rev=642b5cec1deb0f3d801c27b4221ad9e40a4f6712#642b5cec1deb0f3d801c27b4221ad9e40a4f6712"
+source = "git+https://github.com/TableProApp/sqlx?rev=f291e958aed72f1a1c3c27c930fff96efd672362#f291e958aed72f1a1c3c27c930fff96efd672362"
 dependencies = [
  "bitflags 2.13.2",
  "byteorder",
@@ -9544,7 +9544,7 @@ dependencies = [
 [[package]]
 name = "tiberius"
 version = "0.13.0"
-source = "git+https://github.com/TableProApp/tiberius?rev=2f83a1ddc1fa11440f885493148f245e5a98fce8#2f83a1ddc1fa11440f885493148f245e5a98fce8"
+source = "git+https://github.com/TableProApp/tiberius?rev=92b06f1ac673cd33d3cd6d39715e42580f8d1ca7#92b06f1ac673cd33d3cd6d39715e42580f8d1ca7"
 dependencies = [
  "async-trait",
  "asynchronous-codec",
@@ -9579,7 +9579,7 @@ dependencies = [
 [[package]]
 name = "tiberius-macros"
 version = "0.1.0"
-source = "git+https://github.com/TableProApp/tiberius?rev=2f83a1ddc1fa11440f885493148f245e5a98fce8#2f83a1ddc1fa11440f885493148f245e5a98fce8"
+source = "git+https://github.com/TableProApp/tiberius?rev=92b06f1ac673cd33d3cd6d39715e42580f8d1ca7#92b06f1ac673cd33d3cd6d39715e42580f8d1ca7"
 dependencies = [
  "proc-macro2",
  "quote",
