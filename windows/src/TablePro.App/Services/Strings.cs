@@ -48,6 +48,19 @@ internal static class Strings
         };
     }
 
+    // Names in a run that ends with "or".
+    public static string ListOr(IReadOnlyList<string> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return items.Count switch
+        {
+            0 => string.Empty,
+            1 => items[0],
+            2 => Format("ListOrTwo", items[0], items[1]),
+            _ => Format("ListOrLast", List(items.Take(items.Count - 1)), items[^1]),
+        };
+    }
+
     // A code with no wording here falls back to the server's own message, then a general one.
     public static string Error(CoreError error)
     {

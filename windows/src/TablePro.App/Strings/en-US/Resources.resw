@@ -7647,6 +7647,12 @@ New fingerprint: {2}</value>
     <value>, </value>
     <comment>Between the items of a list of names, such as columns or tags.</comment>
   </data>
+  <data name="ListOrTwo" xml:space="preserve">
+    <value>{0} or {1}</value>
+  </data>
+  <data name="ListOrLast" xml:space="preserve">
+    <value>{0}, or {1}</value>
+  </data>
   <data name="ListAndTwo" xml:space="preserve">
     <value>{0} and {1}</value>
     <comment>Two names, such as the apps found on this computer.</comment>
@@ -12277,6 +12283,675 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamLibraryNotice_RotationDue" xml:space="preserve">
     <value>Changes upload once the key change is finished. If they keep waiting, Settings &gt; Sync &gt; Team keys says who it waits for.</value>
+  </data>
+  <data name="VaultYou" xml:space="preserve">
+    <value>You</value>
+    <comment>A person in a vault, when it is the reader and has no name.</comment>
+  </data>
+  <data name="VaultYouInList" xml:space="preserve">
+    <value>you</value>
+    <comment>The last name in a list of people.</comment>
+  </data>
+  <data name="VaultUnknownPerson" xml:space="preserve">
+    <value>Unknown person {0}</value>
+    <comment>{0} is the end of their account's id, which tells two of them apart.</comment>
+  </data>
+  <data name="VaultOwnerUnnamedFirst" xml:space="preserve">
+    <value>The owner</value>
+    <comment>The team's owner without a known name, at the start of a sentence.</comment>
+  </data>
+  <data name="VaultOwnerUnnamed" xml:space="preserve">
+    <value>the owner</value>
+    <comment>The team's owner without a known name, inside a sentence.</comment>
+  </data>
+  <data name="VaultRole_Owner" xml:space="preserve">
+    <value>Owner</value>
+  </data>
+  <data name="VaultRole_Admin" xml:space="preserve">
+    <value>Can manage</value>
+  </data>
+  <data name="VaultRole_Editor" xml:space="preserve">
+    <value>Can edit</value>
+  </data>
+  <data name="VaultRole_Member" xml:space="preserve">
+    <value>Can view</value>
+  </data>
+  <data name="VaultNoAccess" xml:space="preserve">
+    <value>No access</value>
+  </data>
+  <data name="VaultNotInIt" xml:space="preserve">
+    <value>You're not in it</value>
+  </data>
+  <data name="VaultPeopleCount_one" xml:space="preserve">
+    <value>{0:N0} person</value>
+  </data>
+  <data name="VaultPeopleCount_other" xml:space="preserve">
+    <value>{0:N0} people</value>
+  </data>
+  <data name="VaultGone" xml:space="preserve">
+    <value>This vault isn't there anymore, or you're no longer in it.</value>
+  </data>
+  <data name="VaultLoading" xml:space="preserve">
+    <value>Loading vault</value>
+  </data>
+  <data name="VaultsOf" xml:space="preserve">
+    <value>Vaults of {0}</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="VaultsHeading" xml:space="preserve">
+    <value>Vaults</value>
+  </data>
+  <data name="TeamKeysHeading" xml:space="preserve">
+    <value>Keys</value>
+  </data>
+  <data name="SyncTeamKeysWithVaults" xml:space="preserve">
+    <value>Your words, your vaults, and each team's key, members and encryption</value>
+  </data>
+  <data name="VaultsFailed" xml:space="preserve">
+    <value>Couldn't read the vaults of {0}</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="VaultOfTeam" xml:space="preserve">
+    <value>A vault of {0}</value>
+    <comment>{0} is the team. Below the vault's name.</comment>
+  </data>
+  <data name="VaultBackText.Text" xml:space="preserve">
+    <value>Team keys</value>
+    <comment>Goes back to the page of that name.</comment>
+  </data>
+  <data name="VaultBackButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Back to the Team keys page</value>
+  </data>
+  <data name="VaultNotInItNote" xml:space="preserve">
+    <value>You're not in this vault, so you can't open it or change it. You see its name and people because you're an admin of {0}. Someone with “Can manage” in it can add you.</value>
+    <comment>{0} is the team. “Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultNoSeatNote" xml:space="preserve">
+    <value>You have no seat in {0}, so this vault is closed to you. The team's owner gives seats in the web portal.</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="VaultPausedNote" xml:space="preserve">
+    <value>The team's plan or the server's license no longer covers changes. Until it's renewed, nobody can add people here, change what they can do or rename the vault. You can still remove people.</value>
+  </data>
+  <data name="VaultPeopleHeading" xml:space="preserve">
+    <value>People</value>
+  </data>
+  <data name="VaultAddCard" xml:space="preserve">
+    <value>Add people</value>
+  </data>
+  <data name="VaultPermissionsCard" xml:space="preserve">
+    <value>Permissions</value>
+  </data>
+  <data name="VaultAddButton" xml:space="preserve">
+    <value>Add...</value>
+  </data>
+  <data name="VaultSettingsHeading" xml:space="preserve">
+    <value>This vault</value>
+  </data>
+  <data name="VaultRenameCard" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="VaultRenameButton" xml:space="preserve">
+    <value>Rename...</value>
+  </data>
+  <data name="VaultLeaveCard" xml:space="preserve">
+    <value>Leave this vault</value>
+  </data>
+  <data name="VaultLeaveButton" xml:space="preserve">
+    <value>Leave...</value>
+  </data>
+  <data name="VaultDeleteCard" xml:space="preserve">
+    <value>Delete this vault</value>
+  </data>
+  <data name="VaultDeleteButton" xml:space="preserve">
+    <value>Delete...</value>
+  </data>
+  <data name="VaultPermissionFor" xml:space="preserve">
+    <value>Permission for {0}, {1}</value>
+    <comment>{0} is a person, {1} what they may do, such as Can edit. Read aloud for a menu button.</comment>
+  </data>
+  <data name="VaultRemoveFromVault" xml:space="preserve">
+    <value>Remove from vault...</value>
+  </data>
+  <data name="VaultRemoveButton" xml:space="preserve">
+    <value>Remove...</value>
+  </data>
+  <data name="VaultRemoveName" xml:space="preserve">
+    <value>Remove {0} from this vault</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultPermissionsNote" xml:space="preserve">
+    <value>People who can view can also connect and see saved passwords. To keep a database read-only, use a read-only database user.</value>
+  </data>
+  <data name="VaultFirstNote" xml:space="preserve">
+    <value>Whoever joins the team is in this vault, its first. Everyone here has their role in the team, which changes in the web portal.</value>
+  </data>
+  <data name="VaultUnnamedNote" xml:space="preserve">
+    <value>TablePro couldn't read everyone's name. An older server tells names only to the team's owner and admins. The letters tell people apart.</value>
+  </data>
+  <data name="VaultPerson_NoSeat" xml:space="preserve">
+    <value>No seat in {0}, so the vault is closed to them. With a seat they have “{1}” again.</value>
+    <comment>{0} is the team, {1} what they may do, such as Can edit.</comment>
+  </data>
+  <data name="VaultPerson_NoSeatYou" xml:space="preserve">
+    <value>No seat in {0}, so the vault is closed to you. With a seat you have “{1}” again.</value>
+    <comment>{0} is the team, {1} what you may do, such as Can edit.</comment>
+  </data>
+  <data name="VaultPerson_NoKeys" xml:space="preserve">
+    <value>Hasn't set up their keys</value>
+  </data>
+  <data name="VaultPerson_NoKeysYou" xml:space="preserve">
+    <value>You haven't set up your keys</value>
+  </data>
+  <data name="VaultPerson_Unconfirmed" xml:space="preserve">
+    <value>Can't open it until someone confirms them</value>
+  </data>
+  <data name="VaultPerson_UnconfirmedYou" xml:space="preserve">
+    <value>You can't open it until someone confirms you</value>
+  </data>
+  <data name="VaultKeyAct_CreateKey" xml:space="preserve">
+    <value>Create key</value>
+  </data>
+  <data name="VaultKeyAct_CompareWords" xml:space="preserve">
+    <value>Compare words...</value>
+  </data>
+  <data name="VaultKeyAct_ShowMyWords" xml:space="preserve">
+    <value>Show my words...</value>
+  </data>
+  <data name="VaultKeyAct_CheckAgain" xml:space="preserve">
+    <value>Check again</value>
+  </data>
+  <data name="VaultKeyAct_CompareRestart" xml:space="preserve">
+    <value>Compare words...</value>
+  </data>
+  <data name="VaultKeyAct_ChangeWithoutThem" xml:space="preserve">
+    <value>Change key without them...</value>
+  </data>
+  <data name="VaultKey_Reading" xml:space="preserve">
+    <value>This computer is still reading this vault's key.</value>
+  </data>
+  <data name="VaultKey_NoKeyYou" xml:space="preserve">
+    <value>This vault has no key yet. Nobody can share anything in it until you create the key.</value>
+  </data>
+  <data name="VaultKey_NoKey" xml:space="preserve">
+    <value>This vault has no key yet. Nobody can share anything in it until {0} creates the key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultKey_StartsNextSync" xml:space="preserve">
+    <value>This computer creates the vault's key the next time it syncs.</value>
+  </data>
+  <data name="VaultKey_CompareOwner" xml:space="preserve">
+    <value>{0} owns the team and opens every vault. Once you compare their words, this computer creates the vault's key. Nobody can share anything in it before that.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultKey_OwnerKeysChanged" xml:space="preserve">
+    <value>{0} owns the team, and their keys changed. Compare their words before this computer creates the vault's key.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultKey_OwnerWordsDiffer" xml:space="preserve">
+    <value>{0} owns the team, and their words or keys didn't match on one of your devices. Compare them again before this computer creates the vault's key.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultKey_OwnerKeys" xml:space="preserve">
+    <value>This computer can't create the vault's key yet. It waits for the newest keys of {0}, which the server or their TablePro sends.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultKey_Closed" xml:space="preserve">
+    <value>You can't open this vault yet.</value>
+  </data>
+  <data name="VaultKey_KeysChanged" xml:space="preserve">
+    <value>The keys of {0} changed. Compare their words before this computer uses the vault's newest key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultKey_WordsDiffer" xml:space="preserve">
+    <value>The words or keys of {0} didn't match on one of your devices. Compare them again before this computer uses the vault's newest key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultKey_NewestWaits" xml:space="preserve">
+    <value>Until then you don't see what others change in it, and your own changes wait on this computer. Nothing is lost.</value>
+  </data>
+  <data name="VaultPersonGone_Vault" xml:space="preserve">
+    <value>{0} is no longer in this vault. Comparing their words doesn't give them its key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultPersonGone_Team" xml:space="preserve">
+    <value>{0} is no longer in the team. Comparing their words doesn't give them any key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultKey_Refused" xml:space="preserve">
+    <value>This computer doesn't use the vault's key, because nobody whose keys it can check stands behind it.</value>
+  </data>
+  <data name="VaultKey_NewcomersWait" xml:space="preserve">
+    <value>You can open this vault, but someone you add may not be able to yet.</value>
+  </data>
+  <data name="VaultKey_Stopped" xml:space="preserve">
+    <value>This computer stopped using this vault's key.</value>
+  </data>
+  <data name="VaultKey_FirstNoKeyYou" xml:space="preserve">
+    <value>This vault has no key yet.</value>
+  </data>
+  <data name="VaultKey_FirstNoKey" xml:space="preserve">
+    <value>The owner hasn't made this vault's key yet.</value>
+  </data>
+  <data name="VaultKey_FirstClosed" xml:space="preserve">
+    <value>You can't open this vault yet. {0} under Settings &gt; Sync &gt; Team keys says what it needs.</value>
+    <comment>{0} is the team, which has a card there.</comment>
+  </data>
+  <data name="VaultKey_AwaitingConfirmation" xml:space="preserve">
+    <value>You can't open this vault yet. Someone with “Can manage” has to confirm you. Show them your words.</value>
+    <comment>“Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultKey_Ended" xml:space="preserve">
+    <value>This computer can't change this vault anymore, because the vault's key ended here. Share its items again in a new vault.</value>
+  </data>
+  <data name="VaultKey_UpdateNeeded" xml:space="preserve">
+    <value>Keys this vault uses may have been changed by a newer version of TablePro. Update TablePro on this computer. If it is already up to date, check again.</value>
+  </data>
+  <data name="VaultKey_StoppedCatchUp" xml:space="preserve">
+    <value>This computer stopped using this vault's key, because it couldn't check a newer one. Someone with “Can manage” who had the key before that has to confirm this computer again.</value>
+    <comment>“Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultKey_RestoreWait" xml:space="preserve">
+    <value>The server lost this vault's key when it was restored. This computer goes on once the computer that made the key opens TablePro online.</value>
+  </data>
+  <data name="VaultKey_RestartHeld" xml:space="preserve">
+    <value>This vault's key was started over. Compare the words of the person who did it before this computer uses it.</value>
+  </data>
+  <data name="VaultKey_RotationDue" xml:space="preserve">
+    <value>Changes to this vault are waiting. They go out once TablePro on a computer of someone in the vault finishes changing its key.</value>
+  </data>
+  <data name="VaultKey_RotationWaitsManager" xml:space="preserve">
+    <value>Changes to this vault are waiting. They go out once someone with “Can manage” finishes changing its key.</value>
+    <comment>“Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultKey_RotationWaitsConfirm" xml:space="preserve">
+    <value>Changes to this vault are waiting, because its key has to change. First confirm {0} again under People, or remove them.</value>
+    <comment>{0} is one person, or a list such as "Ana and Ben".</comment>
+  </data>
+  <data name="VaultKey_RotationWaitsUpdate" xml:space="preserve">
+    <value>Changes to this vault are waiting, because this version of TablePro can't read the newest keys of {0}. Update TablePro on this computer. If it is already up to date, change the vault's key without them.</value>
+    <comment>{0} is one person, or a list such as "Ana and Ben".</comment>
+  </data>
+  <data name="VaultEnd_OpensYours" xml:space="preserve">
+    <value>TablePro on another of your computers has to change the key. It may ask you something first.</value>
+  </data>
+  <data name="VaultEnd_Opens" xml:space="preserve">
+    <value>TablePro has to change the key on a computer of {0}. It may ask them something first.</value>
+    <comment>{0} is one person, or a list such as "Ana, Ben, or you".</comment>
+  </data>
+  <data name="VaultEnd_SettleAlert" xml:space="preserve">
+    <value>First compare the words of {0}, because their keys changed or didn't match.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultEnd_NeverMatchOwner" xml:space="preserve">
+    <value>If the words never match, they have to replace their recovery key, and you compare again.</value>
+  </data>
+  <data name="VaultEnd_NeverMatchRemove" xml:space="preserve">
+    <value>If the words never match, remove them from the vault.</value>
+  </data>
+  <data name="VaultEnd_NeverMatchManager" xml:space="preserve">
+    <value>If the words never match, someone with “Can manage” has to remove them from the vault.</value>
+    <comment>“Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultEnd_ConfirmFirst" xml:space="preserve">
+    <value>Confirm {0} under People, even if they could open it before. Then this computer changes the key.</value>
+    <comment>{0} is one person, or a list such as "Ana and Ben".</comment>
+  </data>
+  <data name="VaultEnd_YouSetUpKeys" xml:space="preserve">
+    <value>Set up your keys under Settings &gt; Sync &gt; End-to-end encryption. Then you have to be confirmed by {0}.</value>
+    <comment>{0} is one person, or a list such as "Ana, Ben, or you".</comment>
+  </data>
+  <data name="VaultEnd_OwnerSetsUpKeys" xml:space="preserve">
+    <value>{0} owns the team and hasn't set up their keys. After that they have to be confirmed by {1}.</value>
+    <comment>{0} is the team's owner, {1} one person, or a list such as "Ana, Ben, or you".</comment>
+  </data>
+  <data name="VaultEnd_ConfirmsYou" xml:space="preserve">
+    <value>You have to be confirmed by {0}. Show them your words.</value>
+    <comment>{0} is one person, or a list such as "Ana, Ben, or you".</comment>
+  </data>
+  <data name="VaultEnd_YouConfirm" xml:space="preserve">
+    <value>Compare the words of {0} and confirm them.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultEnd_Confirms" xml:space="preserve">
+    <value>{0} has to be confirmed by {1}.</value>
+    <comment>{0} is a person, {1} one person, or a list such as "Ana or Ben".</comment>
+  </data>
+  <data name="VaultEnd_YouMakeAdmin" xml:space="preserve">
+    <value>The people who have its key can't confirm anyone. Give “Can manage” to {0} under People.</value>
+    <comment>{0} is one person, or a list such as "Ana, Ben, or you". “Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultEnd_OwnerMakesAdmin" xml:space="preserve">
+    <value>The people who have its key can't confirm anyone. {0} has to give “Can manage” to {1}.</value>
+    <comment>{0} is the team's owner, {1} one person, or a list such as "Ana, Ben, or you". “Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultEnd_YouCompare" xml:space="preserve">
+    <value>Compare the words of {0} first.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultEnd_OwnerComparesYou" xml:space="preserve">
+    <value>{0} has to compare words with you. Show them yours.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultEnd_OwnerCompares" xml:space="preserve">
+    <value>{0} has to compare words with {1}.</value>
+    <comment>{0} is the team's owner, {1} another person.</comment>
+  </data>
+  <data name="VaultEnd_OpenOnYours" xml:space="preserve">
+    <value>Another of your computers may have the key, so open TablePro there first.</value>
+  </data>
+  <data name="VaultEnd_YouCompareHolder" xml:space="preserve">
+    <value>TablePro has to sync twice on {0}. Then you can compare words with someone who has the key.</value>
+    <comment>{0} is such as "a computer of Ana".</comment>
+  </data>
+  <data name="VaultEnd_OwnerComparesHolder" xml:space="preserve">
+    <value>TablePro has to sync twice on {0}. Then {1} can compare words with someone who has the key.</value>
+    <comment>{0} is such as "a computer of Ana", {1} the team's owner.</comment>
+  </data>
+  <data name="VaultComputers_Theirs" xml:space="preserve">
+    <value>a computer of {0}</value>
+    <comment>Follows "sync twice on". {0} is one person, or a list such as "Ana, Ben, or you".</comment>
+  </data>
+  <data name="VaultComputers_YoursFirst" xml:space="preserve">
+    <value>another of your computers or a computer of {0}</value>
+    <comment>Follows "sync twice on". {0} is one person, or a list such as "Ana, Ben, or you".</comment>
+  </data>
+  <data name="VaultComputers_YoursLast" xml:space="preserve">
+    <value>a computer of {0} or another of yours</value>
+    <comment>Follows "sync twice on". {0} is one person, or a list such as "Ana, Ben, or you".</comment>
+  </data>
+  <data name="VaultEnd_YouAddBack" xml:space="preserve">
+    <value>Add {0} to this vault again with “Can manage”. If that account is gone, nobody can open what is in the vault, and you can only delete it.</value>
+    <comment>{0} is a person's name. “Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultEnd_OwnerAddsBack" xml:space="preserve">
+    <value>{0} has to add {1} to this vault again with “Can manage”.</value>
+    <comment>{0} is the team's owner, {1} another person. “Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultEnd_YouLostKey" xml:space="preserve">
+    <value>TablePro knows nobody who still has its key, so nobody can open what is in it. You can only delete the vault.</value>
+  </data>
+  <data name="VaultEnd_KeyLost" xml:space="preserve">
+    <value>TablePro knows nobody who still has its key, so nobody can open what is in it. {0} can only delete the vault.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultElse_YouAddBack" xml:space="preserve">
+    <value>If their TablePro can't open the vault either, add {0} to it again with “Can manage”.</value>
+    <comment>{0} is a person's name. “Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultElse_OwnerAddsBack" xml:space="preserve">
+    <value>If their TablePro can't open the vault either, {0} has to add {1} to it again with “Can manage”.</value>
+    <comment>{0} is the team's owner, {1} another person. “Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultElse_YouDeleteYours" xml:space="preserve">
+    <value>If none of your computers can open the vault, you can only delete it.</value>
+  </data>
+  <data name="VaultElse_OwnerDeletesYours" xml:space="preserve">
+    <value>If none of your computers can open the vault, {0} can only delete it.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultElse_YouDeleteAll" xml:space="preserve">
+    <value>If none of their computers or yours can open the vault, you can only delete it.</value>
+  </data>
+  <data name="VaultElse_OwnerDeletesAll" xml:space="preserve">
+    <value>If none of their computers or yours can open the vault, {0} can only delete it.</value>
+    <comment>{0} is the team's owner.</comment>
+  </data>
+  <data name="VaultElse_CheckAllFirst" xml:space="preserve">
+    <value>One of these computers could open it before, so check them all first.</value>
+  </data>
+  <data name="VaultFailed_Renaming" xml:space="preserve">
+    <value>Couldn't rename {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultFailed_ChangingRole" xml:space="preserve">
+    <value>Couldn't change what {0} can do</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultFailed_Removing" xml:space="preserve">
+    <value>Couldn't remove {0}</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultFailed_Leaving" xml:space="preserve">
+    <value>Couldn't leave {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultFailed_Deleting" xml:space="preserve">
+    <value>Couldn't delete {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultFailed_CreatingKey" xml:space="preserve">
+    <value>Couldn't create the key of {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultError_PersonNeedsSeat" xml:space="preserve">
+    <value>{0} has no seat in the team. The team's owner gives seats in the web portal.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultError_RoleChanged" xml:space="preserve">
+    <value>The role of {0} in the team changed just now. Try again.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultError_NoChanges" xml:space="preserve">
+    <value>The team's plan takes no changes to vaults right now. Nothing in them is lost.</value>
+  </data>
+  <data name="VaultError_Name" xml:space="preserve">
+    <value>A name has 1 to 100 characters.</value>
+  </data>
+  <data name="VaultAddTitle" xml:space="preserve">
+    <value>Add people to {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultAddMessage" xml:space="preserve">
+    <value>They get what is in the vault now and what comes later. Someone new to the team is invited in the web portal first.</value>
+  </data>
+  <data name="VaultAddConfirm" xml:space="preserve">
+    <value>Add</value>
+  </data>
+  <data name="VaultAddPerson" xml:space="preserve">
+    <value>Add person</value>
+  </data>
+  <data name="VaultAddEveryone" xml:space="preserve">
+    <value>Everyone in {0}</value>
+    <comment>{0} is the team.</comment>
+  </data>
+  <data name="VaultNobodyToAdd" xml:space="preserve">
+    <value>There's nobody else with a seat in the team to add.</value>
+  </data>
+  <data name="VaultPeopleUnread" xml:space="preserve">
+    <value>TablePro couldn't read who is in the team, so someone may be missing here. An older server tells that only to the team's owner and admins.</value>
+  </data>
+  <data name="VaultDraftPermission" xml:space="preserve">
+    <value>Permission for {0}</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultDraftRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="VaultDraftRemoveName" xml:space="preserve">
+    <value>Remove {0}</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultWorking" xml:space="preserve">
+    <value>Working...</value>
+  </data>
+  <data name="VaultRenameTitle" xml:space="preserve">
+    <value>Rename {0}</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultNameHeader" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="VaultRenameConfirm" xml:space="preserve">
+    <value>Rename</value>
+  </data>
+  <data name="VaultNameNote" xml:space="preserve">
+    <value>The server can read the name, but nothing in the vault.</value>
+  </data>
+  <data name="VaultRemoveTitle" xml:space="preserve">
+    <value>Remove {0} from {1}?</value>
+    <comment>{0} is a person, {1} the vault.</comment>
+  </data>
+  <data name="VaultRemoveMessage" xml:space="preserve">
+    <value>{0}'s devices drop the vault at their next sync. Until its key has changed, they may still read what's new in it. Change the passwords they could see: this page lists them next.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultRemoveRisk" xml:space="preserve">
+    <value>This computer doesn't have this vault's key. If {0} is the last person who has it, everything in the vault is lost for everyone: its connections, queries and saved passwords. Nobody can bring it back.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultRemoveConfirmFirst" xml:space="preserve">
+    <value>{0} can still confirm you. Get the key that way first, then remove {1}.</value>
+    <comment>{0} is one person, or a list such as "Ana or Ben", {1} the person to remove.</comment>
+  </data>
+  <data name="VaultRemoveNobodyConfirms" xml:space="preserve">
+    <value>TablePro knows nobody who can still confirm you.</value>
+  </data>
+  <data name="VaultRemoveConfirm" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="VaultLeaveTitle" xml:space="preserve">
+    <value>Leave {0}?</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultLeaveOnlyHolder" xml:space="preserve">
+    <value>You're the only person who has the vault's key. If you leave, nobody can ever open its connections, queries and saved passwords again.</value>
+  </data>
+  <data name="VaultLeaveMessage" xml:space="preserve">
+    <value>Its connections, queries and saved passwords leave your lists now, and your other devices at their next sync.</value>
+  </data>
+  <data name="VaultLeaveBack" xml:space="preserve">
+    <value>Someone with “Can manage” has to add you again.</value>
+    <comment>“Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultLeaveConfirm" xml:space="preserve">
+    <value>Leave</value>
+  </data>
+  <data name="VaultUnsentStays_one" xml:space="preserve">
+    <value>{0:N0} change you made here wasn't sent. It stays on this computer with its copy of the vault until you discard it under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="VaultUnsentStays_other" xml:space="preserve">
+    <value>{0:N0} changes you made here weren't sent. They stay on this computer with its copy of the vault until you discard them under Settings &gt; Sync &gt; Team keys.</value>
+  </data>
+  <data name="VaultDeleteTitle" xml:space="preserve">
+    <value>Delete {0}?</value>
+    <comment>{0} is the vault.</comment>
+  </data>
+  <data name="VaultDeleteMessage" xml:space="preserve">
+    <value>Its connections, queries and saved passwords are deleted for everyone in it, and go from their devices once those sync. Nobody can restore them. The databases stay, and so do the connections and queries in each person's own lists.</value>
+  </data>
+  <data name="VaultDeleteUnusedMessage" xml:space="preserve">
+    <value>Nothing was shared in it yet. It goes for everyone in it, and nobody can restore it.</value>
+  </data>
+  <data name="VaultDeleteType" xml:space="preserve">
+    <value>To delete it, type {0}</value>
+    <comment>{0} is the vault's name.</comment>
+  </data>
+  <data name="VaultDeleteConfirm" xml:space="preserve">
+    <value>Delete</value>
+  </data>
+  <data name="VaultChangeWithoutTitle" xml:space="preserve">
+    <value>Change the key without {0}?</value>
+    <comment>{0} is one person, or a list such as "Ana and Ben".</comment>
+  </data>
+  <data name="VaultChangeWithoutMessage" xml:space="preserve">
+    <value>They can't open this vault after this until someone with “Can manage” confirms them again, which may take a newer version of TablePro. Everyone else who is confirmed gets the new key.</value>
+    <comment>“Can manage” is what a person may do in a vault.</comment>
+  </data>
+  <data name="VaultChangeKeyButton" xml:space="preserve">
+    <value>Change key</value>
+  </data>
+  <data name="VaultReconfirmMessage" xml:space="preserve">
+    <value>Confirming it again changes the vault's key. Everyone who is confirmed gets the new one, that device included.</value>
+  </data>
+  <data name="VaultConfirmOpens" xml:space="preserve">
+    <value>Once confirmed, {0} can open everything in this vault, passwords included.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultKeyChangeShares" xml:space="preserve">
+    <value>Accepting also shares the vault's key with their new keys.</value>
+  </data>
+  <data name="VaultHeldRestartTitle" xml:space="preserve">
+    <value>The vault's key was started over</value>
+  </data>
+  <data name="VaultHeldRestartMessage" xml:space="preserve">
+    <value>Ask {0} to read their six words. Until the words match and you accept, this computer doesn't use the new key of {1}.</value>
+    <comment>{0} is a person, {1} the vault.</comment>
+  </data>
+  <data name="VaultHeldRestartBy" xml:space="preserve">
+    <value>{0} started the vault's key over. Compare their words before this computer uses it.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultHeldRestartStranger" xml:space="preserve">
+    <value>Someone who isn't in this vault started its key over. Don't accept it unless the team's owner tells you why.</value>
+  </data>
+  <data name="VaultKeyNotice_Restarted" xml:space="preserve">
+    <value>The vault's key was started over.</value>
+  </data>
+  <data name="VaultKeyNotice_SupersededWrap" xml:space="preserve">
+    <value>Someone's device sent the vault's key to your old keys, so TablePro shared your current keys with the vault again. The server may have kept your key change from that person.</value>
+  </data>
+  <data name="VaultToRotateTitle" xml:space="preserve">
+    <value>Passwords to change</value>
+  </data>
+  <data name="VaultToRotateExplain" xml:space="preserve">
+    <value>Someone who is no longer in this vault could read these. Change them on the database servers, then save the new ones in the vault's connections.</value>
+  </data>
+  <data name="VaultKeptTitle" xml:space="preserve">
+    <value>Changes not sent to {0}</value>
+    <comment>{0} is a vault or a team.</comment>
+  </data>
+  <data name="VaultKeptTitleUnnamed" xml:space="preserve">
+    <value>Changes that weren't sent</value>
+  </data>
+  <data name="VaultKeptMessage" xml:space="preserve">
+    <value>You no longer have access, so these can't be sent. If someone adds you again, they're sent. This computer keeps them with its copy of what was shared until you discard them.</value>
+  </data>
+  <data name="VaultKeptConnections" xml:space="preserve">
+    <value>Changes to connections and their passwords can't be copied.</value>
+  </data>
+  <data name="VaultKeptDeleted" xml:space="preserve">
+    <value>{0}, deleted</value>
+    <comment>{0} is a kind of item, such as Query.</comment>
+  </data>
+  <data name="VaultKeptUnnamed" xml:space="preserve">
+    <value>Unnamed item</value>
+  </data>
+  <data name="VaultKeptCopy" xml:space="preserve">
+    <value>Copy to My Queries</value>
+  </data>
+  <data name="VaultKeptCopied" xml:space="preserve">
+    <value>Copied to My Queries</value>
+  </data>
+  <data name="VaultKeptDiscardTitle_one" xml:space="preserve">
+    <value>Discard {0:N0} change?</value>
+  </data>
+  <data name="VaultKeptDiscardTitle_other" xml:space="preserve">
+    <value>Discard {0:N0} changes?</value>
+  </data>
+  <data name="VaultKeptDiscardAll" xml:space="preserve">
+    <value>Nobody else has these changes, and they can't be brought back.</value>
+  </data>
+  <data name="VaultKeptDiscardCopied" xml:space="preserve">
+    <value>The copies in My Queries stay.</value>
+  </data>
+  <data name="VaultKeptDiscardRest" xml:space="preserve">
+    <value>The copies in My Queries stay. Nobody else has the other changes, and they can't be brought back.</value>
+  </data>
+  <data name="VaultKeptCopyFailed" xml:space="preserve">
+    <value>Couldn't copy to My Queries</value>
+  </data>
+  <data name="VaultKeptDiscardFailed" xml:space="preserve">
+    <value>Couldn't discard the changes</value>
+  </data>
+  <data name="VaultKeptKind_Connection" xml:space="preserve">
+    <value>Connection</value>
+  </data>
+  <data name="VaultKeptKind_Folder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="VaultKeptKind_Query" xml:space="preserve">
+    <value>Query</value>
   </data>
   <data name="VaultNoticeTitle_Closed" xml:space="preserve">
     <value>You can't open this vault yet</value>
