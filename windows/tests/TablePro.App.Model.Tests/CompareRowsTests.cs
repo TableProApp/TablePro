@@ -64,5 +64,5 @@ public sealed class CompareRowsTests
         []);
 
     private static SyncStep Step(string table, SyncAction action, params DestructiveChange[] destructive) =>
-        new(new TableName("target", table), action, ["SELECT 1"], destructive, 1);
+        new(new TableName("target", table), action, "SELECT 1;", destructive, 1);
 }

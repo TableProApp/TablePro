@@ -61477,7 +61477,7 @@ class FfiConverterTypeSyncStatusInfo: FfiConverterRustBuffer<SyncStatusInfo> {
 internal record SyncStepInfo (
     TableName Table, 
     SyncActionTag Action, 
-    string[] Statements, 
+    string Script, 
     DestructiveChangeTag[] Destructive, 
     ulong Operations
 ) {
@@ -61490,7 +61490,7 @@ class FfiConverterTypeSyncStepInfo: FfiConverterRustBuffer<SyncStepInfo> {
         return new SyncStepInfo(
             Table: FfiConverterTypeTableName.INSTANCE.Read(stream),
             Action: FfiConverterTypeSyncActionTag.INSTANCE.Read(stream),
-            Statements: FfiConverterSequenceString.INSTANCE.Read(stream),
+            Script: FfiConverterString.INSTANCE.Read(stream),
             Destructive: FfiConverterSequenceTypeDestructiveChangeTag.INSTANCE.Read(stream),
             Operations: FfiConverterUInt64.INSTANCE.Read(stream)
         );
@@ -61500,7 +61500,7 @@ class FfiConverterTypeSyncStepInfo: FfiConverterRustBuffer<SyncStepInfo> {
         return 0
             + FfiConverterTypeTableName.INSTANCE.AllocationSize(value.Table)
             + FfiConverterTypeSyncActionTag.INSTANCE.AllocationSize(value.Action)
-            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Statements)
+            + FfiConverterString.INSTANCE.AllocationSize(value.Script)
             + FfiConverterSequenceTypeDestructiveChangeTag.INSTANCE.AllocationSize(value.Destructive)
             + FfiConverterUInt64.INSTANCE.AllocationSize(value.Operations);
     }
@@ -61508,7 +61508,7 @@ class FfiConverterTypeSyncStepInfo: FfiConverterRustBuffer<SyncStepInfo> {
     public override void Write(SyncStepInfo value, BigEndianStream stream) {
             FfiConverterTypeTableName.INSTANCE.Write(value.Table, stream);
             FfiConverterTypeSyncActionTag.INSTANCE.Write(value.Action, stream);
-            FfiConverterSequenceString.INSTANCE.Write(value.Statements, stream);
+            FfiConverterString.INSTANCE.Write(value.Script, stream);
             FfiConverterSequenceTypeDestructiveChangeTag.INSTANCE.Write(value.Destructive, stream);
             FfiConverterUInt64.INSTANCE.Write(value.Operations, stream);
     }
