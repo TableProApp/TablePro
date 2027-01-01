@@ -146,7 +146,6 @@ fn a_step_says_which_table_goes() {
         action: SyncAction::Drop,
         table,
         plan,
-        drops_a_parent: false,
     };
 
     let info = SyncStepInfo::from(&step);

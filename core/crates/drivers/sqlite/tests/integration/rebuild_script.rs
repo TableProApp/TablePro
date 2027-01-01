@@ -352,29 +352,49 @@ async fn rows_that_broke_a_key_before_do_not_stop_the_script() {
     connection.close().await.unwrap();
 }
 
-/// SQLite does it on a full disk or an interrupt. What follows has no
-/// transaction of its own.
+/// A statement that writes does it on a full disk or an interrupt, never
+/// a SAVEPOINT. What follows has no transaction of its own, and where someone had opened one before, the
+/// table of notes is gone too.
 #[tokio::test]
-async fn a_rollback_by_sqlite_itself_during_the_copy_loses_nothing() {
-    let file = filled("SELECT 1").await;
-    let before = contents(&file).await;
-    let connection = file.open().await;
+async fn a_rollback_by_sqlite_itself_anywhere_loses_nothing() {
+    let changed = filled("SELECT 1").await;
+    let before = contents(&changed).await;
+    let connection = changed.open().await;
     let dialect = connection.dialect();
-    let plan = planned(connection.as_ref(), dialect.ddl().unwrap(), retype).await;
-    let mut script = plan.script_statements();
-    let copy = script
-        .iter()
-        .position(|sql| sql.starts_with("INSERT OR ABORT"))
-        .unwrap();
-    script.insert(copy + 1, "ROLLBACK".to_owned());
+    let script = planned(connection.as_ref(), dialect.ddl().unwrap(), retype)
+        .await
+        .script_statements();
     let session = editor(connection.as_ref()).await;
-
-    assert!(run_script(session.as_ref(), &script, false).await > 0);
-
-    assert!(foreign_keys_on(session.as_ref()).await);
+    assert_eq!(run_script(session.as_ref(), &script, true).await, 0);
     session.close().await;
     connection.close().await.unwrap();
-    assert_eq!(contents(&file).await, before);
+    let made = contents(&changed).await;
+    assert_ne!(made, before);
+
+    let commit = script.iter().position(|sql| sql == "COMMIT").unwrap();
+    let writes = (0..commit).filter(|at| !script[*at].starts_with("SAVEPOINT"));
+    for (at, opened_before) in writes.flat_map(|at| [(at, true), (at, false)]) {
+        let file = filled("SELECT 1").await;
+        let connection = file.open().await;
+        let session = editor(connection.as_ref()).await;
+        if opened_before {
+            run(session.as_ref(), "BEGIN").await;
+        }
+
+        run_script(session.as_ref(), &script[..at], false).await;
+        run(session.as_ref(), "ROLLBACK").await;
+        run_script(session.as_ref(), &script[at + 1..], false).await;
+
+        assert!(foreign_keys_on(session.as_ref()).await);
+        session.close().await;
+        connection.close().await.unwrap();
+        let after = contents(&file).await;
+        assert!(
+            after == before || after == made,
+            "at {}, in an open transaction: {opened_before}: {after:?}",
+            script[at]
+        );
+    }
 }
 
 #[tokio::test]
@@ -458,4 +478,28 @@ async fn where_no_transaction_lasts_the_script_deletes_nothing_by_itself() {
         connection.close().await.unwrap();
         assert_eq!(contents(&file).await, before, "{case}");
     }
+}
+
+/// The copy that the first run left has the right number of rows, so the
+/// second one has to show that it is not new.
+#[tokio::test]
+async fn where_no_transaction_lasts_a_second_run_shows_the_old_copy() {
+    let file = filled("SELECT 1").await;
+    let connection = file.open().await;
+    let libsql = SqliteDialect::libsql_server(SqliteVersion::new(3, 45, 0));
+    let script = planned(connection.as_ref(), &libsql, retype).await.script_statements();
+    let name_free = script.iter().find(|sql| sql.contains("SELECT count(*), 0")).unwrap();
+    assert_eq!(
+        query(connection.as_ref(), name_free).await.rows,
+        [[Value::Int(0), Value::Int(0)]]
+    );
+
+    let session = editor(connection.as_ref()).await;
+    run_script(session.as_ref(), &script, false).await;
+    session.close().await;
+
+    assert_eq!(
+        query(connection.as_ref(), name_free).await.rows,
+        [[Value::Int(1), Value::Int(0)]]
+    );
 }

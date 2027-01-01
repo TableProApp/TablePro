@@ -13,10 +13,14 @@
 //! each one then opens a transaction again, and the notes are in a
 //! temporary table made before the BEGIN, which outlives the rollback.
 
+use super::ddl_plan::ended;
 use super::{DdlPlan, DdlPrecondition, RebuildKeyCheck, RebuildScript, ScriptGuard};
-use crate::schema_diff::SyncStep;
+use crate::schema_diff::{SyncAction, SyncStep};
 
 const CHECK_TABLE: &str = "temp.tablepro_rebuild_check";
+
+const CHECK_COLUMNS: &str = "(\n  found INTEGER NOT NULL,\n  expected INTEGER NOT NULL,\n  \
+                             CONSTRAINT everything_was_undone CHECK (found = expected)\n)";
 
 const FOREIGN_KEYS_OFF: &str = "PRAGMA foreign_keys = OFF";
 const FOREIGN_KEYS_ON: &str = "PRAGMA foreign_keys = ON";
@@ -33,16 +37,12 @@ const STEPS_HEAD: &str = "\
 -- This server may not keep a transaction open between statements, so nothing undoes them.";
 
 const STEPS_DROP: &str = "\
--- Go on only if the counts in each row are the same. The rest deletes the old table with its rows,
+-- Go on only if the counts in each row are the same. What follows deletes the table with its rows,
 -- and can delete rows of other tables that point at it. Remove the dashes to run it.";
 
 const NO_SCRIPT: &str = "\
 -- Other tables, views or triggers need this table, so it can't be changed safely by hand on this server.
 -- Save the change in the app instead. These are the statements, to read:";
-
-const DROP_HELD: &str = "\
--- Other tables pointed at this one, and foreign keys stay on here, so dropping it can delete rows there.
--- Remove the dashes once nothing points at it.";
 
 const AFTER_HELD: &str = "\
 -- This counts on the change above, which is to be made by hand. Remove the dashes once that is done.";
@@ -54,7 +54,7 @@ const AFTER_HELD: &str = "\
 pub(crate) fn sync_statements(sync: &[SyncStep], guard: ScriptGuard) -> Vec<String> {
     let plans: Vec<&DdlPlan> = sync.iter().map(|step| &step.plan).collect();
     match guard {
-        ScriptGuard::StatementsAlone => steps(sync.iter().map(|step| (&step.plan, step.drops_a_parent))),
+        ScriptGuard::StatementsAlone => with_head(STEPS_HEAD, left_to_the_person(sync).concat()),
         ScriptGuard::ForeignKeysOff if is_noted(plans.iter().copied()) => noted(&plans),
         ScriptGuard::None | ScriptGuard::ForeignKeysOff | ScriptGuard::Transaction { .. } => plain(&plans),
     }
@@ -72,7 +72,7 @@ pub(crate) fn script_statements(plan: &DdlPlan) -> Vec<String> {
     match &plan.rebuild {
         None => plain(&[plan]),
         Some(rebuild) if rebuild.script.keeps_transaction => noted(&[plan]),
-        Some(_) => steps([(plan, false)]),
+        Some(_) => with_head(STEPS_HEAD, apart(plan, false, false)),
     }
 }
 
@@ -149,10 +149,7 @@ impl Notes {
         Self {
             statements: vec![
                 format!("{SCRIPT_HEAD}\nDROP TABLE IF EXISTS {CHECK_TABLE}"),
-                format!(
-                    "CREATE TABLE {CHECK_TABLE} (\n  found INTEGER NOT NULL,\n  expected INTEGER NOT NULL,\n  \
-                     CONSTRAINT everything_was_undone CHECK (found = expected)\n)"
-                ),
+                format!("CREATE TABLE {CHECK_TABLE} {CHECK_COLUMNS}"),
             ],
             noted: 0,
         }
@@ -171,6 +168,9 @@ impl Notes {
 
     fn finish(mut self) -> Vec<String> {
         let noted = self.noted;
+        // In a transaction someone opened before, a rollback by SQLite itself takes the table of notes along. Without it
+        // the check below could not fail, and COMMIT would keep what ran after the rollback.
+        self.run(&format!("CREATE TABLE IF NOT EXISTS {CHECK_TABLE} {CHECK_COLUMNS}"));
         self.run(&format!(
             "INSERT OR ROLLBACK INTO {CHECK_TABLE} SELECT count(*), {noted} FROM {CHECK_TABLE}"
         ));
@@ -193,17 +193,6 @@ fn probed(precondition: &DdlPrecondition) -> String {
     format!("SELECT ({}), {}", precondition.probe.sql(), precondition.rows)
 }
 
-/// SQLite raises an error of its own only in a trigger. An overflow is
-/// one that a SELECT can bring about.
-fn stopping(precondition: &DdlPrecondition) -> String {
-    format!(
-        "-- An integer overflow here means that another table points at the next one, so don't drop it: with foreign \
-         keys on,\n-- that can delete rows there.\nSELECT CASE WHEN ({}) <> {} THEN abs(-9223372036854775807 - 1) END",
-        precondition.probe.sql(),
-        precondition.rows
-    )
-}
-
 fn with_head(head: &str, mut script: Vec<String>) -> Vec<String> {
     if let Some(first) = script.first_mut() {
         *first = format!("{head}\n{first}");
@@ -211,49 +200,57 @@ fn with_head(head: &str, mut script: Vec<String>) -> Vec<String> {
     script
 }
 
-// No text is safe where each statement is a request of its own, so what deletes the rows is left for the person to run.
-fn steps<'a>(plans: impl IntoIterator<Item = (&'a DdlPlan, bool)>) -> Vec<String> {
-    let mut script = Vec::new();
+/// The statements of each step, where each one is a request of its own.
+fn left_to_the_person(sync: &[SyncStep]) -> Vec<Vec<String>> {
     let mut held = false;
-    for (plan, drops_a_parent) in plans {
-        // What comes next can need what a person has not done yet, such as the last key to a dropped table.
-        if held || drops_a_parent {
-            let reason = if drops_a_parent { DROP_HELD } else { AFTER_HELD };
-            script.push(format!("{reason}\n{}", dashed(&plan.sql().join(";\n"))));
-            held = true;
-            continue;
-        }
-        let Some(rebuild) = plan.rebuild.as_ref().map(|rebuild| &rebuild.script) else {
-            script.extend(plan.precondition.as_ref().map(stopping));
-            script.extend(plan.sql().into_iter().map(str::to_owned));
-            continue;
-        };
-        held = true;
-        // The table is made and filled before anything goes, so a failed copy leaves all that was there.
-        let sql = plan.sql();
-        if rebuild.needed_elsewhere {
-            script.push(format!("{NO_SCRIPT}\n{}", dashed(&sql.join("\n"))));
-            continue;
-        }
-        let (before, rest) = sql.split_at(rebuild.drop.min(sql.len()));
-        let (gone, filled) = before.split_at(rebuild.create.min(before.len()));
-        script.extend(plan.precondition.as_ref().map(probed));
-        script.extend(filled.iter().map(|sql| (*sql).to_owned()));
-        script.push(rebuild.rows.clone());
-        let left: Vec<String> = gone.iter().chain(rest).map(|sql| dashed(sql)).collect();
-        script.extend(left.iter().enumerate().map(|(at, sql)| match at {
-            0 => format!("{STEPS_DROP}\n{sql}"),
-            _ => sql.clone(),
-        }));
-    }
-    with_head(STEPS_HEAD, script)
+    sync.iter()
+        .map(|step| {
+            let drops = step.action == SyncAction::Drop;
+            let statements = apart(&step.plan, drops, held);
+            // What comes next can need what a person has not done yet, such as the last key to a dropped table.
+            held |= drops || step.plan.rebuild.is_some();
+            statements
+        })
+        .collect()
 }
 
-fn dashed(sql: &str) -> String {
-    sql.lines()
-        .map(|line| format!("-- {line}"))
-        .collect::<Vec<_>>()
-        .join("\n")
+// No text is safe where each statement is a request of its own, so what deletes rows is left for the person to run, and
+// so is everything once `held`.
+fn apart(plan: &DdlPlan, drops: bool, held: bool) -> Vec<String> {
+    let sql: Vec<String> = plan.sql().into_iter().map(str::to_owned).collect();
+    let counts = plan.precondition.as_ref().map(probed);
+    let (first, deletes) = match plan.rebuild.as_ref().map(|rebuild| &rebuild.script) {
+        Some(rebuild) if rebuild.needed_elsewhere => return dashed(NO_SCRIPT, &sql),
+        Some(rebuild) => {
+            // The table is made and filled before anything goes, so a failed copy leaves all that was there.
+            let (before, rest) = sql.split_at(rebuild.drop.min(sql.len()));
+            let (gone, filled) = before.split_at(rebuild.create.min(before.len()));
+            let first = counts
+                .into_iter()
+                // A copy that an earlier run left behind would have the right number of rows too.
+                .chain([rebuild.name_taken.clone()])
+                .chain(filled.iter().cloned())
+                .chain([rebuild.rows.clone()])
+                .collect();
+            (first, [gone, rest].concat())
+        }
+        None if drops => (counts.into_iter().collect(), sql),
+        None => (counts.into_iter().chain(sql).collect::<Vec<_>>(), Vec::new()),
+    };
+    let mut script = match held {
+        true => dashed(AFTER_HELD, &first),
+        false => first,
+    };
+    script.extend(dashed(STEPS_DROP, &deletes));
+    script
+}
+
+fn dashed(reason: &str, statements: &[String]) -> Vec<String> {
+    let dashed = statements.iter().map(|sql| {
+        let lines: Vec<String> = ended(sql).lines().map(|line| format!("-- {line}")).collect();
+        lines.join("\n")
+    });
+    with_head(reason, dashed.collect())
 }
 
 #[cfg(test)]
@@ -309,14 +306,13 @@ mod tests {
         }
     }
 
-    fn step(plan: DdlPlan) -> SyncStep {
+    fn step(action: SyncAction, plan: DdlPlan) -> SyncStep {
         let table = TableRef::unqualified("t");
         SyncStep {
             review: ChangeReview::create(&plan),
             table,
-            action: SyncAction::Drop,
+            action,
             plan,
-            drops_a_parent: false,
         }
     }
 
@@ -324,7 +320,10 @@ mod tests {
     fn a_rebuild_is_checked_last_by_what_the_script_wrote_down() {
         let plain = DdlPlan::from_sql(["CREATE TABLE u (a)".to_owned()]);
 
-        let script = sync_statements(&[step(rebuild(true)), step(plain)], ScriptGuard::ForeignKeysOff);
+        let script = sync_statements(
+            &[step(SyncAction::Alter, rebuild(true)), step(SyncAction::Create, plain)],
+            ScriptGuard::ForeignKeysOff,
+        );
 
         assert_eq!(script[0], format!("{SCRIPT_HEAD}\nDROP TABLE IF EXISTS {CHECK_TABLE}"));
         let note = |read: &str| format!("INSERT INTO {CHECK_TABLE} {read}");
@@ -360,6 +359,7 @@ mod tests {
                  (SELECT 5), 0",
             ),
             note("SELECT max(0, (SELECT 7) - (SELECT found FROM temp.tablepro_rebuild_check WHERE rowid = 4)), 0"),
+            format!("CREATE TABLE IF NOT EXISTS {CHECK_TABLE} {CHECK_COLUMNS}"),
             "INSERT OR ROLLBACK INTO temp.tablepro_rebuild_check SELECT count(*), 11 FROM temp.tablepro_rebuild_check"
                 .to_owned(),
             "COMMIT".to_owned(),
@@ -375,7 +375,7 @@ mod tests {
 
         assert_eq!(script_statements(&plan), ["DROP INDEX i"]);
         assert_eq!(
-            sync_statements(&[step(plan)], ScriptGuard::ForeignKeysOff),
+            sync_statements(&[step(SyncAction::Alter, plan)], ScriptGuard::ForeignKeysOff),
             ["DROP INDEX i"]
         );
     }
@@ -389,8 +389,8 @@ mod tests {
 
     #[test]
     fn a_dropped_table_brings_the_count_of_the_keys_that_point_at_it() {
-        let whole = sync_statements(&[step(dropped())], ScriptGuard::ForeignKeysOff);
-        let alone = sync_statements(&[step(dropped())], ScriptGuard::StatementsAlone);
+        let whole = sync_statements(&[step(SyncAction::Drop, dropped())], ScriptGuard::ForeignKeysOff);
+        let alone = sync_statements(&[step(SyncAction::Drop, dropped())], ScriptGuard::StatementsAlone);
 
         assert!(whole[0].starts_with(SCRIPT_HEAD));
         assert_eq!(
@@ -403,38 +403,42 @@ mod tests {
                 format!("INSERT INTO {CHECK_TABLE} {}", changed_since(3)),
             ]
         );
-        assert!(alone[0].ends_with("SELECT CASE WHEN (SELECT 7) <> 7 THEN abs(-9223372036854775807 - 1) END"));
-        assert_eq!(alone[1..], ["DROP TABLE parent"]);
+        assert_eq!(
+            alone,
+            [
+                format!("{STEPS_HEAD}\nSELECT (SELECT 7), 7"),
+                format!("{STEPS_DROP}\n-- DROP TABLE parent;")
+            ]
+        );
         assert!(!alone.concat().contains("PRAGMA"));
     }
 
     #[test]
     fn nothing_runs_after_a_change_that_is_left_to_the_person() {
-        let plain = DdlPlan::from_sql(["CREATE INDEX i ON t (b)".to_owned()]);
-        let sync = [step(rebuild(false)), step(dropped()), step(plain)];
+        let plain = DdlPlan::from_sql(["CREATE VIEW i AS SELECT 1 -- one".to_owned()]);
+        let sync = [
+            step(SyncAction::Drop, dropped()),
+            step(SyncAction::Alter, rebuild(false)),
+            step(SyncAction::Create, plain),
+        ];
 
         let script = sync_statements(&sync, ScriptGuard::StatementsAlone);
 
         assert_eq!(
-            script[script.len() - 2..],
+            script[2..],
             [
-                format!("{AFTER_HELD}\n-- DROP TABLE parent"),
-                format!("{AFTER_HELD}\n-- CREATE INDEX i ON t (b)")
+                format!("{AFTER_HELD}\n-- SELECT (SELECT 7), 7;"),
+                "-- SELECT 0, 0;".to_owned(),
+                "-- CREATE TABLE n (a);".to_owned(),
+                "-- INSERT INTO n SELECT a FROM t;".to_owned(),
+                "-- SELECT 1, 1;".to_owned(),
+                format!("{STEPS_DROP}\n-- DROP VIEW v;"),
+                "-- DROP TABLE t;".to_owned(),
+                "-- ALTER TABLE n RENAME TO t;".to_owned(),
+                "-- CREATE VIEW v AS\n-- SELECT 1;".to_owned(),
+                format!("{AFTER_HELD}\n-- CREATE VIEW i AS SELECT 1 -- one\n-- ;"),
             ]
         );
-    }
-
-    #[test]
-    fn a_table_others_point_at_is_not_dropped_where_foreign_keys_stay_on() {
-        let parent = SyncStep {
-            drops_a_parent: true,
-            ..step(dropped())
-        };
-
-        let script = sync_statements(&[step(dropped()), parent], ScriptGuard::StatementsAlone);
-
-        assert_eq!(script[1], "DROP TABLE parent");
-        assert_eq!(script[2..], [format!("{DROP_HELD}\n-- DROP TABLE parent")]);
     }
 
     #[test]
@@ -450,16 +454,17 @@ mod tests {
             runs,
             [
                 "SELECT (SELECT 7), 7",
+                "SELECT 0, 0",
                 "CREATE TABLE n (a)",
                 "INSERT INTO n SELECT a FROM t",
                 "SELECT 1, 1"
             ]
         );
         assert!(script[0].starts_with(STEPS_HEAD));
-        assert!(script[4].starts_with(STEPS_DROP) && script[4].ends_with("-- DROP VIEW v"));
+        assert!(script[5].starts_with(STEPS_DROP) && script[5].ends_with("-- DROP VIEW v;"));
         assert_eq!(
             script.last().map(String::as_str),
-            Some("-- CREATE VIEW v AS\n-- SELECT 1")
+            Some("-- CREATE VIEW v AS\n-- SELECT 1;")
         );
     }
 
@@ -478,6 +483,6 @@ mod tests {
                 .flat_map(|sql| sql.lines())
                 .all(|line| line.starts_with("--"))
         );
-        assert!(script[0].contains("-- DROP TABLE t"));
+        assert!(script.contains(&"-- DROP TABLE t;".to_owned()));
     }
 }

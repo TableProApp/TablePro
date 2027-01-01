@@ -259,7 +259,7 @@ const OWNED: [&str; 7] = [
     "CREATE TABLE owners (id INTEGER PRIMARY KEY)",
     "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner INTEGER REFERENCES owners (id) ON DELETE CASCADE)",
     "CREATE TABLE visits (id INTEGER PRIMARY KEY, pet INTEGER REFERENCES pets (id) ON DELETE CASCADE)",
-    "CREATE VIEW all_pets AS SELECT id FROM pets",
+    "CREATE VIEW all_pets AS SELECT id FROM pets -- every pet",
     "INSERT INTO owners VALUES (1)",
     "INSERT INTO pets VALUES (1, 1)",
     "INSERT INTO visits VALUES (1, 1)",
@@ -273,7 +273,7 @@ fn on_their_own() -> [SqliteDialect; 2] {
 /// D1 and a libSQL server keep foreign keys on, whatever a PRAGMA said
 /// before, so a DROP TABLE empties the tables that point at the table.
 #[tokio::test]
-async fn no_drop_where_foreign_keys_stay_on_empties_a_table_that_points_at_it() {
+async fn nothing_is_dropped_where_foreign_keys_stay_on() {
     let without_key = [
         "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner INTEGER)",
         OWNED[2],
@@ -296,21 +296,21 @@ async fn no_drop_where_foreign_keys_stay_on_empties_a_table_that_points_at_it() 
             run_apart(session.as_ref(), &script).await;
 
             session.close().await;
-            let live: Vec<&str> = script.lines().filter(|line| line.starts_with("DROP TABLE")).collect();
-            assert!(live.iter().all(|line| line.contains("visits")), "{script}");
+            assert!(script.contains("\n-- DROP TABLE"), "{script}");
+            assert!(!script.contains("\nDROP TABLE"), "{script}");
             assert!(!script.contains("PRAGMA"), "{script}");
-            let pets = query(target.as_ref(), "SELECT count(*) FROM pets").await.rows;
-            assert_eq!(pets, [[Value::Int(1)]], "{script}");
-            if !read(source.as_ref()).await.is_empty() {
-                let visits = query(target.as_ref(), "SELECT count(*) FROM visits").await.rows;
-                assert_eq!(visits, [[Value::Int(1)]], "{script}");
+            for table in ["pets", "visits"] {
+                let count = query(target.as_ref(), &format!("SELECT count(*) FROM {table}"))
+                    .await
+                    .rows;
+                assert_eq!(count, [[Value::Int(1)]], "{table}: {script}");
             }
         }
     }
 }
 
-/// SQLite rolls back by itself on a full disk or an interrupt, and any
-/// statement can fail. Wherever that happens, a tool that carries on makes
+/// Any statement can fail, and one that writes can take the transaction
+/// with it, on a full disk or an interrupt. A SAVEPOINT never does. Wherever that happens, a tool that carries on makes
 /// all of the change or none.
 #[tokio::test]
 async fn an_error_or_a_rollback_anywhere_in_a_syncs_script_leaves_no_half() {
@@ -341,19 +341,21 @@ async fn an_error_or_a_rollback_anywhere_in_a_syncs_script_leaves_no_half() {
     assert_ne!(made, before, "{script}");
 
     // The last one checks the others, so it is the one that has to run.
-    let places = (begin + 1..commit - 1).flat_map(|at| [(at, true), (at, false)]);
-    for (at, rolled_back) in places {
+    let writes = (begin + 1..commit - 1).filter(|at| !statements[*at].starts_with("SAVEPOINT"));
+    let places = writes.flat_map(|at| [(at, true, false), (at, true, true), (at, false, false)]);
+    for (at, rolled_back, opened_before) in places {
         let file = TestFile::new().await;
         let connection = file.open().await;
         apply(connection.as_ref(), &OWNED).await.unwrap();
         let session = editor(connection.as_ref()).await;
+        if opened_before {
+            run(session.as_ref(), "BEGIN").await;
+        }
         for (index, sql) in statements.iter().enumerate() {
             match (index == at, rolled_back) {
                 (true, true) => {
                     run(session.as_ref(), "ROLLBACK").await;
-                    run_apart(session.as_ref(), sql).await;
                 }
-                // A statement that fails does nothing.
                 (true, false) => {}
                 (false, _) => run_apart(session.as_ref(), sql).await,
             }
@@ -361,7 +363,10 @@ async fn an_error_or_a_rollback_anywhere_in_a_syncs_script_leaves_no_half() {
 
         session.close().await;
         let after = query(connection.as_ref(), schema).await.rows;
-        let place = format!("{}, rolled back: {rolled_back}", statements[at]);
+        let place = format!(
+            "{}, rolled back: {rolled_back}, in an open transaction: {opened_before}",
+            statements[at]
+        );
         assert!(after == before || after == made, "{place}: {after:?}");
         let left = ["owners", "pets", "visits"].into_iter();
         for table in left.filter(|table| *table != "visits" || after == before) {
