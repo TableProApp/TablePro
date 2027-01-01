@@ -34,14 +34,15 @@ pub async fn import_csv(
     let sheet = read_csv(csv, options, None).map_err(CsvImportFailure::Read)?;
     let mapping = suggest_mapping(&sheet.headers, &columns);
     let first_line = if options.has_header { 2 } else { 1 };
+    let dialect = connection.dialect();
     let rows = sheet
         .rows
         .iter()
         .enumerate()
-        .map(|(index, row)| row_to_cells(row, &mapping, &columns, options, first_line + index))
+        .map(|(index, row)| row_to_cells(row, &mapping, &columns, options, first_line + index, dialect.as_ref()))
         .collect::<Result<Vec<_>, _>>()
         .map_err(CsvImportFailure::Row)?;
-    let plan = plan_import(connection.dialect().as_ref(), table, &columns, rows).map_err(CsvImportFailure::Build)?;
+    let plan = plan_import(dialect.as_ref(), table, &columns, rows).map_err(CsvImportFailure::Build)?;
     connection
         .write_batch(&plan.batch, call)
         .await

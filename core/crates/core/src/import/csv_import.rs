@@ -1,6 +1,7 @@
 use thiserror::Error;
 
 use crate::column::ColumnInfo;
+use crate::dialect::SqlDialect;
 use crate::edit::{CellInput, EditParseError, parse_literal_text};
 use crate::export::CsvDelimiter;
 
@@ -201,6 +202,7 @@ pub fn row_to_cells(
     columns: &[ImportColumn],
     options: &CsvImportOptions,
     line: usize,
+    dialect: &dyn SqlDialect,
 ) -> Result<Vec<CellInput>, CsvRowError> {
     columns
         .iter()
@@ -209,12 +211,19 @@ pub fn row_to_cells(
             let Some(text) = field.filter(|_| !column.server_filled).and_then(|index| row.get(index)) else {
                 return Ok(CellInput::Default);
             };
-            cell_for(text, &column.info, options).map_err(|reason| CsvRowError {
-                line,
-                column: column.info.name.clone(),
-                text: text.clone(),
-                reason,
-            })
+            cell_for(text, &column.info, options)
+                .and_then(|cell| {
+                    if let CellInput::Value(value) = &cell {
+                        dialect.refuse_misfit(value, &column.info.column_type)?;
+                    }
+                    Ok(cell)
+                })
+                .map_err(|reason| CsvRowError {
+                    line,
+                    column: column.info.name.clone(),
+                    text: text.clone(),
+                    reason,
+                })
         })
         .collect()
 }
@@ -254,7 +263,18 @@ mod tests {
     use crate::column::{
         ColumnDefault, ColumnKind, ColumnType, IntegerKind, IntegerWidth, ReadForm, SqlExpression, TextLength,
     };
+    use crate::dialect::TestDialect;
     use crate::value::Value;
+
+    fn row_to_cells(
+        row: &[String],
+        mapping: &[Option<usize>],
+        columns: &[ImportColumn],
+        options: &CsvImportOptions,
+        line: usize,
+    ) -> Result<Vec<CellInput>, CsvRowError> {
+        super::row_to_cells(row, mapping, columns, options, line, &TestDialect::default())
+    }
 
     fn options() -> CsvImportOptions {
         CsvImportOptions::default()
@@ -567,5 +587,19 @@ mod tests {
         assert_eq!(error.column, "id");
         assert_eq!(error.text, "not a number");
         assert_eq!(error.reason, EditParseError::InvalidInteger);
+    }
+
+    #[test]
+    fn a_date_the_engine_would_move_names_the_row_and_the_cell() {
+        let mut columns = vec![int_column("born")];
+        columns[0].info.column_type.kind = ColumnKind::Date;
+        columns[0].info.column_type.dynamic_storage = false;
+        let dialect = TestDialect::default().holding_dates_from(1970);
+        let read = |text: &str| super::row_to_cells(&[text.to_owned()], &[Some(0)], &columns, &options(), 3, &dialect);
+
+        assert!(read("1970-01-01").is_ok());
+        let error = read("1960-05-01").expect_err("a date before the first the column holds");
+        assert_eq!((error.line, error.text.as_str()), (3, "1960-05-01"));
+        assert_eq!(error.reason, EditParseError::DateOutOfRange);
     }
 }
