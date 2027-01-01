@@ -385,10 +385,10 @@ public sealed class TeamKeysModel
         var shares = CanWrapCurrentVersion;
         return PerformAsync(TeamKeysWork.Confirming, async calls =>
         {
-            await calls.WordsComparedAsync(member.Account, shown.IdentityKey).ConfigureAwait(true);
+            await calls.WordsComparedAsync(member.Account, shown.IdentityKey, member.ShownAs).ConfigureAwait(true);
             if (shares)
             {
-                await calls.ConfirmMemberAsync(Team.Id, member.Account).ConfigureAwait(true);
+                await calls.ConfirmMemberAsync(Team.Id, member.Account, member.ShownAs).ConfigureAwait(true);
             }
         });
     }
@@ -408,10 +408,10 @@ public sealed class TeamKeysModel
         var reconfirms = CanWrapCurrentVersion;
         return PerformAsync(TeamKeysWork.Accepting, async calls =>
         {
-            await calls.AcceptKeyChangeAsync(member.Account, offeredIdentityKey, compared).ConfigureAwait(true);
+            await calls.AcceptKeyChangeAsync(member.Account, offeredIdentityKey, compared, member.ShownAs).ConfigureAwait(true);
             if (reconfirms)
             {
-                await calls.ConfirmMemberAsync(Team.Id, member.Account).ConfigureAwait(true);
+                await calls.ConfirmMemberAsync(Team.Id, member.Account, member.ShownAs).ConfigureAwait(true);
             }
         });
     }

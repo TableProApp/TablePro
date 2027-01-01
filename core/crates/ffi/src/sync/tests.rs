@@ -25,8 +25,8 @@ use tablepro_sync_testing::{FakeCloudKit, FakeDeviceStore, FakeServer};
 use uuid::Uuid;
 
 use super::keys::{
-    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, TeamRoleTag, VaultKeyEndInfo, VaultKeyInfo,
-    VaultKeyWaitInfo, reviewed_member_info, team_keys_info, vault_key_info,
+    GenesisOutcomeTag, KeyNoticeInfo, KeyNoticeKindTag, KeyStateInfo, ShownAsInfo, TeamRoleTag, VaultKeyEndInfo,
+    VaultKeyInfo, VaultKeyWaitInfo, reviewed_member_info, team_keys_info, vault_key_info,
 };
 use super::open::OpenParts;
 use super::service::{
@@ -825,7 +825,14 @@ async fn an_argument_the_engine_cannot_read_is_refused_before_any_call() {
     let team = opened.service.team_keys("personal".to_owned()).await.unwrap_err();
     let account = opened
         .service
-        .confirm_member("team_01k8d6wk00f8xsr79e7x052rkk".to_owned(), "acct_01".to_owned())
+        .confirm_member(
+            "team_01k8d6wk00f8xsr79e7x052rkk".to_owned(),
+            "acct_01".to_owned(),
+            ShownAsInfo {
+                name: None,
+                email: None,
+            },
+        )
         .await
         .unwrap_err();
     let kind = opened

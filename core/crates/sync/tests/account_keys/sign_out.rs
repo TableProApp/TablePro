@@ -2,8 +2,8 @@ use tablepro_keys::encoding::{AccountId, ResetId, Version, random_uuid};
 use tablepro_keys::keys::{AccountKeys, DeviceKeys};
 use tablepro_sync::api::device_store::{DeviceItem, HostDeviceStore};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::{AccountFlows, KeyState, SignOutOutcome};
-use tablepro_sync::api::state::{KeyPendingRow, PendingFlow, Row, RowKey, RowRange, Table};
+use tablepro_sync::api::key_flows::{AccountFlows, KeyState, ShownAs, SignOutOutcome};
+use tablepro_sync::api::state::{ComparedNameRow, KeyPendingRow, PendingFlow, Row, RowKey, RowRange, Table};
 use tablepro_sync::api::transport::TransportError;
 use tablepro_sync::keys::ResetKeys;
 use tablepro_sync_testing::FakeServer;
@@ -36,6 +36,18 @@ async fn sign_out_revokes_under_this_device_s_key_then_erases_every_key_and_rota
         .dsk
         .public()
         .unwrap();
+    let known = new_account();
+    let mut txn = device.txn().await;
+    txn.put(Row::ComparedName(ComparedNameRow {
+        account: known,
+        shown: ShownAs {
+            name: Some("Ana".to_owned()),
+            email: Some("ana@example.com".to_owned()),
+        },
+    }))
+    .await
+    .unwrap();
+    txn.commit().await.unwrap();
     let horizon = server.horizon(tablepro_sync_testing::service::ScopeOwner::Personal(account));
     assert!(server.is_approved(&device.row));
 
@@ -49,6 +61,7 @@ async fn sign_out_revokes_under_this_device_s_key_then_erases_every_key_and_rota
         server.horizon(tablepro_sync_testing::service::ScopeOwner::Personal(account))
     );
     assert_eq!(key_rows(&device).await, 0);
+    assert_eq!(device.get(RowKey::ComparedName(known)).await, None);
     assert!(device.store.is_empty());
     let Some(Row::Scope(row)) = device.get(RowKey::Scope(ScopeName::Personal)).await else {
         panic!("the scope row stays");

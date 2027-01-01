@@ -9,7 +9,7 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, KeyState, LockCause, MemberKeyStatus, ResetFlows, ResetKind,
-    ResetState, TeamFlows, TeamKeys, VaultKeyAt,
+    ResetState, ShownAs, TeamFlows, TeamKeys, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldRow, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -195,7 +195,11 @@ async fn rotated_in_a_newer_suite() -> RotatedTeam {
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     member.pass().await;
     let scope = ScopeOwner::Team(team);
     let before = server.horizon(scope);
@@ -734,7 +738,11 @@ async fn a_member_past_this_suite_is_not_one_with_no_keys_and_no_rotation_leaves
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     let scope = ScopeName::Team(team);
     plant(
         &server,
@@ -749,7 +757,9 @@ async fn a_member_past_this_suite_is_not_one_with_no_keys_and_no_rotation_leaves
     assert_eq!(standing(&keys, newer_id), (MemberKeyStatus::UpdateNeeded, false));
     assert_eq!(standing(&keys, member_id), (MemberKeyStatus::Holder, true));
     assert!(!keys.needs_update);
-    assert!(needs_update(owner.keys.confirm_member(team, newer_id).await));
+    assert!(needs_update(
+        owner.keys.confirm_member(team, newer_id, ShownAs::default()).await
+    ));
     // They hold no key yet, so a rotation takes none from them.
     owner.keys.rotate_team(team, Vec::new()).await.unwrap();
 

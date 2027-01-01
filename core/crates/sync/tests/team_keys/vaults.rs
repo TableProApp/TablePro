@@ -10,7 +10,8 @@ use tablepro_keys::trust::PinHow;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, DeviceFlows, Roster, TeamFlows, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait, VaultMaker,
+    AccountFlows, DeviceFlows, Roster, ShownAs, TeamFlows, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
+    VaultMaker,
 };
 use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, RowRange, ScopeRow, Table, TeamScopeRow, VaultRequestRow};
@@ -124,7 +125,11 @@ async fn made(others: &[(AccountId, Role)]) -> Vault {
 
 pub(super) async fn compare(device: &Device, account: AccountId) {
     let shown = device.service.fingerprint(account).await.unwrap();
-    device.service.words_compared(account, shown.ik).await.unwrap();
+    device
+        .service
+        .words_compared(account, shown.ik, ShownAs::default())
+        .await
+        .unwrap();
 }
 
 async fn said(device: &Device, vault: TeamId) -> VaultKey {
@@ -176,7 +181,11 @@ async fn the_creator_s_device_starts_the_key_once_the_owner_s_words_are_compared
         })
     );
     pass(&restarted, t.vault).await.unwrap();
-    restarted.service.confirm_member(t.vault, editor_id).await.unwrap();
+    restarted
+        .service
+        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&editor, t.vault).await.unwrap();
     assert_eq!(said(&editor, t.vault).await, VaultKey::Held { newcomers_wait: None });
     assert!(editor.service.team_keys(t.vault).await.unwrap().holder);
@@ -340,7 +349,11 @@ async fn the_owner_s_app_changes_a_key_whose_creator_counts_no_more() {
         pass(&other, t.vault).await.unwrap();
         pass(&t.creator, t.vault).await.unwrap();
         for account in [editor_id, other_id] {
-            t.creator.service.confirm_member(t.vault, account).await.unwrap();
+            t.creator
+                .service
+                .confirm_member(t.vault, account, ShownAs::default())
+                .await
+                .unwrap();
         }
         if still_there {
             t.server.set_role(t.vault, t.creator.account, Some(Role::Editor));
@@ -386,7 +399,11 @@ async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
     let editor = member(&t.server, editor_id, "editor-row").await;
     pass(&editor, t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
-    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    t.creator
+        .service
+        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&t.owner, t.vault).await.unwrap();
     t.server.set_vault(t.vault, t.team, None);
     pass(&editor, t.vault).await.unwrap();
@@ -450,10 +467,18 @@ async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
         for one in [&t.owner, &device, &other, &t.creator] {
             pass(one, t.vault).await.unwrap();
         }
-        t.creator.service.confirm_member(t.vault, member_id).await.unwrap();
+        t.creator
+            .service
+            .confirm_member(t.vault, member_id, ShownAs::default())
+            .await
+            .unwrap();
         pass(&device, t.vault).await.unwrap();
         if confirms {
-            device.service.confirm_member(t.vault, other_id).await.unwrap();
+            device
+                .service
+                .confirm_member(t.vault, other_id, ShownAs::default())
+                .await
+                .unwrap();
         }
         removes_a_device(&device, recovery, t.vault).await;
         t.server.set_role(t.vault, t.creator.account, Some(Role::Editor));
@@ -489,7 +514,11 @@ async fn a_version_the_removed_device_still_opens_does_not_end_the_rotation_owed
     for one in [&t.owner, &editor, &t.creator] {
         pass(one, t.vault).await.unwrap();
     }
-    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    t.creator
+        .service
+        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&editor, t.vault).await.unwrap();
     removes_a_device(&editor, recovery, t.vault).await;
     t.server.set_rotation_due(t.vault, false);
@@ -500,7 +529,11 @@ async fn a_version_the_removed_device_still_opens_does_not_end_the_rotation_owed
     };
     row.holders.retain(|holder| holder.account != editor_id);
     t.creator.put(vec![Row::KeyVersion(row)]).await;
-    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    t.creator
+        .service
+        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&editor, t.vault).await.unwrap();
 
     editor.service.resume_rotation(v(2)).await.unwrap();
@@ -552,7 +585,11 @@ async fn words_that_do_not_match_change_no_key_and_end_with_words_that_do() {
     let admin = member(&t.server, admin_id, "admin-row").await;
     pass(&admin, t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
-    t.creator.service.confirm_member(t.vault, admin_id).await.unwrap();
+    t.creator
+        .service
+        .confirm_member(t.vault, admin_id, ShownAs::default())
+        .await
+        .unwrap();
     settled(&[&t.owner, &admin, &t.creator], t.vault, 1).await;
 
     let doubters = [&t.owner, &admin];
@@ -617,7 +654,11 @@ async fn a_holder_who_doubts_whoever_confirmed_the_next_signer_is_told_to_settle
     let between = member(&t.server, between_id, "between-row").await;
     pass(&between, t.vault).await.unwrap();
     settled(&[&t.creator, &t.owner], t.vault, 1).await;
-    t.creator.service.confirm_member(t.vault, between_id).await.unwrap();
+    t.creator
+        .service
+        .confirm_member(t.vault, between_id, ShownAs::default())
+        .await
+        .unwrap();
     settled(&[&t.creator, &between], t.vault, 1).await;
     let shown = t.creator.service.fingerprint(between_id).await.unwrap();
     t.creator
@@ -630,7 +671,11 @@ async fn a_holder_who_doubts_whoever_confirmed_the_next_signer_is_told_to_settle
     let next = member(&t.server, signer_id, "next-row").await;
     pass(&next, t.vault).await.unwrap();
     pass(&between, t.vault).await.unwrap();
-    between.service.confirm_member(t.vault, signer_id).await.unwrap();
+    between
+        .service
+        .confirm_member(t.vault, signer_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&between, t.vault).await.unwrap();
     pass(&next, t.vault).await.unwrap();
     t.server.set_rotation_due(t.vault, true);
@@ -679,7 +724,11 @@ async fn an_alert_settled_after_a_pull_was_cut_off_takes_no_key_on_an_older_list
     editor.service.account_words_differ(creator, shown.ik).await.unwrap();
     t.creator.service.request_vault_key(t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
-    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    t.creator
+        .service
+        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
 
     pull_team(&editor, t.vault).await;
     compare(&editor, creator).await;
@@ -700,7 +749,11 @@ async fn a_key_only_an_editor_has_goes_on_once_they_are_an_admin() {
     let editor = member(&t.server, editor_id, "editor-row").await;
     pass(&editor, t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
-    t.creator.service.confirm_member(t.vault, editor_id).await.unwrap();
+    t.creator
+        .service
+        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&editor, t.vault).await.unwrap();
     t.server.set_vault(t.vault, t.team, None);
     t.server.set_role(t.vault, t.creator.account, None);
@@ -744,7 +797,11 @@ async fn an_owner_who_never_took_the_key_takes_it_from_an_admin_they_compared() 
         pass(&admin, t.vault).await.unwrap();
         pass(&editor, t.vault).await.unwrap();
         pass(&t.creator, t.vault).await.unwrap();
-        t.creator.service.confirm_member(t.vault, admin_id).await.unwrap();
+        t.creator
+            .service
+            .confirm_member(t.vault, admin_id, ShownAs::default())
+            .await
+            .unwrap();
         pass(&admin, t.vault).await.unwrap();
         t.server.set_vault(t.vault, t.team, None);
         t.server.set_role(t.vault, t.creator.account, None);
@@ -766,7 +823,11 @@ async fn an_owner_who_never_took_the_key_takes_it_from_an_admin_they_compared() 
         pass(&admin, t.vault).await.unwrap();
         pass(&admin, t.vault).await.unwrap();
         assert_eq!(version(&admin, t.vault).await, 2);
-        admin.service.confirm_member(t.vault, editor_id).await.unwrap();
+        admin
+            .service
+            .confirm_member(t.vault, editor_id, ShownAs::default())
+            .await
+            .unwrap();
         pass(&editor, t.vault).await.unwrap();
         pass(&t.owner, t.vault).await.unwrap();
         assert_eq!(
@@ -806,12 +867,20 @@ async fn an_owner_with_no_keys_sets_them_up_and_is_confirmed_first() {
     creator.service.request_vault_key(vault).await.unwrap();
     pass(&creator, vault).await.unwrap();
     assert_eq!(said(&creator, vault).await, VaultKey::Held { newcomers_wait: None });
-    creator.service.confirm_member(vault, admin_id).await.unwrap();
+    creator
+        .service
+        .confirm_member(vault, admin_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&admin, vault).await.unwrap();
     server.set_vault(vault, team, None);
     server.set_role(vault, creator_id, None);
     pass(&admin, vault).await.unwrap();
-    admin.service.confirm_member(vault, editor_id).await.unwrap();
+    admin
+        .service
+        .confirm_member(vault, editor_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&editor, vault).await.unwrap();
     assert_eq!(
         said(&editor, vault).await,
@@ -832,7 +901,11 @@ async fn an_owner_with_no_keys_sets_them_up_and_is_confirmed_first() {
     assert_eq!(said(&editor, vault).await, refused(confirms));
 
     pass(&admin, vault).await.unwrap();
-    admin.service.confirm_member(vault, owner_id).await.unwrap();
+    admin
+        .service
+        .confirm_member(vault, owner_id, ShownAs::default())
+        .await
+        .unwrap();
     pass(&owner, vault).await.unwrap();
     assert_eq!(
         said(&owner, vault).await,

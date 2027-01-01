@@ -347,9 +347,14 @@ internal static class TeamDialogs
         {
             var shown = WindowDialogs.ShowAsync(dialog, owner);
             compared = await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
-                .GetAccountFingerprintAsync(member.Account).ConfigureAwait(true)).ConfigureAwait(true);
+                .GetAccountFingerprintAsync(member.Account, member.ShownAs).ConfigureAwait(true)).ConfigureAwait(true);
             if (compared is not null)
             {
+                if (compared.ComparedAs is { } before)
+                {
+                    body.Children.Insert(0, KeyDialogs.Paragraph(TeamText.Renamed(before, member.ShownAs)));
+                }
+
                 dialog.IsPrimaryButtonEnabled = true;
                 dialog.IsSecondaryButtonEnabled = true;
             }
@@ -634,7 +639,7 @@ internal static class TeamDialogs
             {
                 var account = member.Account;
                 if (await ShowWordsAsync(words, async () => await (await guard.TeamAsync().ConfigureAwait(true))
-                        .GetAccountFingerprintAsync(account).ConfigureAwait(true)).ConfigureAwait(true) is not { } compared)
+                        .GetAccountFingerprintAsync(account, null).ConfigureAwait(true)).ConfigureAwait(true) is not { } compared)
                 {
                     continue;
                 }

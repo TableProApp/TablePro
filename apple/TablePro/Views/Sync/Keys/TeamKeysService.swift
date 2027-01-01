@@ -55,6 +55,8 @@ nonisolated internal struct TeamMemberKeys: Equatable, Sendable, Identifiable {
 
     var id: String { account }
 
+    var shownAs: ShownAsInfo { ShownAsInfo(name: name, email: email) }
+
     var displayName: String {
         name ?? email ?? (isYou ? String(localized: "Unknown person") : Self.unnamed(account))
     }
@@ -115,14 +117,14 @@ nonisolated internal struct TeamKeysSnapshot: Equatable, Sendable {
 nonisolated internal protocol TeamKeysService: AnyObject, Sendable {
     func teamKeys(team: String) async throws -> TeamKeysSnapshot
     func ownFingerprint() async throws -> FingerprintInfo
-    func accountFingerprint(account: String) async throws -> FingerprintInfo
-    func compareFingerprintQr(account: String, text: String) async throws -> ScannedCodeInfo
-    func wordsCompared(account: String, ik: String) async throws
+    func accountFingerprint(account: String, shownAs: ShownAsInfo?) async throws -> FingerprintInfo
+    func compareFingerprintQr(account: String, text: String, shownAs: ShownAsInfo) async throws -> ScannedCodeInfo
+    func wordsCompared(account: String, ik: String, shownAs: ShownAsInfo) async throws
     func accountWordsDiffer(account: String, ik: String) async throws
     func accountKeyChange(account: String) async throws -> KeyChangeInfo?
-    func acceptKeyChange(account: String, offeredIk: String, compared: Bool) async throws
+    func acceptKeyChange(account: String, offeredIk: String, compared: Bool, shownAs: ShownAsInfo) async throws
     func createTeamKeys(team: String) async throws
-    func confirmMember(team: String, account: String) async throws
+    func confirmMember(team: String, account: String, shownAs: ShownAsInfo) async throws
     func rotateTeamKey(team: String, remove: [String]) async throws
     func restartTeamKey(team: String, confirm: [String]) async throws
     func heldTeamRestart(team: String) async throws -> HeldRestartInfo?

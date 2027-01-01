@@ -9778,7 +9778,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_accept_key_change(ulong @ptr,RustBuffer @account,RustBuffer @offeredIk,sbyte @compared
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_accept_key_change(ulong @ptr,RustBuffer @account,RustBuffer @offeredIk,sbyte @compared,RustBuffer @shownAs
     );
 
     #if NET8_0_OR_GREATER
@@ -9811,7 +9811,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_account_fingerprint(ulong @ptr,RustBuffer @account
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_account_fingerprint(ulong @ptr,RustBuffer @account,RustBuffer @shownAs
     );
 
     #if NET8_0_OR_GREATER
@@ -9965,7 +9965,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_compare_fingerprint_qr(ulong @ptr,RustBuffer @account,RustBuffer @text
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_compare_fingerprint_qr(ulong @ptr,RustBuffer @account,RustBuffer @text,RustBuffer @shownAs
     );
 
     #if NET8_0_OR_GREATER
@@ -9987,7 +9987,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_confirm_member(ulong @ptr,RustBuffer @team,RustBuffer @account
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_confirm_member(ulong @ptr,RustBuffer @team,RustBuffer @account,RustBuffer @shownAs
     );
 
     #if NET8_0_OR_GREATER
@@ -10284,7 +10284,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_words_compared(ulong @ptr,RustBuffer @account,RustBuffer @ik
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_words_compared(ulong @ptr,RustBuffer @account,RustBuffer @ik,RustBuffer @shownAs
     );
 
     #if NET8_0_OR_GREATER
@@ -10988,7 +10988,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     ulong uniffi_tablepro_ffi_fn_method_syncservice_put_vault_person(ulong @ptr,RustBuffer @vault,RustBuffer @account,RustBuffer @role
+     ulong uniffi_tablepro_ffi_fn_method_syncservice_put_vault_person(ulong @ptr,RustBuffer @vault,RustBuffer @account,RustBuffer @role,RustBuffer @shownAs
     );
 
     #if NET8_0_OR_GREATER
@@ -26214,8 +26214,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_accept_key_change();
-            if (checksum != 59649) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_accept_key_change` checksum `59649`, library returned `{checksum}`");
+            if (checksum != 23657) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_accept_key_change` checksum `23657`, library returned `{checksum}`");
             }
         }
         {
@@ -26232,8 +26232,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_account_fingerprint();
-            if (checksum != 50217) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_account_fingerprint` checksum `50217`, library returned `{checksum}`");
+            if (checksum != 5659) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_account_fingerprint` checksum `5659`, library returned `{checksum}`");
             }
         }
         {
@@ -26316,8 +26316,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr();
-            if (checksum != 55443) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr` checksum `55443`, library returned `{checksum}`");
+            if (checksum != 25836) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_compare_fingerprint_qr` checksum `25836`, library returned `{checksum}`");
             }
         }
         {
@@ -26328,8 +26328,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_confirm_member();
-            if (checksum != 34405) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_confirm_member` checksum `34405`, library returned `{checksum}`");
+            if (checksum != 60763) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_confirm_member` checksum `60763`, library returned `{checksum}`");
             }
         }
         {
@@ -26490,8 +26490,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_words_compared();
-            if (checksum != 2835) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_words_compared` checksum `2835`, library returned `{checksum}`");
+            if (checksum != 37034) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_words_compared` checksum `37034`, library returned `{checksum}`");
             }
         }
         {
@@ -26874,8 +26874,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_syncservice_put_vault_person();
-            if (checksum != 9899) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_put_vault_person` checksum `9899`, library returned `{checksum}`");
+            if (checksum != 16745) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_syncservice_put_vault_person` checksum `16745`, library returned `{checksum}`");
             }
         }
         {
@@ -41738,13 +41738,13 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<TeamPublishInfo> RestoreItemVersion(string @vault, TeamLibraryItemRef @item, string @digest);
     /// <exception cref="CoreException"></exception>
-    Task AcceptKeyChange(string @account, string @offeredIk, bool @compared);
+    Task AcceptKeyChange(string @account, string @offeredIk, bool @compared, ShownAsInfo @shownAs);
     /// <exception cref="CoreException"></exception>
     Task AcceptTeamRestart(string @team, string @signerIk);
     /// <exception cref="CoreException"></exception>
     Task<AccountDeviceInfo[]> AccountDevices();
     /// <exception cref="CoreException"></exception>
-    Task<FingerprintInfo> AccountFingerprint(string @account);
+    Task<FingerprintInfo> AccountFingerprint(string @account, ShownAsInfo? @shownAs);
     /// <exception cref="CoreException"></exception>
     Task<KeyChangeInfo?> AccountKeyChange(string @account);
     /// <exception cref="CoreException"></exception>
@@ -41772,11 +41772,11 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<ApprovalSessionInfo> ChooseApprovalRequest(string @request);
     /// <exception cref="CoreException"></exception>
-    Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text);
+    Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text, ShownAsInfo @shownAs);
     /// <exception cref="CoreException"></exception>
     Task<ApprovalSessionInfo> ConfirmApprovalSession(string @request);
     /// <exception cref="CoreException"></exception>
-    Task ConfirmMember(string @team, string @account);
+    Task ConfirmMember(string @team, string @account, ShownAsInfo @shownAs);
     /// <exception cref="CoreException"></exception>
     Task CreateTeamKeys(string @team);
     /// <exception cref="CoreException"></exception>
@@ -41830,7 +41830,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<VaultKeyInfo?> VaultKey(string @vault);
     /// <exception cref="CoreException"></exception>
-    Task WordsCompared(string @account, string @ik);
+    Task WordsCompared(string @account, string @ik, ShownAsInfo @shownAs);
     /// <exception cref="CoreException"></exception>
     Task ChooseProvider(SyncProviderTag @provider);
     /// <exception cref="CoreException"></exception>
@@ -41950,7 +41950,7 @@ internal interface ISyncService {
     /// <exception cref="CoreException"></exception>
     Task<bool> OnlyThisAccountHasVaultKey(string @vault);
     /// <exception cref="CoreException"></exception>
-    Task<VaultAddedTag> PutVaultPerson(string @vault, string @account, TeamRoleTag @role);
+    Task<VaultAddedTag> PutVaultPerson(string @vault, string @account, TeamRoleTag @role, ShownAsInfo @shownAs);
     /// <exception cref="CoreException"></exception>
     Task RemoveVaultPerson(string @vault, string @account, bool @knowing);
     /// <exception cref="CoreException"></exception>
@@ -42174,10 +42174,10 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task AcceptKeyChange(string @account, string @offeredIk, bool @compared) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task AcceptKeyChange(string @account, string @offeredIk, bool @compared, ShownAsInfo @shownAs) {await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_accept_key_change(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@offeredIk), FfiConverterBoolean.INSTANCE.Lower(@compared));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_accept_key_change(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@offeredIk), FfiConverterBoolean.INSTANCE.Lower(@compared), FfiConverterTypeShownAsInfo.INSTANCE.Lower(@shownAs));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -42232,11 +42232,11 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<FingerprintInfo> AccountFingerprint(string @account) {
+    public async Task<FingerprintInfo> AccountFingerprint(string @account, ShownAsInfo? @shownAs) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_account_fingerprint(thisPtr, FfiConverterString.INSTANCE.Lower(@account));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_account_fingerprint(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterOptionalTypeShownAsInfo.INSTANCE.Lower(@shownAs));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -42524,11 +42524,11 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text) {
+    public async Task<ScannedCodeInfo> CompareFingerprintQr(string @account, string @text, ShownAsInfo @shownAs) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_compare_fingerprint_qr(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@text));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_compare_fingerprint_qr(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@text), FfiConverterTypeShownAsInfo.INSTANCE.Lower(@shownAs));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -42568,10 +42568,10 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task ConfirmMember(string @team, string @account) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task ConfirmMember(string @team, string @account, ShownAsInfo @shownAs) {await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_confirm_member(thisPtr, FfiConverterString.INSTANCE.Lower(@team), FfiConverterString.INSTANCE.Lower(@account));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_confirm_member(thisPtr, FfiConverterString.INSTANCE.Lower(@team), FfiConverterString.INSTANCE.Lower(@account), FfiConverterTypeShownAsInfo.INSTANCE.Lower(@shownAs));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -43114,10 +43114,10 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task WordsCompared(string @account, string @ik) {await _UniFFIAsync.UniffiRustCallAsync(
+    public async Task WordsCompared(string @account, string @ik, ShownAsInfo @shownAs) {await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_words_compared(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@ik));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_words_compared(thisPtr, FfiConverterString.INSTANCE.Lower(@account), FfiConverterString.INSTANCE.Lower(@ik), FfiConverterTypeShownAsInfo.INSTANCE.Lower(@shownAs));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -44321,11 +44321,11 @@ internal class SyncService : ISyncService, IDisposable {
     }
     
     /// <exception cref="CoreException"></exception>
-    public async Task<VaultAddedTag> PutVaultPerson(string @vault, string @account, TeamRoleTag @role) {
+    public async Task<VaultAddedTag> PutVaultPerson(string @vault, string @account, TeamRoleTag @role, ShownAsInfo @shownAs) {
     return await _UniFFIAsync.UniffiRustCallAsync(
         // Get rust future
         CallWithPointer(thisPtr => {
-            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_put_vault_person(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@account), FfiConverterTypeTeamRoleTag.INSTANCE.Lower(@role));
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_syncservice_put_vault_person(thisPtr, FfiConverterString.INSTANCE.Lower(@vault), FfiConverterString.INSTANCE.Lower(@account), FfiConverterTypeTeamRoleTag.INSTANCE.Lower(@role), FfiConverterTypeShownAsInfo.INSTANCE.Lower(@shownAs));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_rust_buffer(future, continuation, data),
@@ -52704,7 +52704,8 @@ class FfiConverterTypeFilterRuleArg: FfiConverterRustBuffer<FilterRuleArg> {
 internal record FingerprintInfo (
     string Ik, 
     string[] Words, 
-    string Qr
+    string Qr, 
+    ShownAsInfo? ComparedAs = null
 ) {
 }
 
@@ -52715,7 +52716,8 @@ class FfiConverterTypeFingerprintInfo: FfiConverterRustBuffer<FingerprintInfo> {
         return new FingerprintInfo(
             Ik: FfiConverterString.INSTANCE.Read(stream),
             Words: FfiConverterSequenceString.INSTANCE.Read(stream),
-            Qr: FfiConverterString.INSTANCE.Read(stream)
+            Qr: FfiConverterString.INSTANCE.Read(stream),
+            ComparedAs: FfiConverterOptionalTypeShownAsInfo.INSTANCE.Read(stream)
         );
     }
 
@@ -52723,13 +52725,15 @@ class FfiConverterTypeFingerprintInfo: FfiConverterRustBuffer<FingerprintInfo> {
         return 0
             + FfiConverterString.INSTANCE.AllocationSize(value.Ik)
             + FfiConverterSequenceString.INSTANCE.AllocationSize(value.Words)
-            + FfiConverterString.INSTANCE.AllocationSize(value.Qr);
+            + FfiConverterString.INSTANCE.AllocationSize(value.Qr)
+            + FfiConverterOptionalTypeShownAsInfo.INSTANCE.AllocationSize(value.ComparedAs);
     }
 
     public override void Write(FingerprintInfo value, BigEndianStream stream) {
             FfiConverterString.INSTANCE.Write(value.Ik, stream);
             FfiConverterSequenceString.INSTANCE.Write(value.Words, stream);
             FfiConverterString.INSTANCE.Write(value.Qr, stream);
+            FfiConverterOptionalTypeShownAsInfo.INSTANCE.Write(value.ComparedAs, stream);
     }
 }
 
@@ -59292,6 +59296,36 @@ class FfiConverterTypeSharedLinkInfo: FfiConverterRustBuffer<SharedLinkInfo> {
             FfiConverterBoolean.INSTANCE.Write(value.AllowDownload, stream);
             FfiConverterOptionalUInt64.INSTANCE.Write(value.RowCount, stream);
             FfiConverterOptionalBoolean.INSTANCE.Write(value.Truncated, stream);
+    }
+}
+
+
+
+internal record ShownAsInfo (
+    string? Name, 
+    string? Email
+) {
+}
+
+class FfiConverterTypeShownAsInfo: FfiConverterRustBuffer<ShownAsInfo> {
+    public static FfiConverterTypeShownAsInfo INSTANCE = new FfiConverterTypeShownAsInfo();
+
+    public override ShownAsInfo Read(BigEndianStream stream) {
+        return new ShownAsInfo(
+            Name: FfiConverterOptionalString.INSTANCE.Read(stream),
+            Email: FfiConverterOptionalString.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ShownAsInfo value) {
+        return 0
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Name)
+            + FfiConverterOptionalString.INSTANCE.AllocationSize(value.Email);
+    }
+
+    public override void Write(ShownAsInfo value, BigEndianStream stream) {
+            FfiConverterOptionalString.INSTANCE.Write(value.Name, stream);
+            FfiConverterOptionalString.INSTANCE.Write(value.Email, stream);
     }
 }
 
@@ -90469,6 +90503,37 @@ class FfiConverterOptionalTypeSessionLoss: FfiConverterRustBuffer<SessionLoss?> 
         } else {
             stream.WriteByte(1);
             FfiConverterTypeSessionLoss.INSTANCE.Write((SessionLoss)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeShownAsInfo: FfiConverterRustBuffer<ShownAsInfo?> {
+    public static FfiConverterOptionalTypeShownAsInfo INSTANCE = new FfiConverterOptionalTypeShownAsInfo();
+
+    public override ShownAsInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeShownAsInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(ShownAsInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeShownAsInfo.INSTANCE.AllocationSize((ShownAsInfo)value);
+        }
+    }
+
+    public override void Write(ShownAsInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeShownAsInfo.INSTANCE.Write((ShownAsInfo)value, stream);
         }
     }
 }

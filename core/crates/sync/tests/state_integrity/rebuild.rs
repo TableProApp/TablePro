@@ -12,7 +12,7 @@ use tablepro_sync::api::control::PassReason;
 use tablepro_sync::api::device_store::HostDeviceStore;
 use tablepro_sync::api::ids::{DeviceRowId, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, KeyFlows, KeyHooks, KeyState, RecoveryKeyDraft, TeamFlows, TypedBack,
+    AccountFlows, KeyFlows, KeyHooks, KeyState, RecoveryKeyDraft, ShownAs, TeamFlows, TypedBack,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{
@@ -375,7 +375,11 @@ async fn a_team_key_rebuilds_on_its_anchored_version() {
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     owner.pass().await;
     drop(owner);
     let copy = owner_disk.copy(&identity_on(owner_id, "dev_owner")).await;
@@ -421,7 +425,11 @@ async fn a_team_the_device_left_does_not_hold_the_rebuild_open() {
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     member.pass().await;
     drop(member);
     let copy = member_disk.copy(&identity_on(member_id, "dev_member")).await;
