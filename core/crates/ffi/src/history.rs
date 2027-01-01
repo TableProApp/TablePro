@@ -8,9 +8,9 @@ use tablepro_core::sql_syntax::HistoryRecording;
 use tablepro_session::Session;
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
-    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_QUERY_BYTES, NewEntry, NewPlanSnapshot,
-    Outcome, PastQuery, PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary, RunDetails, RunSource,
-    StatementType, StatusFilter, held_connections_blocking,
+    Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_PLAN_SNAPSHOT_BYTES, MAX_QUERY_BYTES,
+    NewEntry, NewPlanSnapshot, Outcome, PastQuery, PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary,
+    RunDetails, RunSource, StatementType, StatusFilter, held_connections_blocking,
 };
 use tablepro_storage::{ConnectionStore, QueryHistory, StoragePaths};
 use uuid::Uuid;

@@ -1425,7 +1425,7 @@ mod tests {
     /// means a change went into a file that has already run somewhere.
     #[test]
     fn migrator_embeds_every_migration() {
-        assert_eq!(schema::MIGRATOR.iter().count(), 10);
+        assert_eq!(schema::MIGRATOR.iter().count(), 11);
     }
 
     #[tokio::test]
