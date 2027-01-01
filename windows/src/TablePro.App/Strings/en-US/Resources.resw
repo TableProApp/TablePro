@@ -1542,6 +1542,12 @@
   <data name="Error_config_mongo_sign_in_unsupported" xml:space="preserve">
     <value>This connection’s Auth Mechanism is X.509 or AWS IAM, which this app can’t sign in with yet. In TablePro for macOS, set Auth Mechanism to Default and sign in with a database user.</value>
   </data>
+  <data name="Error_config_redis_mode_unsupported" xml:space="preserve">
+    <value>This connection’s Connection Mode is Sentinel or Cluster, and this app connects to one Redis server at a time. Add a connection with that server’s own host and port.</value>
+  </data>
+  <data name="Error_config_trino_jwt_unsupported" xml:space="preserve">
+    <value>This connection signs in with a JWT access token, which this app can’t send. Edit it and enter a password to use one here.</value>
+  </data>
   <data name="Error_config_empty_host" xml:space="preserve">
     <value>Enter a host.</value>
   </data>

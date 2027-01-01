@@ -229,6 +229,8 @@ public sealed partial class LocalizationTests
     [InlineData("config.iam_sign_in_unsupported")]
     [InlineData("config.kafka_scram_unsupported")]
     [InlineData("config.mongo_sign_in_unsupported")]
+    [InlineData("config.redis_mode_unsupported")]
+    [InlineData("config.trino_jwt_unsupported")]
     [InlineData("transport.tunnel_command_unsupported")]
     [InlineData("ssh.open_ssh_client_missing")]
     public void EveryCodeForAConnectionThisPcCannotOpenIsWorded(string code) =>

@@ -153,6 +153,12 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::KafkaScramUnsupported => crate::i18n::gettext(
             "This connection’s SASL Mechanism is SCRAM, and this app signs in to Kafka with PLAIN only. If the cluster takes PLAIN, choose it as the SASL Mechanism in TablePro for macOS.",
         ),
+        ConfigError::RedisModeUnsupported => crate::i18n::gettext(
+            "This connection’s Connection Mode is Sentinel or Cluster, and this app connects to one Redis server at a time. Add a connection with that server’s own host and port.",
+        ),
+        ConfigError::TrinoJwtUnsupported => crate::i18n::gettext(
+            "This connection signs in with a JWT access token, which this app can’t send. Edit it and enter a password to use one here.",
+        ),
     }
 }
 

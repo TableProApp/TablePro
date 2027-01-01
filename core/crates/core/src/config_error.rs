@@ -108,7 +108,7 @@ pub enum ConfigError {
     #[error("an access token is only sent over an encrypted connection")]
     AccessTokenNeedsTls,
 
-    // The sign-ins only the macOS app has, which a synced connection can name.
+    // What only the macOS app has, which a synced connection can name.
     #[error("the connection signs in with an IAM token, which this app cannot make, and no password is stored")]
     IamSignInUnsupported,
 
@@ -117,6 +117,12 @@ pub enum ConfigError {
 
     #[error("the connection's SASL Mechanism is SCRAM, and this app signs in to Kafka with PLAIN only")]
     KafkaScramUnsupported,
+
+    #[error("the connection's Connection Mode is Sentinel or Cluster, and this app connects to one Redis server")]
+    RedisModeUnsupported,
+
+    #[error("the connection signs in with a JWT access token, which this app cannot send, and no password is stored")]
+    TrinoJwtUnsupported,
 }
 
 impl ConfigError {
@@ -157,6 +163,8 @@ impl ConfigError {
             Self::IamSignInUnsupported => "config.iam_sign_in_unsupported",
             Self::MongoSignInUnsupported => "config.mongo_sign_in_unsupported",
             Self::KafkaScramUnsupported => "config.kafka_scram_unsupported",
+            Self::RedisModeUnsupported => "config.redis_mode_unsupported",
+            Self::TrinoJwtUnsupported => "config.trino_jwt_unsupported",
         }
     }
 }
