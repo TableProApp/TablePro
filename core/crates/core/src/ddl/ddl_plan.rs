@@ -83,7 +83,14 @@ impl DdlPlan {
 
     /// The plan as the user reads it before Save.
     pub fn preview(&self) -> String {
-        script(self.sql())
+        script(self.script_statements().iter().map(String::as_str))
+    }
+
+    /// The statements of `preview`. Save runs `statements` instead: a
+    /// rebuild that is copied and run elsewhere has to bring the
+    /// transaction the app gives it.
+    pub fn script_statements(&self) -> Vec<String> {
+        super::script_statements(&[self], false)
     }
 
     /// Schema statements have no row count to prove. The precondition

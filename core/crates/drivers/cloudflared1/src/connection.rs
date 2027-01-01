@@ -72,9 +72,7 @@ impl D1Connection {
                 version.minor,
                 version.patch,
             ),
-            // D1 refuses VACUUM, ANALYZE and ATTACH as a libSQL server does,
-            // so it takes that host's dialect for now.
-            dialect: Arc::new(SqliteDialect::libsql_server(version)),
+            dialect: Arc::new(SqliteDialect::d1(version)),
             link: LinkWatch::new(),
             closed: AtomicBool::new(false),
         }

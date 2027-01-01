@@ -44,7 +44,7 @@ pub(crate) fn operations(host: SqliteHost) -> Vec<MaintenanceInfo> {
             options: Vec::new(),
         },
     ];
-    if host == SqliteHost::LibSqlServer {
+    if host != SqliteHost::Library {
         operations.retain(|offered| !matches!(offered.operation, DdlOperation::Vacuum | DdlOperation::Analyze));
     }
     operations
