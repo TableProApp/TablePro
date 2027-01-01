@@ -12,15 +12,19 @@ crate-type = ["cdylib", "lib"]
 
 [features]
 default = ["engines"]
-# The engines the release ships: ones we can validate against a real server (core ADR 0165). The Apple build leaves them
-# out until a slice moves one (docs/decisions/0010-macos-on-the-core.md).
+# The engines the release ships. The Apple build leaves them out until a slice moves one
+# (docs/decisions/0010-macos-on-the-core.md). cloudflared1, cloudflarer2sql and kingbasees have not been run against a
+# real server; starrocks has had a local smoke only.
 engines = [
     "cassandra",
     "clickhouse",
+    "cloudflared1",
+    "cloudflarer2sql",
     "duckdb",
     "etcd",
     "influxdb",
     "kafka",
+    "kingbasees",
     "libsql",
     "memcached",
     "mongodb",
@@ -31,28 +35,24 @@ engines = [
     "qdrant",
     "redis",
     "sqlite",
+    "starrocks",
     "surrealdb",
     "trino",
     "typesense",
     "weaviate",
 ]
-# The engines the release can't validate (core ADR 0165): the cloud ones no one here can open without a live account,
-# Neo4j, a scaffold that can't connect until the core gains a graph model, and Elasticsearch, SAP HANA, KingbaseES and
-# StarRocks, which no one has run against a real server yet. Off by default so the release ships only what it can
-# validate; CI builds and tests the FFI with this on so the crates and their wiring cannot rot.
+# The engines still gated off (core ADR 0165): the GCP cloud ones no one here can open without a live account, Neo4j, a
+# scaffold that can't connect until the core gains a graph model, and Elasticsearch, SAP HANA and Snowflake, which no one
+# has run against a real server yet. CI builds and tests the FFI with this on so the crates and their wiring cannot rot.
 engines-unvalidated = [
     "bigquery",
     "bigtable",
-    "cloudflared1",
-    "cloudflarer2sql",
     "elasticsearch",
     "firestore",
     "hana",
-    "kingbasees",
     "neo4j",
     "snowflake",
     "spanner",
-    "starrocks",
 ]
 # One feature per engine, for an app that links only some, as Android does.
 bigquery = ["dep:tablepro-driver-bigquery"]

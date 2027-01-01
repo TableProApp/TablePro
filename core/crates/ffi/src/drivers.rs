@@ -287,9 +287,20 @@ mod linked_engines {
 mod tests {
     use super::*;
 
-    // Linked only when `engines-unvalidated` turns them on (core ADR 0165), as are the four below. A Mac has no TLS mode
-    // to choose for the cloud ones, and Neo4j is a scaffold that can't connect yet.
-    const CLOUD_AND_NEO4J: [&str; 8] = [
+    // Linked only when `engines-unvalidated` turns them on (core ADR 0165).
+    const STILL_GATED: [&str; 8] = [
+        "bigquery",
+        "bigtable",
+        "elasticsearch",
+        "firestore",
+        "hana",
+        "neo4j",
+        "snowflake",
+        "spanner",
+    ];
+    // A Mac has no TLS mode to choose for an HTTPS cloud engine, so these skip the Mac-TLS check. Neo4j is a scaffold
+    // that can't connect yet.
+    const NO_MAC_TLS: [&str; 8] = [
         "bigquery",
         "bigtable",
         "cloudflared1",
@@ -299,7 +310,6 @@ mod tests {
         "snowflake",
         "spanner",
     ];
-    const NOT_RUN_AGAINST_A_SERVER: [&str; 4] = ["elasticsearch", "hana", "kingbasees", "starrocks"];
 
     #[test]
     fn every_engine_is_linked_in() {
@@ -310,10 +320,13 @@ mod tests {
         let mut expected = vec![
             "cassandra",
             "clickhouse",
+            "cloudflared1",
+            "cloudflarer2sql",
             "duckdb",
             "etcd",
             "influxdb",
             "kafka",
+            "kingbasees",
             "libsql",
             "memcached",
             "mongodb",
@@ -324,14 +337,14 @@ mod tests {
             "qdrant",
             "redis",
             "sqlite",
+            "starrocks",
             "surrealdb",
             "trino",
             "typesense",
             "weaviate",
         ];
         if cfg!(feature = "engines-unvalidated") {
-            expected.extend(CLOUD_AND_NEO4J);
-            expected.extend(NOT_RUN_AGAINST_A_SERVER);
+            expected.extend(STILL_GATED);
         }
         expected.sort_unstable();
 
@@ -348,7 +361,7 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in ["libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
+        for id in ["cloudflared1", "cloudflarer2sql", "kingbasees", "libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
         for id in ["mongodb", "qdrant", "surrealdb", "typesense", "weaviate"] {
@@ -357,19 +370,19 @@ mod tests {
         for id in ["etcd", "kafka", "memcached", "redis"] {
             assert_eq!(category(id), Some(EngineCategoryTag::KeyValue), "{id}");
         }
-        for id in ["clickhouse", "duckdb", "influxdb", "trino"] {
+        for id in ["clickhouse", "duckdb", "influxdb", "starrocks", "trino"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
         }
         assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
         if cfg!(feature = "engines-unvalidated") {
-            for id in ["cloudflared1", "cloudflarer2sql", "hana", "kingbasees", "spanner"] {
+            for id in ["hana", "spanner"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
             }
             // Neo4j has no graph model yet, so it lists as a document store (docs/drivers/neo4j.md).
             for id in ["elasticsearch", "firestore", "neo4j"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
             }
-            for id in ["bigquery", "snowflake", "starrocks"] {
+            for id in ["bigquery", "snowflake"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
             }
             assert_eq!(category("bigtable"), Some(EngineCategoryTag::WideColumn));
@@ -397,10 +410,11 @@ mod tests {
             .map(|info| info.id)
             .collect();
 
-        let mut expected = vec!["mysql", "oracle"];
-        // Cloudflare R2 SQL carries the bucket and Spanner the database in the URL.
+        // Cloudflare D1 carries the database and R2 SQL the bucket in the URL.
+        let mut expected = vec!["cloudflared1", "cloudflarer2sql", "mysql", "oracle"];
+        // Spanner carries the database in the URL.
         if cfg!(feature = "engines-unvalidated") {
-            expected.extend(["cloudflared1", "cloudflarer2sql", "spanner"]);
+            expected.extend(["spanner"]);
         }
         needing.sort();
         expected.sort_unstable();
@@ -468,7 +482,7 @@ mod tests {
 
         for driver in registry().iter() {
             let info = DriverInfo::of(driver.as_ref());
-            if info.supported_tls_modes.is_empty() || CLOUD_AND_NEO4J.contains(&driver.id()) {
+            if info.supported_tls_modes.is_empty() || NO_MAC_TLS.contains(&driver.id()) {
                 continue;
             }
             let mac = tablepro_storage::MAC_TLS
