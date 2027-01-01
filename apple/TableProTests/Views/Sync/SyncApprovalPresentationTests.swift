@@ -15,6 +15,31 @@ struct SyncApprovalPresentationTests {
         item.rows.first { $0.id == field }
     }
 
+    private static func unused(_ value: String) -> String {
+        String(format: String(localized: "%@ (not used from a team)"), value)
+    }
+
+    private static func new(
+        _ type: String,
+        _ fields: [(String, String)],
+        traits: ConnectionTypeTraits? = nil
+    ) -> SyncApprovalItem {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Billing",
+            isNew: true,
+            fields: [("/type", nil, SyncApprovalFixture.json(type))] + fields.map { ($0.0, nil, $0.1) }
+        )
+        return SyncApprovalPresentation.item(record, lookup: traits.map { lookup($0) } ?? .none)
+    }
+
+    private static func changed(_ fields: [(String, String?, String?)]) -> SyncApprovalItem {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID), name: "Billing", isNew: false, fields: fields
+        )
+        return SyncApprovalPresentation.item(record, lookup: .none)
+    }
+
     @Test("A new Team Library connection shows only the pulled values that set something, destination first")
     func newConnection() {
         let item = SyncApprovalPresentation.item(SyncApprovalFixture.newConnection(), lookup: .none)
@@ -144,7 +169,7 @@ struct SyncApprovalPresentationTests {
         #expect(secret.from == .hidden)
         #expect(secret.to == .hidden)
         #expect(!SyncApprovalPresentation.spoken(secret).contains("hunter2"))
-        #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text("large"))
+        #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text(Self.unused("large")))
     }
 
     @Test("A changed connection whose driver did not change shows every value, since the form's rules need the driver")
@@ -353,13 +378,13 @@ struct SyncApprovalPresentationTests {
 
     // MARK: - SSL/TLS
 
-    @Test("A new connection that goes without SSL/TLS says so in one row", arguments: [
-        (nil, true),
-        ("/sslConfig", false),
-        ("/sslConfig/serverName", false),
-        ("/sslConfigNote", true)
-    ] as [(String?, Bool)])
-    func newConnectionWithoutTLS(member: String?, says: Bool) {
+    @Test("A new connection that names no SSL mode says in one row what it connects with", arguments: [
+        (nil, SSLMode.disabled),
+        ("/sslConfig", .verifyIdentity),
+        ("/sslConfig/serverName", .verifyIdentity),
+        ("/sslConfigNote", .disabled)
+    ] as [(String?, SSLMode)])
+    func newConnectionWithoutTLS(member: String?, mode: SSLMode) {
         let extra = member.map { [($0, nil, "\"x\"") as (String, String?, String?)] } ?? []
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -371,7 +396,7 @@ struct SyncApprovalPresentationTests {
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
         let off = item.rows.filter { $0.id == "/sslConfig/mode" }
-        #expect(off.map(\.to) == (says ? [.text(String(localized: "Disabled"))] : []))
+        #expect(off.map(\.to) == [.text(mode.displayLabel)])
         #expect(off.allSatisfy { $0.label == String(localized: "SSL Mode") })
     }
 
@@ -402,9 +427,138 @@ struct SyncApprovalPresentationTests {
         #expect(rows("libSQL", nil, traits: nil).isEmpty)
         #expect(rows("libSQL", (url, "libsql://shop.example.com"), traits: nil).isEmpty)
         #expect(rows("Turso", (url, "HTTP://shop.example.com"), traits: nil).map(\.id) == ["/sslConfig/mode"])
-        #expect(rows("MongoDB", ("/additionalFields/mongoUseSrv", "true"), traits: nil).isEmpty)
         #expect(rows("etcd", nil, traits: etcd).map(\.label) == ["TLS Mode"])
         #expect(rows("etcd", ("/additionalFields/etcdTlsMode", "Required"), traits: etcd).isEmpty)
+    }
+
+    private static func field(_ id: String) -> String { "/additionalFields/" + id }
+
+    private static func mode(_ item: SyncApprovalItem) -> [SyncApprovalItem.Value] {
+        item.rows.filter { $0.id == "/sslConfig/mode" }.map(\.to)
+    }
+
+    @Test("A new connection shows the SSL mode its driver connects with", arguments: [
+        ("PostgreSQL", [("mongoUseSrv", "true")], nil, .disabled),
+        ("MongoDB", [("mongoUseSrv", "true")], nil, .required),
+        ("MongoDB", [], nil, .disabled),
+        ("MongoDB", [("mongoUseSrv", "true")], "Verify CA", .verifyCa),
+        ("Kafka", [], "Verify Identity", .disabled),
+        ("Kafka", [("kafkaSecurityProtocol", "SASL_PLAINTEXT")], "Required", .disabled),
+        ("Kafka", [("kafkaSecurityProtocol", "ssl")], "Required", .disabled),
+        ("Kafka", [("kafkaSecurityProtocol", "SASL_SSL")], nil, .verifyIdentity),
+        ("Kafka", [("kafkaSecurityProtocol", "SSL")], "Required", .required),
+        ("Elasticsearch", [("esHosts", "https://a.example.com, HTTPS://b.example.com")], nil, .verifyIdentity),
+        ("Elasticsearch", [("esHosts", "https://a.example.com"), ("esSkipTLSVerify", "true")], nil, .required),
+        ("Elasticsearch", [("esHosts", "https://a.example.com,b.example.com")], nil, .disabled)
+    ] as [(String, [(String, String)], String?, SSLMode)])
+    func modeTheDriverUses(type: String, fields: [(String, String)], given: String?, used: SSLMode) {
+        let item = Self.new(
+            type,
+            [("/host", "\"db.example.com\"")]
+                + (given.map { [("/sslConfig/mode", SyncApprovalFixture.json($0))] } ?? [])
+                + fields.map { (Self.field($0.0), SyncApprovalFixture.json($0.1)) }
+        )
+
+        #expect(Self.mode(item) == [.text(used.displayLabel)])
+    }
+
+    @Test("A connection that signs in with a token, or a MongoDB Atlas host, shows the TLS the Mac adds")
+    func modeTheMacRaises() {
+        let atlas = Self.new("MongoDB", [("/host", "\"shop.example.mongodb.net\"")])
+        let token = Self.new("PostgreSQL", [("/host", "\"db.example.com\""), (Self.field("awsAuth"), "\"sso\"")], traits: Self.postgres)
+
+        #expect(Self.mode(atlas) == [.text(SSLMode.required.displayLabel)])
+        #expect(Self.mode(token) == [.text(SSLMode.required.displayLabel)])
+    }
+
+    @Test("A driver that reads no SSL settings says so beside the mode it was given")
+    func modeTheDriverIgnores() {
+        let item = Self.new("SQLite", [("/sslConfig/mode", "\"Required\"")], traits: Self.sqlite)
+
+        #expect(Self.mode(item) == [.text(String(
+            format: String(localized: "%1$@ (not used by %2$@)"), SSLMode.required.displayLabel, "SQLite"
+        ))])
+    }
+
+    // MARK: - What the core leaves out of a team's copy
+
+    @Test("A driver field that isn't text reads as not used, and decides nothing")
+    func driverFieldsThatAreNotText() {
+        var etcd = ConnectionTypeTraits(type: DatabaseType(rawValue: "etcd"))
+        etcd.supportsSSL = false
+        etcd.fields = [ConnectionField(
+            id: "etcdTlsMode",
+            label: "TLS Mode",
+            defaultValue: "Disabled",
+            fieldType: .dropdown(options: [.init(value: "Disabled", label: "Disabled"), .init(value: "Required", label: "Required")])
+        )]
+        let wrapped = #"{"value":"Required"}"#
+
+        let tls = Self.new("etcd", [(Self.field("etcdTlsMode"), wrapped)], traits: etcd)
+        #expect(Self.row(tls, Self.field("etcdTlsMode"))?.to == .text(Self.unused(String(localized: "Not text"))))
+        #expect(Self.mode(tls) == [.text(SSLMode.disabled.displayLabel)])
+
+        let srv = Self.new("MongoDB", [(Self.field("mongoUseSrv"), "true")])
+        #expect(Self.row(srv, Self.field("mongoUseSrv"))?.to == .text(Self.unused("true")))
+        #expect(Self.mode(srv) == [.text(SSLMode.disabled.displayLabel)])
+
+        let local = Self.new("libSQL", [
+            (Self.field("libsqlMode"), #"{"value":"local"}"#), (Self.field("databaseUrl"), "\"http://db.example.com\"")
+        ])
+        #expect(Self.mode(local) == [.text(SSLMode.disabled.displayLabel)])
+    }
+
+    @Test("An empty etcd TLS mode isn't said to be Disabled, since the driver takes only that word for it")
+    func emptyEtcdMode() {
+        var etcd = ConnectionTypeTraits(type: DatabaseType(rawValue: "etcd"))
+        etcd.supportsSSL = false
+        etcd.fields = [ConnectionField(id: "etcdTlsMode", label: "TLS Mode", defaultValue: "Disabled")]
+
+        #expect(Self.new("etcd", [(Self.field("etcdTlsMode"), "\"\"")], traits: etcd).rows.map(\.id) == ["/type"])
+    }
+
+    @Test("An SSH server named without the tunnel switched on says the tunnel is off", arguments: [
+        nil, "\"true\"", "1", "false"
+    ] as [String?])
+    func tunnelThatIsOff(enabled: String?) {
+        let item = Self.new(
+            "PostgreSQL",
+            [("/sshConfig/host", "\"bastion.example.com\"")] + (enabled.map { [("/sshConfig/enabled", $0)] } ?? [])
+        )
+
+        let tunnel = item.rows.filter { $0.id == "/sshConfig/enabled" }
+        #expect(tunnel.map(\.to) == [.text(String(localized: "Off"))])
+        #expect(tunnel.map(\.label) == [String(localized: "SSH Tunnel")])
+        #expect(Self.row(item, "/sshConfig/host") != nil)
+    }
+
+    @Test("A tunnel that is on, or not named at all, gets no row of its own")
+    func tunnelThatSpeaksForItself() {
+        #expect(Self.row(Self.new("PostgreSQL", [("/sshConfig/enabled", "true")]), "/sshConfig/enabled")?.to
+            == .text(String(localized: "On")))
+        #expect(Self.row(Self.new("PostgreSQL", [("/host", "\"a\"")]), "/sshConfig/enabled") == nil)
+    }
+
+    @Test("A tunnel whose switch is removed reads Off")
+    func tunnelSwitchRemoved() {
+        let row = Self.row(Self.changed([("/sshConfig/enabled", "true", nil)]), "/sshConfig/enabled")
+
+        #expect(row?.from == .text(String(localized: "On")))
+        #expect(row?.to == .text(String(localized: "Off")))
+    }
+
+    @Test("What belongs to the device that wrote the copy reads as not used", arguments: [
+        ("/sshConfig/privateKeyPath", "~/.ssh/b"),
+        ("/sshConfig/agentSocketPath", "/tmp/agent.sock"),
+        ("/sslConfig/caCertificatePath", "/etc/ssl/ca.pem"),
+        ("/sslConfig/clientCertificatePath", "~/client.pem"),
+        ("/sslConfig/clientKeyPath", "~/client.key"),
+        ("/additionalFields/etcdCaCertPath", "/etc/ssl/ca.pem")
+    ])
+    func deviceValues(field: String, value: String) {
+        let item = Self.changed([(field, nil, SyncApprovalFixture.json(value))])
+
+        #expect(Self.row(item, field)?.to == .text(Self.unused(value)))
     }
 
     @Test("A connection that loses its SSL mode reads Disabled, and a changed one gets no row of its own for it")
@@ -551,7 +705,7 @@ struct SyncApprovalPresentationTests {
                 ("/sshConfig/jumpHosts", "[{\"a\":1,\"b\":2}]", "[{\"b\":2,\"a\":1}]"),
                 ("/username", nil, "null"),
                 ("/database", nil, "\"\""),
-                ("/additionalFields/awsAuth", nil, "{\"id\":\"awsAuth\",\"value\":\"off\"}")
+                ("/additionalFields/awsAuth", nil, "\"off\"")
             ]
         )
 
@@ -660,12 +814,12 @@ struct SyncApprovalPresentationTests {
         let unresolved = SyncApprovalPresentation.item(record, lookup: lookup)
         #expect(Self.row(unresolved, "/sshConfig/host") != nil)
         #expect(Self.row(unresolved, "/sshConfig/username") != nil)
-        #expect(Self.row(unresolved, "/sshProfileId")?.to == .text(String(localized: "A profile not on this Mac")))
+        #expect(Self.row(unresolved, "/sshProfileId")?.to == .text(Self.unused(String(localized: "A profile not on this Mac"))))
 
         lookup.sshProfileName = { id in id == profileID ? "Bastion" : nil }
         let resolved = SyncApprovalPresentation.item(record, lookup: lookup)
         #expect(Self.row(resolved, "/sshConfig/host") != nil)
-        #expect(Self.row(resolved, "/sshProfileId")?.to == .text("Bastion"))
+        #expect(Self.row(resolved, "/sshProfileId")?.to == .text(Self.unused("Bastion")))
     }
 
     @Test("Two rows that would read alike each name their member, so no label repeats")
@@ -710,10 +864,10 @@ struct SyncApprovalPresentationTests {
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
         #expect(item.rows.map(\.id) == [
-            "/type", "/host", "/additionalFields/region", "/sshConfig/agentSocketPath", "/sslConfig/mode"
+            "/type", "/host", "/additionalFields/region", "/sshConfig/enabled", "/sshConfig/agentSocketPath", "/sslConfig/mode"
         ])
         #expect(Self.row(item, "/additionalFields/region")?.label == "region")
-        #expect(Self.row(item, "/additionalFields/region")?.to == .text("eu-west-1"))
+        #expect(Self.row(item, "/additionalFields/region")?.to == .text(Self.unused("eu-west-1")))
     }
 
     @Test("A change to any member of a jump host shows, since the core applies the list whole")
@@ -738,7 +892,7 @@ struct SyncApprovalPresentationTests {
             Issue.record("Jump hosts read one line per host")
             return
         }
-        #expect(pulled[0].contains("~/.ssh/other"))
+        #expect(pulled[0].contains(Self.unused("~/.ssh/other")))
         #expect(pulled[0].contains(String(localized: "Private Key")))
         #expect(!pulled[0].contains("j1"))
     }
@@ -948,7 +1102,7 @@ struct SyncApprovalPresentationTests {
         )
 
         let item = SyncApprovalPresentation.item(record, lookup: .none)
-        #expect(Self.row(item, "/additionalFields/futureEndpoint")?.to == .text("https://x.example/"))
+        #expect(Self.row(item, "/additionalFields/futureEndpoint")?.to == .text(Self.unused("https://x.example/")))
 
         #expect(Self.row(item, "/host")?.to == .text("db.example.net"))
         #expect(Self.row(item, "/sshConfig/host")?.to == .text("jump.example.com"))
@@ -959,7 +1113,7 @@ struct SyncApprovalPresentationTests {
         #expect(hops.allSatisfy { !$0.contains("pw") && $0.contains("hop.example.com") })
         #expect(Self.row(item, "/networkOptions/moreHosts")?.to == .text("replica-1:27017, replica-2:27017"))
         #expect(Self.row(item, "/additionalFields/databaseUrl")?.to == .text("libsql://shop.turso.io"))
-        #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text("user@small?x"))
+        #expect(Self.row(item, "/additionalFields/warehouse")?.to == .text(Self.unused("user@small?x")))
     }
 
     @Test("A file driver's relative path shows as typed, even with a # or @ in its name")

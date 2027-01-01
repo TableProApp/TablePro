@@ -333,6 +333,21 @@ struct TeamLibraryFieldConflictSheetTests {
         #expect(TeamLibraryConflictText.visible("a\u{200D}b", keepingLineBreaks: false) == "a<U+200D>b")
     }
 
+    @Test("A joiner shows its code point unless it makes one picture of two", arguments: [
+        ("a^\u{200D}", "a^<U+200D>"),
+        ("20°\u{200D}C", "20°<U+200D>C"),
+        ("©\u{FE0F}", "©<U+FE0F>"),
+        ("👩\u{200D}", "👩<U+200D>"),
+        ("👩\u{200D}\u{200D}💻", "👩<U+200D><U+200D>💻"),
+        ("👩\u{FE0F}", "👩<U+FE0F>"),
+        ("❤\u{FE0F}\u{FE0F}", "❤\u{FE0F}<U+FE0F>"),
+        ("👩🏽\u{200D}🚒", "👩🏽\u{200D}🚒"),
+        ("👩\u{200D}❤\u{FE0F}\u{200D}👩", "👩\u{200D}❤\u{FE0F}\u{200D}👩")
+    ])
+    func joiners(text: String, shown: String) {
+        #expect(TeamLibraryConflictText.visible(text, keepingLineBreaks: false) == shown)
+    }
+
     @Test("A look-alike server shows its xn-- name, and a character nobody sees its code point")
     func lookAlikeServersAndInvisibleCharacters() {
         let presentation = Presentation(

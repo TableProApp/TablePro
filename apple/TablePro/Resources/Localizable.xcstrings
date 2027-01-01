@@ -21415,6 +21415,9 @@
         }
       }
     },
+    "%1$@ (not used by %2$@)" : {
+
+    },
     "%1$@ (ORA-%2$ld)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -300665,6 +300668,9 @@
           }
         }
       }
+    },
+    "Not text" : {
+
     },
     "Not uploaded before TablePro updated: %@. Later keeps them in memory until you quit or sign out, which ask again." : {
       "localizations" : {

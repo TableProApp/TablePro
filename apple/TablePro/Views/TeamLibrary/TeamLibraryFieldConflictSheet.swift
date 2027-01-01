@@ -361,14 +361,23 @@ internal enum TeamLibraryConflictText {
 
     static func visible(_ text: String, keepingLineBreaks: Bool) -> String {
         var shown = String.UnicodeScalarView()
-        var inEmoji = false
-        for scalar in text.unicodeScalars {
-            // A joiner or a variation selector after a picture makes one emoji of them, and hides nothing.
-            let keeps = (keepingLineBreaks && (scalar == "\n" || scalar == "\r" || scalar == "\t"))
-                || (inEmoji && (scalar == "\u{200D}" || scalar == "\u{FE0F}"))
-            if !keeps {
-                let category = scalar.properties.generalCategory
-                inEmoji = category == .otherSymbol || category == .modifierSymbol
+        let scalars = Array(text.unicodeScalars)
+        var follows = Joining.nothing
+        for (index, scalar) in scalars.enumerated() {
+            let isLineBreak = scalar == "\n" || scalar == "\r" || scalar == "\t"
+            let keeps: Bool
+            switch (follows, scalar) {
+            // Between two pictures it makes one of them, and hides nothing.
+            case (.picture, "\u{200D}"):
+                keeps = index + 1 < scalars.count && Joining(scalars[index + 1]) != .nothing
+                follows = .nothing
+            // It turns a character drawn in the text's own color into a picture.
+            case (.sign, "\u{FE0F}"):
+                keeps = true
+                follows = .picture
+            default:
+                keeps = keepingLineBreaks && isLineBreak
+                follows = Joining(scalar)
             }
             if !keeps, isHidden(scalar) {
                 shown.append(contentsOf: "<U+\(String(format: "%04X", scalar.value))>".unicodeScalars)
@@ -377,6 +386,24 @@ internal enum TeamLibraryConflictText {
             }
         }
         return String(shown)
+    }
+
+    private enum Joining {
+        case nothing
+        case picture
+        // Such as the heart in Dingbats, a picture only with U+FE0F after it.
+        case sign
+
+        init(_ scalar: Unicode.Scalar) {
+            let properties = scalar.properties
+            if !scalar.isASCII, properties.isEmojiPresentation || properties.isEmojiModifier {
+                self = .picture
+            } else if (0x2190 ... 0x2BFF).contains(scalar.value), properties.isEmoji {
+                self = .sign
+            } else {
+                self = .nothing
+            }
+        }
     }
 
     // One line, cut at `nameLimit` characters.
