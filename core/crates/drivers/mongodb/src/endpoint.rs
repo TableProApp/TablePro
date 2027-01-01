@@ -304,6 +304,9 @@ impl MongoEndpoint {
     ) -> Pin<Box<dyn Future<Output = DriverError> + Send + 'a>> {
         Box::pin(async move {
             let mapped = map_error(error, &self.service, during);
+            if let Some(untrusted) = self.untrusted_authority(error, &mapped) {
+                return untrusted;
+            }
             if !matches!(mapped, DriverError::ConnectionLost { .. } | DriverError::Transport(_)) {
                 return mapped;
             }
@@ -317,6 +320,19 @@ impl MongoEndpoint {
                 Some(explained) => DriverError::Transport(explained),
                 None => mapped,
             }
+        })
+    }
+
+    // Choosing the certificate has the relay check one host, which is what an unknown issuer tells people to do. Other
+    // hosts stay on the library's check, which refuses the certificate even when it is chosen.
+    fn untrusted_authority(&self, error: &mongodb::error::Error, mapped: &DriverError) -> Option<DriverError> {
+        let (ErrorKind::Io(io), DriverError::Tls { detail, .. }) = (error.kind.as_ref(), mapped) else {
+            return None;
+        };
+        let one_host = self.template.direct_connection == Some(true);
+        (one_host && tablepro_net::tls::refused_as_an_authority(io.as_ref())).then(|| DriverError::Tls {
+            failure: TlsFailure::UnknownIssuer,
+            detail: detail.clone(),
         })
     }
 
@@ -484,6 +500,7 @@ mod tests {
     use secrecy::SecretString;
     use tablepro_core::{NetworkOptions, TlsConfig, TransportError, TransportKind, TransportStream};
     use tablepro_test_fixtures::{PkiFile, TestPki};
+    use tokio_rustls::rustls::{self, CertificateError, OtherError};
 
     use super::*;
 
@@ -692,6 +709,37 @@ mod tests {
         assert_eq!(relayed.service.host(), "db.example.com");
         assert!(matches!(open(system_only).await.route, Route::Dialed(_)));
         assert!(matches!(open(host_list).await.route, Route::Dialed(_)));
+    }
+
+    #[tokio::test]
+    async fn a_certificate_marked_as_an_authority_is_untrusted_where_choosing_it_helps() {
+        let refused = || {
+            let marked = CertificateError::Other(OtherError(Arc::new(webpki::Error::CaUsedAsEndEntity)));
+            mongodb::error::Error::from(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                rustls::Error::InvalidCertificate(marked),
+            ))
+        };
+
+        for (options, expected) in [
+            (NetworkOptions::default(), TlsFailure::UnknownIssuer),
+            (replica_set_options(), TlsFailure::Other),
+        ] {
+            let target = NetworkTarget {
+                tls: TlsConfig::verify_full(),
+                ..target("ann", None, options)
+            };
+            let endpoint = MongoEndpoint::new(&target, LivenessPolicy::DESKTOP, &ConnectEnvironment::new("test"))
+                .await
+                .expect("an endpoint");
+
+            let explained = endpoint.explain(&refused(), LossPhase::Connect).await;
+
+            assert!(
+                matches!(&explained, DriverError::Tls { failure, detail } if *failure == expected && detail.contains("CaUsedAsEndEntity")),
+                "{explained:?}"
+            );
+        }
     }
 
     #[tokio::test]
