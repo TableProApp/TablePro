@@ -23,12 +23,18 @@ public enum ApprovalLabel
     UserName,
     Authentication,
     EntraSignIn,
+    DatabaseUrl,
     CredentialProfile,
     PasswordSource,
     DatabaseIndex,
     ConnectionOptions,
     DnsSeedList,
     AuthenticationDatabase,
+    OracleConnectionType,
+    OracleServiceName,
+    OracleSid,
+    OracleRole,
+    OracleNetworkEncryption,
     ReplicaSet,
     MoreHosts,
     ChannelBinding,
@@ -101,6 +107,15 @@ public enum ApprovalWord
     AuthEntraId,
     EntraAccessToken,
     EntraBrowser,
+    OracleServiceName,
+    OracleSid,
+    OracleRoleNormal,
+    OracleRoleSysDba,
+    OracleRoleSysOper,
+    OracleEncryptionAccepted,
+    OracleEncryptionRequested,
+    OracleEncryptionRequired,
+    OracleEncryptionRejected,
     TunnelKubectl,
     TunnelAwsSsm,
     TunnelCustomNotFromTeam,
@@ -127,6 +142,9 @@ public abstract record ApprovalValue
     // A tunnel method this build's core never reads from a team, as sent.
     public sealed record NotFromTeam(string Value) : ApprovalValue;
 
+    // A value with no word in a field that has them, as sent: the core takes it for another one than its text says.
+    public sealed record NotRecognized(string Value) : ApprovalValue;
+
     // A list of objects, one line per object with every member it holds, since the core approves the list whole.
     public sealed record Lines(IReadOnlyList<IReadOnlyList<ApprovalMember>> Items) : ApprovalValue;
 }
@@ -140,11 +158,14 @@ public sealed record ApprovalRow(string Id, ApprovalLabel? Label, string Key, Ap
     // Set when another row of the record reads alike, so each also names its member.
     public string? Member { get; init; }
 
-    // From and To read alike because what changed is a part the page never shows, such as a URL's password.
+    // From and To read alike though what waits differs, such as in a URL's password, which the page never shows.
     public bool ChangedOutOfSight { get; init; }
+
+    // The pulled value shows without a part the page never shows.
+    public bool LeavesOut { get; init; }
 }
 
-// Title is null for a record with no name.
+// Title is null for a record with no name. Rows is empty only for a record that names nothing it waits for.
 public sealed record ApprovalItem(
     RecordApproval Record,
     string? Title,
@@ -156,19 +177,20 @@ public sealed record ApprovalItem(
 public sealed record ApprovalGroup(TeamVaultRow? Vault, IReadOnlyList<ApprovalItem> Items);
 
 // Engine takes a record's type: a linked engine's display name (tablepro-records, DRIVER_TYPES) or this PC's engine id.
-public sealed record ApprovalLookup(Func<string, DatabaseEngine?> Engine)
+// NamesDestination takes a driver field's id and says whether it names where the connection goes, as the core's field
+// trust does.
+public sealed record ApprovalLookup(Func<string, DatabaseEngine?> Engine, Func<string, bool> NamesDestination)
 {
-    public static ApprovalLookup None { get; } = new(_ => null);
+    public static ApprovalLookup None { get; } = new(_ => null, _ => false);
 }
 
-// Only Team Library changes wait (core ADR 0114). Windows connects through the core, so every field it applies shows.
+// Only Team Library changes wait (core ADR 0114), and every value that waits shows: approving applies it, used here or
+// not, and the core may open a connection with a value the form has no row for.
 public static class SyncApprovalItems
 {
     private const int NameLimit = 80;
 
-    // Values that name a server or URL, which a team member may have typed with a password or token in it.
-    private static readonly string[] Destinations =
-        ["host", "database", "ssh_config/host", "ssh_config/jump_hosts", "network_options/more_hosts"];
+    private const string TlsModeMember = "/sslConfig/mode";
 
     // Every member of a connection, so one a newer build adds to a team's copy still reads in the form's place.
     private static readonly string[] Order =
@@ -237,18 +259,20 @@ public static class SyncApprovalItems
         return parts;
     }
 
-    // Bidirectional and control characters show as their code points, so a value never reads as another.
+    // A character nobody sees shows as its code point, so a value never reads as another.
     public static string Visible(string text, bool keepLineBreaks = false)
     {
         ArgumentNullException.ThrowIfNull(text);
         var shown = new StringBuilder(text.Length);
+        var inEmoji = false;
         foreach (var rune in text.EnumerateRunes())
         {
-            if (keepLineBreaks && rune.Value is '\n' or '\r' or '\t')
-            {
-                shown.Append(rune.ToString());
-            }
-            else if (IsHidden(rune))
+            // A joiner or a variation selector after a picture makes one emoji of them, and hides nothing.
+            var keeps = (keepLineBreaks && rune.Value is '\n' or '\r' or '\t') || (inEmoji && rune.Value is 0x200D or 0xFE0F);
+            inEmoji = keeps
+                ? inEmoji
+                : Rune.GetUnicodeCategory(rune) is UnicodeCategory.OtherSymbol or UnicodeCategory.ModifierSymbol;
+            if (!keeps && IsHidden(rune))
             {
                 shown.Append(CultureInfo.InvariantCulture, $"<U+{rune.Value:X4}>");
             }
@@ -266,95 +290,75 @@ public static class SyncApprovalItems
         var kind = record.Record.Kind;
         var recordKind = KindOf(kind);
         var isConnection = recordKind == ApprovalRecordKind.TeamConnection;
-        var state = new ConnectionState();
-        foreach (var field in record.Fields)
-        {
-            state.Apply(PathOf(field.Field, kind), Parse(field.Pulled));
-        }
-
-        var engine = isConnection && state.Type is { } type ? lookup.Engine(type) : null;
-        var rows = new List<ApprovalRow>();
-        foreach (var field in record.Fields)
+        // The core sends the type with a new record or a changed type, so the engine is unknown for any other change.
+        var type = isConnection ? Pulled(record, "/type") : null;
+        var engine = type is null ? null : lookup.Engine(type);
+        bool Matters(FieldApproval field)
         {
             var path = PathOf(field.Field, kind);
-            if (path.Count == 0
-                || (record.NewRecord && !SetsSomething(field.Pulled, path))
-                || (isConnection && !Shows(path, state, engine)))
-            {
-                continue;
-            }
+            return record.NewRecord ? SetsSomething(field.Pulled, path) : !Unchanged(field.Current, field.Pulled, path);
+        }
 
-            if (!record.NewRecord && Unchanged(field.Current, field.Pulled, path))
-            {
-                continue;
-            }
-
+        ApprovalRow Row(FieldApproval field)
+        {
+            var path = PathOf(field.Field, kind);
             var (label, key) = LabelOf(path, engine);
             var fileEngine = engine is { DefaultPort: null };
-            var from = record.NewRecord ? null : ValueOf(field.Current, path, fileEngine);
-            var to = ValueOf(field.Pulled, path, fileEngine);
-            rows.Add(new ApprovalRow(field.Field, label, key, from, to)
+            var from = record.NewRecord ? null : ValueOf(field.Current, path, fileEngine, lookup);
+            var to = ValueOf(field.Pulled, path, fileEngine, lookup);
+            return new ApprovalRow(field.Field, label, key, from, to)
             {
-                ChangedOutOfSight = from is not null && Destinations.Contains(string.Join('/', path)) && Same(from, to),
-            });
+                ChangedOutOfSight = from is not null && Same(from, to),
+                LeavesOut = LeavesOut(field.Pulled, path, Naming(path, fileEngine, lookup)),
+            };
+        }
+
+        var named = record.Fields.Where(field => PathOf(field.Field, kind).Count > 0).ToList();
+        // Nobody decides a record that shows nothing, so one that sets or changes nothing shows all it sent.
+        var fields = named.Where(Matters).ToList() is { Count: > 0 } matter ? matter : named;
+        var rows = fields.Select(Row).ToList();
+        if (isConnection && record.NewRecord && ConnectsInTheClear(record, type, engine))
+        {
+            var off = Word(ApprovalWord.TlsDisable);
+            rows.RemoveAll(row => row.Id == TlsModeMember);
+            rows.Add(new ApprovalRow(TlsModeMember, ApprovalLabel.Encryption, TlsModeMember, null, off));
         }
 
         return new ApprovalItem(record, Title(record.Name), recordKind, record.NewRecord, Distinct(Ordered(rows, kind), kind));
     }
 
+    // A team's copy leaves SSL/TLS out while it is off. A libSQL server takes it from its URL instead, whatever the copy
+    // says, and with no URL goes without it only through a tunnel.
+    private static bool ConnectsInTheClear(RecordApproval record, string? type, DatabaseEngine? engine)
+    {
+        if (type?.ToUpperInvariant() is "LIBSQL" or "TURSO")
+        {
+            var url = Pulled(record, "/additionalFields/databaseUrl")?.Trim();
+            if (!string.IsNullOrEmpty(url))
+            {
+                return url.StartsWith("http:", StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (!record.Fields.Any(field => field is { Field: "/sshConfig/enabled", Pulled: "true" }
+                || field.Field.StartsWith("/tunnelCommand/", StringComparison.Ordinal)))
+            {
+                return false;
+            }
+        }
+
+        return engine is not { DefaultPort: null }
+            && !record.Fields.Any(field =>
+                (field.Field == "/sslConfig" || field.Field.StartsWith("/sslConfig/", StringComparison.Ordinal))
+                && Held(Parse(field.Pulled)) is not null);
+    }
+
+    private static string? Pulled(RecordApproval record, string pointer) =>
+        EntryValue(Parse(record.Fields.FirstOrDefault(field => field.Field == pointer)?.Pulled));
+
     private static string? Title(string? name) =>
         name?.Trim() is { Length: > 0 } trimmed ? Cut(Visible(trimmed)) : null;
 
     private static string Cut(string shown) => shown.Length > NameLimit ? shown[..NameLimit] + "..." : shown;
-
-    // The settings of a connection that decide which of its rows the form shows, from the pulled values.
-    private sealed class ConnectionState
-    {
-        public string? Type { get; set; }
-
-        public bool? SshEnabled { get; set; }
-
-        // Null for a method this app cannot read, which keeps every SSH row in sight.
-        public SshAuthMethod? SshAuth { get; set; }
-
-        public TlsMode? Tls { get; set; }
-
-        public bool? Integrated { get; set; }
-
-        // Null with no method pulled, which keeps every preset row in sight.
-        public Tunnel? Method { get; set; }
-
-        public TargetKind? Target { get; set; }
-
-        public void Apply(IReadOnlyList<string> path, JsonElement? value)
-        {
-            var text = value is { ValueKind: JsonValueKind.String } given ? given.GetString() : null;
-            switch (path)
-            {
-                case ["type"]:
-                    Type = text;
-                    break;
-                case ["ssh_config", "enabled"]:
-                    SshEnabled = value is { ValueKind: JsonValueKind.True };
-                    break;
-                case ["ssh_config", "auth_method"]:
-                    SshAuth = SshMethod(text);
-                    break;
-                case ["ssl_config", "mode"]:
-                    Tls = TlsModeOf(text);
-                    break;
-                case ["auth_mode"]:
-                    Integrated = text == "kerberos";
-                    break;
-                case ["tunnel_command", "method"]:
-                    Method = text is null ? null : TunnelOf(text);
-                    break;
-                case ["tunnel_command", "aws_target_kind"]:
-                    Target = TargetKindOf(text);
-                    break;
-            }
-        }
-    }
 
     private enum Tunnel
     {
@@ -368,91 +372,6 @@ public static class SyncApprovalItems
     {
         Instance,
         Tag,
-    }
-
-    // Which pulled values show, by the rules the connection form lays its rows out with. A hidden value still goes with
-    // the record's decision; with no engine the type is one this build does not hold, so every value shows.
-    private static bool Shows(IReadOnlyList<string> path, ConnectionState state, DatabaseEngine? engine)
-    {
-        if (engine is null)
-        {
-            return true;
-        }
-
-        var network = engine.DefaultPort is not null;
-        var sub = path.Count > 1 ? path[1] : null;
-        return path[0] switch
-        {
-            "host" or "port" or "network_options" => network,
-            "username" => network && state.Integrated != true,
-            "auth_mode" => engine.AuthModes.Contains(AuthMode.Integrated),
-            "redis_database" => engine.Id == "redis",
-            "ssh_config" => network && SshShows(sub, state),
-            "ssh_profile_id" or "ssh_route" => network && state.SshEnabled != false,
-            "ssl_config" => network && SslShows(sub, state, engine),
-            "tunnel_command" => network && TunnelShows(sub, state),
-            // The macOS drivers' own fields: of them, the core reads SQL Server's sign-in.
-            "additional_fields" => IsSignIn(path) && engine.AuthModes.Contains(AuthMode.EntraToken),
-            _ => true,
-        };
-    }
-
-    private static bool IsSignIn(IReadOnlyList<string> path) =>
-        path is ["additional_fields", "mssqlAuthMethod" or "entraSignIn"];
-
-    private static bool SshShows(string? sub, ConnectionState state)
-    {
-        if (sub == "enabled")
-        {
-            return true;
-        }
-
-        if (state.SshEnabled == false)
-        {
-            return false;
-        }
-
-        return sub switch
-        {
-            "private_key_path" => state.SshAuth is null or SshAuthMethod.PrivateKey,
-            "agent_socket_path" => state.SshAuth is null or SshAuthMethod.Agent,
-            // The core opens no database file over SSH, so a remote file is never this PC's.
-            "remote_file_path" or "remote_file_access" => false,
-            _ => true,
-        };
-    }
-
-    private static bool SslShows(string? sub, ConnectionState state, DatabaseEngine engine)
-    {
-        var verifies = state.Tls is null or TlsMode.VerifyCa or TlsMode.VerifyFull or TlsMode.Strict;
-        return sub switch
-        {
-            "ca_certificate_path" => verifies,
-            "server_name" => verifies && engine.ShowsServerName(state.SshEnabled == true),
-            "client_certificate_path" or "client_key_path" => engine.SupportsClientIdentity && state.Tls != TlsMode.Disable,
-            _ => true,
-        };
-    }
-
-    // Only the rows of the preset's method and SSM target kind, the ones the core reads from a team's copy. The core
-    // reads any other method as no tunnel, so none of its members show.
-    private static bool TunnelShows(string? sub, ConnectionState state)
-    {
-        if (sub is null or "method")
-        {
-            return true;
-        }
-
-        var ssm = state.Method is null or Tunnel.AwsSsm;
-        return sub switch
-        {
-            "kubernetes_resource" or "kubernetes_namespace" or "kubernetes_context" =>
-                state.Method is null or Tunnel.Kubectl,
-            "aws_target_kind" or "aws_profile" or "aws_region" => ssm,
-            "aws_target" => ssm && (state.Target is null or TargetKind.Instance),
-            "aws_tag_key" or "aws_tag_value" => ssm && (state.Target is null or TargetKind.Tag),
-            _ => state.Method is null or Tunnel.Kubectl or Tunnel.AwsSsm,
-        };
     }
 
     private static (ApprovalLabel? Label, string Key) LabelOf(IReadOnlyList<string> path, DatabaseEngine? engine) =>
@@ -472,6 +391,13 @@ public static class SyncApprovalItems
             "auth_mode" => ApprovalLabel.Authentication,
             "additional_fields" when sub == "mssqlAuthMethod" => ApprovalLabel.Authentication,
             "additional_fields" when sub == "entraSignIn" => ApprovalLabel.EntraSignIn,
+            "additional_fields" when sub == "databaseUrl" => ApprovalLabel.DatabaseUrl,
+            "additional_fields" when sub == "duckdbFilePath" => ApprovalLabel.File,
+            "additional_fields" when sub == "oracleConnectionType" => ApprovalLabel.OracleConnectionType,
+            "additional_fields" when sub == "oracleServiceName" => ApprovalLabel.OracleServiceName,
+            "additional_fields" when sub == "oracleSID" => ApprovalLabel.OracleSid,
+            "additional_fields" when sub == "oracleRole" => ApprovalLabel.OracleRole,
+            "additional_fields" when sub == "oracleNetworkEncryption" => ApprovalLabel.OracleNetworkEncryption,
             "safe_mode_level" => ApprovalLabel.SafeMode,
             "ai_policy" => ApprovalLabel.AiAssistant,
             "ai_rules" => ApprovalLabel.AiRules,
@@ -562,7 +488,7 @@ public static class SyncApprovalItems
         ];
     }
 
-    // Nothing to show for a new record: no value, an empty one, or a switch left off.
+    // Nothing to show for a new record: no value, or an empty one.
     private static bool SetsSomething(string? json, IReadOnlyList<string> path)
     {
         var value = Parse(json);
@@ -576,22 +502,61 @@ public static class SyncApprovalItems
             null => false,
             { ValueKind: JsonValueKind.Null } => false,
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 },
-            { ValueKind: JsonValueKind.False } => false,
             { ValueKind: JsonValueKind.Array } list => list.GetArrayLength() > 0,
             { ValueKind: JsonValueKind.Object } members => members.EnumerateObject().Any(),
             _ => true,
         };
     }
 
-    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path, bool fileEngine)
+    // How a value that may name a server shows, and null for any other.
+    private static Func<string, string>? Naming(IReadOnlyList<string> path, bool fileEngine, ApprovalLookup lookup) =>
+        path is ["additional_fields", var id]
+            ? text => DestinationText.ShownField(id, text, lookup.NamesDestination)
+            : string.Join('/', path) switch
+            {
+                "host" or "ssh_config/host" or "network_options/more_hosts" => DestinationText.ShownHost,
+                // A file engine keeps its path there, which may name a file with a # or @ in it.
+                "database" => fileEngine ? DestinationText.ShownFile : DestinationText.ShownDatabase,
+                _ => null,
+            };
+
+    private static bool LeavesOut(string? json, IReadOnlyList<string> path, Func<string, string>? naming)
     {
         var parsed = Parse(json);
         if (path is ["additional_fields", _])
         {
+            return EntryValue(parsed) is { } entry && Cuts(naming, entry);
+        }
+
+        return parsed switch
+        {
+            { ValueKind: JsonValueKind.String } text => Cuts(naming, text.GetString()),
+            { ValueKind: JsonValueKind.Array } list => list.EnumerateArray().Any(item => item.ValueKind switch
+            {
+                JsonValueKind.String => Cuts(naming, item.GetString()),
+                JsonValueKind.Object => item.TryGetProperty("host", out var host) && host.ValueKind == JsonValueKind.String
+                    && Cuts(DestinationText.ShownHost, host.GetString()),
+                _ => false,
+            }),
+            _ => false,
+        };
+    }
+
+    private static bool Cuts(Func<string, string>? naming, string? text) =>
+        naming is not null && text is not null && DestinationText.LeavesOut(text, naming(text));
+
+    private static ApprovalValue ValueOf(string? json, IReadOnlyList<string> path, bool fileEngine, ApprovalLookup lookup)
+    {
+        var parsed = Parse(json);
+        var naming = Naming(path, fileEngine, lookup);
+        if (path is ["additional_fields", _])
+        {
             return EntryValue(parsed) switch
             {
-                { Length: > 0 } entry when SignInWord(path[1], entry) is { } word => Word(word),
-                { Length: > 0 } entry => new ApprovalValue.Text(Visible(entry)),
+                { Length: > 0 } entry when DriverWord(path[1], entry) is { } word => Word(word),
+                { Length: > 0 } entry when path[1] is "mssqlAuthMethod" or "entraSignIn" or "oracleConnectionType"
+                    or "oracleRole" or "oracleNetworkEncryption" => new ApprovalValue.NotRecognized(Visible(entry)),
+                { Length: > 0 } entry => new ApprovalValue.Text(Visible(naming?.Invoke(entry) ?? entry)),
                 { } => Word(ApprovalWord.Empty),
                 null => Word(ApprovalWord.NotSet),
             };
@@ -600,30 +565,41 @@ public static class SyncApprovalItems
         var key = string.Join('/', path);
         return parsed switch
         {
+            // A team's copy leaves SSL/TLS out while it is off, and the core reads none as off.
+            null or { ValueKind: JsonValueKind.Null } when key == "ssl_config/mode" => Word(ApprovalWord.TlsDisable),
             null or { ValueKind: JsonValueKind.Null } => Word(ApprovalWord.NotSet),
             { ValueKind: JsonValueKind.True } => Word(ApprovalWord.On),
             { ValueKind: JsonValueKind.False } => Word(ApprovalWord.Off),
             { ValueKind: JsonValueKind.Number } number => new ApprovalValue.Text(number.GetRawText()),
             // Empty is not none: a missing host connects to localhost, an empty one nowhere.
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 } given
-                ? TextValue(given, key, fileEngine)
+                ? TextValue(given, key, naming)
                 : Word(ApprovalWord.Empty),
-            { ValueKind: JsonValueKind.Array } list => ListValue(list, key),
+            { ValueKind: JsonValueKind.Array } list => ListValue(list, key, naming),
             { } other => new ApprovalValue.Code(Visible(Sorted(other))),
         };
     }
 
-    private static ApprovalWord? SignInWord(string field, string value) => (field, value) switch
+    private static ApprovalWord? DriverWord(string field, string value) => (field, value) switch
     {
         ("mssqlAuthMethod", "sql") => ApprovalWord.AuthPassword,
         ("mssqlAuthMethod", "windows") => ApprovalWord.AuthWindows,
         ("mssqlAuthMethod", "entra") => ApprovalWord.AuthEntraId,
         ("entraSignIn", "token") => ApprovalWord.EntraAccessToken,
         ("entraSignIn", "browser") => ApprovalWord.EntraBrowser,
+        ("oracleConnectionType", "service") => ApprovalWord.OracleServiceName,
+        ("oracleConnectionType", "sid") => ApprovalWord.OracleSid,
+        ("oracleRole", "normal") => ApprovalWord.OracleRoleNormal,
+        ("oracleRole", "sysdba") => ApprovalWord.OracleRoleSysDba,
+        ("oracleRole", "sysoper") => ApprovalWord.OracleRoleSysOper,
+        ("oracleNetworkEncryption", "accepted") => ApprovalWord.OracleEncryptionAccepted,
+        ("oracleNetworkEncryption", "requested") => ApprovalWord.OracleEncryptionRequested,
+        ("oracleNetworkEncryption", "required") => ApprovalWord.OracleEncryptionRequired,
+        ("oracleNetworkEncryption", "rejected") => ApprovalWord.OracleEncryptionRejected,
         _ => null,
     };
 
-    private static ApprovalValue TextValue(string text, string key, bool fileEngine)
+    private static ApprovalValue TextValue(string text, string key, Func<string, string>? naming)
     {
         ApprovalWord? word = key switch
         {
@@ -643,8 +619,8 @@ public static class SyncApprovalItems
                 "readWrite" => ApprovalWord.ExternalReadWrite,
                 _ => null,
             },
-            "ssh_config/auth_method" => SshWord(SshMethod(text)),
-            "ssl_config/mode" => TlsWord(TlsModeOf(text)),
+            "ssh_config/auth_method" => SshWord(text),
+            "ssl_config/mode" => TlsWord(text),
             "auth_mode" => text switch
             {
                 "password" => ApprovalWord.AuthPassword,
@@ -678,60 +654,46 @@ public static class SyncApprovalItems
             "tunnel_command/method" => new ApprovalValue.NotFromTeam(Visible(text)),
             // A team syncs no profiles, so the profile is another device's.
             "ssh_profile_id" or "credential_profile_id" => Word(ApprovalWord.ProfileFromAnotherDevice),
-            "host" or "ssh_config/host" => new ApprovalValue.Text(Visible(DestinationText.Shown(text))),
-            // A file engine keeps its path there, which may name a file with a # or @ in it.
-            "database" => new ApprovalValue.Text(Visible(fileEngine ? DestinationText.ShownFile(text) : DestinationText.Shown(text))),
-            _ => new ApprovalValue.Text(Visible(text)),
+            "safe_mode_level" or "ai_policy" or "external_access" or "ssh_config/auth_method" or "ssl_config/mode" or "auth_mode"
+                or "tunnel_command/aws_target_kind" => new ApprovalValue.NotRecognized(Visible(text)),
+            _ => new ApprovalValue.Text(Visible(naming?.Invoke(text) ?? text)),
         };
     }
 
     // The level a session here runs, as the connection form shows a stricter macOS level (core SafeModeLevel::enforced).
     private static ApprovalWord? SafeModeWord(string level) => level switch
     {
-        "silent" => ApprovalWord.SafeModeOff,
-        "alert" => ApprovalWord.SafeModeConfirmWrites,
+        "silent" or "off" => ApprovalWord.SafeModeOff,
+        "alert" or "confirmWrites" => ApprovalWord.SafeModeConfirmWrites,
         "alertFull" or "safeMode" or "safeModeFull" or "readOnly" => ApprovalWord.SafeModeReadOnly,
         _ => null,
     };
 
-    private static ApprovalWord? SshWord(SshAuthMethod? method) => method switch
+    // The spellings the core reads; it takes any other for a password.
+    private static ApprovalWord? SshWord(string method) => method switch
     {
-        SshAuthMethod.Agent => ApprovalWord.SshAgent,
-        SshAuthMethod.PrivateKey => ApprovalWord.SshPrivateKey,
-        SshAuthMethod.Password => ApprovalWord.SshPassword,
-        SshAuthMethod.KeyboardInteractive => ApprovalWord.SshKeyboardInteractive,
+        "SSH Agent" or "sshAgent" or "agent" => ApprovalWord.SshAgent,
+        "Private Key" or "privateKey" or "publicKey" => ApprovalWord.SshPrivateKey,
+        "Password" or "password" => ApprovalWord.SshPassword,
+        "Keyboard Interactive" or "keyboardInteractive" => ApprovalWord.SshKeyboardInteractive,
+        "None" or "none" => ApprovalWord.None,
         _ => null,
     };
 
-    private static ApprovalWord? TlsWord(TlsMode? mode) => mode switch
+    // Case, spaces, - and _ aside, as the core reads a team copy's mode; it takes any other for full verification.
+    private static ApprovalWord? TlsWord(string mode)
     {
-        TlsMode.Disable => ApprovalWord.TlsDisable,
-        TlsMode.Prefer => ApprovalWord.TlsPrefer,
-        TlsMode.Require => ApprovalWord.TlsRequire,
-        TlsMode.VerifyCa => ApprovalWord.TlsVerifyCa,
-        TlsMode.VerifyFull => ApprovalWord.TlsVerifyFull,
-        _ => null,
-    };
-
-    // Each spelling a build has written: the display name and the older camel case.
-    private static SshAuthMethod? SshMethod(string? wire) => Letters(wire) switch
-    {
-        "sshagent" => SshAuthMethod.Agent,
-        "privatekey" => SshAuthMethod.PrivateKey,
-        "password" => SshAuthMethod.Password,
-        "keyboardinteractive" => SshAuthMethod.KeyboardInteractive,
-        _ => null,
-    };
-
-    private static TlsMode? TlsModeOf(string? wire) => Letters(wire) switch
-    {
-        "disabled" or "disable" => TlsMode.Disable,
-        "preferred" or "prefer" => TlsMode.Prefer,
-        "required" or "require" => TlsMode.Require,
-        "verifyca" => TlsMode.VerifyCa,
-        "verifyidentity" or "verifyfull" => TlsMode.VerifyFull,
-        _ => null,
-    };
+        var letters = mode.Where(character => !char.IsWhiteSpace(character) && character is not ('_' or '-'));
+        return string.Concat(letters.Select(char.ToLowerInvariant)) switch
+        {
+            "disabled" or "disable" => ApprovalWord.TlsDisable,
+            "preferred" or "prefer" => ApprovalWord.TlsPrefer,
+            "required" or "require" => ApprovalWord.TlsRequire,
+            "verifyca" => ApprovalWord.TlsVerifyCa,
+            "verifyidentity" or "verifyfull" => ApprovalWord.TlsVerifyFull,
+            _ => null,
+        };
+    }
 
     // Exact spellings, as the core's team reader matches them: a near miss opens no tunnel, so it never reads as one.
     private static Tunnel TunnelOf(string wire) => wire switch
@@ -749,10 +711,7 @@ public static class SyncApprovalItems
         _ => null,
     };
 
-    private static string? Letters(string? wire) =>
-        wire is null ? null : new string([.. wire.Where(char.IsLetter).Select(char.ToLowerInvariant)]);
-
-    private static ApprovalValue ListValue(JsonElement list, string key)
+    private static ApprovalValue ListValue(JsonElement list, string key, Func<string, string>? naming)
     {
         var items = list.EnumerateArray().ToList();
         if (items.Count == 0)
@@ -764,7 +723,7 @@ public static class SyncApprovalItems
         {
             var texts = items.Select(item => item.GetString() ?? string.Empty);
             return new ApprovalValue.Texts([
-                .. (key == "network_options/more_hosts" ? texts.Select(DestinationText.Shown) : texts).Select(text => Visible(text)),
+                .. texts.Select(text => Visible(naming?.Invoke(text) ?? text)),
             ]);
         }
 
@@ -814,10 +773,10 @@ public static class SyncApprovalItems
         JsonValueKind.True => Word(ApprovalWord.On),
         JsonValueKind.False => Word(ApprovalWord.Off),
         JsonValueKind.Number => new ApprovalValue.Text(value.GetRawText()),
-        JsonValueKind.String when key == "authMethod" && SshWord(SshMethod(value.GetString())) is { } word =>
-            Word(word),
+        JsonValueKind.String when key == "authMethod" && value.GetString() is { Length: > 0 } method =>
+            SshWord(method) is { } word ? Word(word) : new ApprovalValue.NotRecognized(Visible(method)),
         JsonValueKind.String when key == "host" && value.GetString() is { Length: > 0 } host =>
-            new ApprovalValue.Text(Visible(DestinationText.Shown(host))),
+            new ApprovalValue.Text(Visible(DestinationText.ShownHost(host))),
         JsonValueKind.String => value.GetString() is { Length: > 0 } text
             ? new ApprovalValue.Text(Visible(text))
             : Word(ApprovalWord.Empty),
@@ -872,13 +831,13 @@ public static class SyncApprovalItems
 
     private static JsonElement? Held(JsonElement? value) => value is { ValueKind: JsonValueKind.Null } ? null : value;
 
-    // A driver field arrives as its {"id", "value"} entry; an older shape may send the bare value.
-    private static string? EntryValue(JsonElement? value) => value switch
+    // A driver field arrives as its {"id", "value"} entry; an older shape may send the bare value. One that is no text
+    // shows as its JSON.
+    private static string? EntryValue(JsonElement? value) => Held(EntryOf(value)) switch
     {
-        { ValueKind: JsonValueKind.Object } entry when entry.TryGetProperty("value", out var inner)
-            && inner.ValueKind == JsonValueKind.String => inner.GetString(),
+        null => null,
         { ValueKind: JsonValueKind.String } text => text.GetString(),
-        _ => null,
+        { } other => Sorted(other),
     };
 
     private static JsonElement? Parse(string? json)
@@ -958,9 +917,14 @@ public static class SyncApprovalItems
         return shown.ToString();
     }
 
-    private static bool IsHidden(Rune rune) => rune.Value switch
+    private static bool IsHidden(Rune rune) => Rune.GetUnicodeCategory(rune) switch
     {
-        0x061C or 0x200E or 0x200F or (>= 0x202A and <= 0x202E) or (>= 0x2066 and <= 0x2069) or 0x2028 or 0x2029 => true,
-        _ => Rune.GetUnicodeCategory(rune) == UnicodeCategory.Control,
+        UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator
+            or UnicodeCategory.ParagraphSeparator => true,
+        UnicodeCategory.SpaceSeparator => rune.Value != ' ',
+        // Blank though Unicode calls them letters, marks or symbols: the joiner, the Hangul and Khmer fillers, the
+        // Mongolian and other variation selectors, and the empty Braille cell.
+        _ => rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2800 or 0x3164
+            or (>= 0xFE00 and <= 0xFE0F) or 0xFFA0 or (>= 0xE0100 and <= 0xE01EF),
     };
 }
