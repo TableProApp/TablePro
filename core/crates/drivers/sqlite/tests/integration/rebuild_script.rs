@@ -479,3 +479,27 @@ async fn where_no_transaction_lasts_the_script_deletes_nothing_by_itself() {
         assert_eq!(contents(&file).await, before, "{case}");
     }
 }
+
+/// The copy that the first run left has the right number of rows, so the
+/// second one has to show that it is not new.
+#[tokio::test]
+async fn where_no_transaction_lasts_a_second_run_shows_the_old_copy() {
+    let file = filled("SELECT 1").await;
+    let connection = file.open().await;
+    let libsql = SqliteDialect::libsql_server(SqliteVersion::new(3, 45, 0));
+    let script = planned(connection.as_ref(), &libsql, retype).await.script_statements();
+    let name_free = script.iter().find(|sql| sql.contains("SELECT count(*), 0")).unwrap();
+    assert_eq!(
+        query(connection.as_ref(), name_free).await.rows,
+        [[Value::Int(0), Value::Int(0)]]
+    );
+
+    let session = editor(connection.as_ref()).await;
+    run_script(session.as_ref(), &script, false).await;
+    session.close().await;
+
+    assert_eq!(
+        query(connection.as_ref(), name_free).await.rows,
+        [[Value::Int(1), Value::Int(0)]]
+    );
+}

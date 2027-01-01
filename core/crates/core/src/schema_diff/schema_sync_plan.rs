@@ -24,8 +24,6 @@ pub struct SyncStep {
     pub action: SyncAction,
     pub plan: DdlPlan,
     pub review: ChangeReview,
-    /// Whether the step drops a table that another one points at.
-    pub drops_a_parent: bool,
 }
 
 /// Why a sync leaves a table as it is.
