@@ -71,6 +71,9 @@ pub struct ErrorInfo {
     // The server `transport.local_network_blocked` could not reach, the SSH host where one comes first.
     #[uniffi(default = None)]
     pub blocked: Option<NetworkAddress>,
+    // Why `driver.file_io` failed on the file in `path`.
+    #[uniffi(default = None)]
+    pub io_error: Option<FileIoErrorTag>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -128,7 +131,17 @@ pub struct CertificateFileInfo {
 pub enum FileIoErrorTag {
     NotFound,
     PermissionDenied,
+    ResourceBusy,
     Other,
+}
+
+fn file_io_error_tag(kind: std::io::ErrorKind) -> FileIoErrorTag {
+    match kind {
+        std::io::ErrorKind::NotFound => FileIoErrorTag::NotFound,
+        std::io::ErrorKind::PermissionDenied => FileIoErrorTag::PermissionDenied,
+        std::io::ErrorKind::ResourceBusy => FileIoErrorTag::ResourceBusy,
+        _ => FileIoErrorTag::Other,
+    }
 }
 
 impl From<&CertificateFileProblem> for CertificateFileInfo {
@@ -144,11 +157,7 @@ impl From<&CertificateFileProblem> for CertificateFileInfo {
                 ..Self::default()
             },
             CertificateFileProblem::Unreadable { kind } => Self {
-                io_error: Some(match kind {
-                    std::io::ErrorKind::NotFound => FileIoErrorTag::NotFound,
-                    std::io::ErrorKind::PermissionDenied => FileIoErrorTag::PermissionDenied,
-                    _ => FileIoErrorTag::Other,
-                }),
+                io_error: Some(file_io_error_tag(*kind)),
                 ..Self::default()
             },
             CertificateFileProblem::NotRegularFile
@@ -294,6 +303,7 @@ impl CoreError {
                 redirect: None,
                 timeout: None,
                 blocked: None,
+                io_error: None,
             }),
         }
     }
@@ -354,6 +364,7 @@ impl ErrorInfo {
             redirect: redirect_target(cause),
             timeout: timeout_phase(cause),
             blocked: blocked_address(cause),
+            io_error: file_io_error(cause),
         }
     }
 
@@ -377,6 +388,7 @@ impl ErrorInfo {
             redirect: None,
             timeout: None,
             blocked: None,
+            io_error: None,
         }
     }
 }
@@ -481,6 +493,13 @@ fn named_only(name: &str) -> ServerMessage {
         detail: None,
         hint: None,
         position: None,
+    }
+}
+
+fn file_io_error(error: &DriverError) -> Option<FileIoErrorTag> {
+    match error {
+        DriverError::FileIo { kind, .. } => Some(file_io_error_tag(*kind)),
+        _ => None,
     }
 }
 
@@ -806,6 +825,32 @@ mod tests {
             })
         );
         assert_eq!(empty.certificate_file, None);
+    }
+
+    #[test]
+    fn a_file_io_error_reports_its_kind_and_path() {
+        let error = DriverError::FileIo {
+            path: PathBuf::from("/srv/shop.db"),
+            kind: std::io::ErrorKind::ResourceBusy,
+        };
+
+        let info = info(error.into());
+
+        assert_eq!(info.code, "driver.file_io");
+        assert_eq!(info.io_error, Some(FileIoErrorTag::ResourceBusy));
+        assert_eq!(
+            info.path.as_deref(),
+            Some(Path::new("/srv/shop.db").display().to_string().as_str())
+        );
+
+        let other = info_of(DriverError::FileNotFound {
+            path: PathBuf::from("/srv/shop.db"),
+        });
+        assert_eq!(other.io_error, None);
+    }
+
+    fn info_of(error: DriverError) -> ErrorInfo {
+        info(error.into())
     }
 
     #[test]
