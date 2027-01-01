@@ -241,7 +241,9 @@ nonisolated private extension ClickHouseCellValue {
                 if take(close) { return .list(items) }
                 guard take(separator(items.count)) else { return nil }
             }
-            return nil
+            skipSpace()
+            // `(1,)`, a tuple of one.
+            return open == "(" && items.count == 1 && type(1) == nil && take(close) ? .list(items) : nil
         }
 
         // Only a number or a date is read further, and neither has an escape.

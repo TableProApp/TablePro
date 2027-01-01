@@ -109,6 +109,9 @@ struct ClickHouseCellValueTests {
         ("DateTime('UTC')", "20240105", "2024-01-05 00:00:00"),
         ("DateTime('UTC')", "20240105101010", "2024-01-05 10:10:10"),
         ("DateTime('UTC')", "20240105T101010", "2024-01-05 10:10:10"),
+        ("DateTime('UTC')", "2024 01 05 10:00:00", "2024-01-05 10:00:00"),
+        ("DateTime('UTC')", "0", "0000000000"),
+        ("DateTime64(3, 'UTC')", "0", "0000000000.0"),
         ("DateTime('UTC')", "1700000000", "1700000000"),
         ("DateTime('UTC')", "123456789", "0123456789"),
         ("DateTime('UTC')", "1700000000000", "1700000000"),
@@ -144,7 +147,11 @@ struct ClickHouseCellValueTests {
             "", "5", "12.5", "12345", "000001", "196001", "1960.01", "1960", "5000000000", "5000000000000", "1700000000.5",
             "1700000000123", "12345678901", "19600105", "19600105101010", "20240105 250000", "300000-01-01 00:00:00",
             "05/01/1960 10:00:00", "05/01/2200", "05 Jan 1970", "05 Jan 2106", "05 Jan 2024 25:00:00",
-            "05 Jan 2024 250000", "05 Jan 2024 10:00:00.5", "2024-01-05 10:00:00+99:00"
+            "05 Jan 2024 250000", "05 Jan 2024 10:00:00.5", "2024-01-05 10:00:00+99:00",
+            "1/5/2024", "01/05/2024 10:00:00", "01-05-2024", "01.05.2024", "0/5/2024", "0/13/2024", "0/0/2024", "0 Jan 2024",
+            "2024-01-00 10:00 PM", "1/5/24", "1/13-2024",
+            "2024", "2024-01", "2024.5", "12,2024", "1 2 2024", "05 Jan 2024 25", "05 Jan 2024 10",
+            "05 Jan 2024 10:00:00 +9900", "05 Jan 2024 10:00:00 +24", "05 Jan 2024 10:00 EST", "5 Foo 2024", "00"
         ]),
         ("DateTime64(3, 'UTC')", [
             "", "5", "-5", "12.5", "000001", "5000000000.1234", "1700000000123456", "20240105.5", "00000101", "300000-01-01",
@@ -164,9 +171,14 @@ struct ClickHouseCellValueTests {
     @Test("A time in words goes to the server's best-effort reader by name", arguments: [
         ("DateTime", "5 Jan 2024 10:00:00", "parseDateTimeBestEffort(?)"),
         ("Nullable(DateTime('UTC'))", "2024-01-05 10:00 PM", "parseDateTimeBestEffort(?, 'UTC')"),
-        ("DateTime64(3)", "05/01/2024 10:00:00.123", "parseDateTime64BestEffort(?, 3)"),
+        ("DateTime64(3)", "13/01/2024 10:00:00.123", "parseDateTime64BestEffort(?, 3)"),
+        ("DateTime", "1/13/2024 9:05:00 AM", "parseDateTimeBestEffort(?)"),
+        ("DateTime", "5/5/2024", "parseDateTimeBestEffort(?)"),
+        ("DateTime", "5-January-2024 10:00", "parseDateTimeBestEffort(?)"),
+        ("DateTime", "Fri, 05 Jan 2024 10:00:00 -0500", "parseDateTimeBestEffort(?)"),
+        ("DateTime", "jan 5, 2024 10:00:00 GMT", "parseDateTimeBestEffort(?)"),
         ("DateTime64(6, 'Asia/Tokyo')", "1960-01-05T10:00:00Z", "parseDateTime64BestEffort(?, 6, 'Asia/Tokyo')"),
-        ("DateTime", "2024-01", "parseDateTimeBestEffort(?)")
+        ("DateTime", "2024-01-05 10:00:00+530", "parseDateTimeBestEffort(?)")
     ])
     func wordedTimes(type: String, text: String, sql: String) {
         for server in ["26.3.1", "26.8.1"] {
@@ -185,6 +197,8 @@ struct ClickHouseCellValueTests {
             "('2299-12-31 23:59:59','2299-12-31 23:59:59','it\\'s')",
             "Tuple(at DateTime64(3), b String, c String)", "('2299-12-31 23:59:59.0','2299-12-31 23:59:59','it\\'s')"
         ),
+        ("('20240105' ,)", "Tuple(DateTime)", "('2024-01-05 00:00:00' ,)"),
+        ("[20240105,0]", "Array(DateTime)", "['2024-01-05 00:00:00','0000000000']"),
         ("{'20240105':'20240105'}", "Map(String, Date)", "[{'20240105':'2024-01-05'}]")
     ])
     func timesInLists(text: String, type: String, expected: String) {
@@ -220,6 +234,7 @@ struct ClickHouseCellValueTests {
         ("{'a':1,'b:,}': 300}", "Map(String, UInt8)", "300"),
         ("{300:'a'}", "Map(UInt8, String)", "300"),
         ("[(0,1),(1e400,1)]", "Ring", "1e400"),
+        ("(300, )", "Tuple(UInt8)", "300"),
         ("['2024-02-30']", "SimpleAggregateFunction(groupArrayArray, Array(Date))", "2024-02-30")
     ])
     func elements(text: String, type: String, refused: String) {

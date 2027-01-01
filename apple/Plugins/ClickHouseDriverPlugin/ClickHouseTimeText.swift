@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import RegexBuilder
 
 // What is sent for the text of a date or a time. A server reads `20240105`, `2024-01-05 10:00 PM` or an offset by its
 // release and its `cast_string_to_date_time_mode`, and some of them as another time. It reads `2024-01-05 10:00:00` and
@@ -48,10 +49,12 @@ nonisolated enum ClickHouseTimeText: Equatable {
         self = .canonical("\(written.dayText) \(clock)\(fraction)")
     }
 
-    // Nine or ten digits of seconds, or thirteen, sixteen or nineteen with the finer ones written on.
+    // Nine or ten digits of seconds, or thirteen, sixteen or nineteen with the finer ones written on. Many files write 0
+    // for a time that is not set.
     private static func count(_ text: String) -> (seconds: Int, fraction: Substring)? {
         let halves = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         guard halves.allSatisfy({ isDigits($0) }), let digits = halves.first else { return nil }
+        if text == "0" { return (0, "") }
         switch (digits.count, halves.count) {
         case (9...10, _): return Int(digits).map { ($0, halves.count > 1 ? halves[1] : "") }
         case (13, 1), (16, 1), (19, 1): return Int(digits.prefix(10)).map { ($0, digits.dropFirst(10)) }
@@ -77,15 +80,46 @@ nonisolated enum ClickHouseTimeText: Equatable {
         return moment.fractionDigits == 0 ? "" : "." + (kept.isEmpty ? "0" : String(kept))
     }
 
-    // The server moves what is past the range to the end of it, and 25:00 to the next day.
+    // A whole date in one of these shapes, and a clock after it. The server fills in what is missing (`2024` is January 1),
+    // reads `1 2 2024` as 02:00, moves 25:00 to the next day and a year past the range to the end of it.
     private static func isReadable(_ text: String, in moment: ClickHouseCellType.Moment) -> Bool {
-        guard let year = text.split(whereSeparator: { !isDigits("\($0)") }).first(where: { $0.count == 4 }).flatMap({ Int($0) }),
-              let first = Int(moment.days.lowerBound.prefix(4)), let last = Int(moment.days.upperBound.prefix(4)),
-              year > (moment.isSeconds ? 1_970 : first), year < last else { return false }
-        let clock = #/\d+(?::\d+)+(?:\.\d+)?/#
-        return text.matches(of: clock).allSatisfy {
-            ClickHouseCellValue.fitsClock($0.output, hours: 0...23, fractionDigits: moment.fractionDigits)
-        } && !text.replacing(clock, with: " ").contains(#/\d{5}/#)
+        let months = #/(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*/#
+        let worded = Regex {
+            Optionally(#/(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,? +/#)
+            ChoiceOf {
+                Regex { #/\d{1,2}[ \-]/#; months; #/[ \-]/# }
+                Regex { months; #/ +\d{1,2},? +/# }
+            }
+            Capture(#/\d{4}/#)
+        }.ignoresCase()
+        let year: Substring
+        let rest: Substring
+        if let date = text.prefixMatch(of: worded) {
+            (year, rest) = (date.output.1, text[date.range.upperBound...])
+        } else if let date = text.prefixMatch(of: #/(\d{1,2})([\/.\-])(\d{1,2})\2(\d{4})/#) {
+            // The server takes the day first, and a file that writes the month first looks the same.
+            guard let first = Int(date.output.1), let second = Int(date.output.3),
+                  first == second || max(first, second) > 12 else { return false }
+            (year, rest) = (date.output.4, text[date.range.upperBound...])
+        } else if let date = text.prefixMatch(of: #/(\d{4})[\/.\- ]\d{1,2}[\/.\- ]\d{1,2}/#) {
+            (year, rest) = (date.output.1, text[date.range.upperBound...])
+        } else {
+            return false
+        }
+        guard let year = Int(year), let first = Int(moment.days.lowerBound.prefix(4)),
+              let last = Int(moment.days.upperBound.prefix(4)),
+              year > (moment.isSeconds ? 1_970 : first), year < last,
+              !text[..<rest.startIndex].split(whereSeparator: { !$0.isNumber }).contains(where: { Int($0) == 0 }) else { return false }
+        return rest.isEmpty || isReadableClock(rest, fractionDigits: moment.fractionDigits)
+    }
+
+    private static func isReadableClock(_ text: Substring, fractionDigits: Int) -> Bool {
+        let shape = #/(?:T| +)(\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?)(?: ?[AaPp][Mm])?(?: ?(?:Z|UTC|GMT|[+\-](\d{1,2})(?::?(\d{2}))?))?/#
+        guard let match = text.wholeMatch(of: shape) else { return false }
+        let hours = match.output.2.flatMap { Int($0) } ?? 0
+        let minutes = match.output.3.flatMap { Int($0) } ?? 0
+        return hours < 24 && minutes < 60
+            && ClickHouseCellValue.fitsClock(match.output.1, hours: 0...23, fractionDigits: fractionDigits)
     }
 
     private static func isDigits(_ text: Substring) -> Bool {
@@ -108,8 +142,8 @@ nonisolated private extension ClickHouseTimeText {
         init?(_ text: String) {
             var reader = Reader(rest: text[...])
             guard let year = reader.number(4...4) else { return nil }
-            let isSeparated = reader.take("-/.")
-            guard let month = reader.number(isSeparated ? 1...2 : 2...2), !isSeparated || reader.take("-/."),
+            let isSeparated = reader.take("-/. ")
+            guard let month = reader.number(isSeparated ? 1...2 : 2...2), !isSeparated || reader.take("-/. "),
                   let day = reader.number(isSeparated ? 1...2 : 2...2) else { return nil }
             self.year = year
             self.month = month
