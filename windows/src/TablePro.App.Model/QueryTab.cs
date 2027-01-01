@@ -1134,7 +1134,10 @@ public sealed partial class QueryTab : IWorkspaceTab
             if (!_work.IsClosed)
             {
                 _results.ShowError(exception.Error);
-                ended = new RunEnd(Stopwatch.GetElapsedTime(began), false, _view.WordError(exception.Error), null, null);
+                ended = new RunEnd(Stopwatch.GetElapsedTime(began), false, _view.WordError(exception.Error), null, null)
+                {
+                    ChangesTables = _stopsAtError,
+                };
             }
         }
         finally
@@ -1247,7 +1250,10 @@ public sealed partial class QueryTab : IWorkspaceTab
                 _ => null,
             },
             _results.ResultSetCount > 0 ? _results.RowCount : null,
-            _results.RowsAffected);
+            _results.RowsAffected)
+        {
+            ChangesTables = _stopsAtError,
+        };
 
     private static QueryOptions RunOptions(AppSettings settings) => new(
         settings.RowLimit,

@@ -60,6 +60,25 @@ fn error_mapping_preserves_stable_codes() {
 }
 
 #[test]
+fn a_failed_read_says_whose_it_is_ahead_of_its_own_codes() {
+    use tablepro_session::OperationError;
+
+    let sides = [
+        (SchemaDiffError::Source(OperationError::Closed), "schema_diff.source"),
+        (SchemaDiffError::Target(OperationError::Closed), "schema_diff.target"),
+    ];
+    for (error, side) in sides {
+        let CoreError::Failed { info } = schema_diff_error(error) else {
+            panic!("a closed session is a failure");
+        };
+        assert_eq!(info.codes[0], side);
+        assert_eq!(info.code, OperationError::Closed.code());
+    }
+    let cancelled = schema_diff_error(SchemaDiffError::Source(OperationError::Cancelled));
+    assert!(matches!(cancelled, CoreError::Cancelled));
+}
+
+#[test]
 fn empty_comparison_reports_no_changes() {
     let comparison = SchemaComparison {
         diff: tablepro_core::schema_diff::SchemaDiff::default(),

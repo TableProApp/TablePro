@@ -58,6 +58,10 @@ pub enum SchemaDiffError {
     },
     #[error(transparent)]
     Operation(#[from] OperationError),
+    #[error("the source could not be read: {0}")]
+    Source(#[source] OperationError),
+    #[error("the target could not be read: {0}")]
+    Target(#[source] OperationError),
 }
 
 impl SchemaDiffError {
@@ -65,7 +69,7 @@ impl SchemaDiffError {
         match self {
             Self::UnsupportedEngine(..) => "schema_diff.unsupported_engine",
             Self::EngineMismatch { .. } => "schema_diff.engine_mismatch",
-            Self::Operation(error) => error.code(),
+            Self::Operation(error) | Self::Source(error) | Self::Target(error) => error.code(),
         }
     }
 }
@@ -145,8 +149,12 @@ pub async fn compare_schemas(
     }
     let dialect = target.current_dialect().ok_or(OperationError::Closed)?;
     let ddl = dialect.ddl().ok_or(SchemaDiffError::UnsupportedEngine(target_engine))?;
-    let source = load_schema(source, source_schema, cancel).await?;
-    let target = load_schema(target, target_schema, cancel).await?;
+    let source = load_schema(source, source_schema, cancel)
+        .await
+        .map_err(SchemaDiffError::Source)?;
+    let target = load_schema(target, target_schema, cancel)
+        .await
+        .map_err(SchemaDiffError::Target)?;
     let diff = diff_schemas(source.as_side(), target.as_side(), options, ddl);
     let plan = plan_schema_sync(&diff, ddl);
     Ok(SchemaComparison {

@@ -514,6 +514,19 @@ fn schema_diff_error(error: SchemaDiffError) -> CoreError {
             CoreError::failed(error.code(), error.to_string())
         }
         SchemaDiffError::Operation(operation) => CoreError::from(operation),
+        SchemaDiffError::Source(operation) => of_side("schema_diff.source", operation),
+        SchemaDiffError::Target(operation) => of_side("schema_diff.target", operation),
+    }
+}
+
+// The error stays the side's own; the outermost code says whose it is.
+fn of_side(side: &str, operation: tablepro_session::OperationError) -> CoreError {
+    match CoreError::from(operation) {
+        CoreError::Failed { mut info } => {
+            info.codes.insert(0, side.to_owned());
+            CoreError::Failed { info }
+        }
+        CoreError::Cancelled => CoreError::Cancelled,
     }
 }
 

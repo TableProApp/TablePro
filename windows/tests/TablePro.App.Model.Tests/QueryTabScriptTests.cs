@@ -393,10 +393,14 @@ public sealed class QueryTabScriptTests
         _view.WholeText = "PRAGMA foreign_keys = OFF;BEGIN;COMMIT;PRAGMA foreign_keys = ON";
         _session.Scripted = (batches, _) => FakeScriptRun.Commands(batches.Count);
 
-        await ComparesTab().RunAsync();
+        var tab = ComparesTab();
+        RunEnd? ended = null;
+        tab.RunEnded += (_, end) => ended = end;
+        await tab.RunAsync();
 
         Assert.Single(Assert.Single(_session.Editors).Scripts);
         Assert.DoesNotContain("script undone", _view.Shown);
+        Assert.True(ended?.ChangesTables);
     }
 
     [Theory]

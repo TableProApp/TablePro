@@ -23,14 +23,18 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
     private readonly ConnectionContext _connectionContext;
     private readonly CancellationTokenSource _closed = new();
     private readonly string? _product;
-    private IReadOnlyList<CompareSource> _sources = [];
+    private List<CompareSource> _sources = [];
     private CompareSource? _source;
     private IReadOnlyList<SchemaEntry>? _sourceSchemas;
     private IReadOnlyList<SchemaEntry>? _targetSchemas;
     private IReadOnlyList<CompareRow> _rows = [];
 
+    // Large text or a low window leaves the tables too little room, so the page scrolls instead.
+    private const double LeastResultHeight = 280;
+
     // The boxes are filled in code, which is no choice of the person's.
     private bool _filling;
+    private bool _showsStart;
 
     internal CompareTabView(SessionShare<DatabaseSession> share, ConnectionContext connectionContext)
     {
@@ -51,7 +55,8 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         TargetSchemaBox.Header = header;
         AutomationProperties.SetName(SourceSchemaBox, Strings.Format("CompareSourceSchemaName", header));
         AutomationProperties.SetName(TargetSchemaBox, Strings.Format("CompareTargetSchemaName", header));
-        ShowEmpty("CompareStartTitle", "CompareStartText");
+        SourceBox.PlaceholderText = Strings.Get("CompareNoSources");
+        ShowStart();
     }
 
     public event EventHandler? StateChanged;
@@ -194,15 +199,21 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
 
     void ICompareTabView.ShowFailure(CoreError failure)
     {
-        ShowEmpty("CompareStartTitle", "CompareStartText");
-        Show(InfoBarSeverity.Error, Strings.Get("CompareFailed"), Strings.Error(failure));
+        ShowStart();
+        var title = CompareRows.FailedSide(failure) switch
+        {
+            UnreadableSide.Source when _source is { } source => Strings.Format("CompareReadFailed", source.Name),
+            UnreadableSide.Target => Strings.Format("CompareReadFailed", _connectionContext.Name),
+            _ => Strings.Get("CompareFailed"),
+        };
+        Show(InfoBarSeverity.Error, title, Strings.Error(failure));
     }
 
     void ICompareTabView.ShowSourceClosed()
     {
         ListSources();
-        ShowEmpty("CompareStartTitle", "CompareStartText");
-        Show(InfoBarSeverity.Warning, Strings.Get("CompareSourceClosed"), Strings.Get("CompareSourceClosedText"));
+        ShowStart();
+        ShowClosedSource();
     }
 
     private static string Described(string name, DatabaseSession session) =>
@@ -256,6 +267,11 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         }
 
         SourceBox.PlaceholderText = Strings.Get(sources.Count == 0 ? "CompareNoSources" : "CompareChooseSource");
+        if (_showsStart)
+        {
+            ShowStart();
+        }
+
         if (_source is not null && SourceBox.SelectedIndex < 0)
         {
             // Its connection closed.
@@ -263,6 +279,7 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
             _sourceSchemas = null;
             Fill(SourceSchemaBox, [], null);
             Forget();
+            ShowClosedSource();
         }
     }
 
@@ -376,8 +393,9 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
             DetailPanel.Children.Add(Heading(Strings.Get("CompareSectionStatements"), AutomationHeadingLevel.Level3));
             var text = new TextBox
             {
-                Text = string.Join("\n\n", row.Steps.Select(step => step.Script)),
+                // First, or the box cuts the text at its first line break.
                 AcceptsReturn = true,
+                Text = string.Join("\n\n", row.Steps.Select(step => step.Script)),
                 IsReadOnly = true,
                 IsSpellCheckEnabled = false,
                 TextWrapping = TextWrapping.Wrap,
@@ -459,7 +477,7 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
     {
         _model.Forget();
         ClearResult();
-        ShowEmpty("CompareStartTitle", "CompareStartText");
+        ShowStart();
         UpdateCompare();
     }
 
@@ -508,8 +526,21 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         TableList.SelectedIndex = 0;
     }
 
+    private void ShowStart()
+    {
+        ShowEmpty("CompareStartTitle", _sources.Count == 0 ? "CompareNoSourcesText" : "CompareStartText");
+        _showsStart = true;
+    }
+
+    private void ShowClosedSource() =>
+        Show(InfoBarSeverity.Warning, Strings.Get("CompareSourceClosed"), Strings.Get("CompareSourceClosedText"));
+
+    private void OnPageSized(object sender, SizeChangedEventArgs e) =>
+        ResultArea.Height = Math.Max(LeastResultHeight, PageScroll.ActualHeight - ChoicesPanel.ActualHeight);
+
     private void ShowEmpty(string title, string text)
     {
+        _showsStart = false;
         EmptyTitle.Text = Strings.Get(title);
         EmptyText.Text = Strings.Get(text);
         EmptyPanel.Visibility = Visibility.Visible;

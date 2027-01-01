@@ -15318,6 +15318,13 @@ New fingerprint: {2}</value>
   <data name="CompareFailed" xml:space="preserve">
     <value>Couldn't compare the tables</value>
   </data>
+  <data name="CompareReadFailed" xml:space="preserve">
+    <value>Couldn't read the tables of {0}</value>
+    <comment>{0} is the connection's name</comment>
+  </data>
+  <data name="CompareNoSourcesText" xml:space="preserve">
+    <value>Open the connection to compare with first, one to the same kind of server as this one. Then choose it here as the source.</value>
+  </data>
   <data name="CompareSourceClosed" xml:space="preserve">
     <value>The source's connection is closed</value>
   </data>

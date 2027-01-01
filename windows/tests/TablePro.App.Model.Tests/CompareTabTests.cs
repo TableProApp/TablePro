@@ -56,6 +56,17 @@ public sealed class CompareTabTests
         Assert.Equal<string>(["reading", "stopped"], _view.Shown);
     }
 
+    [Theory]
+    [InlineData("schema_diff.source", UnreadableSide.Source)]
+    [InlineData("schema_diff.target", UnreadableSide.Target)]
+    [InlineData("driver.query", null)]
+    public void AFailedReadNamesItsSide(string outermost, UnreadableSide? side)
+    {
+        var failure = new CoreError("driver.query", [outermost, "driver.query"], "worded", null, null);
+
+        Assert.Equal(side, CompareRows.FailedSide(failure));
+    }
+
     [Fact]
     public async Task AFailureSaysWhy()
     {

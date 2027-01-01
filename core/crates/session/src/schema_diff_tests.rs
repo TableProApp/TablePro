@@ -336,3 +336,23 @@ async fn servers_that_cannot_be_compared_are_refused_before_any_read() {
     );
     assert_eq!(CallCounters::get(&postgres_connection.counters().list_objects), 0);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_read_says_which_side_it_was() {
+    let refusing = || {
+        let mut script = server("PostgreSQL");
+        script.list_objects.always(FakeReply::err(reported("42501")));
+        start(script).0
+    };
+    let fine = || start(listing("sales", &[])).0;
+    let refused = || OperationError::Driver(reported("42501"));
+
+    assert_eq!(
+        compare(&refusing(), &fine()).await.unwrap_err(),
+        SchemaDiffError::Source(refused())
+    );
+    assert_eq!(
+        compare(&fine(), &refusing()).await.unwrap_err(),
+        SchemaDiffError::Target(refused())
+    );
+}

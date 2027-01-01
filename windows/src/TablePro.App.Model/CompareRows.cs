@@ -19,6 +19,20 @@ public sealed record CompareSummary(int Different, int Dropped, int Refused, int
 
 public static class CompareRows
 {
+    // Whose read failed, which the core puts ahead of the error's own codes.
+    public static UnreadableSide? FailedSide(CoreError failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        return failure.Codes is [var outermost, ..]
+            ? outermost switch
+            {
+                "schema_diff.source" => UnreadableSide.Source,
+                "schema_diff.target" => UnreadableSide.Target,
+                _ => null,
+            }
+            : null;
+    }
+
     // The steps and refusals name a table as the target does. Each side lists one schema, so the name alone tells them
     // apart, and a table only the source has is matched by it.
     public static IReadOnlyList<CompareRow> Of(SchemaComparison comparison)
