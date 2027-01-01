@@ -21,6 +21,7 @@ use crate::adapters::conflict::{contested, settled};
 use crate::api::control::{ConflictChoice, conflict_digest};
 use crate::api::error::SyncError;
 use crate::api::ids::{KindName, RecordKey, ScopeName};
+use crate::api::scopes::ScopesBody;
 use crate::api::state::{ConflictRow, Row, RowKey, RowRange, Table};
 use crate::api::team_library::TeamItemRef;
 
@@ -61,6 +62,13 @@ impl ServiceSync {
             .filter(|info| team_of(info.scope).is_some())
             .map(|info| info.scope)
             .collect();
+        // Also from a pass that failed after the server said it.
+        if let Err(error) = self.keep_pull_only(body).await {
+            tracing::warn!(
+                code = error.code(),
+                "whether the teams take changes waits for the next pass"
+            );
+        }
         let report = match outcome {
             Ok(report) => report,
             Err(error) => {
@@ -99,6 +107,18 @@ impl ServiceSync {
         problems.extend(skipped);
         self.set_problems(problems);
         self.drop_unreached(session, &teams).await
+    }
+
+    // For a start offline, which has no scopes body to say it.
+    async fn keep_pull_only(&self, body: &ScopesBody) -> Result<(), SyncError> {
+        for info in body.scopes.iter().filter(|info| team_of(info.scope).is_some()) {
+            let pull_only = !info.writable;
+            if self.team_local(info.scope).await?.pull_only != pull_only {
+                self.update_local(info.scope, move |local| local.pull_only = pull_only)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 
     // A team the account lost its seat in goes, but for what this person made and it never took (0167). A move into or

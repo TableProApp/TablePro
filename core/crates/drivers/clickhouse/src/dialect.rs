@@ -18,7 +18,7 @@ use tablepro_core::sql_syntax::{
 use tablepro_core::statement::{BoundParam, ParamType};
 use tablepro_core::value::{Temporal, UndecodableReason, Value};
 
-use crate::array_text::{array_text, float_json, read_array};
+use crate::array_text::{array_text, float_array_json, float_json, read_array};
 use crate::cell_seed::CellPlan;
 use crate::clickhouse_type::ClickHouseType;
 use crate::instant_key::{InstantKey, reads_as};
@@ -104,7 +104,7 @@ impl SqlDialect for ClickHouseDialect {
                 });
             }
             BindTarget::Column(column) => {
-                if let Some((sql, text)) = nested_param(ordinal, &value, column)? {
+                if let Some((sql, text)) = text_param(ordinal, &value, column)? {
                     return Ok(Placeholder::bound(
                         sql,
                         BoundParam::new(Value::Text(text), ParamType::Text)?,
@@ -304,19 +304,22 @@ fn bind_type(column: &ColumnInfo) -> Result<String, BindError> {
         })
 }
 
-/// The SQL and the text that write back a value read as an array, a Map
-/// or a Tuple. As a parameter of the type itself, an array takes no
-/// quoted number and a Map no JSON.
-fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Option<(String, String)>, BindError> {
+// For a float, an array, a Map or a Tuple. As a parameter of the type itself, a float can be rounded, an array takes no
+// quoted number and a Map no JSON.
+fn text_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Option<(String, String)>, BindError> {
     let marker = format!("{{{}:String}}", param_name(ordinal));
     let other = match value {
+        Value::Float32(_) | Value::Float64(_) => {
+            let Some(type_sql) = json_float_type(column)? else {
+                return Ok(None);
+            };
+            let sql = format!("JSONExtract({marker}, {})", quoted(&type_sql));
+            return Ok(float_json(value).map(|text| (sql, text)));
+        }
         Value::Array(elements) => {
-            let type_sql = bind_type(column)?;
-            // Up to 26.3 the cast rounds some very large and very small floats. JSONExtract reads all but a BFloat16.
-            let as_json = holds_floats(&column.column_type.kind) && !type_sql.contains("BFloat16");
-            let (function, text) = match as_json {
-                true => ("JSONExtract", float_json(elements)),
-                false => ("CAST", array_text(elements)),
+            let (function, type_sql, text) = match json_float_type(column)? {
+                Some(type_sql) => ("JSONExtract", type_sql, float_array_json(elements)),
+                None => ("CAST", bind_type(column)?, array_text(elements)),
             };
             let sql = format!("{function}({marker}, {})", quoted(&type_sql));
             let text = text.map_err(|found| BindError::Unrepresentable {
@@ -346,10 +349,18 @@ fn nested_param(ordinal: usize, value: &Value, column: &ColumnInfo) -> Result<Op
     })
 }
 
-fn holds_floats(array: &ColumnKind) -> bool {
-    match array {
+// Up to 26.3 a parameter or a cast rounds some very large and very small floats. JSONExtract reads all but a BFloat16.
+fn json_float_type(column: &ColumnInfo) -> Result<Option<String>, BindError> {
+    if !holds_floats(&column.column_type.kind) {
+        return Ok(None);
+    }
+    Ok(Some(bind_type(column)?).filter(|type_sql| !type_sql.contains("BFloat16")))
+}
+
+fn holds_floats(kind: &ColumnKind) -> bool {
+    match kind {
         ColumnKind::Array { element } => holds_floats(element),
-        element => matches!(element, ColumnKind::Float(_)),
+        kind => matches!(kind, ColumnKind::Float(_)),
     }
 }
 
@@ -703,6 +714,31 @@ mod tests {
                 "{type_name}"
             );
         }
+    }
+
+    #[test]
+    fn a_float_binds_as_json() {
+        for (value, type_name, text) in [
+            (Value::Float64(1e23), "Float64", "1e23"),
+            (Value::Float64(-0.0), "Float64", "-0.0"),
+            (Value::Float64(f64::NAN), "Float64", "\"nan\""),
+            (Value::Float32(0.1), "Float32", "0.1"),
+        ] {
+            for type_text in [type_name.to_owned(), format!("LowCardinality(Nullable({type_name}))")] {
+                let bound = bind(1, value.clone(), &type_text).expect("a float");
+                assert_eq!(bound.sql, format!("JSONExtract({{p1:String}}, '{type_name}')"));
+                assert_eq!(
+                    bound.param.map(|param| param.value().clone()),
+                    Some(Value::Text(text.to_owned()))
+                );
+            }
+        }
+        let short = bind(1, Value::Float32(0.5), "BFloat16").expect("a float");
+        assert_eq!(short.sql, "{p1:BFloat16}");
+        assert!(matches!(
+            bind(1, Value::Float64(0.5), "Int32"),
+            Err(BindError::ValueTypeMismatch { .. })
+        ));
     }
 
     #[test]

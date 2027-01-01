@@ -155,11 +155,11 @@ impl ServiceSync {
     async fn may_move(&self, session: &Session, team: TeamId, failed: Option<&SyncError>) -> Result<(), SyncError> {
         let scope = ScopeName::Team(team);
         self.writable_team(session, scope, failed).await?;
-        if let Some(info) = session.info(scope) {
-            // The source would wait out of sight until the plan is paid for again.
-            if !info.writable {
-                return Err(TeamLibraryError::PullOnly.into());
-            }
+        // The source would wait out of sight until the plan is paid for again.
+        if self.pull_only(scope, session.body.as_ref()).await? {
+            return Err(TeamLibraryError::PullOnly.into());
+        }
+        if session.info(scope).is_some() {
             self.may_start_library(session, scope).await?;
         } else {
             // Nor may it wait out of sight for a team that has yet to turn encryption on.

@@ -71,6 +71,10 @@ impl AccountStatus {
             .unwrap_or_default()
     }
 
+    pub fn answer_stands_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        self.entitlement()?.stands_until(now)
+    }
+
     pub fn entitlement(&self) -> Option<&Entitlement> {
         match self {
             Self::SignedIn(signed_in) => signed_in.entitlement.as_ref(),
