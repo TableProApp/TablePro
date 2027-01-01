@@ -460898,6 +460898,9 @@
         }
       }
     },
+    "The key wasn't shared or changed, because this Mac doesn't use the newest one yet." : {
+
+    },
     "The key's type is unknown, so its value cannot be written safely." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
