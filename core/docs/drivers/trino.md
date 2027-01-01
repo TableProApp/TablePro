@@ -16,7 +16,7 @@ HTTP has no login and no long-lived session, so there is no pool of logins:
 - `probe` is one more query, `SELECT 1`. HTTP has no pool slot to wait for, so a busy workspace never holds it up.
 - A busy coordinator answers a poll with 503 and a `Retry-After`; the driver retries the same poll a few times before it gives up.
 
-Every request carries `X-Trino-User` (who the query runs as), `X-Trino-Source` (TablePro), `X-Trino-Time-Zone` and, where the connect form named a catalog, `X-Trino-Catalog`. A password travels as HTTP Basic auth, which Trino accepts only over TLS. The driver sends no JWT, so a connection that uses one on a Mac is refused unless a password is stored (`ConfigError::TrinoJwtUnsupported`).
+Every request carries `X-Trino-User` (who the query runs as), `X-Trino-Source` (TablePro), `X-Trino-Time-Zone` and, where the connect form named a catalog, `X-Trino-Catalog`. A password travels as HTTP Basic auth, so with TLS off the driver refuses one before it dials (`ConfigError::PasswordNeedsTls`), through a tunnel and to localhost too, as the Mac does. A user name without a password needs no TLS. After TLS, an `http://` address in an answer is not followed. The driver sends no JWT, so a connection that uses one on a Mac is refused unless a password is stored (`ConfigError::TrinoJwtUnsupported`).
 
 The sidebar reads one catalog's `information_schema`: the catalog is the connect form's database field. Without it the sidebar is empty; a query tab can still name `catalog.schema.table` in full.
 

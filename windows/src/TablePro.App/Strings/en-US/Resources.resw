@@ -1533,6 +1533,9 @@
   <data name="Error_config_access_token_needs_tls" xml:space="preserve">
     <value>An access token is only sent over an encrypted connection. Choose a required SSL/TLS mode.</value>
   </data>
+  <data name="Error_config_password_needs_tls" xml:space="preserve">
+    <value>A password is only sent to this server over an encrypted connection. Choose a required SSL/TLS mode, or clear the password if the server asks for none.</value>
+  </data>
   <data name="Error_config_iam_sign_in_unsupported" xml:space="preserve">
     <value>This connection signs in with AWS or Google Cloud IAM, which this app can’t do yet. Edit it and enter a database password to use one here.</value>
   </data>

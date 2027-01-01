@@ -108,6 +108,9 @@ pub enum ConfigError {
     #[error("an access token is only sent over an encrypted connection")]
     AccessTokenNeedsTls,
 
+    #[error("a password is only sent to this server over an encrypted connection")]
+    PasswordNeedsTls,
+
     // What only the macOS app has, which a synced connection can name.
     #[error("the connection signs in with an IAM token, which this app cannot make, and no password is stored")]
     IamSignInUnsupported,
@@ -160,6 +163,7 @@ impl ConfigError {
             Self::AccessTokenMissing => "config.access_token_missing",
             Self::AccessTokenInvalid => "config.access_token_invalid",
             Self::AccessTokenNeedsTls => "config.access_token_needs_tls",
+            Self::PasswordNeedsTls => "config.password_needs_tls",
             Self::IamSignInUnsupported => "config.iam_sign_in_unsupported",
             Self::MongoSignInUnsupported => "config.mongo_sign_in_unsupported",
             Self::KafkaScramUnsupported => "config.kafka_scram_unsupported",

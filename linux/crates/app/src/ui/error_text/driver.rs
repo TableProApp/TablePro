@@ -144,6 +144,9 @@ pub fn config_message(error: &ConfigError) -> String {
         ConfigError::AccessTokenNeedsTls => crate::i18n::gettext(
             "An access token is only sent over an encrypted connection. Choose an Encryption mode other than Disable.",
         ),
+        ConfigError::PasswordNeedsTls => crate::i18n::gettext(
+            "A password is only sent to this server over an encrypted connection. Choose an Encryption mode other than Disable, or clear the password if the server asks for none.",
+        ),
         ConfigError::IamSignInUnsupported => crate::i18n::gettext(
             "This connection signs in with AWS or Google Cloud IAM, which this app can’t do yet. Edit it and enter a database password to use one here.",
         ),

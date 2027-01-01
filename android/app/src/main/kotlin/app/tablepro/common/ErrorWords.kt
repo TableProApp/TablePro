@@ -40,6 +40,7 @@ internal val ERROR_WORDS: Map<String, Int> =
         "config.invalid_host" to R.string.error_host,
         "config.invalid_port" to R.string.error_port,
         "config.ca_file" to R.string.error_tls_ca_file,
+        "config.password_needs_tls" to R.string.error_password_needs_tls,
         "config.iam_sign_in_unsupported" to R.string.error_iam_sign_in,
         "config.mongo_sign_in_unsupported" to R.string.error_mongo_sign_in,
         "config.kafka_scram_unsupported" to R.string.error_kafka_scram,
