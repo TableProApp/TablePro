@@ -659,6 +659,46 @@ fn the_first_mark_under_a_new_key_does_not_wait_for_the_last_one() {
     assert_eq!(server.log.last().unwrap().sealed.kv, v(2));
 }
 
+// The vault's key changed between making the log and sending its first text.
+#[test]
+fn a_first_snapshot_under_a_key_the_vault_left_goes_again_under_the_new_one() {
+    let mut server = Server::new();
+    let mut ana = server.starts(1);
+    let Some(Out::Snapshot(head, _)) = ana.take(0, &server.key(v(1))).unwrap() else {
+        panic!("a snapshot");
+    };
+    server.new_key(2);
+
+    ana.snapshot_refused(0, head.number, Refused::OtherKey(v(2)));
+
+    assert_eq!(ana.wants_key(), Some(v(2)));
+    assert!(ana.take(0, &server.key(v(1))).unwrap().is_none());
+    ana.newest_key(0, v(2));
+    server.later(1_000);
+    server.sends(&mut ana);
+    assert_eq!(server.snapshots[0].1.kv, v(2));
+}
+
+#[test]
+fn a_refused_cursor_message_is_followed_by_another_one() {
+    let mut server = Server::new();
+    let (mut ana, _) = server.two();
+    server.later(60_000);
+    for (why, wait) in [(Refused::Later(Some(7_000)), 7_500), (Refused::Later(None), 1_500)] {
+        let Some(Out::Cursor { .. }) = ana.take(server.now, &server.key(v(1))).unwrap() else {
+            panic!("a cursor message");
+        };
+        ana.cursor_refused(server.now, why);
+        server.later(wait - 1);
+        assert_ne!(ana.due(server.now), Some(Due::Cursor), "{why:?}");
+        server.later(1);
+        assert_eq!(ana.due(server.now), Some(Due::Cursor), "{why:?}");
+    }
+
+    ana.cursor_refused(server.now, Refused::Over(Over::Session));
+    assert_eq!(ana.over(), Some(Over::Session));
+}
+
 #[test]
 fn nothing_goes_out_over_a_text_from_an_older_key_before_the_person_decided() {
     let mut server = Server::new();

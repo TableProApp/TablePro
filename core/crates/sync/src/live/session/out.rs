@@ -300,9 +300,32 @@ impl LiveSession {
                     kept.goes_at = Some(now + wait.unwrap_or(FIRST_RETRY));
                 }
             }
+            // It may be the log's first, which nobody can join before, so it goes again under that key.
+            Refused::OtherKey(version) => {
+                if let Some(kept) = self.snapshot.as_mut().filter(|kept| kept.number == number) {
+                    kept.goes_at = Some(now);
+                    self.going.wants = self.going.wants.max(Some(version));
+                }
+            }
             _ => {
                 self.snapshot.take_if(|kept| kept.number == number);
             }
+        }
+    }
+
+    // Another one goes out in its place. The server never stores a cursor message, so nothing of it can come late.
+    pub fn cursor_refused(&mut self, now: Millis, why: Refused) {
+        match why {
+            Refused::Over(over) => self.ends(over),
+            Refused::OtherKey(version) => {
+                self.going.wants = self.going.wants.max(Some(version));
+                self.cursor.now = true;
+            }
+            Refused::Later(wait) => {
+                self.cursor.now = true;
+                self.cursor.at = Some(now + wait.unwrap_or(FIRST_RETRY));
+            }
+            _ => {}
         }
     }
 }
