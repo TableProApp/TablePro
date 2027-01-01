@@ -12827,6 +12827,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     RustBuffer uniffi_tablepro_ffi_fn_func_hex_dump(RustBuffer @bytes,ref UniffiRustCallStatus _uniffi_out_err
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      RustBuffer uniffi_tablepro_ffi_fn_func_resolve_pane_state(RustBuffer @read,ref UniffiRustCallStatus _uniffi_out_err
     );
 
@@ -14423,6 +14434,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ushort uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ushort uniffi_tablepro_ffi_checksum_func_hex_dump(
     );
 
     #if NET8_0_OR_GREATER
@@ -23126,6 +23148,12 @@ static class _UniFFILib {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh();
             if (checksum != 49694) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_evaluate_table_auto_refresh` checksum `49694`, library returned `{checksum}`");
+            }
+        }
+        {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_func_hex_dump();
+            if (checksum != 54839) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_func_hex_dump` checksum `54839`, library returned `{checksum}`");
             }
         }
         {
@@ -106434,6 +106462,14 @@ internal static class CoreMethods {
         return FfiConverterTypeTableAutoRefreshDecisionInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
     _UniFFILib.uniffi_tablepro_ffi_fn_func_evaluate_table_auto_refresh(FfiConverterTypeTableAutoRefreshGateArg.INSTANCE.Lower(@gate), ref _status)
+));
+    }
+
+
+    public static string HexDump(byte[] @bytes) {
+        return FfiConverterString.INSTANCE.Lift(
+    _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
+    _UniFFILib.uniffi_tablepro_ffi_fn_func_hex_dump(FfiConverterByteArray.INSTANCE.Lower(@bytes), ref _status)
 ));
     }
 
