@@ -67,6 +67,19 @@ const AWS_SSM: &str = "awsSSM";
 const INSTANCE: &str = "instance";
 const TAG: &str = "tag";
 
+const TUNNEL_MEMBERS: [&str; 10] = [
+    "method",
+    "kubernetesResource",
+    "kubernetesNamespace",
+    "kubernetesContext",
+    "awsTargetKind",
+    "awsTarget",
+    "awsTagKey",
+    "awsTagValue",
+    "awsProfile",
+    "awsRegion",
+];
+
 // Path members the Mac's bundle decoder requires (`ExportableSSHConfig`, `ExportableJumpHost`), and the TLS ones it
 // writes, which a team copy carries empty.
 const SSH_BLANK: [&str; 2] = ["privateKeyPath", "agentSocketPath"];
@@ -271,6 +284,38 @@ fn ssm_target_kind(tunnel: &Value) -> Option<AwsTargetKind> {
             TAG => Some(AwsTargetKind::Tag),
             _ => None,
         },
+    }
+}
+
+// Whether `team_connection` takes `value` from the member an approval's pointer names. The record keeps any other, and
+// nothing on this device uses it. Each arm follows the reader's own list and the shape it reads. A read member isn't
+// always a used one: that depends on the driver and the tunnel's method.
+pub fn team_copy_reads(pointer: &str, value: &Value) -> bool {
+    let parts: Vec<String> = pointer
+        .split('/')
+        .skip(1)
+        .map(|part| part.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let named = |members: &[(&str, &str)], name: &str| members.iter().any(|(bundle, _)| *bundle == name);
+    match parts[..] {
+        ["port" | "redisDatabase" | CONNECT_TIMEOUT | QUERY_TIMEOUT]
+        | ["sshConfig", "port" | "totpDigits" | "totpPeriod"]
+        | ["sshConfig", "jumpHosts", _, "port"] => value.as_i64().is_some(),
+        ["sshConfig", "enabled"] => value.is_boolean(),
+        ["sshConfig", "jumpHosts"] => value.is_array(),
+        [name] => value.is_string() && (name == "safeModeLevel" || named(&MEMBERS, name)),
+        ["sshConfig", name] => value.is_string() && named(&SSH_MEMBERS, name),
+        ["sshConfig", "jumpHosts", _, name] => value.is_string() && named(&HOP_MEMBERS, name),
+        ["sslConfig", name] => value.is_string() && named(&SSL_MEMBERS, name),
+        ["tunnelCommand", name] => value.is_string() && TUNNEL_MEMBERS.contains(&name),
+        ["additionalFields", CONNECT_TIMEOUT | QUERY_TIMEOUT] => {
+            value.as_str().is_some_and(|raw| raw.parse::<i64>().is_ok())
+        }
+        ["additionalFields", key] => value
+            .as_str()
+            .is_some_and(|raw| !team_fields(&BTreeMap::from([(key.to_owned(), raw.to_owned())])).is_empty()),
+        _ => false,
     }
 }
 

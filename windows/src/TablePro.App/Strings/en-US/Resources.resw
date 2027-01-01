@@ -9304,6 +9304,18 @@ New fingerprint: {2}</value>
     <value>"{0}" (not recognized)</value>
     <comment>{0} is a setting's value as another device sent it, one TablePro has no name for.</comment>
   </data>
+  <data name="SyncApprovalUnused_FromTeam" xml:space="preserve">
+    <value>{0} (not used from a team)</value>
+    <comment>{0} is a setting's value in a Team Library connection, such as a file on a teammate's computer. This computer doesn't use it.</comment>
+  </data>
+  <data name="SyncApprovalUnused_ByEngine" xml:space="preserve">
+    <value>{0} (not used by this database)</value>
+    <comment>{0} is a setting's value, such as an encryption mode. The connection's database has no such setting.</comment>
+  </data>
+  <data name="SyncApprovalUnused_ByTunnel" xml:space="preserve">
+    <value>{0} (not used by this tunnel)</value>
+    <comment>{0} is a tunnel setting's value, such as an AWS region. The connection's tunnel is of another kind and doesn't read it.</comment>
+  </data>
   <data name="SyncApprovalNotFromTeam" xml:space="preserve">
     <value>{0} (not used from a team)</value>
     <comment>{0} is a tunnel command's method as another device sent it, one this version of TablePro never runs from Team Library.</comment>
