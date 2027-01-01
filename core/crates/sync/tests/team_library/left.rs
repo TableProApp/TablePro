@@ -265,3 +265,24 @@ async fn an_app_that_dies_while_a_team_goes_sends_no_deletion_and_keeps_the_edit
         }
     }
 }
+
+// The items are out of the library and the app died before the rows went, so the rows still say what the team had.
+#[tokio::test]
+async fn a_discard_while_a_team_goes_brings_nothing_of_it_back() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let (mac, crash) = Mac::crashing(&server, "dev_mac", dir.path()).await;
+    edit(&mac, &server).await;
+    server.set_role(team(), account(), None);
+    crash.forgets_no_scope.store(true, Ordering::SeqCst);
+    mac.device.sync().await;
+    assert!(mac.store.local_blocking(&scope().wire()).unwrap().leaving);
+
+    mac.device.sync.discard_team_edits(Some(team())).await.unwrap();
+
+    assert!(mac.store.teams_blocking().unwrap().is_empty());
+    mac.device.sync().await;
+    assert_eq!(unsent(&mac).await, []);
+    assert!(mac.store.teams_blocking().unwrap().is_empty());
+    assert!(mac.store.locals_blocking().unwrap().is_empty());
+}

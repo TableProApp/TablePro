@@ -96,7 +96,7 @@ pub(super) async fn everyone_catches_up(world: &World) {
 }
 
 // A connection the team removed asks once before it is sent over the deletion.
-async fn keep_mine(device: &Device) {
+pub(super) async fn keep_mine(device: &Device) {
     let mut conflicts = device.sync.conflicts().await.unwrap();
     assert_eq!(conflicts.len(), 1);
     let conflict = conflicts.remove(0);
