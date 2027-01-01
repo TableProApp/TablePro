@@ -4,6 +4,7 @@
 mod cloudkit;
 mod events;
 mod fingerprint_code;
+mod history;
 mod host;
 mod key_records;
 mod keys;

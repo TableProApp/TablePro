@@ -325,6 +325,7 @@ fn push_back_change(held: &HeldObject) -> Result<Change, SyncError> {
             patch: fields.clone(),
             fields,
         },
+        keep_replaced: false,
     })
 }
 

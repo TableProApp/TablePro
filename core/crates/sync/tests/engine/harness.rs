@@ -1566,6 +1566,7 @@ pub fn write(kind: &str, id: &str, base: Option<ChangeTag>, fields: Value) -> Ch
             patch: fields.clone(),
             fields,
         },
+        keep_replaced: false,
     }
 }
 

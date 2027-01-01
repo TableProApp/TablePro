@@ -587,6 +587,7 @@ async fn a_refused_push_back_of_a_version_ends_the_team_and_a_refused_confirmati
             record_id: "x".to_owned(),
             base: None,
             op: ChangeOp::Delete,
+            keep_replaced: false,
         }],
         proof: DpopKey(std::sync::Arc::new(
             tablepro_keys::keys::Ed25519Seed::generate().unwrap(),
@@ -762,6 +763,7 @@ async fn a_push_back_that_lacks_a_dependency_waits_instead_of_ending() {
             record_id: "x".to_owned(),
             base: None,
             op: ChangeOp::Delete,
+            keep_replaced: false,
         }],
         proof: DpopKey(std::sync::Arc::new(
             tablepro_keys::keys::Ed25519Seed::generate().unwrap(),

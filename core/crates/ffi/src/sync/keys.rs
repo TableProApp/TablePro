@@ -600,6 +600,10 @@ impl SyncService {
     pub(super) fn names_account(&self) -> Option<tablepro_account::Account> {
         self.host.account().cloned()
     }
+
+    pub(super) fn driver_names(&self) -> tablepro_sync::adapters::library::DriverNames {
+        self.host.driver_names()
+    }
 }
 
 pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: AccountId) -> VaultKeyInfo {

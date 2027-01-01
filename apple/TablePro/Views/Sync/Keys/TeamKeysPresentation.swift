@@ -496,7 +496,7 @@ internal enum TeamKeysFailureText {
         }
     }
 
-    // Why a query stays where it is, or came back (core ADR 0157).
+    // Why a query stays where it is, or came back (core ADR 0157), and why a version is not restored (0161).
     private static func queryMove(_ code: String) -> String? {
         switch code {
         case "sync.team_library.rotation_blocked":
@@ -524,6 +524,13 @@ internal enum TeamKeysFailureText {
             String(localized: "This item is still being moved. Try again once it has arrived.")
         case "sync.team_library.in_conflict":
             String(localized: "This item was changed in two places. Choose which version to keep, then try again.")
+        case "sync.team_library.needs_approval":
+            String(
+                localized: """
+                    This connection isn't on this Mac yet, because it needs your approval. Review it first, then restore the \
+                    version.
+                    """
+            )
         case "sync.team_library.id_case_collision", "id_case_collision":
             String(localized: "The team has two items under this id, so TablePro can't move it.")
         case "too_large":

@@ -5,6 +5,7 @@
 
 mod applied;
 mod events;
+mod history;
 mod pull;
 mod push;
 mod scopes;
@@ -219,6 +220,10 @@ pub(crate) struct State {
     pub(crate) sealed_records: bool,
     // It lists `sealed_library` (0152, Capability).
     pub(crate) sealed_library: bool,
+    // It lists `record_versions` (0161), and each item's by vault, kind and id.
+    pub(crate) record_versions: bool,
+    pub(crate) clear_vault_versions: bool,
+    pub(crate) versions: BTreeMap<(TeamId, String, String), history::Kept>,
     // No honest server does it: what is sealed under an older version of a team's key is taken too.
     pub(crate) takes_older_versions: bool,
     // The current personal key version of an account whose scope holds no `key.version` record, as a test sets it.
@@ -382,6 +387,9 @@ impl FakeServer {
             writer_names: HashMap::new(),
             sealed_records: true,
             sealed_library: false,
+            record_versions: false,
+            clear_vault_versions: false,
+            versions: BTreeMap::new(),
             takes_older_versions: false,
             personal_versions: HashMap::new(),
         };
