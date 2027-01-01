@@ -10,7 +10,7 @@ use tablepro_keys::envelope::{EnvelopeId, ParentKind};
 use tablepro_session::runtime::Tasks;
 use tablepro_storage::ConnectionStore;
 use tablepro_sync::api::ScopeName;
-use tablepro_sync::api::key_flows::{AccountDevice, DeviceFlows};
+use tablepro_sync::api::key_flows::{AccountDevice, AccountFlows, DeviceFlows};
 use uuid::Uuid;
 
 use crate::engines::ServiceEngine;
@@ -31,6 +31,16 @@ impl ServiceEngine {
             Vec::new()
         });
         Names::read(account, self.binding.as_ref(), teams, &scopes).await
+    }
+
+    // `names` for a key that can wait for someone who left: no list has them any more.
+    pub async fn key_names(&self, account: Option<&Account>, scope: TeamId) -> Names {
+        let mut names = self.names(account, &[scope]).await;
+        match self.keys.compared_names().await {
+            Ok(compared) => names.fall_back_to(compared),
+            Err(error) => tracing::debug!(code = error.code(), "the comparisons gave no names"),
+        }
+        names
     }
 }
 

@@ -44,7 +44,7 @@ internal struct TeamKeyChangeSheet: View {
                 content
             }
         } auxiliary: {
-            if allowsUncompared, case .loaded(let info) = change {
+            if allowsUncompared, member.absence == nil, case .loaded(let info) = change {
                 Button(String(localized: "Accept Without Comparing…")) { uncompared = Uncompared(info: info) }
                     .disabled(model.work != nil)
                     .accessibilityIdentifier("team-key-change-accept-uncompared")
@@ -68,7 +68,7 @@ internal struct TeamKeyChangeSheet: View {
                 message: TeamKeysPresentation.uncomparedWarning(
                     member,
                     team: model.team.name,
-                    sharesKey: model.canWrapCurrentVersion,
+                    sharesKey: model.sharesKey(with: member),
                     opensLibrary: opensLibrary
                 ),
                 verb: String(localized: "Accept Without Comparing")
@@ -89,6 +89,11 @@ internal struct TeamKeyChangeSheet: View {
         case .failed(let message):
             NoticeLabel(message, severity: .error)
         case .loaded(let info):
+            if let absence = member.absence {
+                NoticeLabel(TeamKeysPresentation.absenceText(member.displayName, from: absence), severity: .info)
+                    .accessibilityIdentifier("team-key-change-absent")
+            }
+
             Text(String(
                 format: String(
                     localized: """
@@ -113,7 +118,7 @@ internal struct TeamKeyChangeSheet: View {
                     .padding(8)
             }
 
-            if model.canWrapCurrentVersion {
+            if model.sharesKey(with: member) {
                 Text(verbatim: sharesKeyNote)
                     .font(.callout)
                     .foregroundStyle(.secondary)

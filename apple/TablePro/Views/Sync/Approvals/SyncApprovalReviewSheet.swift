@@ -25,9 +25,9 @@ internal struct SyncApprovalReviewSheet: View {
             lead: SyncApprovalPresentation.intro
         ) {
             List {
-                if !items.isEmpty {
-                    Section(String(localized: "Team Library")) {
-                        rows(items)
+                ForEach(SyncApprovalPresentation.sections(items, lookup: lookup)) { section in
+                    Section(section.title) {
+                        rows(section.items)
                     }
                 }
             }
@@ -41,13 +41,14 @@ internal struct SyncApprovalReviewSheet: View {
         } auxiliary: {
             footerStatus
         } actions: {
-            // Not the default button: Return never approves everything. The records are the ones on screen.
-            let shown = items.map(\.record)
+            // Not the default button: Return never approves everything. The records are the ones on screen, but for one
+            // with nothing to show, which nobody can approve.
+            let shown = items.filter { !$0.rows.isEmpty }.map(\.record)
             Button(String(localized: "Approve All")) {
                 Task { await model.approveAll(shown) }
             }
             .secondaryActionStyle()
-            .disabled(items.isEmpty || model.isDeciding)
+            .disabled(shown.isEmpty || model.isDeciding)
             .accessibilityHint(Text("Applies every change listed on this Mac"))
             .accessibilityIdentifier("sync-approvals-approve-all")
 
@@ -181,15 +182,23 @@ private struct SyncApprovalRecordRow: View {
                     .accessibilityHint(Text(rejectHint))
                     .accessibilityIdentifier("sync-approval-reject-\(item.id.recordId)")
 
-                Button(String(localized: "Approve")) { decide(true) }
-                    .accessibilityLabel(Text(String(format: String(localized: "Approve %@"), item.title)))
-                    .accessibilityHint(Text("Applies these values on this Mac"))
-                    .accessibilityIdentifier("sync-approval-approve-\(item.id.recordId)")
+                if !item.rows.isEmpty {
+                    Button(String(localized: "Approve")) { decide(true) }
+                        .accessibilityLabel(Text(String(format: String(localized: "Approve %@"), item.title)))
+                        .accessibilityHint(Text("Applies these values on this Mac"))
+                        .accessibilityIdentifier("sync-approval-approve-\(item.id.recordId)")
+                }
             }
             .disabled(isDisabled)
 
             // One element per value, label and change together, as VoiceOver reads it.
             VStack(alignment: .leading, spacing: 6) {
+                if item.rows.isEmpty {
+                    Text(SyncApprovalPresentation.nothingShown)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("sync-approval-nothing-shown-\(item.id.recordId)")
+                }
                 ForEach(item.rows) { row in
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(row.label)
@@ -229,15 +238,14 @@ private struct SyncApprovalRecordRow: View {
 }
 
 // This Mac's value, an arrow, then the pulled one; a new record shows only the pulled one. Code and lists stack the two.
-private struct SyncApprovalChange: View {
+internal struct SyncApprovalChange: View {
     let row: SyncApprovalItem.Row
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             change
-            // Without it the two values read alike and the row seems to change nothing.
-            if row.changedOutOfSight {
-                Text(SyncApprovalPresentation.changedOutOfSightNote)
+            if let note = SyncApprovalPresentation.note(of: row) {
+                Text(note)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -274,7 +282,7 @@ private struct SyncApprovalChange: View {
     private static func isBlock(_ value: SyncApprovalItem.Value) -> Bool {
         switch value {
         case .code, .lines: true
-        case .text, .notSet, .hidden: false
+        case .text, .empty, .notSet, .hidden: false
         }
     }
 }
@@ -308,7 +316,7 @@ private struct SyncApprovalValueView: View {
                         .textSelection(.enabled)
                 }
             }
-        case .notSet, .hidden:
+        case .empty, .notSet, .hidden:
             Text(SyncApprovalPresentation.spoken(value))
                 .foregroundStyle(.secondary)
                 .italic(value == .hidden)

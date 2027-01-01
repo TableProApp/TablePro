@@ -78,6 +78,61 @@ struct TeamKeysPresentationTests {
         }
     }
 
+    @Test("A newer key that waits for someone's words names them to everyone, in place of a key change, a restart or the first keys")
+    func newestKeyWaitOutranksEveryKeyAction() {
+        let wait = F.wait(for: F.bo, name: "Bo")
+        let bo = F.member(F.bo, name: "Bo", status: .alert)
+        let snapshots = [
+            F.snapshot(newestKeyWait: wait),
+            F.snapshot(rotationDue: true, members: [], newestKeyWait: wait),
+            F.snapshot(rotationDue: true, members: [F.member(F.ana, status: .updateNeeded, isHolder: true)], newestKeyWait: wait),
+            F.snapshot(holder: false, members: [bo], newestKeyWait: wait),
+            F.snapshot(version: nil, holder: false, members: [], newestKeyWait: wait),
+        ]
+        for role in [TeamRoleTag.owner, .admin, .editor, .member] {
+            for snapshot in snapshots {
+                #expect(TeamKeysPresentation.status(snapshot, team: F.keysTeam(role: role)) == .newestKeyWaits(wait))
+            }
+        }
+        let owner = F.keysTeam(role: .owner)
+        #expect(TeamKeysPresentation.status(F.snapshot(needsUpdate: true, newestKeyWait: wait), team: owner) == .updateNeeded)
+        #expect(
+            TeamKeysPresentation.status(F.snapshot(state: .stopped, stoppedCause: .restartHeld, newestKeyWait: wait), team: owner)
+                == .restartHeld
+        )
+    }
+
+    @Test("While the newest key waits nobody is confirmed, nor a stopped device again, and comparing stays")
+    func newestKeyWaitHidesConfirming() {
+        let waiting = F.member(F.ana, status: .awaitingConfirmation)
+        let bo = F.member(F.bo, status: .alert)
+        let held = F.snapshot(newestKeyWait: F.wait(for: F.bo, name: "Bo"))
+
+        for role in [TeamRoleTag.owner, .admin] {
+            let team = F.keysTeam(role: role)
+            #expect(TeamKeysPresentation.action(for: waiting, in: F.snapshot(), team: team) == .confirm)
+            #expect(TeamKeysPresentation.action(for: waiting, in: held, team: team) == nil)
+            #expect(TeamKeysPresentation.action(for: bo, in: held, team: team) == .compareKeyChange)
+        }
+
+        #expect(TeamKeysPresentation.canReconfirm(F.stoppedDevice(), in: F.snapshot()))
+        #expect(!TeamKeysPresentation.canReconfirm(F.stoppedDevice(), in: held))
+        #expect(!TeamKeysPresentation.canReconfirm(F.stoppedDevice(), in: F.snapshot(needsUpdate: true)))
+        #expect(!TeamKeysPresentation.canReconfirm(F.stoppedDevice(canReconfirm: false), in: F.snapshot()))
+    }
+
+    @Test("The wait says whether keys changed or words didn't match, by name")
+    func newestKeyWaitTexts() {
+        #expect(
+            TeamKeysPresentation.newestKeyWaitsText(F.wait(for: F.bo, name: "Bo"))
+                == "The keys of Bo changed. Compare their words before this Mac uses the team's newest key."
+        )
+        #expect(
+            TeamKeysPresentation.newestKeyWaitsText(F.wait(for: F.bo, name: "Bo", wordsDiffer: true)).hasPrefix("The words or keys of Bo")
+        )
+        #expect(TeamKeysPresentation.newestKeyWaitsText(F.wait(for: F.bo, name: nil)).contains(TeamMemberKeys.unnamed(F.bo)))
+    }
+
     @Test("A due rotation names the holders whose newest keys this version can't read, and they still count as holders")
     func rotationWaitsForHoldersPastThisVersion() {
         let newer = F.member(F.bo, name: "Bo", status: .updateNeeded, isHolder: true)
@@ -328,6 +383,7 @@ struct TeamKeysPresentationTests {
             "sync.team_library.my_queries_not_synced", "sync.team_library.came_back", "sync.team_library.item_gone",
             "sync.team_library.item_differs", "sync.team_library.malformed",
             "sync.team_library.still_moving", "sync.team_library.in_conflict", "sync.team_library.needs_approval", "sync.locked",
+            "sync.team_library.key_stopped",
         ]
         let words = Set(codes.map { TeamKeysFailureText.message(code: $0) })
 
@@ -346,5 +402,21 @@ struct TeamKeysPresentationTests {
         )
         #expect(TeamKeysFailureText.message(CoreError.Cancelled) == nil)
         #expect(TeamKeysFailureText.message(AccountError.canceled) == nil)
+    }
+
+    @Test("Someone taken out is never told of a key, and out of the team of no page to find their words on")
+    func textsOfSomeoneTakenOut() {
+        var member = TeamKeysFixtures.member(TeamKeysFixtures.ana, name: "Ana", status: .wordsDiffer)
+        #expect(TeamKeysPresentation.differedText(member).contains("won't give them a team key"))
+        #expect(TeamKeysPresentation.compareInstructions(member, page: "Acme").contains("Teams > Acme"))
+        #expect(TeamKeysPresentation.mismatchText(member).contains("won't give them the key"))
+
+        member.absence = .vault
+        #expect(TeamKeysPresentation.compareInstructions(member, page: "Acme").contains("Teams > Acme"))
+        member.absence = .team
+        #expect(!TeamKeysPresentation.differedText(member).contains("key until"))
+        #expect(!TeamKeysPresentation.compareInstructions(member, page: "Acme").contains("Acme"))
+        #expect(!TeamKeysPresentation.mismatchText(member).contains("give them"))
+        #expect(!TeamKeysPresentation.mismatchTitle(member).contains("Confirm"))
     }
 }

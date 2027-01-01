@@ -8,8 +8,10 @@ import TableProFFI
 
 internal enum VaultKeyAction: Equatable {
     case start
+    // The first vault's key is the team's.
+    case createTeamKeys
     // `keysChanged`: the new key is accepted first, which is another sheet than the words of a key never compared.
-    case compare(account: String, keysChanged: Bool = false)
+    case compare(VaultPersonInfo, keysChanged: Bool = false)
     case showMyWords
     case checkAgain
     case compareRestart
@@ -18,6 +20,7 @@ internal enum VaultKeyAction: Equatable {
     var title: String {
         switch self {
         case .start: String(localized: "Create Key")
+        case .createTeamKeys: String(localized: "Create Team Keys")
         case .compare, .compareRestart: String(localized: "Compare Words…")
         case .showMyWords: String(localized: "Show My Words…")
         case .checkAgain: String(localized: "Check Again")
@@ -41,7 +44,10 @@ internal struct VaultKeyNote: Equatable {
 internal struct VaultKeyReader: Equatable {
     var vaultName: String
     var role: TeamRoleTag?
+    // Nil where the vault's people aren't known, as above the library's lists.
     var owner: VaultPersonInfo?
+    // Of whoever's words the key waits for, when they were taken out since.
+    var absence: TeamAbsence?
 
     var isOwner: Bool { role == .owner }
     var manages: Bool { role == .owner || role == .admin }
@@ -120,9 +126,9 @@ internal enum VaultText {
                     name(person),
                     vault
                 ),
-                detail: newestKeyWaits,
+                detail: joined(newestKeyWaits, absent(person, reader)),
                 severity: .warning,
-                action: .compare(account: person.account, keysChanged: true)
+                action: .compare(person, keysChanged: true)
             )
         case .wordsDiffer(let person):
             return VaultKeyNote(
@@ -134,9 +140,9 @@ internal enum VaultText {
                     name(person),
                     vault
                 ),
-                detail: newestKeyWaits,
+                detail: joined(newestKeyWaits, absent(person, reader)),
                 severity: .warning,
-                action: .compare(account: person.account)
+                action: .compare(person)
             )
         case .refused(let ends):
             let (text, action) = end(ends, for: reader)
@@ -185,7 +191,7 @@ internal enum VaultText {
                     vault
                 ),
                 severity: .warning,
-                action: .compare(account: owner.account)
+                action: .compare(owner)
             )
         case .ownerKeysChanged(let owner):
             return VaultKeyNote(
@@ -195,7 +201,7 @@ internal enum VaultText {
                     vault
                 ),
                 severity: .warning,
-                action: .compare(account: owner.account, keysChanged: true)
+                action: .compare(owner, keysChanged: true)
             )
         case .ownerWordsDiffer(let owner):
             return VaultKeyNote(
@@ -208,7 +214,7 @@ internal enum VaultText {
                     vault
                 ),
                 severity: .warning,
-                action: .compare(account: owner.account)
+                action: .compare(owner)
             )
         case .ownerKeys(let owner):
             return VaultKeyNote(
@@ -244,8 +250,10 @@ internal enum VaultText {
             )
         case .settleAlert(let person):
             return (
-                String(format: String(localized: "First compare %@'s words, because their keys changed or didn't match."), name(person))
-                    + " " + neverMatch(person, reader),
+                joined(
+                    String(format: String(localized: "First compare %@'s words, because their keys changed or didn't match."), name(person)),
+                    absent(person, reader) ?? neverMatch(person, reader)
+                ),
                 compare(person)
             )
         case .confirmFirst(let people):
@@ -375,8 +383,18 @@ internal enum VaultText {
         String(localized: "Until then you don't see what others change in it, and your own changes wait on this Mac. Nothing is lost.")
     }
 
-    private static func neverMatch(_ person: VaultPersonInfo, _ reader: VaultKeyReader) -> String {
-        if person.account == reader.owner?.account {
+    private static func joined(_ first: String, _ second: String?) -> String {
+        [first, second].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private static func absent(_ person: VaultPersonInfo, _ reader: VaultKeyReader) -> String? {
+        reader.absence.map { TeamKeysPresentation.absenceText(name(person), from: $0) }
+    }
+
+    // It differs for the Owner, and there is nobody to take out once they are gone, so it waits for the vault's people.
+    private static func neverMatch(_ person: VaultPersonInfo, _ reader: VaultKeyReader) -> String? {
+        guard let owner = reader.owner else { return nil }
+        if person.account == owner.account {
             return String(localized: "If the words never match, they have to replace their recovery key, and you compare again.")
         }
         return reader.manages
@@ -443,7 +461,7 @@ internal enum VaultText {
     }
 
     private static func compare(_ person: VaultPersonInfo) -> VaultKeyAction? {
-        person.isSelf ? nil : .compare(account: person.account)
+        person.isSelf ? nil : .compare(person)
     }
 
     // What `team_keys` says of a key this Mac had: the vault's own state doesn't tell why it stopped, or that it is due a
@@ -455,6 +473,14 @@ internal enum VaultText {
             return nil
         case .readingKeys:
             return note(.reading, for: reader)
+        case .noKeys(let canCreate) where teamName != nil:
+            return VaultKeyNote(
+                text: canCreate
+                    ? String(localized: "This vault has no key yet.")
+                    : String(localized: "The owner hasn't made this vault's key yet."),
+                severity: .info,
+                action: canCreate ? .createTeamKeys : nil
+            )
         case .noKeys, .noHolderLeft, .awaitingAnotherAdmin:
             guard let teamName else { return note(.stopped, for: reader) }
             return VaultKeyNote(
@@ -525,6 +551,8 @@ internal enum VaultText {
                 severity: .warning,
                 action: .compareRestart
             )
+        case .newestKeyWaits(let wait):
+            return note(wait.wordsDiffer ? .wordsDiffer(person: wait.person) : .keysChanged(person: wait.person), for: reader)
         case .rotationDue:
             return VaultKeyNote(
                 text: String(
@@ -577,8 +605,15 @@ internal enum VaultText {
 
     // MARK: - People
 
-    // Nil for someone who opens the vault: only what is in the way is said.
-    static func status(of member: VaultMemberInfo, keys: TeamMemberKeys?, teamName: String) -> String? {
+    // Nil for someone who opens the vault: only what is in the way is said. Without a key there is nothing to open, and a
+    // reader who can't open the vault can't tell who can: the page's note says what is waited for, once.
+    static func status(
+        of member: VaultMemberInfo,
+        keys: TeamMemberKeys?,
+        teamName: String,
+        vaultHasKey: Bool,
+        readerOpensIt: Bool
+    ) -> String? {
         let isYou = member.person.isSelf
         guard member.hasSeat else {
             return String(
@@ -589,14 +624,13 @@ internal enum VaultText {
                 roleName(member.role)
             )
         }
+        guard vaultHasKey else { return nil }
         let noKeys = isYou ? String(localized: "You haven't set up your keys") : String(localized: "Hasn't set up their keys")
         guard member.hasKeys else { return noKeys }
         switch keys?.status {
         case nil, .holder: return nil
         case .awaitingConfirmation:
-            return isYou
-                ? String(localized: "You can't open it until someone confirms you")
-                : String(localized: "Can't open it until someone confirms them")
+            return readerOpensIt ? String(localized: "Can't open it until someone confirms them") : nil
         case .noKeys: return noKeys
         case .alert: return String(localized: "Keys changed")
         case .wordsDiffer: return String(localized: "Their words or keys didn't match on one of your devices")
@@ -743,8 +777,8 @@ internal enum VaultText {
     }
 
     // The one who has the vault's key alone, told when they make it (core ADR 0160).
-    static func onlyHolderNote(owner: VaultPersonInfo?) -> String {
-        guard let owner, !owner.isSelf else {
+    static func onlyHolderNote(owner: VaultPersonInfo) -> String {
+        guard !owner.isSelf else {
             return String(localized: """
                 Until someone you add can open the vault, you're the only one with its key. If you lose your devices and your recovery key, \
                 what is in it is lost.
@@ -757,6 +791,10 @@ internal enum VaultText {
                 """),
             name(owner)
         )
+    }
+
+    static var unknownOwnerNote: String {
+        String(localized: "This Mac can't tell who owns the team, and the Owner has to open the vault too.")
     }
 
     static var permissionsNote: String {
@@ -811,9 +849,9 @@ internal enum VaultText {
 
     // MARK: - Failures
 
-    // Nil for a cancel, which shows nothing.
+    // Nil for a cancel, which shows nothing. `naming` is a call that sends a name.
     @MainActor
-    static func failure(_ error: any Error, person: String? = nil) -> String? {
+    static func failure(_ error: any Error, person: String? = nil, naming: Bool = false) -> String? {
         guard case .Failed(let info)? = error as? CoreError else { return TeamKeysFailureText.message(error) }
         switch info.code {
         case "sync.too_many_vaults":
@@ -835,6 +873,7 @@ internal enum VaultText {
             }
             return String(localized: "This is the team's first vault. Roles in it are the ones in the team, and it can't be deleted.")
         case "sync.validation_failed":
+            guard naming else { return String(localized: "The server refused this change as it stands.") }
             return String(localized: "A name has 1 to 100 characters.")
         case "sync.not_found":
             return String(localized: "This vault isn't there anymore, or you're no longer in it.")

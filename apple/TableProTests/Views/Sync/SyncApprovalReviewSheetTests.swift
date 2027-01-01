@@ -52,6 +52,32 @@ struct SyncApprovalReviewSheetTests {
         try await waitUntil { model.records.count == 1 }
     }
 
+    @Test("A record with nothing to show says so, and only Don't Apply decides it")
+    func recordWithNothingToShow() async throws {
+        let blank = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID), name: "Orders", isNew: false, fields: [("", "{}", "{}")]
+        )
+        let engine = FakeSyncApprovalEngine([blank, SyncApprovalFixture.changedConnection()])
+        let model = await Self.model(engine)
+        let note = "sync-approval-nothing-shown-\(SyncApprovalFixture.newID)"
+        let window = try await HostedAccessibility.host(
+            SyncApprovalReviewSheet(model: model, lookup: .none),
+            showing: note,
+            size: NSSize(width: 640, height: 640)
+        )
+        defer { window.orderOut(nil) }
+
+        #expect(HostedAccessibility.value(of: try #require(HostedAccessibility.element(note, in: window)))
+            == SyncApprovalPresentation.nothingShown)
+        #expect(HostedAccessibility.element("sync-approval-approve-\(SyncApprovalFixture.newID)", in: window) == nil)
+        #expect(HostedAccessibility.element("sync-approval-reject-\(SyncApprovalFixture.newID)", in: window) != nil)
+
+        HostedAccessibility.press(try #require(HostedAccessibility.element("sync-approvals-approve-all", in: window)))
+
+        try await waitUntil { engine.decided == ["\(SyncApprovalFixture.changedID) approve"] }
+        #expect(model.records.map(\.record.recordId) == [SyncApprovalFixture.newID])
+    }
+
     @Test("The sheet lists Team Library records under the team's intro, and never a personal row an earlier build left")
     func listsTeamRecordsOnly() async throws {
         let team = SyncApprovalFixture.changedConnection()

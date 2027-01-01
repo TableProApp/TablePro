@@ -1013,7 +1013,11 @@ internal sealed class FakeTableView : ITableTabView
 
     public int OpenEditsDiscarded { get; private set; }
 
-    public void DiscardOpenEdit() => OpenEditsDiscarded++;
+    public void DiscardOpenEdit()
+    {
+        HasOpenEdit = false;
+        OpenEditsDiscarded++;
+    }
 
     public Task<SaveBeforeClose> AskSaveBeforeCloseAsync(string tab, bool offerSave)
     {
@@ -1496,6 +1500,8 @@ internal sealed class FakeResultEditView : IResultEditView
     public void ShowEditRefusal(EditRefusal refusal) => Refusals.Add(refusal);
 
     public void ShowSaveCancelled() => Shown.Add("save cancelled");
+
+    public void DiscardOpenEdit() => HasOpenEdit = false;
 
     public bool CommitOpenEdit()
     {

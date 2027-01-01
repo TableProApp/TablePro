@@ -20,10 +20,11 @@ internal struct WelcomeOutlineRow: View {
                 font: .subheadline.weight(.semibold),
                 resolveConflicts: resolveTeamLibraryConflicts
             )
-        case .vaultSection(let title, let isEmpty, let showsStatus):
+        case .vaultSection(let id, let title, let isEmpty, let showsStatus):
             TeamLibraryHeader(
                 title: title,
                 font: .subheadline.weight(.semibold),
+                scopeID: id,
                 systemImage: "person.2",
                 note: isEmpty ? String(localized: "No connections yet") : nil,
                 showsStatus: showsStatus,

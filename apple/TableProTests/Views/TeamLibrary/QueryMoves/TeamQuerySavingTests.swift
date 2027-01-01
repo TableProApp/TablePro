@@ -228,6 +228,18 @@ struct TeamQuerySavingTests {
         let viewer = try await Self.fixture(TeamLibraryFixture.acme(role: .member, canWrite: false, items: [Self.held()]))
         viewer.library.start()
         #expect(await Self.save(through: viewer.library) == .failed("You can view this query, not change it."))
+
+        let paused = try await Self.fixture()
+        paused.engine.hold(statuses: [TeamScopeStatusInfo(
+            teamId: TeamLibraryFixture.team, lastSyncedMs: nil, pullOnly: true, writeForbidden: false, problem: nil
+        )])
+        paused.library.start()
+        guard case .failed(let reason) = await Self.save(through: paused.library) else {
+            Issue.record("A team whose plan ended took a save")
+            return
+        }
+        #expect(reason.contains("until it's renewed"))
+        #expect(paused.engine.moveBook.savedEdits.isEmpty)
     }
 
     @Test("What the core plans nothing for is found under the item's own team only")

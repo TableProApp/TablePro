@@ -186,6 +186,8 @@ pub enum EndpointInfo {
         suffixes: Vec<String>,
         /// Whether a connection's password is the key of an encrypted file.
         opens_encrypted_files: bool,
+        /// Whether the engine copies a database to a file and restores from one.
+        backs_up_to_file: bool,
     },
 }
 
@@ -225,6 +227,7 @@ impl DriverInfo {
                 EndpointKind::File(format) => EndpointInfo::File {
                     suffixes: format.suffixes.iter().map(|suffix| (*suffix).to_owned()).collect(),
                     opens_encrypted_files: format.opens_encrypted_files,
+                    backs_up_to_file: format.backs_up_to_file,
                 },
             },
         }
@@ -584,10 +587,23 @@ mod tests {
     #[test]
     fn a_file_engine_lists_its_suffixes() {
         let sqlite = DriverInfo::of(&tablepro_driver_sqlite::SqliteDriver);
+        let duckdb = DriverInfo::of(&tablepro_driver_duckdb::DuckDbDriver);
 
         assert_eq!(sqlite.display_name, "SQLite");
-        assert!(
-            matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.iter().any(|s| s == "sqlite"))
-        );
+        assert!(matches!(
+            &sqlite.endpoint,
+            EndpointInfo::File {
+                suffixes,
+                backs_up_to_file: true,
+                ..
+            } if suffixes.iter().any(|s| s == "sqlite")
+        ));
+        assert!(matches!(
+            &duckdb.endpoint,
+            EndpointInfo::File {
+                backs_up_to_file: false,
+                ..
+            }
+        ));
     }
 }

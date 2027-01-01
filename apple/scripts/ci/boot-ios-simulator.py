@@ -27,6 +27,8 @@ SIMCTL_TIMEOUT = 120
 RETRY_SECONDS = 5
 # simdiskimaged unmounts a duplicate runtime 20 to 60 s after a mount or a boot (actions/runner-images#14946).
 SETTLE_SECONDS = 60
+# A runtime that simdiskimaged unmounted can be missing from the list for two minutes and more.
+REMOUNT_SECONDS = 90
 BOOT_ATTEMPTS = 2
 
 
@@ -88,6 +90,32 @@ def sdk_runtimes(sdk, runtimes):
     ]
 
 
+def newest_mounted(candidates):
+    return max((runtime for runtime in candidates if mounted(runtime)),
+               key=lambda runtime: version(runtime["version"]), default=None)
+
+
+# The mounted runtime of the SDK, and every runtime of that version. None for the list when simctl does not answer.
+def find_runtime(sdk, deadline):
+    remounted_until = None
+    while True:
+        runtimes = simctl_list("runtimes", deadline)
+        if runtimes is None:
+            return None, None
+        candidates = sdk_runtimes(sdk, runtimes)
+        runtime = newest_mounted(candidates)
+        if runtime is not None:
+            return runtime, candidates
+        if remounted_until is None:
+            log("No runtime of the SDK is mounted, so simctl is asked to mount them again")
+            show(["xcrun", "simctl", "runtime", "scan-and-mount"], deadline)
+            remounted_until = min(time.monotonic() + REMOUNT_SECONDS, deadline)
+        elif time.monotonic() >= remounted_until:
+            return None, candidates
+        else:
+            time.sleep(RETRY_SECONDS)
+
+
 def describe(runtime):
     if not runtime.get("isAvailable"):
         return runtime.get("availabilityError") or "unavailable"
@@ -143,12 +171,9 @@ def main(arguments):
         if udid is not None and deadline - time.monotonic() <= SETTLE_SECONDS:
             log(f"Out of time to boot {udid} again")
             break
-        runtimes = simctl_list("runtimes", deadline)
-        if runtimes is None:
+        runtime, candidates = find_runtime(sdk, deadline)
+        if candidates is None:
             return fail("xcrun simctl list runtimes did not answer")
-        candidates = sdk_runtimes(sdk, runtimes)
-        runtime = max((runtime for runtime in candidates if mounted(runtime)),
-                      key=lambda runtime: version(runtime["version"]), default=None)
         if runtime is None:
             found = "; ".join(f"{runtime['identifier']}: {describe(runtime)}" for runtime in candidates)
             return fail(f"No usable iOS {sdk_text} runtime for the selected Xcode's iOS {sdk_text} Simulator SDK"
