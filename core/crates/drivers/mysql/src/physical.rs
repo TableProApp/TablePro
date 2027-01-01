@@ -7,7 +7,7 @@ use sqlx::mysql::{MySqlConnectOptions, MySqlConnection, MySqlSslMode};
 use sqlx::{AssertSqlSafe, ConnectOptions as _, Executor as _, Row as _};
 use tablepro_core::{
     ConfigError, Credentials, DriverError, LivenessPolicy, LocalSocketProblem, NetworkEndpoint, NetworkTarget,
-    TimeoutPhase, TlsMode, Transport, TransportClass, TransportError, TransportKind, TransportRoute,
+    TimeoutPhase, TlsConfig, TlsMode, Transport, TransportClass, TransportError, TransportKind, TransportRoute,
 };
 use tablepro_net::PrivateAddress;
 use tokio_util::sync::CancellationToken;
@@ -71,14 +71,17 @@ impl MysqlEndpoint {
         let local_socket = target.transport.kind().class() == TransportClass::LocalSocket;
         // MySQL counts a socket as secure and expects caching_sha2_password's cleartext there,
         // which sqlx sends only inside TLS: without it the first login after a restart is refused.
-        let ssl = match (local_socket, target.tls.mode) {
-            (true, TlsMode::Disable) => MySqlSslMode::Preferred,
-            (_, mode) => ssl_mode(mode)?,
+        let tls = match (local_socket, target.tls.mode) {
+            (true, TlsMode::Disable) => &TlsConfig {
+                mode: TlsMode::Prefer,
+                ..TlsConfig::disabled()
+            },
+            _ => &target.tls,
         };
         let mut options = MySqlConnectOptions::new()
             .username(username)
             .password(password.expose_secret())
-            .ssl_mode(ssl)
+            .ssl_mode(ssl_mode(tls.mode)?)
             // Each of these would send a session statement of sqlx's own
             // at login, and the session must be the server's default.
             .pipes_as_concat(false)
@@ -95,7 +98,7 @@ impl MysqlEndpoint {
         }
         // Last of the TLS options, since sqlx drops it when another one is set. Without it sqlx trusts Mozilla's
         // authorities and not the system's.
-        if let Some(config) = tablepro_net::tls::build_client_config(&target.tls)? {
+        if let Some(config) = tablepro_net::tls::build_client_config(tls)? {
             options = options.ssl_connector(config);
         }
         // sqlx makes a TLS name of `host` even unchecked, and a socket's path is none.
@@ -366,7 +369,7 @@ async fn identify(
 mod tests {
     use async_trait::async_trait;
     use secrecy::SecretString;
-    use tablepro_core::{TlsConfig, TransportClass, TransportKind, TransportStream};
+    use tablepro_core::{TransportClass, TransportKind, TransportStream};
 
     use super::*;
 
@@ -538,6 +541,10 @@ mod tests {
             Some(std::path::Path::new("/run/mysqld/mysqld.sock"))
         );
         assert!(matches!(options.get_ssl_mode(), MySqlSslMode::Preferred));
+        assert!(
+            !format!("{options:?}").contains("OnceLock(<uninit>)"),
+            "sqlx would build a TLS client of its own"
+        );
 
         let verified = mysql_endpoint_with(
             Route {

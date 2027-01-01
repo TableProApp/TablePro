@@ -98,7 +98,7 @@ impl MacEngine {
                 }
             }
             Self::Elasticsearch => saved.write_elasticsearch(before),
-            Self::RedisCluster if saved.is_tunnelled() => saved.move_listed(REDIS_CLUSTER, None, before),
+            Self::RedisCluster if saved.is_tunnelled() => saved.move_listed(REDIS_CLUSTER, before),
             Self::RedisCluster | Self::Iam => {}
         }
     }
@@ -259,7 +259,7 @@ impl SavedConnection {
                 .collect();
             self.set_field(MONGO_HOSTS, &servers.join(","));
         } else {
-            self.move_listed(MONGO_HOSTS, None, before);
+            self.move_listed(MONGO_HOSTS, before);
         }
         if now.auth_database() != was.auth_database() {
             self.set_or_remove(MONGO_AUTH_DATABASE, now.auth_database());
@@ -304,7 +304,7 @@ impl SavedConnection {
         if wanted.sasl && !was.sasl && self.field(KAFKA_MECHANISM).is_some_and(|name| name != "PLAIN") {
             self.set_field(KAFKA_MECHANISM, "PLAIN");
         }
-        self.move_listed(KAFKA_SERVERS, Some(KAFKA_PORT), before);
+        self.move_listed(KAFKA_SERVERS, before);
     }
 
     fn kafka_protocol(&self) -> Option<KafkaProtocol> {
@@ -333,9 +333,8 @@ impl SavedConnection {
 
     fn write_elasticsearch(&mut self, before: Option<&NamedServer>) {
         let moved = before.is_none_or(|before| (&before.host, before.port) != (&self.host, self.port));
-        let bare = before
-            .filter(|_| self.is_tunnelled())
-            .map_or(ES_PORT, |before| before.port);
+        // The open entry, where it names no port, was read with the one that was opened.
+        let bare = before.map_or(ES_PORT, |before| before.port);
         let https = es_nodes(self.field(ES_HOSTS), bare)
             .iter()
             .any(|(server, https)| *https && before.is_some_and(|before| before.is_at(server)));
@@ -393,14 +392,13 @@ impl SavedConnection {
     }
 
     // The list names the host again, so a host that moved takes its entry with it. Any entry besides it stays.
-    fn move_listed(&mut self, key: &str, driver_port: Option<u16>, before: Option<&NamedServer>) {
+    fn move_listed(&mut self, key: &str, before: Option<&NamedServer>) {
         let Some(before) = before.filter(|before| (&before.host, before.port) != (&self.host, self.port)) else {
             return;
         };
         let Some(list) = self.field(key) else {
             return;
         };
-        let default_port = driver_port.filter(|_| !self.is_tunnelled()).unwrap_or(before.port);
         let now = self.address();
         let mut entries: Vec<&str> = list
             .split(',')
@@ -409,7 +407,7 @@ impl SavedConnection {
             .collect();
         let held = entries
             .iter_mut()
-            .find(|entry| NetworkEndpoint::parse(entry, default_port).is_ok_and(|server| before.is_at(&server)));
+            .find(|entry| NetworkEndpoint::parse(entry, before.port).is_ok_and(|server| before.is_at(&server)));
         match held {
             Some(entry) => *entry = &now,
             None => entries = vec![&now],

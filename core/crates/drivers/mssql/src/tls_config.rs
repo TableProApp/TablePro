@@ -49,7 +49,7 @@ pub(crate) struct TlsPlan {
 
 impl TlsPlan {
     pub(crate) fn new(tls: &TlsConfig) -> Result<Self, DriverError> {
-        if tls.mode == TlsMode::Prefer {
+        if matches!(tls.mode, TlsMode::Prefer | TlsMode::VerifyCa) {
             return Err(DriverError::Config(ConfigError::UnsupportedTlsMode));
         }
         if tls.client_identity.is_some() {
@@ -67,32 +67,38 @@ impl TlsPlan {
         })
     }
 
-    pub(crate) fn apply(&self, config: &mut Config) {
+    pub(crate) fn apply(&self, config: &mut Config) -> Result<(), DriverError> {
         match self.mode {
             TlsMode::Disable => config.encryption(EncryptionLevel::NotSupported),
             TlsMode::Prefer | TlsMode::Require => {
                 config.encryption(EncryptionLevel::Required);
                 config.trust_cert();
             }
-            // The capabilities refuse Verify CA first; reached anyway, it checks the name too rather than less.
             TlsMode::VerifyCa | TlsMode::VerifyFull => {
                 config.encryption(EncryptionLevel::Required);
-                self.verify(config);
+                self.verify(config)?;
             }
             TlsMode::Strict => {
                 config.encryption(EncryptionLevel::Strict);
-                self.verify(config);
+                self.verify(config)?;
             }
         }
+        Ok(())
     }
 
-    fn verify(&self, config: &mut Config) {
-        if let Some(verifier) = &self.verifier {
-            config.trust_cert_verifier(Arc::clone(verifier));
-        }
+    fn verify(&self, config: &mut Config) -> Result<(), DriverError> {
+        // Without one tiberius would check against roots of its own choosing.
+        let Some(verifier) = &self.verifier else {
+            return Err(DriverError::Tls {
+                failure: TlsFailure::Other,
+                detail: "no certificate verifier was set up".to_owned(),
+            });
+        };
+        config.trust_cert_verifier(Arc::clone(verifier));
         if let Some(server_name) = &self.server_name {
             config.hostname_in_certificate(server_name);
         }
+        Ok(())
     }
 
     pub(crate) fn mode(&self) -> TlsMode {
@@ -349,7 +355,7 @@ mod tests {
     fn verify_full_checks_with_the_shared_verifier_and_require_trusts_anything() {
         let verify = checking(TlsMode::VerifyFull);
         let mut config = Config::new();
-        verify.apply(&mut config);
+        verify.apply(&mut config).unwrap();
         let described = format!("{config:?}");
 
         assert!(described.contains("encryption: Required"), "{described}");
@@ -361,13 +367,39 @@ mod tests {
         );
 
         let mut config = Config::new();
-        plan(TlsMode::Require).apply(&mut config);
+        plan(TlsMode::Require).apply(&mut config).unwrap();
         let described = format!("{config:?}");
         assert!(described.contains("bypass: true"), "{described}");
 
         let mut config = Config::new();
-        plan(TlsMode::Disable).apply(&mut config);
+        plan(TlsMode::Disable).apply(&mut config).unwrap();
         assert!(format!("{config:?}").contains("encryption: NotSupported"));
+    }
+
+    #[test]
+    fn a_mode_that_checks_the_certificate_is_refused_without_a_verifier() {
+        for mode in [TlsMode::VerifyFull, TlsMode::Strict] {
+            assert!(
+                matches!(plan(mode).apply(&mut Config::new()), Err(DriverError::Tls { .. })),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_mode_sql_server_has_no_name_for_is_refused() {
+        for mode in [TlsMode::Prefer, TlsMode::VerifyCa] {
+            let refused = TlsPlan::new(&TlsConfig {
+                mode,
+                ..TlsConfig::disabled()
+            });
+
+            assert_eq!(
+                refused.err(),
+                Some(DriverError::Config(ConfigError::UnsupportedTlsMode)),
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]
@@ -393,7 +425,7 @@ mod tests {
     fn strict_starts_tls_first_and_checks_the_certificate() {
         let strict = checking(TlsMode::Strict);
         let mut config = Config::new();
-        strict.apply(&mut config);
+        strict.apply(&mut config).unwrap();
         let described = format!("{config:?}");
 
         assert!(described.contains("encryption: Strict"), "{described}");

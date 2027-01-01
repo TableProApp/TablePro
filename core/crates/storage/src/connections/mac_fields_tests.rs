@@ -380,6 +380,39 @@ fn a_host_moved_behind_a_tunnel_takes_the_list_s_first_entry_with_it() {
 }
 
 #[test]
+fn a_host_moved_as_its_tunnel_goes_or_comes_keeps_the_other_servers() {
+    for (driver, list, port) in [
+        ("kafka", "kafkaBootstrapServers", 9093),
+        ("elasticsearch", "esHosts", 9201),
+    ] {
+        let written = record(driver, "localhost", port, "disable", json!({list: "k1,k2"}));
+        let tunnelled = opened(over_ssh(written.clone()));
+        let direct = opened(written);
+
+        let without = edited(&tunnelled, |saved| {
+            saved.ssh = None;
+            saved.host = "k3".to_owned();
+        });
+        let with = edited(&direct, |saved| {
+            *saved = over_ssh(saved.clone());
+            saved.host = "k3".to_owned();
+        });
+
+        assert_eq!((tunnelled.host.as_str(), tunnelled.port), ("k1", port));
+        assert_eq!(
+            field(&without, list),
+            Some(format!("k3:{port},k2").as_str()),
+            "{driver}"
+        );
+        assert_eq!(
+            field(&with, list),
+            Some(format!("k3:{},k2", direct.port).as_str()),
+            "{driver}"
+        );
+    }
+}
+
+#[test]
 fn a_mongodb_cluster_s_name_is_a_seed_list_and_a_server_s_is_not() {
     let atlas = "shop.ab1cd.mongodb.net";
     for (host, fields, seed_list, mode) in [
