@@ -20,7 +20,8 @@ pub(super) fn plan_recording(grammar: SqlGrammar, rules: &CredentialRules, plan:
     // `\n` is a line break to JSON and a backslash before an `n` to SQL, so the text is read both ways.
     let carries = [line_escapes_dropped(&plan), plan.replace('\\', " ")]
         .iter()
-        .any(|text| carries_secret(grammar, rules, text));
+        .any(|text| carries_secret(grammar, rules, text))
+        || names_a_login_in_a_url(&plan.replace('\\', ""));
     if carries { WITHHELD } else { HistoryRecording::Record }
 }
 
@@ -29,24 +30,28 @@ fn carries_secret(grammar: SqlGrammar, rules: &CredentialRules, text: &str) -> b
         .split(|c: char| !is_word_char(c))
         .filter(|word| !word.is_empty())
         .collect();
-    let holds_in_order = |wanted: &mut dyn Iterator<Item = &str>| {
+    let holds_in_order = |wanted: &[&str]| {
         let mut words = words.iter();
-        wanted.all(|wanted| words.any(|word| word.eq_ignore_ascii_case(wanted)))
+        wanted
+            .iter()
+            .all(|wanted| words.any(|word| word.eq_ignore_ascii_case(wanted)))
     };
     rules
         .statement_prefixes
         .iter()
-        .any(|prefix| holds_in_order(&mut prefix.iter().copied()))
+        .any(|prefix| holds_in_order(prefix))
         || rules.conditional_prefixes.iter().any(|(prefix, triggers)| {
             triggers
                 .iter()
-                .any(|trigger| holds_in_order(&mut prefix.iter().copied().chain([*trigger])))
+                .any(|trigger| holds_in_order(&[*prefix, &[*trigger]].concat()))
         })
         || rules.carriers.iter().any(|carrier| names_a_call(grammar, text, carrier))
         || rules
             .secret_parameters
             .iter()
             .any(|secret| names_a_secret_argument(grammar, text, secret))
+        // The command line `file_fdw` runs, which a plan prints whole.
+        || (grammar == SqlGrammar::PostgreSql && text.contains("foreign program"))
         // A name written in Unicode escapes may be any of them.
         || (matches!(grammar, SqlGrammar::PostgreSql | SqlGrammar::DuckDb) && text.contains("u& "))
         || (grammar == SqlGrammar::Sqlite && text.contains("file:") && text.contains('?'))
@@ -76,11 +81,22 @@ fn names_a_secret_argument(grammar: SqlGrammar, text: &str, secret: &str) -> boo
     let secret = secret.to_ascii_lowercase();
     text.match_indices(&secret).any(|(at, _)| {
         if grammar == SqlGrammar::MsSql {
-            let name = text[..at].trim_end_matches(is_word_char);
+            let name = text[..at].trim_end_matches(|c| is_word_char(c) || c == '$' || c == '#');
             return name.ends_with('@');
         }
         let rest = text[at..].trim_start_matches(is_word_char).trim_start();
         rest.starts_with("=>") || rest.starts_with(":=")
+    })
+}
+
+// `https://ann:pw@host`, to the end of the host part.
+fn names_a_login_in_a_url(text: &str) -> bool {
+    text.split("://").skip(1).any(|rest| {
+        let host = rest
+            .split(|c: char| c.is_whitespace() || c == '/' || c == '?')
+            .next()
+            .unwrap_or_default();
+        host.rsplit_once('@').is_some_and(|(login, _)| login.contains(':'))
     })
 }
 
@@ -231,6 +247,36 @@ mod tests {
         assert!(!kept(SqlGrammar::MsSql, "<S T=\"decryptbypassphrase&#40;'k', c)\"/>"));
         assert!(!kept(SqlGrammar::MsSql, "<S T=\"&#nonsense;\"/>"));
         assert!(!kept(SqlGrammar::PostgreSql, r#"Filter: (U&"\0070gp"(c))"#));
+    }
+
+    #[test]
+    fn logins_outside_the_known_calls_are_withheld() {
+        for grammar in [SqlGrammar::PostgreSql, SqlGrammar::MySql, SqlGrammar::ClickHouse] {
+            assert!(
+                !kept(grammar, "Filter: (fetch('https://ann:pw@db.internal/x') = 1)"),
+                "{grammar:?}"
+            );
+            assert!(
+                !kept(grammar, r#"{"f": "x(\"https:\/\/ann:pw@db.internal\/x\")"}"#),
+                "{grammar:?}"
+            );
+            assert!(
+                kept(grammar, "Filter: (url = 'https://db.internal:8443/a@b:c')"),
+                "{grammar:?}"
+            );
+        }
+        assert!(!kept(
+            SqlGrammar::PostgreSql,
+            "  Foreign Program: curl -u ann:pw example.com"
+        ));
+        assert!(!kept(
+            SqlGrammar::MsSql,
+            "<S T=\"EXEC dbo.add @remote$password = 'pw'\"/>"
+        ));
+        assert!(!kept(
+            SqlGrammar::MsSql,
+            "<S T=\"EXEC dbo.add @remote#password = 'pw'\"/>"
+        ));
     }
 
     #[test]

@@ -569,19 +569,19 @@ internal sealed partial class Workbench : IDisposable
         }
     }
 
-    // A deleted connection's saved queries, folders and favourites go with it, and its runs when the user asked, as
-    // on Linux. A store that did not open is counted in the cleanup, so the page says what stayed. Its saved plans are
-    // the core's to delete, however the connection went.
+    // A deleted connection's saved queries, folders, favourites and saved plans go with it, and its runs when the user
+    // asked, as on Linux. A store that did not open is counted in the cleanup, so the page says what stayed.
     public async Task PurgeDeletedAsync(Guid connectionId, bool deleteHistory, DeletedConnectionCleanup cleanup)
     {
         ArgumentNullException.ThrowIfNull(cleanup);
         var savedQueries = await GetSavedQueriesAsync().ConfigureAwait(true);
-        var history = deleteHistory ? await GetHistoryAsync().ConfigureAwait(true) : null;
+        var history = await GetHistoryAsync().ConfigureAwait(true);
         await cleanup.PurgeAsync(
             connectionId,
             deleteHistory,
             savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
-            history is null ? null : id => history.DeleteForConnectionAsync(id)).ConfigureAwait(true);
+            history is null ? null : id => history.DeleteForConnectionAsync(id),
+            history is null ? null : id => history.DeletePlansForConnectionAsync(id)).ConfigureAwait(true);
         HighlightRules.ForgetConnection(TableFilterMemory.ConnectionKey(connectionId, null));
         if (deleteHistory && history is not null)
         {

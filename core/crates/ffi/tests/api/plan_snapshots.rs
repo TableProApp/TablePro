@@ -1,6 +1,7 @@
-use std::time::Duration;
+use std::path::Path;
+use std::sync::Arc;
 
-use tablepro_ffi::{PlanSnapshotArg, PlanSnapshotQueryArg};
+use tablepro_ffi::{Core, PlanSnapshotArg, PlanSnapshotQueryArg, QueryHistoryStore};
 
 use super::projects::{connected, core};
 
@@ -102,16 +103,13 @@ async fn a_plan_that_can_hold_a_secret_is_not_kept() {
     assert!(listed.is_empty());
 }
 
-// However a connection goes, its plans go with it: no screen can show them, and a pinned one could not be unpinned.
-#[tokio::test]
-async fn a_plan_goes_with_its_connection_even_a_pinned_one() {
-    let dir = tempfile::tempdir().unwrap();
-    let core = core(dir.path());
-    let gone = connected(&core, dir.path(), "gone", None).await;
-    let stays = connected(&core, dir.path(), "stays", None).await;
+// Two connections, each with one pinned plan.
+async fn two_pinned(dir: &Path) -> (Arc<QueryHistoryStore>, Arc<Core>, [String; 2], [String; 2]) {
+    let core = core(dir);
     let history = core.history().await.unwrap();
-    let mut plans = Vec::new();
-    for session in [&gone, &stays] {
+    let (mut connections, mut plans) = (Vec::new(), Vec::new());
+    for name in ["first", "second"] {
+        let session = connected(&core, dir, name, None).await;
         let plan = plan_of("SELECT * FROM people", "2\t0\t0\tSCAN people", 1_700_000_000);
         let id = history
             .record_plan_snapshot(session.clone(), plan)
@@ -119,29 +117,70 @@ async fn a_plan_goes_with_its_connection_even_a_pinned_one() {
             .unwrap()
             .unwrap();
         history.set_plan_snapshot_pinned(id.clone(), true).await.unwrap();
+        connections.push(session.id());
         plans.push(id);
     }
+    (
+        history,
+        core,
+        connections.try_into().unwrap(),
+        plans.try_into().unwrap(),
+    )
+}
 
-    core.library().unwrap().delete(gone.id()).await.unwrap();
+async fn kept(history: &QueryHistoryStore, plans: &[String; 2]) -> [bool; 2] {
+    let mut kept = [false; 2];
+    for (kept, plan) in kept.iter_mut().zip(plans) {
+        *kept = history.plan_snapshot_raw_text(plan.clone()).await.unwrap().is_some();
+    }
+    kept
+}
 
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while history
-            .plan_snapshot_raw_text(plans[0].clone())
-            .await
-            .unwrap()
-            .is_some()
-        {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .expect("the plan of a deleted connection is still there");
+#[tokio::test]
+async fn only_a_clear_takes_the_pinned_plan_of_a_connection_that_is_gone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (history, core, connections, plans) = two_pinned(dir.path()).await;
+
+    core.library().unwrap().delete(connections[0].clone()).await.unwrap();
+    assert_eq!(kept(&history, &plans).await, [true, true]);
     history.clear().await.unwrap();
-    assert!(
-        history
-            .plan_snapshot_raw_text(plans[1].clone())
-            .await
-            .unwrap()
-            .is_some()
-    );
+    assert_eq!(kept(&history, &plans).await, [false, true]);
+    history
+        .delete_plans_for_connection(connections[1].clone())
+        .await
+        .unwrap();
+
+    assert_eq!(kept(&history, &plans).await, [false, false]);
+}
+
+// Each leaves the history unable to say that a connection is gone, so a clear takes the other plans and no pinned one.
+#[tokio::test]
+async fn a_clear_that_cannot_read_every_connection_leaves_the_pinned_plans() {
+    type Damage = fn(&Path);
+    let cases: [(&str, Damage); 4] = [
+        ("an entry of a newer build", |file| {
+            let mut document: serde_json::Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+            for at in 0..2 {
+                document["connections"][at]["port"] = "later".into();
+            }
+            std::fs::write(file, document.to_string()).unwrap();
+        }),
+        ("blank", |file| std::fs::write(file, b"").unwrap()),
+        ("missing", |file| std::fs::remove_file(file).unwrap()),
+        ("not readable after a good load", |file| {
+            std::fs::remove_file(file).unwrap();
+            std::fs::create_dir(file).unwrap();
+        }),
+    ];
+    for (case, damage) in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let (history, core, _, plans) = two_pinned(dir.path()).await;
+        history.set_plan_snapshot_pinned(plans[1].clone(), false).await.unwrap();
+        core.library().unwrap().snapshot().await.unwrap();
+        damage(&dir.path().join("connections.json"));
+
+        history.clear().await.unwrap();
+
+        assert_eq!(kept(&history, &plans).await, [true, false], "{case}");
+    }
 }

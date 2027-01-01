@@ -10,7 +10,6 @@ use tokio::sync::Notify;
 use tokio_util::task::AbortOnDropHandle;
 
 use super::service::SyncListener;
-use crate::plan_cleanup::PlanCleanup;
 
 #[derive(Debug, Default)]
 pub(crate) struct Signals {
@@ -37,21 +36,12 @@ impl EngineEvents for Signals {
     }
 }
 
-// Ends when the handle drops, with the service. A status change may be a team's connection going, so the saved plans
-// hear of each.
-pub(crate) fn forward(
-    signals: Arc<Signals>,
-    listener: Arc<dyn SyncListener>,
-    plans: Option<PlanCleanup>,
-    tasks: &Tasks,
-) -> AbortOnDropHandle<()> {
+// Ends when the handle drops, with the service.
+pub(crate) fn forward(signals: Arc<Signals>, listener: Arc<dyn SyncListener>, tasks: &Tasks) -> AbortOnDropHandle<()> {
     tasks.spawn_owned(async move {
         loop {
             signals.raised.notified().await;
             if signals.status.swap(false, Ordering::SeqCst) {
-                if let Some(plans) = &plans {
-                    plans.ask();
-                }
                 listener.status_changed();
             }
             if signals.keys.swap(false, Ordering::SeqCst) {

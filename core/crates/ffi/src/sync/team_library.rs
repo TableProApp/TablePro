@@ -765,13 +765,7 @@ impl Core {
         on_runtime(&self.tasks, async move {
             Ok(tablepro_sync_host::team_library::delete_other_team_library_data(&tasks, paths, saved, keep).await?)
         })
-        .await?;
-        if let Ok(history) = self.history().await
-            && let Some(plans) = &history.plan_cleanup
-        {
-            plans.ask();
-        }
-        Ok(())
+        .await
     }
 }
 

@@ -71,12 +71,7 @@ public sealed class QueryPlanCompareTests : IDisposable
         await history.ClearAsync(cancellationToken);
         Assert.Equal([first], (await ListedAsync(null)).Select(plan => plan.Id));
 
-        await _core.Library.DeleteAsync(session.Id);
-        for (var tries = 0; tries < 400 && (await ListedAsync(null)).Count > 0; tries++)
-        {
-            await Task.Delay(50, cancellationToken);
-        }
-
+        await history.DeletePlansForConnectionAsync(session.Id, cancellationToken);
         Assert.Empty(await ListedAsync(null));
     }
 
@@ -91,16 +86,8 @@ public sealed class QueryPlanCompareTests : IDisposable
             session, Capture("ATTACH DATABASE 'x' AS other KEY 'sesame'", "2\t0\t0\tSCAN people", 0), cancellationToken));
     }
 
-    // Saved, since a plan lives as long as its connection in the library.
-    private async Task<DatabaseSession> OpenAsync(CancellationToken cancellationToken)
-    {
-        var path = Path.Combine(_directory, "shop.sqlite");
-        await (await _core.OpenFileAsync(new FileOpenOptions(path, Create: true), cancellationToken)).DisposeAsync();
-        var saved = await _core.Library.SaveAsync(
-            new SavedConnection(null, "shop", "sqlite", string.Empty, 0, path, string.Empty, TlsSettings.Disabled),
-            ConnectionSecrets.None);
-        return await _core.ConnectAsync(saved.Id!.Value, cancellationToken: cancellationToken);
-    }
+    private Task<DatabaseSession> OpenAsync(CancellationToken cancellationToken) => _core.OpenFileAsync(
+        new FileOpenOptions(Path.Combine(_directory, "shop.sqlite"), Create: true), cancellationToken);
 
     private static PlanSnapshotCapture Capture(string sql, string plan, int second) => new(
         sql,

@@ -10,7 +10,7 @@ use tablepro_session::runtime::Tasks;
 use tablepro_storage::query_history::{
     Entry, HistoryCursor, HistoryPageRequest, HistoryQuery, MAX_PAGE_SIZE, MAX_QUERY_BYTES, NewEntry, NewPlanSnapshot,
     Outcome, PastQuery, PlanSnapshotIdentity, PlanSnapshotScope, PlanSnapshotSummary, RunDetails, RunSource,
-    StatementType, StatusFilter,
+    StatementType, StatusFilter, held_connections_blocking,
 };
 use tablepro_storage::{ConnectionStore, QueryHistory, StoragePaths};
 use uuid::Uuid;
@@ -18,7 +18,6 @@ use uuid::Uuid;
 use crate::error::CoreError;
 use crate::export::write_whole_file;
 use crate::library::{optional_id, parse_ids};
-use crate::plan_cleanup::PlanCleanup;
 use crate::runtime::on_runtime;
 use crate::session::DatabaseSession;
 
@@ -28,8 +27,7 @@ pub struct QueryHistoryStore {
     pub(crate) tasks: Tasks,
     // Read to turn a project into its connections; None for a core with no library.
     connections: Option<ConnectionStore>,
-    // None without a library, which then can't say that a connection is gone.
-    pub(crate) plan_cleanup: Option<PlanCleanup>,
+    paths: StoragePaths,
 }
 
 // A run as the editor saw it end. Instants are milliseconds from the Unix epoch, which the store keeps as whole
@@ -187,14 +185,11 @@ impl QueryHistoryStore {
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "could not prune the query history"),
         }
-        let plan_cleanup = connections
-            .clone()
-            .map(|library| PlanCleanup::start(history.clone(), paths, library, &tasks));
         Ok(Arc::new(Self {
             history,
             tasks,
             connections,
-            plan_cleanup,
+            paths,
         }))
     }
 }
@@ -357,8 +352,7 @@ impl QueryHistoryStore {
         .await
     }
 
-    // Keeps a plan to compare a later one with, for as long as its connection is in the library or a team. None when it
-    // is kept out: the history would withhold the statement, the plan may hold a secret, or it is over the store's size.
+    // Keeps a plan to compare a later one with. None when it is kept out: the history would withhold the statement, the plan may hold a secret, or it is over the store's size.
     pub async fn record_plan_snapshot(
         &self,
         session: Arc<DatabaseSession>,
@@ -366,7 +360,6 @@ impl QueryHistoryStore {
     ) -> Result<Option<String>, CoreError> {
         let history = self.history.clone();
         let session = session.session().clone();
-        let cleanup = self.plan_cleanup.clone();
         on_runtime(&self.tasks, async move {
             let dialect = session.known_dialect();
             if snapshot.raw_plan.len() > MAX_PLAN_SNAPSHOT_BYTES {
@@ -395,10 +388,6 @@ impl QueryHistoryStore {
                 captured_at: from_millis(snapshot.captured_at_ms),
             };
             let saved = history.record_plan_snapshot(&capture).await?;
-            // Its connection may have gone while the plan was on its way here.
-            if let Some(cleanup) = cleanup {
-                cleanup.ask();
-            }
             Ok(saved.then(|| id.to_string()))
         })
         .await
@@ -451,15 +440,14 @@ impl QueryHistoryStore {
 
     pub async fn clear(&self) -> Result<(), CoreError> {
         let history = self.history.clone();
-        let cleanup = self.plan_cleanup.clone();
+        let (paths, library, tasks) = (self.paths.clone(), self.connections.clone(), self.tasks.clone());
         on_runtime(&self.tasks, async move {
-            // A pinned plan whose connection is gone can't be unpinned anywhere, so it goes here too.
-            if let Some(cleanup) = cleanup
-                && let Err(error) = cleanup.run().await
-            {
-                tracing::warn!(%error, "could not tell which plans have lost their connection");
-            }
             history.clear_all().await?;
+            if let Some(library) = library
+                && let Err(error) = delete_plans_of_gone_connections(&history, paths, library, &tasks).await
+            {
+                tracing::warn!(%error, "pinned plans stay, since the connections could not be read");
+            }
             Ok(())
         })
         .await
@@ -852,6 +840,27 @@ fn plan_snapshot_identity(
         variant_key: variant_id,
         format,
     }
+}
+
+// Pinned plans no screen shows any more. The plans are read first: a connection saved after that has none of them.
+async fn delete_plans_of_gone_connections(
+    history: &QueryHistory,
+    paths: StoragePaths,
+    library: ConnectionStore,
+    tasks: &Tasks,
+) -> Result<(), CoreError> {
+    let named = history.connections_with_plans().await?;
+    if named.is_empty() {
+        return Ok(());
+    }
+    let held = tasks
+        .spawn_blocking_task(move || held_connections_blocking(&paths, &library))
+        .await
+        .map_err(|failure| CoreError::failed("ffi.panicked", failure.to_string()))??;
+    for connection in named.into_iter().filter(|id| !held.contains(id)) {
+        history.delete_plans_for_connection(connection).await?;
+    }
+    Ok(())
 }
 
 // A plan can say more than its statement: a view's definition, with the key or login in it, is written out in the plan.

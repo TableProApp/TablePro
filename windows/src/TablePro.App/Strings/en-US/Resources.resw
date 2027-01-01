@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
@@ -3217,7 +3217,7 @@ New fingerprint: {2}</value>
     <value>Clear the query history of every connection?</value>
   </data>
   <data name="ClearHistoryMessage" xml:space="preserve">
-    <value>Every query run on any connection is removed from the history, and so is every saved query plan that isn't pinned. This can't be undone.</value>
+    <value>Every query run on any connection is removed from the history, and so is every saved query plan that isn't pinned. Pinned plans go too if their connection is gone. This can't be undone.</value>
   </data>
   <data name="ClearHistoryAction" xml:space="preserve">
     <value>Clear history</value>

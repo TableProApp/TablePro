@@ -290,12 +290,14 @@ value finds it.
   such as the key in a view. `SqlGrammar::plan_recording` reads the whole
   text for the words that mark a secret. It takes nothing for a quote or a
   comment, and what it can't read for certain counts as a secret.
-- A plan lives as long as its connection, pinned or not. The FFI compares the
-  connections with plans (`connections_with_plans`) to those the library and
-  every team hold (`held_connections_blocking`) when the history opens, when
-  the library changes, after a sync status change, after each save and before
-  `clear_all`. Where one of them can't be read, no plan goes, and it tries
-  again a minute later.
+- Nothing deletes a pinned plan in the background. A connection's plans, pinned
+  ones included, go when the person deletes it
+  (`delete_plans_for_connection`), and `clear_all` takes every unpinned one.
+  Clear history then also takes the pinned plans of connections that are gone.
+  It reads the library's file and every team's for that
+  (`held_connections_blocking`). If one can't be read, is missing or is blank,
+  the pinned plans stay.
+- A lost team's plans stay, like its history entries, until Clear history.
 - Deleting a run deletes the unpinned plans of exactly that statement, unless
   another run of it is left. Undo brings the run back, not the plans. A run
   that a pull deletes leaves its plans to the retention.

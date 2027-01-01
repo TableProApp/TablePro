@@ -23,9 +23,7 @@ use super::service_records::categories_arg;
 use crate::account::AccountService;
 use crate::core_handle::Core;
 use crate::error::CoreError;
-use crate::history::QueryHistoryStore;
 use crate::install_scope::InstallScope;
-use crate::plan_cleanup::PlanCleanup;
 use crate::runtime::on_runtime;
 
 // What `SyncService::open` runs over, the host's services already under the engine's traits.
@@ -44,7 +42,6 @@ pub(crate) struct OpenParts {
     // This Core's query history and saved queries' store; each None on a Core opened without storage or when it could
     // not open, and either syncs without the other.
     pub(crate) history: Option<QueryHistory>,
-    pub(crate) plan_cleanup: Option<PlanCleanup>,
     pub(crate) saved_queries: Option<SavedQueryDatabase>,
     // The sign-in's `/v2/sync` link, or why there is none.
     pub(crate) link: Result<ServiceLink, SyncError>,
@@ -130,7 +127,6 @@ impl Core {
                 tasks.clone(),
             )) as Arc<dyn DeviceSecrets>
         });
-        let history = self.synced_history().await;
         let mut parts = OpenParts {
             config,
             account,
@@ -146,8 +142,7 @@ impl Core {
                 }) as Arc<dyn sync::LegacyMirror>
             }),
             library: self.connection_store().ok(),
-            plan_cleanup: history.as_ref().and_then(|store| store.plan_cleanup.clone()),
-            history: history.map(|store| store.history.clone()),
+            history: self.synced_history().await,
             saved_queries: self.synced_saved_queries().await,
             link: Err(TransportError::SignedOut.into()),
             session: None,
@@ -171,10 +166,10 @@ impl Core {
 
 impl Core {
     // The store every caller of `history` shares, so its writes reach the engines' journals.
-    async fn synced_history(&self) -> Option<Arc<QueryHistoryStore>> {
+    async fn synced_history(&self) -> Option<QueryHistory> {
         self.paths.as_ref()?;
         match self.history().await {
-            Ok(store) => Some(store),
+            Ok(store) => Some(store.history.clone()),
             Err(error) => {
                 tracing::warn!(code = error.code(), "the history does not sync: it did not open");
                 None
@@ -248,7 +243,7 @@ impl SyncService {
     // On the runtime. An engine that cannot start keeps why, which its calls answer; the others run.
     pub(crate) async fn open(tasks: Tasks, parts: OpenParts) -> Arc<Self> {
         let signals = Arc::new(Signals::default());
-        let forwarding = forward(Arc::clone(&signals), parts.listener, parts.plan_cleanup, &tasks);
+        let forwarding = forward(Arc::clone(&signals), parts.listener, &tasks);
         // The store keeps the profile deletions from before the engines start.
         let handing_over = parts.handover.map(ProfileHandover::start);
         let host = SyncHost::open(

@@ -157,21 +157,14 @@ fn json_list<T: std::fmt::Debug>(ids: &[T]) -> String {
     format!("{ids:?}")
 }
 
-/// The connections this device holds: the library's and every team's. An
-/// error where one of them cannot be read, so nobody takes its
-/// connections for gone.
+/// The connections this device holds, the library's and every team's, as
+/// the files say now. An error where one of them cannot tell.
 pub fn held_connections_blocking(
     paths: &StoragePaths,
     library: &ConnectionStore,
 ) -> Result<HashSet<Uuid>, StorageError> {
     let mut held = crate::team_library::connection_ids_blocking(paths)?;
-    held.extend(
-        library
-            .list_blocking()?
-            .connections
-            .iter()
-            .map(|connection| connection.id),
-    );
+    held.extend(library.ids_on_disk_blocking()?);
     Ok(held)
 }
 
@@ -187,8 +180,8 @@ impl QueryHistory {
             .collect()
     }
 
-    /// Every plan of a connection, pinned ones included, for one that is
-    /// no longer on this device: no screen can show them.
+    /// Every plan of a connection that is gone, pinned ones included: no
+    /// screen can show them.
     pub async fn delete_plans_for_connection(&self, connection: Uuid) -> Result<(), StorageError> {
         let mut database = self.pool.acquire().await?;
         let mut transaction = database.begin_with(AssertSqlSafe("BEGIN IMMEDIATE")).await?;

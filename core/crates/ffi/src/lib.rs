@@ -57,7 +57,6 @@ mod maintenance;
 mod masking;
 mod mcp;
 mod plan;
-mod plan_cleanup;
 mod processes;
 #[cfg(any(windows, test))]
 mod profile_secrets;

@@ -978,13 +978,16 @@ pub fn departed_of_other_owners_blocking(
     Ok(out)
 }
 
-// The ids of the connections every owner's teams share with this device. An owner a delete already marked has none, and
-// a file that cannot be read is an error, so nobody takes its connections for gone.
+// The ids of the connections every owner's teams share with this device. An owner a delete already marked has none. A
+// file that cannot be read and a marker that cannot be checked are errors, so nobody takes a connection for gone.
 pub(crate) fn connection_ids_blocking(paths: &StoragePaths) -> Result<HashSet<Uuid>, StorageError> {
     let mut ids = HashSet::new();
     for path in other_owners(paths, None)? {
-        if standing(&marker_for(&path)) {
-            continue;
+        let marker = marker_for(&path);
+        match std::fs::symlink_metadata(&marker) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(source) => return Err(StorageError::Io { path: marker, source }),
         }
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
