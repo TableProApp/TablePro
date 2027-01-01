@@ -1,4 +1,4 @@
-use live_text::{JoinError, StateError, TextError};
+use live_text::{EditError, JoinError, StateError, TextError};
 use tablepro_keys::KeysError;
 
 use crate::api::error::SyncError;
@@ -15,6 +15,11 @@ pub enum LiveError {
     // `UnknownFormat` is a later build's, and is kept.
     #[error("the stored draft does not read")]
     Draft(StateError),
+    #[error("the change does not fit the text")]
+    Edit(EditError),
+    // The server's code, and how long it asks to wait.
+    #[error("the query can't be edited together now ({code})")]
+    NotJoined { code: &'static str, wait: Option<u64> },
     #[error(transparent)]
     Sync(#[from] SyncError),
 }
@@ -26,6 +31,8 @@ impl LiveError {
             Self::Join(error) => error.code(),
             Self::Snapshot => "sync.live.snapshot",
             Self::Draft(error) => error.code(),
+            Self::Edit(error) => error.code(),
+            Self::NotJoined { code, .. } => code,
             Self::Sync(error) => error.code(),
         }
     }

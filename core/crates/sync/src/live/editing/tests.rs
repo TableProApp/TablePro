@@ -1,0 +1,795 @@
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use async_trait::async_trait;
+use tablepro_keys::encoding::{KeyPurpose, LiveLogId, LiveSessionId, TeamId, Version};
+use tablepro_keys::envelope::Sealed;
+use tablepro_keys::keys::{Ed25519Seed, ScopeKey, Signature};
+use tablepro_keys::live::{Sender, SnapshotHead};
+use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
+use zeroize::Zeroizing;
+
+use super::*;
+use crate::api::device_store::{DeviceItem, DeviceStoreError, HostDeviceStore};
+use crate::api::ids::EpochId;
+use crate::api::key_flows::{
+    AccountFlows, ApprovalFlows, DeviceFlows, HeldVaultKey, ResetFlows, RestoreFlows, StopFlows, TeamFlows, VaultKeyAt,
+};
+use crate::api::transport::{DpopKey, TransportError};
+use crate::engine::{SystemClock, Wake};
+use crate::live::calls::{JoinLive, Joined, LiveEvent, LiveNews, LogPage, LogState, NotTaken, Shown};
+use crate::live::{LogName, Numbered, Over, Refused, SentBatch};
+
+const SAVED: &str = "SELECT 1";
+
+fn place() -> QueryPlace {
+    QueryPlace {
+        vault: TeamId(Uuid::from_u128(1)),
+        record_id: "a query".to_owned(),
+    }
+}
+
+fn origin() -> Origin {
+    Origin::parse("https://api.tablepro.app").unwrap()
+}
+
+#[derive(Default)]
+struct Items(Mutex<HashMap<DeviceItem, Zeroizing<Vec<u8>>>>);
+
+#[async_trait]
+impl HostDeviceStore for Items {
+    async fn load(&self, item: DeviceItem) -> Result<Option<Zeroizing<Vec<u8>>>, DeviceStoreError> {
+        Ok(self.0.lock().unwrap().get(&item).cloned())
+    }
+
+    async fn store(&self, item: DeviceItem, value: Zeroizing<Vec<u8>>) -> Result<(), DeviceStoreError> {
+        self.0.lock().unwrap().insert(item, value);
+        Ok(())
+    }
+
+    async fn delete(&self, item: DeviceItem) -> Result<(), DeviceStoreError> {
+        self.0.lock().unwrap().remove(&item);
+        Ok(())
+    }
+
+    async fn account_items(&self, _: &Origin, _: AccountId) -> Result<Vec<DeviceItem>, DeviceStoreError> {
+        Ok(self.0.lock().unwrap().keys().cloned().collect())
+    }
+}
+
+struct Log {
+    name: LogName,
+    sessions: BTreeMap<LiveSessionId, AccountId>,
+    ended: HashSet<LiveSessionId>,
+    batches: Vec<Numbered>,
+    snapshot: Option<(SnapshotHead, Sealed)>,
+    shown: Vec<Shown>,
+}
+
+// One query's log and the devices that hear of it. Its rules are those of 0164, as far as these tests need them.
+struct Server {
+    keys: Mutex<BTreeMap<Version, ScopeKey>>,
+    log: Mutex<Option<Log>>,
+    ears: Mutex<Vec<(u128, LiveFeed)>>,
+    calls: Mutex<Vec<(u128, &'static str)>>,
+    offline: Mutex<HashSet<u128>>,
+    refuses: Mutex<Option<NotTaken>>,
+}
+
+impl Server {
+    fn new() -> Arc<Self> {
+        let server = Arc::new(Self {
+            keys: Mutex::default(),
+            log: Mutex::default(),
+            ears: Mutex::default(),
+            calls: Mutex::default(),
+            offline: Mutex::default(),
+            refuses: Mutex::default(),
+        });
+        server.new_key(1);
+        server
+    }
+
+    fn new_key(&self, version: u32) {
+        let key = ScopeKey::generate().unwrap();
+        self.keys.lock().unwrap().insert(Version::new(version).unwrap(), key);
+    }
+
+    fn held(&self, version: Version) -> HeldVaultKey {
+        let key = self.keys.lock().unwrap()[&version].clone();
+        let record = VersionRecord {
+            key: KeyRef {
+                owner: place().vault.0,
+                purpose: KeyPurpose::Team,
+                version,
+            },
+            start: Start::Next,
+            kid: key.kid().unwrap(),
+            signer: AccountId(Uuid::from_u128(1)),
+            signer_av: Version::new(1).unwrap(),
+            sig: Signature([0; 64]),
+        };
+        HeldVaultKey { record, key }
+    }
+
+    fn newest(&self) -> Version {
+        *self.keys.lock().unwrap().keys().last().unwrap()
+    }
+
+    fn tell(&self, log: &Log, news: &LiveNews) {
+        for (_, feed) in self.ears.lock().unwrap().iter() {
+            feed.heard(&LiveEvent {
+                query: place(),
+                epoch: Some(log.name.epoch),
+                log: Some(log.name.log),
+                news: news.clone(),
+            });
+        }
+    }
+
+    // The device's stream works from here on, or is lost.
+    fn stream(&self, device: &Device, up: bool) {
+        let mut ears = self.ears.lock().unwrap();
+        ears.retain(|(id, _)| *id != device.id);
+        if up {
+            ears.push((device.id, device.feed.clone()));
+            device.feed.opened(&[place()]);
+        } else {
+            device.feed.lost();
+        }
+    }
+
+    fn goes_offline(&self, device: &Device, offline: bool) {
+        if offline {
+            self.offline.lock().unwrap().insert(device.id);
+            self.stream(device, false);
+        } else {
+            self.offline.lock().unwrap().remove(&device.id);
+            self.stream(device, true);
+        }
+    }
+
+    fn end_log(&self) {
+        let log = self.log.lock().unwrap().take().unwrap();
+        self.tell(&log, &LiveNews::Ended);
+    }
+
+    fn end_sessions(&self) {
+        let mut log = self.log.lock().unwrap();
+        let log = log.as_mut().unwrap();
+        log.ended = log.sessions.keys().copied().collect();
+    }
+
+    fn count(&self, device: &Device, call: &str) -> usize {
+        let calls = self.calls.lock().unwrap();
+        calls.iter().filter(|(id, name)| *id == device.id && *name == call).count()
+    }
+
+    fn batches(&self) -> usize {
+        self.log.lock().unwrap().as_ref().map_or(0, |log| log.batches.len())
+    }
+}
+
+fn refused(why: Refused) -> NotTaken {
+    NotTaken {
+        why,
+        error: TransportError::NotFound,
+        format: None,
+    }
+}
+
+struct Wire {
+    server: Arc<Server>,
+    id: u128,
+}
+
+impl Wire {
+    fn call(&self, name: &'static str) -> Result<(), NotTaken> {
+        self.server.calls.lock().unwrap().push((self.id, name));
+        if self.server.offline.lock().unwrap().contains(&self.id) {
+            return Err(TransportError::Network { detail: String::new() }.into());
+        }
+        self.server.refuses.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    fn with<T>(
+        &self,
+        log: LiveLogId,
+        session: Option<LiveSessionId>,
+        then: impl FnOnce(&mut Log) -> Result<T, NotTaken>,
+    ) -> Result<T, NotTaken> {
+        let mut held = self.server.log.lock().unwrap();
+        let held = held
+            .as_mut()
+            .filter(|held| held.name.log == log)
+            .ok_or_else(|| refused(Refused::Over(Over::Log)))?;
+        if session.is_some_and(|session| held.ended.contains(&session) || !held.sessions.contains_key(&session)) {
+            return Err(refused(Refused::Over(Over::Session)));
+        }
+        then(held)
+    }
+}
+
+#[async_trait]
+impl LiveTransport for Wire {
+    async fn join_live(&self, _: &QueryPlace, join: JoinLive, _: &DpopKey) -> Result<Joined, NotTaken> {
+        self.call("join")?;
+        let mut held = self.server.log.lock().unwrap();
+        let state = match held.as_ref() {
+            None => LogState::New,
+            Some(log) if log.snapshot.is_none() => LogState::Starting,
+            Some(_) => LogState::Open,
+        };
+        let log = held.get_or_insert_with(|| Log {
+            name: LogName {
+                epoch: EpochId(Uuid::from_u128(2)),
+                log: LiveLogId(Uuid::new_v4()),
+                format: 1,
+            },
+            sessions: BTreeMap::new(),
+            ended: HashSet::new(),
+            batches: Vec::new(),
+            snapshot: None,
+            shown: Vec::new(),
+        });
+        let known = join.replaces.filter(|old| log.sessions.contains_key(old));
+        let had_ended = join.replaces.map(|old| known.is_none() || !log.ended.insert(old));
+        log.sessions.insert(join.session, AccountId(Uuid::from_u128(self.id)));
+        Ok(Joined {
+            name: log.name,
+            state,
+            number: log.batches.len() as u64,
+            mark: 0,
+            had_ended,
+        })
+    }
+
+    async fn read_live(
+        &self,
+        _: &QueryPlace,
+        log: LiveLogId,
+        after: Option<u64>,
+        _: &DpopKey,
+    ) -> Result<LogPage, NotTaken> {
+        self.call("read")?;
+        self.with(log, None, |log| {
+            let snapshot = log.snapshot.clone().filter(|_| after.is_none());
+            let after = after.or(snapshot.as_ref().map(|(head, _)| head.number)).unwrap_or(0);
+            // Two at a time, so that a longer log is read on.
+            let batches: Vec<_> = log.batches.iter().filter(|batch| batch.number > after).cloned().collect();
+            Ok(LogPage {
+                epoch: log.name.epoch,
+                number: log.batches.len() as u64,
+                mark: 0,
+                snapshot,
+                more: batches.len() > 2,
+                batches: batches.into_iter().take(2).collect(),
+                shown: log.shown.clone(),
+            })
+        })
+    }
+
+    async fn send_live(
+        &self,
+        _: &QueryPlace,
+        log: LiveLogId,
+        session: LiveSessionId,
+        batch: &SentBatch,
+        _: &DpopKey,
+    ) -> Result<(EpochId, u64), NotTaken> {
+        self.call("send")?;
+        self.with(log, Some(session), |log| {
+            let head = batch.head(AccountId(Uuid::from_u128(self.id)), session);
+            let repeat = log.batches.iter().find(|held| held.head.from == head.from && held.head.count == head.count);
+            if let Some(held) = repeat {
+                return Ok((log.name.epoch, held.number));
+            }
+            if batch.sealed.kv != self.server.newest() {
+                return Err(refused(Refused::OtherKey(self.server.newest())));
+            }
+            let numbered = Numbered {
+                number: log.batches.len() as u64 + 1,
+                head,
+                sealed: batch.sealed.clone(),
+            };
+            log.batches.push(numbered.clone());
+            let answer = (log.name.epoch, numbered.number);
+            self.server.tell(log, &LiveNews::Batch(numbered));
+            Ok(answer)
+        })
+    }
+
+    async fn put_live_snapshot(
+        &self,
+        _: &QueryPlace,
+        log: LiveLogId,
+        head: &SnapshotHead,
+        sealed: &Sealed,
+        _: &DpopKey,
+    ) -> Result<(), NotTaken> {
+        self.call("snapshot")?;
+        self.with(log, Some(head.from.session), |log| {
+            log.snapshot = Some((head.clone(), sealed.clone()));
+            let number = Some(log.batches.len() as u64);
+            self.server.tell(log, &LiveNews::Moved { number });
+            Ok(())
+        })
+    }
+
+    async fn show_live(
+        &self,
+        _: &QueryPlace,
+        log: Option<LiveLogId>,
+        session: LiveSessionId,
+        sealed: &Sealed,
+        _: &DpopKey,
+    ) -> Result<(), NotTaken> {
+        self.call("show")?;
+        self.with(log.unwrap(), Some(session), |held| {
+            let shown = Shown {
+                log,
+                from: Sender {
+                    account: AccountId(Uuid::from_u128(self.id)),
+                    session,
+                },
+                sealed: sealed.clone(),
+            };
+            held.shown.retain(|other| other.from.session != session);
+            held.shown.push(shown.clone());
+            self.server.tell(held, &LiveNews::Shown(shown));
+            Ok(())
+        })
+    }
+
+    async fn end_live(&self, _: &QueryPlace, _: LiveLogId, _: &DpopKey) -> Result<(), NotTaken> {
+        Ok(())
+    }
+}
+
+// The vault's keys as this device has them.
+struct Keys {
+    server: Arc<Server>,
+    misses: Mutex<Option<Version>>,
+}
+
+#[async_trait]
+impl AccountFlows for Keys {
+    async fn dpop_key(&self) -> Result<Option<DpopKey>, SyncError> {
+        Ok(Some(DpopKey(Arc::new(Ed25519Seed::from_bytes([7; 32])))))
+    }
+}
+
+#[async_trait]
+impl TeamFlows for Keys {
+    async fn vault_key_at(&self, _: TeamId, version: Version) -> Result<VaultKeyAt, SyncError> {
+        if *self.misses.lock().unwrap() == Some(version) {
+            return Ok(VaultKeyAt::NotYet);
+        }
+        Ok(VaultKeyAt::Held(self.server.held(version)))
+    }
+
+    async fn vault_sealing_key(&self, _: TeamId) -> Result<HeldVaultKey, SyncError> {
+        let misses = *self.misses.lock().unwrap();
+        let keys: Vec<Version> = self.server.keys.lock().unwrap().keys().copied().collect();
+        let held = keys.into_iter().rfind(|version| Some(*version) != misses).unwrap();
+        Ok(self.server.held(held))
+    }
+}
+
+impl ApprovalFlows for Keys {}
+impl DeviceFlows for Keys {}
+impl ResetFlows for Keys {}
+impl RestoreFlows for Keys {}
+impl StopFlows for Keys {}
+
+struct Silent;
+
+impl LiveListener for Silent {
+    fn changed(&self) {}
+}
+
+struct Device {
+    id: u128,
+    folder: PathBuf,
+    feed: LiveFeed,
+    keys: Arc<Keys>,
+    editing: LiveEditing,
+}
+
+impl Device {
+    fn new(server: &Arc<Server>, id: u128, folder: &Path, items: &Arc<Items>) -> Self {
+        let keys = Arc::new(Keys {
+            server: Arc::clone(server),
+            misses: Mutex::default(),
+        });
+        let feed = LiveFeed::new(Arc::clone(&keys) as Arc<dyn KeyFlows>);
+        let account = AccountId(Uuid::from_u128(id));
+        let folder = folder.join(id.to_string());
+        let editing = LiveEditing::new(LiveParts {
+            origin: origin(),
+            account,
+            transport: Arc::new(Wire {
+                server: Arc::clone(server),
+                id,
+            }),
+            keys: Arc::clone(&keys) as Arc<dyn KeyFlows>,
+            drafts: LiveDrafts::at(&folder, origin(), account, Arc::clone(items) as Arc<dyn HostDeviceStore>),
+            feed: feed.clone(),
+            journal: Journal::new(Wake::new()),
+            clock: Arc::new(SystemClock),
+        });
+        Self {
+            id,
+            folder,
+            feed,
+            keys,
+            editing,
+        }
+    }
+
+    async fn open(&self, server: &Server, text: &str) -> Editor {
+        let query = self.editing.open(place(), SAVED, text, Arc::new(Silent)).await.unwrap();
+        server.stream(self, true);
+        let text = query.attach().encode_utf16().collect();
+        Editor { query, text }
+    }
+}
+
+// An app's editor, as far as the core sees it.
+struct Editor {
+    query: LiveQuery,
+    text: Vec<u16>,
+}
+
+fn apply(text: &mut Vec<u16>, edits: &[Edit]) {
+    for edit in edits.iter().rev() {
+        let at = edit.at as usize;
+        text.splice(at..at + edit.delete as usize, edit.insert.iter().copied());
+    }
+}
+
+impl Editor {
+    fn text(&self) -> String {
+        String::from_utf16(&self.text).unwrap()
+    }
+
+    fn type_at(&mut self, at: u32, text: &str) {
+        let edits = [Edit::new(at, 0, text)];
+        apply(&mut self.text, &edits);
+        assert!(!self.query.edited(&edits, UndoStep::New));
+    }
+
+    fn take(&mut self) -> LiveTaken {
+        let taken = self.query.take(None);
+        for step in &taken.steps {
+            apply(&mut self.text, step);
+        }
+        let session = self.query.inner.lock().session.text().text();
+        assert_eq!(self.text(), session, "the editor and the session");
+        taken
+    }
+
+    fn phase(&self) -> LivePhase {
+        self.query.state().phase
+    }
+}
+
+// In real time, since the drafts are in a file.
+async fn until(mut what: impl FnMut() -> bool) {
+    for _ in 0..600 {
+        if what() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("it never came");
+}
+
+struct World {
+    server: Arc<Server>,
+    folder: tempfile::TempDir,
+    items: Arc<Items>,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            server: Server::new(),
+            folder: tempfile::tempdir().unwrap(),
+            items: Arc::default(),
+        }
+    }
+
+    fn device(&self, id: u128) -> Device {
+        Device::new(&self.server, id, self.folder.path(), &self.items)
+    }
+
+    async fn pair(&self) -> (Device, Editor, Device, Editor) {
+        let (ana, bo) = (self.device(1), self.device(2));
+        let mine = ana.open(&self.server, SAVED).await;
+        until(|| self.server.log.lock().unwrap().as_ref().is_some_and(|log| log.snapshot.is_some())).await;
+        let theirs = bo.open(&self.server, SAVED).await;
+        (ana, mine, bo, theirs)
+    }
+}
+
+async fn same(one: &mut Editor, other: &mut Editor, text: &str) {
+    until(|| {
+        one.take();
+        other.take();
+        one.text() == text && other.text() == text
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn two_people_type_in_one_query_and_an_app_that_never_opens_one_makes_nothing() {
+    let world = World::new();
+    let idle = world.device(3);
+    assert!(idle.editing.unsent().await.unwrap().is_empty());
+    idle.editing.erase().await.unwrap();
+    idle.editing.close().await;
+    assert!(!idle.folder.exists() && world.items.0.lock().unwrap().is_empty());
+    assert!(world.server.calls.lock().unwrap().is_empty() && idle.feed.followed().borrow().is_empty());
+
+    let (_ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    theirs.type_at(0, "-- b\n");
+    same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
+
+    until(|| mine.query.state().people.len() == 1 && theirs.query.state().people.len() == 1).await;
+    assert_eq!(mine.query.state().people[0].account, AccountId(Uuid::from_u128(2)));
+    assert_ne!(mine.query.state().people[0].color, theirs.query.state().people[0].color);
+
+    let undone = mine.query.undo().unwrap();
+    apply(&mut mine.text, &undone);
+    same(&mut mine, &mut theirs, "-- b\nSELECT 1").await;
+}
+
+#[tokio::test]
+async fn a_new_log_starts_from_the_saved_text_and_the_tab_s_own_text_is_the_first_edit() {
+    let world = World::new();
+    let (ana, bo) = (world.device(1), world.device(2));
+    let mut mine = ana.open(&world.server, "SELECT 1\r\nFROM t").await;
+    assert_eq!(mine.text(), "SELECT 1\nFROM t");
+    until(|| world.server.batches() == 1).await;
+
+    // What Bo has in the tab is not poured into the draft.
+    let mut theirs = bo.open(&world.server, "SELECT 2").await;
+    assert_eq!(theirs.text(), "SELECT 1\nFROM t");
+    let undone = mine.query.undo().unwrap();
+    apply(&mut mine.text, &undone);
+    same(&mut mine, &mut theirs, SAVED).await;
+}
+
+#[tokio::test]
+async fn typing_offline_goes_out_after_the_log_was_read_to_its_end() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    world.server.goes_offline(&ana, true);
+    until(|| mine.phase() == LivePhase::Offline).await;
+    mine.type_at(8, ", 2");
+    theirs.type_at(0, "-- b\n");
+    until(|| world.server.batches() == 1).await;
+
+    world.server.goes_offline(&ana, false);
+    let mut changed = false;
+    until(|| {
+        changed |= mine.take().changed_while_away;
+        theirs.take();
+        mine.text() == "-- b\nSELECT 1, 2" && theirs.text() == mine.text()
+    })
+    .await;
+    assert!(changed);
+    assert_eq!(mine.phase(), LivePhase::Together);
+}
+
+#[tokio::test]
+async fn without_a_stream_it_reads_the_log_every_few_seconds() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    world.server.stream(&ana, false);
+    theirs.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+}
+
+#[tokio::test]
+async fn a_session_the_server_ended_goes_on_as_a_new_one_with_its_typing_in_once() {
+    let world = World::new();
+    let (_ana, mut mine, _bo, mut theirs) = world.pair().await;
+    world.server.end_sessions();
+    mine.type_at(8, ", 2");
+    theirs.type_at(0, "-- b\n");
+    same(&mut mine, &mut theirs, "-- b\nSELECT 1, 2").await;
+}
+
+#[tokio::test]
+async fn after_a_log_ended_everyone_goes_on_in_the_next_one() {
+    let world = World::new();
+    let (_ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+    world.server.end_log();
+    mine.type_at(11, ", 3");
+    same(&mut mine, &mut theirs, "SELECT 1, 2, 3").await;
+    assert!(mine.take().mine.is_none() && theirs.take().mine.is_none());
+}
+
+#[tokio::test]
+async fn another_text_in_the_log_is_shown_and_nothing_goes_out_before_the_person_s_own_is_kept() {
+    let world = World::new();
+    let (ana, mut mine, bo, mut theirs) = world.pair().await;
+    world.server.goes_offline(&ana, true);
+    until(|| mine.phase() == LivePhase::Offline).await;
+    mine.type_at(8, ", 2");
+    // Bo's next log starts from a text Ana never had.
+    theirs.type_at(0, "-- b\n");
+    until(|| {
+        theirs.take();
+        !theirs.query.state().unsent
+    })
+    .await;
+    world.server.end_log();
+    until(|| {
+        theirs.take();
+        let log = world.server.log.lock().unwrap();
+        log.as_ref().is_some_and(|log| log.snapshot.is_some())
+    })
+    .await;
+    world.server.goes_offline(&ana, false);
+
+    let mut kept = None;
+    until(|| {
+        kept = mine.take().mine;
+        kept.is_some()
+    })
+    .await;
+    assert_eq!(kept.as_deref(), Some("SELECT 1, 2"));
+    assert_eq!(mine.text(), "-- b\nSELECT 1");
+
+    let before = world.server.count(&ana, "send");
+    mine.type_at(0, "x");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(world.server.count(&ana, "send"), before);
+    mine.query.kept();
+    same(&mut mine, &mut theirs, "x-- b\nSELECT 1").await;
+    drop(bo);
+}
+
+#[tokio::test]
+async fn what_never_went_out_is_there_after_a_restart_and_goes_out_then() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    world.server.goes_offline(&ana, true);
+    mine.type_at(8, ", 2");
+    ana.editing.close().await;
+    until(|| matches!(mine.phase(), LivePhase::Stopped { again: false, .. })).await;
+    drop(mine);
+    drop(ana);
+
+    let ana = world.device(1);
+    let unsent = ana.editing.unsent().await.unwrap();
+    assert_eq!(unsent.iter().map(|draft| &draft.place).collect::<Vec<_>>(), [&place()]);
+    // Still offline: the text is there, and nothing is asked of the person.
+    let query = ana.editing.open(place(), SAVED, SAVED, Arc::new(Silent)).await.unwrap();
+    let text = query.attach().encode_utf16().collect();
+    let mut mine = Editor { query, text };
+    assert_eq!(mine.text(), "SELECT 1, 2");
+    world.server.goes_offline(&ana, false);
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+}
+
+#[tokio::test]
+async fn leaving_sends_the_last_typing_and_then_nothing_is_left_on_the_device() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    mine.type_at(8, ", 2");
+    mine.query.leave().await;
+    until(|| {
+        theirs.take();
+        theirs.text() == "SELECT 1, 2" && theirs.query.state().people.is_empty()
+    })
+    .await;
+    assert!(ana.editing.parts.drafts.held().await.unwrap().is_empty());
+    assert!(ana.feed.followed().borrow().is_empty());
+}
+
+#[tokio::test]
+async fn an_open_word_of_an_input_method_holds_back_only_what_touches_it() {
+    let world = World::new();
+    let (_ana, mut mine, _bo, mut theirs) = world.pair().await;
+    theirs.type_at(8, "!");
+    theirs.type_at(0, "-");
+    until(|| world.server.batches() >= 1).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(mine.query.take(Some(8..=8)).steps.is_empty());
+    assert_eq!(mine.text(), SAVED);
+    same(&mut mine, &mut theirs, "-SELECT 1!").await;
+}
+
+#[tokio::test]
+async fn a_person_who_may_not_edit_any_more_keeps_the_text() {
+    let world = World::new();
+    let (_ana, mut mine, _bo, _theirs) = world.pair().await;
+    *world.server.refuses.lock().unwrap() = Some(refused(Refused::Over(Over::Person)));
+    mine.type_at(8, ", 2");
+    let stopped = LivePhase::Stopped {
+        code: "sync.not_found",
+        again: true,
+    };
+    until(|| mine.phase() == stopped).await;
+    mine.take();
+    assert_eq!(mine.text(), "SELECT 1, 2");
+
+    *world.server.refuses.lock().unwrap() = None;
+    mine.query.join_again();
+    until(|| {
+        mine.take();
+        mine.phase() == LivePhase::Together
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_batch_under_a_key_this_device_has_not_yet_waits_for_it() {
+    let world = World::new();
+    let (ana, mut mine, _bo, mut theirs) = world.pair().await;
+    let second = Version::new(2).unwrap();
+    *ana.keys.misses.lock().unwrap() = Some(second);
+    world.server.new_key(2);
+    theirs.type_at(8, ", 2");
+    until(|| {
+        mine.take();
+        theirs.take();
+        mine.phase() == LivePhase::WaitingForKey
+    })
+    .await;
+    assert_eq!(mine.text(), SAVED);
+    *ana.keys.misses.lock().unwrap() = None;
+    same(&mut mine, &mut theirs, "SELECT 1, 2").await;
+}
+
+#[tokio::test]
+async fn formatting_a_query_keeps_what_someone_else_types_in_it() {
+    let world = World::new();
+    let ana = world.device(1);
+    let long = "select a, b, c from orders where id = 1 order by created_at";
+    let mut mine = ana.open(&world.server, long).await;
+    until(|| {
+        mine.take();
+        !mine.query.state().unsent
+    })
+    .await;
+    let bo = world.device(2);
+    let mut theirs = bo.open(&world.server, SAVED).await;
+
+    let formatted = "SELECT a, b, c\nFROM orders\nWHERE id = 1\nORDER BY created_at";
+    let all = [Edit::new(0, long.encode_utf16().count() as u32, formatted)];
+    apply(&mut mine.text, &all);
+    mine.query.edited(&all, UndoStep::New);
+    theirs.type_at(39, "0");
+    until(|| {
+        mine.take();
+        theirs.take();
+        mine.text() == theirs.text() && mine.text().contains("id = 10")
+    })
+    .await;
+    assert!(mine.text().starts_with("SELECT a, b, c\nFROM orders"));
+}
+
+// A query that is only open, with the stream up: the time goes by without a clock.
+#[tokio::test]
+async fn an_idle_query_asks_the_server_180_times_an_hour() {
+    let world = World::new();
+    let ana = world.device(1);
+    let mine = ana.open(&world.server, SAVED).await;
+    until(|| world.server.count(&ana, "show") == 1).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let before = world.server.calls.lock().unwrap().len();
+    tokio::time::pause();
+    tokio::time::sleep(Duration::from_secs(3_600)).await;
+    let after = world.server.calls.lock().unwrap().len() - before;
+    assert!((178..=182).contains(&after), "{after}");
+    drop(mine);
+}

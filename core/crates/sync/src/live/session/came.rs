@@ -43,6 +43,14 @@ pub enum Received {
     Over,
 }
 
+// What a cursor message says of whoever sent it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Here {
+    Yes,
+    Left,
+    Unknown,
+}
+
 // Since when messages come under a name with nobody's history compared.
 #[derive(Default)]
 pub(super) struct Uncompared(BTreeMap<Writer, (Option<u64>, Millis)>);
@@ -187,20 +195,21 @@ impl LiveSession {
     }
 
     // One that doesn't open or read, or is under an older key, says nothing: anyone who can send could make it.
-    pub fn cursor(&mut self, now: Millis, from: Sender, sealed: &Sealed, key: &VaultKeyAt) -> Result<(), LiveError> {
+    pub fn cursor(&mut self, now: Millis, from: Sender, sealed: &Sealed, key: &VaultKeyAt) -> Result<Here, LiveError> {
         let VaultKeyAt::Held(key) = key else {
-            return Ok(());
+            return Ok(Here::Unknown);
         };
         if self.over.is_some() || from.session == self.me.session {
-            return Ok(());
+            return Ok(Here::Unknown);
         }
         let log = self.chain.log();
         let Ok(plaintext) = open_presence(key.version_key()?, log, self.newest, from, sealed) else {
-            return Ok(());
+            return Ok(Here::Unknown);
         };
         let Ok(presence) = Presence::read(&plaintext) else {
-            return Ok(());
+            return Ok(Here::Unknown);
         };
+        let here = if presence.gone { Here::Left } else { Here::Yes };
         let from = writer(from);
         self.compare(from, presence);
         if self.over.is_none() {
@@ -208,7 +217,7 @@ impl LiveSession {
             self.keep_snapshot(now, false);
         }
         self.heard(now, from);
-        Ok(())
+        Ok(here)
     }
 
     fn compare(&mut self, from: Writer, presence: Presence) {

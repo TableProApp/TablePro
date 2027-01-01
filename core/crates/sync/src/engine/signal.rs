@@ -18,6 +18,7 @@ use crate::api::error::SyncError;
 use crate::api::events::{CloseReason, EventStream, NoStream, ServerEvent};
 use crate::api::ids::ScopeName;
 use crate::api::transport::{ServiceTransport, TransportError};
+use crate::live::{LiveFeed, QueryPlace};
 
 const FIRST_COMMENT: Duration = Duration::from_secs(5);
 const SILENCE: Duration = Duration::from_secs(45);
@@ -167,6 +168,22 @@ impl Drop for Open<'_> {
     }
 }
 
+// The queries' sessions read their logs themselves once it is gone, whatever ended it.
+struct Follows<'a>(&'a LiveFeed);
+
+impl<'a> Follows<'a> {
+    fn opened(live: &'a LiveFeed, queries: &[QueryPlace]) -> Self {
+        live.opened(queries);
+        Self(live)
+    }
+}
+
+impl Drop for Follows<'_> {
+    fn drop(&mut self) {
+        self.0.lost();
+    }
+}
+
 // How soon the stream may ask again. Each pass it asks for doubles the wait for the next, up to a poll's, and each poll
 // interval gone by takes one back. So a change after a quiet spell is read at once, and over any longer stretch the
 // stream asks for no more passes than polling makes, but for the first few.
@@ -204,11 +221,12 @@ impl Allowance {
     }
 }
 
-// Runs until its handle ends. It holds one stream at most, and none while the provider is stopped, the app is not in
-// front or the server offers none.
+// Runs until its handle ends. It holds one stream at most, and none while the provider is stopped or the server offers
+// none. An app that is not in front has one only while it follows a query someone edits together (0164).
 pub fn listen(
     transport: Arc<dyn ServiceTransport>,
     signal: ChangeSignal,
+    live: Option<LiveFeed>,
     stop: StopSignal,
     clock: Arc<dyn Clock>,
 ) -> EngineTask {
@@ -216,6 +234,8 @@ pub fn listen(
         let listener = Listener {
             transport,
             signal: signal.clone(),
+            followed: live.as_ref().map_or_else(|| watch::Sender::new(Vec::new()).subscribe(), LiveFeed::followed),
+            live,
             stop: stop.clone(),
             clock,
         };
@@ -254,6 +274,8 @@ async fn pass_on(signal: &ChangeSignal, stop: &StopSignal) {
 }
 
 enum Ended {
+    // Another query is to be followed, which takes a new stream.
+    Follows,
     Closed(CloseReason),
     Lost,
     NotOpened(NoStream),
@@ -262,6 +284,8 @@ enum Ended {
 struct Listener {
     transport: Arc<dyn ServiceTransport>,
     signal: ChangeSignal,
+    live: Option<LiveFeed>,
+    followed: watch::Receiver<Vec<QueryPlace>>,
     stop: StopSignal,
     clock: Arc<dyn Clock>,
 }
@@ -298,6 +322,10 @@ impl Listener {
             }
             let now = Instant::now();
             let (poll_in, reopen_in, floor_ms) = match &ended {
+                Ended::Follows => {
+                    open_at = now;
+                    continue;
+                }
                 Ended::Closed(CloseReason::Replaced) => {
                     tracing::debug!(reason = "replaced", "sync event stream closed");
                     // Another client with this sign-in took it, and the two would go on taking it from each other.
@@ -350,11 +378,9 @@ impl Listener {
     }
 
     async fn allowed(&self) {
-        let mut gate = self.signal.0.gate.subscribe();
         loop {
             self.stop.running().await;
-            // The sender lives in `self`, so the wait never fails.
-            drop(gate.wait_for(|gate| gate.offered && gate.in_front).await);
+            self.may_open(true).await;
             if !self.stop.is_stopped() {
                 return;
             }
@@ -362,26 +388,70 @@ impl Listener {
     }
 
     async fn barred(&self) {
-        let mut gate = self.signal.0.gate.subscribe();
         tokio::select! {
             () = self.stop.stopped() => {}
-            _ = gate.wait_for(|gate| !gate.offered || !gate.in_front) => {}
+            () = self.may_open(false) => {}
+        }
+    }
+
+    // Returns once the gate and the queries followed say so.
+    async fn may_open(&self, open: bool) {
+        let (mut gate, mut followed) = (self.signal.0.gate.subscribe(), self.followed.clone());
+        loop {
+            let now = *gate.borrow_and_update();
+            let follows = !followed.borrow_and_update().is_empty();
+            if (now.offered && (now.in_front || follows)) == open {
+                return;
+            }
+            // Without live editing nobody holds the sender.
+            tokio::select! {
+                _ = gate.changed() => {}
+                Ok(()) = followed.changed() => {}
+            }
+        }
+    }
+
+    // A stream that follows more than it has to stays, since each new one is a read of every log and a pass.
+    async fn follows_another(&self, open: &[QueryPlace]) {
+        let changed = |wanted: &Vec<QueryPlace>| {
+            let nobody_any_more = wanted.is_empty() && !open.is_empty();
+            nobody_any_more || wanted.iter().any(|query| !open.contains(query))
+        };
+        if self.followed.clone().wait_for(changed).await.is_err() {
+            std::future::pending::<()>().await;
         }
     }
 
     // One stream from its request to its end, and whether it held long enough to count as one that works.
     async fn hear(&self) -> (Ended, bool) {
-        let mut stream = match self.transport.events(FIRST_COMMENT, None).await {
+        let wanted = self.followed.borrow().clone();
+        let follow = match &self.live {
+            Some(live) => live.asks(&wanted).await,
+            None => None,
+        };
+        let follows = follow.is_some();
+        let mut stream = match self.transport.events(FIRST_COMMENT, follow).await {
             Ok(stream) => stream,
             Err(none) => return (Ended::NotOpened(none), false),
         };
-        tracing::debug!("sync event stream opened");
+        tracing::debug!(follows, "sync event stream opened");
         let opened = Instant::now();
         let _open = self.signal.opened();
+        let _heard = self.live.as_ref().filter(|_| follows).map(|live| Follows::opened(live, &wanted));
         self.signal.ask(opened, opened);
         let ended = loop {
-            match self.next(stream.as_mut()).await {
-                Some(ServerEvent::Comment | ServerEvent::Live(_)) => {}
+            let event = tokio::select! {
+                biased;
+                event = self.next(stream.as_mut()) => event,
+                () = self.follows_another(&wanted) => break Ended::Follows,
+            };
+            match event {
+                Some(ServerEvent::Comment) => {}
+                Some(ServerEvent::Live(event)) => {
+                    if let Some(live) = &self.live {
+                        live.heard(&event);
+                    }
+                }
                 Some(ServerEvent::Changed(scope)) => {
                     if scope != ScopeName::History || self.signal.0.gate.borrow().history {
                         let now = Instant::now();

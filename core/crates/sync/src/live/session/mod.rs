@@ -10,12 +10,12 @@ mod plan;
 use live_text::{Change, Delivery, Edit, EditError, Selection, Session, Snapshot, State, StateError, UndoStep, Writer};
 use sha2::{Digest, Sha256};
 use tablepro_keys::KeysError;
-use tablepro_keys::encoding::{AccountId, LiveLogId, Origin, Version};
+use tablepro_keys::encoding::{AccountId, LiveLogId, LiveSessionId, Origin, Version};
 use tablepro_keys::envelope::Sealed;
 use tablepro_keys::live::{BatchHead, LiveChain, LiveLog, Sender, SnapshotHead, open_snapshot};
 use tablepro_records::Kind;
 
-pub use self::came::{Numbered, Received};
+pub use self::came::{Here, Numbered, Received};
 pub use self::error::LiveError;
 use self::out::Going;
 pub use self::out::{Out, Refused};
@@ -299,6 +299,11 @@ impl LiveSession {
         Ok(corrections)
     }
 
+    // An input method's text came in with `UndoStep::None` and now it stays.
+    pub fn accepted(&mut self, ranges: &[(u32, u32)], joined: bool) -> Result<(), EditError> {
+        self.text.accepted(ranges, joined)
+    }
+
     pub fn selected(&mut self, selections: &[Selection]) {
         self.text.select(selections);
     }
@@ -440,7 +445,7 @@ impl LiveSession {
     }
 
     // What already keeps it from going on stays the reason: after a split no text is taken over by itself.
-    fn ends(&mut self, over: Over) {
+    pub(in crate::live) fn ends(&mut self, over: Over) {
         if matches!(self.over, None | Some(Over::Session)) {
             self.over = Some(over);
         }
@@ -473,8 +478,29 @@ impl LiveSession {
         })
     }
 
+    // Said as the draft is made, not once it is on the disk: typing may come in between.
     pub fn stored(&mut self) {
         self.unstored = None;
+    }
+
+    pub fn not_stored(&mut self, now: Millis) {
+        self.unstored = Some(now);
+    }
+
+    pub fn is_stored(&self) -> bool {
+        self.unstored.is_none()
+    }
+
+    pub fn is_caught_up(&self) -> bool {
+        self.caught_up
+    }
+
+    pub fn account(&self) -> AccountId {
+        self.me.account
+    }
+
+    pub fn id(&self) -> LiveSessionId {
+        self.me.session
     }
 
     // What `old` still has as typing, now that this session has read as far as the server said. Only a log that ended

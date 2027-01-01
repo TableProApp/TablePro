@@ -3,6 +3,8 @@
 
 mod calls;
 mod draft;
+mod editing;
+mod feed;
 mod session;
 mod store;
 
@@ -11,7 +13,9 @@ pub use calls::{
     NotTaken, Shown,
 };
 pub use draft::{Draft, SentBatch};
+pub use editing::{LiveEditing, LiveListener, LiveParts, LivePerson, LivePhase, LiveQuery, LiveState, LiveTaken};
+pub use feed::LiveFeed;
 pub use session::{
-    Dice, Due, LiveError, LiveSession, LogName, Millis, Numbered, Out, Over, Received, Refused, SavedOutside, TakenOver,
+    Dice, Due, Here, LiveError, LiveSession, LogName, Millis, Numbered, Out, Over, Received, Refused, SavedOutside, TakenOver,
 };
 pub use store::{HeldDraft, LiveDrafts, QueryPlace, Stored};

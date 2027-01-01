@@ -351,6 +351,19 @@ impl Session {
         Ok(corrections)
     }
 
+    /// An input method's text came in with `UndoStep::None`, key by key, and now it stays. Undoing takes `ranges` out,
+    /// each a place and a length in the text as it is.
+    pub fn accepted(&mut self, ranges: &[(u32, u32)], joined: bool) -> Result<(), EditError> {
+        let edits: Vec<Edit> = ranges.iter().map(|(at, length)| Edit::new(*at, *length, "")).collect();
+        let (edits, _) = with_whole_pairs(&self.local, &edits)?;
+        let removal = Change::from_edits(self.local.len(), &edits)?;
+        if !removal.is_empty() {
+            self.steps.pass(&removal.shape);
+            self.steps.record(removal, joined);
+        }
+        Ok(())
+    }
+
     pub fn select(&mut self, selections: &[Selection]) {
         let length = self.local.len();
         self.selections = selections

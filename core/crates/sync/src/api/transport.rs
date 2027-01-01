@@ -14,7 +14,7 @@ use super::key_flows::VaultMaker;
 use super::scopes::{LibraryState, Role, ScopesAnswer};
 use super::team_encryption::TeamRiskDevice;
 use super::vaults::{TeamVaults, Vault, VaultRefusal};
-use crate::live::Follow;
+use crate::live::{Follow, LiveTransport};
 
 // What both providers do under the engine (0054, Transports): pull a page from a cursor and push a batch, with an
 // answer per change. The service transport speaks `/v2/sync` over the generated client; the CloudKit one maps these to
@@ -67,6 +67,11 @@ pub trait ServiceTransport: Transport {
     ) -> Result<Box<dyn EventStream>, NoStream> {
         let _ = (first_comment_within, follow);
         Err(NoStream::Refused(TransportError::NotFound))
+    }
+
+    // The calls of a live session (0164). None from a transport that has none.
+    fn live(self: Arc<Self>) -> Option<Arc<dyn LiveTransport>> {
+        None
     }
 
     // Who made each vault `GET /v2/sync/teams/{team}/vaults` lists (0163). `not_found` from a server that keeps vaults
