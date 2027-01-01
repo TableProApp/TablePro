@@ -73,7 +73,7 @@ public interface ITeamCalls : ITeamEncryptionCalls, IQueryMoveCalls, IVaultCalls
 
     Task AccountWordsDifferAsync(string account, string identityKey);
 
-    Task<KeyChange?> GetKeyChangeAsync(string account);
+    Task<KeyChange?> GetKeyChangeAsync(string account, ShownAs? shownAs);
 
     Task AcceptKeyChangeAsync(string account, string offeredIdentityKey, bool compared, ShownAs shownAs);
 

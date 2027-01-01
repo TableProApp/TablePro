@@ -34,7 +34,7 @@ struct ItemHistoryPresentationTests {
         mayBeOld: Bool = false
     ) -> ItemHistoryRead {
         ItemHistoryRead(
-            info: ItemHistoryInfo(current: current, unsentEdit: unsentEdit, versions: versions), local: local, mayBeOld: mayBeOld
+            info: ItemHistoryFixture.info(current, unsentEdit: unsentEdit, versions: versions), local: local, mayBeOld: mayBeOld
         )
     }
 

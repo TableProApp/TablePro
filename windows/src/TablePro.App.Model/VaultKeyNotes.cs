@@ -167,6 +167,7 @@ public static class VaultKeyNotes
             Act = Compare(differ.Owner),
         },
         VaultKeyWait.OwnerKeys keys => Info("VaultKey_OwnerKeys", Who(keys.Owner)),
+        VaultKeyWait.OwnerUnknown => Warning("VaultKey_OwnerUnknown") with { Act = new VaultKeyAct.CreateKey() },
         _ => Info("VaultKey_StartsNextSync"),
     };
 

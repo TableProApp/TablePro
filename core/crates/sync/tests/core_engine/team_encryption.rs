@@ -14,8 +14,8 @@ use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, NextVersionWait, RecordBody, RecordToOpen, ResetFlows,
-    ResetKind, ShownAs, TeamFlows, VaultKeyAt,
+    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, NextVersionWait, OpenedRecord, RecordBody, RecordToOpen,
+    ResetFlows, ResetKind, ShownAs, TeamFlows, VaultKeyAt,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -557,14 +557,18 @@ pub(super) async fn connection_world() -> World {
     world
 }
 
-async fn opened(world: &World, kind: &str, record: &str) -> RecordBody {
+pub(super) async fn opened_row(world: &World, kind: &str, record: &str) -> OpenedRecord {
     let row = RecordToOpen {
         kind: KindName::parse(kind).unwrap(),
         wire_id: record.to_owned(),
         fields: world.row(kind, record).fields.unwrap(),
     };
     let mut opened = world.owner.keys.open_team_records(world.team, vec![row]).await.unwrap();
-    opened.records.remove(0).unwrap().body
+    opened.records.remove(0).unwrap()
+}
+
+async fn opened(world: &World, kind: &str, record: &str) -> RecordBody {
+    opened_row(world, kind, record).await.body
 }
 
 pub(super) async fn answer_all(world: &World, keep: bool) {

@@ -41345,6 +41345,9 @@
     "1 change on this Mac isn't uploaded yet." : {
 
     },
+    "1 change you made here wasn't sent. It stays on this Mac until you discard it in Settings > Account > Teams." : {
+
+    },
     "1 change you made here wasn't sent. It stays on this Mac with its copy of the vault until you discard it in Settings > Account > Teams." : {
 
     },
@@ -487991,6 +487994,9 @@
     "Their name or email isn't the one you compared words under. Compare the words again." : {
 
     },
+    "Their newest keys aren't here yet" : {
+
+    },
     "Their query history on this Mac and the saved queries linked to them are deleted too. This can’t be undone." : {
       "localizations" : {
         "fr" : {
@@ -490467,6 +490473,9 @@
           }
         }
       }
+    },
+    "They stay on this Mac until you discard them in Settings > Account > Teams." : {
+
     },
     "They stay on this Mac with its copy of the vault until you discard them in Settings > Account > Teams." : {
 
@@ -503640,6 +503649,12 @@
           }
         }
       }
+    },
+    "This Mac can't tell who owns the team, and the Owner has to open “%@” too. Once their name shows under People, create the key." : {
+
+    },
+    "This Mac can't tell who owns the team, and the Owner has to open the vault too. You can make it now. Once their name shows under People, create its key there." : {
+
     },
     "This Mac can't use the team key right now." : {
 
@@ -549594,6 +549609,9 @@
 
     },
     "you no longer have access" : {
+
+    },
+    "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them until you discard them." : {
 
     },
     "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them with its copy of what was shared until you discard them." : {

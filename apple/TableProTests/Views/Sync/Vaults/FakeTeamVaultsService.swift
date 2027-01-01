@@ -77,12 +77,12 @@ enum TeamVaultFixtures {
 
 final class FakeTeamVaultsService: TeamVaultsService, @unchecked Sendable {
     enum Call: Equatable {
-        case make(team: String, name: String)
+        case make(team: String, name: String, owner: VaultPersonInfo?)
         case rename(vault: String, name: String)
         case put(vault: String, account: String, role: TeamRoleTag)
         case remove(vault: String, account: String, knowing: Bool)
         case delete(vault: String)
-        case requestKey(vault: String)
+        case requestKey(vault: String, owner: VaultPersonInfo?)
     }
 
     struct State {
@@ -135,9 +135,9 @@ final class FakeTeamVaultsService: TeamVaultsService, @unchecked Sendable {
         return list
     }
 
-    func makeVault(team: String, name: String) async throws -> String {
+    func makeVault(team: String, name: String, owner: VaultPersonInfo?) async throws -> String {
         await read({ $0.callGates["makeVault"] })?.wait()
-        return try answer("makeVault", call: .make(team: team, name: name)) { _ in TeamVaultFixtures.vault }
+        return try answer("makeVault", call: .make(team: team, name: name, owner: owner)) { _ in TeamVaultFixtures.vault }
     }
 
     func renameVault(vault: String, name: String) async throws {
@@ -194,8 +194,8 @@ final class FakeTeamVaultsService: TeamVaultsService, @unchecked Sendable {
         try answer("vaultKey") { $0.key }
     }
 
-    func requestVaultKey(vault: String) async throws -> VaultKeyInfo {
-        try answer("requestVaultKey", call: .requestKey(vault: vault)) { state in
+    func requestVaultKey(vault: String, owner: VaultPersonInfo?) async throws -> VaultKeyInfo {
+        try answer("requestVaultKey", call: .requestKey(vault: vault, owner: owner)) { state in
             state.key = .starting(wait: .pass)
             return .starting(wait: .pass)
         }

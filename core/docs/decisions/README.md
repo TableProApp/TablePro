@@ -170,3 +170,4 @@ The Status line of each page says what later decisions changed.
 | [0164](0164-people-edit-a-vault-s-query-together-and-the-server-orders-the-edits.md) | People edit a vault's query together, and the server puts the edits in order |
 | [0165](0165-the-apps-ship-only-the-engines-we-can-validate.md) | The apps ship only the engines we can validate, and `engines-unvalidated` keeps the rest from rotting |
 | [0166](0166-two-windows-installs-of-one-user-are-two-devices.md) | Two Windows installs of one user are two devices |
+| [0167](0167-a-lost-team-leaves-only-what-it-never-took.md) | A lost team leaves only what it never took |
