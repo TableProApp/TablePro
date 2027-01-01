@@ -30,7 +30,7 @@ use tablepro_storage::{
 };
 use uuid::Uuid;
 
-pub use bundle::{team_bundle, team_connection};
+pub use bundle::{team_bundle, team_connection, team_copy_reads};
 pub use connection::DriverNames;
 pub(super) use connection::password_kind;
 pub use favourites::FavouriteAdapter;

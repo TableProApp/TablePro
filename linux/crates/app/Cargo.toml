@@ -58,13 +58,16 @@ default = ["kerberos", "terminal"]
 kerberos = ["tablepro-driver-mssql/kerberos"]
 # The terminal tab links libghostty-vt, which needs Zig 0.17 to build (core ADR 0132).
 terminal = ["dep:tablepro-terminal"]
-# Engines the shipped app can't validate: the cloud ones no one here can open without a live account, and Neo4j, a
-# scaffold that can't connect until the core gains a graph model (core ADR 0165). Off in the shipped app; CI builds with it.
+# Engines the shipped app can't validate (core ADR 0165): the cloud ones no one here can open without a live account,
+# Neo4j, a scaffold that can't connect until the core gains a graph model, and Elasticsearch, KingbaseES and StarRocks,
+# which no one has run against a real server yet (KingbaseES and StarRocks ride the postgres and mysql crates, so they
+# need no dep here, only their registration gated below). Off in the shipped app; CI builds with it.
 engines-unvalidated = [
     "dep:tablepro-driver-bigquery",
     "dep:tablepro-driver-bigtable",
     "dep:tablepro-driver-cloudflared1",
     "dep:tablepro-driver-cloudflarer2sql",
+    "dep:tablepro-driver-elasticsearch",
     "dep:tablepro-driver-firestore",
     "dep:tablepro-driver-neo4j",
     "dep:tablepro-driver-snowflake",
@@ -83,7 +86,7 @@ tablepro-driver-clickhouse.workspace = true
 tablepro-driver-cloudflared1 = { workspace = true, optional = true }
 tablepro-driver-cloudflarer2sql = { workspace = true, optional = true }
 tablepro-driver-duckdb.workspace = true
-tablepro-driver-elasticsearch.workspace = true
+tablepro-driver-elasticsearch = { workspace = true, optional = true }
 tablepro-driver-etcd.workspace = true
 tablepro-driver-firestore = { workspace = true, optional = true }
 tablepro-driver-influxdb.workspace = true

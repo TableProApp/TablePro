@@ -12,10 +12,11 @@ public sealed class VerticalPathTests
         var ids = core.Engines.Select(engine => engine.Id).Order().ToList();
         var sqlite = core.Engines.Single(engine => engine.Id == "sqlite");
 
-        // The engines no one can validate are gated off the shipped build: the cloud ones (no live account) and Neo4j, a
-        // scaffold that can't connect until the core gains a graph model (core ADR 0165).
+        // The engines no one can validate are gated off the shipped build (core ADR 0165): the cloud ones (no live
+        // account), Neo4j, a scaffold that can't connect until the core gains a graph model, and Elasticsearch, SAP HANA,
+        // KingbaseES and StarRocks, which no one has run against a real server yet.
         Assert.Equal(
-            ["cassandra", "clickhouse", "duckdb", "elasticsearch", "etcd", "hana", "influxdb", "kafka", "kingbasees", "libsql", "memcached", "mongodb", "mssql", "mysql", "oracle", "postgres", "qdrant", "redis", "sqlite", "starrocks", "surrealdb", "trino", "typesense", "weaviate"],
+            ["cassandra", "clickhouse", "duckdb", "etcd", "influxdb", "kafka", "libsql", "memcached", "mongodb", "mssql", "mysql", "oracle", "postgres", "qdrant", "redis", "sqlite", "surrealdb", "trino", "typesense", "weaviate"],
             ids);
         Assert.Contains("sqlite3", sqlite.FileSuffixes);
         Assert.Null(sqlite.DefaultPort);

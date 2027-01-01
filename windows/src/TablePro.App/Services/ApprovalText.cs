@@ -49,6 +49,10 @@ internal static class ApprovalText
         };
     }
 
+    // The value and, when nothing here uses it, that too.
+    public static string Value(ApprovalValue value, ApprovalUnused? unused) =>
+        unused is { } why ? Strings.Format("SyncApprovalUnused_" + why, Value(value)) : Value(value);
+
     // One object of a list, every member with its name.
     public static string Line(IReadOnlyList<ApprovalMember> members)
     {
@@ -56,7 +60,7 @@ internal static class ApprovalText
         return Strings.List(members.Select(member => Strings.Format(
             "SyncApprovalMember",
             member.Label is { } label ? Strings.Get("SyncApprovalLabel_" + label) : member.Key,
-            Value(member.Value))));
+            Value(member.Value, member.Unused))));
     }
 
     public static string Word(ApprovalWord word) => Strings.Get("SyncApprovalWord_" + word);
@@ -75,8 +79,8 @@ internal static class ApprovalText
     {
         ArgumentNullException.ThrowIfNull(row);
         var change = row.From is { } from
-            ? Strings.Format("SyncApprovalSpokenChange", Label(row), Value(from), Value(row.To))
-            : Strings.Format("SyncApprovalMember", Label(row), Value(row.To));
+            ? Strings.Format("SyncApprovalSpokenChange", Label(row), Value(from), Value(row.To, row.Unused))
+            : Strings.Format("SyncApprovalMember", Label(row), Value(row.To, row.Unused));
         return row.ChangedOutOfSight ? Strings.Format("SyncApprovalSpokenOutOfSight", change)
             : row.LeavesOut ? Strings.Format("SyncApprovalSpokenLeavesOut", change)
             : change;
