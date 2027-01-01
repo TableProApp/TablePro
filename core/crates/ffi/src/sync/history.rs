@@ -191,9 +191,10 @@ impl SyncService {
     // `edits` means the vault already has it like this, though this computer can hold another value in review. A value in
     // review that the version changes for everyone is answered by it. `digest` is the version's as it was shown, and
     // `current_digest` the one shown with it: `sync.changed` when the server doesn't have that version any more, or the
-    // vault has another copy by now. Then read `item_versions` again and ask again. `sync.team_library.needs_approval`
-    // for a connection this computer never took, as it waits for approval or was refused: it is in `approvals` then, and
-    // is decided first.
+    // vault has another copy by now. Then read `item_versions` again and ask again. When the versions load but the
+    // vault can't be read, nothing tells: the restore goes up later as any edit does, merged with what changed meanwhile.
+    // `sync.team_library.needs_approval` for a connection this computer never took, as it waits for approval or was
+    // refused: it is in `approvals` then, and is decided first.
     pub async fn restore_item_version(
         &self,
         vault: String,
