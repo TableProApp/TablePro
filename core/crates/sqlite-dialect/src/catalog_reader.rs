@@ -58,6 +58,12 @@ pub type RowVisitor<'a> = &'a mut (dyn FnMut(&dyn CatalogRow) -> Result<(), Driv
 #[async_trait]
 pub trait CatalogReader: Send {
     async fn read(&mut self, query: CatalogQuery, visit: RowVisitor<'_>) -> Result<(), DriverError>;
+
+    /// Whether the queries go to Cloudflare D1, which refuses a few that
+    /// SQLite answers.
+    fn is_d1(&self) -> bool {
+        false
+    }
 }
 
 pub(crate) fn text(row: &dyn CatalogRow, column: &str) -> Result<String, DriverError> {

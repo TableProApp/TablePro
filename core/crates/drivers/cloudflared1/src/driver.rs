@@ -58,14 +58,10 @@ impl DatabaseDriver for CloudflareD1Driver {
         let endpoint = D1Endpoint::new(target, options.liveness, &options.environment)?;
         // The REST API has no login step, so the first request is the one
         // that proves the token, and a cancel abandons it.
-        let version = tokio::select! {
+        tokio::select! {
             () = cancel.cancelled() => return Err(DriverError::Cancelled),
-            identified = endpoint.identify() => identified?,
-        };
-        Ok(Arc::new(D1Connection::new(
-            endpoint,
-            options.workspace_settings,
-            version,
-        )))
+            logged_in = endpoint.log_in() => logged_in?,
+        }
+        Ok(Arc::new(D1Connection::new(endpoint, options.workspace_settings)))
     }
 }

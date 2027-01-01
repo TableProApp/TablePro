@@ -2,7 +2,7 @@
 
 Driver id `cloudflared1`, crate `core/crates/drivers/cloudflared1`. D1 is SQLite behind the Cloudflare REST API, reached on the hyper client the libSQL and ClickHouse drivers use too (`tablepro_net::http`). The contract it implements is in [adding-drivers.md](../adding-drivers.md).
 
-The server runs SQLite, so its catalog reads, its DDL and its dump are SQLite's, shared with the [SQLite](sqlite.md) and [libSQL](libsql.md) drivers in `core/crates/sqlite-dialect`. The dialect is `SqliteDialect::libsql_server` for now, which refuses `VACUUM`, `ANALYZE` and `ATTACH` as D1 does; a host of D1's own with its extra limits is a later change.
+The server runs SQLite, so its catalog reads, its DDL and its dump are SQLite's, shared with the [SQLite](sqlite.md) and [libSQL](libsql.md) drivers in `core/crates/sqlite-dialect`. The dialect is `SqliteDialect::d1`, which refuses `VACUUM`, `ANALYZE`, `ATTACH` and table rebuilds.
 
 ## Connecting
 
@@ -15,13 +15,14 @@ There is no local D1 server: a connection names a database on Cloudflare.
 | Password | a Cloudflare API token with D1 edit rights, sent as `Authorization: Bearer` |
 | Database | the D1 database id (the UUID, not its name) |
 
-Each call is one `POST` to `/client/v4/accounts/<account>/d1/database/<database>/raw`, with one statement and its `?` parameters. `/raw` gives columns and rows as arrays, which keeps the column order and tells apart two columns of one name. The connect reads `sqlite_version()`, so a refused token fails there as `Auth`.
+Each call is one `POST` to `/client/v4/accounts/<account>/d1/database/<database>/raw`, with one statement and its `?` parameters. `/raw` gives columns and rows as arrays, which keeps the column order and tells apart two columns of one name. The connect sends `SELECT 1`, so a refused token fails there as `Auth`.
 
 ## No session between requests
 
 D1 keeps nothing between two requests: no transaction, no baton, no cursor, no temporary table, no `PRAGMA` that lasts. This shapes the whole driver.
 
 - A catalog read makes several queries, each its own request, so they are not one snapshot: a schema change between two of them can be seen by the later one.
+- D1 keeps tables named `_cf_...` among the user's and refuses a whole statement that asks for their columns, keys or rows, so every catalog read leaves them out. It also refuses `sqlite_version()` and `pragma_database_list`, so the app shows no version and knows `main` only. `wrangler d1 execute --local` runs the same engine and refuses the same.
 - An export reads a whole result set in one answer, bounded by D1's own response cap. There is no cursor to page a large table (see Limits).
 
 ## Values
