@@ -413,6 +413,16 @@ fn a_host_moved_as_its_tunnel_goes_or_comes_keeps_the_other_servers() {
 }
 
 #[test]
+fn a_host_listed_twice_moves_the_entry_that_was_open() {
+    let fields = json!({"kafkaBootstrapServers": "k1,k1:9093"});
+    let saved = opened(record("kafka", "k1", 9093, "disable", fields));
+
+    let moved = edited(&saved, |saved| saved.host = "k3".to_owned());
+
+    assert_eq!(field(&moved, "kafkaBootstrapServers"), Some("k1,k3:9093"));
+}
+
+#[test]
 fn a_mongodb_cluster_s_name_is_a_seed_list_and_a_server_s_is_not() {
     let atlas = "shop.ab1cd.mongodb.net";
     for (host, fields, seed_list, mode) in [
