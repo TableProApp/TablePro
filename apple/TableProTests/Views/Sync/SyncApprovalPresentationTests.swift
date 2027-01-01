@@ -514,6 +514,18 @@ struct SyncApprovalPresentationTests {
         #expect(mode("MongoDB", [host, (Self.field("mongoUseSrv"), "\"true\"")]) == [.text(SSLMode.required.displayLabel)])
     }
 
+    @Test("An SSH tunnel to the server's own socket shows no TLS, and a tunnel command never goes to one")
+    func forwardToASocket() {
+        let fields = [
+            ("/host", "\"db.example.com\""), ("/sslConfig/mode", "\"Verify CA\""),
+            (Self.field("sshForwardUnixSocketPath"), "\"/var/run/postgresql/.s.PGSQL.5432\"")
+        ]
+
+        #expect(Self.mode(Self.new("PostgreSQL", fields + [("/sshConfig/enabled", "true")])) == [.text(SSLMode.disabled.displayLabel)])
+        #expect(Self.mode(Self.new("PostgreSQL", fields + [("/tunnelCommand/method", "\"kubectl\"")])) == [.text(SSLMode.verifyCa.displayLabel)])
+        #expect(Self.mode(Self.new("PostgreSQL", fields)) == [.text(SSLMode.verifyCa.displayLabel)])
+    }
+
     @Test("A connection that signs in with a token, or a MongoDB Atlas host, shows the TLS the Mac adds")
     func modeTheMacRaises() {
         let atlas = Self.new("MongoDB", [("/host", "\"shop.example.mongodb.net\"")])

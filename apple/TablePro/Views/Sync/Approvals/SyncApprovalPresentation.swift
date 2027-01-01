@@ -354,7 +354,8 @@ internal enum SyncApprovalPresentation {
             type: type,
             host: pulled("/host", in: record) ?? "",
             fields: fields,
-            tunneled: opensTunnel(record)
+            tunneled: opensTunnel(record),
+            overSSH: isTrue(pulledValue(tunnelSwitch, in: record))
         )
         if [.verifyCa, .verifyIdentity].contains(used), engine.flatMap({ skipCheckFields[$0] }).flatMap({ fields[$0] }) == "true" {
             used = .required
@@ -382,13 +383,18 @@ internal enum SyncApprovalPresentation {
         type: String?,
         host: String,
         fields: [String: String],
-        tunneled: Bool
+        tunneled: Bool,
+        overSSH: Bool
     ) -> SSLMode {
         var connection = DatabaseConnection(name: "", host: host, type: DatabaseType(rawValue: type ?? ""))
         connection.sslConfig.mode = given
         connection.additionalFields = fields
         // The port only stands for one: the mode doesn't depend on it.
-        let dialed = tunneled ? DatabaseManager.shared.tunneledConnection(from: connection, localPort: 1) : connection
+        let dialed = tunneled ? DatabaseManager.shared.tunneledConnection(
+            from: connection,
+            localPort: 1,
+            forwardsToUnixSocket: overSSH && connection.sshForwardUnixSocketPath != nil
+        ) : connection
         switch engine {
         case "Kafka":
             return KafkaSecurityProtocol(fieldValue: fields[KafkaSecurityProtocol.fieldID])
