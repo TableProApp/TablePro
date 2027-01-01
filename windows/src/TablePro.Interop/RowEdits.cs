@@ -106,9 +106,10 @@ public enum PendingKind
 }
 
 // Float: a double in a column of no declared type, which only CellEdit.Float puts back as one. Toggle: a boolean in a
-// boolean column, which only CellEdit.Toggle puts back over text. Bytes: binary bytes, which only CellEdit.Bytes puts back.
+// boolean column, which only CellEdit.Toggle puts back over text. ByteLength: a binary value's whole length, whose Text is
+// only its first bytes in hex; TableEditor.GetPendingBytes reads it.
 [SuppressMessage("Naming", "CA1720", Justification = "The name is the SQL value kind, not a .NET type.")]
-public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false, bool Toggle = false, bool Bytes = false);
+public sealed record PendingCell(PendingKind Kind, string Text, bool Float = false, bool Toggle = false, long? ByteLength = null);
 
 // One pending cell of a data row, by its place in the result set shown.
 public sealed record OverlayCell(long Row, int Column, PendingCell Cell);

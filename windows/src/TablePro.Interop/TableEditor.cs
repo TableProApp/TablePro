@@ -133,6 +133,18 @@ public sealed class TableEditor : IDisposable
         return Overlay(CoreCall.Run(() => _editor.Overlay(rows.Handle)));
     }
 
+    // A pending binary value's first maxBytes and its whole length, by its place in the overlay; null for any other cell.
+    public CellBytes? GetPendingBytes(ResultSet rows, long row, int column, long maxBytes)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentOutOfRangeException.ThrowIfNegative(row);
+        ArgumentOutOfRangeException.ThrowIfNegative(column);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxBytes);
+        return CoreCall.Run(() =>
+            _editor.PendingBytes(rows.Handle, checked((ulong)row), checked((uint)column), (ulong)maxBytes))
+            is { } binary ? new CellBytes(binary.Bytes, Mapping.Count(binary.Length)) : null;
+    }
+
     // The statements the save would run now, the Safe Mode gate and how many rows it deletes.
     public SavePreview Preview() => Preview(CoreCall.Run(_editor.Preview));
 
@@ -240,7 +252,7 @@ public sealed class TableEditor : IDisposable
         [.. overlay.Drafts.Select(draft => (IReadOnlyList<PendingCell>)[.. draft.Cells.Select(CellOf)])]);
 
     private static PendingCell CellOf(Native.PendingCell cell) =>
-        new(PendingKindOf(cell.Kind), cell.Text, cell.Float, cell.Toggle, cell.Bytes);
+        new(PendingKindOf(cell.Kind), cell.Text, cell.Float, cell.Toggle, cell.ByteLength is { } length ? Mapping.Count(length) : null);
 
     private static PendingKind PendingKindOf(Native.PendingKind kind) => kind switch
     {

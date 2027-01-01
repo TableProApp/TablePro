@@ -2,7 +2,7 @@
 //! so an edit survives sort, filter and paging. Every platform reaches
 //! it the same way: Linux directly, Windows and macOS through the FFI.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -20,6 +20,7 @@ use super::save_batch::SaveTarget;
 use super::touch::Touch;
 use super::tracker_delta::TrackerDelta;
 use super::tracker_edit::TrackerEdit;
+use super::undo_memory::History;
 use super::undo_op::{DeleteStep, UndoOp};
 
 mod history;
@@ -118,8 +119,7 @@ pub struct TabChangeTracker {
     drafts: IndexMap<u64, DraftRow>,
     deletes: HashMap<RowKey, DeleteMark>,
     updates: HashMap<(RowKey, usize), CellEdit>,
-    undo: VecDeque<UndoOp>,
-    redo: VecDeque<UndoOp>,
+    history: History,
     next_draft_id: u64,
     next_touch: Touch,
     /// Row behind the statement the last save failed on, until it is
@@ -139,6 +139,15 @@ pub struct TabChangeTracker {
 }
 
 impl TabChangeTracker {
+    /// A tracker of a tab, whose undo counts toward the one limit every
+    /// tab of the app shares.
+    pub fn in_app() -> Self {
+        Self {
+            history: History::in_app(),
+            ..Self::default()
+        }
+    }
+
     pub fn version(&self) -> u64 {
         self.version
     }
@@ -195,7 +204,7 @@ impl TabChangeTracker {
         }
         if !steps.is_empty() {
             // The history limit counts user commands, not the cells they change.
-            self.push_undo(UndoOp::Group { steps });
+            self.history.push(UndoOp::Group { steps });
         }
         delta.inserted_drafts.retain(|id| self.drafts.contains_key(id));
         dedup(&mut delta.changed);
@@ -370,8 +379,10 @@ impl TabChangeTracker {
         self.drafts.retain(|draft_id, _| !removed.contains(draft_id));
         self.updates.retain(|(row_key, _), _| !gone(row_key));
         self.deletes.retain(|row_key, _| !gone(row_key));
-        self.undo.retain_mut(|op| op.forget_drafts(removed));
-        self.redo.retain_mut(|op| op.forget_drafts(removed));
+        let mut steps = self.history.steps();
+        steps.undo.retain_mut(|step| step.op.forget_drafts(removed));
+        steps.redo.retain_mut(|step| step.op.forget_drafts(removed));
+        drop(steps);
         undo.retain_mut(|op| op.forget_drafts(removed));
     }
 
@@ -409,11 +420,11 @@ impl TabChangeTracker {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        !self.history.steps().undo.is_empty()
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        !self.history.steps().redo.is_empty()
     }
 
     /// Drop every pending change and the undo history. A save whose
@@ -435,8 +446,7 @@ impl TabChangeTracker {
         self.deletes.clear();
         self.updates.clear();
         self.set_aside.clear();
-        self.undo.clear();
-        self.redo.clear();
+        self.history.clear();
         let delta = TrackerDelta {
             removed_drafts,
             ..self.delta(rows)
@@ -465,7 +475,7 @@ impl TabChangeTracker {
             }
         }
         if !steps.is_empty() {
-            self.push_undo(UndoOp::Delete { steps });
+            self.history.push(UndoOp::Delete { steps });
         }
         dedup(&mut changed);
         let delta = self.delta(changed);
@@ -499,13 +509,19 @@ impl TabChangeTracker {
 
     /// The cell's pending input, `None` when it shows what was read.
     pub fn pending_input(&self, row_key: &RowKey, col: usize) -> Option<CellInput> {
+        self.held_input(row_key, col).cloned()
+    }
+
+    /// `pending_input` without a copy, which a file loaded into a cell
+    /// makes megabytes of.
+    pub fn held_input(&self, row_key: &RowKey, col: usize) -> Option<&CellInput> {
         match row_key {
-            RowKey::Draft(draft_id) => self.draft_input(*draft_id, col),
+            RowKey::Draft(draft_id) => self.drafts.get(draft_id)?.cells.get(col),
             RowKey::Persisted(_) if self.updates.is_empty() => None,
             RowKey::Persisted(_) => self
                 .updates
                 .get(&(row_key, col) as &dyn CellKey)
-                .map(|edit| edit.pending.clone()),
+                .map(|edit| &edit.pending),
         }
     }
 
@@ -528,7 +544,7 @@ impl TabChangeTracker {
     /// A saved row's pending cell inputs among its first `width`
     /// columns, in column order, keeping Default and an expression apart
     /// from a value (unlike `pending_values`), so a draw can tint each.
-    pub fn pending_inputs(&self, row_key: &RowKey, width: usize) -> Vec<(usize, CellInput)> {
+    pub fn pending_inputs(&self, row_key: &RowKey, width: usize) -> Vec<(usize, &CellInput)> {
         if self.updates.is_empty() {
             return Vec::new();
         }
@@ -536,7 +552,7 @@ impl TabChangeTracker {
             .filter_map(|col| {
                 self.updates
                     .get(&(row_key, col) as &dyn CellKey)
-                    .map(|edit| (col, edit.pending.clone()))
+                    .map(|edit| (col, &edit.pending))
             })
             .collect()
     }
@@ -591,6 +607,10 @@ impl TabChangeTracker {
         })
     }
 
+    pub fn draft(&self, draft_id: u64) -> Option<&DraftRow> {
+        self.drafts.get(&draft_id)
+    }
+
     pub fn draft_inputs(&self, draft_id: u64) -> Option<Vec<CellInput>> {
         self.drafts.get(&draft_id).map(|draft| draft.cells.clone())
     }
@@ -643,12 +663,12 @@ mod tests {
     }
 
     use super::super::outcome::{PendingState, SaveOutcome, TrackerRejection};
-    use super::history::UNDO_LIMIT;
     use super::*;
     use crate::ColumnInfo;
     use crate::dialect::TestDialect;
     use crate::dml::BuildSqlError;
     use crate::edit::new_draft_cell;
+    use crate::edits::undo_memory::{UNDO_LIMIT, UndoMemory};
     use crate::meta::RowIdentity;
     use crate::save::{RowChange, RowUpdate};
 
@@ -904,7 +924,117 @@ mod tests {
                 value: CellInput::Value(Value::Int(i + 1)),
             });
         }
-        assert_eq!(t.undo.len(), UNDO_LIMIT);
+        assert_eq!(undo_len(&t), UNDO_LIMIT);
+    }
+
+    fn undo_len(t: &TabChangeTracker) -> usize {
+        t.history.steps().undo.len()
+    }
+
+    fn sharing(memory: &Arc<UndoMemory>) -> TabChangeTracker {
+        TabChangeTracker {
+            history: History::sharing(memory.clone()),
+            ..TabChangeTracker::default()
+        }
+    }
+
+    fn load_file(t: &mut TabChangeTracker, id: i64, bytes: usize) {
+        t.apply(TrackerEdit::Cell {
+            row_key: rk(&[Value::Int(id)]),
+            col: 1,
+            original: Value::Null,
+            value: CellInput::Value(Value::Bytes(vec![1; bytes])),
+        });
+    }
+
+    #[test]
+    fn files_past_the_byte_limit_push_the_oldest_steps_out_of_undo() {
+        let mut t = sharing(&Arc::new(UndoMemory::new(300)));
+        for id in 0..5 {
+            load_file(&mut t, id, 100);
+        }
+
+        assert_eq!(undo_len(&t), 3);
+        assert_eq!(t.pending_count(), 5, "the edits themselves stay");
+        while t.undo().is_some() {}
+        assert_eq!(t.pending_count(), 2);
+        assert_eq!(t.history.steps().redo.len(), 3);
+        load_file(&mut t, 9, 1);
+        assert_eq!(undo_len(&t), 1);
+    }
+
+    #[test]
+    fn a_step_over_the_byte_limit_alone_can_still_be_undone() {
+        let mut t = sharing(&Arc::new(UndoMemory::new(300)));
+        load_file(&mut t, 1, 10);
+        load_file(&mut t, 2, 301);
+
+        assert_eq!(undo_len(&t), 1);
+        assert!(t.undo().is_some());
+        assert_eq!(t.pending_count(), 1);
+    }
+
+    #[test]
+    fn tabs_share_the_byte_limit_and_the_oldest_step_of_any_goes_first() {
+        let memory = Arc::new(UndoMemory::new(300));
+        let (mut first, mut second) = (sharing(&memory), sharing(&memory));
+        load_file(&mut first, 1, 100);
+        load_file(&mut second, 1, 100);
+        load_file(&mut first, 2, 100);
+
+        load_file(&mut second, 2, 100);
+        assert_eq!((undo_len(&first), undo_len(&second)), (1, 2));
+        load_file(&mut second, 3, 100);
+        assert_eq!((undo_len(&first), undo_len(&second)), (1, 2));
+        load_file(&mut second, 4, 250);
+        assert_eq!(
+            (undo_len(&first), undo_len(&second)),
+            (1, 1),
+            "each tab keeps its last step"
+        );
+        assert!(first.can_undo());
+
+        drop(second);
+        load_file(&mut first, 3, 100);
+        load_file(&mut first, 4, 100);
+        assert_eq!(undo_len(&first), 3, "a closed tab's steps no longer count");
+    }
+
+    #[test]
+    fn steps_undone_in_one_tab_make_room_for_another_and_the_next_redo_stays() {
+        let memory = Arc::new(UndoMemory::new(300));
+        let (mut first, mut second) = (sharing(&memory), sharing(&memory));
+        for id in 0..3 {
+            load_file(&mut first, id, 100);
+        }
+        while first.undo().is_some() {}
+
+        load_file(&mut second, 1, 200);
+
+        assert_eq!(first.history.steps().redo.len(), 1);
+        assert!(first.redo().is_some());
+        assert!(
+            first.updates.contains_key(&(rk(&[Value::Int(0)]), 1)),
+            "the nearest redo is the first edit"
+        );
+    }
+
+    #[test]
+    fn a_step_counts_the_bytes_on_both_of_its_sides() {
+        let mut t = TabChangeTracker::default();
+        load_file(&mut t, 1, 100);
+        load_file(&mut t, 1, 40);
+        t.apply(TrackerEdit::InsertDrafts {
+            rows: vec![vec![CellInput::Value(Value::Bytes(vec![1; 7])), CellInput::Default]],
+        });
+        delete(
+            &mut t,
+            rk(&[Value::Int(2)]),
+            vec![Value::Int(2), Value::Bytes(vec![1; 9])],
+        );
+
+        let held: Vec<usize> = t.history.steps().undo.iter().map(|step| step.bytes).collect();
+        assert_eq!(held, [100, 140, 7, 9]);
     }
 
     #[test]
@@ -2189,7 +2319,7 @@ mod tests {
                 .collect(),
         );
         assert_eq!(delta.changed.len(), 60);
-        assert_eq!(tracker.undo.len(), UNDO_LIMIT);
+        assert_eq!(undo_len(&tracker), UNDO_LIMIT);
         assert_eq!(tracker.undo().expect("the group").changed.len(), 60);
         assert_eq!(tracker.pending_count(), 49);
         for _ in 0..49 {

@@ -44815,6 +44815,7 @@ class FfiConverterTypeTableDesigner: FfiConverter<TableDesigner, ulong> {
 
 
 internal interface ITableEditor {
+    CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes);
     /// <exception cref="CoreException"></exception>
     void Check(uint @column, CellEdit @edit, bool @newRow);
     EditColumnInfo[] Columns();
@@ -44855,6 +44856,7 @@ internal interface ITableEditor {
     PasteRead ReadPaste(PasteSource @source, uint[] @inOrder, bool @atCell);
 }
 internal class TableEditor : ITableEditor, IDisposable {
+    public CellBytes? PendingBytes(ResultSet @rows, ulong @row, uint @column, ulong @maxBytes) => throw new NotImplementedException();
     protected ulong pointer;
     private int _wasDestroyed = 0;
     private long _callCounter = 1;
@@ -56251,7 +56253,7 @@ internal record PendingCell (
     string Text, 
     bool Float, 
     bool Toggle, 
-    bool Bytes
+    ulong? ByteLength
 ) {
 }
 
@@ -56264,7 +56266,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             Text: FfiConverterString.INSTANCE.Read(stream),
             Float: FfiConverterBoolean.INSTANCE.Read(stream),
             Toggle: FfiConverterBoolean.INSTANCE.Read(stream),
-            Bytes: FfiConverterBoolean.INSTANCE.Read(stream)
+            ByteLength: FfiConverterOptionalUInt64.INSTANCE.Read(stream)
         );
     }
 
@@ -56274,7 +56276,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             + FfiConverterString.INSTANCE.AllocationSize(value.Text)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Float)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.Toggle)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.Bytes);
+            + FfiConverterOptionalUInt64.INSTANCE.AllocationSize(value.ByteLength);
     }
 
     public override void Write(PendingCell value, BigEndianStream stream) {
@@ -56282,7 +56284,7 @@ class FfiConverterTypePendingCell: FfiConverterRustBuffer<PendingCell> {
             FfiConverterString.INSTANCE.Write(value.Text, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Float, stream);
             FfiConverterBoolean.INSTANCE.Write(value.Toggle, stream);
-            FfiConverterBoolean.INSTANCE.Write(value.Bytes, stream);
+            FfiConverterOptionalUInt64.INSTANCE.Write(value.ByteLength, stream);
     }
 }
 

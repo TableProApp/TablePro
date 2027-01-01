@@ -21,7 +21,7 @@ use tablepro_session::{OperationError, Session};
 use crate::cancel_token::{CancelToken, token};
 use crate::catalog::TableName;
 use crate::error::{CoreError, ErrorInfo};
-use crate::results::{ResultSet, ResultStore, ValueKind};
+use crate::results::{CellBytes, ResultSet, ResultStore, ValueKind};
 use crate::runtime::on_runtime;
 use crate::ui_model::ChangeSummaryInfo;
 
@@ -36,8 +36,8 @@ pub use paste::{PasteRead, PasteSource, PastedRows, paste_byte_limit};
 use save::planned;
 pub(crate) use save::{resolve_commit, save_gate};
 use values::{
-    cell_input, copied_back, copied_value, copies_exactly, editable, editable_in_new_row, filled_by_server, key_value,
-    not_copyable, pending_cell, takes_default, typed_read, unread_original, unwritable,
+    cell_input, check_bytes, copied_back, copied_value, copies_exactly, editable, editable_in_new_row,
+    filled_by_server, key_value, not_copyable, pending_cell, takes_default, typed_read, unread_original, unwritable,
 };
 
 // Tells one editor's pasted rows from another's.
@@ -138,14 +138,14 @@ pub enum PendingKind {
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct PendingCell {
     pub kind: PendingKind,
-    // The whole value as text, empty for NULL and DEFAULT.
+    // The whole value as text, empty for NULL and DEFAULT; where `byte_length` is set, only its first bytes in hex.
     pub text: String,
     // A double where `keeps_float_storage` holds, which its text would put back as TEXT: `CellEdit::Float` keeps it.
     pub float: bool,
     // A boolean in a boolean column, which its text would put back as text over text: `CellEdit::Toggle` keeps it.
     pub toggle: bool,
-    // Bytes in a binary column, which its 0x hex text would be refused for: `CellEdit::Bytes` keeps it.
-    pub bytes: bool,
+    // The whole length of a value in a binary column: `pending_bytes` reads it and `CellEdit::Bytes` puts it back.
+    pub byte_length: Option<u64>,
 }
 
 // One pending cell of a data row, by its place in the result set.
@@ -373,7 +373,7 @@ impl TableEditor {
         layout: Layout,
     ) -> Arc<Self> {
         let identity = pk_identity(&columns);
-        let mut tracker = TabChangeTracker::default();
+        let mut tracker = TabChangeTracker::in_app();
         if lock.is_none() {
             let _ = tracker.set_target(tablepro_core::edits::SaveTarget {
                 table: table.clone(),
@@ -517,6 +517,9 @@ impl TableEditor {
                 read_only_reason_for(&column.column_type.kind, dialect)
                     .unwrap_or(tablepro_core::edit::ReadOnlyReason::Undecodable),
             )));
+        }
+        if let CellEdit::Bytes { bytes } = edit {
+            check_bytes(column, bytes, dialect)?;
         }
         if !new_row && matches!(edit, CellEdit::Default) && !takes_default(column, dialect) {
             return Err(CoreError::failed(
@@ -815,9 +818,10 @@ impl TableEditor {
         let tracker = self.tracker();
         let drafts = draft_ids(&tracker)
             .into_iter()
-            .filter_map(|id| tracker.draft_inputs(id))
-            .map(|cells| OverlayRow {
-                cells: cells
+            .filter_map(|id| tracker.draft(id))
+            .map(|draft| OverlayRow {
+                cells: draft
+                    .cells
                     .iter()
                     .enumerate()
                     .map(|(index, input)| pending_cell(input, self.columns.get(index), dialect.as_deref()))
@@ -848,7 +852,7 @@ impl TableEditor {
                     cells.push(OverlayCell {
                         row,
                         column: column as u32,
-                        cell: pending_cell(&input, self.columns.get(column), dialect.as_deref()),
+                        cell: pending_cell(input, self.columns.get(column), dialect.as_deref()),
                     });
                 }
             }
@@ -859,6 +863,38 @@ impl TableEditor {
             deleted_rows,
             drafts,
         }
+    }
+
+    // A pending binary value's first `max_bytes` and its whole length, by the cell's place as in `overlay`; `None` for a
+    // cell with no pending value, or one of another kind.
+    pub fn pending_bytes(
+        &self,
+        rows: Arc<ResultSet>,
+        row: u64,
+        column: u32,
+        max_bytes: u64,
+    ) -> Result<Option<CellBytes>, CoreError> {
+        self.column(column)?;
+        let data_rows = rows.row_count();
+        let tracker = self.tracker();
+        let key = if row < data_rows {
+            let read = rows.result_columns();
+            self.check_layout(&rows, &read)?;
+            self.row_key(&rows, &read, row)?
+        } else {
+            match draft_at(&draft_ids(&tracker), row - data_rows) {
+                Some(id) => RowKey::Draft(id),
+                None => return Ok(None),
+            }
+        };
+        let Some(CellInput::Value(Value::Bytes(bytes))) = tracker.held_input(&key, column as usize) else {
+            return Ok(None);
+        };
+        let end = usize::try_from(max_bytes).unwrap_or(usize::MAX).min(bytes.len());
+        Ok(Some(CellBytes {
+            bytes: bytes[..end].to_vec(),
+            length: bytes.len() as u64,
+        }))
     }
 
     // Records a cell the user committed. A data row is named by its primary key; a new row by its place after the data.

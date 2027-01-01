@@ -96,7 +96,7 @@ impl Pending {
             text: String::new(),
             float: false,
             toggle: false,
-            bytes: false,
+            byte_length: None,
         };
         let row = self.drafts.get(usize::try_from(draft).ok()?)?;
         Some(row.get(column).unwrap_or(&NULL))
