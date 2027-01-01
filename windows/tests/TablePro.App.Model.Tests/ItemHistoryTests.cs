@@ -56,6 +56,32 @@ public sealed partial class ItemHistoryTests
     }
 
     [Fact]
+    public async Task ADeletedItemCanComeBackOnlyFromAnEncryptedVaultThatTookAllOfIt()
+    {
+        var access = new ItemHistoryAccess.Available(true, false, false);
+        var q2 = Query with { Id = "q-2" };
+        async Task<bool> ReadAsync(ItemHistoryAccess history, TeamEncryptionState? state, params (string, TeamItemRef)[] items)
+        {
+            _calls.Teams = [_calls.Teams[0] with { Encryption = state is { } known ? new TeamEncryption(known) : null }];
+            return (await OpenedAsync(history)).CanRestoreDeleted(items);
+        }
+
+        Assert.True(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, Query), (Vault, q2)));
+        Assert.False(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, Query), ("other", Query)));
+        Assert.False(await ReadAsync(new ItemHistoryAccess.Unavailable(), TeamEncryptionState.Sealed, (Vault, Query)));
+        foreach (var state in new TeamEncryptionState?[] { null, TeamEncryptionState.Off, TeamEncryptionState.Sealing })
+        {
+            Assert.False(await ReadAsync(access, state, (Vault, Query)));
+        }
+
+        _calls.Unsent.Add(new UnsentTeamEdit(Vault, Query with { Id = "Q-1" }, "Orders", false, UnsentTeamEditState.Refused,
+            "sync.team_library.too_large"));
+        Assert.False(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, Query)));
+        Assert.False(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, q2), (Vault, Query)));
+        Assert.True(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, q2)));
+    }
+
+    [Fact]
     public async Task AFailedReadOfTheAccessLeavesTheLibraryAsItIs()
     {
         _calls.Fails["history-access"] = SyncErrors.Of("sync.server");
@@ -71,10 +97,12 @@ public sealed partial class ItemHistoryTests
     public async Task AnEndedPlanRestoresNothingAndStillClears()
     {
         _calls.Statuses = [new TeamScopeStatus(Vault, null, true, false, null)];
+        _calls.Teams = [_calls.Teams[0] with { Encryption = new TeamEncryption(TeamEncryptionState.Sealed) }];
 
         var library = await OpenedAsync(new ItemHistoryAccess.Available(true, true, false));
 
         Assert.False(library.CanRestore(Vault));
+        Assert.False(library.CanRestoreDeleted([(Vault, Query)]));
         Assert.True(library.HistoryOf(Vault)?.CanClear);
     }
 

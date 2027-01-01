@@ -477,6 +477,32 @@ async fn a_request_cut_off_by_a_restart_asks_about_the_owner_again() {
 }
 
 #[tokio::test]
+async fn a_key_asked_for_before_the_plan_ended_starts_once_it_is_back() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
+
+    t.server.set_lapsed(true);
+    pass(&t.creator, t.vault).await.unwrap();
+    compare(&t.creator, owner).await;
+    pass(&t.creator, t.vault).await.unwrap();
+
+    assert!(requested(&t.creator, t.vault).await);
+    assert!(!wrapped_to(&t.server, t.vault, 1, t.creator.account) && !wrapped_to(&t.server, t.vault, 1, owner));
+
+    t.server.set_lapsed(false);
+    pass(&t.creator, t.vault).await.unwrap();
+
+    assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
+    assert!(!requested(&t.creator, t.vault).await);
+    assert!(wrapped_to(&t.server, t.vault, 1, owner));
+}
+
+#[tokio::test]
 async fn an_owner_who_made_the_vault_starts_its_key_at_once() {
     let t = made(&[]).await;
     t.server.set_vault(t.vault, t.team, Some(t.owner.account));

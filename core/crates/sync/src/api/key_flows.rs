@@ -1471,6 +1471,7 @@ pub struct Roster {
     // The stop reports, which the server serves to owners and admins only (0051, A stopped device).
     pub stopped: Vec<StopReport>,
     caught_up: bool,
+    writable: bool,
     // The epoch of the body it came from, the last of the scope's lineage (0051, Epochs). A roster decides nothing
     // in another epoch than the one the device synced the team in.
     epoch: Option<EpochId>,
@@ -1499,6 +1500,7 @@ impl Roster {
             rotation_due: scope.rotation_due,
             stopped: scope.stopped.clone(),
             caught_up: pull.is_some_and(|pull| pull.scope == scope.scope),
+            writable: scope.writable,
             epoch: scope.epochs.last().map(|epoch| epoch.id),
             vault: scope.is_vault().then(VaultMaker::default),
         }
@@ -1532,6 +1534,10 @@ impl Roster {
 
     pub fn caught_up(&self) -> bool {
         self.caught_up
+    }
+
+    pub fn writable(&self) -> bool {
+        self.writable
     }
 
     pub fn epoch(&self) -> Option<EpochId> {

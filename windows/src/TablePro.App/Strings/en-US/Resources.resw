@@ -10775,16 +10775,31 @@ New fingerprint: {2}</value>
     <value>The sign-in changed before the publish went out, so nothing was sent.</value>
   </data>
   <data name="TeamDeleteConnectionsMessage_one" xml:space="preserve">
-    <value>The connection is deleted for everyone in {1}, along with the passwords shared for it. This can't be undone.</value>
+    <value>The connection is deleted for everyone in {1}, along with the passwords shared for it.</value>
     <comment>{0} is the number of connections, {1} the names of their teams.</comment>
   </data>
   <data name="TeamDeleteConnectionsMessage_other" xml:space="preserve">
-    <value>The connections are deleted for everyone in {1}, along with the passwords shared for them. This can't be undone.</value>
+    <value>The connections are deleted for everyone in {1}, along with the passwords shared for them.</value>
     <comment>{0} is the number of connections, {1} the names of their teams.</comment>
   </data>
   <data name="TeamDeleteQueryMessage" xml:space="preserve">
-    <value>"{0}" will be deleted for everyone in {1}. This can't be undone.</value>
+    <value>"{0}" will be deleted for everyone in {1}.</value>
     <comment>{0} is the saved query's name, {1} the team's.</comment>
+  </data>
+  <data name="TeamDeleteForGood" xml:space="preserve">
+    <value>This can't be undone.</value>
+  </data>
+  <data name="TeamDeleteKeepsConnections_one" xml:space="preserve">
+    <value>It can be restored from the vault's deleted items, without its passwords.</value>
+  </data>
+  <data name="TeamDeleteKeepsConnections_other" xml:space="preserve">
+    <value>They can be restored from the vault's deleted items, without their passwords.</value>
+  </data>
+  <data name="TeamDeleteKeepsConnectionsOfVaults" xml:space="preserve">
+    <value>They can be restored from each vault's deleted items, without their passwords.</value>
+  </data>
+  <data name="TeamDeleteKeepsQuery" xml:space="preserve">
+    <value>It can be restored from the vault's deleted items.</value>
   </data>
   <data name="TeamDeleteQueued" xml:space="preserve">
     <value>The deletion isn't finished yet. TablePro finishes it once the team library answers again.</value>
@@ -11004,6 +11019,10 @@ New fingerprint: {2}</value>
   </data>
   <data name="TeamSignOutUnsent" xml:space="preserve">
     <value>These Team Library changes aren't uploaded yet and are lost if you discard them: {0}.</value>
+    <comment>{0} is the list of changes.</comment>
+  </data>
+  <data name="TeamSignOutLost" xml:space="preserve">
+    <value>These changes can't be uploaded and are lost when you sign out: {0}.</value>
     <comment>{0} is the list of changes.</comment>
   </data>
   <data name="TeamSignOutUnlisted" xml:space="preserve">

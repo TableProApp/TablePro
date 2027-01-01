@@ -7,6 +7,7 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 @testable import TablePro
+import TableProFFI
 import TableProTestSupport
 import Testing
 
@@ -37,6 +38,28 @@ struct AccountTeamsPageTests {
         let row = try #require(HostedAccessibility.element(identifier, in: window))
         #expect(HostedAccessibility.label(of: row)?.contains("E2E Team") == true)
         #expect(HostedAccessibility.actions(of: row).contains(kAXPressAction as String))
+    }
+
+    @Test("The page of an account on no team still copies and discards what a lost team never took")
+    func lostEditsShowWithoutATeam() async throws {
+        let engine = FakeTeamLibraryEngine()
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        engine.hold(teams: [], unsent: [
+            TeamLibraryFixture.unsent("Orders", state: .refused(code: "sync.team_library.unknown_team"))
+        ])
+        await fixture.library.refresh()
+        let model = AccountSettingsModel(services: fixture.account.services, deviceKeys: .idle())
+        await model.loadProfile()
+        #expect(model.content.showsTeams)
+        #expect(model.content.teams?.isEmpty == true)
+
+        let window = try await HostedAccessibility.host(
+            NavigationStack { AccountTeamsPage(model: model, library: fixture.library) },
+            showing: "teams-discard-kept"
+        )
+        defer { window.orderOut(nil) }
+        #expect(HostedAccessibility.element("teams-copy-kept", in: window) != nil)
     }
 
     @Test("Only a page and a team have a drill identifier")

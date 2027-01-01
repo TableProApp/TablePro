@@ -32,6 +32,8 @@ internal struct AccountSignOutConfirmation: Equatable {
     var erasesKeys = false
     // Why `teamChanges` could not be read.
     var listFailure: TeamLibraryFailure?
+    // `teamChanges` are all to teams this account lost.
+    var changesAreLost = false
     // Queries edited together whose last typing never reached the others; nil when they could not be read.
     var liveTexts: Int? = 0
 
@@ -42,7 +44,7 @@ internal struct AccountSignOutConfirmation: Equatable {
 
     // With this Mac's sync data unreadable no upload can run, so there is nothing to ask.
     private var uploadIsPossible: Bool {
-        teamChanges != nil || listFailure != .stateUnreadable
+        teamChanges != nil ? !changesAreLost : listFailure != .stateUnreadable
     }
 
     var asksAboutTeamChanges: Bool {
@@ -55,7 +57,9 @@ internal struct AccountSignOutConfirmation: Equatable {
 
     var message: String {
         var sentences = [String(localized: "Paid features stop on this Mac until you sign in again.")]
-        if let teamChanges, !teamChanges.isEmpty {
+        if let teamChanges, changesAreLost {
+            sentences.append(TeamLibraryUnsentChanges.lost(teamChanges))
+        } else if let teamChanges, !teamChanges.isEmpty {
             sentences.append(TeamLibraryUnsentChanges.message(teamChanges, failure: uploadFailure))
         } else if teamChanges == nil, !uploadIsPossible {
             sentences.append(String(
@@ -324,12 +328,14 @@ internal final class AccountSettingsModel: ObservableObject {
         let liveTexts = await teamLibrary.unsentLiveTextCount()
         while isCurrent() {
             asksSignOut = true
+            let listed = try? changes.get()
             let answer = await askSignOut(AccountSignOutConfirmation(
-                teamChanges: try? changes.get(),
+                teamChanges: listed?.names,
                 uploadFailure: failure,
                 removesOfflineFile: services.access.state.entitlement?.isOffline == true,
                 erasesKeys: erasesKeys,
                 listFailure: Self.failure(of: changes),
+                changesAreLost: listed?.areAllLost ?? false,
                 liveTexts: liveTexts
             ))
             asksSignOut = false
@@ -342,7 +348,7 @@ internal final class AccountSettingsModel: ObservableObject {
                 return
             case .upload:
                 (changes, failure) = await teamLibrary.upload()
-                if (try? changes.get())?.isEmpty == true, liveTexts == 0, isCurrent() {
+                if (try? changes.get())?.names.isEmpty == true, liveTexts == 0, isCurrent() {
                     await finishSignOut(teamLibrary, session: session, isCurrent: isCurrent)
                     return
                 }
@@ -350,7 +356,7 @@ internal final class AccountSettingsModel: ObservableObject {
         }
     }
 
-    private static func failure(of listed: Result<[String], TeamLibraryFailure>) -> TeamLibraryFailure? {
+    private static func failure(of listed: Result<TeamLibraryUnsentEdits, TeamLibraryFailure>) -> TeamLibraryFailure? {
         guard case .failure(let failure) = listed else { return nil }
         return failure
     }

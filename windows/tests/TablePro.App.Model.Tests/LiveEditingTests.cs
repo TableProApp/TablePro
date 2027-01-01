@@ -128,6 +128,24 @@ public sealed class LiveEditingTests
     }
 
     [Fact]
+    public async Task SignOutNamesALostTeamsEditsAndTheTypedText()
+    {
+        _teams.Calls.Unsent.Add(new UnsentTeamEdit("lost", new TeamItemRef(TeamItemKind.Connection, "C-1"), "Shop",
+            false, UnsentTeamEditState.Refused, "sync.team_library.unknown_team"));
+        _teams.Calls.UnsentLive.Add(new UnsentLiveText(Team, "Q-1", "SELECT 1", null));
+        TeamSignOutQuestion? asked = null;
+
+        await TeamSignOut.SettleUnsentAsync(_teams.Calls, _teams.Calls.Owner!, question =>
+        {
+            asked = question;
+            return Task.FromResult(TeamSignOutAnswer.Cancel);
+        });
+
+        Assert.Equal(["Shop"], asked!.Names!);
+        Assert.Equal((true, false, 1), (asked.AreLost, asked.CanUpload, asked.LiveTexts));
+    }
+
+    [Fact]
     public async Task SignOutAsksWhenTheTextsCouldNotBeListed()
     {
         _teams.Calls.Fails["unsent live"] = SyncErrors.Of("sync.state_io");

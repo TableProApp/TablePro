@@ -21,6 +21,7 @@ internal sealed partial class AppSession : IDisposable
     private const int ElementNotAvailable = unchecked((int)0x80040201);
     private const int OperationTimedOut = unchecked((int)0x80131505);
     private const uint FailCriticalErrors = 0x0001;
+    private const uint EndSessionMessage = 0x0016;
     private static readonly PackageTestState _packageState = new();
 
     private readonly UIA3Automation _automation = new();
@@ -837,6 +838,19 @@ internal sealed partial class AppSession : IDisposable
     }
 
     public bool HasExited => _application.HasExited;
+
+    public int ExitCode => _application.ExitCode;
+
+    // As Restart Manager ends the app for an update, which asks nothing.
+    public void EndSession()
+    {
+        Assert.True(PostMessage(Window.Properties.NativeWindowHandle.Value, EndSessionMessage, 1, 1));
+        Retry.WhileFalse(() => _application.HasExited, Wait, throwOnTimeout: false);
+    }
+
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool PostMessage(IntPtr window, uint message, nuint wParam, nint lParam);
 
     // As a crash, Task Manager or a power cut ends it: nothing runs on the way out.
     public void Kill()

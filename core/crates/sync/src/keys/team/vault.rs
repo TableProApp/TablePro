@@ -299,6 +299,10 @@ impl KeyService {
             }
         }
         txn.commit().await?;
+        // The server takes key objects after the plan ended too. The request stays for when it is back.
+        if !roster.writable() {
+            return Ok(());
+        }
         let key = ScopeKey::generate()?;
         let plan = NewVersion {
             team: vault,

@@ -43,6 +43,22 @@ public sealed class KeptTeamEditsTests
         Assert.Equal((Shop, "Shop", 2), (kept.Scope, kept.Name, kept.Edits.Count));
     }
 
+    [Fact]
+    public async Task TheLastTeamGoneLeavesAWayToItsEdits()
+    {
+        var library = await LostAsync(Edit("a"));
+        _calls.Teams = [];
+        await library.RefreshAsync();
+        Assert.Empty(library.Teams);
+        Assert.True(library.NeedsTeamKeysPage);
+        Assert.False(library.EditsWait);
+
+        _calls.Unsent.Clear();
+        await library.RefreshAsync();
+
+        Assert.False(library.NeedsTeamKeysPage);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("sync.team_library.unknown_team")]
@@ -68,6 +84,7 @@ public sealed class KeptTeamEditsTests
         var library = await LostAsync(Edit("a", code: null), Edit("b", code: "sync.team_library.too_large"));
 
         Assert.Empty(library.Kept);
+        Assert.True(library.EditsWait);
     }
 
     [Fact]

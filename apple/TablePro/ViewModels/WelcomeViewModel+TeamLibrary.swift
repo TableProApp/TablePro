@@ -74,7 +74,12 @@ extension WelcomeViewModel {
     func deleteTeamConnections(rowIDs: [UUID]) {
         let library = TeamLibrary.shared
         let connections = rowIDs.compactMap { library.content.connection(rowID: $0) }
-        TeamLibraryDeletion.run(.connections(connections, teamName: { library.teamName(of: $0) }), showConflicts: { [weak self] in
+        let request = TeamLibraryDeletion.Request.connections(
+            connections,
+            teamName: { library.teamName(of: $0) },
+            restores: { library.restoresDeleted(in: $0) }
+        )
+        TeamLibraryDeletion.run(request, showConflicts: { [weak self] in
             self?.activeSheet = .teamLibraryConflicts
         })
     }

@@ -33779,6 +33779,9 @@
         }
       }
     },
+    "%lld changes not sent" : {
+
+    },
     "%lld changes on this Mac aren't uploaded yet." : {
 
     },
@@ -41344,6 +41347,9 @@
           }
         }
       }
+    },
+    "1 change not sent" : {
+
     },
     "1 change on this Mac isn't uploaded yet." : {
 
@@ -101584,6 +101590,9 @@
           }
         }
       }
+    },
+    "Changes to a team or vault you no longer have access to can't be uploaded. Find them in Settings > Account > Teams." : {
+
     },
     "Changes to connections and their passwords can't be copied." : {
 
@@ -242464,7 +242473,13 @@
         }
       }
     },
+    "It’s deleted for everyone in %@, along with the passwords shared for it. It can be restored from the vault’s deleted items, without its passwords." : {
+
+    },
     "It’s deleted for everyone in %@, along with the passwords shared for it. This can’t be undone." : {
+
+    },
+    "It’s deleted for everyone in %@. It can be restored from the vault’s deleted items." : {
 
     },
     "It’s deleted for everyone in %@. This can’t be undone." : {
@@ -301419,9 +301434,6 @@
       }
     },
     "Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed." : {
-
-    },
-    "Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs." : {
 
     },
     "Nothing changes in the database until you save." : {
@@ -489164,6 +489176,9 @@
         }
       }
     },
+    "These changes can't be uploaded and are lost when you sign out: %@." : {
+
+    },
     "These changes drop %@, the account this connection uses." : {
       "localizations" : {
         "fr" : {
@@ -490534,6 +490549,12 @@
           }
         }
       }
+    },
+    "They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from each vault’s deleted items, without their passwords." : {
+
+    },
+    "They’re deleted for everyone in %@, along with the passwords shared for them. They can be restored from the vault’s deleted items, without their passwords." : {
+
     },
     "They’re deleted for everyone in %@, along with the passwords shared for them. This can’t be undone." : {
 

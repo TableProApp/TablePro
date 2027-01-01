@@ -132,6 +132,33 @@ async fn back_in_the_team_the_edits_go_up_and_nothing_else_changes_there() {
 }
 
 #[tokio::test]
+async fn back_in_the_team_the_edits_wait_until_a_pass_gets_through() {
+    let server = team_server(Role::Editor);
+    let dir = tempfile::tempdir().unwrap();
+    let mac = lost(&server, dir.path()).await;
+    back(&server);
+
+    mac.device.wire.cut_next_pull(scope());
+    let _ = mac.device.pass().await;
+
+    assert_eq!(
+        unsent(&mac).await,
+        [
+            (lower(3), false, UnsentState::Waiting),
+            (lower(6), false, UnsentState::Waiting)
+        ]
+    );
+
+    for _ in 0..2 {
+        mac.device.sync().await;
+    }
+
+    assert_eq!(unsent(&mac).await, []);
+    assert_eq!(text(&server, 3).unwrap(), "select 'mine'");
+    assert_eq!(text(&server, 6).unwrap(), "select 'new'");
+}
+
+#[tokio::test]
 async fn an_edit_of_an_item_the_team_changed_or_deleted_meanwhile_asks_once_back() {
     for deleted in [false, true] {
         let server = team_server(Role::Editor);

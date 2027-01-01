@@ -272,10 +272,15 @@ internal static class TeamDialogs
         };
         if (!question.CanUpload)
         {
-            dialog.Content = KeyDialogs.Paragraph(Strings.Sentences(
-                question.Names is null ? Strings.Get("TeamSignOutUnreadable") : null,
-                liveTexts));
-            dialog.PrimaryButtonText = Strings.Get("TeamSignOutDiscard");
+            var edits = question.Names switch
+            {
+                null => Strings.Get("TeamSignOutUnreadable"),
+                { Count: 0 } => null,
+                { } lost => Strings.Format("TeamSignOutLost", Strings.ListAnd(lost)),
+            };
+            dialog.Content = KeyDialogs.Paragraph(Strings.Sentences(edits, liveTexts));
+            dialog.PrimaryButtonText = Strings.Get(
+                question.AreLost && liveTexts is null ? "AccountSignOut" : "TeamSignOutDiscard");
             dialog.DefaultButton = ContentDialogButton.Close;
             return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary
                 ? TeamSignOutAnswer.Discard
