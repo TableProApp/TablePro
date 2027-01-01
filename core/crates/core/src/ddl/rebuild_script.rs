@@ -18,6 +18,9 @@ use crate::schema_diff::SyncStep;
 
 const CHECK_TABLE: &str = "temp.tablepro_rebuild_check";
 
+const CHECK_COLUMNS: &str = "(\n  found INTEGER NOT NULL,\n  expected INTEGER NOT NULL,\n  \
+                             CONSTRAINT everything_was_undone CHECK (found = expected)\n)";
+
 const FOREIGN_KEYS_OFF: &str = "PRAGMA foreign_keys = OFF";
 const FOREIGN_KEYS_ON: &str = "PRAGMA foreign_keys = ON";
 const SAVEPOINT: &str = "SAVEPOINT tablepro_rebuild";
@@ -149,10 +152,7 @@ impl Notes {
         Self {
             statements: vec![
                 format!("{SCRIPT_HEAD}\nDROP TABLE IF EXISTS {CHECK_TABLE}"),
-                format!(
-                    "CREATE TABLE {CHECK_TABLE} (\n  found INTEGER NOT NULL,\n  expected INTEGER NOT NULL,\n  \
-                     CONSTRAINT everything_was_undone CHECK (found = expected)\n)"
-                ),
+                format!("CREATE TABLE {CHECK_TABLE} {CHECK_COLUMNS}"),
             ],
             noted: 0,
         }
@@ -171,6 +171,9 @@ impl Notes {
 
     fn finish(mut self) -> Vec<String> {
         let noted = self.noted;
+        // In a transaction someone opened before, a rollback by SQLite itself takes the table of notes along. Without it
+        // the check below could not fail, and COMMIT would keep what ran after the rollback.
+        self.run(&format!("CREATE TABLE IF NOT EXISTS {CHECK_TABLE} {CHECK_COLUMNS}"));
         self.run(&format!(
             "INSERT OR ROLLBACK INTO {CHECK_TABLE} SELECT count(*), {noted} FROM {CHECK_TABLE}"
         ));
@@ -360,6 +363,7 @@ mod tests {
                  (SELECT 5), 0",
             ),
             note("SELECT max(0, (SELECT 7) - (SELECT found FROM temp.tablepro_rebuild_check WHERE rowid = 4)), 0"),
+            format!("CREATE TABLE IF NOT EXISTS {CHECK_TABLE} {CHECK_COLUMNS}"),
             "INSERT OR ROLLBACK INTO temp.tablepro_rebuild_check SELECT count(*), 11 FROM temp.tablepro_rebuild_check"
                 .to_owned(),
             "COMMIT".to_owned(),

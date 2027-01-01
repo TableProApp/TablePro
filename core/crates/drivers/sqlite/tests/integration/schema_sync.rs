@@ -307,8 +307,8 @@ async fn no_drop_where_foreign_keys_stay_on_empties_a_table_that_points_at_it() 
     }
 }
 
-/// SQLite rolls back by itself on a full disk or an interrupt, and any
-/// statement can fail. Wherever that happens, a tool that carries on makes
+/// Any statement can fail, and one that writes can take the transaction
+/// with it, on a full disk or an interrupt. A SAVEPOINT never does. Wherever that happens, a tool that carries on makes
 /// all of the change or none.
 #[tokio::test]
 async fn an_error_or_a_rollback_anywhere_in_a_syncs_script_leaves_no_half() {
@@ -339,19 +339,21 @@ async fn an_error_or_a_rollback_anywhere_in_a_syncs_script_leaves_no_half() {
     assert_ne!(made, before, "{script}");
 
     // The last one checks the others, so it is the one that has to run.
-    let places = (begin + 1..commit - 1).flat_map(|at| [(at, true), (at, false)]);
-    for (at, rolled_back) in places {
+    let writes = (begin + 1..commit - 1).filter(|at| !statements[*at].starts_with("SAVEPOINT"));
+    let places = writes.flat_map(|at| [(at, true, false), (at, true, true), (at, false, false)]);
+    for (at, rolled_back, opened_before) in places {
         let file = TestFile::new().await;
         let connection = file.open().await;
         apply(connection.as_ref(), &OWNED).await.unwrap();
         let session = editor(connection.as_ref()).await;
+        if opened_before {
+            run(session.as_ref(), "BEGIN").await;
+        }
         for (index, sql) in statements.iter().enumerate() {
             match (index == at, rolled_back) {
                 (true, true) => {
                     run(session.as_ref(), "ROLLBACK").await;
-                    run_apart(session.as_ref(), sql).await;
                 }
-                // A statement that fails does nothing.
                 (true, false) => {}
                 (false, _) => run_apart(session.as_ref(), sql).await,
             }
@@ -359,7 +361,10 @@ async fn an_error_or_a_rollback_anywhere_in_a_syncs_script_leaves_no_half() {
 
         session.close().await;
         let after = query(connection.as_ref(), schema).await.rows;
-        let place = format!("{}, rolled back: {rolled_back}", statements[at]);
+        let place = format!(
+            "{}, rolled back: {rolled_back}, in an open transaction: {opened_before}",
+            statements[at]
+        );
         assert!(after == before || after == made, "{place}: {after:?}");
         let left = ["owners", "pets", "visits"].into_iter();
         for table in left.filter(|table| *table != "visits" || after == before) {
