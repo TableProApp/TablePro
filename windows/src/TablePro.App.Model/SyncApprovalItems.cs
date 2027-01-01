@@ -473,7 +473,7 @@ public static class SyncApprovalItems
         ];
     }
 
-    // Nothing to show for a new record: no value, an empty one, or a switch left off.
+    // Nothing to show for a new record: no value, or an empty one.
     private static bool SetsSomething(string? json, IReadOnlyList<string> path)
     {
         var value = Parse(json);
@@ -487,7 +487,6 @@ public static class SyncApprovalItems
             null => false,
             { ValueKind: JsonValueKind.Null } => false,
             { ValueKind: JsonValueKind.String } text => text.GetString() is { Length: > 0 },
-            { ValueKind: JsonValueKind.False } => false,
             { ValueKind: JsonValueKind.Array } list => list.GetArrayLength() > 0,
             { ValueKind: JsonValueKind.Object } members => members.EnumerateObject().Any(),
             _ => true,

@@ -56,7 +56,6 @@ public sealed class SyncApprovalItemsTests
             Field("/type", null, "\"PostgreSQL\""),
             Field("/host", null, "\"db.new\""),
             Field("/username", null, "\"\""),
-            Field("/sshConfig/enabled", null, "false"),
             Field("/sshProfileId", null, "null"),
             Field("/sslConfig/mode", null, "\"Required\"")));
 
@@ -88,8 +87,8 @@ public sealed class SyncApprovalItemsTests
         Assert.Equal(
             [
                 ApprovalLabel.Type, ApprovalLabel.UserName, ApprovalLabel.Authentication, ApprovalLabel.DatabaseIndex,
-                ApprovalLabel.SshHost, ApprovalLabel.RemoteFile, ApprovalLabel.TunnelMethod, ApprovalLabel.SsmTarget,
-                ApprovalLabel.Encryption, ApprovalLabel.CaCertificate,
+                ApprovalLabel.SshTunnel, ApprovalLabel.SshHost, ApprovalLabel.RemoteFile, ApprovalLabel.TunnelMethod,
+                ApprovalLabel.SsmTarget, ApprovalLabel.Encryption, ApprovalLabel.CaCertificate,
             ],
             item.Rows.Select(row => row.Label));
     }
