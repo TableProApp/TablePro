@@ -300,7 +300,7 @@ internal final class TeamLibrary: ObservableObject {
                 vaultKeys[vault.teamId] = try? await engine.vaultKey(vault: vault.teamId)
             }
             var history: [String: ItemHistoryAccessTag] = [:]
-            for team in teams where team.role != nil {
+            for team in teams {
                 history[team.teamId] = try? await engine.itemHistoryAccess(vault: team.teamId)
             }
             guard started == generation, session == shownSession else { return }

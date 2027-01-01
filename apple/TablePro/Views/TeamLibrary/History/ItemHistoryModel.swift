@@ -45,14 +45,14 @@ internal final class ItemHistoryModel: ObservableObject {
     let vaultName: String
     private let library: TeamLibrary
     private let lookup: SyncApprovalLookup
-    private let readApprovals: () async -> [RecordApprovalInfo]
+    private let readApprovals: @MainActor () async -> [RecordApprovalInfo]
     private var observer: AnyCancellable?
 
     init(
         target: ItemHistoryTarget,
         library: TeamLibrary = .shared,
         lookup: SyncApprovalLookup = .live,
-        readApprovals: @escaping () async -> [RecordApprovalInfo] = {
+        readApprovals: @escaping @MainActor () async -> [RecordApprovalInfo] = {
             await SyncApprovalsModel.shared.refresh()
             return SyncApprovalsModel.shared.records
         }
