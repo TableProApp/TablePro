@@ -16,7 +16,8 @@ nonisolated enum ClickHouseCellValue {
     }
 
     indirect enum Item {
-        case text(String)
+        // In a list with the range it is written at, quotes included.
+        case text(String, at: Range<String.Index>? = nil)
         case null
         case list([Item])
     }
@@ -31,21 +32,68 @@ nonisolated enum ClickHouseCellValue {
         }
     }
 
-    static func misfit(in item: Item, of type: ClickHouseCellType) -> Misfit? {
+    // The text to send for `item`, read from `text`: a date or a time in the form every server reads the same way, and
+    // all else as written.
+    static func sent(
+        _ text: String,
+        as item: Item,
+        of type: ClickHouseCellType
+    ) throws(Misfit) -> (text: String, isBestEffort: Bool) {
+        if case .text(let value, _) = item, case .moment(let moment) = type.kind {
+            let trimmed = value.trimmingCharacters(in: .whitespaces)
+            switch ClickHouseTimeText(trimmed, in: moment) {
+            case .canonical(let time): return (time, false)
+            case .bestEffort(let time): return (time, true)
+            case nil: throw Misfit(value: trimmed, typeName: type.name)
+            }
+        }
+        var times: [(text: String, at: Range<String.Index>?)] = []
+        try check(item, of: type, times: &times)
+        if case .text = item { return (times.first?.text ?? text, false) }
+        var sent = ""
+        var end = text.startIndex
+        for case (let time, let range?) in times {
+            sent += "\(text[end..<range.lowerBound])'\(time)'"
+            end = range.upperBound
+        }
+        return (sent + text[end...], false)
+    }
+
+    private static func check(
+        _ item: Item,
+        of type: ClickHouseCellType,
+        times: inout [(text: String, at: Range<String.Index>?)]
+    ) throws(Misfit) {
         switch (item, type.kind) {
         case (.null, _):
-            return type.isNullable ? nil : Misfit(value: "NULL", typeName: type.name)
+            guard type.isNullable else { throw Misfit(value: "NULL", typeName: type.name) }
         case (.list(let items), .array(let element)):
-            return items.lazy.compactMap { misfit(in: $0, of: element) }.first
+            for item in items { try check(item, of: element, times: &times) }
         case (.list(let items), .tuple(let fields)):
-            return zip(items, fields).lazy.compactMap { misfit(in: $0, of: $1) }.first
+            for (item, field) in zip(items, fields) { try check(item, of: field, times: &times) }
         case (.list(let items), .map(let key, let value)):
-            return items.enumerated().lazy.compactMap { misfit(in: $1, of: $0.isMultiple(of: 2) ? key : value) }.first
-        case (.text(let text), _):
+            for (index, item) in items.enumerated() {
+                try check(item, of: index.isMultiple(of: 2) ? key : value, times: &times)
+            }
+        case (.text(let text, let range), _):
             let trimmed = text.trimmingCharacters(in: .whitespaces)
-            return fits(trimmed, type.kind) ? nil : Misfit(value: trimmed, typeName: type.name)
+            if let time = time(trimmed, type.kind) {
+                times.append((time, range))
+            } else if !fits(trimmed, type.kind) {
+                throw Misfit(value: trimmed, typeName: type.name)
+            }
         case (.list, _):
-            return nil
+            break
+        }
+    }
+
+    private static func time(_ text: String, _ kind: ClickHouseCellType.Kind) -> String? {
+        switch kind {
+        case .date(let range): return ClickHouseTimeText.date(text, in: range)
+        case .moment(let moment):
+            guard case .canonical(let time) = ClickHouseTimeText(text, in: moment) else { return nil }
+            return time
+        default: return nil
         }
     }
 
@@ -54,7 +102,7 @@ nonisolated enum ClickHouseCellValue {
         switch (item, type.kind) {
         case (.null, .float):
             return "null"
-        case (.text(let text), .float(let isDouble)):
+        case (.text(let text, _), .float(let isDouble)):
             let trimmed = text.trimmingCharacters(in: .whitespaces)
             guard !trimmed.contains(where: { "xXpP(".contains($0) }),
                   let wide = Double(trimmed), let narrow = Float(trimmed) else { return nil }
@@ -80,8 +128,7 @@ nonisolated enum ClickHouseCellValue {
         case .decimal(let precision, let scale): fitsDecimal(text, precision: precision, scale: scale)
         case .float(let isDouble): fitsFloat(text, isInfinite: isDouble ? Double(text)?.isInfinite : Float(text)?.isInfinite)
         case .brainFloat: fitsFloat(text, isInfinite: Float(text)?.isInfinite)
-        case .date(let range): fitsDate(text, range: range)
-        case .moment(let moment): fitsMoment(text, moment)
+        case .date, .moment: false
         case .duration(let digits): fitsDuration(text, fractionDigits: digits)
         case .uuid: fitsUUID(text)
         case .array, .tuple, .map, .other: true
@@ -116,119 +163,6 @@ nonisolated enum ClickHouseCellValue {
         isInfinite != true || !text.contains(where: \.isNumber)
     }
 
-    private static func fitsDate(_ text: String, range: ClosedRange<String>) -> Bool {
-        if text.count == 8, isDigits(text[...]) {
-            return isDay(text.prefix(4), text.dropFirst(4).prefix(2), text.suffix(2), in: range) ?? true
-        }
-        let (day, time) = dayAndTime(of: text)
-        return fitsDay(day, range: range) && !time.contains { ("1"..."9").contains($0) }
-    }
-
-    private static func fitsMoment(_ text: String, _ moment: ClickHouseCellType.Moment) -> Bool {
-        if let fits = fitsNumber(text, moment) { return fits }
-        let (day, written) = dayAndTime(of: text)
-        let (time, offset) = clockAndOffset(of: written)
-        guard let date = calendarDay(day) else { return true }
-        // 26.8 stores 300000-01-01 as the year 3000.
-        guard date[0].count <= 4 else { return false }
-        guard isDay(date[0], date[1], date[2], in: moment.days) ?? true,
-              time.isEmpty || fitsClock(time, hours: 0...23, fractionDigits: moment.fractionDigits) else { return false }
-        return !moment.isSeconds || fitsSeconds(date, time, in: offset ?? moment.zone)
-    }
-
-    // A number is a time since 1970. Measured on 26.3 and 26.8. Nil where the digits are a date.
-    private static func fitsNumber(_ text: String, _ moment: ClickHouseCellType.Moment) -> Bool? {
-        let (isNegative, unsigned) = signAndRest(of: text)
-        let halves = unsigned.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
-        guard let digits = halves.first, isDigits(digits), halves.count == 1 || isDigits(halves[1]) else { return nil }
-        // 26.3 stores an earlier one as 1900-01-01.
-        if isNegative { return digits.count < 10 || (digits.count == 10 && digits <= "2208988800") }
-        switch digits.count {
-        case 4 where halves.count == 1:
-            return nil
-        case 8, 14:
-            guard halves.count == 1, moment.readsDigitsAsDate else { return false }
-            return digits.count == 8 ? nil : fitsMoment("\(digits.prefix(8)) \(digits.suffix(6))", moment)
-        case ...10:
-            return !moment.isSeconds || digits.count < 10 || digits <= "4294967295"
-        default:
-            guard halves.count == 1 else { return false }
-            // 26.3 counts these in the column's own fraction: 1700000000123 is right in a DateTime64(3) alone.
-            guard moment.readsDigitsAsDate else { return moment.fractionDigits > 0 && digits.count == 10 + moment.fractionDigits }
-            let finer = digits.dropFirst(10).reversed().drop { $0 == "0" }.count
-            return [13, 16, 19].contains(digits.count) && finer <= moment.fractionDigits
-                && (!moment.isSeconds || digits.prefix(10) <= "4294967295")
-        }
-    }
-
-    // `2024-01-05`, `20240105`, `2024-01` and `2024`.
-    private static func calendarDay(_ text: Substring) -> [Substring]? {
-        if isDigits(text), text.count == 8 { return [text.prefix(4), text.dropFirst(4).prefix(2), text.suffix(2)] }
-        let fields = text.split(omittingEmptySubsequences: false) { "-/.".contains($0) }
-        guard fields.count <= 3, fields[0].count >= 4, isDigits(fields[0]) else { return nil }
-        return fields + Array(repeating: "01", count: 3 - fields.count)
-    }
-
-    // `10:00:00`, `101010`, and either with `Z`, `+05`, `-0500` or `+05:00` after it.
-    private static func clockAndOffset(of text: Substring) -> (clock: Substring, offset: TimeZone?) {
-        var clock = text
-        var offset: TimeZone?
-        if text.last == "Z" {
-            (clock, offset) = (text.dropLast(), .gmt)
-        } else if let sign = text.lastIndex(where: { "+-".contains($0) }) {
-            let digits = text[text.index(after: sign)...].filter { $0 != ":" }
-            if [2, 4].contains(digits.count), let hours = Int(digits.prefix(2)), let minutes = Int("0" + digits.dropFirst(2)) {
-                let seconds = (hours * 60 + minutes) * 60
-                (clock, offset) = (text[..<sign], TimeZone(secondsFromGMT: text[sign] == "-" ? -seconds : seconds))
-            }
-        }
-        guard clock.count == 6, isDigits(clock) else { return (clock, offset) }
-        return ("\(clock.prefix(2)):\(clock.dropFirst(2).prefix(2)):\(clock.suffix(2))", offset)
-    }
-
-    // Only the days at the ends hold times on both sides of an end.
-    private static func fitsSeconds(_ day: [Substring], _ time: Substring, in zone: TimeZone?) -> Bool {
-        let date = day.compactMap { Int($0) }
-        guard let zone, [[1_969, 12, 31], [1_970, 1, 1], [2_106, 2, 6], [2_106, 2, 7]].contains(date) else { return true }
-        let fields = (time.split(separator: ".").first?.split(separator: ":").compactMap { Int($0) } ?? []) + [0, 0, 0]
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = zone
-        let parts = DateComponents(
-            year: date[0], month: date[1], day: date[2], hour: fields[0], minute: fields[1], second: fields[2]
-        )
-        guard let instant = calendar.date(from: parts) else { return true }
-        return (0...Double(UInt32.max)).contains(instant.timeIntervalSince1970)
-    }
-
-    // The server reads a whole second as 1970 where its zone, west of UTC, is already in the next UTC year: 26.3 on
-    // 2299-12-31, and a typed parameter on 9999-12-31 in 26.8. With a fraction it stores the time as written.
-    static func withFraction(_ text: String) -> String {
-        text.replacing(#/((?:2299|9999)-12-31[ T]\d\d:\d\d:\d\d)(?![\d.Z+\-])/#) { "\($0.1).0" }
-    }
-
-    private static func dayAndTime(of text: String) -> (day: Substring, time: Substring) {
-        let parts = text.split(maxSplits: 1) { $0 == " " || $0 == "T" }
-        return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
-    }
-
-    private static func fitsDay(_ text: Substring, range: ClosedRange<String>) -> Bool {
-        let fields = text.split(omittingEmptySubsequences: false) { "-/.".contains($0) }
-        guard fields.count == 3, fields[0].count == 4 else { return true }
-        return isDay(fields[0], fields[1], fields[2], in: range) ?? true
-    }
-
-    private static func isDay(
-        _ year: Substring,
-        _ month: Substring,
-        _ day: Substring,
-        in range: ClosedRange<String>
-    ) -> Bool? {
-        guard [year, month, day].allSatisfy({ $0.count <= 4 && isDigits($0) }),
-              let year = Int(year), let month = Int(month), let day = Int(day) else { return nil }
-        return (1...12).contains(month) && (1...daysInMonth(month, of: year)).contains(day)
-            && range.contains(String(format: "%04d-%02d-%02d", year, month, day))
-    }
-
     // 26.3 reads any 36 characters.
     private static func fitsUUID(_ text: String) -> Bool {
         let digits = text.filter { $0 != "-" }
@@ -239,7 +173,7 @@ nonisolated enum ClickHouseCellValue {
         fitsClock(signAndRest(of: text).rest, hours: 0...999, fractionDigits: fractionDigits)
     }
 
-    private static func fitsClock(_ text: Substring, hours: ClosedRange<Int>, fractionDigits: Int) -> Bool {
+    static func fitsClock(_ text: Substring, hours: ClosedRange<Int>, fractionDigits: Int) -> Bool {
         let halves = text.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
         let fields = halves[0].split(separator: ":", omittingEmptySubsequences: false)
         let fraction = halves.count > 1 ? halves[1] : "0"
@@ -247,14 +181,6 @@ nonisolated enum ClickHouseCellValue {
               let hour = Int(fields[0]) else { return true }
         return hours.contains(hour) && fields.dropFirst().allSatisfy { (Int($0) ?? 60) < 60 }
             && fraction.reversed().drop { $0 == "0" }.count <= fractionDigits
-    }
-
-    private static func daysInMonth(_ month: Int, of year: Int) -> Int {
-        switch month {
-        case 2: (year.isMultiple(of: 4) && !year.isMultiple(of: 100)) || year.isMultiple(of: 400) ? 29 : 28
-        case 4, 6, 9, 11: 30
-        default: 31
-        }
     }
 
     private static func signAndRest(of text: String) -> (isNegative: Bool, rest: Substring) {
@@ -292,7 +218,10 @@ nonisolated private extension ClickHouseCellValue {
             case .tuple(let fields):
                 return list(from: "(", to: ")") { $0 < fields.count ? fields[$0] : nil }
             default:
-                return take("'") ? string() : word()
+                let start = rest.startIndex
+                guard let item = take("'") ? string() : word() else { return nil }
+                guard case .text(let text, _) = item else { return item }
+                return .text(text, at: start..<rest.startIndex)
             }
         }
 

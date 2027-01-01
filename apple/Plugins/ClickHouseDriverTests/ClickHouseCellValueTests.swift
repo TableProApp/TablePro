@@ -8,8 +8,16 @@ import Testing
 
 struct ClickHouseCellValueTests {
     private func misfit(_ text: String, _ declared: String, server: String = "26.8.81.5") -> String? {
-        let type = ClickHouseCellType(declared, server: ClickHouseServerVersion(server))
-        return ClickHouseCellValue.item(text, of: type).flatMap { ClickHouseCellValue.misfit(in: $0, of: type)?.value }
+        do throws(ClickHouseCellValue.Misfit) {
+            _ = try ClickHouseTypedValue(.text(text), for: ClickHouseCellType(declared, server: ClickHouseServerVersion(server)))
+            return nil
+        } catch {
+            return error.value
+        }
+    }
+
+    private func sent(_ text: String, _ declared: String, server: String) -> ClickHouseTypedValue? {
+        try? ClickHouseTypedValue(.text(text), for: ClickHouseCellType(declared, server: ClickHouseServerVersion(server)))
     }
 
     @Test("The last value a type holds fits and the next one does not", arguments: [
@@ -92,27 +100,95 @@ struct ClickHouseCellValueTests {
         #expect(misfit("1900-01-01", "Date32", server: "25.8.2") == nil)
     }
 
-    // Measured on 26.3 and 26.8. The older one reads each number as seconds, or as ticks of the column's precision.
-    @Test("A number or a short date in a time column fits only where the server stores that time", arguments: [
-        ("DateTime('UTC')", "26.8.1", ["4294967295", "1700000000000", "1970", "2106-02", "20240105", "20240105101010", "19700101T000000"],
-         ["4294967296", "5000000000", "5000000000000", "1700000000123", "1960", "1960-01", "2106-03", "19600101", "21060208",
-          "19600105101010", "20240105 250000", "19600105 10:00:00", "300000-01-01 00:00:00", "12345678901"]),
-        ("DateTime('UTC')", "26.3.1", ["4294967295", "12345"],
-         ["4294967296", "1700000000000", "20240105", "20240105101010", "12345678901"]),
-        ("DateTime64(3, 'UTC')", "26.8.1", ["5000000000", "1700000000123", "1700000000123000", "5000000000.5", "1960-01", "18500101"],
-         ["1700000000123456", "300000-01-01", "00000101", "12345678901"]),
-        ("DateTime64(3, 'UTC')", "26.3.1", ["5000000000", "1700000000123", "5000000000.5", "-2208988800"],
-         ["17000000000", "1700000000123000", "20240105", "20240105.5", "20240105101010", "-2208988801"]),
-        ("DateTime64(6, 'UTC')", "26.3.1", ["1700000000123456"], ["1700000000123"]),
-        ("DateTime64(0, 'UTC')", "26.3.1", ["1700000000"], ["17000000000"])
+    // 26.3 stored 20240105 as 1970-08-23 and `1970-01-01 03:00:00+5` not at all. 26.8 stored both as written, and 5 as
+    // January 5 of last year.
+    @Test("A time is sent in the one form every release reads the same way", arguments: [
+        ("DateTime('UTC')", "2024-01-05", "2024-01-05 00:00:00"),
+        ("DateTime('UTC')", "2024/1/5 9:05", "2024-01-05 09:05:00"),
+        ("DateTime('UTC')", "2024.01.05T10:00:00.0", "2024-01-05 10:00:00"),
+        ("DateTime('UTC')", "20240105", "2024-01-05 00:00:00"),
+        ("DateTime('UTC')", "20240105101010", "2024-01-05 10:10:10"),
+        ("DateTime('UTC')", "20240105T101010", "2024-01-05 10:10:10"),
+        ("DateTime('UTC')", "1700000000", "1700000000"),
+        ("DateTime('UTC')", "123456789", "0123456789"),
+        ("DateTime('UTC')", "1700000000000", "1700000000"),
+        ("DateTime('UTC')", "1970-01-01 03:00:00+5", nil),
+        ("DateTime('UTC')", "2106-02-07 09:28:15+5", "4294960095"),
+        ("DateTime", "2024-01-05T10:00:00-0530", "1704468600"),
+        ("DateTime", "1970-01-01 00:00:00 UTC", "0000000000"),
+        ("DateTime64(3, 'UTC')", "2024-01-05 10:00:00.1230", "2024-01-05 10:00:00.123"),
+        ("DateTime64(3, 'UTC')", "1700000000123", "1700000000.123"),
+        ("DateTime64(3, 'UTC')", "1700000000123000", "1700000000.123"),
+        ("DateTime64(3, 'UTC')", "5000000000.5", "5000000000.5"),
+        ("DateTime64(3, 'UTC')", "2024-01-05T10:00:00.5Z", "1704448800.5"),
+        ("DateTime64(6, 'UTC')", "1700000000123", "1700000000.123"),
+        ("DateTime64(0, 'UTC')", "1700000000.0", "1700000000"),
+        ("DateTime64(3, 'America/New_York')", "2299/12/31 23:59:59", "2299-12-31 23:59:59.0"),
+        ("Nullable(DateTime64(3))", "2299-12-31T23:59:59", "2299-12-31 23:59:59.0"),
+        ("DateTime64(0)", "2299-12-31 23:59:59", "2299-12-31 23:59:59"),
+        ("Date", "2024-1-5", "2024-01-05"),
+        ("Date", "2024-01-05T00:00:00Z", "2024-01-05"),
+        ("Date32", "20240105", "2024-01-05"),
+        ("String", "20240105", "20240105")
+    ] as [(String, String, String?)])
+    func canonicalTimes(type: String, text: String, expected: String?) {
+        for server in ["26.3.1", "26.8.1"] {
+            let sent = sent(text, type, server: server)
+            #expect(sent?.parameter == expected.map { .text($0) }, "\(text) in \(type) on \(server)")
+            #expect(sent.map { $0.sql.contains("BestEffort") } != true, "\(text) in \(type) on \(server)")
+        }
+    }
+
+    @Test("A time no server holds as written is refused whatever its release", arguments: [
+        ("DateTime('UTC')", [
+            "", "5", "12.5", "12345", "000001", "196001", "1960.01", "1960", "5000000000", "5000000000000", "1700000000.5",
+            "1700000000123", "12345678901", "19600105", "19600105101010", "20240105 250000", "300000-01-01 00:00:00",
+            "05/01/1960 10:00:00", "05/01/2200", "05 Jan 1970", "05 Jan 2106", "05 Jan 2024 25:00:00",
+            "05 Jan 2024 250000", "05 Jan 2024 10:00:00.5", "2024-01-05 10:00:00+99:00"
+        ]),
+        ("DateTime64(3, 'UTC')", [
+            "", "5", "-5", "12.5", "000001", "5000000000.1234", "1700000000123456", "20240105.5", "00000101", "300000-01-01",
+            "05 Jan 2024 10:00:00.1234", "0001-01-01 00:00:00+05:00", "9999-12-31 23:59:59-05:00"
+        ]),
+        ("Date", ["5", "1700000000", "2024-01-05 10:00 AM", "05 Jan 2024", "2024-01-05 00:00:00+05:00"])
     ])
-    func numbersInTimes(type: String, server: String, fitting: [String], refused: [String]) {
-        for text in fitting {
-            #expect(misfit(text, type, server: server) == nil, "\(text) in \(type) on \(server)")
+    func refusedTimes(type: String, refused: [String]) {
+        for server in ["26.3.1", "26.8.1"] {
+            for text in refused {
+                #expect(misfit(text, type, server: server) == text, "\(text) in \(type) on \(server)")
+            }
         }
-        for text in refused {
-            #expect(misfit(text, type, server: server) == text, "\(text) in \(type) on \(server)")
+    }
+
+    // 26.3 casts `5 Jan 2024 10:00:00` to 1970 and `2024-01-05 10:00 PM` to 10:01:33. Its function reads both.
+    @Test("A time in words goes to the server's best-effort reader by name", arguments: [
+        ("DateTime", "5 Jan 2024 10:00:00", "parseDateTimeBestEffort(?)"),
+        ("Nullable(DateTime('UTC'))", "2024-01-05 10:00 PM", "parseDateTimeBestEffort(?, 'UTC')"),
+        ("DateTime64(3)", "05/01/2024 10:00:00.123", "parseDateTime64BestEffort(?, 3)"),
+        ("DateTime64(6, 'Asia/Tokyo')", "1960-01-05T10:00:00Z", "parseDateTime64BestEffort(?, 6, 'Asia/Tokyo')"),
+        ("DateTime", "2024-01", "parseDateTimeBestEffort(?)")
+    ])
+    func wordedTimes(type: String, text: String, sql: String) {
+        for server in ["26.3.1", "26.8.1"] {
+            let sent = sent(text, type, server: server)
+            #expect(sent?.sql == sql)
+            #expect(sent?.parameter == .text(text))
         }
+    }
+
+    @Test("A time in a list is written again and the text beside it is not", arguments: [
+        (
+            "['2299-12-31 23:59:59', 1700000000123,NULL ]",
+            "Array(Nullable(DateTime64(3)))", "['2299-12-31 23:59:59.0', '1700000000.123',NULL ]"
+        ),
+        (
+            "('2299-12-31 23:59:59','2299-12-31 23:59:59','it\\'s')",
+            "Tuple(at DateTime64(3), b String, c String)", "('2299-12-31 23:59:59.0','2299-12-31 23:59:59','it\\'s')"
+        ),
+        ("{'20240105':'20240105'}", "Map(String, Date)", "{'20240105':'2024-01-05'}")
+    ])
+    func timesInLists(text: String, type: String, expected: String) {
+        #expect(sent(text, type, server: "26.3.1")?.parameter == .text(expected))
     }
 
     @Test("A time with an offset is compared by its own instant", arguments: [
@@ -127,8 +203,8 @@ struct ClickHouseCellValueTests {
     }
 
     @Test("Text no rule reads is left to the server", arguments: [
-        ("twelve", "UInt8"), ("1.5", "Int32"), ("", "Decimal(4, 2)"), (".", "Decimal(4, 2)"), ("1700000000", "DateTime"),
-        ("2024-01-01T10:00:00Z", "DateTime"), ("today", "Date"), ("abc", "FixedString(2)"), ("300", "String"),
+        ("twelve", "UInt8"), ("1.5", "Int32"), ("", "Decimal(4, 2)"), (".", "Decimal(4, 2)"),
+        ("abc", "FixedString(2)"), ("300", "String"),
         ("[300", "Array(UInt8)"), ("[300] x", "Array(UInt8)"), ("(300)", "Array(UInt8)"), ("[['a']]", "Array(UInt8)"),
         ("(300,1)", "Tuple(UInt8)"), ("{'a'}", "Map(String, UInt8)"), ("a0eebc99", "UUID"), ("300", "AggregateFunction(sum, UInt8)")
     ])

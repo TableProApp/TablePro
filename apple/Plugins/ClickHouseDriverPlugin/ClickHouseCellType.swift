@@ -27,8 +27,6 @@ nonisolated struct ClickHouseCellType {
         // A DateTime, which holds the seconds since 1970 that fit 32 bits.
         var isSeconds = false
         var zone: TimeZone?
-        // 26.8 reads 20240105 as a day, 26.3 as seconds. The releases between them were not measured.
-        let readsDigitsAsDate: Bool
     }
 
     let name: String
@@ -57,12 +55,11 @@ nonisolated struct ClickHouseCellType {
         }
     }
 
-    var holdsFractionalTimes: Bool {
-        switch kind {
-        case .moment(let moment): moment.fractionDigits > 0
-        case .array(let element): element.holdsFractionalTimes
-        default: false
-        }
+    // The server's own reader of free text, and never by a setting as its casts are.
+    var bestEffortCall: String {
+        let isPrecise = name.hasPrefix("DateTime64")
+        let arguments = Self.call(name)?.arguments ?? (isPrecise ? ["3"] : [])
+        return "parseDateTime\(isPrecise ? "64" : "")BestEffort(\((["?"] + arguments).joined(separator: ", ")))"
     }
 
     // The first value past the range, by the bits that hold its magnitude.
@@ -81,7 +78,6 @@ nonisolated struct ClickHouseCellType {
             let isWide = server?.isAtLeast(major: 26, minor: release) ?? true
             return isWide ? first..."9999-12-31" : "1900-01-01"..."2299-12-31"
         }
-        let readsDigitsAsDate = server?.isAtLeast(major: 26, minor: 8) ?? true
         let (base, arguments) = call(name) ?? (name, [])
         let numbers = arguments.compactMap { Int($0) }
         switch base {
@@ -98,14 +94,11 @@ nonisolated struct ClickHouseCellType {
                 days: "1969-12-31"..."2106-02-07",
                 fractionDigits: 0,
                 isSeconds: true,
-                zone: arguments.first.flatMap { TimeZone(identifier: $0.trimmingCharacters(in: ["'"])) },
-                readsDigitsAsDate: readsDigitsAsDate
+                zone: arguments.first.flatMap { TimeZone(identifier: $0.trimmingCharacters(in: ["'"])) }
             ))
         // The year 0 is stored as 1970 or as this year (measured on 26.8).
         case "DateTime64":
-            return .moment(Moment(
-                days: years(widenedIn: 7, from: "0001-01-01"), fractionDigits: numbers.first ?? 3, readsDigitsAsDate: readsDigitsAsDate
-            ))
+            return .moment(Moment(days: years(widenedIn: 7, from: "0001-01-01"), fractionDigits: numbers.first ?? 3))
         case "Time": return .duration(fractionDigits: 0)
         case "Time64": return .duration(fractionDigits: numbers.first ?? 3)
         case "UUID": return .uuid

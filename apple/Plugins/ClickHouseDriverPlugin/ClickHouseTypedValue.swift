@@ -23,10 +23,12 @@ nonisolated struct ClickHouseTypedValue {
             self.init(value)
             return
         }
-        if let misfit = ClickHouseCellValue.misfit(in: item, of: type) { throw misfit }
-        let value = type.holdsFractionalTimes ? .text(ClickHouseCellValue.withFraction(text)) : value
-        // Before 26.7 a cast reads some floats as the one next to them, as `1.66`.
-        if type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) {
+        let sent = try ClickHouseCellValue.sent(text, as: item, of: type)
+        let value = PluginCellValue.text(sent.text)
+        if sent.isBestEffort {
+            self.init(value, sql: type.bestEffortCall)
+        } else if type.holdsFloats, let json = ClickHouseCellValue.floatJSON(of: item, type) {
+            // Before 26.7 a cast reads some floats as the one next to them, as `1.66`.
             self.init(.text(json), sql: "JSONExtract(?, '\(ClickHousePluginDriver.escapeStringLiteral(type.name))')")
         } else if type.isNullable, type.name != "String" {
             // Into a Nullable type the server casts text it cannot read as NULL. Into the type inside, it fails.
