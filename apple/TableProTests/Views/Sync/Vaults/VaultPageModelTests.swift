@@ -658,7 +658,7 @@ struct NewVaultModelTests {
         let model = try await model(service)
         model.name = "Staging"
         #expect(model.knowsPeople)
-        #expect(model.knownOwner == nil)
+        #expect(model.missesOwner)
         #expect(!model.canCreate)
         #expect(await model.create() == false)
         #expect(service.calls.isEmpty)
@@ -670,7 +670,23 @@ struct NewVaultModelTests {
         }
         await model.readPeople()
         #expect(model.knownOwner == TeamVaultFixtures.mina)
+        #expect(!model.missesOwner)
         #expect(model.canCreate)
+    }
+
+    @Test("The Owner is said to be missing once the list was read or failed, not while it is on its way")
+    func ownerOnTheWay() async {
+        let service = FakeTeamVaultsService([])
+        service.update { $0.failures["teamVaults"] = TeamKeysFixtures.failure("sync.network") }
+        let vaults = TeamVaults(service: service)
+        let model = NewVaultModel(teams: [TeamVaultFixtures.team], teamID: TeamVaultFixtures.team.id, vaults: vaults)
+        model.name = "Staging"
+        #expect(!model.missesOwner)
+        #expect(!model.canCreate)
+
+        await model.readPeople()
+        #expect(model.missesOwner)
+        #expect(!model.canCreate)
     }
 
     @Test("The Owner makes a vault whatever name the list has for them")
