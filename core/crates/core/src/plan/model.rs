@@ -65,7 +65,7 @@ impl QueryPlanNode {
 }
 
 // Flags PostgreSQL reports on nearly every node, whatever the query.
-const NOISE: &[&str] = &["Parallel Aware", "Async Capable", "Disabled", "Inner Unique"];
+pub(super) const NOISE: &[&str] = &["Parallel Aware", "Async Capable", "Disabled", "Inner Unique"];
 
 // Where zero is the answer: two workers planned and none launched is why the query was slow.
 const TELLING_ZEROS: &[&str] = &["Workers Launched", "Actual Rows", "Actual Loops", "Heap Fetches"];
