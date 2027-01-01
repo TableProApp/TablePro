@@ -27,6 +27,7 @@ use super::service::SyncService;
 use super::team_encryption::{TeamAccessTag, TeamEncryptionTag};
 use crate::core_handle::Core;
 use crate::error::CoreError;
+use crate::library::TlsModeTag;
 use crate::library_contents::{LibraryConnectionRecord, stored_connection};
 use crate::runtime::on_runtime;
 
@@ -409,6 +410,43 @@ impl Core {
 pub fn team_copy_destination(fields_json: String) -> Result<String, CoreError> {
     let fields = object(&fields_json, "connection fields")?;
     Ok(destination(Kind::LibraryConnection, &SecretKind::Password, &fields).to_string())
+}
+
+// The server a connection made from a team's copy opens here and how it signs in, as this core reads the copy's driver
+// fields (core ADR 0168). It can differ from the copy's own `host`, `port`, `sslConfig.mode` and `username`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TeamCopyServerInfo {
+    pub host: String,
+    pub port: u16,
+    pub tls_mode: TlsModeTag,
+    // Empty when it signs in with no user name, which an API key and a server without a login do.
+    pub username: String,
+    // The host is looked up for the servers' names, so `port` is not used.
+    pub dns_seed_list: bool,
+    pub more_hosts: Vec<String>,
+    pub auth_database: Option<String>,
+    pub replica_set: Option<String>,
+    // The code of the error a connect ends with, where this app lacks the login the copy asks for.
+    pub refused_sign_in: Option<String>,
+}
+
+// From the copy's fields as `TeamLibraryItemInfo.fields_json` gives them, or as an approval would leave them.
+#[uniffi::export]
+pub fn team_copy_server(fields_json: String) -> Result<TeamCopyServerInfo, CoreError> {
+    let fields = object(&fields_json, "connection fields")?;
+    let opened = tablepro_sync::adapters::library::team_connection(Uuid::nil(), &fields, DriverNames::Core);
+    let refused = opened.refused_sign_in().or_else(|| opened.refused_without_password());
+    Ok(TeamCopyServerInfo {
+        host: opened.host,
+        port: opened.port,
+        tls_mode: opened.tls.mode.into(),
+        username: opened.username,
+        dns_seed_list: opened.options.dns_seed_list,
+        more_hosts: opened.options.more_hosts,
+        auth_database: opened.options.auth_database,
+        replica_set: opened.options.replica_set,
+        refused_sign_in: refused.map(|error| error.code().to_owned()),
+    })
 }
 
 // Whether a connection made from a team's copy uses the member `pointer` names, a JSON Pointer as
@@ -989,6 +1027,60 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    // The app sends the record back whole, with network options it shows nowhere.
+    #[test]
+    fn a_shared_mongodb_row_keeps_its_fields_through_a_rename_and_an_edit_moves_its_list() {
+        let row = |name: &str, hosts: &str| {
+            json!({"name": name, "host": "a", "port": 27017, "database": "", "username": "app", "type": "MongoDB",
+                "additionalFields": {"mongoHosts": hosts, "mongoAuthSource": "users"}})
+        };
+        let shared = team_connection(Uuid::from_u128(1), &row("Shop", "a:27017,b:27018"), DriverNames::Core);
+        let edited = |change: fn(&mut crate::library::ConnectionRecord)| {
+            let mut record = LibraryConnectionRecord::from(&shared);
+            change(&mut record.connection);
+            saved(record).unwrap()
+        };
+        let settings = |saved: &SavedConnection| published(saved, DriverNames::Core, &[]).settings;
+
+        let renamed = edited(|record| "Store".clone_into(&mut record.name));
+        let moved = edited(|record| "c".clone_into(&mut record.host));
+
+        assert_eq!(renamed.options, shared.options);
+        assert_eq!(settings(&renamed), row("Store", "a:27017,b:27018"));
+        assert_eq!(
+            settings(&moved)["additionalFields"]["mongoHosts"],
+            json!("c:27017,b:27018")
+        );
+    }
+
+    #[test]
+    fn the_server_a_team_copy_opens_is_the_one_a_connect_dials() {
+        let server = |kind: &str, fields: Value| {
+            let copy = json!({"name": "Shop", "host": "db.example.com", "port": 9092, "database": "", "username": "app",
+                "type": kind, "additionalFields": fields});
+            team_copy_server(copy.to_string()).unwrap()
+        };
+
+        let mongo = server("MongoDB", json!({"mongoUseSrv": "true", "mongoAuthSource": "users"}));
+        let plain = server("Kafka", json!({"kafkaSecurityProtocol": "PLAINTEXT"}));
+        let scram = server(
+            "Kafka",
+            json!({"kafkaSecurityProtocol": "SASL_SSL", "kafkaSaslMechanism": "SCRAM-SHA-512"}),
+        );
+
+        assert_eq!(
+            (mongo.dns_seed_list, mongo.tls_mode, mongo.auth_database.as_deref()),
+            (true, TlsModeTag::Require, Some("users"))
+        );
+        assert_eq!((plain.tls_mode, plain.username.as_str()), (TlsModeTag::Disable, ""));
+        assert_eq!(scram.tls_mode, TlsModeTag::VerifyFull);
+        assert_eq!(scram.refused_sign_in.as_deref(), Some("config.kafka_scram_unsupported"));
+        assert_eq!(
+            team_copy_server("[]".to_owned()).unwrap_err().code(),
+            "sync.team_library.malformed"
+        );
     }
 
     #[test]

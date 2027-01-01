@@ -157,6 +157,7 @@ fn request(target: RequestTarget) -> ConnectRequest {
         target,
         workspace_settings: WorkspaceSettings::workspace(false),
         safe_mode: tablepro_core::SafeModeLevel::Silent,
+        tls_not_used: false,
     }
 }
 

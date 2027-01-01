@@ -7,8 +7,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
+use tablepro_core::TlsMode;
 use tablepro_keys::encoding::TeamId;
 use tablepro_records::Kind;
+use tablepro_storage::EngineNames;
+use tablepro_sync::adapters::library::{DriverNames, team_bundle, team_connection};
 use tablepro_sync::api::control::{SyncControl, SyncPhase, approval_digest};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{DeviceRowId, KindName, RecordKey, ScopeName};
@@ -729,4 +732,45 @@ async fn an_approval_after_the_connection_became_local_only_writes_nothing_into_
     assert_eq!(mini.connections.get(&id(1)), Some(prod()));
     assert!(mini.sync.approvals().await.unwrap().is_empty());
     assert_eq!(mini.sync.status().waiting_approvals, 0);
+}
+
+// The Mac's TLS field an edit here writes waits for the others, and never for the device that wrote it.
+#[tokio::test]
+async fn an_edit_that_writes_the_mac_s_tls_field_waits_for_the_others_and_not_for_its_own_device() {
+    let server = team_server();
+    let (here, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let windows = on_disk(&server, "dev_windows", &here).await;
+    let mac = on_disk(&server, "dev_mac", &there).await;
+    let record = Uuid::from_u128(1);
+    let id = id(1);
+    let shared = json!({"name": "Config", "type": "etcd", "host": "etcd.internal", "port": 2379, "database": "",
+        "username": "", "additionalFields": {"etcdTlsMode": "Disabled"}});
+    windows.connections.put(&id, shared.clone());
+    windows.sync().await;
+    mac.sync().await;
+    mac.sync
+        .decide_record_approval(key(&id), whole(&mac).await, true)
+        .await
+        .unwrap();
+
+    let mut saved = team_connection(record, &shared, DriverNames::Core);
+    saved.tls.mode = TlsMode::VerifyFull;
+    saved.settle_recorded_server(EngineNames::Core);
+    windows
+        .connections
+        .put(&id, team_bundle(&saved, None, DriverNames::Core));
+    windows.sync().await;
+    windows.sync().await;
+    mac.sync().await;
+
+    assert_eq!(
+        stored(&server, &id).unwrap()["additionalFields"],
+        json!({"etcdTlsMode": "VerifyIdentity"})
+    );
+    assert!(windows.sync.approvals().await.unwrap().is_empty());
+    assert_eq!(mac.sync.approvals().await.unwrap().len(), 1);
+}
+
+async fn whole(device: &Device) -> [u8; 32] {
+    device.sync.approvals().await.unwrap()[0].digest
 }

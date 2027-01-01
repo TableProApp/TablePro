@@ -24,6 +24,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+rustls-webpki.workspace = true
 tablepro-test-fixtures.workspace = true
 tablepro-test-support.workspace = true
 tokio = { workspace = true, features = ["test-util"] }

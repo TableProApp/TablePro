@@ -126,7 +126,12 @@ internal static class TeamDialogs
             string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
             || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
         TableProCore.FieldNamesDestination,
-        TableProCore.TeamCopyReads);
+        TableProCore.TeamCopyReads)
+    {
+        Server = TableProCore.TeamCopyServer,
+        Held = record => workbench.TeamLibrary.Team(record.Scope)?.Connections.FirstOrDefault(row =>
+            string.Equals(row.Id, record.RecordId, StringComparison.OrdinalIgnoreCase))?.Copy.FieldsJson,
+    };
 
     private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ApprovalLookup lookup)
     {

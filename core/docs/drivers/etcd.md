@@ -44,6 +44,8 @@ A key tab exports the rows it shows. An editor result's All Rows runs its `get` 
 
 ## Trust
 
+The Mac keeps the mode in `etcdTlsMode`, which the store opens a connection by and writes when it is edited ([core ADR 0168](../decisions/0168-a-connection-opens-by-the-fields-the-mac-reads.md)).
+
 A new connection starts on `Disable`, as etcdctl does without `--insecure-transport=false` ([core ADR 0014](../decisions/0014-tls-mode-of-a-new-connection.md)). TLS is rustls with aws-lc-rs from `tablepro_net::tls::build_client_config`, wrapped around the transport's stream through `tablepro_net::http`, so an SSH forward carries it too. The certificate is checked against `tls_server_name()`, which the server name override can set on any route. A client certificate is presented when given, for a server with `--client-cert-auth`.
 
 ## Server codes

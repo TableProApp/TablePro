@@ -32,7 +32,10 @@ public sealed class SyncApprovalItemsTests
 
     private static readonly DatabaseEngine DuckDb = new("duckdb", "DuckDB", DataModel.Relational, null, ["duckdb"]);
 
-    private static readonly DatabaseEngine Oracle = new("oracle", "Oracle", DataModel.Relational, 1521, []);
+    private static readonly DatabaseEngine Oracle = new("oracle", "Oracle", DataModel.Relational, 1521, [])
+    {
+        SupportedTlsModes = [TlsMode.Disable, TlsMode.Require, TlsMode.VerifyFull],
+    };
 
     // The core's field trust for the fields these cases hold.
     private static readonly ApprovalLookup Lookup = new(
@@ -40,7 +43,10 @@ public sealed class SyncApprovalItemsTests
             string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
             || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
         key => key is "databaseUrl" or "duckdbFilePath" or "duckdbHost" or "oracleServiceName",
-        TeamReads);
+        TeamReads)
+    {
+        Server = TeamServers.Open,
+    };
 
     // The core's answer for the members these cases hold.
     private static bool TeamReads(string field, string json) =>
@@ -138,9 +144,8 @@ public sealed class SyncApprovalItemsTests
             Field("/type", null, $"\"{type}\""),
             Driver("databaseUrl", null, url)));
 
-        var off = item.Rows.Where(row => row.Label == ApprovalLabel.Encryption).ToList();
-        Assert.Equal(says ? 1 : 0, off.Count);
-        Assert.All(off, row => Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), row.To));
+        Assert.Equal(
+            says ? 1 : 0, item.Rows.Count(row => row.To == new ApprovalValue.Word(ApprovalWord.TlsDisable)));
     }
 
     [Theory]
@@ -148,8 +153,7 @@ public sealed class SyncApprovalItemsTests
     [InlineData("PostgreSQL", "\" \"", true)]
     [InlineData("PostgreSQL", "5", true)]
     [InlineData("PostgreSQL", "\"db\"", false)]
-    [InlineData("libSQL", null, false)]
-    [InlineData("Turso", null, false)]
+    [InlineData("libSQL", null, true)]
     [InlineData("SQLite", null, false)]
     [InlineData("An engine to come", null, false)]
     public void ANewConnectionWithoutAHostSaysThatItOpensLocalhost(string type, string? host, bool says)
@@ -162,17 +166,121 @@ public sealed class SyncApprovalItemsTests
         Assert.Equal(says || host is not null ? 1 : 0, item.Rows.Count(row => row.Label == ApprovalLabel.Host));
     }
 
-    // No driver of the core reads these, so the host still decides.
-    [Theory]
-    [InlineData("mongoHosts")]
-    [InlineData("esHosts")]
-    [InlineData("kafkaBootstrapServers")]
-    public void AListOfServersDoesNotStandInForTheHost(string id)
+    [Fact]
+    public void AUrlThatNamesAnotherServerShowsItAndWhatTheRecordSays()
     {
         var item = Item(Record(
-            "new", newRecord: true, Field("/type", null, "\"PostgreSQL\""), Driver(id, null, "db.example.com:1")));
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"libSQL\""),
+            Field("/host", null, "\"db.example.com\""),
+            Field("/sslConfig/mode", null, "\"Verify Identity\""),
+            Driver("databaseUrl", null, "http://shop.example.com")));
 
-        Assert.Equal(new ApprovalValue.Word(ApprovalWord.Localhost), Row(item, ApprovalLabel.Host).To);
+        var host = Row(item, ApprovalLabel.Host);
+        Assert.Equal(new ApprovalValue.Text("shop.example.com"), host.To);
+        Assert.Equal(new ApprovalValue.Text("db.example.com"), host.Instead);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsVerifyFull), Row(item, ApprovalLabel.Encryption).Instead);
+    }
+
+    [Fact]
+    public void ASeedListSaysThatThePortIsNotUsedAndThatItIsEncrypted()
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/host", null, "\"db.example.com\""),
+            Field("/port", null, "27017"),
+            Driver("mongoUseSrv", null, "true")));
+
+        Assert.Equal(ApprovalUnused.BySeedList, Row(item, ApprovalLabel.Port).Unused);
+        Assert.Equal(new ApprovalValue.Text("27017"), Row(item, ApprovalLabel.Port).To);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsRequire), Row(item, ApprovalLabel.Encryption).To);
+    }
+
+    [Theory]
+    [InlineData("PLAINTEXT", null, ApprovalWord.TlsDisable, false)]
+    [InlineData("SASL_SSL", "PLAIN", ApprovalWord.TlsVerifyFull, false)]
+    [InlineData("SASL_SSL", "SCRAM-SHA-512", ApprovalWord.TlsVerifyFull, true)]
+    public void ANewConnectionSaysHowItSignsInHere(string protocol, string? mechanism, ApprovalWord tls, bool refused)
+    {
+        var item = Item(Record(
+            "new",
+            newRecord: true,
+            Field("/type", null, "\"PostgreSQL\""),
+            Field("/host", null, "\"db.example.com\""),
+            Field("/username", null, "\"app\""),
+            Driver("kafkaSecurityProtocol", null, protocol),
+            Driver("kafkaSaslMechanism", null, mechanism)));
+
+        var user = Row(item, ApprovalLabel.UserName);
+        var own = new ApprovalValue.Text("app");
+        Assert.Equal(new ApprovalValue.Word(tls), Row(item, ApprovalLabel.Encryption).To);
+        Assert.Equal(protocol == "PLAINTEXT" ? own : null, user.Instead);
+        Assert.Equal(protocol == "PLAINTEXT" ? new ApprovalValue.Word(ApprovalWord.NotSet) : own, user.To);
+        Assert.Equal(
+            refused ? [new ApprovalValue.Refused("config.kafka_scram_unsupported")] : Array.Empty<ApprovalValue>(),
+            item.Rows.Where(row => row.Label == ApprovalLabel.SignIn).Select(row => row.To));
+    }
+
+    // Only the field waits, so the rest comes from this PC's copy.
+    [Fact]
+    public void AChangeElsewhereSaysWhatItDoesToTheServerAndTheEncryption()
+    {
+        const string Held = """
+            {"type":"libSQL","host":"a","additionalFields":{"databaseUrl":"libsql://shop.example.com"}}
+            """;
+        var change = Record(
+            "shop",
+            newRecord: false,
+            Driver("databaseUrl", "libsql://shop.example.com", "http://other.example.com"));
+
+        var item = Assert.Single(SyncApprovalItems.Items([change], Lookup with { Held = _ => Held }));
+
+        var host = Row(item, ApprovalLabel.Host);
+        Assert.Equal(new ApprovalValue.Text("shop.example.com"), host.From);
+        Assert.Equal(new ApprovalValue.Text("other.example.com"), host.To);
+        var mode = Row(item, ApprovalLabel.Encryption);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsVerifyFull), mode.From);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsDisable), mode.To);
+        Assert.DoesNotContain(Item(change).Rows, row => row.Label == ApprovalLabel.Encryption);
+    }
+
+    [Theory]
+    [InlineData("/color", "\"Red\"")]
+    [InlineData("/sshConfig/host", "\"jump\"")]
+    [InlineData("/newer~1field/a", "1")]
+    public void AChangeThatLeavesTheServerAddsNoRow(string field, string pulled)
+    {
+        const string Held = """{"type":"PostgreSQL","host":"","port":5433,"username":"app"}""";
+
+        var item = Assert.Single(SyncApprovalItems.Items(
+            [Record("shop", newRecord: false, Field(field, null, pulled))], Lookup with { Held = _ => Held }));
+
+        Assert.Equal(field, Assert.Single(item.Rows).Id);
+    }
+
+    [Fact]
+    public void ARemovedValueThisPcHasNoCopyOfRemovesNothingElse()
+    {
+        const string Held = """{"type":"PostgreSQL","host":"db","mode":"x"}""";
+
+        var item = Assert.Single(SyncApprovalItems.Items(
+            [Record("shop", newRecord: false, Field("/sslConfig/mode", "\"Required\"", null))],
+            Lookup with { Held = _ => Held }));
+
+        Assert.Equal(ApprovalLabel.Encryption, Assert.Single(item.Rows).Label);
+    }
+
+    [Theory]
+    [InlineData("esSkipTLSVerify", ApprovalUnused.OnlyByMac)]
+    [InlineData("usePgpass", null)]
+    public void AFieldOnlyTheMacReadsSaysSo(string id, ApprovalUnused? unused)
+    {
+        var item = Item(Record("new", newRecord: true, Driver(id, null, "true")));
+
+        Assert.Equal(unused, Assert.Single(item.Rows, row => row.Id == "/additionalFields/" + id).Unused);
     }
 
     [Fact]
@@ -210,6 +318,33 @@ public sealed class SyncApprovalItemsTests
 
         Assert.Equal(says, Row(item, ApprovalLabel.Encryption).To == new ApprovalValue.Word(ApprovalWord.TlsVerifyFull));
     }
+
+    [Theory]
+    [InlineData("PostgreSQL", ApprovalWord.TlsPrefer)]
+    [InlineData("MongoDB", ApprovalWord.TlsRequire)]
+    public void PreferredSaysTheModeTheEngineOpens(string type, ApprovalWord expected)
+    {
+        var mode = Row(Item(Preferred(type)), ApprovalLabel.Encryption);
+
+        Assert.Equal(new ApprovalValue.Word(expected), mode.To);
+        Assert.Null(mode.Instead);
+    }
+
+    [Fact]
+    public void PreferredOnOracleSaysThatNothingIsEncrypted()
+    {
+        var mode = Row(Item(Preferred("Oracle")), ApprovalLabel.Encryption);
+
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsNotEncrypted), mode.To);
+        Assert.Null(mode.Instead);
+    }
+
+    private static RecordApproval Preferred(string type) => Record(
+        "new",
+        newRecord: true,
+        Field("/type", null, $"\"{type}\""),
+        Field("/host", null, "\"db.example.com\""),
+        Field("/sslConfig/mode", null, "\"Preferred\""));
 
     // The URL decides, so the mode beside it would promise a check nobody makes.
     [Fact]
@@ -544,7 +679,7 @@ public sealed class SyncApprovalItemsTests
             Field("/type", null, "\"libSQL\""),
             Field("/additionalFields/databaseUrl", null, "{\"value\":\"http://shop.example.com\"}")));
 
-        Assert.DoesNotContain(item.Rows, row => row.Label == ApprovalLabel.Encryption);
+        Assert.Equal(new ApprovalValue.Word(ApprovalWord.TlsVerifyFull), Row(item, ApprovalLabel.Encryption).To);
         Assert.Equal(ApprovalUnused.FromTeam, Row(item, ApprovalLabel.DatabaseUrl).Unused);
     }
 
