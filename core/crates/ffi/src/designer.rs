@@ -590,10 +590,7 @@ impl TableDesigner {
             *next = next.wrapping_add(1);
             *next
         };
-        let statements: Vec<String> = shown
-            .as_ref()
-            .map(|plan| plan.sql().into_iter().map(str::to_owned).collect())
-            .unwrap_or_default();
+        let statements: Vec<String> = shown.as_ref().map(DdlPlan::script_statements).unwrap_or_default();
         let saved_table_name = pending.saved_table_name().filter(|name| {
             self.original
                 .as_ref()

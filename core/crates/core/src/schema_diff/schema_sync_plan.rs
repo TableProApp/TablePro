@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use crate::ddl::ddl_plan;
-use crate::ddl::{BuildDdlError, ChangeReview, DdlPlan};
+use crate::ddl::{BuildDdlError, ChangeReview, DdlPlan, script_statements};
 use crate::meta::TableRef;
 use crate::write_ledger::WriteAtomicity;
 
@@ -86,21 +86,14 @@ impl SchemaSyncPlan {
     /// The whole sync as one script, to read or to run elsewhere.
     ///
     /// Only SQLite suspends foreign keys or guards a drop, and only the
-    /// app's own write does that. In a script the checks are turned off
-    /// around the statements, and it ends by listing what broke.
+    /// app's own write does that. The script turns the checks off around
+    /// one transaction, and lists what broke before it commits.
     pub fn script(&self) -> String {
         let suspends = self
             .steps
             .iter()
             .any(|step| !step.plan.foreign_keys.is_enforced() || step.plan.precondition.is_some());
-        let (before, after): (&[&str], &[&str]) = match suspends {
-            true => (
-                &["PRAGMA foreign_keys = OFF"],
-                &["PRAGMA foreign_key_check", "PRAGMA foreign_keys = ON"],
-            ),
-            false => (&[], &[]),
-        };
-        let steps = self.steps.iter().flat_map(|step| step.plan.sql());
-        ddl_plan::script(before.iter().copied().chain(steps).chain(after.iter().copied()))
+        let plans: Vec<&DdlPlan> = self.steps.iter().map(|step| &step.plan).collect();
+        ddl_plan::script(script_statements(&plans, suspends).iter().map(String::as_str))
     }
 }
