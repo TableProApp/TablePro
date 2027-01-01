@@ -112,8 +112,11 @@ internal enum SyncApprovalPresentation {
 
     // False for what a team's copy may hold and no Mac takes from it.
     static func reachesThisMac(_ pointer: String) -> Bool {
-        let key = path(of: pointer).joined(separator: "/")
-        return !notTaken.contains(key) && key != "startup_commands" && key != "local_only"
+        ["\"1\"", "1", "true", "[]"].contains { teamCopyReads(pointer: pointer, value: $0) }
+    }
+
+    private static func isRead(_ pointer: String, _ json: String?) -> Bool {
+        json.map { teamCopyReads(pointer: pointer, value: $0) } ?? true
     }
 
     private static func everWaits(_ path: [String]) -> Bool {
@@ -129,7 +132,7 @@ internal enum SyncApprovalPresentation {
     ) {
         for key in Set(left.keys).union(right.keys).sorted() {
             let (current, pulled) = (held(left[key]), held(right[key]))
-            let pointer = prefix + "/" + key.replacingOccurrences(of: "~", with: "~0").replacingOccurrences(of: "/", with: "~1")
+            let pointer = prefix + "/" + escaped(key)
             let isObject = (current ?? pulled) != nil && [current, pulled].allSatisfy { $0 == nil || $0 is [String: Any] }
             if isObject {
                 walk(current as? [String: Any] ?? [:], pulled as? [String: Any] ?? [:], under: pointer, into: &fields)
@@ -154,7 +157,7 @@ internal enum SyncApprovalPresentation {
         let isConnection = kind == "library_connection"
         // The core sends the type with a new record or a changed type, so the driver is unknown for any other change.
         let type = isConnection ? pulled("/type", in: record) : nil
-        let context = Context(traits: type.flatMap(lookup.traits), lookup: lookup)
+        let context = Context(traits: type.flatMap(lookup.traits), lookup: lookup, isConnection: isConnection)
         let named = record.fields.filter { !path(of: $0.field).isEmpty }
         // No rule of the form hides a row: an approval applies the value all the same, and a driver can read one its
         // form has no row for.
@@ -169,9 +172,10 @@ internal enum SyncApprovalPresentation {
             return row(field, isNew: isStated, context: context)
         }
         if isConnection, record.newRecord || everyField {
-            let hasMode = record.fields.contains { $0.field == sslMode && setsSomething($0.pulled, at: path(of: sslMode)) }
+            let hasMode = pulled(sslMode, in: record)?.isEmpty == false
             let states = [
                 tunnelOffRow(record, context: context) ?? (everyField ? directRow(record, context: context) : nil),
+                unopenedTunnelRow(record, context: context),
                 securityRow(record, type: type, hasMode: hasMode, context: context),
                 everyField ? blankHostRow(record, context: context) : nil,
                 everyField ? silentRow(record, context: context) : nil,
@@ -213,7 +217,7 @@ internal enum SyncApprovalPresentation {
         )
         let was = Dictionary(item(old, lookup: lookup, everyField: true).rows.map { ($0.id, $0.to) }) { first, _ in first }
         return rows.map { row in
-            let isStated = [sslMode, tunnelSwitch, "/host", "/safeModeLevel", "/additionalFields/" + etcdTLSMode].contains(row.id)
+            let isStated = [sslMode, tunnelSwitch, tunnelMethod, "/host", "/safeModeLevel", "/additionalFields/" + etcdTLSMode].contains(row.id)
             guard isStated, !row.changedOutOfSight else { return row }
             // Without a mode a row reads as Disabled, which an engine that decides TLS elsewhere never said.
             let from = was[row.id] ?? (row.id == sslMode ? nil : row.from)
@@ -225,8 +229,8 @@ internal enum SyncApprovalPresentation {
 
     private static func row(_ field: FieldApprovalInfo, isNew: Bool, context: Context) -> SyncApprovalItem.Row {
         let parts = path(of: field.field)
-        var from = isNew ? nil : value(field.current, at: parts, context: context)
-        var to = value(field.pulled, at: parts, context: context)
+        var from = isNew ? nil : value(field.current, of: field.field, context: context)
+        var to = value(field.pulled, of: field.field, context: context)
         if from == to, to != .hidden {
             // A driver field left unset reads at its default, which says nothing beside that same value.
             if words(field.current.flatMap(parse)) == nil { from = .notSet }
@@ -244,13 +248,34 @@ internal enum SyncApprovalPresentation {
 
     private static let sslMode = "/sslConfig/mode"
     private static let tunnelSwitch = "/sshConfig/enabled"
+    private static let tunnelMethod = "/tunnelCommand/method"
     private static let etcdTLSMode = "etcdTlsMode"
+    // A switch of the driver's own that checks no certificate, whatever the mode.
+    private static let skipCheckFields = [
+        "Elasticsearch": "esSkipTLSVerify", "InfluxDB": "influxSkipTLSVerify", "SurrealDB": "sdbSkipTLSVerify",
+        "Typesense": "typesenseSkipTLSVerify", "Weaviate": "wvSkipTLSVerify"
+    ]
 
     // The core tunnels only on the JSON `true`, so an SSH server named without it is never used.
     private static func tunnelOffRow(_ record: RecordApprovalInfo, context: Context) -> SyncApprovalItem.Row? {
         let holdsTunnel = record.fields.contains { path(of: $0.field).first == "ssh_config" && held($0.pulled.flatMap(parse)) != nil }
         guard holdsTunnel, !isTrue(record.fields.first { $0.field == tunnelSwitch }?.pulled.flatMap(parse)) else { return nil }
         return stated(tunnelSwitch, .text(String(localized: "Off")), context: context)
+    }
+
+    // The core opens only a kubectl or AWS SSM preset, so its members without a method, or beside a target kind it has no
+    // word for, leave the connection direct. Any other method's own row says so.
+    private static func unopenedTunnelRow(_ record: RecordApprovalInfo, context: Context) -> SyncApprovalItem.Row? {
+        func value(_ pointer: String) -> Any? { held(record.fields.first { $0.field == pointer }?.pulled.flatMap(parse)) }
+        let holdsTunnel = record.fields.contains { path(of: $0.field).first == "tunnel_command" && value($0.field) != nil }
+        guard holdsTunnel else { return nil }
+        guard let given = value(tunnelMethod), given as? String != "" else {
+            return stated(tunnelMethod, .text(String(localized: "None")), context: context)
+        }
+        guard given as? String == TunnelCommandMethod.awsSSM.rawValue, let kind = value("/tunnelCommand/awsTargetKind"),
+              (kind as? String).flatMap(SSMTargetKind.init(rawValue:)) == nil
+        else { return nil }
+        return stated(tunnelMethod, .text(notUsed(TunnelCommandMethod.awsSSM.displayName)), context: context)
     }
 
     // A connection with no tunnel at all has no member to say it with.
@@ -309,7 +334,10 @@ internal enum SyncApprovalPresentation {
         }
         guard context.traits?.supportsSSL != false else { return nil }
         let given = givenMode(of: record)
-        let used = usedMode(given, engine: engine, type: type, host: pulled("/host", in: record) ?? "", fields: fields)
+        var used = usedMode(given, engine: engine, type: type, host: pulled("/host", in: record) ?? "", fields: fields)
+        if [.verifyCa, .verifyIdentity].contains(used), engine.flatMap({ skipCheckFields[$0] }).flatMap({ fields[$0] }) == "true" {
+            used = .required
+        }
         return hasMode && used == given ? nil : stated(sslMode, .text(used.displayLabel), context: context)
     }
 
@@ -326,8 +354,7 @@ internal enum SyncApprovalPresentation {
         return pulled(sslMode, in: record).flatMap(PortableSSLMode.init(carrying:)).map { SSLMode($0) } ?? .verifyIdentity
     }
 
-    // The mode the driver connects with. Kafka and Elasticsearch decide it in their plugins, which the app can't call
-    // (`KafkaConnectionField.effectiveSSL`, `ElasticsearchNodes.node`).
+    // The mode the driver connects with.
     private static func usedMode(
         _ given: SSLMode,
         engine: String?,
@@ -340,20 +367,18 @@ internal enum SyncApprovalPresentation {
         connection.additionalFields = fields
         switch engine {
         case "Kafka":
-            guard ["SSL", "SASL_SSL"].contains(fields["kafkaSecurityProtocol"]) else { return .disabled }
-            return given == .disabled ? .verifyIdentity : given
+            return KafkaSecurityProtocol(fieldValue: fields[KafkaSecurityProtocol.fieldID])
+                .mode(given, off: .disabled, strictest: .verifyIdentity)
         case "MongoDB" where given == .disabled && connection.usesMongoSrv:
             return .required
-        case "Elasticsearch" where given == .disabled && namesOnlyHTTPS(fields["esHosts"], else: host):
-            return fields["esSkipTLSVerify"] == "true" ? .required : .verifyIdentity
+        case "Elasticsearch" where given == .disabled:
+            let nodes = ElasticsearchNodes.nodes(
+                hostList: fields[ElasticsearchNodes.hostsField], host: host, port: 0, useTLS: false
+            )
+            return !nodes.isEmpty && nodes.allSatisfy(\.usesTLS) ? .verifyIdentity : .disabled
         default:
             return connection.transportSSLConfiguration.mode
         }
-    }
-
-    private static func namesOnlyHTTPS(_ list: String?, else host: String) -> Bool {
-        let listed = (list ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        return (listed.isEmpty ? [host.trimmingCharacters(in: .whitespaces)] : listed).allSatisfy { $0.lowercased().hasPrefix("https://") }
     }
 
     // The driver fields the core takes from a team's copy.
@@ -362,16 +387,11 @@ internal enum SyncApprovalPresentation {
         for field in record.fields {
             let parts = path(of: field.field)
             guard parts.count == 2, parts[0] == "additional_fields",
-                  let text = field.pulled.flatMap(parse) as? String, isTakenFromTeam(parts[1], value: text)
+                  let text = field.pulled.flatMap(parse) as? String, isRead(field.field, field.pulled)
             else { continue }
             fields[parts[1]] = text
         }
         return fields
-    }
-
-    private static func isTakenFromTeam(_ id: String, value: String) -> Bool {
-        ConnectionFieldCatalog.trust(of: id) != .localFile
-            && ConnectionFieldCatalog.portable([id: value], keepingLocalCredentials: true)[id] != nil
     }
 
     private static func pulled(_ pointer: String, in record: RecordApprovalInfo) -> String? {
@@ -410,6 +430,7 @@ internal enum SyncApprovalPresentation {
     private struct Context {
         let traits: ConnectionTypeTraits?
         let lookup: SyncApprovalLookup
+        let isConnection: Bool
     }
 
     // A JSON Pointer (RFC 6901) in snake case, the words the labels and the form's rules use. A driver field's id stays
@@ -423,6 +444,10 @@ internal enum SyncApprovalPresentation {
             parts[index] = snakeCase(parts[index])
         }
         return parts
+    }
+
+    private static func escaped(_ key: String) -> String {
+        key.replacingOccurrences(of: "~", with: "~0").replacingOccurrences(of: "/", with: "~1")
     }
 
     private static func snakeCase(_ key: String) -> String {
@@ -614,9 +639,10 @@ internal enum SyncApprovalPresentation {
         CFGetTypeID(number) == CFBooleanGetTypeID()
     }
 
-    private static func value(_ json: String?, at path: [String], context: Context) -> SyncApprovalItem.Value {
+    private static func value(_ json: String?, of pointer: String, context: Context) -> SyncApprovalItem.Value {
+        let path = path(of: pointer)
         if path.first == "additional_fields", path.count == 2 {
-            return driverValue(json, id: path[1], context: context)
+            return driverValue(json, of: pointer, id: path[1], context: context)
         }
         let key = path.joined(separator: "/")
         if key == "ssh_config/enabled" {
@@ -627,7 +653,7 @@ internal enum SyncApprovalPresentation {
             return key == "ssl_config/mode" ? .text(SSLMode.disabled.displayLabel) : .notSet
         }
         let shown = value(parsed, key: key, context: context)
-        if notTaken.contains(key) {
+        if context.isConnection, !isRead(pointer, json) {
             return marked(shown) { notUsed($0) }
         }
         if key == "ssl_config/mode", let traits = context.traits, !traits.supportsSSL, shown != .text(SSLMode.disabled.displayLabel) {
@@ -635,13 +661,6 @@ internal enum SyncApprovalPresentation {
         }
         return shown
     }
-
-    // What names a file, a profile or a command of the device that wrote the copy. The core drops them (bundle.rs).
-    private static let notTaken: Set<String> = [
-        "ssh_profile_id", "ssh_config/private_key_path", "ssh_config/agent_socket_path", "ssl_config/ca_certificate_path",
-        "ssl_config/client_certificate_path", "ssl_config/client_key_path", "tunnel_command/command",
-        "tunnel_command/executable_path"
-    ]
 
     private static func notUsed(_ shown: String) -> String {
         String(format: String(localized: "%@ (not used from a team)"), shown)
@@ -651,7 +670,8 @@ internal enum SyncApprovalPresentation {
         switch value {
         case .text(let text): .text(mark(text))
         case .code(let code): .code(mark(code))
-        case .lines, .empty, .notSet, .hidden: value
+        case .lines(let lines): .lines(lines.map(mark))
+        case .empty, .notSet, .hidden: value
         }
     }
 
@@ -670,7 +690,7 @@ internal enum SyncApprovalPresentation {
         }
     }
 
-    private static func driverValue(_ json: String?, id: String, context: Context) -> SyncApprovalItem.Value {
+    private static func driverValue(_ json: String?, of pointer: String, id: String, context: Context) -> SyncApprovalItem.Value {
         let parsed = json.flatMap(parse)
         guard let given = words(parsed) else { return driverValue(nil, id: id, traits: context.traits) }
         // The core takes only text from a team. A list or an object can hold a URL's password, so it isn't shown.
@@ -680,7 +700,7 @@ internal enum SyncApprovalPresentation {
         }
         let shown = driverValue(given, id: id, traits: context.traits)
         if given.isEmpty { return shown == .hidden ? .hidden : .empty }
-        return isTakenFromTeam(id, value: given) ? shown : marked(shown) { notUsed($0) }
+        return isRead(pointer, json) ? shown : marked(shown) { notUsed($0) }
     }
 
     // A driver field by the label its form gives it; a field this Mac's driver does not declare by its id.
@@ -877,8 +897,13 @@ internal enum SyncApprovalPresentation {
             ]
             : []
         let rest = object.keys.filter { name in name != "id" && !known.contains { $0.key == name } }.sorted()
-        let pairs = known.compactMap { entry in object[entry.key].map { (entry.label, member($0, key: entry.key)) } }
-            + rest.map { name in (visible(name), member(object[name] as Any, key: name)) }
+        func shown(_ value: Any, _ name: String) -> String {
+            let words = member(value, key: name)
+            guard key == "ssh_config/jump_hosts", !(value is NSNull), value as? String != "" else { return words }
+            return isRead("/sshConfig/jumpHosts/0/" + escaped(name), sortedJSON(value)) ? words : notUsed(words)
+        }
+        let pairs = known.compactMap { entry in object[entry.key].map { (entry.label, shown($0, entry.key)) } }
+            + rest.map { name in (visible(name), shown(object[name] as Any, name)) }
         return pairs.map { String(format: String(localized: "%1$@: %2$@"), $0.0, $0.1) }.joined(separator: ", ")
     }
 
@@ -894,8 +919,6 @@ internal enum SyncApprovalPresentation {
             return text.isEmpty ? String(localized: "Empty") : jumpMethod(text) ?? notRecognized(text)
         case let text as String where key == "host" && !text.isEmpty:
             return visible(ConnectionDestinationText.shownHost(text))
-        case let text as String where key == "privateKeyPath" && !text.isEmpty:
-            return notUsed(visible(text))
         case let text as String:
             return text.isEmpty ? String(localized: "Empty") : visible(text)
         default:

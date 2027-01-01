@@ -1,4 +1,5 @@
 import Foundation
+import TableProKafkaCore
 import TableProPluginKit
 
 struct KafkaConnectTimeout: Equatable, Sendable {
@@ -55,7 +56,7 @@ struct KafkaConnectDeadline: Sendable {
 /// pins. A second spelling anywhere would be a silent mismatch.
 enum KafkaConnectionField {
     static let bootstrapServers = "kafkaBootstrapServers"
-    static let securityProtocol = "kafkaSecurityProtocol"
+    static let securityProtocol = KafkaSecurityProtocol.fieldID
     static let saslMechanism = "kafkaSaslMechanism"
     static let brokerRouting = "kafkaBrokerRouting"
     static let connectTimeout = "kafkaConnectTimeout"
@@ -64,18 +65,8 @@ enum KafkaConnectionField {
     static let schemaRegistryUsername = "schemaRegistryUsername"
     static let schemaRegistryPassword = "schemaRegistryPassword"
 
-    enum SecurityProtocol: String, CaseIterable {
-        case plaintext = "PLAINTEXT"
-        case ssl = "SSL"
-        case saslPlaintext = "SASL_PLAINTEXT"
-        case saslSSL = "SASL_SSL"
-
-        var usesSASL: Bool { self == .saslPlaintext || self == .saslSSL }
-        var usesTLS: Bool { self == .ssl || self == .saslSSL }
-    }
-
-    static func resolvedProtocol(from fields: [String: String]) -> SecurityProtocol {
-        SecurityProtocol(rawValue: fields[securityProtocol] ?? "") ?? .plaintext
+    static func resolvedProtocol(from fields: [String: String]) -> KafkaSecurityProtocol {
+        KafkaSecurityProtocol(fieldValue: fields[securityProtocol])
     }
 
     /// SASL is used only when the security protocol asks for it. Reading the mechanism alone
@@ -87,21 +78,9 @@ enum KafkaConnectionField {
         return KafkaSASLMechanism(rawValue: rawMechanism) ?? .plain
     }
 
-    /// Kafka names encryption and authentication in one field, and TablePro carries them in
-    /// two: the security protocol says whether the listener speaks TLS, and the SSL mode says
-    /// how strictly to verify it. The protocol is the authority on *whether*.
-    ///
-    /// Without this, choosing SASL_SSL while the SSL mode sat at its default of Disabled
-    /// opened a plaintext socket and sent the SASL password over it. So a TLS protocol with
-    /// no mode chosen verifies fully rather than falling back to no encryption, and a
-    /// non-TLS protocol never quietly encrypts because a stale mode was left behind.
     static func effectiveSSL(_ ssl: SSLConfiguration, fields: [String: String]) -> SSLConfiguration {
         var resolved = ssl
-        if resolvedProtocol(from: fields).usesTLS {
-            if !ssl.isEnabled { resolved.mode = .verifyIdentity }
-        } else {
-            resolved.mode = .disabled
-        }
+        resolved.mode = resolvedProtocol(from: fields).mode(ssl.mode, off: .disabled, strictest: .verifyIdentity)
         return resolved
     }
 
@@ -136,12 +115,12 @@ enum KafkaConnectionField {
                 id: securityProtocol,
                 label: String(localized: "Security Protocol"),
                 required: true,
-                defaultValue: SecurityProtocol.plaintext.rawValue,
+                defaultValue: KafkaSecurityProtocol.plaintext.rawValue,
                 fieldType: .dropdown(options: [
-                    .init(value: SecurityProtocol.plaintext.rawValue, label: "PLAINTEXT"),
-                    .init(value: SecurityProtocol.ssl.rawValue, label: "SSL"),
-                    .init(value: SecurityProtocol.saslPlaintext.rawValue, label: "SASL_PLAINTEXT"),
-                    .init(value: SecurityProtocol.saslSSL.rawValue, label: "SASL_SSL")
+                    .init(value: KafkaSecurityProtocol.plaintext.rawValue, label: "PLAINTEXT"),
+                    .init(value: KafkaSecurityProtocol.ssl.rawValue, label: "SSL"),
+                    .init(value: KafkaSecurityProtocol.saslPlaintext.rawValue, label: "SASL_PLAINTEXT"),
+                    .init(value: KafkaSecurityProtocol.saslSSL.rawValue, label: "SASL_SSL")
                 ]),
                 section: .connection
             ),
@@ -158,7 +137,7 @@ enum KafkaConnectionField {
                 section: .authentication,
                 visibleWhen: FieldVisibilityRule(
                     fieldId: securityProtocol,
-                    values: [SecurityProtocol.saslPlaintext.rawValue, SecurityProtocol.saslSSL.rawValue]
+                    values: [KafkaSecurityProtocol.saslPlaintext.rawValue, KafkaSecurityProtocol.saslSSL.rawValue]
                 )
             ),
             ConnectionField(
