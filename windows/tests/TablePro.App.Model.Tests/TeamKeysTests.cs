@@ -128,6 +128,28 @@ public sealed class TeamKeysTests
     }
 
     [Fact]
+    public async Task AStoppedDeviceIsConfirmedAgainOnlyOnceTheNewestKeyIsInUse()
+    {
+        var device = new StoppedDevice("B", "Ben", null, false, "D", 2, CanReconfirm: true, ConfirmedAgain: false);
+        var admin = Model(Admin);
+        Assert.False(admin.CanConfirmAgain(device));
+
+        var waits = new NextVersionWait(new VaultPerson("C", "Cleo", null, false), false);
+        _calls.Keys = Keys() with { NextVersionWaitsFor = waits };
+        await admin.LoadAsync();
+        Assert.False(admin.CanConfirmAgain(device));
+
+        _calls.Keys = Keys() with { NeedsUpdate = true };
+        await admin.LoadAsync();
+        Assert.False(admin.CanConfirmAgain(device));
+
+        _calls.Keys = Keys();
+        await admin.LoadAsync();
+        Assert.True(admin.CanConfirmAgain(device));
+        Assert.False(admin.CanConfirmAgain(device with { CanReconfirm = false }));
+    }
+
+    [Fact]
     public void ANewerKeyThatWaitsComesBeforeAnOfferToMakeOne()
     {
         var waits = new NextVersionWait(new VaultPerson("B", "Ben", null, false), false);

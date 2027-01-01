@@ -264,6 +264,13 @@ public sealed class TeamKeysModel
     // The newest key hangs on this person's new keys, so they are compared, never only accepted.
     public bool MustCompare(string account) => Snapshot?.NextVersionWaitsFor?.Person.Account == account;
 
+    // Confirming a stopped device again rotates, which waits for the newest key too.
+    public bool CanConfirmAgain(StoppedDevice device)
+    {
+        ArgumentNullException.ThrowIfNull(device);
+        return device.CanReconfirm && Snapshot is { NeedsUpdate: false, NextVersionWaitsFor: null };
+    }
+
     public MemberKeys? Member(string account) => Snapshot?.Members.FirstOrDefault(member => member.Account == account);
 
     public async Task LoadAsync()

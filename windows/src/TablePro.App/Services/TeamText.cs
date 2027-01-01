@@ -74,6 +74,13 @@ internal static class TeamText
     public static string Failure(CoreError error) =>
         TeamProblems.TextKey(error.Code) is { } key ? Strings.Get(key) : Strings.Error(error);
 
+    // What a press on one of a key's buttons met. The code's own text speaks of edits, which no button here sends.
+    public static string KeysFailure(CoreError error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return error.Code == "sync.team_library.key_stopped" ? Strings.Get("TeamKeysKeyStopped") : Strings.Error(error);
+    }
+
     public static string Unsent(UnsentTeamEdit edit)
     {
         ArgumentNullException.ThrowIfNull(edit);

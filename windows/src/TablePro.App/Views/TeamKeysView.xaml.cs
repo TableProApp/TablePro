@@ -300,7 +300,7 @@ public sealed partial class TeamKeysView : UserControl
             var bar = new InfoBar
             {
                 Title = Strings.Format("TeamKeysFailedTitle", name),
-                Message = Strings.Error(failure),
+                Message = TeamText.KeysFailure(failure),
                 Severity = InfoBarSeverity.Error,
                 IsClosable = false,
                 IsOpen = true,

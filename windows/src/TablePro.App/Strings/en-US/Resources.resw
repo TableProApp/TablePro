@@ -10993,6 +10993,9 @@ New fingerprint: {2}</value>
     <value>The words or keys of {0} didn't match on one of your devices. Compare them again before this computer uses the team's newest key.</value>
     <comment>{0} is a person's name.</comment>
   </data>
+  <data name="TeamKeysKeyStopped" xml:space="preserve">
+    <value>The key wasn't shared or changed, because this computer doesn't use the newest one yet.</value>
+  </data>
   <data name="TeamKeyStatus_NoKeys" xml:space="preserve">
     <value>The team's owner hasn't set up its keys yet.</value>
   </data>
