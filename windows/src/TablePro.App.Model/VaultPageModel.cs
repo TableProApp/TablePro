@@ -173,7 +173,12 @@ public sealed class VaultPageModel
         ? Keys?.Status is TeamKeyStatus.AwaitingConfirmation or TeamKeyStatus.AwaitingAnotherAdmin
         : Keys?.Snapshot is { Holder: true };
 
-    public VaultKeyNote? Note
+    // An ended plan starts no key.
+    public VaultKeyNote? Note => KeyNote is { Act: VaultKeyAct.CreateKey or VaultKeyAct.CreateTeamKeys } note && IsPaused
+        ? note with { Act = null }
+        : KeyNote;
+
+    private VaultKeyNote? KeyNote
     {
         get
         {

@@ -435,6 +435,19 @@ public sealed class VaultPageTests
         Assert.Equal(ben, page.Status(Member(Ben, TeamRole.Editor), "Acme")?.Key);
     }
 
+    [Theory]
+    [InlineData(Team)]
+    [InlineData(Shop)]
+    public async Task AnEndedPlanMakesNoFirstKey(string id)
+    {
+        _calls.VaultKey = id == Team ? null : new VaultKey.NoKey(Me);
+        _calls.Keys = _calls.Keys! with { Version = null, Holder = false };
+        var page = await OpenAsync(Vault(TeamRole.Owner, id: id), paused: true);
+
+        Assert.NotNull(page.Note);
+        Assert.Null(page.Note.Act);
+    }
+
     private static MemberKeys Unconfirmed(VaultPerson person) => new(
         person.Account,
         person.Name,
