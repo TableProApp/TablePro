@@ -2342,6 +2342,7 @@ async fn a_new_vault_takes_what_the_team_needs_while_a_lost_version_keeps_the_ol
     let shared = publish_connection(admin, vault, connection("Shop", 5432, password())).await;
     assert_eq!((shared.unsent, shared.problem), (0, None));
     editor.pass().await;
+    approve_all(editor).await;
     let secrets = editor.sync.team_connection_secrets(vault, id(CONNECTION)).await;
     assert_eq!(secrets.unwrap().len(), 1);
 }
