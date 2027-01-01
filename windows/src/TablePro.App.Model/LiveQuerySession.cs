@@ -151,7 +151,7 @@ public sealed class LiveQuerySession : ISharedHistory
 
     public void ResumeSending()
     {
-        _query.Resume();
+        _query.SendAgain();
         Sync();
     }
 

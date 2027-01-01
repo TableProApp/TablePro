@@ -34,9 +34,9 @@ internal sealed class FakeLiveQuery(string text) : ILiveQuery
         _steps.Add(edits);
     }
 
-    public void Edited(IReadOnlyList<LiveEdit> edits, LiveUndoStep step)
+    public void Edited(IReadOnlyList<LiveEdit> edits, LiveUndoStep kind)
     {
-        Calls.Add($"{step} " + string.Join(' ', edits.Select(edit => $"{edit.At}-{edit.Delete}+{edit.Insert}")));
+        Calls.Add($"{kind} " + string.Join(' ', edits.Select(edit => $"{edit.At}-{edit.Delete}+{edit.Insert}")));
         Change(edits);
     }
 
@@ -64,7 +64,7 @@ internal sealed class FakeLiveQuery(string text) : ILiveQuery
 
     public void Decided() => Calls.Add("decided");
 
-    public void Resume() => Calls.Add("resume");
+    public void SendAgain() => Calls.Add("resume");
 
     public void Saves(string text) => Calls.Add("saves " + text);
 

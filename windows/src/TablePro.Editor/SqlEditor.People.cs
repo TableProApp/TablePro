@@ -1,5 +1,6 @@
 using TablePro.Editor.Model;
 using TablePro.Editor.Rendering;
+using TablePro.Graphics;
 using TerraFX.Interop.DirectX;
 using static TerraFX.Interop.DirectX.D2D1_DRAW_TEXT_OPTIONS;
 

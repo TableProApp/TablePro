@@ -118,7 +118,7 @@ public interface ILiveQuery : IDisposable
     LiveState State { get; }
 
     // What the person changed, before the editor takes anything else.
-    void Edited(IReadOnlyList<LiveEdit> edits, LiveUndoStep step);
+    void Edited(IReadOnlyList<LiveEdit> edits, LiveUndoStep kind);
 
     void Selected(IReadOnlyList<LiveSelection> selections);
 
@@ -133,7 +133,7 @@ public interface ILiveQuery : IDisposable
 
     void Decided();
 
-    void Resume();
+    void SendAgain();
 
     // Right before the app saves text.
     void Saves(string text);
@@ -206,10 +206,10 @@ internal sealed class LiveQuery(Native.VaultLiveQuery query) : ILiveQuery
 
     public LiveState State => Mapping.State(query.State());
 
-    public void Edited(IReadOnlyList<LiveEdit> edits, LiveUndoStep step) =>
+    public void Edited(IReadOnlyList<LiveEdit> edits, LiveUndoStep kind) =>
         _ = query.Edited(
             [.. edits.Select(Mapping.Edit)],
-            step == LiveUndoStep.Joined ? Native.LiveUndoStepTag.Joined : Native.LiveUndoStepTag.New);
+            kind == LiveUndoStep.Joined ? Native.LiveUndoStepTag.Joined : Native.LiveUndoStepTag.New);
 
     public void Selected(IReadOnlyList<LiveSelection> selections) => query.Selected(
         [.. selections.Select(selection => new Native.LiveSelectionInfo((uint)selection.Anchor, (uint)selection.Head))]);
@@ -225,7 +225,7 @@ internal sealed class LiveQuery(Native.VaultLiveQuery query) : ILiveQuery
 
     public void Decided() => query.Decided();
 
-    public void Resume() => query.Resume();
+    public void SendAgain() => query.Resume();
 
     public void Saves(string text) => query.Saves(text);
 
