@@ -76,6 +76,7 @@ async fn a_new_vault_gets_its_key_from_its_creator_and_the_people_in_it_take_tha
     let creator = creator.restarted().await;
     let shown = creator.keys.fingerprint(owner_id).await.unwrap();
     creator.keys.words_compared(owner_id, shown.ik, mina()).await.unwrap();
+    creator.keys.request_vault_key(vault, Some(mina())).await.unwrap();
     creator.pass().await;
     creator.keys.confirm_member(vault, editor_id, mina()).await.unwrap();
     // The pass that brings the key asks who made the vault, and an earlier answer doesn't stand in for it.

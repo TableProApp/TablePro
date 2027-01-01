@@ -27,7 +27,7 @@ use tablepro_sync_testing::service::{FakeServer, ScopeOwner};
 
 use super::flows::new_team;
 use super::harness::{Device, new_account, stored_certificate, typed_back};
-use super::vaults::{member_with_recovery, pass, read_epoch, removes_a_device, shown};
+use super::vaults::{member_with_recovery, mina, pass, read_epoch, removes_a_device};
 
 const NAMES: [&str; 5] = ["owner", "creator", "admin", "second", "editor"];
 const OWNER: usize = 0;
@@ -194,7 +194,7 @@ impl World {
             world.counts(world.people[who].keys[0]);
         }
         let creator = &world.people[CREATOR].computers[0].device;
-        creator.service.request_vault_key(vault, Some(shown())).await.unwrap();
+        creator.service.request_vault_key(vault, Some(mina())).await.unwrap();
         world.sync(CREATOR).await;
         world
     }
@@ -392,7 +392,7 @@ impl World {
         if let Ok(shown) = device.service.fingerprint(self.people[who].account).await {
             let _ = device
                 .service
-                .words_compared(self.people[who].account, shown.ik, shown())
+                .words_compared(self.people[who].account, shown.ik, mina())
                 .await;
         }
     }
@@ -415,7 +415,7 @@ impl World {
         };
         device
             .service
-            .accept_key_change(account, change.offered.ik, how, shown())
+            .accept_key_change(account, change.offered.ik, how, mina())
             .await
             .unwrap();
         true
@@ -427,7 +427,7 @@ impl World {
         for computer in &self.people[by].computers {
             let device = &computer.device;
             self.settle(device, who, Acceptance::WithoutComparing).await;
-            let confirmed = device.service.confirm_member(self.vault, account, shown()).await;
+            let confirmed = device.service.confirm_member(self.vault, account, mina()).await;
             self.last
                 .push(format!("{} confirms {}: {confirmed:?}", NAMES[by], NAMES[who]));
             if confirmed.is_ok() {
@@ -464,7 +464,7 @@ impl World {
                 let _ = self
                     .device(self.who(*by))
                     .service
-                    .request_vault_key(self.vault, Some(shown()))
+                    .request_vault_key(self.vault, Some(mina()))
                     .await;
                 self.current = None;
                 return;
@@ -474,7 +474,12 @@ impl World {
                     VaultKeyWait::CompareOwner { owner }
                     | VaultKeyWait::OwnerKeysChanged { owner }
                     | VaultKeyWait::OwnerWordsDiffer { owner },
-            } => return self.compare_on(who, computer, self.who(*owner)).await,
+            } => {
+                self.compare_on(who, computer, self.who(*owner)).await;
+                let service = &self.people[who].computers[computer].device.service;
+                let _ = service.request_vault_key(self.vault, Some(mina())).await;
+                return;
+            }
             VaultKey::Refused { ends }
             | VaultKey::Unconfirmed { ends }
             | VaultKey::Held {
