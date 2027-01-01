@@ -240,21 +240,25 @@ jobs:
       - name: Swift binding tests
         if: ${{ !cancelled() && matrix.swift }}
         run: swift test --package-path apple/Packages/TableProFFI
+      # Windows dumps every program that crashes, and the runner's own hold the job's token, so only the tests' go up.
       - name: Collect the crashed tests
         if: failure() && runner.os == 'Windows'
         run: |
+          mkdir -p "$RUNNER_TEMP/crashed-tests"
           for dump in "$RUNNER_TEMP"/crash-dumps/*.exe.*.dmp; do
             [ -e "$dump" ] || continue
             test=$(basename "$dump")
             test=${test%.exe.*}
-            find "target/$TARGET" \( -name "$test.exe" -o -name "$test.pdb" \) -exec cp {} "$RUNNER_TEMP/crash-dumps" \;
+            [ -n "$(find "target/$TARGET" -name "$test.exe" -print -quit)" ] || continue
+            find "target/$TARGET" \( -name "$test.exe" -o -name "$test.pdb" \) -exec cp {} "$RUNNER_TEMP/crashed-tests" \;
+            mv "$dump" "$RUNNER_TEMP/crashed-tests"
           done
       - name: Keep the crash dumps and their tests
         if: failure() && runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: core-crashes-${{ matrix.target }}
-          path: ${{ runner.temp }}/crash-dumps
+          path: ${{ runner.temp }}/crashed-tests
           if-no-files-found: ignore
           retention-days: 14
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7

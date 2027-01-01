@@ -208,6 +208,7 @@ A creator can leave, or reset their keys, before the Owner's app ever read the k
 - **The Owner can't leave, be taken out or get another role** (`vault_owner_fixed`).
 - **Every change of a vault needs a DPoP proof from an approved device,** except leaving it with an account that has no keys.
 - **After the plan ends,** leaving a vault, taking someone out and deleting it go on. Making one, renaming it, adding someone and changing a role stop.
+- **No vault's first key starts after the plan ends,** though the server takes key objects then. One asked for before stays asked for, and starts once the plan is back. Words can still be compared meanwhile.
 
 ### First use pins the newest certificate held
 

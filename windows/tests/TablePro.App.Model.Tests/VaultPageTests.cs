@@ -418,6 +418,17 @@ public sealed class VaultPageTests
     }
 
     [Fact]
+    public async Task WordsThatMatchAfterThePlanEndedStartNoKey()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+        var page = await OpenAsync(Vault(), paused: true);
+
+        await page.CompareAsync(Asked(page), _ => Task.FromResult(true));
+
+        Assert.Empty(Changes);
+    }
+
+    [Fact]
     public async Task AVaultWhoseOwnerNobodyCanNameAsksForItsKeyAgain()
     {
         _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.OwnerUnknown());
