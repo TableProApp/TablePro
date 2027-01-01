@@ -185,10 +185,15 @@ async fn the_creator_s_device_starts_the_key_once_the_owner_s_words_are_compared
 
     // The app was closed in between.
     let restarted = t.creator.restarted();
-    compare(&restarted, owner).await;
     pass(&restarted, t.vault).await.unwrap();
+    compare(&restarted, owner).await;
+    let asked = restarted
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
 
-    assert_eq!(said(&restarted, t.vault).await, VaultKey::Held { newcomers_wait: None });
+    assert_eq!(asked, VaultKey::Held { newcomers_wait: None });
     assert!(!requested(&restarted, t.vault).await);
     assert!(wrapped_to(&t.server, t.vault, 1, owner) && wrapped_to(&t.server, t.vault, 1, creator));
     pass(&t.owner, t.vault).await.unwrap();

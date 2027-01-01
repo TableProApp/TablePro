@@ -186,6 +186,8 @@ pub enum EndpointInfo {
         suffixes: Vec<String>,
         /// Whether a connection's password is the key of an encrypted file.
         opens_encrypted_files: bool,
+        /// Whether the engine copies a database to a file and restores from one.
+        backs_up_to_file: bool,
     },
 }
 
@@ -225,6 +227,7 @@ impl DriverInfo {
                 EndpointKind::File(format) => EndpointInfo::File {
                     suffixes: format.suffixes.iter().map(|suffix| (*suffix).to_owned()).collect(),
                     opens_encrypted_files: format.opens_encrypted_files,
+                    backs_up_to_file: format.backs_up_to_file,
                 },
             },
         }
@@ -284,17 +287,20 @@ mod linked_engines {
 mod tests {
     use super::*;
 
-    // Engines gated off the default build (core ADR 0165): the cloud ones, and Neo4j (a scaffold that can't connect yet).
-    // Linked only when `engines-unvalidated` turns them on.
-    const UNVALIDATED: [&str; 8] = [
+    // Engines gated off the default build (core ADR 0165), linked only when `engines-unvalidated` turns them on.
+    const UNVALIDATED: [&str; 12] = [
         "bigquery",
         "bigtable",
         "cloudflared1",
         "cloudflarer2sql",
+        "elasticsearch",
         "firestore",
+        "hana",
+        "kingbasees",
         "neo4j",
         "snowflake",
         "spanner",
+        "starrocks",
     ];
 
     #[test]
@@ -307,12 +313,9 @@ mod tests {
             "cassandra",
             "clickhouse",
             "duckdb",
-            "elasticsearch",
             "etcd",
-            "hana",
             "influxdb",
             "kafka",
-            "kingbasees",
             "libsql",
             "memcached",
             "mongodb",
@@ -323,7 +326,6 @@ mod tests {
             "qdrant",
             "redis",
             "sqlite",
-            "starrocks",
             "surrealdb",
             "trino",
             "typesense",
@@ -347,44 +349,28 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in [
-            "hana",
-            "kingbasees",
-            "libsql",
-            "mssql",
-            "mysql",
-            "oracle",
-            "postgres",
-            "sqlite",
-        ] {
+        for id in ["libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
-        for id in [
-            "elasticsearch",
-            "mongodb",
-            "qdrant",
-            "surrealdb",
-            "typesense",
-            "weaviate",
-        ] {
+        for id in ["mongodb", "qdrant", "surrealdb", "typesense", "weaviate"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
         }
         for id in ["etcd", "kafka", "memcached", "redis"] {
             assert_eq!(category(id), Some(EngineCategoryTag::KeyValue), "{id}");
         }
-        for id in ["clickhouse", "duckdb", "influxdb", "starrocks", "trino"] {
+        for id in ["clickhouse", "duckdb", "influxdb", "trino"] {
             assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
         }
         assert_eq!(category("cassandra"), Some(EngineCategoryTag::WideColumn));
         if cfg!(feature = "engines-unvalidated") {
-            for id in ["cloudflared1", "cloudflarer2sql", "spanner"] {
+            for id in ["cloudflared1", "cloudflarer2sql", "hana", "kingbasees", "spanner"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
             }
             // Neo4j has no graph model yet, so it lists as a document store (docs/drivers/neo4j.md).
-            for id in ["firestore", "neo4j"] {
+            for id in ["elasticsearch", "firestore", "neo4j"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Document), "{id}");
             }
-            for id in ["bigquery", "snowflake"] {
+            for id in ["bigquery", "snowflake", "starrocks"] {
                 assert_eq!(category(id), Some(EngineCategoryTag::Analytical), "{id}");
             }
             assert_eq!(category("bigtable"), Some(EngineCategoryTag::WideColumn));
@@ -557,10 +543,23 @@ mod tests {
     #[test]
     fn a_file_engine_lists_its_suffixes() {
         let sqlite = DriverInfo::of(&tablepro_driver_sqlite::SqliteDriver);
+        let duckdb = DriverInfo::of(&tablepro_driver_duckdb::DuckDbDriver);
 
         assert_eq!(sqlite.display_name, "SQLite");
-        assert!(
-            matches!(&sqlite.endpoint, EndpointInfo::File { suffixes, .. } if suffixes.iter().any(|s| s == "sqlite"))
-        );
+        assert!(matches!(
+            &sqlite.endpoint,
+            EndpointInfo::File {
+                suffixes,
+                backs_up_to_file: true,
+                ..
+            } if suffixes.iter().any(|s| s == "sqlite")
+        ));
+        assert!(matches!(
+            &duckdb.endpoint,
+            EndpointInfo::File {
+                backs_up_to_file: false,
+                ..
+            }
+        ));
     }
 }

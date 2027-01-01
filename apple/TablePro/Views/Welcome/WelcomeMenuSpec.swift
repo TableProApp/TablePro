@@ -14,6 +14,7 @@ internal enum WelcomeMenuCommand: Equatable {
     // A Team Library row, edited in the connection form and published back to its team.
     case editTeamConnection(UUID)
     case deleteTeamConnections([UUID])
+    case showTeamConnectionHistory(UUID)
     case rename(LibraryRowID)
     case duplicate(UUID)
     case resetSampleDatabase
@@ -82,6 +83,8 @@ internal struct WelcomeMenuContext {
     internal var projects: [ConnectionProject] = []
     // Team Library rows of teams whose library this account writes, by the role the core reports.
     internal var editableTeamConnectionIds: Set<UUID> = []
+    // Those in a vault whose server keeps earlier versions.
+    internal var historyConnectionIds: Set<UUID> = []
     internal var vaults: [TeamLibraryVault] = []
     internal var canMakeVault = false
 }
@@ -278,8 +281,13 @@ internal enum WelcomeMenuSpec {
         if ids.count == 1, let id = ids.first, context.linkedFolderConnectionIds.contains(id) {
             sections.append(WelcomeMenuSection([.command(Titles.showInFinder, .showInFinder(id))]))
         }
-        if ids.count == 1, let id = ids.first, context.editableTeamConnectionIds.contains(id) {
-            sections.append(WelcomeMenuSection([.command(Titles.edit, .editTeamConnection(id))]))
+        if ids.count == 1, let id = ids.first {
+            var manage: [WelcomeMenuItem] = []
+            if context.editableTeamConnectionIds.contains(id) { manage.append(.command(Titles.edit, .editTeamConnection(id))) }
+            if context.historyConnectionIds.contains(id) {
+                manage.append(.command(Titles.showHistory, .showTeamConnectionHistory(id)))
+            }
+            if !manage.isEmpty { sections.append(WelcomeMenuSection(manage)) }
         }
         let inTeamLibrary = context.rows.contains { row in
             if case .connection(_, let section) = row { return section.isTeamLibrary }
@@ -483,6 +491,7 @@ internal extension WelcomeMenuSpec {
         static var disconnect: String { String(localized: "Disconnect") }
         static var reconnect: String { String(localized: "Reconnect") }
         static var edit: String { String(localized: "Edit…") }
+        static var showHistory: String { String(localized: "Show History") }
         static var rename: String { String(localized: "Rename") }
         static var duplicate: String { String(localized: "Duplicate") }
         static var compareAndSync: String { String(localized: "Compare & Sync With…") }

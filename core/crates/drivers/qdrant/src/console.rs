@@ -1,13 +1,15 @@
 use http::Method;
-use serde_json::Value as Json;
+use serde_json::value::RawValue;
 
 /// One REST request as the editor and the browse builder write it:
 /// `METHOD /path` on the first line, an optional JSON body on the rest.
-#[derive(Debug, Clone, PartialEq)]
+/// The body is the raw text, so the keys and digits a save sends are the
+/// ones the user wrote.
+#[derive(Debug, Clone)]
 pub(crate) struct Request {
     pub(crate) method: Method,
     pub(crate) path: String,
-    pub(crate) body: Option<Json>,
+    pub(crate) body: Option<Box<RawValue>>,
 }
 
 impl Request {
@@ -64,18 +66,13 @@ pub(crate) fn parse(text: &str) -> Option<Request> {
     let body_text = rest.trim();
     let body = match body_text.is_empty() {
         true => None,
-        false => Some(serde_json::from_str(body_text).ok()?),
+        false => Some(serde_json::from_str::<Box<RawValue>>(body_text).ok()?),
     };
     Some(Request { method, path, body })
 }
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::disallowed_types,
-        reason = "the test compares a body with one built with json!; key order is irrelevant to the assertion"
-    )]
-
     use super::*;
 
     #[test]
@@ -94,7 +91,8 @@ mod tests {
 
         assert!(request.is_read());
         assert_eq!(request.collection().as_deref(), Some("docs"));
-        assert_eq!(request.body, Some(serde_json::json!({ "limit": 10 })));
+        // The body is kept as its raw text, not a reparsed value.
+        assert_eq!(request.body.as_deref().map(RawValue::get), Some("{\"limit\": 10}"));
     }
 
     #[test]

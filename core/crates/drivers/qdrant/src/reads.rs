@@ -37,7 +37,7 @@ pub(crate) async fn execute(
     limit: Option<RowLimit>,
     stop: &StopRequest,
 ) -> Result<QueryResult, DriverError> {
-    let body = body_bytes(bounded_body(request, limit));
+    let body = bounded_body(request, limit);
     let answer = http
         .send(
             request.method.clone(),
@@ -119,22 +119,32 @@ pub(crate) async fn export(
 /// A scroll request's body with its `limit` held to the row limit, so a
 /// browse never pulls more than the grid keeps. Other requests are left
 /// as written.
-fn bounded_body(request: &Request, limit: Option<RowLimit>) -> Option<Json> {
+#[expect(
+    clippy::disallowed_types,
+    reason = "a scroll body is driver-built or reparsed only to clamp its limit; key order is irrelevant"
+)]
+fn bounded_body(request: &Request, limit: Option<RowLimit>) -> Option<Vec<u8>> {
+    let verbatim = || request.body.as_ref().map(|body| body.get().as_bytes().to_vec());
     if is_scroll(request)
         && let Some(limit) = limit
     {
-        #[expect(
-            clippy::disallowed_types,
-            reason = "empty fallback request body; key order is irrelevant"
-        )]
-        let mut body = request.body.clone().unwrap_or_else(|| json!({}));
-        if let Json::Object(map) = &mut body {
+        let Some(body) = &request.body else {
+            let body = json!({ "limit": limit.get(), "with_payload": true });
+            return Some(serde_json::to_vec(&body).unwrap_or_default());
+        };
+        let Ok(mut value) = serde_json::from_str::<Json>(body.get()) else {
+            // A body the Value reader refuses (1e999 and the like) goes as
+            // written, so the server answers the filter the user sent rather
+            // than an empty scroll over every point.
+            return verbatim();
+        };
+        if let Json::Object(map) = &mut value {
             map.insert("limit".to_owned(), json!(limit.get()));
             map.entry("with_payload").or_insert(json!(true));
         }
-        return Some(body);
+        return Some(serde_json::to_vec(&value).unwrap_or_default());
     }
-    request.body.clone()
+    verbatim()
 }
 
 fn render(request: &Request, result: &Json, raw_result: &RawValue, limit: Option<RowLimit>) -> QueryResult {
@@ -248,8 +258,24 @@ mod tests {
         let request = console::parse("POST /collections/docs/points/scroll\n{\"limit\": 1000}").expect("a request");
 
         let body = bounded_body(&request, RowLimit::new(10)).expect("a body");
+        let body: Json = serde_json::from_slice(&body).expect("json");
 
         assert_eq!(body.get("limit"), Some(&json!(10)));
+    }
+
+    #[test]
+    fn a_scroll_body_the_value_reader_refuses_goes_out_as_written() {
+        // 1e999 overflows f64, so serde_json::Value refuses it, but it is valid
+        // JSON the server reads. The filter must still go out, not an empty scroll.
+        let request = console::parse("POST /collections/docs/points/scroll\n{\"filter\": {\"score\": 1e999}}")
+            .expect("a request");
+
+        let body = bounded_body(&request, RowLimit::new(10)).expect("a body");
+
+        assert_eq!(
+            std::str::from_utf8(&body).expect("utf8"),
+            "{\"filter\": {\"score\": 1e999}}"
+        );
     }
 
     #[test]

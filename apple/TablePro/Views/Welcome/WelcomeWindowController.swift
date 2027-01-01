@@ -116,6 +116,12 @@ internal final class WelcomeWindowController: NSWindowController, NSWindowDelega
     }
 
     @objc
+    internal func showConnectionListHistory(_ sender: Any?) {
+        guard let id = viewModel.historyConnectionID else { return }
+        viewModel.showHistory(ofTeamConnection: id)
+    }
+
+    @objc
     internal func sortConnectionList(_ sender: NSMenuItem) {
         guard let mode = (sender.representedObject as? String).flatMap(LibrarySortMode.init(rawValue:)) else { return }
         viewModel.setSortMode(mode)
@@ -132,6 +138,8 @@ extension WelcomeWindowController: NSMenuItemValidation {
             return isKey
         case #selector(renameConnectionListSelection(_:)):
             return isKey && viewModel.renamableRow(in: viewModel.selection) != nil
+        case #selector(showConnectionListHistory(_:)):
+            return isKey && viewModel.historyConnectionID != nil
         case #selector(sortConnectionList(_:)):
             let mode = (menuItem.representedObject as? String).flatMap(LibrarySortMode.init(rawValue:))
             menuItem.state = mode == viewModel.sortMode ? .on : .off

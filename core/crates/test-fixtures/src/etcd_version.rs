@@ -44,11 +44,15 @@ mod tests {
 
     #[test]
     fn each_version_pins_the_image_of_its_release() {
-        crate::server_version::tests::check_releases::<EtcdVersion>("bitnami/etcd");
+        crate::server_version::tests::check_releases::<EtcdVersion>("quay.io/coreos/etcd");
         for &version in EtcdVersion::ALL {
             let (major, minor) = version.reported();
-            assert_eq!(version.image().tag, format!("{major}.{minor}"));
-            assert_eq!(version.name(), version.image().tag);
+            assert_eq!(version.name(), format!("{major}.{minor}"));
+            assert!(
+                version.image().tag.starts_with(&format!("v{major}.{minor}.")),
+                "{version:?} pins {}",
+                version.image().tag
+            );
         }
         assert_eq!(EtcdVersion::default().image(), FixtureImage::ETCD);
     }

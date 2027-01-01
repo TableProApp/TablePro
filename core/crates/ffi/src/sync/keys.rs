@@ -12,8 +12,8 @@ use tablepro_sync::SyncError;
 use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
-    ReviewedMember, ShownAs, TeamFlows, TeamKeys, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
+    Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, Fingerprint, LockCause, RemovalReview,
+    ResetFlows, ReviewedMember, ShownAs, TeamFlows, TeamKeys, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
 };
 use tablepro_sync::keys::KeyService;
 use tablepro_sync_host::engines::ServiceEngine;

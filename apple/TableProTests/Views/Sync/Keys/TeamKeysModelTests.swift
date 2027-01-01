@@ -311,6 +311,45 @@ struct TeamKeysModelTests {
         #expect(service.calls == [.rotate(team: F.teamID, remove: [F.bo])])
     }
 
+    @Test("Comparing for the newest key settles the words and confirms nobody, for a listed person and one who left", arguments: [
+        (true, false), (true, true), (false, false), (false, true),
+    ])
+    func comparesForTheNewestKey(isListed: Bool, wordsDiffer: Bool) async {
+        let bo = F.member(F.bo, name: "Bo", role: .editor, status: wordsDiffer ? .wordsDiffer : .alert)
+        let wait = F.wait(for: F.bo, name: "Bo", wordsDiffer: wordsDiffer)
+        service.update { $0.snapshot = F.snapshot(members: isListed ? [bo] : [], newestKeyWait: wait) }
+        let model = model(role: .owner)
+        await model.load()
+
+        model.compareForNewestKey()
+
+        var member = isListed ? bo : F.member(F.bo, name: "Bo", status: bo.status)
+        member.absence = isListed ? nil : .team
+        #expect(model.sheet == (wordsDiffer ? .confirm(member) : .keyChange(member)))
+        #expect(model.mustCompare(F.bo))
+        #expect(!model.mustCompare(F.ana))
+        #expect(!model.sharesKey(with: member))
+
+        if wordsDiffer {
+            await model.confirm(member, shown: shown)
+            #expect(service.calls == [.wordsMatch(account: F.bo, ik: "their-ik", shownAs: member.shownAs)])
+        } else {
+            await model.acceptKeyChange(member, offeredIk: "new-ik", compared: true)
+            #expect(service.calls == [.accept(account: F.bo, offeredIk: "new-ik", compared: true)])
+        }
+    }
+
+    @Test("Nobody is said to have left before this Mac read who is in the team")
+    func unreadTeamSaysNobodyLeft() async {
+        service.update { $0.snapshot = F.snapshot(members: [], rosterKnown: false, newestKeyWait: F.wait(for: F.bo, name: "Bo")) }
+        let model = model()
+        await model.load()
+
+        model.compareForNewestKey()
+
+        #expect(model.sheet == .keyChange(F.member(F.bo, name: "Bo", status: .alert)))
+    }
+
     @Test("A notice's action opens the sheet it asks for")
     func noticeActionsOpenSheets() async {
         let model = model()

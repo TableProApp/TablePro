@@ -58,6 +58,7 @@ internal final class TeamEncryptionModel: ObservableObject {
     let conflicts: TeamLibraryConflictsModel
 
     @Published private(set) var status: TeamEncryptionStatus
+    @Published private(set) var isPaused = false
     @Published private(set) var check: TeamEncryptionCheck?
     @Published private(set) var checkFailure: CheckFailure?
     @Published private(set) var isChecking = false
@@ -105,6 +106,11 @@ internal final class TeamEncryptionModel: ObservableObject {
                 Task { @MainActor [weak self] in await self?.followStatus() }
             }
             .store(in: &observers)
+        library.$vaultScopes
+            .map { scopes in scopes.contains { $0.id == team.id && $0.isPaused } }
+            .removeDuplicates()
+            .sink { [weak self] in self?.isPaused = $0 }
+            .store(in: &observers)
         library.engineChanges
             .sink { [weak self] in
                 Task { @MainActor [weak self] in await self?.loadProgress() }
@@ -122,7 +128,7 @@ internal final class TeamEncryptionModel: ObservableObject {
     }
 
     var canTurnOn: Bool {
-        guard isOwner else { return false }
+        guard isOwner, !isPaused else { return false }
         switch status.state {
         case .off, .undone: return true
         case .unavailable, .sealing, .sealed, .serverTooOld, nil: return false

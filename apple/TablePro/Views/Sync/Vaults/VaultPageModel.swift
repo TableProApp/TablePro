@@ -66,6 +66,7 @@ internal final class VaultPageModel: ObservableObject {
     // The Owner the note asks this person to compare, while that sheet is open.
     private var ownerAsked: VaultPersonInfo?
     private var generation = 0
+    private var keyGeneration = 0
 
     init(
         vaultID: String,
@@ -123,6 +124,12 @@ internal final class VaultPageModel: ObservableObject {
 
     var owner: VaultPersonInfo? { vault?.people.first { $0.role == .owner }?.person }
 
+    // This device knows they have keys, so a server that says they never set any up is wrong.
+    func waitsForKeys(of account: String) -> Bool {
+        guard case .starting(.ownerKeys(let owner))? = keyState else { return false }
+        return owner.account == account
+    }
+
     // A first vault's roles are the ones people have in the team, which change on the web.
     func canChangeRole(of member: VaultMemberInfo) -> Bool {
         takesChanges && vault?.isFirst == false && member.hasSeat && member.role != .owner && !member.person.isSelf
@@ -139,9 +146,18 @@ internal final class VaultPageModel: ObservableObject {
         return vaults.people(of: team.id).filter { !inIt.contains($0.person.account) }
     }
 
+    // Once the plan ended no key is made. Confirming someone and changing a key protect what is there, so they stay.
     var note: VaultKeyNote? {
+        guard var note = keyNote else { return nil }
+        if isPaused, note.action == .start || note.action == .createTeamKeys {
+            note.action = nil
+        }
+        return note
+    }
+
+    private var keyNote: VaultKeyNote? {
         guard let vault, vault.role != nil, hasSeat else { return nil }
-        let reader = VaultKeyReader(vaultName: title, role: vault.role, owner: owner)
+        let reader = VaultKeyReader(vaultName: title, role: vault.role, owner: owner, absence: waitsForWordsOf.flatMap { absence(of: $0) })
         let status = keys?.status
         guard let keyState else {
             return vault.isFirst ? status.flatMap { VaultText.note($0, for: reader, firstVaultOf: team.name) } : nil
@@ -152,21 +168,92 @@ internal final class VaultPageModel: ObservableObject {
         case .held:
             // Changes that wait are news to everyone in it, and come before what only holds up whoever is added.
             switch status {
-            case .rotationDue?, .rotationWaits?, .updateNeeded?:
+            case .rotationDue?, .rotationWaits?, .updateNeeded?, .newestKeyWaits?:
                 return status.flatMap { VaultText.note($0, for: reader, firstVaultOf: nil) }
             default:
-                return VaultText.note(keyState, for: reader)
+                return VaultText.note(keyState, for: reader) ?? ownerNote
             }
         default:
             return VaultText.note(keyState, for: reader)
         }
     }
 
+    // For someone who has the vault's key: while the Owner doesn't, it can go with the people who do (core ADR 0160).
+    private var ownerNote: VaultKeyNote? {
+        guard let keys, let snapshot = keys.snapshot, snapshot.holder, snapshot.holdersKnown else { return nil }
+        guard let owner else { return VaultText.unlistedOwnerNote }
+        guard !owner.isSelf, let member = snapshot.member(owner.account), !member.isHolder else { return nil }
+        let compares = keys.canWrapCurrentVersion && member.status != .noKeys && member.status != .updateNeeded
+        return VaultText.ownerCantOpenNote(owner, action: compares ? .compare(owner, keysChanged: member.status == .alert) : nil)
+    }
+
+    private var waitsForWordsOf: VaultPersonInfo? {
+        switch keyState {
+        case .keysChanged(let person), .wordsDiffer(let person),
+             .unconfirmed(.settleAlert(let person)), .refused(.settleAlert(let person)):
+            return person
+        case .held(let newcomers):
+            if let newest = keys?.snapshot?.newestKeyWait { return newest.person }
+            guard case .settleAlert(let person)? = newcomers else { return nil }
+            return person
+        default:
+            return keys?.snapshot?.newestKeyWait?.person
+        }
+    }
+
+    // Nil for whoever is still in the vault. The Owner opens every vault, listed or not.
+    func absence(of person: VaultPersonInfo) -> TeamAbsence? {
+        guard let vault, !person.isSelf, !vault.people.contains(where: { $0.person.account == person.account }) else { return nil }
+        guard let found = vaults.people(of: team.id).first(where: { $0.person.account == person.account }) else {
+            return knowsPeople ? .team : .vault
+        }
+        return found.role == .owner ? nil : .vault
+    }
+
+    func askToCompare(_ person: VaultPersonInfo, keysChanged: Bool) async {
+        guard let keys else { return }
+        // Read at the click: the key can wait for something else by the time the sheet opens.
+        let asks = isOwnerToCompare(person.account)
+        guard let absence = absence(of: person) else {
+            let member = keys.snapshot?.member(person.account) ?? memberKeys(of: person, status: .awaitingConfirmation)
+            let isChange = member.status == .alert || (keysChanged && member.status != .wordsDiffer)
+            // Under the name the words are compared for, which is the one the core keeps.
+            ownerAsked = asks ? VaultPersonInfo(account: member.account, name: member.name, email: member.email, isSelf: false) : nil
+            keys.sheet = isChange ? .keyChange(member) : .confirm(member)
+            return
+        }
+        // No list has their status any more, and only the core knows whether other keys are on offer. The sheet meets the
+        // same failure and says it.
+        var isChange = keysChanged
+        if !isChange {
+            isChange = (try? await keys.service.accountKeyChange(account: person.account, shownAs: person.shownAs)) != nil
+        }
+        guard keys === self.keys, keys.sheet == nil else { return }
+        var member = memberKeys(of: person, status: isChange ? .alert : .wordsDiffer)
+        member.absence = absence
+        // The sheet says that comparing gives them no key.
+        ownerAsked = nil
+        keys.sheet = isChange ? .keyChange(member) : .confirm(member)
+    }
+
+    // The team's keys can come after the vault's list, and the words are read by account.
+    private func memberKeys(of person: VaultPersonInfo, status: MemberKeyStatusTag) -> TeamMemberKeys {
+        TeamMemberKeys(
+            account: person.account,
+            name: person.name,
+            email: person.email,
+            isYou: person.isSelf,
+            role: vault?.people.first { $0.person.account == person.account }?.role ?? .member,
+            status: status,
+            isHolder: false
+        )
+    }
+
     // The vault's key hangs on this person's new keys, so they are compared, never only accepted.
     func mustCompare(_ account: String) -> Bool {
         switch keyState {
         case .keysChanged(let person), .starting(.ownerKeysChanged(let person)): person.account == account
-        default: false
+        default: keys?.mustCompare(account) == true
         }
     }
 
@@ -195,13 +282,20 @@ internal final class VaultPageModel: ObservableObject {
             loadFailure = VaultText.failure(error)
         }
         hasLoaded = true
+        await loadKey()
+    }
+
+    // Apart from the list, which asks the server, so a comparison made offline shows at once.
+    private func loadKey() async {
         guard let vault, vault.role != nil else { return }
+        keyGeneration += 1
+        let current = keyGeneration
         do {
             let state = try await service.vaultKey(vault: vaultID)
-            guard current == generation else { return }
+            guard current == keyGeneration else { return }
             keyState = state
         } catch {
-            guard current == generation else { return }
+            guard current == keyGeneration else { return }
             Self.logger.error("Could not read a vault's key: \(error.publicLogShape, privacy: .public)")
             loadFailure = VaultText.failure(error)
         }
@@ -228,9 +322,14 @@ internal final class VaultPageModel: ObservableObject {
         self.title = title
         guard isNew else { return }
         keys = found.role.map { role in
-            makeKeys(TeamKeysTeam(id: found.id, name: title, role: role, vaultOf: team.name))
+            let keys = makeKeys(TeamKeysTeam(id: found.id, name: title, role: role, vaultOf: team.name))
+            keys.reload = { [weak self] in await self?.loadKey() }
+            return keys
         }
-        if found.role == nil { keyState = nil }
+        if found.role == nil {
+            keyGeneration += 1
+            keyState = nil
+        }
     }
 
     // MARK: - Changing
@@ -238,7 +337,11 @@ internal final class VaultPageModel: ObservableObject {
     func rename() async {
         guard canRename, vault != nil else { return }
         let typed = trimmedName
-        let renamed = await perform(.renaming, failureTitle: String(format: String(localized: "Couldn't Rename “%@”"), title)) { [service, vaultID] in
+        let renamed = await perform(
+            .renaming,
+            failureTitle: String(format: String(localized: "Couldn't Rename “%@”"), title),
+            naming: true
+        ) { [service, vaultID] in
             try await service.renameVault(vault: vaultID, name: typed)
         }
         // The server drops what a name can't hold, so the list's own spelling shows.
@@ -355,12 +458,12 @@ internal final class VaultPageModel: ObservableObject {
     }
 
     // Only the note says who owns the vault, so words compared from anywhere else don't start its key (core ADR 0160).
-    func noteComparison(of account: String) {
+    private func isOwnerToCompare(_ account: String) -> Bool {
         switch keyState {
         case .starting(.compareOwner(let owner)), .starting(.ownerKeysChanged(let owner)), .starting(.ownerWordsDiffer(let owner)):
-            ownerAsked = owner.account == account ? owner : nil
+            owner.account == account
         default:
-            ownerAsked = nil
+            false
         }
     }
 
@@ -369,6 +472,8 @@ internal final class VaultPageModel: ObservableObject {
     func wordsMatched(_ account: String) async {
         guard let asked = ownerAsked, asked.account == account else { return }
         ownerAsked = nil
+        // An ended plan makes no key.
+        guard !isPaused else { return }
         // Whom the person just compared, since the list may name another Owner by now.
         await startKey(owner: asked)
     }
@@ -398,6 +503,7 @@ internal final class VaultPageModel: ObservableObject {
         _ work: Work,
         failureTitle: String,
         person: String? = nil,
+        naming: Bool = false,
         _ call: () async throws -> Void
     ) async -> Bool {
         guard self.work == nil else { return false }
@@ -408,14 +514,14 @@ internal final class VaultPageModel: ObservableObject {
             try await call()
             succeeded = true
         } catch {
-            show(error, title: failureTitle, person: person)
+            show(error, title: failureTitle, person: person, naming: naming)
         }
         await load()
         return succeeded
     }
 
-    private func show(_ error: any Error, title: String, person: String? = nil) {
-        guard let message = VaultText.failure(error, person: person) else { return }
+    private func show(_ error: any Error, title: String, person: String? = nil, naming: Bool = false) {
+        guard let message = VaultText.failure(error, person: person, naming: naming) else { return }
         failure = AccountActionFailure(title: title, message: message)
     }
 }

@@ -317,6 +317,25 @@ public sealed partial class ObjectSidebar
                 async () => await _commands.ImportSqlFileAsync(asDatabase ? schema : null).ConfigureAwait(true)));
         }
 
+        if (session.Layout == DatabaseLayout.OneDatabase)
+        {
+            if (_commands.CanBackUpDatabase)
+            {
+                items.Add(ObjectMenuItem(
+                    "ObjectMenuBackUpDatabase",
+                    Symbol.Save,
+                    async () => await _commands.BackUpDatabaseAsync().ConfigureAwait(true)));
+            }
+
+            if (_commands.CanRestoreDatabase)
+            {
+                items.Add(ObjectMenuItem(
+                    "ObjectMenuRestoreDatabase",
+                    Symbol.OpenFile,
+                    async () => await _commands.RestoreDatabaseAsync().ConfigureAwait(true)));
+            }
+        }
+
         if (items.Count > 0 && menu.Items.Count > 0)
         {
             menu.Items.Add(new MenuFlyoutSeparator());

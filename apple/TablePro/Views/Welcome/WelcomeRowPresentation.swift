@@ -11,7 +11,7 @@ internal enum WelcomeRowModel: Equatable {
     case section(title: String)
     case teamLibrarySection(title: String)
     // The library's sync status sits on one header, the first vault's.
-    case vaultSection(title: String, isEmpty: Bool, showsStatus: Bool)
+    case vaultSection(id: String, title: String, isEmpty: Bool, showsStatus: Bool)
     case group(WelcomeGroupRowModel)
     case connection(WelcomeConnectionRowModel)
     case empty
