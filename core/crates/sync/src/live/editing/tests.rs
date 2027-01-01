@@ -848,7 +848,8 @@ async fn a_batch_under_a_key_this_device_has_not_yet_waits_for_it() {
     until(|| {
         mine.take();
         theirs.take();
-        mine.phase() == LivePhase::WaitingForKey
+        // The mark under the new key, and the typing.
+        mine.phase() == LivePhase::WaitingForKey && world.server.batches() == 2
     })
     .await;
     assert_eq!(mine.text(), SAVED);
