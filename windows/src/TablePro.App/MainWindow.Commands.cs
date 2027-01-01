@@ -65,6 +65,8 @@ public sealed partial class MainWindow
         MenuNewTable.IsEnabled = workspace?.CanCreateTable ?? false;
         MenuExportDatabase.IsEnabled = workspace?.CanExportDatabase ?? false;
         MenuImportSqlFile.IsEnabled = workspace?.CanImportSqlFile ?? false;
+        MenuBackUpDatabase.IsEnabled = workspace?.CanBackUpDatabase ?? false;
+        MenuRestoreDatabase.IsEnabled = workspace?.CanRestoreDatabase ?? false;
         MenuProcesses.IsEnabled = workspace?.CanShowProcesses ?? false;
         MenuERDiagram.IsEnabled = workspace is not null;
         MenuServerSettings.IsEnabled = workspace?.CanShowServerSettings ?? false;
@@ -197,6 +199,22 @@ public sealed partial class MainWindow
         if (Workspace is { } workspace)
         {
             await workspace.ImportSqlFileAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async void OnBackUpDatabase(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.BackUpDatabaseAsync().ConfigureAwait(true);
+        }
+    }
+
+    private async void OnRestoreDatabase(object sender, RoutedEventArgs e)
+    {
+        if (Workspace is { } workspace)
+        {
+            await workspace.RestoreDatabaseAsync().ConfigureAwait(true);
         }
     }
 

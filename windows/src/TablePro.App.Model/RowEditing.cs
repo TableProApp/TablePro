@@ -20,6 +20,9 @@ public interface IRowEditView
     // The grid's open editor keeps its text first; false when the text was refused and the editor stays open.
     bool CommitOpenEdit();
 
+    // A confirmed Discard drops what is still typed and not kept, a refused value included.
+    void DiscardOpenEdit();
+
     void FocusRow(int row);
 
     Task<bool> ConfirmDiscardAsync();

@@ -77,10 +77,10 @@ public sealed partial class ActivityBar : UserControl
         ExportProgress.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
         ExportProgress.IsIndeterminate = true;
         CancelExportButton.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-        // A closed InfoBar keeps its margin, so the bar is collapsed while it is closed.
-        ExportBar.Visibility = Visibility.Visible;
         // Narrator reads an InfoBar when it opens, not when its text changes.
         ExportBar.IsOpen = false;
+        // A closed InfoBar keeps its margin, so OnClosed collapses the bar, also for the close just above.
+        ExportBar.Visibility = Visibility.Visible;
         ExportBar.IsOpen = true;
     }
 
