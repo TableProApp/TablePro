@@ -173,3 +173,4 @@ The Status line of each page says what later decisions changed.
 | [0167](0167-a-lost-team-leaves-only-what-it-never-took.md) | A lost team leaves only what it never took |
 | [0168](0168-a-connection-opens-by-the-fields-the-mac-reads.md) | A connection opens by the driver fields the Mac reads, and never with less TLS than the Mac uses |
 | [0169](0169-every-driver-checks-a-server-with-the-core-s-verifier.md) | Every driver checks a server with the core's verifier |
+| [0170](0170-signing-keys-leave-aws-kms-for-encrypted-files.md) | The signing keys leave AWS KMS for encrypted files |

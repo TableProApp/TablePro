@@ -1,6 +1,6 @@
 # 0050: A self-hosted license renewal is requested by tablepro.app and signed by the operator
 
-- **Status**: Accepted; amends 0044 and 0045; supersedes the monthly grace of 0046
+- **Status**: Accepted; amends 0044 and 0045; supersedes the monthly grace of 0046; signing with KMS replaced by 0170
 - **Date**: 2026-11-25
 
 ## Context

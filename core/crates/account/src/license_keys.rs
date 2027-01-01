@@ -4,16 +4,15 @@ use jsonwebtoken::DecodingKey;
 
 use crate::entitlement_keys::{KeyError, keyed};
 
-// (kid, RFC 8037 `x`) of the license keys, current then next: the public halves of the two KMS keys (core ADR 0044,
-// Key custody).
+// (kid, RFC 8037 `x`) of the license keys, the one that signs then its reserve, both offline (core ADR 0170).
 const RELEASE_KEYS: &[(&str, &str)] = &[
     (
-        "Yo4CIBJnxzUMSLPnsLId8ngVVe5xuZgHkOU9Z-Hgo04",
-        "__t-FmLQg_hoUWy8BaTMFcGFXKdGx6uF86uOGjDBS50",
+        "@license_a_kid@",
+        "@license_a_x@",
     ),
     (
-        "J5yCP_8iTKHyXvyYQ9y4-D2-Z_U4hbtGDvwkfzv57R0",
-        "q49wrIFwrmKMUdrOs97eKDM-hH81zVr7zCQskAZZL-w",
+        "@license_b_kid@",
+        "@license_b_x@",
     ),
 ];
 // kids no build trusts any more, shipped with updates.
@@ -85,7 +84,7 @@ mod tests {
     fn each_release_kid_is_the_rfc_7638_thumbprint_of_its_key_and_none_is_revoked() {
         let keys = LicenseKeys::release();
 
-        assert_eq!(RELEASE_KEYS.len(), 2, "a build carries the current and the next key");
+        assert_eq!(RELEASE_KEYS.len(), 2, "a build carries the signing key and its reserve");
         for (kid, x) in RELEASE_KEYS {
             assert_eq!(thumbprint(x), *kid, "{x}");
             assert!(!REVOKED_KIDS.contains(kid), "{kid}");
