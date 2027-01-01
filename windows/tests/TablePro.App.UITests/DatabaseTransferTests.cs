@@ -87,9 +87,9 @@ public sealed partial class ShellTests
         var stored = app.WaitForCell(grid, 0, 1, value => value.Length > 0);
 
         OpenDatabaseMenuItem(app, "MenuBackUpDatabase", () => FileDialog(app) is not null);
-        var written = Path.Combine(app.DataFolder, "copy.db");
+        var written = Path.Combine(app.DataFolder, "copy.sqlite");
         SaveInFileDialog(app, app.Window, written);
-        app.FindByName("Backed up to copy.db", app.Find("ExportBar"));
+        app.FindByName("Backed up to copy.sqlite", app.Find("ExportBar"));
         // A backup renamed to a suffix that isn't SQLite's is still one.
         var backup = Path.Combine(app.DataFolder, "copy.bak");
         File.Move(written, backup);

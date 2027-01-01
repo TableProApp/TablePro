@@ -54,6 +54,7 @@ public sealed partial class ShellTests
             AppSession.Wait,
             throwOnTimeout: false).Success);
 
+        app.FindByName("Imported 2 rows into Genre.", app.Find("ExportBar"));
         app.Click(app.FindByName("Genre", tree), () => app.TryFind("TableStatus") is not null);
         var status = app.Find("TableStatus");
         // The tab can read its page before the import's rows land, so it reads it again until they show.
