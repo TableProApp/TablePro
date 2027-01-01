@@ -1,15 +1,14 @@
 // core.yml runs these on Windows and macOS too, whose own verifiers check Verify Identity there.
 
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair,
     SerialNumber, date_time_ymd,
 };
+use rustls::OtherError;
 use rustls::crypto::aws_lc_rs;
-use rustls::{Error, OtherError};
 use tablepro_core::{TlsConfig, TlsFailure, TlsMode};
 
 use super::*;
@@ -211,6 +210,37 @@ impl ServerCertVerifier for Refuses {
     }
 }
 
+fn refused_as_authority() -> Error {
+    CertificateError::Other(OtherError(Arc::new(webpki::Error::CaUsedAsEndEntity))).into()
+}
+
+// A platform's own verifier may take the other certificate as signed by the chosen authority. Here only the bytes count.
+#[test]
+fn the_wrapper_takes_no_certificate_for_its_subject_and_key() {
+    let key = key();
+    let other = self_signed(
+        &key,
+        &Issue {
+            serial: 2,
+            ..SERVER_CERTIFICATE
+        },
+    );
+    let refused = ChosenCertificateVerifier::new(
+        Arc::new(Refuses(refused_as_authority())),
+        vec![self_signed(&key, &SERVER_CERTIFICATE).der().clone()],
+        NameCheck::Skipped,
+    )
+    .verify_server_cert(
+        other.der(),
+        &[],
+        &ServerName::try_from(SERVER).unwrap(),
+        &[],
+        at(IN_2026),
+    );
+
+    assert_eq!(refused.unwrap_err().to_string(), refused_as_authority().to_string());
+}
+
 // The dates here don't rest on webpki having read them before the mark.
 #[test]
 fn only_the_authority_refusal_is_replaced_and_the_dates_are_read_again() {
@@ -230,18 +260,13 @@ fn only_the_authority_refusal_is_replaced_and_the_dates_are_read_again() {
         )
         .map(|_| ())
     };
-    let authority = || {
-        let error = OtherError(Arc::new(webpki::Error::CaUsedAsEndEntity));
-        Error::from(CertificateError::Other(error))
-    };
-
-    assert_eq!(outcome(authority(), IN_2026), Ok(()));
+    assert_eq!(outcome(refused_as_authority(), IN_2026), Ok(()));
     assert!(matches!(
-        outcome(authority(), IN_2027),
+        outcome(refused_as_authority(), IN_2027),
         Err(Error::InvalidCertificate(CertificateError::ExpiredContext { .. }))
     ));
     assert!(matches!(
-        outcome(authority(), 0),
+        outcome(refused_as_authority(), 0),
         Err(Error::InvalidCertificate(CertificateError::NotValidYetContext { .. }))
     ));
     for other in [
