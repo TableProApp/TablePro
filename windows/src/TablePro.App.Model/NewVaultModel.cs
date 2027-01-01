@@ -83,6 +83,9 @@ public sealed class NewVaultModel
     // The core starts no key for an owner nobody here can name.
     public bool KnowsOwner => Owner is { } owner && (owner.IsSelf || VaultPeople.NameOf(owner) is not null);
 
+    // The list was read and names no owner, so only reading it again can help. An unread list has its own way to do that.
+    public bool MissesOwner => Made is null && KnowsPeople && !KnowsOwner;
+
     // The people picked are the other team's.
     public void Pick(VaultTeam team)
     {

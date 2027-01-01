@@ -113,6 +113,25 @@ public sealed class NewVaultTests
     }
 
     [Fact]
+    public async Task AListThatNamesNoOwnerCanBeReadAgain()
+    {
+        _calls.Vaults = List() with { TeamPeople = null };
+        var model = Model();
+        model.Name = "Production";
+        Assert.False(model.MissesOwner);
+
+        _calls.Vaults = List() with { TeamPeople = [new TeamPerson(Ben, TeamRole.Editor, true)] };
+        await model.ReadPeopleAsync();
+        Assert.True(model.MissesOwner);
+        Assert.False(model.CanCreate);
+
+        _calls.Vaults = List();
+        await model.ReadPeopleAsync();
+        Assert.False(model.MissesOwner);
+        Assert.True(model.CanCreate);
+    }
+
+    [Fact]
     public async Task AnOwnerWithoutANameIsNotKnown()
     {
         static TeamVaultList OwnedBy(VaultPerson owner) =>
