@@ -593,6 +593,7 @@ mod tests {
     fn a_date_the_engine_would_move_names_the_row_and_the_cell() {
         let mut columns = vec![int_column("born")];
         columns[0].info.column_type.kind = ColumnKind::Date;
+        columns[0].info.column_type.dynamic_storage = false;
         let dialect = TestDialect::default().holding_dates_from(1970);
         let read = |text: &str| super::row_to_cells(&[text.to_owned()], &[Some(0)], &columns, &options(), 3, &dialect);
 

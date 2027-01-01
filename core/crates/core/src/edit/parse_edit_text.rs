@@ -39,22 +39,20 @@ pub fn parse_edit_text_with(
     let accepts_empty = column.column_type.kind.accepts_empty_string();
     let empty = input.is_empty() || (!accepts_empty && input.trim().is_empty());
     if !empty {
-        let value = if let Some(array) = array {
+        if let Some(array) = array {
             let kept = read.filter(|read| {
                 matches!(edit_text_with(read, &column.column_type, dialect), EditText::Editable(text) if text == input)
             });
-            if let Some(read) = kept {
-                return Ok(CellInput::Value(read.clone()));
-            }
-            parse_array(input, &column.column_type, array)?
-        } else if let Some(value) = read.and_then(|read| parse_as_read(input, read, &column.column_type)) {
-            return Ok(CellInput::Value(value));
-        } else {
-            parse_literal_text(input, &column.column_type)?
-        };
-        if let Some(dialect) = dialect {
-            dialect.refuse_misfit(&value, &column.column_type)?;
+            return match kept {
+                Some(read) => Ok(CellInput::Value(read.clone())),
+                None => parse_array(input, &column.column_type, array, dialect).map(CellInput::Value),
+            };
         }
+        if let Some(value) = read.and_then(|read| parse_as_read(input, read, &column.column_type)) {
+            return Ok(CellInput::Value(value));
+        }
+        let value = parse_literal_text(input, &column.column_type)?;
+        refuse_misfit(&value, &column.column_type, dialect)?;
         return Ok(CellInput::Value(value));
     }
     match empty_input_meaning(column, context) {
@@ -65,14 +63,26 @@ pub fn parse_edit_text_with(
     }
 }
 
-fn parse_array(input: &str, column: &ColumnType, array: &dyn ArrayTextDialect) -> Result<Value, EditParseError> {
+fn refuse_misfit(value: &Value, column: &ColumnType, dialect: Option<&dyn SqlDialect>) -> Result<(), EditParseError> {
+    dialect.map_or(Ok(()), |dialect| dialect.refuse_misfit(value, column))
+}
+
+fn parse_array(
+    input: &str,
+    column: &ColumnType,
+    array: &dyn ArrayTextDialect,
+    dialect: Option<&dyn SqlDialect>,
+) -> Result<Value, EditParseError> {
     let Some(copied @ Value::Array(elements)) = &array_from_json(input, column) else {
-        return array.read_array(input, column);
+        let read = array.read_array(input, column)?;
+        refuse_misfit(&read, column, dialect)?;
+        return Ok(read);
     };
     let text = array
         .format_array(elements, column)
         .map_err(|_| EditParseError::NotEditable(ReadOnlyReason::Composite))?;
-    array.read_array(&text, column)?;
+    // A copy can hold a date as text, so the check takes what the text reads as.
+    refuse_misfit(&array.read_array(&text, column)?, column, dialect)?;
     Ok(copied.clone())
 }
 
