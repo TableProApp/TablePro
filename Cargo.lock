@@ -8415,6 +8415,7 @@ dependencies = [
  "tablepro-net",
  "tokio",
  "tokio-util",
+ "tracing",
 ]
 
 [[package]]

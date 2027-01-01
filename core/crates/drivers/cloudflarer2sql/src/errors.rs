@@ -7,8 +7,8 @@ use crate::wire::ApiError;
 
 /// The Cloudflare account scopes an R2 SQL token needs, named in the
 /// hint when the token is refused.
-const TOKEN_SCOPES: &str =
-    "The API token needs the R2 SQL, R2 Data Catalog and R2 Storage permissions for this account.";
+const TOKEN_SCOPES: &str = "The API token needs the Basin SQL (formerly R2 SQL), Basin Catalog \
+     (formerly R2 Data Catalog) and R2 Storage permissions for this account.";
 
 /// A refusal the API sent as a decoded envelope: 401 and 403 are the
 /// token's, everything else is the server's own answer.
