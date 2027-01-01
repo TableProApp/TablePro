@@ -112,7 +112,7 @@ enum KafkaConnectionField {
                 section: .connection
             ),
             ConnectionField(
-                id: securityProtocol,
+                id: KafkaSecurityProtocol.fieldID,
                 label: String(localized: "Security Protocol"),
                 required: true,
                 defaultValue: KafkaSecurityProtocol.plaintext.rawValue,

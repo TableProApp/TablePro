@@ -195,7 +195,8 @@ public sealed class VaultPageModel
                 case VaultKey.Stopped:
                     return VaultKeyNotes.Of(keys, reader, null) ?? VaultKeyNotes.Of(Key, reader);
                 // Changes that wait are news to everyone in it, and come before what only holds up whoever is added.
-                case VaultKey.Held when keys.Status is TeamKeyStatus.RotationDue or TeamKeyStatus.UpdateNeeded:
+                case VaultKey.Held when keys.Status
+                    is TeamKeyStatus.RotationDue or TeamKeyStatus.UpdateNeeded or TeamKeyStatus.NewestWaits:
                     return VaultKeyNotes.Of(keys, reader, null);
                 default:
                     return VaultKeyNotes.Of(Key, reader);
@@ -208,7 +209,7 @@ public sealed class VaultPageModel
     {
         VaultKey.KeysChanged changed => changed.Person.Account == account,
         VaultKey.Starting { Wait: VaultKeyWait.OwnerKeysChanged changed } => changed.Owner.Account == account,
-        _ => false,
+        _ => Keys?.MustCompare(account) == true,
     };
 
     // The member a key dialog compares, null once they are out of the vault.

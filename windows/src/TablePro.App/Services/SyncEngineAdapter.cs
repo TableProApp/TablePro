@@ -239,6 +239,20 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
     public Task<VaultKey> RequestVaultKeyAsync(string vault, VaultPerson? owner) =>
         sync.RequestVaultKeyAsync(vault, owner);
 
+    public Task<ItemHistoryAccess> GetItemHistoryAccessAsync(string vault) => sync.GetItemHistoryAccessAsync(vault);
+
+    public Task<ItemHistory> GetItemVersionsAsync(string vault, TeamItemRef item) => sync.GetItemVersionsAsync(vault, item);
+
+    public Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest) =>
+        sync.RestoreItemVersionAsync(vault, item, digest);
+
+    public Task ClearItemHistoryAsync(string vault, TeamItemRef item) => sync.ClearItemHistoryAsync(vault, item);
+
+    public Task ClearVaultHistoryAsync(string vault) => sync.ClearVaultHistoryAsync(vault);
+
+    public Task<IReadOnlyList<DeletedVaultItem>> GetDeletedVaultItemsAsync(string vault) =>
+        sync.GetDeletedVaultItemsAsync(vault);
+
     public Task<TeamEncryptionReadiness> GetTeamEncryptionReadinessAsync(TeamLibraryOwner owner, string teamId) =>
         sync.GetTeamEncryptionReadinessAsync(owner, teamId);
 

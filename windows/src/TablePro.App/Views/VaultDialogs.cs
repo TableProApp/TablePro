@@ -27,7 +27,7 @@ internal static class VaultDialogs
         dialog.IsPrimaryButtonEnabled = false;
         var editor = new VaultPeopleEditor(
             draft,
-            TeamText.Team(model.Team.Name),
+            () => TeamText.Team(model.Team.Name),
             () => (model.Candidates, model.KnowsPeople),
             model.LoadAsync);
         editor.Edited += (_, _) => dialog.IsPrimaryButtonEnabled = !editor.IsWorking && draft.Entries.Count > 0;
@@ -164,13 +164,13 @@ internal static class VaultDialogs
 internal sealed class VaultPeopleEditor
 {
     private readonly VaultDraft _draft;
-    private readonly string _team;
+    private readonly Func<string> _team;
     private readonly Func<(IReadOnlyList<TeamPerson> People, bool Known)> _candidates;
     private readonly Func<Task> _read;
 
     public VaultPeopleEditor(
         VaultDraft draft,
-        string team,
+        Func<string> team,
         Func<(IReadOnlyList<TeamPerson> People, bool Known)> candidates,
         Func<Task> read)
     {
@@ -204,6 +204,17 @@ internal sealed class VaultPeopleEditor
         }
     }
 
+    // The name can be typed meanwhile.
+    public async Task WhileReadingAsync(Func<Task> read)
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        await read().ConfigureAwait(true);
+        if (!IsWorking)
+        {
+            Show();
+        }
+    }
+
     public void Show()
     {
         Render();
@@ -217,10 +228,10 @@ internal sealed class VaultPeopleEditor
         Element.Children.Clear();
         foreach (var entry in _draft.Entries)
         {
-            AddRow(entry);
+            AddRow(entry, people);
         }
 
-        Element.Children.Add(AddButton(choices));
+        Element.Children.Add(AddButton(choices, people));
         if (IsWorking)
         {
             Element.Children.Add(KeyDialogs.Working(Strings.Get("VaultWorking")));
@@ -250,25 +261,28 @@ internal sealed class VaultPeopleEditor
         }
     }
 
-    private DropDownButton AddButton(IReadOnlyList<TeamPerson> choices)
+    private static string NameAmong(VaultPerson person, IReadOnlyList<TeamPerson> people) =>
+        VaultText.NameAmong(person, people.Select(each => each.Person));
+
+    private DropDownButton AddButton(IReadOnlyList<TeamPerson> choices, IReadOnlyList<TeamPerson> people)
     {
         var menu = new MenuFlyout();
-        void AddItem(string text, IReadOnlyList<TeamPerson> people)
+        void AddItem(string text, IReadOnlyList<TeamPerson> picked)
         {
             var item = new MenuFlyoutItem { Text = text };
             item.Click += (_, _) =>
             {
-                _draft.Add(people);
+                _draft.Add(picked);
                 Show();
             };
             menu.Items.Add(item);
         }
 
-        AddItem(Strings.Format("VaultAddEveryone", _team), choices);
+        AddItem(Strings.Format("VaultAddEveryone", _team()), choices);
         menu.Items.Add(new MenuFlyoutSeparator());
         foreach (var person in choices)
         {
-            AddItem(VaultText.Name(person.Person), [person]);
+            AddItem(NameAmong(person.Person, people), [person]);
         }
 
         var button = new DropDownButton
@@ -281,10 +295,10 @@ internal sealed class VaultPeopleEditor
         return button;
     }
 
-    private void AddRow(VaultDraftEntry entry)
+    private void AddRow(VaultDraftEntry entry, IReadOnlyList<TeamPerson> people)
     {
         var account = entry.Person.Account;
-        var name = VaultText.Name(entry.Person);
+        var name = NameAmong(entry.Person, people);
         var row = new Grid { ColumnSpacing = 8 };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

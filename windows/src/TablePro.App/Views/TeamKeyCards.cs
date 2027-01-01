@@ -90,7 +90,7 @@ internal sealed class TeamKeyCards(
         var who = device.IsSelf
             ? Strings.Get("TeamStoppedOwnDevice")
             : Strings.Format("TeamStoppedDevice", device.Name ?? device.Email ?? Strings.Get("KeysUnnamedTeammate"));
-        var action = device.CanReconfirm && model.Snapshot is { NeedsUpdate: false }
+        var action = model.CanConfirmAgain(device)
             ? button("TeamStoppedConfirm", "TeamConfirmAgain", () => RotateAsync(
                 model,
                 "TeamReconfirmTitle",

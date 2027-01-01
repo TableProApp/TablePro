@@ -475,6 +475,20 @@ public sealed class VaultPageTests
         Assert.Equal("VaultKey_RotationDue", page.Note?.Lines[0].Key);
     }
 
+    [Theory]
+    [InlineData(false, "VaultKey_KeysChanged")]
+    [InlineData(true, "VaultKey_WordsDiffer")]
+    public async Task AFirstVaultSaysWhoseWordsItsNewestKeyWaitsFor(bool wordsDiffer, string first)
+    {
+        _calls.VaultKey = null;
+        _calls.Keys = _calls.Keys! with { NextVersionWaitsFor = new NextVersionWait(Ben, wordsDiffer) };
+        var page = await OpenAsync(Vault(id: Team, name: "Everyone"));
+
+        Assert.Equal(first, page.Note?.Lines[0].Key);
+        Assert.Equal(new VaultKeyAct.CompareWords(Ben, KeysChanged: !wordsDiffer), page.Note?.Act);
+        Assert.True(page.MustCompare(Ben.Account));
+    }
+
     [Fact]
     public async Task AFirstVaultsKeyIsItsTeams()
     {

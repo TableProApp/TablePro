@@ -287,7 +287,6 @@ impl TeamFlows for KeyService {
 }
 
 impl KeyService {
-    // The team's version row and every version record, ring and wrap the key tables hold for it.
     // `held_team` refuses too. The person is told where to see what the key waits for.
     async fn check_by_hand(&self, team: TeamId) -> Result<(), SyncError> {
         match self.held_behind_key_change(team).await? {
@@ -296,6 +295,7 @@ impl KeyService {
         }
     }
 
+    // The team's version row and every version record, ring and wrap the key tables hold for it.
     pub(crate) async fn load_team(&self, txn: &mut dyn StateTxn, team: TeamId) -> Result<TeamBook, SyncError> {
         let scope = ScopeName::Team(team);
         let row = match txn.get(&RowKey::KeyVersion(scope, KeyPurpose::Team)).await? {
