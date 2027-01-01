@@ -72,7 +72,8 @@ pub struct ItemHistoryInfo {
     // The item as the vault has it. `team_library` has this computer's copy, which keeps the old value of one that waits
     // for approval or was refused here. None once the item is deleted.
     pub current: Option<TeamLibraryItemInfo>,
-    // This computer has an edit of the item that the vault doesn't have yet. A restore takes its place, so say so before it asks.
+    // This computer has an edit of the item that the vault doesn't have yet. A restore takes its place, so the app says so
+    // before it asks.
     pub unsent_edit: bool,
     // Newest first. `current` isn't one of them.
     pub versions: Vec<ItemVersionInfo>,

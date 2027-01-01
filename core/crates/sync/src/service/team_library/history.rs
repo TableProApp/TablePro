@@ -379,7 +379,9 @@ fn restored(
         return Err(TeamLibraryError::ItemGone);
     }
     let name = KindName::of(kind_of(kind));
-    if held.is_none() && view.review.contains(&name, &item.id) {
+    // One the person deleted here has open values too, but this device had it, and no review lists it.
+    let whole = view.held_back.iter().any(|held| held == item);
+    if held.is_none() && whole && view.review.contains(&name, &item.id) {
         return Err(TeamLibraryError::NeedsApproval);
     }
     let member = match kind {

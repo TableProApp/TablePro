@@ -815,6 +815,46 @@ async fn a_connection_this_device_never_took_is_decided_before_a_restore() {
     }
 }
 
+// The deletion can't go up yet, and the port is still in review. This device had the connection, so a restore brings it
+// back with the port it had, and the vault keeps its own.
+#[tokio::test]
+async fn a_connection_deleted_here_with_a_value_in_review_can_be_restored() {
+    for refused in [false, true] {
+        let world = shop_world().await;
+        owner_saves(&world, connection("Shop", MOVED, untouched())).await;
+        owner_saves(&world, connection("Shop 2", MOVED, untouched())).await;
+        not_taken(&world, refused).await;
+        world.editor.wire.cut_next_push();
+        let deleted = world
+            .editor
+            .sync
+            .remove_team_items(world.team, vec![shop()])
+            .await
+            .unwrap();
+        assert!(deleted.unsent > 0, "refused {refused}");
+        assert_eq!(held_here(&world.editor, &world), None);
+
+        world.editor.wire.cut_next_push();
+        let restored = restore_shop(&world, "Shop", MOVED).await;
+        for _ in 0..2 {
+            world.editor.pass().await;
+        }
+
+        assert!(restored.edits > 0, "refused {refused}");
+        assert_eq!(
+            vault_has(&world).await,
+            (json!("Shop"), json!(MOVED)),
+            "refused {refused}"
+        );
+        assert_eq!(
+            here(&world.editor, &world),
+            (json!("Shop"), json!(PORT)),
+            "refused {refused}"
+        );
+        assert_eq!(asks(&world.editor).await, usize::from(!refused), "refused {refused}");
+    }
+}
+
 // The vault already says what the version says, so nothing else shows that a restore drops the edit.
 #[tokio::test]
 async fn the_history_says_that_an_edit_here_has_not_gone_up() {
