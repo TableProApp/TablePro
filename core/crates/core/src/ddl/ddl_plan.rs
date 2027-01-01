@@ -119,13 +119,23 @@ impl DdlPlan {
 pub(crate) fn script<'a>(statements: impl IntoIterator<Item = &'a str>) -> String {
     statements
         .into_iter()
-        .map(|statement| match statement.ends_with(';') {
-            // A PL/SQL block ends with its own semicolon, and only a line with a slash ends it in a script.
-            true => format!("{statement}\n/"),
-            false => format!("{statement};"),
+        .map(|statement| match statement.lines().all(|line| line.starts_with("--")) {
+            true => statement.to_owned(),
+            false => ended(statement),
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+pub(super) fn ended(statement: &str) -> String {
+    let ends_in_comment = statement.lines().last().is_some_and(|line| line.contains("--"));
+    match statement.ends_with(';') {
+        // A PL/SQL block ends with its own semicolon, and only a line with a slash ends it in a script.
+        true => format!("{statement}\n/"),
+        // The text of a view as SQLite stored it can end in a comment, which would swallow the semicolon.
+        false if ends_in_comment => format!("{statement}\n;"),
+        false => format!("{statement};"),
+    }
 }
 
 #[cfg(test)]
@@ -143,6 +153,16 @@ mod tests {
         assert!(batch.foreign_keys.is_enforced());
         assert!(batch.steps.iter().all(|step| step.statement.params().is_empty()));
         assert_eq!(batch.steps[1].statement.sql(), "DROP INDEX i");
+    }
+
+    #[test]
+    fn a_comment_at_the_end_does_not_swallow_the_semicolon() {
+        let read = script(["CREATE VIEW v AS SELECT 1 -- one", "DROP INDEX i", "-- DROP TABLE t;"]);
+
+        assert_eq!(
+            read,
+            "CREATE VIEW v AS SELECT 1 -- one\n;\n\nDROP INDEX i;\n\n-- DROP TABLE t;"
+        );
     }
 
     #[test]
