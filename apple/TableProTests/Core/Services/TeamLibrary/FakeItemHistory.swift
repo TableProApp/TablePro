@@ -23,6 +23,8 @@ final class FakeItemHistory: @unchecked Sendable {
         var info = ItemHistoryInfo(current: nil, unsentEdit: false, versions: [])
         var deleted: [DeletedVaultItemInfo] = []
         var restoreAnswer = TeamPublishInfo(edits: 1, conflicts: 0, unsent: 0, problem: nil)
+        // What the server answers the versions with once a restore went out.
+        var versionsFailureAfterRestore: CoreError?
         // A failure per call name, thrown until it is cleared.
         var failures: [String: CoreError] = [:]
         // Thrown by the next clears, one each.
@@ -60,7 +62,10 @@ extension FakeTeamLibraryEngine {
 
     func restoreItemVersion(vault: String, item: TeamLibraryItemRef, digest: String) async throws -> TeamPublishInfo {
         try signedIn()
-        return try versionBook.take("restore", .restore(item, digest: digest)) { $0.restoreAnswer }
+        return try versionBook.take("restore", .restore(item, digest: digest)) { state in
+            if let failure = state.versionsFailureAfterRestore { state.failures["versions"] = failure }
+            return state.restoreAnswer
+        }
     }
 
     func clearItemHistory(vault: String, item: TeamLibraryItemRef) async throws {

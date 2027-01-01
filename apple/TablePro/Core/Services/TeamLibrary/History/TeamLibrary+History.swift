@@ -26,12 +26,35 @@ extension TeamLibrary {
         history.values.contains { $0 != .unavailable }
     }
 
-    func versions(of item: TeamLibraryItemRef, in vault: TeamLibraryDestination) async throws -> ItemHistoryInfo {
-        try await readHistory(in: vault) { try await $0.itemVersions(vault: vault.teamID, item: item) }
+    // Why an edit of the vault's items can't go out now, nil when it can.
+    func restoreRefusal(in vaultID: String) -> TeamLibraryFailure? {
+        guard ItemHistoryAccess(history[vaultID])?.canRestore == true else { return .writeForbidden }
+        return editableTeamIDs.contains(vaultID) ? nil : .licenseExpired
+    }
+
+    // After a pass: the versions come from the server and the vault's copy from this Mac, which only the next poll would
+    // bring up to date. A pass also fails over what this vault has no part in, so the versions show all the same.
+    func versions(of item: TeamLibraryItemRef, in vault: TeamLibraryDestination) async throws -> ItemHistoryRead {
+        let synced = try await readHistory(in: vault) { engine, _ in
+            do {
+                try await engine.syncNow(why: .person)
+                return true
+            } catch {
+                return false
+            }
+        }
+        return try await readHistory(in: vault) { engine, owner in
+            let info = try await engine.itemVersions(vault: vault.teamID, item: item)
+            let teams = (try? await engine.teamLibrary(expectedOwner: owner)) ?? []
+            let local = teams.first { $0.teamId == vault.teamID }?.items.first {
+                $0.kind == item.kind && $0.id.caseInsensitiveCompare(item.id) == .orderedSame
+            }
+            return ItemHistoryRead(info: info, local: local, mayBeOld: !synced)
+        }
     }
 
     func deletedItems(in vault: TeamLibraryDestination) async throws -> [DeletedVaultItemInfo] {
-        try await readHistory(in: vault) { try await $0.deletedVaultItems(vault: vault.teamID) }
+        try await readHistory(in: vault) { engine, _ in try await engine.deletedVaultItems(vault: vault.teamID) }
     }
 
     func restore(
@@ -49,7 +72,7 @@ extension TeamLibrary {
     // Of the whole vault without an item.
     func clearHistory(of item: TeamLibraryItemRef?, in vault: TeamLibraryDestination) async throws {
         try await confirmingAccount { [self] in
-            try await readHistory(in: vault) { engine in
+            try await readHistory(in: vault) { engine, _ in
                 if let item {
                     try await engine.clearItemHistory(vault: vault.teamID, item: item)
                 } else {

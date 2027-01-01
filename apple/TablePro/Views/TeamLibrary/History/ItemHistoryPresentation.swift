@@ -79,10 +79,11 @@ internal enum ItemHistoryPresentation {
     }
 
     private static func text(_ member: String, of item: TeamLibraryItemInfo?) -> String? {
-        guard let data = item?.fieldsJson.data(using: .utf8),
-              let members = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return nil }
-        return members[member] as? String
+        members(of: item)?[member] as? String
+    }
+
+    private static func members(of item: TeamLibraryItemInfo?) -> [String: Any]? {
+        item.flatMap { try? JSONSerialization.jsonObject(with: Data($0.fieldsJson.utf8)) as? [String: Any] }
     }
 
     // MARK: - A version
@@ -91,21 +92,20 @@ internal enum ItemHistoryPresentation {
         Date(timeIntervalSince1970: TimeInterval(version.writtenAtMs) / 1_000).formatted(date: .abbreviated, time: .shortened)
     }
 
-    static func writer(of version: ItemVersionInfo) -> String {
-        version.writtenBy.map { TeamLibraryConflictText.name(VaultText.name($0)) }
-            ?? String(localized: "Someone whose account was deleted")
-    }
-
+    // The person comes last and the computer in quotes, so neither name reads as what the app says of this Mac.
     static func detail(of version: ItemVersionInfo) -> String {
-        let writer = writer(of: version)
+        guard let person = version.writtenBy else { return String(localized: "Someone whose account was deleted") }
+        let writer = TeamLibraryConflictText.name(VaultText.name(person))
         if version.thisDevice {
-            return String(format: String(localized: "%@, on this Mac"), writer)
+            return String(format: String(localized: "On this Mac, by %@", comment: "Who wrote a version"), writer)
         }
-        guard let device = version.deviceName, !device.isEmpty else { return writer }
+        guard let device = version.deviceName, !device.isEmpty else {
+            return String(format: String(localized: "By %@", comment: "Who wrote a version"), writer)
+        }
         return String(
-            format: String(localized: "%1$@, on %2$@", comment: "Who wrote a version, then the name of their computer"),
-            writer,
-            TeamLibraryConflictText.name(device)
+            format: String(localized: "On “%1$@”, by %2$@", comment: "The name of a computer, then who wrote a version on it"),
+            TeamLibraryConflictText.name(device),
+            writer
         )
     }
 
@@ -134,26 +134,61 @@ internal enum ItemHistoryPresentation {
         current == nil || (version.kind == .connection && !isOnThisMac)
     }
 
-    static func isCurrent(_ version: ItemVersionInfo, current: TeamLibraryItemInfo?) -> Bool {
-        guard let item = version.item, let current else { return false }
-        return SyncApprovalPresentation.changes(
-            kind: recordKind(item.kind),
-            from: current.fieldsJson,
-            to: item.fieldsJson,
-            lookup: .none
-        ).isEmpty
+    // An old copy of the vault's can't say what it has now.
+    static func isCurrent(_ version: ItemVersionInfo, in read: ItemHistoryRead) -> Bool {
+        guard !read.mayBeOld, let item = version.item, let current = read.info.current else { return false }
+        return areAlike(current, restored(item, over: current))
+    }
+
+    // As the core puts a version back: what it doesn't know of the vault's copy stays when the version has none of it.
+    private static func restored(_ version: TeamLibraryItemInfo, over current: TeamLibraryItemInfo?) -> TeamLibraryItemInfo {
+        guard let held = members(of: current), var fields = members(of: version) else { return version }
+        let known = TeamLibraryFieldConflictPresentation.knownOrder(of: recordKind(version.kind))
+        let kept = held.filter { !known.contains($0.key) && fields[$0.key] == nil }
+        guard !kept.isEmpty else { return version }
+        fields.merge(kept) { own, _ in own }
+        guard let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys, .withoutEscapingSlashes]),
+              let json = String(bytes: data, encoding: .utf8)
+        else { return version }
+        var whole = version
+        whole.fieldsJson = json
+        return whole
+    }
+
+    static func areAlike(_ one: TeamLibraryItemInfo, _ other: TeamLibraryItemInfo) -> Bool {
+        differences(one, other).isEmpty
+    }
+
+    private static func differences(_ one: TeamLibraryItemInfo, _ other: TeamLibraryItemInfo) -> [SyncApprovalItem.Row] {
+        SyncApprovalPresentation.changes(
+            kind: recordKind(other.kind), from: one.fieldsJson, to: other.fieldsJson, lookup: .none
+        )
+    }
+
+    // Whether the question the person answered would read otherwise now.
+    static func moved(from shown: ItemHistoryRead, to now: ItemHistoryRead, digest: String) -> Bool {
+        switch (shown.info.current, now.info.current) {
+        case (nil, nil): break
+        case let (before?, after?) where areAlike(before, after): break
+        default: return true
+        }
+        guard let version = now.info.versions.first(where: { $0.digest == digest }) else { return true }
+        let askedPassword = shown.info.versions.first { $0.digest == digest }?.asksPassword == true
+        return (now.info.unsentEdit && !shown.info.unsentEdit) || (version.asksPassword && !askedPassword)
     }
 
     static func heading(showsWhole: Bool) -> String {
         showsWhole ? String(localized: "What this version has") : String(localized: "What restoring changes")
     }
 
-    // The review's own rows, so a restore asks about a connection in the same words and leaves nothing out.
+    // The review's own rows, so a restore asks about a connection in the same words and leaves nothing out. With
+    // `everyField`, as the question asks, what a connection's version sets shows whether it changes or not.
     static func rows(
         _ version: TeamLibraryItemInfo,
         current: TeamLibraryItemInfo?,
         isOnThisMac: Bool,
         lookup: SyncApprovalLookup,
+        everyField: Bool = false,
         nameOf: (TeamLibraryKindTag, String) -> String?
     ) -> [SyncApprovalItem.Row] {
         let whole = showsWhole(version, current: current, isOnThisMac: isOnThisMac)
@@ -161,8 +196,9 @@ internal enum ItemHistoryPresentation {
         let rows = SyncApprovalPresentation.changes(
             kind: kind,
             from: whole ? nil : current?.fieldsJson,
-            to: version.fieldsJson,
-            lookup: lookup
+            to: restored(version, over: current).fieldsJson,
+            lookup: lookup,
+            everyField: everyField && version.kind == .connection
         )
         guard version.kind != .connection else { return rows }
         return TeamLibraryFieldConflictPresentation.ordered(rows.map { String($0.id.dropFirst()) }, kind: kind)
@@ -210,27 +246,41 @@ internal enum ItemHistoryPresentation {
     // What the person reads before a restore, besides what it changes.
     static func notes(
         _ version: ItemVersionInfo,
-        unsentEdit: Bool,
+        in read: ItemHistoryRead,
         vaultID: String,
         waiting: [RecordApprovalInfo]
     ) -> [String] {
         var notes: [String] = []
+        if read.mayBeOld {
+            notes.append(mayBeOld)
+        }
         if version.asksPassword {
             notes.append(String(localized: "Its password doesn't come back with it. Someone has to type it again."))
         }
-        if unsentEdit {
+        if read.info.unsentEdit {
             notes.append(String(localized: "Your change on this Mac that isn't sent yet is dropped."))
         }
-        if let item = version.item, waiting.contains(where: {
+        if let item = version.item, keepsOwnValues(read) || waiting.contains(where: {
             $0.record.scope == vaultID && $0.record.kind == recordKind(item.kind)
                 && $0.record.recordId.caseInsensitiveCompare(item.id) == .orderedSame
         }) {
             notes.append(String(localized: """
-                Changes to this item wait for your approval. Restoring changes it for everyone and answers the review: what this \
-                version has applies on this Mac too.
+                Changes to this item wait for your approval, or this Mac kept its own values. Restoring answers only the ones it \
+                changes: what this version has there applies on this Mac too.
                 """))
         }
         return notes
+    }
+
+    // A value refused earlier is in no list, and only tells this Mac's copy from the vault's. An unsent edit does too, and
+    // has its own note.
+    private static func keepsOwnValues(_ read: ItemHistoryRead) -> Bool {
+        guard let local = read.local, let current = read.info.current, !read.info.unsentEdit else { return false }
+        return differences(current, local).contains { SyncApprovalPresentation.reachesThisMac($0.id) }
+    }
+
+    static var mayBeOld: String {
+        String(localized: "The last sync didn't finish, so the vault's copy on this Mac may be out of date.")
     }
 
     static func question(name: String) -> String {
@@ -274,29 +324,44 @@ internal enum ItemHistoryPresentation {
     static func clearConsequence(of kind: TeamLibraryKindTag, isDeleted: Bool, vault: String) -> String {
         var parts = [
             String(
-                format: String(localized: "Its earlier versions are deleted for everyone in %@, and nobody can restore them."),
+                format: String(localized: "Its earlier versions are deleted for everyone in %@. This can't be undone."),
                 vault
             ),
             isDeleted
-                ? String(localized: "The item stays deleted and can't come back.")
+                ? String(localized: "The item stays deleted and can't come back. Computers that had it still keep its last version.")
                 : String(localized: "The item itself stays as it is."),
         ]
-        if kind == .query { parts.append(passwordAdvice) }
+        switch kind {
+        case .query:
+            parts.append(String(localized: """
+                If a password was ever in the query, change that password too: someone may have copied it.
+                """))
+        case .connection:
+            parts.append(String(localized: """
+                If a password was ever typed into its URL or a command, change that password too: someone may have copied it.
+                """))
+        case .folder:
+            break
+        }
         return parts.joined(separator: " ")
     }
 
-    static func clearVaultConsequence() -> String {
+    static func clearVaultConsequence(vault: String) -> String {
         [
+            String(
+                format: String(localized: """
+                    The earlier versions of every item in %@, deleted ones too, are deleted for everyone. This can't be undone.
+                    """),
+                vault
+            ),
             String(localized: """
-                The earlier versions of everything in this vault are deleted for everyone in it, and nobody can restore them. The items \
-                stay as they are. Deleted ones can't come back.
+                The items stay as they are, and deleted ones can't come back. Computers that had a deleted item still keep its last \
+                version.
                 """),
-            passwordAdvice,
+            String(localized: """
+                If a password was ever typed into a query, a URL or a command, change that password too: someone may have copied it.
+                """),
         ].joined(separator: " ")
-    }
-
-    private static var passwordAdvice: String {
-        String(localized: "If a password was ever in a query, change that password too: someone may have copied it.")
     }
 
     static var cleared: String { String(localized: "The history is cleared.") }
@@ -317,6 +382,28 @@ internal enum ItemHistoryPresentation {
         )
     }
 
+    static func problem(_ refusal: TeamLibraryFailure) -> ItemHistoryProblem {
+        let text = switch refusal {
+        case .writeForbidden: notAllowed
+        case .licenseExpired: String(localized: "The team's plan has ended, so nothing was restored.")
+        default: TeamLibraryPublishing.failureText(refusal)
+        }
+        return ItemHistoryProblem(text: text, step: .none)
+    }
+
+    // The newest versions show by then, so there is nothing to load.
+    static var changed: ItemHistoryProblem {
+        ItemHistoryProblem(text: changedText, step: .none)
+    }
+
+    private static var changedText: String {
+        String(localized: "This changed while you were deciding, so nothing was restored. Look again, then choose.")
+    }
+
+    private static var notAllowed: String {
+        String(localized: "Your role in this vault doesn't allow this.")
+    }
+
     private static func text(code: String) -> String? {
         switch code {
         case "sync.network":
@@ -324,9 +411,9 @@ internal enum ItemHistoryPresentation {
         case "sync.not_found":
             String(localized: "The server has no version history for this.")
         case "sync.changed":
-            String(localized: "The history changed just now, so nothing was restored. The versions shown are the newest.")
+            changedText
         case "sync.vault_role_required", "sync.team_library.not_writable":
-            String(localized: "Your role in this vault doesn't allow this.")
+            notAllowed
         case "sync.team_library.not_pulled":
             String(localized: "This Mac hasn't read the vault yet. Try again once it has synced.")
         case "sync.team_library.id_case_collision":

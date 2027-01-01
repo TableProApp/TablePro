@@ -16,6 +16,15 @@ nonisolated protocol ItemHistoryEngine: Sendable {
     func deletedVaultItems(vault: String) async throws -> [DeletedVaultItemInfo]
 }
 
+// One item's versions beside the vault's copy of it, as this Mac last read it.
+internal struct ItemHistoryRead: Equatable, Sendable {
+    var info: ItemHistoryInfo
+    // This Mac's own copy, which keeps the old value of a change that waits for approval or was refused here.
+    var local: TeamLibraryItemInfo?
+    // The pass before the read failed, so the vault's copy may be out of date.
+    var mayBeOld = false
+}
+
 // What this account may do with a vault's versions, once a server answered.
 internal struct ItemHistoryAccess: Equatable, Sendable {
     let canRestore: Bool

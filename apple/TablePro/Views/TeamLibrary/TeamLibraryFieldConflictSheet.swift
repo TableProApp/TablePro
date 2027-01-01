@@ -296,7 +296,8 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         }
     }
 
-    private static func knownOrder(of kind: String) -> [String] {
+    // Every member the core knows of the kind.
+    static func knownOrder(of kind: String) -> [String] {
         switch kind {
         case "library_connection":
             [

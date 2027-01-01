@@ -6,6 +6,7 @@
 import Foundation
 @testable import TablePro
 import TableProFFI
+import TableProTestSupport
 import Testing
 
 @Suite("Item history")
@@ -50,6 +51,14 @@ struct ItemHistoryModelTests {
         try #require(model.versions.first { $0.version == number })
     }
 
+    private func question(_ number: UInt64, in model: ItemHistoryModel) throws -> RestoreQuestion {
+        try #require(model.question(about: try version(number, in: model)))
+    }
+
+    private func restored(_ fixture: TeamLibraryFixture) -> Bool {
+        fixture.engine.versionBook.calls.contains(.restore(ItemHistoryFixture.query, digest: "d1"))
+    }
+
     @Test("Nothing of it is offered where the server keeps no versions, or none has answered yet")
     func accessGates() async throws {
         let none = try await fixture(access: .unavailable)
@@ -88,11 +97,10 @@ struct ItemHistoryModelTests {
         let model = model(fixture)
         await model.load()
 
-        await model.restore(try version(1, in: model))
+        await model.restore(try question(1, in: model))
 
-        #expect(fixture.engine.versionBook.calls == [
-            .versions(ItemHistoryFixture.query), .restore(ItemHistoryFixture.query, digest: "d1"), .versions(ItemHistoryFixture.query),
-        ])
+        let versions = FakeItemHistory.Call.versions(ItemHistoryFixture.query)
+        #expect(fixture.engine.versionBook.calls == [versions, versions, .restore(ItemHistoryFixture.query, digest: "d1"), versions])
         #expect(model.outcome == "The version is restored.")
         #expect(model.problem == nil)
         #expect(model.work == nil)
@@ -105,7 +113,7 @@ struct ItemHistoryModelTests {
         let model = model(fixture)
         await model.load()
 
-        await model.restore(try version(1, in: model))
+        await model.restore(try question(1, in: model))
 
         #expect(model.showsConflicts)
         #expect(model.problem?.step == .conflict)
@@ -115,14 +123,143 @@ struct ItemHistoryModelTests {
     @Test("What went wrong with a restore stays after the versions were read again")
     func refusalStays() async throws {
         let fixture = try await fixture()
-        fixture.engine.versionBook.update { $0.failures["restore"] = FakeTeamConflictEngine.failure("sync.changed") }
+        fixture.engine.versionBook.update { $0.failures["restore"] = TeamConflictFixture.failure("sync.changed") }
         let model = model(fixture)
         await model.load()
 
-        await model.restore(try version(1, in: model))
+        await model.restore(try question(1, in: model))
 
         #expect(model.problem?.step == .loadAgain)
         #expect(fixture.engine.versionBook.calls.last == .versions(ItemHistoryFixture.query))
+    }
+
+    @Test("The versions are read after a sync, so the vault's copy beside them is today's")
+    func syncsFirst() async throws {
+        let fixture = try await fixture()
+        let passes = fixture.engine.passes
+        let model = model(fixture)
+
+        await model.load()
+
+        #expect(fixture.engine.passes == passes + 1)
+        #expect(model.read?.mayBeOld == false)
+    }
+
+    @Test("After a failed sync the versions show, none is called the current one, and Restore stays on")
+    func failedSync() async throws {
+        let fixture = try await fixture()
+        fixture.engine.answerPasses(with: TeamConflictFixture.failure("sync.server"))
+        let model = model(fixture)
+
+        await model.load()
+
+        #expect(model.read?.mayBeOld == true)
+        #expect(model.problem == nil)
+        #expect(!model.isCurrent(try version(2, in: model)))
+        #expect(model.canRestore(try version(2, in: model)))
+
+        await model.restore(try question(1, in: model))
+
+        #expect(model.outcome == "The version is restored.")
+    }
+
+    @Test("The question about a connection this Mac has names the host a version leaves as it is")
+    func questionNamesTheHost() async throws {
+        let id = UUID().uuidString.lowercased()
+        let item = TeamLibraryItemRef(kind: .connection, id: id)
+        let held = TeamLibraryFixture.connection(id, name: "Prod")
+        var old = held
+        old.fieldsJson = TeamLibraryFixture.json((TeamLibraryFixture.object(held.fieldsJson) ?? [:]).merging(["port": 5_433]) { $1 })
+        let fixture = try await TeamLibraryFixture(
+            engine: FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [held])])
+        )
+        fixture.engine.versionBook.update {
+            $0.info = ItemHistoryInfo(current: held, unsentEdit: false, versions: [ItemHistoryFixture.version(1, old)])
+        }
+        fixture.library.start()
+        try await waitUntil { !fixture.library.history.isEmpty && !fixture.library.content.connections.isEmpty }
+        let model = ItemHistoryModel(
+            target: fixture.library.historyTarget(item, in: TeamLibraryFixture.team, name: "Prod"),
+            library: fixture.library,
+            lookup: .none,
+            readApprovals: { [] }
+        )
+        await model.load()
+
+        let shown = try version(1, in: model)
+
+        #expect(model.rows(of: shown).map(\.id) == ["/port"])
+        #expect(try question(1, in: model).rows.contains { $0.id == "/host" && $0.to == .text("db.internal") })
+    }
+
+    @Test("Once the vault's copy is another than the one asked about, nothing is restored and the newest versions show")
+    func movedWhileDeciding() async throws {
+        let fixture = try await fixture()
+        let model = model(fixture)
+        await model.load()
+        let question = try question(1, in: model)
+        let newer = ItemHistoryFixture.queryItem("select 3")
+        fixture.engine.versionBook.update {
+            $0.info.current = newer
+            $0.info.versions.insert(ItemHistoryFixture.version(3, newer), at: 0)
+        }
+
+        await model.restore(question)
+
+        #expect(!restored(fixture))
+        #expect(model.problem == ItemHistoryPresentation.changed)
+        #expect(model.versions.count == 3)
+        #expect(model.selection == 1)
+        #expect(model.work == nil)
+    }
+
+    @Test("A plan that ended while the question was open restores nothing and says so")
+    func endedPlan() async throws {
+        let fixture = try await fixture()
+        let model = model(fixture)
+        await model.load()
+        let question = try question(1, in: model)
+        fixture.engine.hold(statuses: [TeamScopeStatusInfo(
+            teamId: TeamLibraryFixture.team, lastSyncedMs: nil, pullOnly: true, writeForbidden: false, problem: nil
+        )])
+
+        await fixture.library.refresh()
+        try await waitUntil { model.access?.canRestore == false }
+
+        await model.restore(question)
+
+        #expect(!restored(fixture))
+        #expect(model.problem?.text == "The team's plan has ended, so nothing was restored.")
+    }
+
+    @Test("A restore that went through still says so when the versions can't be read again")
+    func missedReload() async throws {
+        let fixture = try await fixture()
+        fixture.engine.versionBook.update { $0.versionsFailureAfterRestore = TeamConflictFixture.failure("sync.network") }
+        let model = model(fixture)
+        await model.load()
+
+        await model.restore(try question(1, in: model))
+
+        #expect(model.outcome == "The version is restored.")
+        #expect(model.problem?.text.contains("needs a connection") == true)
+        #expect(model.missedRead)
+    }
+
+    @Test("It closes once the vault is gone, and a failed read of the access doesn't close it")
+    func lostVault() async throws {
+        let fixture = try await fixture()
+        let (model, deleted) = (model(fixture), DeletedVaultItemsModel(vaultID: TeamLibraryFixture.team, library: fixture.library))
+        await model.load()
+        fixture.engine.versionBook.update { $0.failures["access"] = TeamConflictFixture.failure("sync.server") }
+        await fixture.library.refresh()
+        #expect(model.access != nil)
+        #expect(!model.isOver)
+
+        fixture.engine.hold(teams: [])
+        await fixture.library.refresh()
+
+        try await waitUntil { model.isOver && deleted.isOver }
     }
 
     @Test("A server that no longer has the history takes its commands away")
@@ -130,7 +267,7 @@ struct ItemHistoryModelTests {
         let fixture = try await fixture()
         let model = model(fixture)
         fixture.engine.versionBook.update {
-            $0.failures["versions"] = FakeTeamConflictEngine.failure("sync.not_found")
+            $0.failures["versions"] = TeamConflictFixture.failure("sync.not_found")
             $0.access = .unavailable
         }
 
@@ -166,12 +303,14 @@ struct ItemHistoryModelTests {
 
         #expect(fixture.engine.versionBook.calls.isEmpty)
         #expect(model.problem != nil)
+        try await waitUntil { model.isOver }
     }
 
     @Test("Clearing a whole vault is one call")
     func clearsVault() async throws {
         let fixture = try await fixture()
         let model = VaultHistoryModel(vaultID: TeamLibraryFixture.team, library: fixture.library)
+        model.ask()
 
         await model.clear()
 
@@ -183,6 +322,7 @@ struct ItemHistoryModelTests {
     func olderServer() async throws {
         let fixture = try await fixture(access: .available(canRestore: true, canClear: true, canClearVault: false))
         let model = VaultHistoryModel(vaultID: TeamLibraryFixture.team, library: fixture.library)
+        model.ask()
 
         await model.clear()
 

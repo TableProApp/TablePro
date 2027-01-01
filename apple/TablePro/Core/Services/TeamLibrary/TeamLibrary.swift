@@ -200,6 +200,12 @@ internal final class TeamLibrary: ObservableObject {
         TeamLibraryDestination(teamID: teamID, sessionID: shownSession, owner: owner)
     }
 
+    // False once its sign-in ended or this account no longer has the vault, and stays so.
+    func isOpen(_ destination: TeamLibraryDestination) -> Bool {
+        destination.sessionID != nil && destination.sessionID == shownSession
+            && vaultScopes.contains { $0.id == destination.teamID }
+    }
+
     func teamName(of teamID: String) -> String? {
         teamNames[teamID]
     }
@@ -224,12 +230,14 @@ internal final class TeamLibrary: ObservableObject {
     // A call on a vault's versions for the sign-in `vault` was opened in, whose answer is dropped once it ends.
     func readHistory<Value: Sendable>(
         in vault: TeamLibraryDestination,
-        _ call: (any ItemHistoryEngine) async throws -> Value
+        _ call: (any TeamLibraryEngine, TeamLibraryOwnerArg) async throws -> Value
     ) async throws -> Value {
-        guard let session = vault.sessionID, session == shownSession else { throw TeamLibraryFailure.signedOut }
+        guard let session = vault.sessionID, let owner = vault.owner, session == shownSession else {
+            throw TeamLibraryFailure.signedOut
+        }
         let engine = try await source.engine()
         guard session == shownSession else { throw TeamLibraryFailure.signedOut }
-        let value = try await call(engine)
+        let value = try await call(engine, owner)
         guard session == shownSession else { throw TeamLibraryFailure.signedOut }
         return value
     }
@@ -301,7 +309,7 @@ internal final class TeamLibrary: ObservableObject {
             }
             var history: [String: ItemHistoryAccessTag] = [:]
             for team in teams {
-                history[team.teamId] = try? await engine.itemHistoryAccess(vault: team.teamId)
+                history[team.teamId] = (try? await engine.itemHistoryAccess(vault: team.teamId)) ?? self.history[team.teamId]
             }
             guard started == generation, session == shownSession else { return }
             if history != self.history {

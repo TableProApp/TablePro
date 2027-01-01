@@ -20,15 +20,24 @@ internal final class DeletedVaultItemsModel: ObservableObject {
     @Published private(set) var rows: [Row] = []
     @Published private(set) var hasRead = false
     @Published private(set) var problem: ItemHistoryProblem?
+    // Its sign-in ended or the vault is gone.
+    @Published private(set) var isOver = false
 
     let vaultID: String
     private let library: TeamLibrary
     private let vault: TeamLibraryDestination
+    private var observer: AnyCancellable?
 
     init(vaultID: String, library: TeamLibrary = .shared) {
         self.vaultID = vaultID
         self.library = library
         vault = library.destination(vaultID)
+        observer = library.$vaultScopes
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, !self.isOver, !self.library.isOpen(self.vault) else { return }
+                self.isOver = true
+            }
     }
 
     var vaultName: String {
@@ -120,6 +129,11 @@ internal struct DeletedVaultItemsSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("deleted-items-sheet")
         .task { await model.load() }
+        .onChange(of: model.isOver) { isOver in
+            guard isOver else { return }
+            shown = nil
+            dismiss()
+        }
         .sheet(item: $shown, onDismiss: { Task { await model.load() } }) { target in
             ItemHistorySheet(target: target)
         }
@@ -169,7 +183,10 @@ internal struct VaultHistorySection: View {
                     .sheet(isPresented: $showsDeleted) { DeletedVaultItemsSheet(vaultID: model.vaultID) }
                 if access.canClearVault {
                     HStack(spacing: 8) {
-                        Button(String(localized: "Clear History…"), role: .destructive) { asksClear = true }
+                        Button(String(localized: "Clear History…"), role: .destructive) {
+                            model.ask()
+                            asksClear = true
+                        }
                             .disabled(model.isClearing)
                             .accessibilityIdentifier("vault-clear-history")
                         VaultWorkIndicator(isWorking: model.isClearing)
@@ -177,7 +194,7 @@ internal struct VaultHistorySection: View {
                     .messageAlert(isPresented: $asksClear) { [model] in
                         .loss(
                             String(format: String(localized: "Clear the History of “%@”?"), model.vaultName),
-                            message: ItemHistoryPresentation.clearVaultConsequence(),
+                            message: ItemHistoryPresentation.clearVaultConsequence(vault: model.vaultName),
                             verb: String(localized: "Clear History")
                         ) {
                             Task { await model.clear() }

@@ -22,6 +22,17 @@ extension TeamLibrary {
     }
 }
 
+// What a restore asks, as it stood when it was asked.
+internal struct RestoreQuestion: Identifiable {
+    let version: ItemVersionInfo
+    let read: ItemHistoryRead
+    // Of a connection alone: every setting the version has, whether it changes or not.
+    let rows: [SyncApprovalItem.Row]
+    let notes: [String]
+
+    var id: UInt64 { version.version }
+}
+
 // One item's earlier versions, and what this person may do with them (core ADR 0161).
 @MainActor
 internal final class ItemHistoryModel: ObservableObject {
@@ -31,10 +42,14 @@ internal final class ItemHistoryModel: ObservableObject {
         case clearing
     }
 
-    @Published private(set) var history: ItemHistoryInfo?
+    @Published private(set) var read: ItemHistoryRead?
     @Published private(set) var access: ItemHistoryAccess?
     @Published private(set) var work: Work?
     @Published private(set) var problem: ItemHistoryProblem?
+    // The versions shown are from before the last try to read them.
+    @Published private(set) var missedRead = false
+    // Its sign-in ended or the vault is gone, so nothing of it may stay on screen.
+    @Published private(set) var isOver = false
     // How the last restore or clear ended.
     @Published private(set) var outcome: String?
     @Published private(set) var waiting: [RecordApprovalInfo] = []
@@ -63,10 +78,12 @@ internal final class ItemHistoryModel: ObservableObject {
         self.readApprovals = readApprovals
         vaultName = library.teamName(of: target.vault.teamID).map(TeamLibraryConflictText.name) ?? String(localized: "the vault")
         access = library.historyAccess(of: target.vault.teamID)
-        observer = library.$history.combineLatest(library.$editableTeamIDs)
+        observer = library.$history.combineLatest(library.$editableTeamIDs, library.$vaultScopes)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.readAccess() }
     }
+
+    var history: ItemHistoryInfo? { read?.info }
 
     var versions: [ItemVersionInfo] { history?.versions ?? [] }
 
@@ -88,7 +105,7 @@ internal final class ItemHistoryModel: ObservableObject {
     }
 
     func isCurrent(_ version: ItemVersionInfo) -> Bool {
-        ItemHistoryPresentation.isCurrent(version, current: history?.current)
+        read.map { ItemHistoryPresentation.isCurrent(version, in: $0) } ?? false
     }
 
     func canRestore(_ version: ItemVersionInfo) -> Bool {
@@ -97,7 +114,18 @@ internal final class ItemHistoryModel: ObservableObject {
 
     var canClear: Bool { access?.canClear == true && work == nil && !versions.isEmpty }
 
-    func rows(of version: ItemVersionInfo) -> [SyncApprovalItem.Row] {
+    // Nil where Restore is off.
+    func question(about version: ItemVersionInfo) -> RestoreQuestion? {
+        guard let read, canRestore(version) else { return nil }
+        return RestoreQuestion(
+            version: version,
+            read: read,
+            rows: version.item?.kind == .connection ? rows(of: version, everyField: true) : [],
+            notes: ItemHistoryPresentation.notes(version, in: read, vaultID: target.vault.teamID, waiting: waiting)
+        )
+    }
+
+    func rows(of version: ItemVersionInfo, everyField: Bool = false) -> [SyncApprovalItem.Row] {
         guard let item = version.item else { return [] }
         let content = library.content
         let vaultID = target.vault.teamID
@@ -105,7 +133,8 @@ internal final class ItemHistoryModel: ObservableObject {
             item,
             current: history?.current,
             isOnThisMac: isOnThisMac,
-            lookup: lookup
+            lookup: lookup,
+            everyField: everyField
         ) { kind, id in
             switch kind {
             case .folder: content.folders.first { $0.teamID == vaultID && $0.id == id.lowercased() }?.name
@@ -119,27 +148,31 @@ internal final class ItemHistoryModel: ObservableObject {
         version.item.map { ItemHistoryPresentation.showsWhole($0, current: history?.current, isOnThisMac: isOnThisMac) } ?? true
     }
 
-    func notes(on version: ItemVersionInfo) -> [String] {
-        ItemHistoryPresentation.notes(
-            version,
-            unsentEdit: history?.unsentEdit == true,
-            vaultID: target.vault.teamID,
-            waiting: waiting
-        )
-    }
-
     // MARK: - Calls
 
     func load() async {
         guard work == nil else { return }
         problem = nil
-        await read()
+        await readVersions()
     }
 
-    func restore(_ version: ItemVersionInfo) async {
-        guard canRestore(version), let digest = version.digest else { return }
+    // Read once more first: once the vault's copy isn't the one the person was asked about, nothing is restored and they
+    // look again.
+    func restore(_ question: RestoreQuestion) async {
+        // Not `canRestore`: it can end while the question is open, and the person is told so below.
+        guard work == nil, let digest = question.version.digest else { return }
         begin(.restoring)
         do {
+            let now = try await library.versions(of: target.item, in: target.vault)
+            await library.refresh()
+            let refusal = library.restoreRefusal(in: target.vault.teamID).map { ItemHistoryPresentation.problem($0) }
+            let moved = ItemHistoryPresentation.moved(from: question.read, to: now, digest: digest)
+            if let stop = refusal ?? (moved ? ItemHistoryPresentation.changed : nil) {
+                problem = stop
+                await show(now)
+                work = nil
+                return
+            }
             let result = try await library.restore(target.item, digest: digest, in: target.vault)
             outcome = ItemHistoryPresentation.outcome(of: result)
             if case .conflicts = result {
@@ -176,22 +209,18 @@ internal final class ItemHistoryModel: ObservableObject {
             await library.refresh()
         }
         guard problem?.step != .accessAgain else { return }
-        await read()
+        await readVersions()
     }
 
-    private func read() async {
+    private func readVersions() async {
         work = .loading
         defer { work = nil }
         do {
-            let found = try await library.versions(of: target.item, in: target.vault)
-            waiting = await readApprovals()
-            history = found
-            if selected == nil {
-                selection = versions.first { !isCurrent($0) }?.version ?? versions.first?.version
-            }
+            await show(try await library.versions(of: target.item, in: target.vault))
         } catch {
-            // What an action said comes first; the list only didn't follow it.
-            guard problem == nil, outcome == nil else { return }
+            missedRead = true
+            // Beside how a restore or a clear ended, which holds whether the list loads again or not.
+            guard problem == nil else { return }
             problem = ItemHistoryPresentation.problem(error)
             if problem?.step == .accessAgain {
                 await library.refresh()
@@ -199,7 +228,20 @@ internal final class ItemHistoryModel: ObservableObject {
         }
     }
 
+    // A version keeps its number, so the one selected stays selected under a new one on top.
+    private func show(_ found: ItemHistoryRead) async {
+        waiting = await readApprovals()
+        read = found
+        missedRead = false
+        if selected == nil {
+            selection = versions.first { !isCurrent($0) }?.version ?? versions.first?.version
+        }
+    }
+
     private func readAccess() {
+        if !isOver, !library.isOpen(target.vault) {
+            isOver = true
+        }
         let access = library.historyAccess(of: target.vault.teamID)
         guard access != self.access else { return }
         self.access = access

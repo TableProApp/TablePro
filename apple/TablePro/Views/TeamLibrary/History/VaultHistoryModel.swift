@@ -17,6 +17,8 @@ internal final class VaultHistoryModel: ObservableObject {
     let vaultID: String
     private let library: TeamLibrary
     private var observer: AnyCancellable?
+    // The vault in the sign-in that was asked about it, so a later one never answers.
+    private var asked: TeamLibraryDestination?
 
     init(vaultID: String, library: TeamLibrary = .shared) {
         self.vaultID = vaultID
@@ -31,14 +33,19 @@ internal final class VaultHistoryModel: ObservableObject {
         library.teamName(of: vaultID).map(TeamLibraryConflictText.name) ?? String(localized: "the vault")
     }
 
+    func ask() {
+        asked = library.destination(vaultID)
+    }
+
     func clear() async {
-        guard access?.canClearVault == true, !isClearing else { return }
+        guard let asked, access?.canClearVault == true, !isClearing else { return }
+        self.asked = nil
         isClearing = true
         outcome = nil
         problem = nil
         defer { isClearing = false }
         do {
-            try await library.clearHistory(of: nil, in: library.destination(vaultID))
+            try await library.clearHistory(of: nil, in: asked)
             outcome = ItemHistoryPresentation.cleared
         } catch {
             problem = ItemHistoryPresentation.problem(error)

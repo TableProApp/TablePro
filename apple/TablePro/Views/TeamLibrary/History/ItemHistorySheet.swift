@@ -10,15 +10,10 @@ import TableProFFI
 // and says how it went.
 internal struct ItemHistorySheet: View {
     @StateObject private var model: ItemHistoryModel
-    @State private var restoring: RestoreRequest?
+    @State private var restoring: RestoreQuestion?
     @State private var asksClear = false
     @State private var showsApprovals = false
     @Environment(\.dismiss) private var dismiss
-
-    private struct RestoreRequest: Identifiable {
-        let version: ItemVersionInfo
-        var id: UInt64 { version.version }
-    }
 
     init(target: ItemHistoryTarget) {
         _model = StateObject(wrappedValue: ItemHistoryModel(target: target))
@@ -28,11 +23,18 @@ internal struct ItemHistorySheet: View {
         DialogScaffold(
             String(format: String(localized: "Versions of “%@”"), model.name),
             lead: String(
-                format: String(localized: "%@ keeps the last 10 versions of each item, for everyone in it. Passwords aren't kept."),
+                format: String(localized: """
+                    %@ keeps the last 10 versions of each item, for everyone in it. Saved passwords aren't kept, but one typed into a \
+                    query, a URL or a startup command is.
+                    """),
                 model.vaultName
             )
         ) {
             VStack(alignment: .leading) {
+                if model.read?.mayBeOld == true {
+                    NoticeLabel(ItemHistoryPresentation.mayBeOld)
+                        .accessibilityIdentifier("item-history-may-be-old")
+                }
                 content
                 status
             }
@@ -49,7 +51,7 @@ internal struct ItemHistorySheet: View {
                 .secondaryActionStyle()
                 .accessibilityIdentifier("item-history-done")
             if model.access?.canRestore == true {
-                Button(String(localized: "Restore…")) { restoring = model.selected.map { RestoreRequest(version: $0) } }
+                Button(String(localized: "Restore…")) { restoring = model.selected.flatMap(model.question) }
                     .secondaryActionStyle()
                     .disabled(model.selected.map { !model.canRestore($0) } ?? true)
                     .accessibilityHint(Text("Asks before it changes anything"))
@@ -60,8 +62,16 @@ internal struct ItemHistorySheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("item-history-sheet")
         .task { await model.load() }
-        .sheet(item: $restoring) { request in
-            RestoreVersionSheet(model: model, version: request.version)
+        .onChange(of: model.isOver) { isOver in
+            guard isOver else { return }
+            restoring = nil
+            asksClear = false
+            showsApprovals = false
+            model.showsConflicts = false
+            dismiss()
+        }
+        .sheet(item: $restoring) { question in
+            RestoreVersionSheet(model: model, question: question)
         }
         .background {
             Color.clear.sheet(isPresented: $showsApprovals, onDismiss: reload) {
@@ -144,7 +154,12 @@ internal struct ItemHistorySheet: View {
         }
     }
 
+    // How an action ended stays beside a list that didn't load again after it.
     @ViewBuilder private var status: some View {
+        if let outcome = model.outcome {
+            NoticeLabel(outcome, severity: .info)
+                .accessibilityIdentifier("item-history-outcome")
+        }
         if let problem = model.problem {
             HStack(alignment: .firstTextBaseline) {
                 NoticeLabel(problem.text)
@@ -153,14 +168,11 @@ internal struct ItemHistorySheet: View {
                 if let title = problem.step.button {
                     Button(title) { open(problem.step) }
                         .fixedSize()
-                } else if model.history == nil, problem.step == .none {
+                } else if model.missedRead, problem.step == .none {
                     Button(String(localized: "Try Again"), action: reload)
                         .fixedSize()
                 }
             }
-        } else if let outcome = model.outcome {
-            NoticeLabel(outcome, severity: .info)
-                .accessibilityIdentifier("item-history-outcome")
         } else if model.work == .restoring || model.work == .clearing {
             ProgressView()
                 .controlSize(.small)
@@ -188,6 +200,7 @@ private struct ItemVersionDetail: View {
     let version: ItemVersionInfo
 
     var body: some View {
+        let rows = model.rows(of: version)
         VStack(alignment: .leading, spacing: 10) {
             if let text = ItemHistoryPresentation.explanation(of: version) {
                 Text(verbatim: text)
@@ -196,11 +209,14 @@ private struct ItemVersionDetail: View {
             } else if model.isCurrent(version) {
                 Text("The vault has it like this now.")
                     .foregroundStyle(.secondary)
+            } else if rows.isEmpty {
+                Text("This version is the same as the vault's copy on this Mac.")
+                    .foregroundStyle(.secondary)
             } else {
                 Text(verbatim: ItemHistoryPresentation.heading(showsWhole: model.showsWhole(version)))
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                ItemVersionRows(rows: model.rows(of: version))
+                ItemVersionRows(rows: rows)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -256,26 +272,27 @@ private struct ItemVersionRows: View {
 
 // The one question before a restore. Return answers nothing, since it changes the item for everyone.
 private struct RestoreVersionSheet: View {
-    @ObservedObject var model: ItemHistoryModel
-    let version: ItemVersionInfo
+    let model: ItemHistoryModel
+    let question: RestoreQuestion
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let rows = model.target.item.kind == .connection ? model.rows(of: version) : []
         DialogScaffold(
             ItemHistoryPresentation.question(name: model.name),
-            lead: ItemHistoryPresentation.consequence(vault: model.vaultName, isDeleted: model.isDeleted)
+            lead: ItemHistoryPresentation.consequence(
+                vault: model.vaultName, isDeleted: question.read.info.current == nil
+            )
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(model.notes(on: version), id: \.self) { note in
+                ForEach(question.notes, id: \.self) { note in
                     NoticeLabel(note)
                 }
-                if !rows.isEmpty {
-                    Text(verbatim: ItemHistoryPresentation.heading(showsWhole: model.showsWhole(version)))
+                if !question.rows.isEmpty {
+                    Text(verbatim: ItemHistoryPresentation.heading(showsWhole: true))
                         .font(.headline)
                         .accessibilityAddTraits(.isHeader)
                     ScrollView {
-                        ItemVersionRows(rows: rows)
+                        ItemVersionRows(rows: question.rows)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .frame(minHeight: 120, idealHeight: 260)
@@ -287,7 +304,7 @@ private struct RestoreVersionSheet: View {
                 .secondaryActionStyle()
             Button(String(localized: "Restore")) {
                 dismiss()
-                Task { await model.restore(version) }
+                Task { await model.restore(question) }
             }
             .secondaryActionStyle()
             .accessibilityIdentifier("item-history-confirm-restore")
