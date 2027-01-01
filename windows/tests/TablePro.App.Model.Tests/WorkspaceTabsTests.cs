@@ -52,6 +52,61 @@ public sealed class WorkspaceTabsTests
     }
 
     [Fact]
+    public async Task ARestoreDropsWhatWaitedForTheOldDatabaseWithoutAsking()
+    {
+        var edited = new FakeTab("Artist", TabKind.Table) { HasUnsavedChanges = true, HasDatabaseChanges = true };
+        var closed = new FakeTab("Album", TabKind.Table) { Recovered = new SavedEdits() };
+        _strip.Tabs.AddRange([edited, closed]);
+        await _tabs.CloseAsync(closed);
+        var pending = WithADrop();
+        Assert.True(_tabs.HasDatabaseChanges);
+
+        await _tabs.RestoreAsync(
+            () =>
+            {
+                Assert.True(edited.HasDatabaseChanges);
+                Assert.False(pending.IsEmpty);
+                return Task.CompletedTask;
+            },
+            pending);
+
+        Assert.False(_tabs.HasDatabaseChanges);
+        Assert.True(pending.IsEmpty);
+        Assert.Null(_tabs.TakeClosed()?.Tab.Edits);
+        Assert.Equal(0, edited.CloseQuestions);
+        Assert.Equal<FakeTab>([edited], _strip.Tabs);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ARestoreThatStoppedOrFailedKeepsWhatWaits(bool stopped)
+    {
+        var edited = new FakeTab("Artist", TabKind.Table) { HasDatabaseChanges = true };
+        _strip.Tabs.Add(edited);
+        var pending = WithADrop();
+        Exception failure = stopped
+            ? new OperationCanceledException()
+            : new TableProException(Errors.Of("driver.not_a_database"));
+
+        var thrown = await Record.ExceptionAsync(() => _tabs.RestoreAsync(() => Task.FromException(failure), pending));
+
+        Assert.Same(failure, thrown);
+        Assert.True(edited.HasDatabaseChanges);
+        Assert.Equal(1, pending.Count);
+    }
+
+    private static PendingCatalogChanges WithADrop()
+    {
+        var pending = new PendingCatalogChanges();
+        var table = new TableName(null, "Genre");
+        pending.Stage(
+            new PendingObject(null, "Genre", ObjectKind.Table),
+            new CatalogOperation.DropTable(table, Cascade: false));
+        return pending;
+    }
+
+    [Fact]
     public async Task ATabOfADroppedTableClosesWithoutAskingAndIsNotKeptToReopen()
     {
         var edited = new FakeTab("Artist", TabKind.Table) { HasUnsavedChanges = true, ClosesUnsaved = false };
@@ -590,6 +645,17 @@ internal sealed class FakeTab(string title, TabKind kind = TabKind.Query) : IWor
     // The answer its own question gives: Save that saved, or Don't save, against Cancel or a failed save.
     public bool ClosesUnsaved { get; set; } = true;
 
+    public bool HasDatabaseChanges { get; set; }
+
+    public Task DropDatabaseChangesAsync()
+    {
+        HasDatabaseChanges = false;
+        return Task.CompletedTask;
+    }
+
+    // Recovered edits its snapshot carries, as a table tab's does.
+    public SavedEdits? Recovered { get; init; }
+
     public Gate? Closing { get; set; }
 
     public int Closes { get; private set; }
@@ -605,7 +671,7 @@ internal sealed class FakeTab(string title, TabKind kind = TabKind.Query) : IWor
         return Task.FromResult(ClosesUnsaved);
     }
 
-    public SessionTab Snapshot() => new() { Kind = Kind, Title = Title };
+    public SessionTab Snapshot() => new() { Kind = Kind, Title = Title, Edits = Recovered };
 
     public SessionTab WithPendingWork(SessionTab snapshot) => snapshot;
 

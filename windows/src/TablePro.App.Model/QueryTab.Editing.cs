@@ -186,6 +186,23 @@ public sealed partial class QueryTab : IRowsClipboard, IRowEditHost
         }
     }
 
+    public bool HasDatabaseChanges => HasPendingRows;
+
+    // The statement runs again, since its rows are the old database's; a slow one doesn't hold the restore up.
+    public async Task DropDatabaseChangesAsync()
+    {
+        await _rowEditing.LastSave.ConfigureAwait(true);
+        if (!HasPendingRows || _editing is not { } editing)
+        {
+            return;
+        }
+
+        _resultView?.DiscardOpenEdit();
+        _rowEditing.SaveBlocked = false;
+        editing.Edits.Discard();
+        _ = RereadAsync();
+    }
+
     public Task PreviewRowsAsync() => _rowEditing.PreviewAsync();
 
     // True once every change is written, or there was nothing to write; the statement then runs again.

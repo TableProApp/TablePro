@@ -619,8 +619,6 @@ public sealed partial class SavedQueriesPane : UserControl
 
     private void ShowFailure(string title, string message, bool closable)
     {
-        // A closed InfoBar keeps its margin, so the bar is collapsed while it is closed.
-        FailureBar.Visibility = Visibility.Visible;
         FailureBar.IsClosable = closable;
         if (FailureBar.IsOpen && FailureBar.Title == title && FailureBar.Message == message)
         {
@@ -631,6 +629,8 @@ public sealed partial class SavedQueriesPane : UserControl
         FailureBar.Message = message;
         // Narrator reads an InfoBar when it opens, not when its text changes.
         FailureBar.IsOpen = false;
+        // A closed InfoBar keeps its margin, so OnFailureBarClosed collapses the bar, also for the close just above.
+        FailureBar.Visibility = Visibility.Visible;
         FailureBar.IsOpen = true;
     }
 

@@ -111,9 +111,6 @@ public interface ITableTabView : IRowEditView
     // Writes the session file at once, the edits marked uncertain; a write the file refuses is logged, never thrown.
     void WriteSessionNow();
 
-    // A confirmed Discard drops what is still typed and not kept, a refused value included.
-    void DiscardOpenEdit();
-
     // Pending edits would go with the page's rows. Without Save when offerSave is off, as after an unsure save.
     Task<SaveBeforeClose> AskSaveBeforeReloadAsync(ReloadReason reason, string table, bool offerSave);
 
@@ -332,6 +329,8 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
 
     // An open editor counts, so Save takes it and every close asks; both keep its text first. So does a structure draft.
     public bool HasUnsavedChanges => RowsHaveChanges || _design is { HasChanges: true };
+
+    public bool HasDatabaseChanges => HasUnsavedChanges || WaitingChanges > 0;
 
     private bool RowsHaveChanges => Edits is { HasChanges: true } || (Edits is not null && _view.HasOpenEdit);
 
@@ -976,6 +975,21 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         _view.DiscardOpenEdit();
         Unblock();
         edits.Discard();
+    }
+
+    public async Task DropDatabaseChangesAsync()
+    {
+        await _rowEditing.LastSave.ConfigureAwait(true);
+        if (_design is { } saving)
+        {
+            await saving.SettleAsync().ConfigureAwait(true);
+        }
+
+        _view.DiscardOpenEdit();
+        Unblock();
+        DiscardWaiting();
+        Edits?.Discard();
+        _design?.ForgetDraft();
     }
 
     public Task PreviewAsync() => _rowEditing.PreviewAsync();
