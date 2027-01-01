@@ -521,8 +521,9 @@ fn unreached() -> UnsentState {
     }
 }
 
+// The stored loss outlives the return to the team until a pass gets through.
 fn left_state(refused: Option<String>, reached: bool) -> UnsentState {
-    match refused {
+    match refused.filter(|code| !reached || code != TeamLibraryError::UnknownTeam.code()) {
         Some(code) => UnsentState::Refused { code },
         None if reached => UnsentState::Waiting,
         None => unreached(),
