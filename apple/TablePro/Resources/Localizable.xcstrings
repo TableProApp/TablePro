@@ -14491,6 +14491,9 @@
         }
       }
     },
+    "%@ keeps the last 10 versions of each item, for everyone in it. Passwords aren't kept." : {
+
+    },
     "%@ kept changing while TablePro wrote it. Try again." : {
       "localizations" : {
         "fr" : {
@@ -19373,6 +19376,9 @@
           }
         }
       }
+    },
+    "%@, on this Mac" : {
+
     },
     "%@, open in this window" : {
       "localizations" : {
@@ -26215,6 +26221,9 @@
           }
         }
       }
+    },
+    "%1$@, on %2$@" : {
+      "comment" : "Who wrote a version, then the name of their computer"
     },
     "%1$@, owned by %2$@" : {
       "localizations" : {
@@ -82296,6 +82305,9 @@
         }
       }
     },
+    "Asks before it changes anything" : {
+
+    },
     "Asks for a value for each :name placeholder before the query runs." : {
       "localizations" : {
         "fr" : {
@@ -94393,6 +94405,9 @@
         }
       }
     },
+    "Can't be read on this Mac." : {
+
+    },
     "Can't Debug %@" : {
       "localizations" : {
         "fr" : {
@@ -101567,6 +101582,9 @@
     "Changes to connections and their passwords can't be copied." : {
 
     },
+    "Changes to this item wait for your approval. Restoring changes it for everyone and answers the review: what this version has applies on this Mac too." : {
+
+    },
     "Changes Unavailable" : {
       "localizations" : {
         "fr" : {
@@ -107806,6 +107824,9 @@
         }
       }
     },
+    "Choose a Version…" : {
+
+    },
     "Choose AI provider and model" : {
       "localizations" : {
         "fr" : {
@@ -112523,6 +112544,9 @@
           }
         }
       }
+    },
+    "Clear the History of “%@”?" : {
+
     },
     "Clear the password to create the link." : {
       "localizations" : {
@@ -168607,6 +168631,9 @@
         }
       }
     },
+    "Deleted from %@" : {
+
+    },
     "Deleted from the team library" : {
       "localizations" : {
         "fr" : {
@@ -168646,6 +168673,12 @@
           }
         }
       }
+    },
+    "Deleted items" : {
+
+    },
+    "Deleted Items…" : {
+
     },
     "Deleted Text" : {
       "extractionState" : "manual",
@@ -226370,6 +226403,9 @@
         }
       }
     },
+    "If a password was ever in a query, change that password too: someone may have copied it." : {
+
+    },
     "If another of your computers has a newer copy, start over there instead." : {
 
     },
@@ -241311,6 +241347,9 @@
     "It changed while you were deciding. Look at it again." : {
 
     },
+    "It comes back to %@ for everyone in it." : {
+
+    },
     "It expired on %@. Create a new one in your account and import it." : {
       "localizations" : {
         "fr" : {
@@ -241783,6 +241822,9 @@
           }
         }
       }
+    },
+    "It replaces the one in %@ for everyone in it. The one there now stays in the history." : {
+
     },
     "It runs on its own connection, so it can wait until you commit or roll back the open transaction." : {
       "localizations" : {
@@ -242830,6 +242872,12 @@
         }
       }
     },
+    "Its earlier versions are deleted for everyone in %@, and nobody can restore them." : {
+
+    },
+    "Its earlier versions stay in %@." : {
+
+    },
     "Its expression %@ is written in the source's own dialect, so the column is created as an ordinary one and its values are copied." : {
       "localizations" : {
         "fr" : {
@@ -243069,6 +243117,9 @@
           }
         }
       }
+    },
+    "Its password doesn't come back with it. Someone has to type it again." : {
+
     },
     "Its query history on this Mac and the saved queries linked to it are deleted too. This can’t be undone." : {
       "localizations" : {
@@ -260594,6 +260645,9 @@
       }
     },
     "Loading vault" : {
+
+    },
+    "Loading versions…" : {
 
     },
     "Loading words" : {
@@ -301830,6 +301884,9 @@
         }
       }
     },
+    "Nothing is deleted from this vault." : {
+
+    },
     "Nothing is dropped until you save your changes." : {
       "localizations" : {
         "fr" : {
@@ -303125,6 +303182,9 @@
           }
         }
       }
+    },
+    "Now" : {
+
     },
     "NOW()" : {
       "extractionState" : "stale",
@@ -359518,6 +359578,9 @@
         }
       }
     },
+    "Restore…" : {
+
+    },
     "Restored “%@” from %@" : {
       "localizations" : {
         "en" : {
@@ -393821,6 +393884,9 @@
         }
       }
     },
+    "Show an item's versions to restore it." : {
+
+    },
     "Show and Jump" : {
       "localizations" : {
         "fr" : {
@@ -398118,6 +398184,9 @@
           }
         }
       }
+    },
+    "Show Versions" : {
+
     },
     "Show Views" : {
       "localizations" : {
@@ -406273,6 +406342,9 @@
         }
       }
     },
+    "Someone deleted the item at this point, and it came back later." : {
+
+    },
     "Someone else made this change at the same time. The latest state is shown." : {
       "localizations" : {
         "fr" : {
@@ -406555,6 +406627,9 @@
           }
         }
       }
+    },
+    "Someone whose account was deleted" : {
+
     },
     "Someone with “Can manage” has to add you again." : {
 
@@ -455458,6 +455533,9 @@
         }
       }
     },
+    "The earlier versions of everything in this vault are deleted for everyone in it, and nobody can restore them. The items stay as they are. Deleted ones can't come back." : {
+
+    },
     "The editor would run a line of this definition as a statement of its own, so TablePro doesn't open it there." : {
       "localizations" : {
         "fr" : {
@@ -458679,6 +458757,12 @@
         }
       }
     },
+    "The history changed just now, so nothing was restored. The versions shown are the newest." : {
+
+    },
+    "The history is cleared." : {
+
+    },
     "The host %@ could not be found." : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -459988,6 +460072,15 @@
         }
       }
     },
+    "The item itself stays as it is." : {
+
+    },
+    "The item stays deleted and can't come back." : {
+
+    },
+    "The item was deleted here." : {
+
+    },
     "The JSON array must contain only objects." : {
       "localizations" : {
         "fr" : {
@@ -461022,6 +461115,9 @@
           }
         }
       }
+    },
+    "The last 10 versions of each item are kept, and deleted items can be restored from them." : {
+
     },
     "The last check expired on %@. Connect to the internet and refresh." : {
       "localizations" : {
@@ -474179,6 +474275,9 @@
     "The server has no room for it. Make room there, then try again." : {
 
     },
+    "The server has no version history for this." : {
+
+    },
     "The server is busy. Try again in a few minutes." : {
       "localizations" : {
         "fr" : {
@@ -487120,7 +487219,19 @@
         }
       }
     },
+    "the vault" : {
+
+    },
+    "The vault already has it like this." : {
+
+    },
     "The vault goes from the devices of %1$@ once those sync. Until the vault's key has changed, they may still be able to read what's new in it. They stay in “%2$@”. What they already read or copied can't be taken back, so change the passwords they could see: this page lists them next." : {
+
+    },
+    "The vault has it like this now." : {
+
+    },
+    "The vault has two items under this id, so this version can't be restored." : {
 
     },
     "The vault is made, but not everyone is in it yet." : {
@@ -487174,6 +487285,15 @@
           }
         }
       }
+    },
+    "The version is restored on this Mac, and the vault doesn't have it yet. %@" : {
+
+    },
+    "The version is restored on this Mac. The vault gets it once this Mac is online." : {
+
+    },
+    "The version is restored." : {
+
     },
     "The view's query runs again and replaces its stored rows. A plain refresh stops other sessions from reading the view until it finishes." : {
       "localizations" : {
@@ -487832,6 +487952,9 @@
         }
       }
     },
+    "Their earlier versions stay in %@." : {
+
+    },
     "Their name or email isn't the one you compared words under. Compare the words again." : {
 
     },
@@ -488455,6 +488578,9 @@
           }
         }
       }
+    },
+    "There are no earlier versions yet." : {
+
     },
     "There is a newer key, and this Mac uses it once you compare someone's words. Until then you don't see what others change. Nothing is lost." : {
 
@@ -503740,6 +503866,9 @@
     "This Mac has no copy of the library, so all of it is lost." : {
 
     },
+    "This Mac has no key for this version, or a newer TablePro wrote it." : {
+
+    },
     "This Mac has no place to keep its device keys, so it cannot use TablePro Sync." : {
       "localizations" : {
         "fr" : {
@@ -503779,6 +503908,9 @@
           }
         }
       }
+    },
+    "This Mac hasn't read the vault yet. Try again once it has synced." : {
+
     },
     "This Mac holds the team key and can open this team's library." : {
 
@@ -504145,6 +504277,9 @@
           }
         }
       }
+    },
+    "This Mac never had it, so its name isn't known here." : {
+
     },
     "This Mac no longer has the schema chosen for this column, so the stored bytes show. Choose it again with Display As > Avro Schema…" : {
       "localizations" : {
@@ -511905,6 +512040,9 @@
 
     },
     "This vault isn't there anymore, or you're no longer in it." : {
+
+    },
+    "This Version" : {
 
     },
     "This version is no longer available." : {
@@ -538191,6 +538329,12 @@
         }
       }
     },
+    "Version History" : {
+
+    },
+    "Version history needs a connection to the server. Try again once you're online." : {
+
+    },
     "Version Unavailable" : {
       "localizations" : {
         "fr" : {
@@ -538271,6 +538415,12 @@
           }
         }
       }
+    },
+    "Versions" : {
+
+    },
+    "Versions of “%@”" : {
+
     },
     "vertical bar" : {
       "extractionState" : "manual",
@@ -541771,6 +541921,9 @@
         }
       }
     },
+    "What restoring changes" : {
+
+    },
     "What Syncs" : {
       "localizations" : {
         "fr" : {
@@ -541930,6 +542083,9 @@
           }
         }
       }
+    },
+    "What this version has" : {
+
     },
     "What to Compare" : {
       "localizations" : {
@@ -550312,6 +550468,9 @@
           }
         }
       }
+    },
+    "Your change on this Mac that isn't sent yet is dropped." : {
+
     },
     "Your Changes" : {
       "localizations" : {

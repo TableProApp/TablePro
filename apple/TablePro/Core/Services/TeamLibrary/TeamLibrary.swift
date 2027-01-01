@@ -87,6 +87,8 @@ internal final class TeamLibrary: ObservableObject {
     // Each team's encryption, by its scope name; a team the core has said nothing about is missing.
     @Published private(set) var encryption: [String: TeamEncryptionStatus] = [:]
     @Published private(set) var waits: [TeamLibraryWait] = []
+    // What each vault's server said of its items' earlier versions, by its scope name.
+    @Published private(set) var history: [String: ItemHistoryAccessTag] = [:]
     @Published private(set) var moves = QueryMoveList()
     // The vaults the lists show apart. Empty while no team has a second one, so the lists stay as they were.
     @Published private(set) var vaults: [TeamLibraryVault] = []
@@ -219,6 +221,23 @@ internal final class TeamLibrary: ObservableObject {
         return value
     }
 
+    // A call on a vault's versions for the sign-in `vault` was opened in, whose answer is dropped once it ends.
+    func readHistory<Value: Sendable>(
+        in vault: TeamLibraryDestination,
+        _ call: (any ItemHistoryEngine) async throws -> Value
+    ) async throws -> Value {
+        guard let session = vault.sessionID, session == shownSession else { throw TeamLibraryFailure.signedOut }
+        let engine = try await source.engine()
+        guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+        let value = try await call(engine)
+        guard session == shownSession else { throw TeamLibraryFailure.signedOut }
+        return value
+    }
+
+    func confirmingAccount<Value>(_ call: () async throws -> Value) async throws -> Value {
+        try await stepUp.run(call)
+    }
+
     func discardUnsent(team teamID: String) async throws {
         guard let owner else { throw TeamLibraryFailure.signedOut }
         try await source.engine().discardTeamEdits(expectedOwner: owner, teamId: teamID)
@@ -280,7 +299,14 @@ internal final class TeamLibrary: ObservableObject {
             for vault in teams where vault.vaultOf != nil {
                 vaultKeys[vault.teamId] = try? await engine.vaultKey(vault: vault.teamId)
             }
+            var history: [String: ItemHistoryAccessTag] = [:]
+            for team in teams where team.role != nil {
+                history[team.teamId] = try? await engine.itemHistoryAccess(vault: team.teamId)
+            }
             guard started == generation, session == shownSession else { return }
+            if history != self.history {
+                self.history = history
+            }
             commit(
                 teams: teams,
                 statuses: statuses,
@@ -439,8 +465,8 @@ internal final class TeamLibrary: ObservableObject {
         }
     }
 
-    // A call on saved queries for the sign-in `destination` was picked in, and the library read again after it.
-    func onSavedQueries<Value: Sendable>(
+    // An edit for the sign-in `destination` was picked in, and the library read again after it.
+    func onEngine<Value: Sendable>(
         for destination: TeamLibraryDestination,
         creatingKeysOf team: TeamLibraryTeam? = nil,
         _ call: (any TeamLibraryEngine, TeamLibraryOwnerArg) async throws -> Value
@@ -469,7 +495,7 @@ internal final class TeamLibrary: ObservableObject {
             await refresh()
             return value
         } catch {
-            Self.logger.error("A call on the team's saved queries failed: \(error.publicLogShape, privacy: .public)")
+            Self.logger.error("An edit of the team library failed: \(error.publicLogShape, privacy: .public)")
             isContentCurrent = false
             await refresh()
             throw error
@@ -822,6 +848,7 @@ internal final class TeamLibrary: ObservableObject {
         lastStatuses = []
         encryption = [:]
         waits = []
+        history = [:]
         moves.entries = []
         editableTeamIDs = []
         moveTeams = []

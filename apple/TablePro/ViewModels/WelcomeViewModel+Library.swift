@@ -464,6 +464,7 @@ extension WelcomeViewModel {
             hasTeamLibraryConflicts: !TeamLibrary.shared.conflicts.conflicts.isEmpty,
             projects: projects,
             editableTeamConnectionIds: editableTeamConnectionIds,
+            historyConnectionIds: historyConnectionIds,
             vaults: vaults,
             canMakeVault: !TeamVaults.shared.teamsToMakeIn.isEmpty
         )
@@ -489,6 +490,8 @@ extension WelcomeViewModel {
             WindowOpener.shared.openConnectionForm(editing: id)
         case .editTeamConnection(let id):
             editTeamConnection(rowID: id)
+        case .showTeamConnectionHistory(let id):
+            showHistory(ofTeamConnection: id)
         case .deleteTeamConnections(let ids):
             deleteTeamConnections(rowIDs: ids)
         case .rename(let row):

@@ -4,6 +4,7 @@
 //
 
 import AppKit
+import TableProFFI
 import TableProUIModels
 
 extension WelcomeViewModel {
@@ -43,6 +44,31 @@ extension WelcomeViewModel {
     var editableTeamConnectionIds: Set<UUID> {
         let library = TeamLibrary.shared
         return Set(library.content.connections.filter { library.editableTeamIDs.contains($0.teamID) }.map(\.connection.id))
+    }
+
+    var historyConnectionIds: Set<UUID> {
+        let library = TeamLibrary.shared
+        let vaults = library.historyVaultIDs
+        return Set(library.content.connections.filter { vaults.contains($0.teamID) }.map(\.connection.id))
+    }
+
+    // The one selected team connection whose vault keeps earlier versions.
+    var historyConnectionID: UUID? {
+        let resolved = resolve(selection)
+        guard resolved.savedConnectionIds.isEmpty, resolved.groupIds.isEmpty, resolved.sharedConnectionIds.count == 1,
+              let id = resolved.sharedConnectionIds.first, historyConnectionIds.contains(id)
+        else { return nil }
+        return id
+    }
+
+    func showHistory(ofTeamConnection rowID: UUID) {
+        let library = TeamLibrary.shared
+        guard let held = library.content.connection(rowID: rowID) else { return }
+        activeSheet = .itemHistory(library.historyTarget(
+            TeamLibraryItemRef(kind: .connection, id: held.id),
+            in: held.teamID,
+            name: held.connection.name
+        ))
     }
 
     func deleteTeamConnections(rowIDs: [UUID]) {

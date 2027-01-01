@@ -144,6 +144,11 @@ internal struct TeamKeysPage: View {
             TeamCredentialsSection(credentials: model.credentials)
         }
 
+        // With vaults, each one's own page has it.
+        if !vaults.offersVaults(model.team.id) {
+            VaultHistorySection(vaultID: model.team.id)
+        }
+
         Section {
             Button(String(localized: "Show My Words…")) { model.sheet = .ownWords }
         }

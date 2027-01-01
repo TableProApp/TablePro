@@ -37,6 +37,7 @@ enum WelcomeActiveSheet: Identifiable {
     case projectFolderScan(URL)
     case deeplinkImport(ConnectionBundle)
     case teamLibraryConflicts
+    case itemHistory(ItemHistoryTarget)
     case newProject
     case manageProjects
 
@@ -55,6 +56,7 @@ enum WelcomeActiveSheet: Identifiable {
                 .map { "\($0.settings.type)-\($0.settings.name)-\($0.settings.host)-\($0.settings.port)" }
                 .joined(separator: ",")
         case .teamLibraryConflicts: "teamLibraryConflicts"
+        case .itemHistory(let target): "itemHistory-\(target.id)"
         case .newProject: "newProject"
         case .manageProjects: "manageProjects"
         }

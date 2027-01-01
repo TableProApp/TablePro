@@ -26,6 +26,7 @@ internal struct QueriesNavigatorView: View {
     @State private var showsTeamLibraryConflicts = false
     @State private var moveToAnswer: QueryMoveEntry?
     @State private var teamQueryToEdit: TeamLibraryQuery?
+    @State private var historyTarget: ItemHistoryTarget?
     let connectionId: UUID
     @ObservedObject private var sharedSidebarState: SharedSidebarState
     private var coordinator: MainContentCoordinator?
@@ -114,6 +115,9 @@ internal struct QueriesNavigatorView: View {
                 folders: teamLibrary.content.folders.filter { $0.teamID == query.teamID },
                 connectionId: connectionId
             )
+        }
+        .sheet(item: $historyTarget) { target in
+            ItemHistorySheet(target: target)
         }
         .sheet(item: $linkedMetadataTarget) { file in
             LinkedFavoriteMetadataDialog(
@@ -256,6 +260,7 @@ internal struct QueriesNavigatorView: View {
                 linkedFileGitStates: gitStatusStore.states(for: Self.linkedFavorites(in: items)),
                 linkedFolderGitStates: linkedFolderGitStates,
                 moveRules: moveRules,
+                historyVaultIDs: teamLibrary.historyVaultIDs,
                 showsEmptyQueries: searchText.isEmpty && !moveRules.teams.isEmpty
             ),
             selection: $sharedSidebarState.selectedFavorite,
@@ -508,6 +513,10 @@ internal struct QueriesNavigatorView: View {
             teamQueryToEdit = teamLibrary.content.query(rowID: id)
         case .deleteTeamQuery(let id):
             deleteTeamQuery(id: id)
+        case .showTeamQueryHistory(let id):
+            historyTarget = teamLibrary.content.query(rowID: id).map { query in
+                teamLibrary.historyTarget(TeamLibraryItemRef(kind: .query, id: query.id), in: query.teamID, name: query.name)
+            }
         case .copyTeamItems(let teamID, let items):
             copyTeamItems(teamID: teamID, items: items)
         case .deleteFavorites(let favorites):

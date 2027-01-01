@@ -184,6 +184,8 @@ private struct VaultContent: View {
             naming
         }
 
+        VaultHistorySection(vaultID: model.vaultID)
+
         Section {
             Button(String(localized: "Show My Words…")) { keys.sheet = .ownWords }
             if model.canLeave {

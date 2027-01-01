@@ -87,6 +87,43 @@ internal enum SyncApprovalPresentation {
         records.map { item($0, lookup: lookup) }
     }
 
+    // Two copies of one team item told apart in the review's rows. Without a `from` they say what `to` sets, as for a new
+    // record.
+    static func changes(kind: String, from: String?, to: String, lookup: SyncApprovalLookup) -> [SyncApprovalItem.Row] {
+        var fields: [FieldApprovalInfo] = []
+        walk(from.flatMap(parse) as? [String: Any] ?? [:], parse(to) as? [String: Any] ?? [:], under: "", into: &fields)
+        if from != nil, fields.allSatisfy({ isUnchanged($0, at: path(of: $0.field)) }) { return [] }
+        let record = RecordApprovalInfo(
+            record: SyncRecordRef(scope: "", kind: kind, recordId: ""),
+            name: nil,
+            newRecord: from == nil,
+            digest: "",
+            fields: fields
+        )
+        return item(record, lookup: lookup).rows
+    }
+
+    // As the core walks a record: into an object either copy holds, and any other value whole.
+    private static func walk(
+        _ left: [String: Any],
+        _ right: [String: Any],
+        under prefix: String,
+        into fields: inout [FieldApprovalInfo]
+    ) {
+        for key in Set(left.keys).union(right.keys).sorted() {
+            let (current, pulled) = (held(left[key]), held(right[key]))
+            let pointer = prefix + "/" + key.replacingOccurrences(of: "~", with: "~0").replacingOccurrences(of: "/", with: "~1")
+            let isObject = (current ?? pulled) != nil && [current, pulled].allSatisfy { $0 == nil || $0 is [String: Any] }
+            if isObject {
+                walk(current as? [String: Any] ?? [:], pulled as? [String: Any] ?? [:], under: pointer, into: &fields)
+            } else {
+                fields.append(FieldApprovalInfo(
+                    field: pointer, current: current.flatMap(sortedJSON), pulled: pulled.flatMap(sortedJSON), digest: ""
+                ))
+            }
+        }
+    }
+
     // By vault once there are several, else the one list.
     static func sections(_ items: [SyncApprovalItem], lookup: SyncApprovalLookup) -> [SyncApprovalSection] {
         let groups = Dictionary(grouping: items) { lookup.vaultName($0.id.scope) ?? String(localized: "Team Library") }

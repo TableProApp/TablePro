@@ -21,7 +21,8 @@ struct WelcomeMenuSpecTests {
         isCompareSyncEnabled: Bool = false,
         teamLibraryTeams: [TeamLibraryTeam] = [],
         hasTeamLibraryConflicts: Bool = false,
-        editableTeamConnections: Set<UUID> = []
+        editableTeamConnections: Set<UUID> = [],
+        historyConnections: Set<UUID> = []
     ) -> WelcomeMenuContext {
         var resolved = WelcomeResolvedRows()
         let byId = Dictionary(uniqueKeysWithValues: connections.map { ($0.id, $0) })
@@ -54,7 +55,8 @@ struct WelcomeMenuSpecTests {
             canPublishToTeamCatalog: false,
             teamLibraryTeams: teamLibraryTeams,
             hasTeamLibraryConflicts: hasTeamLibraryConflicts,
-            editableTeamConnectionIds: editableTeamConnections
+            editableTeamConnectionIds: editableTeamConnections,
+            historyConnectionIds: historyConnections
         )
     }
 
@@ -375,6 +377,19 @@ struct WelcomeMenuSpecTests {
         #expect(titles(WelcomeMenuSpec.sections(for: context(rows: [row], hasTeamLibraryConflicts: true))) == [
             ["Connect"], ["Resolve Team Library Conflicts…"]
         ])
+    }
+
+    @Test("A team connection shows its history where its vault keeps one, one connection at a time")
+    func teamLibraryHistory() {
+        let ids = [UUID(), UUID()]
+        let rows = ids.map { LibraryRowID.connection($0, section: .teamLibrary) }
+
+        let one = WelcomeMenuSpec.sections(for: context(rows: [rows[0]], historyConnections: Set(ids)))
+        let two = WelcomeMenuSpec.sections(for: context(rows: rows, historyConnections: Set(ids)))
+
+        #expect(titles(one) == [["Connect"], ["Show History"]])
+        #expect(entries(one).map(\.command).contains(.showTeamConnectionHistory(ids[0])))
+        #expect(!titles(two).joined().contains("Show History"))
     }
 
     @Test("A Team Library connection offers Edit to an owner, admin or editor of its team, and never to a member")

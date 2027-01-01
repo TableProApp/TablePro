@@ -44,6 +44,8 @@ final class FakeTeamLibraryEngine: FakeTeamConflictEngine, TeamLibraryEngine, @u
     let moveBook = FakeQueryMoves()
     // What `FakeTeamEncryption.swift` answers with.
     let encryption = FakeTeamEncryption()
+    // What `FakeItemHistory.swift` answers with.
+    let versionBook = FakeItemHistory()
 
     init(teams: [TeamLibraryTeamInfo] = [TeamLibraryFixture.acme()], owner: TeamLibraryOwnerArg = TeamLibraryFixture.owner) {
         self.teams = teams
