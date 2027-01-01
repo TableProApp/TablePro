@@ -840,7 +840,13 @@ mod tests {
             (std::io::ErrorKind::QuotaExceeded, FileIoErrorTag::StorageFull),
             (std::io::ErrorKind::IsADirectory, FileIoErrorTag::Other),
         ] {
-            let info = info(DriverError::FileIo { path: path.clone(), kind }.into());
+            let info = info(
+                DriverError::FileIo {
+                    path: path.clone(),
+                    kind,
+                }
+                .into(),
+            );
 
             assert_eq!(info.code, "driver.file_io");
             assert_eq!(info.io_error, Some(tag), "{kind:?}");

@@ -212,7 +212,7 @@ public static class FileBackupPlan
         ArgumentNullException.ThrowIfNull(fallback);
         var extensions = Extensions(engine);
         var own = Path.GetExtension(sourcePath);
-        var extension = extensions.Contains(own, StringComparer.OrdinalIgnoreCase) ? own : extensions.FirstOrDefault();
+        var extension = extensions.Contains(own, StringComparer.OrdinalIgnoreCase) ? own : extensions[0];
         var stem = DumpPlan.Safe(Path.GetFileNameWithoutExtension(sourcePath) ?? connectionName, fallback);
         return $"{stem}-{date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}{extension}";
     }

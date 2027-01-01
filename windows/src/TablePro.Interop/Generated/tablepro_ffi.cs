@@ -2945,6 +2945,8 @@ static class _UniFFILib {
     
     
     
+    
+    
 
     static _UniFFILib() {
         _UniFFILib.uniffiCheckContractApiVersion();
@@ -8547,6 +8549,17 @@ static class _UniFFILib {
     public static extern
 #endif
      ulong uniffi_tablepro_ffi_fn_method_databasesession_back_up_file(ulong @ptr,RustBuffer @path,RustBuffer @cancel
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
+     ulong uniffi_tablepro_ffi_fn_method_databasesession_restore_from_file(ulong @ptr,RustBuffer @path,RustBuffer @cancel
     );
 
     #if NET8_0_OR_GREATER
@@ -19062,6 +19075,17 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
+     ushort uniffi_tablepro_ffi_checksum_method_databasesession_restore_from_file(
+    );
+
+    #if NET8_0_OR_GREATER
+    [LibraryImport("tablepro_ffi")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    public static partial
+#else
+    [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
+    public static extern
+#endif
      ushort uniffi_tablepro_ffi_checksum_method_databasesession_catalog_abilities(
     );
 
@@ -25637,6 +25661,12 @@ static class _UniFFILib {
             }
         }
         {
+            var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_restore_from_file();
+            if (checksum != 29836) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_restore_from_file` checksum `29836`, library returned `{checksum}`");
+            }
+        }
+        {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_catalog_abilities();
             if (checksum != 28977) {
                 throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_catalog_abilities` checksum `28977`, library returned `{checksum}`");
@@ -31977,6 +32007,8 @@ class FfiConverterTypeCsvImport: FfiConverter<CsvImport, ulong> {
 internal interface IDatabaseSession {
     /// <exception cref="CoreException"></exception>
     Task BackUpFile(string @path, CancelToken? @cancel);
+    /// <exception cref="CoreException"></exception>
+    Task RestoreFromFile(string @path, CancelToken? @cancel);
     CatalogAbilities CatalogAbilities();
     /// <exception cref="CoreException"></exception>
     Task<DatabaseChoicesInfo> DatabaseChoices(CancelToken? @cancel);
@@ -32194,6 +32226,24 @@ internal class DatabaseSession : IDatabaseSession, IDisposable {
         // Get rust future
         CallWithPointer(thisPtr => {
             return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_back_up_file(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
+        }),
+        // Poll
+        (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
+        // Complete
+        (ulong future, ref UniffiRustCallStatus status) => {_UniFFILib.ffi_tablepro_ffi_rust_future_complete_void(future, ref status);
+        },
+        // Free
+        (ulong future) => _UniFFILib.ffi_tablepro_ffi_rust_future_free_void(future),
+        // Error
+        FfiConverterTypeCoreError.INSTANCE
+    );
+    }
+    
+    /// <exception cref="CoreException"></exception>
+    public async Task RestoreFromFile(string @path, CancelToken? @cancel) {await _UniFFIAsync.UniffiRustCallAsync(
+        // Get rust future
+        CallWithPointer(thisPtr => {
+            return _UniFFILib.uniffi_tablepro_ffi_fn_method_databasesession_restore_from_file(thisPtr, FfiConverterString.INSTANCE.Lower(@path), FfiConverterOptionalTypeCancelToken.INSTANCE.Lower(@cancel));
         }),
         // Poll
         (ulong future, IntPtr continuation, ulong data) => _UniFFILib.ffi_tablepro_ffi_rust_future_poll_void(future, continuation, data),
@@ -52094,7 +52144,8 @@ internal record ErrorInfo (
     CertificateFileInfo? CertificateFile = null, 
     NetworkAddress? Redirect = null, 
     TimeoutPhaseTag? Timeout = null, 
-    NetworkAddress? Blocked = null
+    NetworkAddress? Blocked = null, 
+    FileIoErrorTag? IoError = null
 ) {
 }
 
@@ -52120,7 +52171,8 @@ class FfiConverterTypeErrorInfo: FfiConverterRustBuffer<ErrorInfo> {
             CertificateFile: FfiConverterOptionalTypeCertificateFileInfo.INSTANCE.Read(stream),
             Redirect: FfiConverterOptionalTypeNetworkAddress.INSTANCE.Read(stream),
             Timeout: FfiConverterOptionalTypeTimeoutPhaseTag.INSTANCE.Read(stream),
-            Blocked: FfiConverterOptionalTypeNetworkAddress.INSTANCE.Read(stream)
+            Blocked: FfiConverterOptionalTypeNetworkAddress.INSTANCE.Read(stream),
+            IoError: FfiConverterOptionalTypeFileIoErrorTag.INSTANCE.Read(stream)
         );
     }
 
@@ -52143,7 +52195,8 @@ class FfiConverterTypeErrorInfo: FfiConverterRustBuffer<ErrorInfo> {
             + FfiConverterOptionalTypeCertificateFileInfo.INSTANCE.AllocationSize(value.CertificateFile)
             + FfiConverterOptionalTypeNetworkAddress.INSTANCE.AllocationSize(value.Redirect)
             + FfiConverterOptionalTypeTimeoutPhaseTag.INSTANCE.AllocationSize(value.Timeout)
-            + FfiConverterOptionalTypeNetworkAddress.INSTANCE.AllocationSize(value.Blocked);
+            + FfiConverterOptionalTypeNetworkAddress.INSTANCE.AllocationSize(value.Blocked)
+            + FfiConverterOptionalTypeFileIoErrorTag.INSTANCE.AllocationSize(value.IoError);
     }
 
     public override void Write(ErrorInfo value, BigEndianStream stream) {
@@ -52165,6 +52218,7 @@ class FfiConverterTypeErrorInfo: FfiConverterRustBuffer<ErrorInfo> {
             FfiConverterOptionalTypeNetworkAddress.INSTANCE.Write(value.Redirect, stream);
             FfiConverterOptionalTypeTimeoutPhaseTag.INSTANCE.Write(value.Timeout, stream);
             FfiConverterOptionalTypeNetworkAddress.INSTANCE.Write(value.Blocked, stream);
+            FfiConverterOptionalTypeFileIoErrorTag.INSTANCE.Write(value.IoError, stream);
     }
 }
 
@@ -67776,7 +67830,8 @@ internal record EndpointInfo {
     /// </summary>
     public record File (
         string[] Suffixes,
-        bool OpensEncryptedFiles
+        bool OpensEncryptedFiles,
+        bool BacksUpToFile
     ) : EndpointInfo {}
     
 
@@ -67796,6 +67851,7 @@ class FfiConverterTypeEndpointInfo : FfiConverterRustBuffer<EndpointInfo>{
             case 2:
                 return new EndpointInfo.File(
                     FfiConverterSequenceString.INSTANCE.Read(stream),
+                    FfiConverterBoolean.INSTANCE.Read(stream),
                     FfiConverterBoolean.INSTANCE.Read(stream)
                 );
             default:
@@ -67811,7 +67867,8 @@ class FfiConverterTypeEndpointInfo : FfiConverterRustBuffer<EndpointInfo>{
             case EndpointInfo.File variant_value:
                 return 4
                     + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.Suffixes)
-                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.OpensEncryptedFiles);
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.OpensEncryptedFiles)
+                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.BacksUpToFile);
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeEndpointInfo.AllocationSize()", value));
         }
@@ -67827,6 +67884,7 @@ class FfiConverterTypeEndpointInfo : FfiConverterRustBuffer<EndpointInfo>{
                 stream.WriteInt(2);
                 FfiConverterSequenceString.INSTANCE.Write(variant_value.Suffixes, stream);
                 FfiConverterBoolean.INSTANCE.Write(variant_value.OpensEncryptedFiles, stream);
+                FfiConverterBoolean.INSTANCE.Write(variant_value.BacksUpToFile, stream);
                 break;
             default:
                 throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeEndpointInfo.Write()", value));
@@ -71685,6 +71743,8 @@ class FfiConverterTypeFeatureAccessTag: FfiConverterRustBuffer<FeatureAccessTag>
 internal enum FileIoErrorTag: int {
     NotFound,
     PermissionDenied,
+    ResourceBusy,
+    StorageFull,
     Other
 }
 
@@ -71696,7 +71756,9 @@ class FfiConverterTypeFileIoErrorTag: FfiConverterRustBuffer<FileIoErrorTag> {
         switch (value) {
             case 1: return FileIoErrorTag.NotFound;
             case 2: return FileIoErrorTag.PermissionDenied;
-            case 3: return FileIoErrorTag.Other;
+            case 3: return FileIoErrorTag.ResourceBusy;
+            case 4: return FileIoErrorTag.StorageFull;
+            case 5: return FileIoErrorTag.Other;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeFileIoErrorTag.Read()", value));
         }
     }
@@ -71709,7 +71771,9 @@ class FfiConverterTypeFileIoErrorTag: FfiConverterRustBuffer<FileIoErrorTag> {
         switch (value) {
             case FileIoErrorTag.NotFound: stream.WriteInt(1); break;
             case FileIoErrorTag.PermissionDenied: stream.WriteInt(2); break;
-            case FileIoErrorTag.Other: stream.WriteInt(3); break;
+            case FileIoErrorTag.ResourceBusy: stream.WriteInt(3); break;
+            case FileIoErrorTag.StorageFull: stream.WriteInt(4); break;
+            case FileIoErrorTag.Other: stream.WriteInt(5); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeFileIoErrorTag.Write()", value));
         }
     }
