@@ -27,7 +27,9 @@ pub(crate) struct RelayTls {
 /// opens is a stream from the connection's transport, wrapped in TLS here.
 ///
 /// The library does no TLS over a Unix socket, and an SSH route is either
-/// a Unix socket or reached only through `Transport::open`. Relaying keeps
+/// a Unix socket or reached only through `Transport::open`. One host
+/// checked against a CA file is relayed too, since the library takes no
+/// verifier. Relaying keeps
 /// every stream on the transport, so the forward, its keepalives and what
 /// it knows about a closed stream all apply, and TLS still reaches the
 /// server past the forward.

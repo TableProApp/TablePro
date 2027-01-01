@@ -403,10 +403,8 @@ fn trusted_roots(
     Ok(Some(RootsFile { dir, path }))
 }
 
-// The platform's store and the connection's CA file as ca_bundle_pem exports them: what the MySQL, MongoDB and SQL
-// Server drivers read, and on Linux what the platform verifier PostgreSQL, Redis and ClickHouse connect with reads too
-// (ARCHITECTURE.md, TLS). The Mozilla roots sqlx adds for MySQL ship only as trust anchors, with no certificate to
-// write, so the client trusts less, never more.
+// The platform's store and the connection's CA file as ca_bundle_pem exports them: what the MongoDB driver reads, and on
+// Linux what the platform verifier the other engines connect with reads too (ARCHITECTURE.md, TLS).
 fn core_roots(
     engine: CliEngine,
     tls: Option<&TlsConfig>,
@@ -430,7 +428,15 @@ fn store_replaced(engine: CliEngine, env: impl Fn(&str) -> Option<OsString>) -> 
     let replaced = env("SSL_CERT_FILE").is_some()
         || env("SSL_CERT_DIR").is_some_and(|dirs| std::env::split_paths(&dirs).any(|dir| !dir.as_os_str().is_empty()));
     verifier_asks_the_system
-        && matches!(engine, CliEngine::Postgres | CliEngine::Redis | CliEngine::ClickHouse)
+        && matches!(
+            engine,
+            CliEngine::Postgres
+                | CliEngine::Redis
+                | CliEngine::ClickHouse
+                | CliEngine::MySql
+                | CliEngine::MariaDb
+                | CliEngine::SqlServer
+        )
         && replaced
 }
 
@@ -787,15 +793,15 @@ mod tests {
             (CliEngine::Postgres, env(Some(""), None), asks_the_system),
             (CliEngine::Postgres, env(None, Some("")), false),
             (CliEngine::Postgres, env(None, None), false),
-            (CliEngine::MySql, env(Some("/tmp/tp-roots.pem"), None), false),
-            (CliEngine::MariaDb, env(None, Some("/etc/tp-certs")), false),
+            (CliEngine::MySql, env(Some("/tmp/tp-roots.pem"), None), asks_the_system),
+            (CliEngine::MariaDb, env(None, Some("/etc/tp-certs")), asks_the_system),
             (
                 CliEngine::ClickHouse,
                 env(Some("/tmp/tp-roots.pem"), None),
                 asks_the_system,
             ),
             (CliEngine::MongoDb, env(Some("/tmp/tp-roots.pem"), None), false),
-            (CliEngine::SqlServer, env(None, Some("/etc/tp-certs")), false),
+            (CliEngine::SqlServer, env(None, Some("/etc/tp-certs")), asks_the_system),
         ];
 
         for (engine, lookup, refused) in cases {
@@ -808,9 +814,8 @@ mod tests {
         );
     }
 
-    // The MySQL driver reads this same export, so the client's copy matches it; the Mozilla anchors it adds stay out.
     #[test]
-    fn every_engine_s_client_gets_the_export_the_mysql_driver_reads() {
+    fn every_engine_s_client_gets_the_same_export() {
         let blocks = |pem: Vec<u8>| {
             let text = String::from_utf8(pem).unwrap();
             let mut blocks: Vec<String> = text

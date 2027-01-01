@@ -7,7 +7,8 @@ use tablepro_core::{DriverError, TlsConfig, TlsMode};
 use tempfile::TempDir;
 
 /// The TLS the client library sets up itself, where it dials the servers:
-/// over a direct route and to the servers a DNS seed list names.
+/// one host without a CA file, a host list and the servers a DNS seed
+/// list names.
 ///
 /// The library fills its trust from webpki-roots unless it is given a CA
 /// file, and then trusts that file alone. So a verified connection always
