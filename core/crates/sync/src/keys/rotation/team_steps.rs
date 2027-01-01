@@ -251,6 +251,10 @@ impl KeyService {
         if self.team_key_lost(team).await? {
             return Ok(Step::Retry(keys.version.unwrap_or(Version::FIRST)));
         }
+        // The next version is there and waits for the person to accept someone's changed key.
+        if self.version_behind_key_change(team).await?.is_some() {
+            return Ok(Step::Wait);
+        }
         if self.awaits_proof(team, &marked).await? {
             let _serial = self.serialized().await;
             self.copy_to_new_keys(team).await?;

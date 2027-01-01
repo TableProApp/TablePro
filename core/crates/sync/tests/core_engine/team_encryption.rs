@@ -12,7 +12,8 @@ use tablepro_sync::api::control::{ConflictChoice, PassReason, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, ApprovalFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows, VaultKeyAt,
+    Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, RecordBody, RecordToOpen, ResetFlows, ResetKind, TeamFlows,
+    VaultKeyAt,
 };
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::{HeldReason, KeyVersionState, Row, RowKey, RowRange, StoppedCause, Table};
@@ -2096,6 +2097,8 @@ async fn a_team_reports_restart_held_while_the_owner_s_key_change_waits_for_acce
     assert_eq!(sealing.code(), "keys.restart_held");
     let writing = world.editor.keys.team_writing_version(world.team).await.unwrap_err();
     assert_eq!(writing.code(), "keys.restart_held");
+    let rotating = world.editor.keys.rotate_team(world.team, Vec::new()).await.unwrap_err();
+    assert_eq!(rotating.code(), "keys.restart_held");
     // The device holds the edit back itself, so it doesn't take a server that refuses it.
     world.server.take_older_versions();
     let before = world.row(QUERY, &id(FIRST)).revision;
@@ -2171,7 +2174,12 @@ async fn the_owner_changes_their_key(world: &World) {
 
 // `world.editor` is an admin here and took the owner's new key. `world.viewer` edits and hasn't.
 async fn the_owner_rotates_after_it(world: &World) {
-    let (admin, editor) = (&world.editor, &world.viewer);
+    the_admin_confirms_the_owner(world).await;
+    the_owner_rotates(world).await;
+}
+
+async fn the_admin_confirms_the_owner(world: &World) {
+    let admin = &world.editor;
     accept_the_owner_s_new_key(world, admin).await;
     admin
         .keys
@@ -2180,9 +2188,12 @@ async fn the_owner_rotates_after_it(world: &World) {
         .unwrap();
     admin.pass().await;
     world.owner.pass().await;
+}
+
+async fn the_owner_rotates(world: &World) {
     world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
     world.owner.pass().await;
-    editor.pass().await;
+    world.viewer.pass().await;
 }
 
 async fn an_admin_and_an_editor(world: &World) {
@@ -2191,6 +2202,84 @@ async fn an_admin_and_an_editor(world: &World) {
     world.server.set_role(world.team, editor.account, Some(Role::Editor));
     for device in [&world.owner, admin, editor] {
         device.pass().await;
+    }
+}
+
+// The backup the server came back from lacks the version the editor can't take yet, and the rotation is due again. One
+// of the editor's own in its place would end the team's key on every device that has the first. The editor's own key
+// change owes the team a rotation too.
+#[tokio::test]
+async fn a_restored_team_s_rotation_waits_for_the_version_behind_the_owner_s_key_change() {
+    for changes_keys in [false, true] {
+        let case = format!("changes keys {changes_keys}");
+        let mut world = shared_world().await;
+        let account = new_account();
+        world.server.set_role(world.team, account, Some(Role::Editor));
+        let editor = Device::with_team_library(&world.server, account, "dev_late", world.dir.path()).await;
+        let recovery_key = editor.genesis().await;
+        editor.pass().await;
+        world.owner.pass().await;
+        world.owner.keys.confirm_member(world.team, account).await.unwrap();
+        world.viewer = editor;
+        let (admin, editor) = (&world.editor, &world.viewer);
+        an_admin_and_an_editor(&world).await;
+        the_owner_changes_their_key(&world).await;
+        the_admin_confirms_the_owner(&world).await;
+        world.server.set_rotation_due(world.team, true);
+        let backup = world.server.backup();
+        the_owner_rotates(&world).await;
+        assert_eq!(access(editor).await, Some(TeamAccess::CompareWords), "{case}");
+        let lost = world.owner.keys.team_keys(world.team).await.unwrap().version.unwrap();
+        let held = editor.keys.team_keys(world.team).await.unwrap().version.unwrap();
+        assert_eq!(held.next().unwrap(), lost, "{case}");
+        let next = format!("{}/team/{}", uuid_to_wire(world.team.0), lost.get());
+        let version = || {
+            let stored = world.server.stored(world.scope(), "key.version", &next);
+            stored.map(|stored| stored.fields)
+        };
+        let real = version();
+        assert!(real.is_some(), "{case}");
+        world.server.restore(&backup);
+        assert_eq!(version(), None, "the backup is older: {case}");
+
+        editor.pass().await;
+        if changes_keys {
+            let review = editor.keys.begin_removal(recovery_key, Vec::new()).await.unwrap();
+            let changed = editor.keys.finish_removal(review.review, Vec::new(), Vec::new());
+            changed.await.unwrap();
+        }
+        for _ in 0..2 {
+            editor.pass().await;
+        }
+        assert_eq!(version(), None, "the editor's device wrote its own: {case}");
+        let refused = editor.keys.rotate_team(world.team, Vec::new()).await.unwrap_err();
+        assert_eq!(refused.code(), "sync.not_allowed", "{case}");
+        assert_eq!(version(), None, "{case}");
+
+        for _ in 0..2 {
+            world.owner.pass().await;
+        }
+        assert_eq!(version(), real, "{case}");
+        accept_the_owner_s_new_key(&world, editor).await;
+        for _ in 0..4 {
+            for device in [editor, &world.owner, admin] {
+                device.pass().await;
+            }
+        }
+        let newest = world.owner.keys.team_keys(world.team).await.unwrap().version;
+        assert!(newest >= Some(lost), "{case}");
+        for device in [&world.owner, admin, editor] {
+            let keys = device.keys.team_keys(world.team).await.unwrap();
+            assert_eq!((keys.version, keys.state), (newest, KeyVersionState::Ok), "{case}");
+        }
+        let sent = publish(editor, world.team, vec![query(FIRST, "Users", "select 7")]).await;
+        assert_eq!((sent.unsent, sent.problem), (0, None), "{case}");
+        world.owner.pass().await;
+        assert_eq!(
+            sql(&world.owner, world.team, FIRST).as_deref(),
+            Some("select 7"),
+            "{case}"
+        );
     }
 }
 

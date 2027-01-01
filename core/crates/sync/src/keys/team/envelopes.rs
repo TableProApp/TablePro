@@ -14,7 +14,6 @@ use tablepro_keys::check::check_not_below;
 use tablepro_keys::encoding::{AccountId, Scope, TeamId, Version};
 use tablepro_keys::envelope::{EnvelopeId, ParentKind, envelope_plaintext, open_envelope, seal_envelope};
 use tablepro_keys::json;
-use tablepro_keys::scope_key::Start;
 use tablepro_keys::wrap::Recipient;
 
 use super::book::TeamBook;
@@ -147,15 +146,7 @@ impl KeyService {
             scope: ScopeName::Team(team),
             cache: &mut cache,
         };
-        match sealing.0.held_behind_key_change(&mut facts).await? {
-            Some((_, Start::Over)) => return Err(KeysError::RestartHeld.into()),
-            Some((_, Start::Next)) => {
-                return Err(SyncError::NotAllowed {
-                    what: "seal under a team key before the words of whoever changed it are compared",
-                });
-            }
-            None => {}
-        }
+        sealing.0.check_next_not_held(&mut facts).await?;
         Ok(sealing)
     }
 
