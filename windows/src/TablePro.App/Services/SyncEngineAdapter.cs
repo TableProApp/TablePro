@@ -243,8 +243,11 @@ internal sealed class TeamCallsAdapter(TableProSync sync, ConnectionLibrary libr
 
     public Task<ItemHistory> GetItemVersionsAsync(string vault, TeamItemRef item) => sync.GetItemVersionsAsync(vault, item);
 
-    public Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest) =>
-        sync.RestoreItemVersionAsync(vault, item, digest);
+    public Task<TeamPublish> RestoreItemVersionAsync(
+        string vault,
+        TeamItemRef item,
+        string digest,
+        string? currentDigest) => sync.RestoreItemVersionAsync(vault, item, digest, currentDigest);
 
     public Task ClearItemHistoryAsync(string vault, TeamItemRef item) => sync.ClearItemHistoryAsync(vault, item);
 

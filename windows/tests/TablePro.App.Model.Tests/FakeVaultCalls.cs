@@ -35,7 +35,7 @@ internal sealed partial class FakeTeamCalls
     }
 
     public Task<string> MakeVaultAsync(string team, string name, VaultPerson? owner) =>
-        Change($"make-vault {team} {name}", "vault_new");
+        Change($"make-vault {team} {name} {owner?.Name}", "vault_new");
 
     public Task RenameVaultAsync(string vault, string name) => Change($"rename-vault {vault} {name}", true);
 

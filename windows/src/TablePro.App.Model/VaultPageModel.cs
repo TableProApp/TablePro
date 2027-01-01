@@ -159,6 +159,12 @@ public sealed class VaultPageModel
             return null;
         }
 
+        // The note says that their keys are on the way, so they have some.
+        if (Key is VaultKey.Starting { Wait: VaultKeyWait.OwnerKeys waits } && waits.Owner.Account == member.Person.Account)
+        {
+            return null;
+        }
+
         var status = Keys?.Member(member.Person.Account)?.Status;
         if (status == MemberKeyStatus.AwaitingConfirmation && !KnowsWaits(member))
         {
@@ -199,7 +205,7 @@ public sealed class VaultPageModel
                     is TeamKeyStatus.RotationDue or TeamKeyStatus.UpdateNeeded or TeamKeyStatus.NewestWaits:
                     return VaultKeyNotes.Of(keys, reader, null);
                 default:
-                    return VaultKeyNotes.Of(Key, reader);
+                    return VaultKeyNotes.Of(Key, reader) ?? VaultKeyNotes.OfOwner(keys, Owner);
             }
         }
     }
@@ -503,15 +509,36 @@ public sealed class VaultPageModel
     private Task<bool> CreateKeyAsync(VaultPerson? owner) =>
         PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId, owner));
 
-    // The note's CompareWords dialog calls this once the words match, and no other dialog does: only the note says who owns
-    // the vault (core ADR 0160). It passes whom the note named, since the list may name another Owner by now.
-    public Task<bool> WordsMatchedAsync(string account) => Key switch
+    // The note's button. compare shows the words and answers whether they matched. Only the note says who owns the vault
+    // (core ADR 0160), so words compared from a person's row ask for no key.
+    public async Task CompareAsync(VaultKeyAct.CompareWords act, Func<VaultComparison, Task<bool>> compare)
     {
-        VaultKey.Starting { Wait: VaultKeyWait.CompareOwner compare } when compare.Owner.Account == account => CreateKeyAsync(compare.Owner),
-        VaultKey.Starting { Wait: VaultKeyWait.OwnerKeysChanged changed } when changed.Owner.Account == account => CreateKeyAsync(changed.Owner),
-        VaultKey.Starting { Wait: VaultKeyWait.OwnerWordsDiffer differ } when differ.Owner.Account == account => CreateKeyAsync(differ.Owner),
-        _ => Task.FromResult(false),
-    };
+        ArgumentNullException.ThrowIfNull(act);
+        ArgumentNullException.ThrowIfNull(compare);
+        // The list may name another owner by the time the words are compared.
+        var asked = OwnerAsked?.Account == act.Person.Account;
+        var comparison = await AskToCompareAsync(act).ConfigureAwait(true);
+        // Someone on neither list is told that comparing gives them no key.
+        if (await compare(comparison).ConfigureAwait(true) && asked && comparison.Gone is null)
+        {
+            // Under the name the words were compared for, which is the one the core kept.
+            await CreateKeyAsync(VaultPeople.Of(comparison.Person)).ConfigureAwait(true);
+        }
+        else
+        {
+            await LoadAsync().ConfigureAwait(true);
+        }
+    }
+
+    private VaultPerson? OwnerAsked => Key is VaultKey.Starting { Wait: var wait }
+        ? wait switch
+        {
+            VaultKeyWait.CompareOwner compare => compare.Owner,
+            VaultKeyWait.OwnerKeysChanged changed => changed.Owner,
+            VaultKeyWait.OwnerWordsDiffer differ => differ.Owner,
+            _ => null,
+        }
+        : null;
 
     private async Task<bool> RefusedAtRiskAsync(ITeamCalls calls, string account, bool knowing)
     {

@@ -354,20 +354,122 @@ public sealed class VaultPageTests
             new VaultKeyWait.OwnerWordsDiffer(Ana),
         })
         {
-            _calls.Calls.Clear();
+            var before = Changes.Length;
             _calls.VaultKey = new VaultKey.Starting(wait);
             var page = await OpenAsync(Vault());
 
-            Assert.False(await page.WordsMatchedAsync("ben"));
-            Assert.Empty(Changes);
-            Assert.True(await page.WordsMatchedAsync("ana"));
-            Assert.Equal([$"request-key {Shop} Ana"], Changes);
+            await page.CompareAsync(new VaultKeyAct.CompareWords(Ben), _ => Task.FromResult(true));
+            await page.CompareAsync(Asked(page), _ => Task.FromResult(false));
+            Assert.Equal(before, Changes.Length);
+            await page.CompareAsync(Asked(page), comparison => Task.FromResult(comparison.Person.Account == "ana"));
+            Assert.Equal([$"request-key {Shop} Ana"], Changes[before..]);
         }
 
-        _calls.Calls.Clear();
+        var asked = Changes.Length;
         _calls.VaultKey = new VaultKey.KeysChanged(Ana);
-        Assert.False(await (await OpenAsync(Vault())).WordsMatchedAsync("ana"));
-        Assert.Empty(Changes);
+        var held = await OpenAsync(Vault());
+        await held.CompareAsync(Asked(held), _ => Task.FromResult(true));
+        Assert.Equal(asked, Changes.Length);
+    }
+
+    private static VaultKeyAct.CompareWords Asked(VaultPageModel page) =>
+        Assert.IsType<VaultKeyAct.CompareWords>(page.Note?.Act);
+
+    [Fact]
+    public async Task APageReadsTheVaultAgainAfterWordsThatDidNotMatch()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+        var page = await OpenAsync(Vault());
+
+        await page.CompareAsync(Asked(page), _ =>
+        {
+            _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.OwnerWordsDiffer(Ana));
+            return Task.FromResult(false);
+        });
+
+        Assert.Equal("VaultKey_OwnerWordsDiffer", page.Note?.Lines[0].Key);
+    }
+
+    [Fact]
+    public async Task AKeyTheServerRefusesAfterTheWordsMatchSaysSo()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+        _calls.Fails["request-key"] = SyncErrors.Of("sync.network");
+        var page = await OpenAsync(Vault());
+
+        await page.CompareAsync(Asked(page), _ => Task.FromResult(true));
+
+        Assert.Equal(VaultWork.CreatingKey, page.Failure?.Work);
+    }
+
+    [Fact]
+    public async Task TheKeyIsAskedForUnderTheNameTheWordsWereComparedFor()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+        _calls.Keys = _calls.Keys! with
+        {
+            Members = [new MemberKeys("ana", "Ana Li", null, false, TeamRole.Owner, MemberKeyStatus.AwaitingConfirmation, false)],
+        };
+        var page = await OpenAsync(Vault());
+
+        await page.CompareAsync(Asked(page), _ => Task.FromResult(true));
+
+        Assert.Equal([$"request-key {Shop} Ana Li"], Changes);
+    }
+
+    [Fact]
+    public async Task AVaultWhoseOwnerNobodyCanNameAsksForItsKeyAgain()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.OwnerUnknown());
+        var page = await OpenAsync(Vault());
+
+        Assert.Equal("VaultKey_OwnerUnknown", page.Note?.Lines[0].Key);
+        Assert.IsType<VaultKeyAct.CreateKey>(page.Note?.Act);
+        Assert.True(await page.CreateKeyAsync());
+        Assert.Equal([$"request-key {Shop} Ana"], Changes);
+    }
+
+    [Fact]
+    public async Task AnOwnerWhoseKeysAreOnTheWayIsNotSaidToHaveNone()
+    {
+        var ana = Member(Ana, TeamRole.Owner, keys: false);
+        var page = await OpenAsync(Vault() with { People = [ana, Member(Me, TeamRole.Admin)] });
+        Assert.Equal("VaultPerson_NoKeys", page.Status(ana, "Acme")?.Key);
+
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.OwnerKeys(Ana));
+        await page.LoadAsync();
+
+        Assert.Null(page.Status(ana, "Acme"));
+    }
+
+    [Theory]
+    [InlineData(MemberKeyStatus.Holder, true, null, false)]
+    [InlineData(MemberKeyStatus.Alert, true, null, false)]
+    [InlineData(MemberKeyStatus.NoKeys, false, "VaultKey_OwnerCantOpen", false)]
+    [InlineData(MemberKeyStatus.AwaitingConfirmation, false, "VaultKey_OwnerCantOpen", true)]
+    [InlineData(MemberKeyStatus.Alert, false, "VaultKey_OwnerCantOpen", true)]
+    public async Task WhoeverHasTheKeyIsToldWhileTheOwnerHasNot(MemberKeyStatus status, bool holds, string? note, bool compares)
+    {
+        _calls.Keys = _calls.Keys! with { Members = [new MemberKeys("ana", "Ana", null, false, TeamRole.Owner, status, holds)] };
+        var page = await OpenAsync(Vault());
+
+        Assert.Equal(note, page.Note?.Lines[0].Key);
+        Assert.Equal(
+            compares ? new VaultKeyAct.CompareWords(Ana, status == MemberKeyStatus.Alert) : null,
+            page.Note?.Act);
+
+        _calls.Keys = _calls.Keys with { Holder = false };
+        await page.LoadAsync();
+        Assert.Null(page.Note);
+    }
+
+    [Fact]
+    public async Task AVaultWithoutAnOwnerInItsListSaysSo()
+    {
+        var page = await OpenAsync(Vault() with { People = [Member(Me, TeamRole.Admin)] });
+
+        Assert.Equal("VaultKey_OwnerUnlisted", page.Note?.Lines[0].Key);
+        Assert.Null(page.Note?.Act);
     }
 
     [Fact]
@@ -381,8 +483,28 @@ public sealed class VaultPageTests
         await page.LoadAsync();
         Assert.Equal(Ben, page.Owner);
 
-        Assert.True(await page.WordsMatchedAsync("ana"));
+        await page.CompareAsync(Asked(page), _ => Task.FromResult(true));
         Assert.Equal([$"request-key {Shop} Ana"], Changes);
+    }
+
+    [Fact]
+    public async Task AnOwnerOnNeitherListIsComparedAndGetsNoKey()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+        var vault = Vault() with { People = [Member(Me, TeamRole.Admin)] };
+        var page = await OpenAsync(vault);
+        _calls.Vaults = List(vault) with { TeamPeople = [new TeamPerson(Me, TeamRole.Editor, true)] };
+        await page.LoadAsync();
+        VaultLine? gone = null;
+
+        await page.CompareAsync(Asked(page), comparison =>
+        {
+            gone = comparison.Gone;
+            return Task.FromResult(true);
+        });
+
+        Assert.Equal("VaultPersonGone_Team", gone?.Key);
+        Assert.Empty(Changes);
     }
 
     [Fact]

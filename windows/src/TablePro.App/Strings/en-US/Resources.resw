@@ -12734,6 +12734,16 @@ New fingerprint: {2}</value>
     <value>{0} owns the team, and their words or keys didn't match on one of your devices. Compare them again before this computer creates the vault's key.</value>
     <comment>{0} is the team's owner.</comment>
   </data>
+  <data name="VaultKey_OwnerUnknown" xml:space="preserve">
+    <value>This computer can't tell who owns the team, and the owner has to open this vault too. Once their name shows under People, create the key.</value>
+  </data>
+  <data name="VaultKey_OwnerUnlisted" xml:space="preserve">
+    <value>TablePro can't tell who owns the team, or whether the owner can open this vault. If everyone who can open it leaves or loses their keys, what is in it is lost.</value>
+  </data>
+  <data name="VaultKey_OwnerCantOpen" xml:space="preserve">
+    <value>{0} owns the team and can't open this vault yet. If everyone who can open it leaves or loses their keys, what is in it is lost.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
   <data name="VaultKey_OwnerKeys" xml:space="preserve">
     <value>This computer can't create the vault's key yet. It waits for the newest keys of {0}, which the server or their TablePro sends.</value>
     <comment>{0} is the team's owner.</comment>
@@ -13070,10 +13080,10 @@ New fingerprint: {2}</value>
     <value>Leave</value>
   </data>
   <data name="VaultUnsentStays_one" xml:space="preserve">
-    <value>{0:N0} change you made here wasn't sent. It stays on this computer with its copy of the vault until you discard it under Settings &gt; Sync &gt; Team keys.</value>
+    <value>{0:N0} change you made here wasn't sent. It stays on this computer until you discard it under Settings &gt; Sync &gt; Team keys.</value>
   </data>
   <data name="VaultUnsentStays_other" xml:space="preserve">
-    <value>{0:N0} changes you made here weren't sent. They stay on this computer with its copy of the vault until you discard them under Settings &gt; Sync &gt; Team keys.</value>
+    <value>{0:N0} changes you made here weren't sent. They stay on this computer until you discard them under Settings &gt; Sync &gt; Team keys.</value>
   </data>
   <data name="VaultDeleteTitle" xml:space="preserve">
     <value>Delete {0}?</value>
@@ -13147,7 +13157,7 @@ New fingerprint: {2}</value>
     <value>Changes that weren't sent</value>
   </data>
   <data name="VaultKeptMessage" xml:space="preserve">
-    <value>You no longer have access, so these can't be sent. If someone adds you again, they're sent. This computer keeps them with its copy of what was shared until you discard them.</value>
+    <value>You no longer have access, so these can't be sent. If someone adds you again, they're sent. This computer keeps them until you discard them.</value>
   </data>
   <data name="VaultKeptConnections" xml:space="preserve">
     <value>Changes to connections and their passwords can't be copied.</value>

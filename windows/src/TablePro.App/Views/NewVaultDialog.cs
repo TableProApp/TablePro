@@ -33,6 +33,8 @@ internal static class NewVaultDialog
         var teams = Teams(model);
         var people = KeyDialogs.Heading(Strings.Get("VaultPeopleHeading"));
         var ownerNote = VaultDialogs.Note(string.Empty);
+        var readAgain = new Button { Content = Strings.Get("AccountTryAgain") };
+        AutomationProperties.SetAutomationId(readAgain, "NewVaultReadOwner");
         var notes = VaultDialogs.Note(string.Empty);
         var notice = new InfoBar { IsClosable = false };
         AutomationProperties.SetAutomationId(notice, "NewVaultNotice");
@@ -42,7 +44,10 @@ internal static class NewVaultDialog
             () => (model.Candidates, model.KnowsPeople),
             model.ReadPeopleAsync);
         var body = new StackPanel { Spacing = 12, MaxWidth = 480 };
-        foreach (var part in new FrameworkElement[] { lead, name, tooLong, teams, people, ownerNote, editor.Element, notes, notice })
+        foreach (var part in new FrameworkElement[]
+        {
+            lead, name, tooLong, teams, people, ownerNote, readAgain, editor.Element, notes, notice,
+        })
         {
             body.Children.Add(part);
         }
@@ -57,10 +62,11 @@ internal static class NewVaultDialog
             teams.IsEnabled = model.CanChange && !editor.IsWorking;
             teams.Visibility = Shown(model.Teams.Count > 1);
             // The owner is in every vault and is never picked. Only the person here can tell that it is the right one.
-            ownerNote.Visibility = Shown(model.Owner is { IsSelf: false } || (model.Owner is null && !made));
-            ownerNote.Text = model.Owner is { } boss
+            ownerNote.Visibility = Shown(model.KnowsOwner ? model.Owner is { IsSelf: false } : !made);
+            ownerNote.Text = model is { KnowsOwner: true, Owner: { } boss }
                 ? Strings.Format("NewVaultOwner", VaultText.FullName(boss))
                 : Strings.Get("NewVaultOwnerUnknown");
+            readAgain.Visibility = Shown(model.MissesOwner);
             notes.Text = Strings.Sentences(
                 Strings.Get("VaultNameNote"),
                 Strings.Get("VaultPermissionsNote"),
@@ -89,6 +95,18 @@ internal static class NewVaultDialog
             {
                 model.Pick(model.Teams[teams.SelectedIndex]);
                 editor.Show();
+            }
+        };
+        // Not turned off while it reads, which would take the keyboard away from it.
+        readAgain.Click += async (_, _) =>
+        {
+            if (!editor.IsWorking)
+            {
+                await editor.WhileWorkingAsync(async () =>
+                {
+                    await model.ReadPeopleAsync().ConfigureAwait(true);
+                    return true;
+                }).ConfigureAwait(true);
             }
         };
         var finished = false;

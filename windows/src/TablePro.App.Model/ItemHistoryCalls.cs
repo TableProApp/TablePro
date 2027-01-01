@@ -9,7 +9,7 @@ public interface IItemHistoryCalls
 
     Task<ItemHistory> GetItemVersionsAsync(string vault, TeamItemRef item);
 
-    Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest);
+    Task<TeamPublish> RestoreItemVersionAsync(string vault, TeamItemRef item, string digest, string? currentDigest);
 
     Task ClearItemHistoryAsync(string vault, TeamItemRef item);
 
