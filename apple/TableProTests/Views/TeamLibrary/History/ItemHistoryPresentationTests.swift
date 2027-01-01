@@ -79,7 +79,8 @@ struct ItemHistoryPresentationTests {
         ])
         #expect(!rows(ItemHistoryFixture.connectionItem([:]), current: now).contains { $0.id == "/newerMember" })
         #expect(rows(ItemHistoryFixture.connectionItem([:]), current: now, everyField: true).contains {
-            $0.id == "/newerMember" && $0.from == nil && $0.to == .text("x")
+            $0.id == "/newerMember" && $0.from == nil
+                && $0.to == .text(String(format: String(localized: "%@ (not used from a team)"), "x"))
         })
         #expect(shown.first { $0.id == "/host" }?.to == .text("db.internal"))
         #expect(shown.filter { $0.from != nil }.map(\.id) == ["/username"])

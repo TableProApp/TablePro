@@ -394,15 +394,23 @@ struct TeamLibraryTests {
         #expect(fixture.engine.deletes == 0)
     }
 
-    @Test("A Mac over the device limit shows nothing of the library, since no plan ended")
+    @Test("A Mac over the device limit shows nothing of the library once its entitlement ran out, since no plan ended")
     func deviceLimitHidesTheLibrary() async throws {
+        let start = Date()
+        let clock = OSAllocatedUnfairLock(initialState: start)
         let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
-        let fixture = try await TeamLibraryFixture(engine: engine)
+        let fixture = try await TeamLibraryFixture(engine: engine, now: { clock.withLock { $0 } })
         try await fixture.start()
+        await fixture.account.server.set { $0.entitlementLifetime = 4 * 24 * 60 * 60 }
+        _ = await fixture.account.services.refreshEntitlement()
 
         await fixture.account.server.set { $0.deviceLimitReached = true }
         _ = await fixture.account.services.refreshEntitlement()
+        #expect(!fixture.library.content.connections.isEmpty)
 
+        clock.withLock { $0 = start.addingTimeInterval(6 * 24 * 60 * 60) }
+        _ = await fixture.account.services.refreshEntitlement()
+        #expect(fixture.account.access.state.answerStands)
         try await waitUntil { fixture.library.content == .empty }
         #expect(engine.deletes == 0)
     }
@@ -633,15 +641,15 @@ struct TeamLibraryTests {
         #expect(answer.failure != nil)
     }
 
-    @Test("Sign Out lists the edits the engine holds even when a lost team_library hides the library")
-    func signOutListsHiddenEdits() async throws {
+    @Test("Sign Out lists the edits the engine holds once the plan ended")
+    func signOutListsEditsOfAnEndedPlan() async throws {
         let engine = FakeTeamLibraryEngine()
         engine.hold(unsent: [TeamLibraryFixture.unsent("Orders")])
         let fixture = try await TeamLibraryFixture(engine: engine)
         try await fixture.start()
         await fixture.account.server.set { $0.features = [] }
         _ = await fixture.account.services.refreshEntitlement()
-        try await waitUntil { fixture.library.writableTeams.isEmpty }
+        try await waitUntil { fixture.library.editableTeamIDs.isEmpty }
 
         #expect((try? await fixture.library.unsentChanges().get()) == ["Orders"])
 
