@@ -94,6 +94,7 @@ fn saved_request(saved: &SavedConnection, drivers: &DriverRegistry) -> Result<Co
             .with_editor_timeout(QueryTimeout::from_seconds(saved.query_timeout_secs)),
         safe_mode,
         connect_timeout: saved.connect_timeout(),
+        tls_not_used: saved.goes_without_preferred_tls(),
     })
 }
 
@@ -140,7 +141,8 @@ mod tests {
     use secrecy::ExposeSecret;
     use tablepro_core::credentials::{SecretKind, SecretVault};
     use tablepro_core::{
-        SafeModeLevel, SshDestinationPart, SshDestinationProblem, SshFailure, TlsConfig, TransportError,
+        ConnectionWarning, SafeModeLevel, SshDestinationPart, SshDestinationProblem, SshFailure, TlsConfig, TlsMode,
+        TransportError,
     };
     use tablepro_storage::{KeyringCredentials, KeyringError};
     use tablepro_test_support::{ConnectionScript, FakeDriver, FakeSecretVault};
@@ -148,6 +150,7 @@ mod tests {
 
     use super::*;
     use crate::connect::NoStoredCredentials;
+    use crate::fakes::FakeConnector;
 
     fn drivers() -> DriverRegistry {
         let mut drivers = DriverRegistry::new();
@@ -718,6 +721,26 @@ mod tests {
 
         assert_eq!(database(&cluster), None);
         assert_eq!(database(&alone).as_deref(), Some("3"));
+    }
+
+    #[test]
+    fn oracle_warns_that_a_record_on_preferred_opened_without_tls_and_not_one_on_disabled() {
+        let warnings = |mode| {
+            let (mut oracle, registry) = named("oracle", ("note", ""));
+            oracle.tls = TlsConfig::disabled();
+            oracle.tls.mode = mode;
+            oracle.open_recorded_server(tablepro_storage::EngineNames::Core);
+            let request = saved_request(&oracle, &registry).unwrap();
+            let RequestTarget::Network { tls, .. } = &request.target else {
+                panic!("expected a server");
+            };
+            assert_eq!(tls.mode, TlsMode::Disable);
+            let (pending, _) = FakeConnector::pending_session(request, ConnectionScript::default());
+            pending.warnings()
+        };
+
+        assert_eq!(warnings(TlsMode::Prefer), [ConnectionWarning::TlsNotUsed]);
+        assert_eq!(warnings(TlsMode::Disable), []);
     }
 
     #[tokio::test]

@@ -18,8 +18,8 @@ A new connection starts with TLS off, as Oracle's own clients do on port 1521, a
 
 The forms offer those three. Two more modes come from a connection the Mac saved (`tls_modes.rs`):
 
-- `Prefer` connects without TLS and gives `ConnectionWarning::TlsNotUsed`, because the protocol has no TLS that is used only when offered.
-- `VerifyCa` checks that the certificate comes from the given CA file and not whose it is. Without a CA file it is refused.
+- `Prefer` connects without TLS and gives `ConnectionWarning::TlsNotUsed`, because the protocol has no TLS that is used only when offered. Only the Mac sends it to the driver. On the other apps a saved connection on Preferred opens as `Disable` ([core ADR 0168](../decisions/0168-a-connection-opens-by-the-fields-the-mac-reads.md)), and the session gives the same warning.
+- `VerifyCa` checks that the certificate comes from the given CA file and not whose it is. Without a CA file it is refused. The session of the other apps refuses this mode (`UnsupportedTlsMode`).
 
 A port that takes only TLS closes on a login in the clear without a word. The driver then tries a TLS handshake on that port, and reports `ServerRequiresTls` when it works.
 

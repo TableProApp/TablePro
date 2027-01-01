@@ -154,6 +154,7 @@ mod tests {
             workspace_settings: WorkspaceSettings::workspace(false),
             safe_mode: SafeModeLevel::Silent,
             connect_timeout: None,
+            tls_not_used: false,
         }
     }
 

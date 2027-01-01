@@ -257,6 +257,7 @@ impl Core {
                 target: RequestTarget::File(endpoint),
                 workspace_settings: WorkspaceSettings::workspace(false),
                 safe_mode: SafeModeLevel::default(),
+                tls_not_used: false,
             };
             if request.read_only {
                 connect.open_read_only();
@@ -502,7 +503,7 @@ impl Core {
             let pending = connector
                 .establish(refreshed.request, interaction(prompter.as_ref()), cancel)
                 .await?;
-            let warnings = pending.established().connection.warnings();
+            let warnings = pending.warnings();
             let report = pending.discard().await;
             tracing::debug!(?report, "closed the test connection");
             Ok(warnings.into_iter().map(ConnectionWarningTag::from).collect())

@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use tablepro_core::ConnectionWarning;
 use tablepro_core::meta::{ObjectInfo, SchemaInfo};
 
 use super::{ConnectRequest, ConnectionMetadata};
@@ -54,6 +55,10 @@ impl PendingSession {
 
     pub fn established(&self) -> &EstablishedConnection {
         &self.established
+    }
+
+    pub fn warnings(&self) -> Vec<ConnectionWarning> {
+        self.request.warnings(&*self.established.connection)
     }
 
     pub fn schemas(&self) -> &[SchemaInfo] {

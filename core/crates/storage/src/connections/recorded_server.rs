@@ -220,6 +220,14 @@ impl SavedConnection {
         });
     }
 
+    /// Whether the record says Preferred and its engine opens that without TLS, which the user is told on connecting.
+    pub fn goes_without_preferred_tls(&self) -> bool {
+        self.tls.mode == TlsMode::Disable
+            && self.device.recorded_server.as_ref().is_some_and(|held| {
+                held.recorded.tls_mode == TlsMode::Prefer && held.opened.driver_id == self.driver_id
+            })
+    }
+
     pub(super) fn named_server(&self) -> NamedServer {
         NamedServer {
             driver_id: self.driver_id.clone(),

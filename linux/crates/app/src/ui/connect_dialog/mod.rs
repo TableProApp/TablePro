@@ -1476,7 +1476,7 @@ impl ConnectDialog {
             };
             let KeyedConnection { pending, answer } =
                 establish_asking(&*connector, request, interaction, &cancel, KeyAsker::Prompt).await?;
-            let warnings = pending.established().connection.warnings();
+            let warnings = pending.warnings();
             let asked = answer.and_then(|_| opening_key(&pending).cloned());
             let report = pending.discard().await;
             tracing::debug!(?report, "closed the test connection");
@@ -1613,6 +1613,7 @@ fn connect_request(
         workspace_settings: WorkspaceSettings::workspace(form.safe_mode.blocks_writes())
             .with_editor_timeout(QueryTimeout::from_seconds(form.query_timeout_secs)),
         safe_mode: form.safe_mode,
+        tls_not_used: saved.goes_without_preferred_tls(),
     })
 }
 
