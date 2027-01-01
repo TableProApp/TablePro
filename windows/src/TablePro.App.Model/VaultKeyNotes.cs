@@ -131,6 +131,9 @@ public static class VaultKeyNotes
             TeamKeyStatus.StoppedCatchUp => Warning("VaultKey_StoppedCatchUp"),
             TeamKeyStatus.RestoreWait => Info("VaultKey_RestoreWait"),
             TeamKeyStatus.RestartHeld => Warning("VaultKey_RestartHeld") with { Act = new VaultKeyAct.CompareRestart() },
+            TeamKeyStatus.NewestWaits when keys.Snapshot?.NextVersionWaitsFor is { } waits => Of(
+                waits.WordsDiffer ? new VaultKey.WordsDiffer(waits.Person) : new VaultKey.KeysChanged(waits.Person),
+                reader),
             _ => Rotation(keys, reader),
         };
     }

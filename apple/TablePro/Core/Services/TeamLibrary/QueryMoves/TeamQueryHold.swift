@@ -19,6 +19,8 @@ internal enum TeamSaveBlock: Equatable {
     case signedOut
     case noSeat
     case viewer
+    // The plan or the server's license ended.
+    case paused
     case unread(TeamLibraryFailure)
 }
 

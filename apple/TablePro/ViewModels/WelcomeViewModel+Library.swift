@@ -460,10 +460,11 @@ extension WelcomeViewModel {
             syncProvider: services.appSettings.sync.provider,
             isCompareSyncEnabled: AppModuleSettings.shared.isEnabled(.compareSync),
             canPublishToTeamCatalog: services.featureAccess.isAvailable(.teamCatalog),
-            teamLibraryTeams: services.featureAccess.isAvailable(.teamLibrary) ? TeamLibrary.shared.writableTeams : [],
+            teamLibraryTeams: TeamLibrary.shared.publishableTeams,
             hasTeamLibraryConflicts: !TeamLibrary.shared.conflicts.conflicts.isEmpty,
             projects: projects,
             editableTeamConnectionIds: editableTeamConnectionIds,
+            historyConnectionIds: historyConnectionIds,
             vaults: vaults,
             canMakeVault: !TeamVaults.shared.teamsToMakeIn.isEmpty
         )
@@ -489,6 +490,8 @@ extension WelcomeViewModel {
             WindowOpener.shared.openConnectionForm(editing: id)
         case .editTeamConnection(let id):
             editTeamConnection(rowID: id)
+        case .showTeamConnectionHistory(let id):
+            showHistory(ofTeamConnection: id)
         case .deleteTeamConnections(let ids):
             deleteTeamConnections(rowIDs: ids)
         case .rename(let row):

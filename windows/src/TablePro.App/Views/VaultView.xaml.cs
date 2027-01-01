@@ -19,6 +19,7 @@ public sealed partial class VaultView : UserControl
     // The page's buttons by what they do, so the keyboard finds its place again on a page drawn anew.
     private readonly Dictionary<string, Control> _places = new(StringComparer.Ordinal);
     private VaultPageModel? _model;
+    private ItemHistoryAccess.Available? _history;
     private string? _session;
 
     internal VaultView(Workbench workbench, IShell shell)
@@ -34,6 +35,7 @@ public sealed partial class VaultView : UserControl
             _workbench.SyncKeysChanged += OnSyncChanged;
             _workbench.AccountChanged += OnSyncChanged;
             _workbench.TeamVaults.Changed += OnVaultsChanged;
+            _workbench.TeamLibraryChanged += OnLibraryChanged;
             BackButton.Focus(FocusState.Programmatic);
         };
         Unloaded += (_, _) => Unfollow();
@@ -69,6 +71,7 @@ public sealed partial class VaultView : UserControl
         _workbench.SyncKeysChanged -= OnSyncChanged;
         _workbench.AccountChanged -= OnSyncChanged;
         _workbench.TeamVaults.Changed -= OnVaultsChanged;
+        _workbench.TeamLibraryChanged -= OnLibraryChanged;
     }
 
     private void OnSyncChanged(object? sender, EventArgs e)
@@ -84,6 +87,15 @@ public sealed partial class VaultView : UserControl
 
     // A plan that ended or came back changes what this page offers.
     private void OnVaultsChanged(object? sender, EventArgs e) => Render();
+
+    // Of the library, the page draws only what the vault's history allows.
+    private void OnLibraryChanged(object? sender, EventArgs e)
+    {
+        if (_model is { } model && _workbench.TeamLibrary.HistoryOf(model.VaultId) != _history)
+        {
+            Render();
+        }
+    }
 
     private void OnModelChanged(object? sender, EventArgs e)
     {
@@ -173,7 +185,7 @@ public sealed partial class VaultView : UserControl
                 "VaultKeysFailure",
                 InfoBarSeverity.Error,
                 Strings.Format("TeamKeysFailedTitle", model.Title),
-                Strings.Error(keys)));
+                TeamText.KeysFailure(keys)));
         }
 
         if (model.ShownLoadFailure is { } load)
@@ -407,6 +419,12 @@ public sealed partial class VaultView : UserControl
                 Strings.Get("VaultRenameCard"),
                 vault.Name,
                 ActionButton("VaultRenameButton", "VaultRenameButton", () => VaultDialogs.RenameAsync(this, _workbench, model))));
+        }
+
+        _history = _workbench.TeamLibrary.HistoryOf(vault.Id);
+        if (ItemHistoryDialogs.Card(_workbench, _shell, this, vault.Id, ActionButton) is { } history)
+        {
+            cards.Add(history);
         }
 
         if (model.CanLeave)

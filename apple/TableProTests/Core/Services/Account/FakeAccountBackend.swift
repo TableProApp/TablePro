@@ -41,6 +41,7 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
     private let now: @Sendable () -> Date
     private let lock = NSLock()
     private var snapshot = AccountSnapshot()
+    private var answeredAt: Date?
     // The person's choice; nil takes a configuration profile's default, else tablepro.app.
     private var chosen: AccountServer?
     private var managed: AccountServer?
@@ -180,6 +181,16 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
 
     func status() -> AccountSnapshot {
         locked { snapshot }
+    }
+
+    // As the core: 14 days from the answer, an offline file's own end, and nothing while the clock is behind the answer.
+    func answerStandsUntil() -> Date? {
+        locked {
+            guard snapshot.state != .signedOut, let expiresAt = snapshot.expiresAt else { return nil }
+            if snapshot.isOfflineFile { return expiresAt }
+            guard let answeredAt, answeredAt <= now().addingTimeInterval(5 * 60) else { return nil }
+            return answeredAt.addingTimeInterval(14 * 24 * 60 * 60)
+        }
     }
 
     func planFor(code: String) -> String? {
@@ -478,6 +489,7 @@ final class FakeAccountBackend: AccountBackend, @unchecked Sendable {
                 next.features = Set(answer.features)
                 next.licenses = answer.licenses.map(Self.license)
                 next.expiresAt = expiresAt
+                answeredAt = now()
             }
             snapshot = next
         }

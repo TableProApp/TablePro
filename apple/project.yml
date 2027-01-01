@@ -360,6 +360,9 @@ targets:
       # The Kafka plugin's KafkaQL parser, so the app reads a KafkaQL statement as the driver does.
       - Packages/TableProCore/Sources/TableProKafkaCore/KafkaQL.swift
       - Packages/TableProCore/Sources/TableProKafkaCore/KafkaStatement.swift
+      # How the Kafka and Elasticsearch plugins decide on TLS, so the review of a team's change says what the driver does.
+      - Packages/TableProCore/Sources/TableProKafkaCore/KafkaSecurityProtocol.swift
+      - Packages/TableProCore/Sources/TableProElasticsearchCore/ElasticsearchNodes.swift
       # The MySQL plugin's socket key and path rules, so the app writes and checks the socket path
       # exactly as the driver reads it.
       - Plugins/MySQLDriverPlugin/MySQLLocalSocket.swift

@@ -12,6 +12,7 @@ extension WelcomeViewModel {
                 return false
             }
             return .vaultSection(
+                id: id,
                 title: vaults.first { $0.id == id }?.title ?? WelcomeRowPresentation.title(for: .vault(id)),
                 isEmpty: outline.section(.vault(id))?.nodes.isEmpty ?? true,
                 showsStatus: firstVault?.kind == .vault(id)

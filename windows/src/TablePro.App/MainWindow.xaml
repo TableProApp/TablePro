@@ -135,6 +135,8 @@
                 <MenuFlyoutItem x:Uid="MenuExportConnections" x:Name="MenuExportConnections" Click="OnExportConnections" />
                 <!-- The Connections page's switcher, here for the keyboard and for a window with no Connections page. -->
                 <MenuFlyoutSubItem x:Uid="MenuProject" x:Name="MenuProject" AutomationProperties.AutomationId="MenuProject" />
+                <!-- Shown only while a team offers vaults (docs/decisions/0066-a-page-for-each-vault.md). -->
+                <MenuFlyoutSubItem x:Uid="MenuVault" x:Name="MenuVault" AutomationProperties.AutomationId="MenuVault" Visibility="Collapsed" />
                 <MenuFlyoutSeparator />
                 <!-- The command palette. Its key and label come from the keymap in code, like the managed items below. -->
                 <MenuFlyoutItem x:Uid="MenuCommandPalette" x:Name="MenuCommandPalette" AutomationProperties.AutomationId="MenuCommandPalette" Click="OnCommandPalette" />

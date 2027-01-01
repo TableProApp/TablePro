@@ -89,8 +89,8 @@ internal struct TeamVaultsSection: View {
             } footer: {
                 if let limit = Self.reachedLimit(of: list) {
                     FormFooter { Text(verbatim: VaultText.limitNote(limit, team: team.name)) }
-                } else if list.canMake, vaults.isPaused(team.id) {
-                    FormFooter { Text(verbatim: VaultText.pausedListNote) }
+                } else if vaults.isPaused(team.id) {
+                    FormFooter { Text(verbatim: list.canMake ? VaultText.pausedListNote : TeamLibrarySyncDescription.pausedNote) }
                 }
             }
         } else if let failure = vaults.listFailure(of: team.id) {

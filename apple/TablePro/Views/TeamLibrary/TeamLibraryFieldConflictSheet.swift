@@ -284,7 +284,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
     }
 
     // Known fields in the order the item's editor shows them, then any field a newer build wrote, by name.
-    private static func ordered(_ fields: [String], kind: String) -> [String] {
+    static func ordered(_ fields: [String], kind: String) -> [String] {
         let known = knownOrder(of: kind)
         return fields.sorted { left, right in
             switch (known.firstIndex(of: left), known.firstIndex(of: right)) {
@@ -296,7 +296,8 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
         }
     }
 
-    private static func knownOrder(of kind: String) -> [String] {
+    // Every member the core knows of the kind.
+    static func knownOrder(of kind: String) -> [String] {
         switch kind {
         case "library_connection":
             [
@@ -322,7 +323,7 @@ internal struct TeamLibraryFieldConflictPresentation: Equatable {
     }
 
     // A field a newer build wrote keeps its wire name, which is a technical term.
-    private static func label(of field: String, kind: String) -> String {
+    static func label(of field: String, kind: String) -> String {
         switch (kind, field) {
         case (_, "name"): String(localized: "Name")
         case ("library_connection", "type"): String(localized: "Type")
