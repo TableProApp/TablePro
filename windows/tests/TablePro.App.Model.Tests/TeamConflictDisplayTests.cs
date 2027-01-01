@@ -15,7 +15,8 @@ public sealed class TeamConflictDisplayTests
     private static readonly ApprovalLookup Reading = new(
         type => new[] { Sqlite, Postgres }.FirstOrDefault(engine =>
             string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)),
-        key => key is "mongoHosts" or "databaseUrl");
+        key => key is "mongoHosts" or "databaseUrl",
+        (_, _) => true);
 
     [Fact]
     public void ATeamConnectionsServerDatabaseAndSshHostsShowNoUserInfoQueryOrFragment()

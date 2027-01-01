@@ -271,7 +271,7 @@ public sealed partial class SyncApprovalsView : UserControl
                 stacked.Children.Add(new FontIcon { Glyph = "\uE74B", FontSize = 12, HorizontalAlignment = HorizontalAlignment.Left });
             }
 
-            stacked.Children.Add(Block(row.To));
+            stacked.Children.Add(Block(row.To, row.Unused));
             if (ApprovalText.Note(row) is { } below)
             {
                 stacked.Children.Add(Text(below, code: false));
@@ -287,7 +287,7 @@ public sealed partial class SyncApprovalsView : UserControl
             line.Inlines.Add(new Run { Text = Arrow });
         }
 
-        line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To) });
+        line.Inlines.Add(new Run { Text = ApprovalText.Value(row.To, row.Unused) });
         if (ApprovalText.Note(row) is { } note)
         {
             line.Inlines.Add(new LineBreak());

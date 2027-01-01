@@ -125,7 +125,8 @@ internal static class TeamDialogs
         type => workbench.Engines.FirstOrDefault(engine =>
             string.Equals(engine.DisplayName, type, StringComparison.OrdinalIgnoreCase)
             || string.Equals(engine.Id, type, StringComparison.OrdinalIgnoreCase)),
-        TableProCore.FieldNamesDestination);
+        TableProCore.FieldNamesDestination,
+        TableProCore.TeamCopyReads);
 
     private static ScrollViewer ConflictBody(TeamLibraryModel library, TeamConflict conflict, ApprovalLookup lookup)
     {
