@@ -243,11 +243,18 @@ public sealed partial class VaultView : UserControl
                 await keys.CreateKeysAsync().ConfigureAwait(true);
                 await model.LoadAsync().ConfigureAwait(true);
                 break;
-            case VaultKeyAct.CompareWords compare when model.Member(compare.Account) is { } member:
-                await (member.Status == MemberKeyStatus.Alert
-                        || (compare.KeysChanged && member.Status != MemberKeyStatus.WordsDiffer)
-                    ? TeamDialogs.KeyChangeAsync(this, _workbench, keys, member, model.MustCompare(member.Account))
-                    : TeamDialogs.ConfirmMemberAsync(this, _workbench, keys, member)).ConfigureAwait(true);
+            case VaultKeyAct.CompareWords compare:
+                var (member, newKeys, left) = await model.AskToCompareAsync(compare).ConfigureAwait(true);
+                var gone = VaultText.Say(left);
+                await (newKeys
+                    ? TeamDialogs.KeyChangeAsync(
+                        this,
+                        _workbench,
+                        keys,
+                        member,
+                        gone is not null || model.MustCompare(member.Account),
+                        gone)
+                    : TeamDialogs.ConfirmMemberAsync(this, _workbench, keys, member, gone)).ConfigureAwait(true);
                 await model.LoadAsync().ConfigureAwait(true);
                 break;
             case VaultKeyAct.ShowMyWords:

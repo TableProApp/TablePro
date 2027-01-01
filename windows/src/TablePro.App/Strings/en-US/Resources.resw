@@ -12443,6 +12443,14 @@ New fingerprint: {2}</value>
   <data name="VaultKey_NewestWaits" xml:space="preserve">
     <value>Until then you don't see what others change in it, and your own changes wait on this computer. Nothing is lost.</value>
   </data>
+  <data name="VaultPersonGone_Vault" xml:space="preserve">
+    <value>{0} is no longer in this vault. Comparing their words doesn't give them its key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
+  <data name="VaultPersonGone_Team" xml:space="preserve">
+    <value>{0} is no longer in the team. Comparing their words doesn't give them any key.</value>
+    <comment>{0} is a person's name.</comment>
+  </data>
   <data name="VaultKey_Refused" xml:space="preserve">
     <value>This computer doesn't use the vault's key, because nobody whose keys it can check stands behind it.</value>
   </data>

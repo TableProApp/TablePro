@@ -187,7 +187,7 @@ public sealed class VaultPageModel
                 return null;
             }
 
-            var reader = new VaultReader(role, Owner);
+            var reader = new VaultReader(role, Owner, Absence);
             switch (Key)
             {
                 case null:
@@ -216,6 +216,64 @@ public sealed class VaultPageModel
         ?? (Vault?.People.FirstOrDefault(each => each.Person.Account == account) is { } member
             ? VaultPeople.Keys(member)
             : null);
+
+    // A key can wait for the words of someone who was taken out since. Null for whoever is still in the vault.
+    public VaultAbsence? Absence(VaultPerson person)
+    {
+        ArgumentNullException.ThrowIfNull(person);
+        if (person.IsSelf || Vault?.People.Any(each => each.Person.Account == person.Account) != false)
+        {
+            return null;
+        }
+
+        return _vaults.People(Team.Id).FirstOrDefault(each => each.Person.Account == person.Account) switch
+        {
+            null when KnowsPeople => VaultAbsence.Team,
+            // The owner opens every vault, listed or not.
+            { Role: TeamRole.Owner } => null,
+            _ => VaultAbsence.Vault,
+        };
+    }
+
+    public async Task<VaultComparison> AskToCompareAsync(VaultKeyAct.CompareWords act)
+    {
+        ArgumentNullException.ThrowIfNull(act);
+        var person = act.Person;
+        if (Absence(person) is not { } absence)
+        {
+            var member = Member(person.Account)
+                ?? VaultPeople.Keys(person, TeamRole.Member, MemberKeyStatus.AwaitingConfirmation);
+            return new VaultComparison(
+                member,
+                member.Status == MemberKeyStatus.Alert
+                    || (act.KeysChanged && member.Status != MemberKeyStatus.WordsDiffer),
+                null);
+        }
+
+        // No list has their status any more, and only the core knows whether other keys are on offer.
+        var newKeys = act.KeysChanged || await OffersKeysAsync(person.Account).ConfigureAwait(true);
+        return new VaultComparison(
+            VaultPeople.Keys(
+                person,
+                TeamRole.Member,
+                newKeys ? MemberKeyStatus.Alert : MemberKeyStatus.WordsDiffer),
+            newKeys,
+            VaultPeople.Gone(person, absence));
+    }
+
+    private async Task<bool> OffersKeysAsync(string account)
+    {
+        try
+        {
+            var calls = await _calls().ConfigureAwait(true);
+            return await calls.GetKeyChangeAsync(account).ConfigureAwait(true) is not null;
+        }
+        catch (Exception exception) when (KeyErrors.Of(exception) is not null)
+        {
+            // The dialog meets the same error and says it.
+            return false;
+        }
+    }
 
     // Sync news. A flow asks about what the page showed, so news that comes during one is read as it ends.
     public Task FollowChangeAsync()

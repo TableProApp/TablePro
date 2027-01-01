@@ -340,7 +340,7 @@ public sealed class VaultPageTests
 
         Assert.True(await page.CreateKeyAsync());
 
-        Assert.Equal(new VaultKeyAct.CompareWords("ana"), page.Note?.Act);
+        Assert.Equal(new VaultKeyAct.CompareWords(Ana), page.Note?.Act);
     }
 
     [Fact]
@@ -351,9 +351,62 @@ public sealed class VaultPageTests
 
         Assert.True(page.MustCompare("ana"));
         Assert.False(page.MustCompare("ben"));
-        Assert.Equal(new VaultKeyAct.CompareWords("ana", KeysChanged: true), page.Note?.Act);
+        Assert.Equal(new VaultKeyAct.CompareWords(Ana, KeysChanged: true), page.Note?.Act);
         // The team's list can come after the vault's, and the dialog needs the member either way.
         Assert.Equal("Ana", page.Member("ana")?.Name);
+    }
+
+    // Dan left the team, and Cleo only the vault.
+    [Theory]
+    [InlineData("dan", "VaultPersonGone_Team")]
+    [InlineData("cleo", "VaultPersonGone_Vault")]
+    public async Task SomeoneTakenOutSinceIsStillComparedAndGetsNoKey(string account, string gone)
+    {
+        var person = new VaultPerson(account, "Someone", null, false);
+        _calls.VaultKey = new VaultKey.KeysChanged(person);
+        var page = await OpenAsync(Vault());
+
+        Assert.Equal(gone, page.Note?.Lines[^1].Key);
+        var compare = await page.AskToCompareAsync(Assert.IsType<VaultKeyAct.CompareWords>(page.Note?.Act));
+
+        Assert.True(compare.NewKeys && page.MustCompare(account));
+        Assert.Equal((account, "Someone"), (compare.Person.Account, compare.Person.Name));
+        Assert.Equal(gone, compare.Gone?.Key);
+
+        Assert.True(await page.Keys!.AcceptKeyChangeAsync(compare.Person, "new-ik", compared: true, gone: true));
+        Assert.Contains($"accept change {account} new-ik True", _calls.Calls);
+        Assert.DoesNotContain(_calls.Calls, call => call.StartsWith("confirm", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCoreSaysWhetherSomeoneTakenOutHasNewKeysToCompare(bool offered)
+    {
+        var dan = new VaultPerson("dan", null, null, false);
+        var words = new KeyFingerprint("ik", ["a"], "qr");
+        _calls.KeyChange = offered ? new KeyChange("dan", words, words, "new-ik") : null;
+        _calls.VaultKey = new VaultKey.Held(new VaultKeyEnd.SettleAlert(dan));
+        var page = await OpenAsync(Vault());
+
+        // Nobody can take out someone who is gone.
+        Assert.DoesNotContain("VaultEnd_NeverMatchRemove", page.Note!.Lines.Select(line => line.Key));
+        var compare = await page.AskToCompareAsync(Assert.IsType<VaultKeyAct.CompareWords>(page.Note.Act));
+
+        Assert.Equal(offered, compare.NewKeys);
+        Assert.Equal(offered ? MemberKeyStatus.Alert : MemberKeyStatus.WordsDiffer, compare.Person.Status);
+    }
+
+    [Fact]
+    public async Task WhoeverIsStillInTheVaultIsNotSaidToBeGone()
+    {
+        _calls.VaultKey = new VaultKey.KeysChanged(Ben);
+        var page = await OpenAsync(Vault(more: Member(Ben, TeamRole.Editor)));
+
+        Assert.Null((await page.AskToCompareAsync(new VaultKeyAct.CompareWords(Ben, KeysChanged: true))).Gone);
+        Assert.Equal("VaultKey_NewestWaits", page.Note?.Lines[^1].Key);
+        Assert.Null(page.Absence(Ana));
+        Assert.Null(page.Absence(Me));
     }
 
     [Fact]
