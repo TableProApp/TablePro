@@ -293,6 +293,7 @@ private struct VaultContent: View {
         case .compare(let account, let keysChanged):
             guard let member = member(account) else { return }
             let isChange = member.status == .alert || (keysChanged && member.status != .wordsDiffer)
+            model.noteComparison(of: account)
             keys.sheet = isChange ? .keyChange(member) : .confirm(member)
         case .showMyWords:
             keys.sheet = .ownWords
@@ -406,17 +407,21 @@ private struct VaultPresentations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $keys.sheet) { sheet in
+            .sheet(item: $keys.sheet, onDismiss: { model.endComparison() }) { sheet in
                 switch sheet {
                 case .confirm(let member):
-                    TeamMemberConfirmSheet(model: keys, member: member, opensLibrary: true)
+                    TeamMemberConfirmSheet(model: keys, member: member, opensLibrary: true) {
+                        await model.wordsMatched(member.account)
+                    }
                 case .keyChange(let member):
                     TeamKeyChangeSheet(
                         model: keys,
                         member: member,
                         opensLibrary: true,
                         allowsUncompared: !model.mustCompare(member.account)
-                    )
+                    ) {
+                        await model.wordsMatched(member.account)
+                    }
                 case .heldRestart:
                     TeamRestartHeldSheet(model: keys)
                 case .ownWords:

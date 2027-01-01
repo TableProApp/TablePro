@@ -234,7 +234,10 @@ impl KeyService {
         };
         Ok(Some(KeyChange {
             account,
-            pinned: self.fingerprint_of(account, &pin.ik)?,
+            pinned: Fingerprint {
+                compared_as: compared_name(txn, account).await?,
+                ..self.fingerprint_of(account, &pin.ik)?
+            },
             offered: self.fingerprint_of(account, &offered.ik)?,
             offered_ik: offered.ik,
         }))

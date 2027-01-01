@@ -63,6 +63,8 @@ internal final class VaultPageModel: ObservableObject {
     private let countUnsent: (String) -> Int?
     private var changeObserver: AnyCancellable?
     private var pausedObserver: AnyCancellable?
+    // The Owner the note asks this person to compare, while that sheet is open.
+    private var ownerAsked: VaultPersonInfo?
     private var generation = 0
 
     init(
@@ -344,10 +346,31 @@ internal final class VaultPageModel: ObservableObject {
         }
     }
 
-    func startKey() async {
+    func startKey() async { await startKey(owner: owner) }
+
+    private func startKey(owner: VaultPersonInfo?) async {
         await perform(.startingKey, failureTitle: String(localized: "Couldn't Create the Vault's Key")) { [service, vaultID] in
-            _ = try await service.requestVaultKey(vault: vaultID)
+            _ = try await service.requestVaultKey(vault: vaultID, owner: owner)
         }
+    }
+
+    // Only the note says who owns the vault, so words compared from anywhere else don't start its key (core ADR 0160).
+    func noteComparison(of account: String) {
+        switch keyState {
+        case .starting(.compareOwner(let owner)), .starting(.ownerKeysChanged(let owner)), .starting(.ownerWordsDiffer(let owner)):
+            ownerAsked = owner.account == account ? owner : nil
+        default:
+            ownerAsked = nil
+        }
+    }
+
+    func endComparison() { ownerAsked = nil }
+
+    func wordsMatched(_ account: String) async {
+        guard let asked = ownerAsked, asked.account == account else { return }
+        ownerAsked = nil
+        // Whom the person just compared, since the list may name another Owner by now.
+        await startKey(owner: asked)
     }
 
     private var leaveFailureTitle: String {

@@ -222,6 +222,18 @@ internal enum VaultText {
                 ),
                 severity: .info
             )
+        case .ownerUnknown:
+            return VaultKeyNote(
+                text: String(
+                    format: String(localized: """
+                        This Mac can't tell who owns the team, and the Owner has to open “%@” too. Once their name shows under People, \
+                        create the key.
+                        """),
+                    vault
+                ),
+                severity: .warning,
+                action: .start
+            )
         }
     }
 
@@ -653,18 +665,15 @@ internal enum VaultText {
         )
     }
 
-    // Nil when the edits couldn't be read. The core keeps its copy of the vault for as long as it keeps them.
+    // Nil when the edits couldn't be read.
     private static func keptNote(_ unsent: Int?) -> String? {
-        let place = String(localized: """
-            They stay on this Mac with its copy of the vault until you discard them in Settings > Account > Teams.
-            """)
+        let place = String(localized: "They stay on this Mac until you discard them in Settings > Account > Teams.")
         switch unsent {
         case nil: return String(localized: "Changes you made here may not have been sent yet.") + " " + place
         case 0?: return nil
         case 1?:
             return String(localized: """
-                1 change you made here wasn't sent. It stays on this Mac with its copy of the vault until you discard it in \
-                Settings > Account > Teams.
+                1 change you made here wasn't sent. It stays on this Mac until you discard it in Settings > Account > Teams.
                 """)
         case let count?:
             return String(format: String(localized: "%lld changes you made here weren't sent."), Int64(count)) + " " + place
@@ -677,8 +686,8 @@ internal enum VaultText {
 
     static func keptFooter(_ kept: TeamLibraryKeptEdits) -> String {
         var parts = [String(localized: """
-            You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them with its copy \
-            of what was shared until you discard them.
+            You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them until you \
+            discard them.
             """)]
         if kept.changes.contains(where: { $0.item.kind == .connection }) {
             parts.append(String(localized: "Changes to connections and their passwords can't be copied."))
@@ -719,7 +728,7 @@ internal enum VaultText {
                 passwords again.
                 """))
         }
-        // Not "leave this Mac": its copy stays while a change is unsent.
+        // Not "leave this Mac": a change never sent stays.
         let gone = String(localized: """
             Its connections, queries and saved passwords leave your lists now and your other devices at their next sync.
             """)

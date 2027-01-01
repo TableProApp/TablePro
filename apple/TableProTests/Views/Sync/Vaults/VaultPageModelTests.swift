@@ -397,8 +397,52 @@ struct VaultPageModelTests {
         #expect(fixture.model.note?.action == .start)
 
         await fixture.model.startKey()
-        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault)])
+        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
         #expect(fixture.model.note?.text.contains("next time it syncs") == true)
+    }
+
+    @Test("Words compared from the key's note start the key under the Owner's name shown, and from anywhere else they don't", arguments: [
+        VaultKeyWaitInfo.compareOwner(owner: TeamVaultFixtures.mina),
+        .ownerKeysChanged(owner: TeamVaultFixtures.mina),
+        .ownerWordsDiffer(owner: TeamVaultFixtures.mina)
+    ])
+    func startsTheKeyAfterTheNotesComparison(wait: VaultKeyWaitInfo) async {
+        let fixture = Fixture()
+        fixture.service.update { $0.key = .starting(wait: wait) }
+        await fixture.model.load()
+
+        await fixture.model.wordsMatched("mina")
+        fixture.model.noteComparison(of: "mina")
+        fixture.model.endComparison()
+        await fixture.model.wordsMatched("mina")
+        fixture.model.noteComparison(of: TeamKeysFixtures.ana)
+        await fixture.model.wordsMatched(TeamKeysFixtures.ana)
+        #expect(fixture.service.calls.isEmpty)
+
+        fixture.model.noteComparison(of: "mina")
+        await fixture.model.wordsMatched("mina")
+        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
+    }
+
+    @Test("The key is asked for with the Owner from the note, whoever the list names once the words match")
+    func asksWithTheOwnerOfTheNote() async {
+        let fixture = Fixture()
+        fixture.service.update { $0.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.mina)) }
+        await fixture.model.load()
+        fixture.model.noteComparison(of: "mina")
+
+        let people = [TeamVaultFixtures.member(TeamVaultFixtures.bo, .owner), TeamVaultFixtures.member(TeamVaultFixtures.you, .admin)]
+        fixture.service.update { state in
+            state.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list(
+                [TeamVaultFixtures.first(), TeamVaultFixtures.production(people: people)]
+            )
+            state.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.bo))
+        }
+        await fixture.model.load()
+        #expect(fixture.model.owner == TeamVaultFixtures.bo)
+
+        await fixture.model.wordsMatched("mina")
+        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
     }
 
     @Test("New keys the vault's key hangs on are compared, never only accepted, and that holds for this person alone")
@@ -499,7 +543,7 @@ struct NewVaultModelTests {
         service.update { $0.failures = [:] }
         #expect(await model.create())
         let made = service.calls.filter { if case .make = $0 { true } else { false } }
-        #expect(made == [.make(team: TeamVaultFixtures.team.id, name: "Production")])
+        #expect(made == [.make(team: TeamVaultFixtures.team.id, name: "Production", owner: TeamVaultFixtures.mina)])
     }
 
     @Test("Making a vault shows as work until the server answers, and nothing can be sent twice meanwhile")

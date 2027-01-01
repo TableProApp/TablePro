@@ -252,7 +252,7 @@ public sealed class VaultPageModel
         }
 
         // No list has their status any more, and only the core knows whether other keys are on offer.
-        var newKeys = act.KeysChanged || await OffersKeysAsync(person.Account).ConfigureAwait(true);
+        var newKeys = act.KeysChanged || await OffersKeysAsync(person).ConfigureAwait(true);
         return new VaultComparison(
             VaultPeople.Keys(
                 person,
@@ -262,12 +262,12 @@ public sealed class VaultPageModel
             VaultPeople.Gone(person, absence));
     }
 
-    private async Task<bool> OffersKeysAsync(string account)
+    private async Task<bool> OffersKeysAsync(VaultPerson person)
     {
         try
         {
             var calls = await _calls().ConfigureAwait(true);
-            return await calls.GetKeyChangeAsync(account).ConfigureAwait(true) is not null;
+            return await calls.GetKeyChangeAsync(person.Account, new ShownAs(person.Name, person.Email)).ConfigureAwait(true) is not null;
         }
         catch (Exception exception) when (KeyErrors.Of(exception) is not null)
         {
@@ -498,8 +498,20 @@ public sealed class VaultPageModel
         return true;
     });
 
-    public Task<bool> CreateKeyAsync() =>
-        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId));
+    public Task<bool> CreateKeyAsync() => CreateKeyAsync(Owner);
+
+    private Task<bool> CreateKeyAsync(VaultPerson? owner) =>
+        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId, owner));
+
+    // The note's CompareWords dialog calls this once the words match, and no other dialog does: only the note says who owns
+    // the vault (core ADR 0160). It passes whom the note named, since the list may name another Owner by now.
+    public Task<bool> WordsMatchedAsync(string account) => Key switch
+    {
+        VaultKey.Starting { Wait: VaultKeyWait.CompareOwner compare } when compare.Owner.Account == account => CreateKeyAsync(compare.Owner),
+        VaultKey.Starting { Wait: VaultKeyWait.OwnerKeysChanged changed } when changed.Owner.Account == account => CreateKeyAsync(changed.Owner),
+        VaultKey.Starting { Wait: VaultKeyWait.OwnerWordsDiffer differ } when differ.Owner.Account == account => CreateKeyAsync(differ.Owner),
+        _ => Task.FromResult(false),
+    };
 
     private async Task<bool> RefusedAtRiskAsync(ITeamCalls calls, string account, bool knowing)
     {

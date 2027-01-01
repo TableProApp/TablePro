@@ -7,11 +7,12 @@ use secrecy::SecretString;
 use tablepro_keys::encoding::{AccountId, KeyPurpose, TeamId, uuid_to_wire};
 use tablepro_keys::keys::{Ed25519Seed, ScopeKey};
 use tablepro_keys::trust::PinHow;
+use tablepro_records::Kind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{EpochId, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, DeviceFlows, Roster, ShownAs, TeamFlows, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
-    VaultMaker,
+    Acceptance, AccountFlows, DeviceFlows, Roster, ShownAs, TeamFlows, VaultKey, VaultKeyElse, VaultKeyEnd,
+    VaultKeyWait, VaultMaker,
 };
 use tablepro_sync::api::scopes::{Role, ScopesAnswer};
 use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, RowRange, ScopeRow, Table, TeamScopeRow, VaultRequestRow};
@@ -125,9 +126,26 @@ async fn made(others: &[(AccountId, Role)]) -> Vault {
 
 pub(super) async fn compare(device: &Device, account: AccountId) {
     let shown = device.service.fingerprint(account).await.unwrap();
+    device.service.words_compared(account, shown.ik, mina()).await.unwrap();
+}
+
+// How the app shows everyone here.
+pub(super) fn mina() -> ShownAs {
+    named("Mina")
+}
+
+fn named(name: &str) -> ShownAs {
+    ShownAs {
+        name: Some(name.to_owned()),
+        email: None,
+    }
+}
+
+async fn compare_as(device: &Device, account: AccountId, name: &str) {
+    let shown = device.service.fingerprint(account).await.unwrap();
     device
         .service
-        .words_compared(account, shown.ik, ShownAs::default())
+        .words_compared(account, shown.ik, named(name))
         .await
         .unwrap();
 }
@@ -151,7 +169,12 @@ async fn the_creator_s_device_starts_the_key_once_the_owner_s_words_are_compared
         assert_eq!(said(device, t.vault).await, VaultKey::NoKey { by: creator });
     }
 
-    let asked = t.creator.service.request_vault_key(t.vault).await.unwrap();
+    let asked = t
+        .creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     assert_eq!(
         asked,
         VaultKey::Starting {
@@ -183,12 +206,269 @@ async fn the_creator_s_device_starts_the_key_once_the_owner_s_words_are_compared
     pass(&restarted, t.vault).await.unwrap();
     restarted
         .service
-        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .confirm_member(t.vault, editor_id, mina())
         .await
         .unwrap();
     pass(&editor, t.vault).await.unwrap();
     assert_eq!(said(&editor, t.vault).await, VaultKey::Held { newcomers_wait: None });
     assert!(editor.service.team_keys(t.vault).await.unwrap().holder);
+}
+
+// The server says who the Owner is. Someone this person compared under another name, or whose name the app couldn't say,
+// gets the key only once the words are compared under the name shown now.
+#[tokio::test]
+async fn an_owner_compared_under_another_name_is_compared_again_before_they_get_the_key() {
+    for shown in [Some(named("Mina")), None] {
+        let t = made(&[]).await;
+        let owner = t.owner.account;
+        compare_as(&t.creator, owner, "Bo").await;
+
+        let asked = t
+            .creator
+            .service
+            .request_vault_key(t.vault, shown.clone())
+            .await
+            .unwrap();
+
+        let waits = VaultKey::Starting {
+            wait: VaultKeyWait::CompareOwner { owner },
+        };
+        assert_eq!(asked, waits, "{shown:?}");
+        pass(&t.creator, t.vault).await.unwrap();
+        assert_eq!(said(&t.creator, t.vault).await, waits, "{shown:?}");
+        assert!(!wrapped_to(&t.server, t.vault, 1, owner), "{shown:?}");
+
+        compare_as(&t.creator, owner, "Mina").await;
+        let service = &t.creator.service;
+        service.request_vault_key(t.vault, Some(named("Mina"))).await.unwrap();
+        assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
+        assert!(wrapped_to(&t.server, t.vault, 1, owner), "{shown:?}");
+    }
+}
+
+#[tokio::test]
+async fn an_owner_compared_under_the_name_shown_gets_the_key_at_once() {
+    let t = made(&[]).await;
+    compare_as(&t.creator, t.owner.account, "Mina").await;
+
+    let asked = t
+        .creator
+        .service
+        .request_vault_key(t.vault, Some(named("Mina")))
+        .await
+        .unwrap();
+
+    assert_eq!(asked, VaultKey::Held { newcomers_wait: None });
+    assert!(wrapped_to(&t.server, t.vault, 1, t.owner.account));
+}
+
+// The server can name someone this person compares anyway, for another vault say. Nothing there says they own this one.
+#[tokio::test]
+async fn a_comparison_made_elsewhere_does_not_answer_who_the_owner_is() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    compare_as(&t.creator, owner, "Bo").await;
+    let service = &t.creator.service;
+    service.request_vault_key(t.vault, Some(named("Ana"))).await.unwrap();
+    let waits = VaultKey::Starting {
+        wait: VaultKeyWait::CompareOwner { owner },
+    };
+
+    compare_as(&t.creator, owner, "Bo").await;
+    pass(&t.creator, t.vault).await.unwrap();
+
+    assert_eq!(said(&t.creator, t.vault).await, waits);
+    assert!(!wrapped_to(&t.server, t.vault, 1, owner));
+
+    service.request_vault_key(t.vault, Some(named("Bo"))).await.unwrap();
+    assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
+    assert!(wrapped_to(&t.server, t.vault, 1, owner));
+}
+
+#[tokio::test]
+async fn new_keys_accepted_elsewhere_do_not_answer_who_the_owner_is() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    compare_as(&t.creator, owner, "Bo").await;
+    let service = &t.creator.service;
+    let other_key = Ed25519Seed::generate().unwrap();
+    served(
+        &t.creator,
+        t.vault,
+        &[certificate(&signer(&t.owner).await, 2, &other_key)],
+    )
+    .await;
+    service.request_vault_key(t.vault, Some(named("Ana"))).await.unwrap();
+    assert_eq!(
+        said(&t.creator, t.vault).await,
+        VaultKey::Starting {
+            wait: VaultKeyWait::OwnerKeysChanged { owner }
+        }
+    );
+
+    let change = service.key_change(owner).await.unwrap().unwrap();
+    service
+        .accept_key_change(owner, change.offered_ik, Acceptance::Compared, named("Bo"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        said(&t.creator, t.vault).await,
+        VaultKey::Starting {
+            wait: VaultKeyWait::CompareOwner { owner }
+        }
+    );
+    assert!(!wrapped_to(&t.server, t.vault, 1, owner));
+}
+
+// A comparison of someone nobody could name says nothing of who they are.
+#[tokio::test]
+async fn an_owner_the_app_cannot_name_waits_until_it_can() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    let nameless = ShownAs {
+        name: Some(" ".to_owned()),
+        email: None,
+    };
+    let words = t.creator.service.fingerprint(owner).await.unwrap();
+    for shown in [ShownAs::default(), nameless] {
+        t.creator
+            .service
+            .words_compared(owner, words.ik, shown.clone())
+            .await
+            .unwrap();
+        let asked = t.creator.service.request_vault_key(t.vault, Some(shown)).await.unwrap();
+        pass(&t.creator, t.vault).await.unwrap();
+
+        let waits = VaultKey::Starting {
+            wait: VaultKeyWait::OwnerUnknown,
+        };
+        assert_eq!(asked, waits);
+        assert_eq!(said(&t.creator, t.vault).await, waits);
+        assert!(!wrapped_to(&t.server, t.vault, 1, owner));
+    }
+
+    let asked = t
+        .creator
+        .service
+        .request_vault_key(t.vault, Some(named("Mina")))
+        .await
+        .unwrap();
+    assert_eq!(
+        asked,
+        VaultKey::Starting {
+            wait: VaultKeyWait::CompareOwner { owner }
+        }
+    );
+    compare_as(&t.creator, owner, "Mina").await;
+    pass(&t.creator, t.vault).await.unwrap();
+    assert_eq!(said(&t.creator, t.vault).await, VaultKey::Held { newcomers_wait: None });
+    assert!(wrapped_to(&t.server, t.vault, 1, owner));
+}
+
+// Another vault of the same team, whose server holds no certificate of anyone yet.
+async fn another(t: &Vault, people: &[(AccountId, Role)]) -> TeamId {
+    let vault = new_team();
+    t.server.add_team(vault, people);
+    t.server.set_vault(vault, t.team, Some(t.creator.account));
+    vault
+}
+
+// The server's copy of the Owner's certificates, as the other vault has them.
+fn brings_certificates(t: &Vault, vault: TeamId) {
+    let prefix = format!("{}/", t.owner.account.to_wire());
+    for record in t.server.records(ScopeOwner::Team(t.vault)) {
+        if record.kind.as_str() == "key.member" && record.record_id.starts_with(&prefix) {
+            t.server.plant(
+                ScopeOwner::Team(vault),
+                Kind::KeyMember,
+                &record.record_id,
+                record.fields.unwrap(),
+            );
+        }
+    }
+}
+
+// This device knows the Owner has keys, so a server that leaves them out gets no vault only the maker opens.
+#[tokio::test]
+async fn an_owner_this_device_knows_is_waited_for_when_the_server_sends_no_certificate() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    compare(&t.creator, owner).await;
+    let vault = another(&t, &[(owner, Role::Owner), (t.creator.account, Role::Admin)]).await;
+    pass(&t.creator, vault).await.unwrap();
+
+    let asked = t.creator.service.request_vault_key(vault, Some(mina())).await.unwrap();
+    pass(&t.creator, vault).await.unwrap();
+
+    let waits = VaultKey::Starting {
+        wait: VaultKeyWait::OwnerKeys { owner },
+    };
+    assert_eq!(asked, waits);
+    assert_eq!(said(&t.creator, vault).await, waits);
+    assert!(!wrapped_to(&t.server, vault, 1, t.creator.account));
+
+    brings_certificates(&t, vault);
+    pass(&t.creator, vault).await.unwrap();
+    assert_eq!(said(&t.creator, vault).await, VaultKey::Held { newcomers_wait: None });
+    assert!(wrapped_to(&t.server, vault, 1, owner));
+}
+
+#[tokio::test]
+async fn a_vault_without_an_owner_on_its_list_waits_for_one() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    compare(&t.creator, owner).await;
+    let vault = another(&t, &[(t.creator.account, Role::Admin)]).await;
+    pass(&t.creator, vault).await.unwrap();
+
+    let asked = t.creator.service.request_vault_key(vault, Some(mina())).await.unwrap();
+    pass(&t.creator, vault).await.unwrap();
+
+    let waits = VaultKey::Starting {
+        wait: VaultKeyWait::OwnerUnknown,
+    };
+    assert_eq!(asked, waits);
+    assert_eq!(said(&t.creator, vault).await, waits);
+    assert!(!wrapped_to(&t.server, vault, 1, t.creator.account));
+
+    t.server.set_role(vault, owner, Some(Role::Owner));
+    brings_certificates(&t, vault);
+    pass(&t.creator, vault).await.unwrap();
+    assert_eq!(said(&t.creator, vault).await, VaultKey::Held { newcomers_wait: None });
+    assert!(wrapped_to(&t.server, vault, 1, owner));
+}
+
+// Which name the app showed isn't kept, so a request still open after a restart asks for the words again.
+#[tokio::test]
+async fn a_request_cut_off_by_a_restart_asks_about_the_owner_again() {
+    let t = made(&[]).await;
+    let owner = t.owner.account;
+    compare_as(&t.creator, owner, "Mina").await;
+    t.creator.transport.refuse_next_push(RejectedCode::KeyDependency);
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(named("Mina")))
+        .await
+        .unwrap();
+    assert!(requested(&t.creator, t.vault).await);
+
+    let restarted = t.creator.restarted();
+    pass(&restarted, t.vault).await.unwrap();
+
+    assert_eq!(
+        said(&restarted, t.vault).await,
+        VaultKey::Starting {
+            wait: VaultKeyWait::CompareOwner { owner }
+        }
+    );
+    compare_as(&restarted, owner, "Mina").await;
+    restarted
+        .service
+        .request_vault_key(t.vault, Some(named("Mina")))
+        .await
+        .unwrap();
+    assert_eq!(said(&restarted, t.vault).await, VaultKey::Held { newcomers_wait: None });
 }
 
 #[tokio::test]
@@ -197,7 +477,7 @@ async fn an_owner_who_made_the_vault_starts_its_key_at_once() {
     t.server.set_vault(t.vault, t.team, Some(t.owner.account));
     pass(&t.owner, t.vault).await.unwrap();
 
-    let asked = t.owner.service.request_vault_key(t.vault).await.unwrap();
+    let asked = t.owner.service.request_vault_key(t.vault, Some(mina())).await.unwrap();
 
     assert_eq!(asked, VaultKey::Held { newcomers_wait: None });
     assert!(!requested(&t.owner, t.vault).await);
@@ -208,7 +488,7 @@ async fn an_owner_who_made_the_vault_starts_its_key_at_once() {
 async fn only_whoever_may_start_the_key_can_be_asked_to() {
     let t = made(&[]).await;
 
-    let refused = t.owner.service.request_vault_key(t.vault).await;
+    let refused = t.owner.service.request_vault_key(t.vault, Some(mina())).await;
 
     assert_eq!(
         refused,
@@ -222,7 +502,7 @@ async fn only_whoever_may_start_the_key_can_be_asked_to() {
     t.server.set_vault(t.vault, t.team, None);
     pass(&t.owner, t.vault).await.unwrap();
     assert_eq!(said(&t.owner, t.vault).await, VaultKey::NoKey { by: t.owner.account });
-    let asked = t.owner.service.request_vault_key(t.vault).await.unwrap();
+    let asked = t.owner.service.request_vault_key(t.vault, Some(mina())).await.unwrap();
     assert_eq!(asked, VaultKey::Held { newcomers_wait: None });
 }
 
@@ -237,7 +517,11 @@ async fn a_request_waits_out_a_missing_certificate_and_ends_when_someone_else_st
         compare(&t.creator, t.owner.account).await;
         t.creator.transport.refuse_next_push(code.clone());
 
-        t.creator.service.request_vault_key(t.vault).await.unwrap();
+        t.creator
+            .service
+            .request_vault_key(t.vault, Some(mina()))
+            .await
+            .unwrap();
 
         assert_eq!(requested(&t.creator, t.vault).await, stays, "{code:?}");
         pass(&t.creator, t.vault).await.unwrap();
@@ -258,7 +542,13 @@ async fn a_lost_answer_starts_no_second_key() {
     compare(&t.creator, t.owner.account).await;
     t.creator.transport.lose_next_answer();
 
-    assert!(t.creator.service.request_vault_key(t.vault).await.is_err());
+    assert!(
+        t.creator
+            .service
+            .request_vault_key(t.vault, Some(mina()))
+            .await
+            .is_err()
+    );
     assert!(requested(&t.creator, t.vault).await);
     pass(&t.creator, t.vault).await.unwrap();
 
@@ -297,7 +587,7 @@ async fn the_owner_s_key_gets_no_wrap_while_their_words_differ_or_it_changed() {
     let shown = service.fingerprint(owner).await.unwrap();
 
     service.account_words_differ(owner, shown.ik).await.unwrap();
-    let differed = service.request_vault_key(t.vault).await.unwrap();
+    let differed = service.request_vault_key(t.vault, Some(mina())).await.unwrap();
     let other_key = Ed25519Seed::generate().unwrap();
     served(
         &t.creator,
@@ -341,7 +631,11 @@ async fn the_owner_s_app_changes_a_key_whose_creator_counts_no_more() {
         let t = made(&[(editor_id, Role::Editor), (other_id, Role::Editor)]).await;
         let owner = t.owner.account;
         compare(&t.creator, owner).await;
-        t.creator.service.request_vault_key(t.vault).await.unwrap();
+        t.creator
+            .service
+            .request_vault_key(t.vault, Some(mina()))
+            .await
+            .unwrap();
         pass(&t.owner, t.vault).await.unwrap();
         let editor = member(&t.server, editor_id, "editor-row").await;
         let other = member(&t.server, other_id, "other-row").await;
@@ -351,7 +645,7 @@ async fn the_owner_s_app_changes_a_key_whose_creator_counts_no_more() {
         for account in [editor_id, other_id] {
             t.creator
                 .service
-                .confirm_member(t.vault, account, ShownAs::default())
+                .confirm_member(t.vault, account, mina())
                 .await
                 .unwrap();
         }
@@ -395,13 +689,17 @@ async fn a_refused_key_stays_refused_until_the_scopes_are_read_again() {
     let t = made(&[(editor_id, Role::Editor)]).await;
     let owner = t.owner.account;
     compare(&t.creator, owner).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     let editor = member(&t.server, editor_id, "editor-row").await;
     pass(&editor, t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
     t.creator
         .service
-        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .confirm_member(t.vault, editor_id, mina())
         .await
         .unwrap();
     pass(&t.owner, t.vault).await.unwrap();
@@ -461,7 +759,11 @@ async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
         let role = if confirms { Role::Admin } else { Role::Editor };
         let t = made(&[(member_id, role), (other_id, Role::Editor)]).await;
         compare(&t.creator, t.owner.account).await;
-        t.creator.service.request_vault_key(t.vault).await.unwrap();
+        t.creator
+            .service
+            .request_vault_key(t.vault, Some(mina()))
+            .await
+            .unwrap();
         let (device, recovery) = member_with_recovery(&t.server, member_id, "member-row").await;
         let other = member(&t.server, other_id, "other-row").await;
         for one in [&t.owner, &device, &other, &t.creator] {
@@ -469,16 +771,12 @@ async fn the_owner_s_change_waits_for_no_member_who_removed_a_device() {
         }
         t.creator
             .service
-            .confirm_member(t.vault, member_id, ShownAs::default())
+            .confirm_member(t.vault, member_id, mina())
             .await
             .unwrap();
         pass(&device, t.vault).await.unwrap();
         if confirms {
-            device
-                .service
-                .confirm_member(t.vault, other_id, ShownAs::default())
-                .await
-                .unwrap();
+            device.service.confirm_member(t.vault, other_id, mina()).await.unwrap();
         }
         removes_a_device(&device, recovery, t.vault).await;
         t.server.set_role(t.vault, t.creator.account, Some(Role::Editor));
@@ -509,14 +807,18 @@ async fn a_version_the_removed_device_still_opens_does_not_end_the_rotation_owed
     let editor_id = new_account();
     let t = made(&[(editor_id, Role::Editor)]).await;
     compare(&t.creator, t.owner.account).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     let (editor, recovery) = member_with_recovery(&t.server, editor_id, "editor-row").await;
     for one in [&t.owner, &editor, &t.creator] {
         pass(one, t.vault).await.unwrap();
     }
     t.creator
         .service
-        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .confirm_member(t.vault, editor_id, mina())
         .await
         .unwrap();
     pass(&editor, t.vault).await.unwrap();
@@ -531,7 +833,7 @@ async fn a_version_the_removed_device_still_opens_does_not_end_the_rotation_owed
     t.creator.put(vec![Row::KeyVersion(row)]).await;
     t.creator
         .service
-        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .confirm_member(t.vault, editor_id, mina())
         .await
         .unwrap();
     pass(&editor, t.vault).await.unwrap();
@@ -581,13 +883,17 @@ async fn words_that_do_not_match_change_no_key_and_end_with_words_that_do() {
     let t = made(&[(admin_id, Role::Admin)]).await;
     let creator = t.creator.account;
     compare(&t.creator, t.owner.account).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     let admin = member(&t.server, admin_id, "admin-row").await;
     pass(&admin, t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
     t.creator
         .service
-        .confirm_member(t.vault, admin_id, ShownAs::default())
+        .confirm_member(t.vault, admin_id, mina())
         .await
         .unwrap();
     settled(&[&t.owner, &admin, &t.creator], t.vault, 1).await;
@@ -625,7 +931,11 @@ async fn a_holder_who_doubts_whoever_changed_the_key_is_told_to_settle_that() {
     let t = made(&[]).await;
     let owner = t.owner.account;
     compare(&t.creator, owner).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     settled(&[&t.creator, &t.owner], t.vault, 1).await;
     let shown = t.creator.service.fingerprint(owner).await.unwrap();
     t.creator.service.account_words_differ(owner, shown.ik).await.unwrap();
@@ -650,13 +960,17 @@ async fn a_holder_who_doubts_whoever_confirmed_the_next_signer_is_told_to_settle
     let (between_id, signer_id) = (new_account(), new_account());
     let t = made(&[(between_id, Role::Admin)]).await;
     compare(&t.creator, t.owner.account).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     let between = member(&t.server, between_id, "between-row").await;
     pass(&between, t.vault).await.unwrap();
     settled(&[&t.creator, &t.owner], t.vault, 1).await;
     t.creator
         .service
-        .confirm_member(t.vault, between_id, ShownAs::default())
+        .confirm_member(t.vault, between_id, mina())
         .await
         .unwrap();
     settled(&[&t.creator, &between], t.vault, 1).await;
@@ -673,7 +987,7 @@ async fn a_holder_who_doubts_whoever_confirmed_the_next_signer_is_told_to_settle
     pass(&between, t.vault).await.unwrap();
     between
         .service
-        .confirm_member(t.vault, signer_id, ShownAs::default())
+        .confirm_member(t.vault, signer_id, mina())
         .await
         .unwrap();
     pass(&between, t.vault).await.unwrap();
@@ -698,7 +1012,11 @@ async fn a_next_version_its_signer_did_not_sign_asks_the_person_nothing() {
     let t = made(&[]).await;
     let owner = t.owner.account;
     compare(&t.creator, owner).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     settled(&[&t.creator, &t.owner], t.vault, 1).await;
     let shown = t.creator.service.fingerprint(owner).await.unwrap();
     t.creator.service.account_words_differ(owner, shown.ik).await.unwrap();
@@ -722,11 +1040,15 @@ async fn an_alert_settled_after_a_pull_was_cut_off_takes_no_key_on_an_older_list
     pass(&editor, t.vault).await.unwrap();
     let shown = editor.service.fingerprint(creator).await.unwrap();
     editor.service.account_words_differ(creator, shown.ik).await.unwrap();
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     pass(&t.creator, t.vault).await.unwrap();
     t.creator
         .service
-        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .confirm_member(t.vault, editor_id, mina())
         .await
         .unwrap();
 
@@ -745,13 +1067,17 @@ async fn a_key_only_an_editor_has_goes_on_once_they_are_an_admin() {
     let editor_id = new_account();
     let t = made(&[(editor_id, Role::Editor)]).await;
     compare(&t.creator, t.owner.account).await;
-    t.creator.service.request_vault_key(t.vault).await.unwrap();
+    t.creator
+        .service
+        .request_vault_key(t.vault, Some(mina()))
+        .await
+        .unwrap();
     let editor = member(&t.server, editor_id, "editor-row").await;
     pass(&editor, t.vault).await.unwrap();
     pass(&t.creator, t.vault).await.unwrap();
     t.creator
         .service
-        .confirm_member(t.vault, editor_id, ShownAs::default())
+        .confirm_member(t.vault, editor_id, mina())
         .await
         .unwrap();
     pass(&editor, t.vault).await.unwrap();
@@ -791,7 +1117,11 @@ async fn an_owner_who_never_took_the_key_takes_it_from_an_admin_they_compared() 
         let (admin_id, editor_id) = (new_account(), new_account());
         let t = made(&[(admin_id, Role::Admin), (editor_id, Role::Editor)]).await;
         compare(&t.creator, t.owner.account).await;
-        t.creator.service.request_vault_key(t.vault).await.unwrap();
+        t.creator
+            .service
+            .request_vault_key(t.vault, Some(mina()))
+            .await
+            .unwrap();
         let admin = member(&t.server, admin_id, "admin-row").await;
         let editor = member(&t.server, editor_id, "editor-row").await;
         pass(&admin, t.vault).await.unwrap();
@@ -799,7 +1129,7 @@ async fn an_owner_who_never_took_the_key_takes_it_from_an_admin_they_compared() 
         pass(&t.creator, t.vault).await.unwrap();
         t.creator
             .service
-            .confirm_member(t.vault, admin_id, ShownAs::default())
+            .confirm_member(t.vault, admin_id, mina())
             .await
             .unwrap();
         pass(&admin, t.vault).await.unwrap();
@@ -823,11 +1153,7 @@ async fn an_owner_who_never_took_the_key_takes_it_from_an_admin_they_compared() 
         pass(&admin, t.vault).await.unwrap();
         pass(&admin, t.vault).await.unwrap();
         assert_eq!(version(&admin, t.vault).await, 2);
-        admin
-            .service
-            .confirm_member(t.vault, editor_id, ShownAs::default())
-            .await
-            .unwrap();
+        admin.service.confirm_member(t.vault, editor_id, mina()).await.unwrap();
         pass(&editor, t.vault).await.unwrap();
         pass(&t.owner, t.vault).await.unwrap();
         assert_eq!(
@@ -864,23 +1190,15 @@ async fn an_owner_with_no_keys_sets_them_up_and_is_confirmed_first() {
     for device in [&creator, &admin, &editor] {
         pass(device, vault).await.unwrap();
     }
-    creator.service.request_vault_key(vault).await.unwrap();
+    creator.service.request_vault_key(vault, Some(mina())).await.unwrap();
     pass(&creator, vault).await.unwrap();
     assert_eq!(said(&creator, vault).await, VaultKey::Held { newcomers_wait: None });
-    creator
-        .service
-        .confirm_member(vault, admin_id, ShownAs::default())
-        .await
-        .unwrap();
+    creator.service.confirm_member(vault, admin_id, mina()).await.unwrap();
     pass(&admin, vault).await.unwrap();
     server.set_vault(vault, team, None);
     server.set_role(vault, creator_id, None);
     pass(&admin, vault).await.unwrap();
-    admin
-        .service
-        .confirm_member(vault, editor_id, ShownAs::default())
-        .await
-        .unwrap();
+    admin.service.confirm_member(vault, editor_id, mina()).await.unwrap();
     pass(&editor, vault).await.unwrap();
     assert_eq!(
         said(&editor, vault).await,
@@ -901,11 +1219,7 @@ async fn an_owner_with_no_keys_sets_them_up_and_is_confirmed_first() {
     assert_eq!(said(&editor, vault).await, refused(confirms));
 
     pass(&admin, vault).await.unwrap();
-    admin
-        .service
-        .confirm_member(vault, owner_id, ShownAs::default())
-        .await
-        .unwrap();
+    admin.service.confirm_member(vault, owner_id, mina()).await.unwrap();
     pass(&owner, vault).await.unwrap();
     assert_eq!(
         said(&owner, vault).await,
@@ -928,7 +1242,11 @@ async fn a_key_only_the_creator_who_left_had_waits_for_them_or_for_the_vault_s_e
         let t = made(&[]).await;
         let (creator, owner) = (t.creator.account, t.owner.account);
         compare(&t.creator, owner).await;
-        t.creator.service.request_vault_key(t.vault).await.unwrap();
+        t.creator
+            .service
+            .request_vault_key(t.vault, Some(mina()))
+            .await
+            .unwrap();
         t.server.set_role(t.vault, creator, None);
 
         pass(&t.owner, t.vault).await.unwrap();
@@ -968,6 +1286,6 @@ async fn a_team_s_first_vault_has_no_such_row() {
     pass(&t.owner, first).await.unwrap();
 
     assert_eq!(t.owner.service.vault_key(first).await.unwrap(), None);
-    assert!(t.owner.service.request_vault_key(first).await.is_err());
+    assert!(t.owner.service.request_vault_key(first, Some(mina())).await.is_err());
     assert!(!requested(&t.owner, first).await);
 }
