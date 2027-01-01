@@ -817,16 +817,14 @@ mod tests {
             .collect();
         reported.sort_unstable();
 
-        // The cloud engines gated off the shipped app (core ADR 0165) are not registered, so none are reported.
+        // The engines gated off the shipped app (core ADR 0165) are not registered, so none are reported.
         let mut expected = vec![
             ("cassandra", "Cassandra"),
             ("clickhouse", "ClickHouse"),
             ("duckdb", "DuckDB"),
-            ("elasticsearch", "Elasticsearch"),
             ("etcd", "etcd"),
             ("influxdb", "InfluxDB"),
             ("kafka", "Kafka"),
-            ("kingbasees", "KingbaseES"),
             ("libsql", "libSQL"),
             ("memcached", "Memcached"),
             ("mongodb", "MongoDB"),
@@ -837,7 +835,6 @@ mod tests {
             ("qdrant", "Qdrant"),
             ("redis", "Redis"),
             ("sqlite", "SQLite"),
-            ("starrocks", "StarRocks"),
             ("surrealdb", "SurrealDB"),
             ("trino", "Trino"),
             ("typesense", "Typesense"),
@@ -849,9 +846,12 @@ mod tests {
                 ("bigtable", "Bigtable"),
                 ("cloudflared1", "Cloudflare D1"),
                 ("cloudflarer2sql", "Cloudflare R2 SQL"),
+                ("elasticsearch", "Elasticsearch"),
                 ("firestore", "Firestore"),
+                ("kingbasees", "KingbaseES"),
                 ("snowflake", "Snowflake"),
                 ("spanner", "Spanner"),
+                ("starrocks", "StarRocks"),
             ]);
         }
         expected.sort_unstable();

@@ -8,7 +8,7 @@ use tablepro_core::TlsMode;
 use tablepro_storage::{AwsTargetKind, EngineNames, TunnelCommand, TunnelCommandMethod};
 use uuid::Uuid;
 
-use super::{DriverNames, team_bundle, team_connection};
+use super::{DriverNames, team_bundle, team_connection, team_copy_reads};
 
 const ID: &str = "6F1C2A9E-0B4D-4C8E-9A51-3D7E2B1F0C44";
 const PROFILE: &str = "0F6C2A1E-6B3D-4D8E-9A51-3D7E2B1F0C44";
@@ -471,5 +471,121 @@ fn a_team_copy_opens_with_the_mac_s_own_tls_and_goes_back_out_unchanged() {
         saved.settle_recorded_server(EngineNames::Core);
 
         assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle, "{kind}");
+    }
+}
+
+// The pointer of each member of `value`, as an approval names it: into an object, and a list whole.
+fn pointers(value: &Value, prefix: &str) -> Vec<(String, Value)> {
+    value
+        .as_object()
+        .unwrap()
+        .iter()
+        .flat_map(|(key, member)| {
+            let pointer = format!("{prefix}/{key}");
+            match member {
+                Value::Object(_) => pointers(member, &pointer),
+                _ => vec![(pointer, member.clone())],
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn a_member_is_said_to_be_read_exactly_when_the_connection_changes_with_it() {
+    let bundle = full();
+    for (pointer, value) in pointers(&bundle, "") {
+        let mut without = bundle.clone();
+        let (parent, key) = pointer.rsplit_once('/').unwrap();
+        without
+            .pointer_mut(parent)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+
+        assert_eq!(
+            team_copy_reads(&pointer, &value),
+            read(&without) != read(&bundle),
+            "{pointer}"
+        );
+    }
+}
+
+#[test]
+fn a_member_a_team_copy_has_no_place_for_is_not_read() {
+    for (pointer, value) in [
+        ("/sshProfileId", json!(PROFILE)),
+        ("/authMode", json!("kerberos")),
+        ("/externalAccess", json!("readWrite")),
+        ("/networkOptions/replicaSet", json!("rs0")),
+        ("/sshConfig/privateKeyPath", json!("~/.ssh/id")),
+        ("/sshConfig/jumpHosts/0/privateKeyPath", json!("~/.ssh/id")),
+        ("/sslConfig/caCertificatePath", json!("~/ca.pem")),
+        ("/sslConfigNote", json!("x")),
+        ("/additionalFields/etcdCaCertPath", json!("~/ca.pem")),
+        ("/additionalFields/preConnectScript", json!("x")),
+        ("/additionalFields/zoneHint", json!("eu")),
+        ("/additionalFields", json!("x")),
+        ("", json!("x")),
+    ] {
+        assert!(!team_copy_reads(pointer, &value), "{pointer}");
+    }
+}
+
+#[test]
+fn a_value_of_another_shape_than_its_member_s_is_not_read() {
+    for (pointer, value) in [
+        ("/host", json!(5)),
+        ("/port", json!("5432")),
+        ("/sshConfig/enabled", json!("true")),
+        ("/sslConfig/mode", json!(false)),
+        (
+            "/additionalFields/databaseUrl",
+            json!({"value": "libsql://db.example.com"}),
+        ),
+        ("/additionalFields/mongoUseSrv", json!(true)),
+        ("/additionalFields/connectTimeoutSeconds", json!("soon")),
+    ] {
+        assert!(!team_copy_reads(pointer, &value), "{pointer}");
+    }
+}
+
+#[test]
+fn a_tunnel_preset_a_hop_and_a_driver_s_setting_are_read() {
+    for (pointer, value) in [
+        ("/tunnelCommand/method", json!("kubectl")),
+        ("/tunnelCommand/awsTagKey", json!("Role")),
+        ("/sshConfig/jumpHosts/0/host", json!("edge")),
+        ("/sshConfig/jumpHosts/0/port", json!(22)),
+        ("/additionalFields/databaseUrl", json!("libsql://db.example.com")),
+        ("/additionalFields/usePgpass", json!("true")),
+        ("/additionalFields/connectTimeoutSeconds", json!("30")),
+    ] {
+        assert!(team_copy_reads(pointer, &value), "{pointer}");
+    }
+}
+
+#[test]
+fn a_field_that_decides_the_server_the_tls_or_the_login_is_read() {
+    for (name, value) in [
+        ("mongoUseSrv", "true"),
+        ("mongoHosts", "a:27017,b:27018"),
+        ("mongoAuthSource", "users"),
+        ("mongoReplicaSet", "rs0"),
+        ("mongoAuthMechanism", "MONGODB-AWS"),
+        ("kafkaSecurityProtocol", "SASL_SSL"),
+        ("kafkaSaslMechanism", "PLAIN"),
+        ("kafkaBootstrapServers", "broker:9092"),
+        ("etcdTlsMode", "Required"),
+        ("esHosts", "https://db.example.com:9200"),
+        ("esAuthMethod", "apiKey"),
+        ("awsAuth", "profile"),
+        ("redisMode", "cluster"),
+        ("trinoAuthMethod", "jwt"),
+    ] {
+        assert!(
+            team_copy_reads(&format!("/additionalFields/{name}"), &json!(value)),
+            "{name}"
+        );
     }
 }
