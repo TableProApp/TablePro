@@ -74,6 +74,16 @@ public sealed partial class ItemHistoryTests
             Assert.False(await ReadAsync(access, state, (Vault, Query)));
         }
 
+        _calls.Teams = [_calls.Teams[0] with { Encryption = new TeamEncryption(TeamEncryptionState.Sealed), WaitingItems = 1 }];
+        Assert.False((await OpenedAsync(access)).CanRestoreDeleted([(Vault, Query)]));
+
+        _calls.Teams = [_calls.Teams[0] with { WaitingItems = 0 }];
+        var stale = await OpenedAsync(access);
+        _calls.Fails["unsent"] = SyncErrors.Of("sync.state_io");
+        await stale.RefreshAsync();
+        Assert.False(stale.CanRestoreDeleted([(Vault, Query)]));
+        _calls.Fails.Clear();
+
         _calls.Unsent.Add(new UnsentTeamEdit(Vault, Query with { Id = "Q-1" }, "Orders", false, UnsentTeamEditState.Refused,
             "sync.team_library.too_large"));
         Assert.False(await ReadAsync(access, TeamEncryptionState.Sealed, (Vault, Query)));
