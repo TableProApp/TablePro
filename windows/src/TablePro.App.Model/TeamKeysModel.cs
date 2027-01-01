@@ -4,16 +4,19 @@ namespace TablePro.App.Model;
 
 // A team as Team Library reads it, with this account's role there, null until the server named it; owners and admins
 // manage its keys. A vault's page asks about the vault's own key the same way, and words it as the vault's.
-public sealed record KeysTeam(string Id, string? Name, TeamRole? Role, bool InVault = false)
+public sealed record KeysTeam(string Id, string? Name, TeamRole? Role, bool InVault = false, bool Paused = false)
 {
     public bool ManagesKeys => Role is TeamRole.Owner or TeamRole.Admin;
 
     public bool IsOwner => Role == TeamRole.Owner;
 
+    // An ended plan starts nothing new, and what protects a key it has still goes.
+    public bool StartsKeys => IsOwner && !Paused;
+
     public static KeysTeam Of(TeamView team)
     {
         ArgumentNullException.ThrowIfNull(team);
-        return new KeysTeam(team.TeamId, team.TeamName ?? team.Name, team.Role);
+        return new KeysTeam(team.TeamId, team.TeamName ?? team.Name, team.Role, Paused: team.Paused);
     }
 }
 

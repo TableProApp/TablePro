@@ -237,6 +237,6 @@ internal static partial class Mapping
 
     private static AccountTeam Team(Native.TeamInfo team) => new(team.Id, team.Name);
 
-    private static DateTimeOffset? Time(long? seconds) =>
+    public static DateTimeOffset? Time(long? seconds) =>
         seconds is { } at ? DateTimeOffset.FromUnixTimeSeconds(at) : null;
 }

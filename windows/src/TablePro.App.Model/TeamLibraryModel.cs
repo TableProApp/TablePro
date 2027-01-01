@@ -158,13 +158,14 @@ public static class TeamItems
     // names set the order, since a person looks for one by name.
     public static IReadOnlyList<TeamView> Views(
         IReadOnlyList<TeamLibraryTeam> teams,
-        IReadOnlyList<TeamScopeStatus> statuses)
+        IReadOnlyList<TeamScopeStatus> statuses,
+        bool allPaused = false)
     {
         ArgumentNullException.ThrowIfNull(teams);
         ArgumentNullException.ThrowIfNull(statuses);
         var names = TeamVaultNames.Of(teams);
         var paused = statuses.Where(status => status.PullOnly).Select(status => status.TeamId).ToHashSet(StringComparer.Ordinal);
-        var views = teams.Select(team => View(team, names[team.TeamId], paused.Contains(team.TeamId)));
+        var views = teams.Select(team => View(team, names[team.TeamId], allPaused || paused.Contains(team.TeamId)));
         return TeamVaultNames.Any(teams)
             ? [.. views.OrderBy(view => view.Name, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(view => view.TeamId, StringComparer.Ordinal)]
@@ -272,6 +273,7 @@ public sealed partial class TeamLibraryModel
     private readonly Func<Task<ITeamCalls>> _calls;
     private readonly Func<string?> _session;
     private readonly StepUpRetry? _stepUp;
+    private readonly Func<bool> _planEnded;
     private string? _shown;
     // The owner of what shows, read with it under the sign-in shown.
     private TeamLibraryOwner? _owner;
@@ -283,13 +285,18 @@ public sealed partial class TeamLibraryModel
     // Each change of sign-in takes the next, so a choice still out when it ends changes nothing after.
     private int _epoch;
 
-    public TeamLibraryModel(Func<Task<ITeamCalls>> calls, Func<string?> session, StepUpRetry? stepUp = null)
+    public TeamLibraryModel(
+        Func<Task<ITeamCalls>> calls,
+        Func<string?> session,
+        StepUpRetry? stepUp = null,
+        Func<bool>? planEnded = null)
     {
         ArgumentNullException.ThrowIfNull(calls);
         ArgumentNullException.ThrowIfNull(session);
         _calls = calls;
         _session = session;
         _stepUp = stepUp;
+        _planEnded = planEnded ?? (() => false);
         _shown = session();
     }
 
@@ -409,8 +416,7 @@ public sealed partial class TeamLibraryModel
             }
 
             _owner = owner;
-            Teams = TeamItems.Views(teams, statuses);
-            RememberNames();
+            ShowTeams(TeamItems.Views(teams, statuses, _planEnded()));
             Statuses = statuses;
             Unsent = unsent;
             _moves = moves;
