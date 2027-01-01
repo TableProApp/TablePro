@@ -217,6 +217,7 @@ struct ClickHouseDMLStatementTests {
         #expect(update.statement.hasPrefix("ALTER TABLE `users` UPDATE `c` = CAST(? AS Enum8('it\\'s' = 1)) WHERE"))
         #expect(try write("abc", to: "Nullable(String)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
         #expect(try write(.null, to: "Nullable(Int32)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
+        #expect(try write("", to: "Nullable(Int32)", inserting: true).statement.hasSuffix("VALUES (?, ?)"))
     }
 
     // Measured on 26.3: a String cast to Float64 stores 1e23 as the float next to it.
@@ -261,8 +262,19 @@ struct ClickHouseDMLStatementTests {
         #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE `id` = ? AND toString(`name`) = ? LIMIT 2")
     }
 
-    // Measured on 25.8: toString of a column equals toString(CAST(text AS its type)) whatever spelling the text has,
-    // for every type but Map.
+    // `v = '2024-02-30'` reads the text as March 1.
+    @Test("A row holding a Variant or a Dynamic is found by its text", arguments: [
+        "Variant(Date, String)", "Array(Dynamic)", "Map(String, Dynamic)", "Tuple(a UInt8, b Variant(Date, String))"
+    ])
+    func guessedTypesAreMatchedAsText(type: String) throws {
+        let write = try #require(try writes(
+            [delete(row: 0, original: ["1", "2024-02-30"])], deleted: [0], types: ["name": type]
+        )?.first)
+
+        #expect(write.lookup?.query == "SELECT _part FROM `users` WHERE `id` = ? AND toString(`name`) = ? LIMIT 2")
+    }
+
+    // Measured on 25.8: toString of a column equals toString(CAST(text AS its type)) whatever spelling the text has.
     @Test("A JSON edit is checked against the value as the server stores it")
     func jsonCheckNormalizes() throws {
         let change = PluginRowChange(
@@ -276,8 +288,9 @@ struct ClickHouseDMLStatementTests {
         #expect(write.lookup?.check?.contains("NOT ifNull(toString(`doc`) = toString(CAST(? AS JSON)), 0)") == true)
     }
 
-    @Test("A Map value, which a String does not cast to, is checked as typed")
-    func mapCheckIsTyped() throws {
+    // A String cast to a Map is Code 53 on 26.3 and 26.8.
+    @Test("A Map is saved and checked as the one element of an array, which a String does cast to")
+    func mapIsCastInAnArray() throws {
         let change = PluginRowChange(
             rowIndex: 0,
             type: .update,
@@ -288,7 +301,10 @@ struct ClickHouseDMLStatementTests {
             [change], columns: ["id", "tags"], types: ["id": "UInt64", "tags": "Map(String, UInt64)"]
         )?.first)
 
-        #expect(write.lookup?.check?.contains("NOT ifNull(`tags` = ?, 0)") == true)
+        let cast = "CAST(?, 'Array(Map(String, UInt64))')[1]"
+        #expect(write.statement.contains("UPDATE `tags` = \(cast) WHERE"))
+        #expect(write.parameters.first == "[{'b':2}]")
+        #expect(write.lookup?.check?.contains("NOT ifNull(toString(`tags`) = toString(\(cast)), 0)") == true)
     }
 
     // Measured on 25.8: equals on AggregateFunction(sum, UInt64) is Code 43, not comparable.

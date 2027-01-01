@@ -51,6 +51,7 @@ nonisolated internal struct SQLExportRowValueEncoder {
 
     private let bareText: [BareText]
     private let temporalLiterals: [SQLExportOracleTemporalLiteral?]
+    private let floatLiterals: [SQLExportClickHouseFloatLiteral?]
     // SQL Server gives one VALUES list one type, so 0x00FF beside N'a' in a sql_variant column restores as nvarchar. A
     // literal cast to sql_variant keeps its own base type, and sql_variant outranks every type it holds.
     private let castsToVariant: [Bool]
@@ -66,6 +67,7 @@ nonisolated internal struct SQLExportRowValueEncoder {
         columnTypeNames: [String],
         excludedColumnNames: Set<[UInt8]>,
         databaseTypeId: String,
+        serverVersion: String? = nil,
         variantTypes: SQLExportVariantTypes = .none,
         valueTypeColumns: [Int: Int]? = nil,
         escapeStringLiteral: @escaping (String) -> String
@@ -87,6 +89,12 @@ nonisolated internal struct SQLExportRowValueEncoder {
         temporalLiterals = includedColumnIndices.map { index in
             guard index < columnTypeNames.count else { return nil }
             return SQLExportOracleTemporalLiteral(typeName: columnTypeNames[index], databaseTypeId: databaseTypeId)
+        }
+        floatLiterals = includedColumnIndices.map { index in
+            guard index < columnTypeNames.count else { return nil }
+            return SQLExportClickHouseFloatLiteral(
+                typeName: columnTypeNames[index], databaseTypeId: databaseTypeId, serverVersion: serverVersion
+            )
         }
         let isSQLServer = databaseTypeId == "SQL Server"
         castsToVariant = includedColumnIndices.map { index in
@@ -145,6 +153,10 @@ nonisolated internal struct SQLExportRowValueEncoder {
                 }
                 line += SQLExportBinaryLiteral.render(data, databaseTypeId: databaseTypeId)
             case .text(let value):
+                if let literal = floatLiterals[position]?.render(value) {
+                    line += literal
+                    continue
+                }
                 switch bareText[position] {
                 case .number where PluginNumericLiteral.isValid(value),
                      .unsignedInteger where Self.isUnsignedInteger(value):

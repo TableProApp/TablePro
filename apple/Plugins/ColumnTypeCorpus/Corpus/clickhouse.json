@@ -182,13 +182,37 @@
       "type": "DateTime",
       "values": [{"sql": "'2026-10-20 15:22:20'", "cell": "2026-10-20 15:22:20"}],
       "edit": {"text": "1999-12-31 23:59:59", "cell": "1999-12-31 23:59:59"},
-      "refuse": ["2024-02-30 00:00:00", "2107-01-01 00:00:00", "2024-01-01 10:00:00.5"]
+      "refuse": ["2024-02-30 00:00:00", "2107-01-01 00:00:00", "2024-01-01 10:00:00.5", "5000000000", "300000-01-01 00:00:00"]
+    },
+    {
+      "type": "DateTime('America/New_York')",
+      "values": [{"sql": "'2026-10-20 15:22:20'", "cell": "2026-10-20 15:22:20"}],
+      "edit": {"text": "1969-12-31 19:00:00", "cell": "1969-12-31 19:00:00"},
+      "refuse": ["1969-12-31 18:59:59", "2106-02-07 01:28:16"]
+    },
+    {
+      "type": "DateTime('Asia/Tokyo')",
+      "values": [{"sql": "'2026-10-20 15:22:20'", "cell": "2026-10-20 15:22:20"}],
+      "edit": {"text": "1970-01-01 09:00:00", "cell": "1970-01-01 09:00:00"},
+      "refuse": ["1970-01-01 00:00:00", "2106-02-07 15:28:16"]
     },
     {
       "type": "DateTime64(3)",
       "values": [{"sql": "'2026-10-20 15:22:20.123'", "cell": "2026-10-20 15:22:20.123"}],
       "edit": {"text": "2000-01-01 00:00:00.5", "cell": "2000-01-01 00:00:00.500"},
-      "refuse": ["2024-01-01 10:00:00.1234", "2024-02-30 00:00:00"]
+      "refuse": ["2024-01-01 10:00:00.1234", "2024-02-30 00:00:00", "0000-06-15 10:00:00", "300000-01-01 00:00:00"]
+    },
+    {
+      "type": "DateTime64(3, 'America/New_York')",
+      "values": [{"sql": "'2026-10-20 15:22:20.123'", "cell": "2026-10-20 15:22:20.123"}],
+      "edit": {"text": "2299-12-31 23:59:59", "cell": "2299-12-31 23:59:59.000"},
+      "refuse": ["0000-06-15 10:00:00"]
+    },
+    {
+      "type": "DateTime64(9, 'UTC')",
+      "values": [{"sql": "'2026-10-20 15:22:20.123456789'", "cell": "2026-10-20 15:22:20.123456789"}],
+      "edit": {"text": "2262-04-11 23:47:16", "cell": "2262-04-11 23:47:16.000000000"},
+      "refuse": ["1500-01-01 00:00:00", "2262-04-11 23:47:17"]
     },
     {
       "type": "Bool",
@@ -199,6 +223,58 @@
       "type": "JSON",
       "values": [{"sql": "'{\"a\": 1, \"b\": {\"c\": \"x\"}}'", "cell": "{\"a\":1,\"b\":{\"c\":\"x\"}}"}],
       "edit": {"text": "{\"k\": \"v\"}", "cell": "{\"k\":\"v\"}"}
+    },
+    {
+      "type": "Dynamic",
+      "covers": [],
+      "values": [{"sql": "'x'", "cell": "x"}, {"sql": "1::UInt8", "cell": "1"}],
+      "edit": {"text": "{'a':[1]}", "cell": "{'a':[1]}"}
+    },
+    {
+      "type": "Map(String, Dynamic)",
+      "covers": [],
+      "values": [{"sql": "map('a', 1::Dynamic, 'b', NULL::Dynamic)", "cell": "{'a':'1','b':NULL}"}],
+      "edit": {"text": "{'c':'x','d':NULL,'e':{'k':'v'}}", "cell": "{'c':'x','d':NULL,'e':{'k':'v'}}"},
+      "skip": {"sql": "26.3 reads no map literal into Dynamic values (53), 26.8 does"}
+    },
+    {
+      "type": "Array(Variant(Array(UInt8), String))",
+      "covers": [],
+      "values": [{"sql": "['a', [1, 2]::Array(UInt8), NULL]", "cell": "['a',[1,2],NULL]"}],
+      "edit": {"text": "[[3,4],NULL,'b,]']", "cell": "[[3,4],NULL,'b,]']"}
+    },
+    {
+      "type": "Variant(Date, String)",
+      "covers": [],
+      "values": [{"sql": "'2024-01-05'::Date", "cell": "2024-01-05"}, {"sql": "'5 items'", "cell": "5 items"}],
+      "edit": {"text": "2024-02-30", "cell": "2024-02-30"},
+      "known": {"sql": {"defect": "a SQL export does not say that the value is a String, so loading it guesses a date", "matches": "the replayed dump reads"}}
+    },
+    {
+      "type": "Variant(DateTime, String)",
+      "covers": [],
+      "values": [{"sql": "'2024-01-05 10:00:00'::DateTime", "cell": "2024-01-05 10:00:00"}],
+      "edit": {"text": "may", "cell": "may"},
+      "skip": {"sql": "a SQL export does not say that the value is a String, and 26.8 reads it as May 1"}
+    },
+    {
+      "type": "Array(Variant(DateTime, String))",
+      "covers": [],
+      "values": [{"sql": "['2024-01-05 10:00:00'::DateTime, 'x']", "cell": "['2024-01-05 10:00:00','x']"}],
+      "edit": {"text": "['1/5/2024','2024-02-30']", "cell": "['1/5/2024','2024-02-30']"},
+      "refuse": ["['2024-01-05 10:00:00','2024-02-30']"],
+      "known": {"sql": {"defect": "a SQL export does not say that the value is a String, so loading it guesses a date", "matches": "the replayed dump reads"}}
+    },
+    {
+      "type": "Array(Dynamic)",
+      "covers": [],
+      "values": [
+        {"sql": "['2024-02-28', '7']::Array(String)", "cell": "['2024-02-28','7']"},
+        {"sql": "CAST('[\\'2024-01-05\\',7]' AS Array(Dynamic))", "cell": "['2024-01-05',7]"}
+      ],
+      "edit": {"text": "['2024-02-30','x']", "cell": "['2024-02-30','x']"},
+      "refuse": ["['2024-02-30',7]"],
+      "known": {"sql": {"defect": "a SQL export does not say that the value is a String, so loading it guesses a date", "matches": "the replayed dump reads"}}
     },
     {
       "type": "UUID",
@@ -236,9 +312,31 @@
       "type": "Map(String, UInt64)",
       "values": [{"sql": "map('a', 1, 'b', 2)", "cell": "{'a':1,'b':2}"}],
       "edit": {"text": "{'c':3}", "cell": "{'c':3}"},
-      "known": {
-        "edit": {"defect": "the grid binds the new value as a String parameter, which ClickHouse cannot cast to a Map (53)", "matches": "Code: 53\\."}
-      }
+      "refuse": ["{'c':-1}"]
+    },
+    {
+      "type": "Map(Date, Array(Nullable(String)))",
+      "covers": [],
+      "values": [{"sql": "map(toDate('2024-01-05'), ['it''s', NULL])", "cell": "{'2024-01-05':['it\\'s',NULL]}"}],
+      "edit": {"text": "{ '2024/1/5' : ['a\\'b', '[x]', NULL] }", "cell": "{'2024-01-05':['a\\'b','[x]',NULL]}"},
+      "refuse": ["{'2024-02-30':[]}"]
+    },
+    {
+      "type": "Array(Map(String, UInt8))",
+      "covers": [],
+      "values": [{"sql": "[map('a', 1)]", "cell": "[{'a':1}]"}],
+      "edit": {"text": "[{'b':2},{}]", "cell": "[{'b':2},{}]"}
+    },
+    {
+      "type": "Tuple(Int32, Map(String, UInt8))",
+      "covers": [],
+      "values": [{"sql": "(1, map('a', 1))", "cell": "(1,{'a':1})"}],
+      "edit": {"text": "(2,{'b':2})", "cell": "(2,{'b':2})"}
+    },
+    {
+      "type": "Tuple(lat Float64, lon Float32)",
+      "values": [{"sql": "(1.5, nan)", "cell": "(1.5,nan)"}],
+      "edit": {"text": "(1.66,6.97)", "cell": "(1.66,6.97)"}
     },
     {
       "type": "Tuple(Int32, String)",
@@ -259,7 +357,7 @@
     {
       "type": "Point",
       "values": [{"sql": "(1.5, 2)", "cell": "(1.5,2)"}],
-      "edit": {"text": "(0,-1)", "cell": "(0,-1)"}
+      "edit": {"text": "(1.66,-1)", "cell": "(1.66,-1)"}
     },
     {
       "type": "Ring",

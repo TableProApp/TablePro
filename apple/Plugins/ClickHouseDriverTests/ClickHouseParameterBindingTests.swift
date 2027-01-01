@@ -19,6 +19,23 @@ struct ClickHouseParameterBindingTests {
         #expect(bound.params["p2"] == "two")
     }
 
+    @Test("A value whose column's type is known is bound for that type, and one that does not fit is refused")
+    func typedParameters() throws {
+        let types = ["Nullable(Enum8('a?' = 1))", "Float64", nil, "UInt8"]
+        let values = try ClickHouseTypedValue.values(["a?", "1.66", "1.66", "44"], typeNames: types, server: nil)
+        let bound = ClickHouseParameterBinding.bind(
+            query: "INSERT INTO t VALUES (?, ?, ?, ?)", parameters: values.map(\.parameter), forms: values.map(\.sql)
+        )
+        #expect(bound.query == "INSERT INTO t VALUES (CAST({p1:String} AS Enum8('a?' = 1)), "
+            + "JSONExtract({p2:String}, 'Float64'), {p3:String}, {p4:String})")
+        #expect(bound.params == ["p1": "a?", "p2": "1.66", "p3": "1.66", "p4": "44"])
+
+        let refusal = try #require(throws: ClickHouseError.self) {
+            _ = try ClickHouseTypedValue.values(["1", "300"], typeNames: ["UInt8", "UInt8"], server: nil)
+        }
+        #expect(refusal.message.contains("300") && refusal.message.contains("UInt8"))
+    }
+
     // Measured on ClickHouse 25.8: `C:\new` sent as it is arrived as `C:`, a newline and `ew`, and a raw tab was refused.
     @Test("A text parameter is sent in the escaped form ClickHouse reads it in")
     func textParametersAreEscaped() {
