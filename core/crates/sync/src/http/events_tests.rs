@@ -205,9 +205,9 @@ async fn a_dropped_stream_ends_its_connection() {
 fn a_line_or_an_event_without_an_end_is_not_kept() {
     let mut ready = VecDeque::new();
 
-    let mut endless = Lines::default();
+    let mut endless = Lines::up_to(LINE_BYTES);
     let line = (0..5).find(|_| endless.take(&[b'a'; 1024], &mut ready).is_err());
-    let mut repeated = Lines::default();
+    let mut repeated = Lines::up_to(LINE_BYTES);
     let data = (0..5).find(|_| {
         repeated
             .take(format!("data: {}\n", "a".repeat(1024)).as_bytes(), &mut ready)

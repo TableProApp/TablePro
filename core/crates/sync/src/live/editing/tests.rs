@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use live_text::Edit;
 use tablepro_keys::encoding::{KeyPurpose, LiveLogId, LiveSessionId, TeamId, Version};
 use tablepro_keys::envelope::Sealed;
 use tablepro_keys::keys::{Ed25519Seed, ScopeKey, Signature};

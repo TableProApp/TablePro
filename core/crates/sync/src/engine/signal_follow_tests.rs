@@ -10,9 +10,9 @@ use crate::api::ids::DeviceRowId;
 use crate::api::key_flows::{
     AccountFlows, ApprovalFlows, DeviceFlows, KeyFlows, ResetFlows, RestoreFlows, StopFlows, TeamFlows,
 };
+use crate::api::scopes::ScopesAnswer;
 use crate::api::transport::{
-    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, ScopesAnswer,
-    Transport,
+    ClearedKeyDevice, DpopKey, Proof, PullRequest, PulledPage, PushAnswer, PushBatch, RowKeyDevice, Transport,
 };
 use crate::live::{Follow, LiveEvent, LiveNews};
 

@@ -13,6 +13,7 @@ use tablepro_sync::keys::KeyService;
 use tablepro_sync::live::{
     LiveDrafts, LiveEditing, LiveError, LiveFeed, LiveListener, LiveParts, LiveQuery, OpenTexts, QueryPlace,
 };
+use tablepro_sync::service::VaultEditing;
 use tokio::sync::Mutex;
 
 use crate::engines::ServiceEngine;
