@@ -297,9 +297,9 @@ public sealed partial class SyncApprovalsView : UserControl
         return line;
     }
 
-    private static FrameworkElement Block(ApprovalValue value)
+    private static FrameworkElement Block(ApprovalValue value, ApprovalUnused? unused = null)
     {
-        if (value is ApprovalValue.Lines lines)
+        if (unused is null && value is ApprovalValue.Lines lines)
         {
             var list = new StackPanel { Spacing = 2 };
             foreach (var item in lines.Items)
@@ -310,7 +310,7 @@ public sealed partial class SyncApprovalsView : UserControl
             return list;
         }
 
-        return Text(ApprovalText.Value(value), code: value is ApprovalValue.Code);
+        return Text(ApprovalText.Value(value, unused), code: value is ApprovalValue.Code);
     }
 
     private static TextBlock Text(string text, bool code)
