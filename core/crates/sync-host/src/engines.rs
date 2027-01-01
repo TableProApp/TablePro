@@ -8,7 +8,7 @@ use std::time::Duration;
 use tablepro_account::Account;
 use tablepro_keys::encoding::{AccountId, Origin};
 use tablepro_records::Kind;
-use tablepro_storage::{ConnectionStore, QueryHistory, SavedQueryDatabase};
+use tablepro_storage::{ConnectionStore, QueryHistory, SavedQueryDatabase, TeamLibraryStore};
 use tablepro_sync::SyncError;
 use tablepro_sync::adapters::categories::DeviceCategories;
 use tablepro_sync::adapters::envelopes::EnvelopeAdapter;
@@ -153,6 +153,22 @@ impl Hosts {
             Arc::clone(keys) as Arc<dyn KeyFlows>,
             Arc::clone(state),
         )))
+    }
+
+    fn service_adapters(
+        &self,
+        keys: &Arc<KeyService>,
+        state: &Arc<dyn StateStore>,
+        team_library: Option<&TeamLibraryStore>,
+    ) -> Adapters {
+        let mut adapters = self.adapters(Provider::TableproSync, Some(state));
+        adapters.extend(self.envelopes(keys, state));
+        if let Some(store) = team_library {
+            adapters.extend(TeamLibraryAdapter::all(store));
+            // After the connections, so a connection's write goes up before its secrets'.
+            adapters.push(Arc::new(TeamEnvelopeAdapter::new(store)));
+        }
+        Adapters::new(adapters)
     }
 
     // The stores' writes tell `listener` until the handle drops with what holds it.
@@ -374,19 +390,11 @@ impl ServiceEngine {
             hooks: Arc::clone(&hooks) as _,
             clock: Arc::new(tablepro_sync::keys::SystemClock),
         }));
-        let mut adapters = hosts.adapters(Provider::TableproSync, Some(&state));
-        adapters.extend(hosts.envelopes(&keys, &state));
-        adapters.extend(team_library.iter().flat_map(TeamLibraryAdapter::all));
-        // After the connections, so a connection's write goes up before its secrets'.
-        adapters.extend(
-            team_library
-                .iter()
-                .map(|store| Arc::new(TeamEnvelopeAdapter::new(store)) as Arc<dyn RecordAdapter>),
-        );
+        let adapters = hosts.service_adapters(&keys, &state, team_library.as_ref());
         let sync = Arc::new(ServiceSync::new(ServiceParts {
             transport: Arc::clone(&link.transport),
             state,
-            adapters: Adapters::new(adapters),
+            adapters,
             keys: Arc::clone(&keys) as Arc<dyn KeyFlows>,
             hooks,
             clock: Arc::new(SystemClock),
