@@ -43,6 +43,7 @@ internal static class ApprovalText
             ApprovalValue.Code code => code.Value,
             ApprovalValue.Word word => Word(word.Value),
             ApprovalValue.NotFromTeam unused => Strings.Format("SyncApprovalNotFromTeam", unused.Value),
+            ApprovalValue.NotRecognized other => Strings.Format("SyncApprovalNotRecognized", other.Value),
             ApprovalValue.Lines lines => Strings.List(lines.Items.Select(Line)),
             _ => string.Empty,
         };
@@ -60,16 +61,24 @@ internal static class ApprovalText
 
     public static string Word(ApprovalWord word) => Strings.Get("SyncApprovalWord_" + word);
 
+    // Why a row may not say all: two values that read alike seem to change nothing, and a part left out may matter.
+    public static string? Note(ApprovalRow row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return row.ChangedOutOfSight ? Strings.Get("SyncApprovalOutOfSight")
+            : row.LeavesOut ? Strings.Get("SyncApprovalLeavesOut")
+            : null;
+    }
+
     // What a screen reader reads for one value: its name and the change, never only the new value.
     public static string Spoken(ApprovalRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
-        if (row.From is not { } from)
-        {
-            return Strings.Format("SyncApprovalMember", Label(row), Value(row.To));
-        }
-
-        var change = Strings.Format("SyncApprovalSpokenChange", Label(row), Value(from), Value(row.To));
-        return row.ChangedOutOfSight ? Strings.Format("SyncApprovalSpokenOutOfSight", change) : change;
+        var change = row.From is { } from
+            ? Strings.Format("SyncApprovalSpokenChange", Label(row), Value(from), Value(row.To))
+            : Strings.Format("SyncApprovalMember", Label(row), Value(row.To));
+        return row.ChangedOutOfSight ? Strings.Format("SyncApprovalSpokenOutOfSight", change)
+            : row.LeavesOut ? Strings.Format("SyncApprovalSpokenLeavesOut", change)
+            : change;
     }
 }

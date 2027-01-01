@@ -82,6 +82,20 @@ public sealed partial class MainWindow
         Show(page);
     }
 
+    public void ShowVault(VaultTeam team, string vault)
+    {
+        if (!IsPrimary)
+        {
+            _primary.Activate();
+            _primary.ShowVault(team, vault);
+            return;
+        }
+
+        var page = _vault ??= new VaultView(_workbench, this);
+        page.Open(team, vault);
+        Show(page);
+    }
+
     // A sub-page of Settings, as the end-to-end encryption page is; it leads back there once nothing waits.
     public void ShowSyncApprovals()
     {

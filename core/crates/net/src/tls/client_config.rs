@@ -6,6 +6,7 @@ use rustls::crypto::{CryptoProvider, aws_lc_rs};
 use rustls_pki_types::ServerName;
 use tablepro_core::{TlsConfig, TlsMode};
 
+use crate::tls::chosen_certificate::{ChosenCertificateVerifier, NameCheck};
 use crate::tls::pem_check::{read_certificates, read_identity};
 use crate::tls::{ChainOnlyVerifier, FixedNameVerifier, TlsSetupError, UnverifiedServerCertVerifier, system_trust};
 
@@ -48,7 +49,7 @@ fn build(tls: &TlsConfig, name: Option<ServerName<'static>>) -> Result<Option<Ar
     Ok(Some(Arc::new(config)))
 }
 
-fn verifier(
+pub(super) fn verifier(
     tls: &TlsConfig,
     provider: &Arc<CryptoProvider>,
 ) -> Result<Option<Arc<dyn ServerCertVerifier>>, TlsSetupError> {
@@ -56,15 +57,18 @@ fn verifier(
         TlsMode::Disable => return Ok(None),
         TlsMode::Prefer | TlsMode::Require => Arc::new(UnverifiedServerCertVerifier::new(Arc::clone(provider))),
         TlsMode::VerifyCa if let Some(path) = &tls.ca_file => {
-            Arc::new(ChainOnlyVerifier::new(read_certificates(path)?, Arc::clone(provider))?)
+            let chosen = read_certificates(path)?;
+            let inner = Arc::new(ChainOnlyVerifier::new(chosen.clone(), Arc::clone(provider))?);
+            Arc::new(ChosenCertificateVerifier::new(inner, chosen, NameCheck::Skipped))
         }
         // Verify CA without its authority checks the name too rather than less.
         TlsMode::VerifyCa | TlsMode::VerifyFull | TlsMode::Strict => {
-            let extra_roots = match &tls.ca_file {
+            let chosen = match &tls.ca_file {
                 Some(path) => read_certificates(path)?,
                 None => Vec::new(),
             };
-            system_trust::verifier(extra_roots, Arc::clone(provider))?
+            let inner = system_trust::verifier(chosen.clone(), Arc::clone(provider))?;
+            Arc::new(ChosenCertificateVerifier::new(inner, chosen, NameCheck::Checked))
         }
     }))
 }
