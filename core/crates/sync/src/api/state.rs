@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use super::error::StateError;
 use super::ids::{ChangeTag, Cursor, DeviceRowId, EpochId, FileId, IdempotencyKey, KindName, RecordKey, ScopeName};
+use super::key_flows::ShownAs;
 use super::scopes::{LineageEpoch, Role, ScopePolicies};
 use super::transport::{DeletedReason, PulledRecord};
 
@@ -218,6 +219,8 @@ pub enum Table {
     // Per settings record Start empty left on the device: the digest of the copy it held then, which goes up only once
     // the person edits it here.
     LeftBehind,
+    // 0160: per account the person compared here, the name and email it was shown under.
+    ComparedNames,
     // 0114: per sealed personal record, the revision and copy this device last took or wrote, the ancestor its merges
     // use. The tables a format after 2 added go last in name order, as the file's digest takes them.
     SealedFloors,
@@ -244,7 +247,7 @@ pub enum Table {
 }
 
 impl Table {
-    pub const SYNC: [Self; 23] = [
+    pub const SYNC: [Self; 24] = [
         Self::Binding,
         Self::Scopes,
         Self::Stores,
@@ -261,6 +264,7 @@ impl Table {
         Self::LegacyMirror,
         Self::Moves,
         Self::LeftBehind,
+        Self::ComparedNames,
         Self::SealedFloors,
         Self::SealedIds,
         Self::SealedMarks,
@@ -299,6 +303,7 @@ impl Table {
             Self::LegacyMirror => "legacy_mirror",
             Self::Moves => "moves",
             Self::LeftBehind => "left_behind",
+            Self::ComparedNames => "compared_names",
             Self::ZoneDeletions => "zone_deletions",
             Self::SealedFloors => "sealed_floors",
             Self::SealedIds => "sealed_ids",
@@ -316,6 +321,9 @@ impl Table {
             Self::DeletedHistory => "deleted_history",
         }
     }
+
+    // Cleared with the key tables.
+    pub const WITH_KEYS: [Self; 3] = [Self::TeamJoins, Self::VaultRequests, Self::ComparedNames];
 
     pub const fn is_key_table(self) -> bool {
         matches!(
@@ -532,6 +540,9 @@ pub enum ApprovalDecision {
     Approved,
     // Kept as a device-local override.
     Rejected { local: Value },
+    // A restore put another value in its place for everyone (0161), which goes up though it may be `kept`, the store's
+    // from before it. Ends once the server took that.
+    Restored { kept: Value },
 }
 
 impl ApprovalDecision {
@@ -545,6 +556,7 @@ impl ApprovalDecision {
             Self::Waiting { kept } => kept.as_ref(),
             Self::Approved => None,
             Self::Rejected { local } => Some(local),
+            Self::Restored { kept } => Some(kept),
         }
     }
 }
@@ -661,6 +673,13 @@ pub struct TeamJoinRow {
 pub struct VaultRequestRow {
     pub vault: TeamId,
     pub epoch: EpochId,
+}
+
+// Kept as shown: the app says it once another name asks again. It is gone with the pin's comparison.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComparedNameRow {
+    pub account: AccountId,
+    pub shown: ShownAs,
 }
 
 // The one row of `moves`. `from` is None for a first upload from no provider.
@@ -931,6 +950,7 @@ pub enum Row {
     LegacyMirror(LegacyMirrorRow),
     Move(MoveRow),
     LeftBehind(LeftBehindRow),
+    ComparedName(ComparedNameRow),
     ZoneDeletion(ZoneDeletionRow),
     SealedFloor(SealedFloorRow),
     SealedId(SealedIdRow),
@@ -966,6 +986,7 @@ pub enum RowKey {
     LegacyMirror(String),
     Move,
     LeftBehind(RecordKey),
+    ComparedName(AccountId),
     ZoneDeletion(RecordKey),
     SealedFloor(RecordKey),
     SealedId(String),
@@ -1002,6 +1023,7 @@ impl Row {
             Self::LegacyMirror(row) => RowKey::LegacyMirror(row.item.clone()),
             Self::Move(_) => RowKey::Move,
             Self::LeftBehind(row) => RowKey::LeftBehind(row.key.clone()),
+            Self::ComparedName(row) => RowKey::ComparedName(row.account),
             Self::ZoneDeletion(row) => RowKey::ZoneDeletion(row.key.clone()),
             Self::SealedFloor(row) => RowKey::SealedFloor(row.key.clone()),
             Self::SealedId(row) => RowKey::SealedId(row.wire_id.clone()),
@@ -1054,6 +1076,7 @@ impl RowKey {
             Self::LegacyMirror(_) => Table::LegacyMirror,
             Self::Move => Table::Moves,
             Self::LeftBehind(_) => Table::LeftBehind,
+            Self::ComparedName(_) => Table::ComparedNames,
             Self::ZoneDeletion(_) => Table::ZoneDeletions,
             Self::SealedFloor(_) => Table::SealedFloors,
             Self::SealedId(_) => Table::SealedIds,
@@ -1112,7 +1135,7 @@ impl RowKey {
                 column(&mut out, kind.as_str().as_bytes());
                 column(&mut out, record_id.as_bytes());
             }
-            Self::KeyPin(account) => column(&mut out, account.0.as_bytes()),
+            Self::KeyPin(account) | Self::ComparedName(account) => column(&mut out, account.0.as_bytes()),
             Self::KeyDevicePin(key_device) => column(&mut out, key_device.0.as_bytes()),
             Self::KeyVersion(scope, purpose) => {
                 column(&mut out, scope.wire().as_bytes());

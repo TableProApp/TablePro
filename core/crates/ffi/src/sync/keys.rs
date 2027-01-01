@@ -13,7 +13,7 @@ use tablepro_sync::api::ScopeName;
 use tablepro_sync::api::control::{PassReason, SyncControl};
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, ApprovalFlows, CancelWith, DeviceFlows, LockCause, RemovalReview, ResetFlows,
-    ReviewedMember, TeamFlows, TeamKeys, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
+    ReviewedMember, ShownAs, TeamFlows, TeamKeys, VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
 };
 use tablepro_sync::keys::KeyService;
 use tablepro_sync_host::engines::ServiceEngine;
@@ -103,6 +103,34 @@ pub struct FingerprintInfo {
     pub ik: String,
     pub words: Vec<String>,
     pub qr: String,
+    // Set when the person compared this account here before, under another name or email than the one shown now.
+    #[uniffi(default = None)]
+    pub compared_as: Option<ShownAsInfo>,
+}
+
+// Someone's name and email exactly as the screen shows them (0160).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ShownAsInfo {
+    pub name: Option<String>,
+    pub email: Option<String>,
+}
+
+impl From<ShownAsInfo> for ShownAs {
+    fn from(shown: ShownAsInfo) -> Self {
+        Self {
+            name: shown.name,
+            email: shown.email,
+        }
+    }
+}
+
+impl From<ShownAs> for ShownAsInfo {
+    fn from(shown: ShownAs) -> Self {
+        Self {
+            name: shown.name,
+            email: shown.email,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -572,6 +600,10 @@ impl SyncService {
     pub(super) fn names_account(&self) -> Option<tablepro_account::Account> {
         self.host.account().cloned()
     }
+
+    pub(super) fn driver_names(&self) -> tablepro_sync::adapters::library::DriverNames {
+        self.host.driver_names()
+    }
 }
 
 pub(crate) fn vault_key_info(key: VaultKey, vault: TeamId, names: &Names, me: AccountId) -> VaultKeyInfo {
@@ -827,16 +859,35 @@ impl SyncService {
             .await
     }
 
-    pub async fn account_fingerprint(&self, account: String) -> Result<FingerprintInfo, CoreError> {
-        let account = account_arg(&account)?;
-        self.on_keys(move |keys| async move { keys.fingerprint(account).await.map(FingerprintInfo::from) })
-            .await
+    pub async fn account_fingerprint(
+        &self,
+        account: String,
+        shown_as: Option<ShownAsInfo>,
+    ) -> Result<FingerprintInfo, CoreError> {
+        let (account, shown_as) = (account_arg(&account)?, shown_as.map(ShownAs::from));
+        self.on_keys(move |keys| async move {
+            let mut fingerprint = keys.fingerprint(account).await?;
+            fingerprint.compared_as = fingerprint
+                .compared_as
+                .filter(|name| shown_as.is_some_and(|shown| !name.same_person(&shown)));
+            Ok(FingerprintInfo::from(fingerprint))
+        })
+        .await
     }
 
-    pub async fn compare_fingerprint_qr(&self, account: String, text: String) -> Result<ScannedCodeInfo, CoreError> {
+    pub async fn compare_fingerprint_qr(
+        &self,
+        account: String,
+        text: String,
+        shown_as: ShownAsInfo,
+    ) -> Result<ScannedCodeInfo, CoreError> {
         let account = account_arg(&account)?;
-        self.on_keys(move |keys| async move { keys.compare_qr(account, text).await.map(ScannedCodeInfo::from) })
-            .await
+        self.on_keys(move |keys| async move {
+            keys.compare_qr(account, text, shown_as.into())
+                .await
+                .map(ScannedCodeInfo::from)
+        })
+        .await
     }
 
     // `ik` is the one of the words the person saw. Nothing is shared with it until a later comparison matches or the
@@ -847,9 +898,9 @@ impl SyncService {
             .await
     }
 
-    pub async fn words_compared(&self, account: String, ik: String) -> Result<(), CoreError> {
+    pub async fn words_compared(&self, account: String, ik: String, shown_as: ShownAsInfo) -> Result<(), CoreError> {
         let (account, shown) = (account_arg(&account)?, ik_arg(&ik)?);
-        self.on_keys(move |keys| async move { keys.words_compared(account, shown).await })
+        self.on_keys(move |keys| async move { keys.words_compared(account, shown, shown_as.into()).await })
             .await
     }
 
@@ -867,6 +918,7 @@ impl SyncService {
         account: String,
         offered_ik: String,
         compared: bool,
+        shown_as: ShownAsInfo,
     ) -> Result<(), CoreError> {
         let (account, offered) = (account_arg(&account)?, ik_arg(&offered_ik)?);
         let how = if compared {
@@ -874,7 +926,7 @@ impl SyncService {
         } else {
             Acceptance::WithoutComparing
         };
-        self.on_keys(move |keys| async move { keys.accept_key_change(account, offered, how).await })
+        self.on_keys(move |keys| async move { keys.accept_key_change(account, offered, how, shown_as.into()).await })
             .await
     }
 
@@ -1147,9 +1199,11 @@ impl SyncService {
             .await
     }
 
-    pub async fn confirm_member(&self, team: String, account: String) -> Result<(), CoreError> {
+    // `sync.name_changed` when the person was compared here under another name than the one shown: the words again, whose
+    // `account_fingerprint` says which.
+    pub async fn confirm_member(&self, team: String, account: String, shown_as: ShownAsInfo) -> Result<(), CoreError> {
         let (team, account) = (team_arg(&team)?, account_arg(&account)?);
-        self.on_keys(move |keys| async move { keys.confirm_member(team, account).await })
+        self.on_keys(move |keys| async move { keys.confirm_member(team, account, shown_as.into()).await })
             .await
     }
 

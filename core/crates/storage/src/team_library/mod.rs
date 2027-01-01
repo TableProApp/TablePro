@@ -162,6 +162,18 @@ pub struct TeamLibraryQuestion {
     pub theirs: Option<Value>,
 }
 
+// What a restore says of a value that waits for approval or was refused (core ADR 0161), until the state file has it.
+// `kept` is this device's own value. With `answers` the restored one goes up over the team's; without, the restore
+// changes nothing there and the value waits on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamLibraryRestored {
+    pub kind: TeamLibraryKind,
+    pub id: String,
+    pub field: String,
+    pub kept: Value,
+    pub answers: bool,
+}
+
 // A query or folder on its way between two places (core ADR 0157), or a move that is over and that the person has not
 // read about yet. The digests say what each side held, so nothing is removed that the move did not see or did not write.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -267,7 +279,7 @@ pub struct TeamLibraryWriter {
 // envelopes of a connection kept against a teammate's deletion, sealed as the team held them, for Keep Mine (core ADR
 // 0085), the value both sides last had of each password that waits here while the team has a newer one (core ADR 0152),
 // the passwords a save that moved their connection left for the old place, those the person set here that the team does
-// not have yet, the questions a save raised that the state file does not have yet, whether sync already asked about the
+// not have yet, the questions a save raised and the reviews a restore answered that the state file does not have yet, whether sync already asked about the
 // tunnel commands a build before core ADR 0126 kept out of the store, and the items a move put there, which a publish of
 // everything leaves alone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,6 +312,8 @@ pub struct TeamLibraryLocal {
     pub set_envelopes: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub questions: Vec<TeamLibraryQuestion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored: Vec<TeamLibraryRestored>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tunnels_asked: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

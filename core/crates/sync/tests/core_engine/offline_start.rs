@@ -6,6 +6,7 @@ use tablepro_storage::TeamLibraryKind;
 use tablepro_sync::api::control::{ConflictChoice, SyncControl};
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
+use tablepro_sync::api::key_flows::{ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::team_library::{
     LibraryPlace, QueryMoveState, TeamItemRef, TeamLibraryControl, TeamLibraryError, TeamPublish, UnsentState,
@@ -526,7 +527,11 @@ async fn a_password_left_goes_up_after_a_key_change_only_over_the_one_it_replace
             }
             world.server.set_role(world.team, editor.account, Some(Role::Editor));
             owner.pass().await;
-            owner.keys.confirm_member(world.team, editor.account).await.unwrap();
+            owner
+                .keys
+                .confirm_member(world.team, editor.account, ShownAs::default())
+                .await
+                .unwrap();
             for _ in 0..2 {
                 everyone_catches_up(&world).await;
             }

@@ -159,8 +159,15 @@ impl ServiceSync {
         self.update_local(scope, |local| local.leaving = false).await
     }
 
+    // Why a team the account lost is still here.
+    pub(in crate::service) async fn lost_team_left(&self) -> Option<&'static str> {
+        let code = self.finish_leaving().await.err()?.code();
+        tracing::warn!(code, "a lost team is still here, so the teams wait for the next pass");
+        Some(code)
+    }
+
     // Before anything reads the team scopes: rows whose items are gone read as deletions never sent.
-    pub(in crate::service) async fn finish_leaving(&self) -> Result<(), SyncError> {
+    async fn finish_leaving(&self) -> Result<(), SyncError> {
         if self.team_library.attached.get().is_none() || self.team_library_off() {
             return Ok(());
         }

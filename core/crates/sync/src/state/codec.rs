@@ -14,13 +14,14 @@ use crate::api::error::StateError;
 use crate::api::ids::{
     ChangeTag, Cursor, DeviceRowId, EpochId, FileId, IdempotencyKey, KindName, RecordKey, ScopeName,
 };
+use crate::api::key_flows::ShownAs;
 use crate::api::scopes::{LineageEpoch, Role, ScopePolicies};
 use crate::api::state::{
-    ApprovalDecision, ApprovalRow, BaseRow, BindingRow, ConflictRow, DeferredRow, DeletedHistoryRow, FloorCopy,
-    HeldReason, HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow, KeyPendingRow,
-    KeyPinRow, KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow, OutboxRow,
-    PendingFlow, Provider, PushWait, RefusedRow, Row, ScopeRow, SealedFloorRow, SealedIdRow, SealedMarkRow, SentRecord,
-    Served, Standing, StandingRow, StoppedCause, StoreRow, StoresKindRow, Table, TeamJoinRow, TeamScopeRow,
+    ApprovalDecision, ApprovalRow, BaseRow, BindingRow, ComparedNameRow, ConflictRow, DeferredRow, DeletedHistoryRow,
+    FloorCopy, HeldReason, HeldRow, Holder, KeyComparisonRow, KeyDevicePinRow, KeyEnvelopeRow, KeyObjectRow,
+    KeyPendingRow, KeyPinRow, KeyVersionRow, KeyVersionState, LeftBehindRow, LegacyMirrorRow, MovePhase, MoveRow,
+    OutboxRow, PendingFlow, Provider, PushWait, RefusedRow, Row, ScopeRow, SealedFloorRow, SealedIdRow, SealedMarkRow,
+    SentRecord, Served, Standing, StandingRow, StoppedCause, StoreRow, StoresKindRow, Table, TeamJoinRow, TeamScopeRow,
     VaultRequestRow, ZoneDeletionRow,
 };
 use crate::api::transport::{DeletedReason, PulledRecord, ServiceMeta};
@@ -514,6 +515,10 @@ pub(crate) fn columns(row: &Row) -> Vec<u8> {
             out.maybe(row.team, |out, team| out.text(&ScopeName::Team(team).wire()))
                 .maybe(row.name.as_deref(), Writer::text);
         }
+        Row::ComparedName(row) => {
+            out.maybe(row.shown.name.as_deref(), Writer::text)
+                .maybe(row.shown.email.as_deref(), Writer::text);
+        }
         Row::VaultRequest(row) => {
             out.bytes(row.epoch.0.as_bytes());
         }
@@ -664,12 +669,17 @@ fn kinds(bytes: &[u8]) -> Result<Vec<KindName>, StateError> {
     Ok(out)
 }
 
+// Before the JSON of a restored row's value. A build from before restores skips it as white space and reads the row as one
+// that waits, so the person can go back to that build. A text of its own would stop every read of the table there.
+const RESTORED: &str = " ";
+
 fn approval_columns(out: &mut Writer, row: &ApprovalRow) {
     out.json(&row.pulled);
     match &row.decision {
         ApprovalDecision::Waiting { kept } => out.text("waiting").maybe(kept.as_ref(), Writer::json),
         ApprovalDecision::Approved => out.text("approved").null(),
         ApprovalDecision::Rejected { local } => out.text("rejected").json(local),
+        ApprovalDecision::Restored { kept } => out.text("waiting").text(&format!("{RESTORED}{kept}")),
     };
 }
 
@@ -850,6 +860,7 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
             local_id: read.text("local id")?,
             root: version(read.int("id root")?)?,
         }),
+        Table::ComparedNames => Row::ComparedName(compared_name_row(&mut keys, &mut read)?),
         Table::VaultRequests => Row::VaultRequest(VaultRequestRow {
             vault: team_scope(&mut keys, "requested vault")?,
             epoch: EpochId(uuid(read.present("request epoch")?)?),
@@ -882,6 +893,16 @@ pub(crate) fn decode(table: Table, key: &[u8], columns: &[u8]) -> Result<Row, St
     keys.end()?;
     read.end()?;
     Ok(row)
+}
+
+fn compared_name_row(keys: &mut Reader<'_>, read: &mut Reader<'_>) -> Result<ComparedNameRow, StateError> {
+    Ok(ComparedNameRow {
+        account: AccountId(uuid(keys.present("account")?)?),
+        shown: ShownAs {
+            name: read.maybe(text)?,
+            email: read.maybe(text)?,
+        },
+    })
 }
 
 fn team_scope(keys: &mut Reader<'_>, what: &'static str) -> Result<TeamId, StateError> {
@@ -946,7 +967,11 @@ fn base_row(key: RecordKey, read: &mut Reader<'_>) -> Result<BaseRow, StateError
 
 fn approval_row(key: RecordKey, field: String, read: &mut Reader<'_>) -> Result<ApprovalRow, StateError> {
     let pulled = json(read.present("pulled value")?)?;
-    let decision = match (read.text("decision")?.as_str(), read.maybe(json)?) {
+    let decision = read.text("decision")?;
+    let value = read.value()?;
+    let restored = value.is_some_and(|value| value.starts_with(RESTORED.as_bytes()));
+    let decision = match (decision.as_str(), value.map(json).transpose()?) {
+        ("waiting", Some(kept)) if restored => ApprovalDecision::Restored { kept },
         ("waiting", kept) => ApprovalDecision::Waiting { kept },
         ("approved", None) => ApprovalDecision::Approved,
         ("rejected", Some(local)) => ApprovalDecision::Rejected { local },
@@ -1068,4 +1093,33 @@ fn pending_flow(text: &str) -> Result<PendingFlow, StateError> {
         },
         _ => return Err(malformed("pending flow")),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use tablepro_records::Kind;
+
+    use super::*;
+
+    // What the build before restores reads: `waiting`, then the value as JSON.
+    #[test]
+    fn an_older_build_reads_a_restored_value_as_one_that_waits() {
+        let row = ApprovalRow {
+            key: RecordKey::new(ScopeName::Personal, Kind::LibraryConnection, "c1".to_owned()),
+            field: "/port".to_owned(),
+            pulled: Value::from(6000),
+            decision: ApprovalDecision::Restored {
+                kept: Value::from(5432),
+            },
+        };
+        let mut out = Writer::default();
+        approval_columns(&mut out, &row);
+        let bytes = out.finish();
+
+        let mut read = Reader::new(&bytes);
+        read.value().unwrap();
+        assert_eq!(read.text("decision").unwrap(), "waiting");
+        assert_eq!(read.maybe(json).unwrap(), Some(Value::from(5432)));
+        read.end().unwrap();
+    }
 }

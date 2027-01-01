@@ -3,7 +3,7 @@
 
 use tablepro_keys::encoding::{TeamId, Version};
 use tablepro_sync::api::ids::ScopeName;
-use tablepro_sync::api::key_flows::TeamFlows;
+use tablepro_sync::api::key_flows::{ShownAs, TeamFlows};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync_testing::FakeServer;
 
@@ -28,7 +28,11 @@ async fn two_rotations_in_one_page_each_move_the_version_in_force_for_the_envelo
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     member.pass().await;
     owner.keys.rotate_team(team, Vec::new()).await.unwrap();
     let under_two = push_envelope(&owner, team, "two").await;

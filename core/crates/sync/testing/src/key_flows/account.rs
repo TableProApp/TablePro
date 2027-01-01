@@ -15,7 +15,7 @@ use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, DraftId, Fingerprint, FinishOutcome, GenesisOutcome, KeyApplied, KeyArrival, KeyChange,
     KeyNotice, KeyNoticeKind, KeyState, MemberKeyStatus, NoticeId, OpenedEnvelope, OpenedRecords, RecordIds,
-    RecordToOpen, RecordToSeal, RecoveryKeyDraft, ReviewedDevice, RotationDraft, ScannedCode, SealedOut,
+    RecordToOpen, RecordToSeal, RecoveryKeyDraft, ReviewedDevice, RotationDraft, ScannedCode, SealedOut, ShownAs,
     SignOutOutcome, TypedBack,
 };
 use tablepro_sync::api::transport::DpopKey;
@@ -107,6 +107,7 @@ impl FakeKeyFlows {
             ik,
             words: fingerprint_words(&digest).into_iter().map(str::to_owned).collect(),
             qr: qr_text(&digest),
+            compared_as: None,
         })
     }
 
@@ -272,7 +273,7 @@ impl AccountFlows for FakeKeyFlows {
         self.fingerprint_of(account)
     }
 
-    async fn compare_qr(&self, account: AccountId, text: String) -> Result<ScannedCode, SyncError> {
+    async fn compare_qr(&self, account: AccountId, text: String, _: ShownAs) -> Result<ScannedCode, SyncError> {
         let scanned = parse_qr(&text)?;
         let mut model = self.lock();
         let ik = self.identity(&mut model, account)?;
@@ -298,7 +299,7 @@ impl AccountFlows for FakeKeyFlows {
         })
     }
 
-    async fn words_compared(&self, account: AccountId, shown: Ed25519Public) -> Result<(), SyncError> {
+    async fn words_compared(&self, account: AccountId, shown: Ed25519Public, _: ShownAs) -> Result<(), SyncError> {
         let mut model = self.lock();
         if account == self.account {
             return Err(SyncError::NotAllowed {
@@ -339,6 +340,7 @@ impl AccountFlows for FakeKeyFlows {
                 ik: offered_ik,
                 words: fingerprint_words(&digest).into_iter().map(str::to_owned).collect(),
                 qr: qr_text(&digest),
+                compared_as: None,
             },
             offered_ik,
         }))
@@ -349,6 +351,7 @@ impl AccountFlows for FakeKeyFlows {
         account: AccountId,
         offered: Ed25519Public,
         how: Acceptance,
+        _: ShownAs,
     ) -> Result<(), SyncError> {
         let _ = how;
         let mut model = self.lock();

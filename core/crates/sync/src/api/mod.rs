@@ -6,6 +6,7 @@ pub mod control;
 pub mod device_store;
 pub mod error;
 pub mod events;
+pub mod history;
 pub mod ids;
 pub mod key_flows;
 pub mod legacy;

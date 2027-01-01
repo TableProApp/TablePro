@@ -8,7 +8,9 @@ use tablepro_keys::envelope::{EnvelopeId, ParentKind, SecretKind};
 use tablepro_keys::record_id::KeyRecordId;
 use tablepro_sync::api::control::{HeldRecordReason, PassReason, SyncControl};
 use tablepro_sync::api::ids::{IdempotencyKey, KindName, ScopeName};
-use tablepro_sync::api::key_flows::{AccountFlows, ApprovalFlows, DeviceFlows, KeyState, SessionPhase, TeamFlows};
+use tablepro_sync::api::key_flows::{
+    AccountFlows, ApprovalFlows, DeviceFlows, KeyState, SessionPhase, ShownAs, TeamFlows,
+};
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldReason, KeyVersionRow, KeyVersionState, Row, RowKey, StoppedCause};
 use tablepro_sync::api::transport::{Change, ChangeOp, ChangeOutcome, Proof, PushBatch, Transport};
@@ -198,7 +200,11 @@ async fn a_member_waits_for_the_owner_s_lost_version_and_resumes_once_the_owner_
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     member.pass().await;
     let backup = server.backup();
     owner.keys.rotate_team(team, Vec::new()).await.unwrap();
@@ -263,6 +269,7 @@ async fn a_member_not_yet_confirmed_keeps_the_team_s_envelopes_waiting_and_syncs
                     fields: sealed.clone(),
                     patch: sealed,
                 },
+                keep_replaced: false,
             }],
             proof: Proof::Dpop(owner.keys.dpop_key().await.unwrap()),
         })
@@ -312,6 +319,7 @@ pub(super) async fn push_envelope(owner: &Device, team: TeamId, secret: &str) ->
                     fields: sealed.clone(),
                     patch: sealed,
                 },
+                keep_replaced: false,
             }],
             proof: Proof::Dpop(owner.keys.dpop_key().await.unwrap()),
         })
@@ -348,7 +356,11 @@ async fn an_envelope_under_a_key_the_member_was_not_given_waits_without_refillin
     member.genesis().await;
     member.pass().await;
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     member.pass().await;
     owner.keys.rotate_team(team, vec![member_id]).await.unwrap();
     let envelope = push_envelope(&owner, team, "s3cret").await;
@@ -361,7 +373,11 @@ async fn an_envelope_under_a_key_the_member_was_not_given_waits_without_refillin
     assert_eq!(quiet, [0, 0]);
     assert!(waits(&member, &envelope).await);
     owner.pass().await;
-    owner.keys.confirm_member(team, member_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, member_id, ShownAs::default())
+        .await
+        .unwrap();
     member.pass().await;
     member.pass().await;
     assert!(!waits(&member, &envelope).await);

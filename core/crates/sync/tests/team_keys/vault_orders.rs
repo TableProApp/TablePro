@@ -17,8 +17,8 @@ use tablepro_keys::wrap::Recipient;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
-    Acceptance, AccountFlows, DeviceFlows, KeyState, ResetFlows, ResetKind, StopAction, StopFlows, TeamFlows, VaultKey,
-    VaultKeyElse, VaultKeyEnd, VaultKeyWait,
+    Acceptance, AccountFlows, DeviceFlows, KeyState, ResetFlows, ResetKind, ShownAs, StopAction, StopFlows, TeamFlows,
+    VaultKey, VaultKeyElse, VaultKeyEnd, VaultKeyWait,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{KeyVersionRow, KeyVersionState, PendingFlow, Row, RowKey, RowRange, Table};
@@ -390,7 +390,10 @@ impl World {
             return;
         }
         if let Ok(shown) = device.service.fingerprint(self.people[who].account).await {
-            let _ = device.service.words_compared(self.people[who].account, shown.ik).await;
+            let _ = device
+                .service
+                .words_compared(self.people[who].account, shown.ik, ShownAs::default())
+                .await;
         }
     }
 
@@ -412,7 +415,7 @@ impl World {
         };
         device
             .service
-            .accept_key_change(account, change.offered.ik, how)
+            .accept_key_change(account, change.offered.ik, how, ShownAs::default())
             .await
             .unwrap();
         true
@@ -424,7 +427,10 @@ impl World {
         for computer in &self.people[by].computers {
             let device = &computer.device;
             self.settle(device, who, Acceptance::WithoutComparing).await;
-            let confirmed = device.service.confirm_member(self.vault, account).await;
+            let confirmed = device
+                .service
+                .confirm_member(self.vault, account, ShownAs::default())
+                .await;
             self.last
                 .push(format!("{} confirms {}: {confirmed:?}", NAMES[by], NAMES[who]));
             if confirmed.is_ok() {

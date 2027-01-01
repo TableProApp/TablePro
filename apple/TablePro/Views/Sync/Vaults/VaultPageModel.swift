@@ -251,7 +251,7 @@ internal final class VaultPageModel: ObservableObject {
             failureTitle: String(format: String(localized: "Couldn't Change What %@ Can Do"), person),
             person: person
         ) { [service, vaultID] in
-            _ = try await service.putVaultPerson(vault: vaultID, account: member.person.account, role: role)
+            _ = try await service.putVaultPerson(vault: vaultID, person: member.person, role: role)
         }
     }
 

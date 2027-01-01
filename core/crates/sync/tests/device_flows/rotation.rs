@@ -7,7 +7,7 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::recovery::RecoveryKey;
 use tablepro_keys::scope_key::{KeyRef, Start};
 use tablepro_sync::api::error::SyncError;
-use tablepro_sync::api::key_flows::{AccountFlows, DeviceFlows, KeyState, LockCause, ResetKind, TeamFlows};
+use tablepro_sync::api::key_flows::{AccountFlows, DeviceFlows, KeyState, LockCause, ResetKind, ShownAs, TeamFlows};
 use tablepro_sync::api::state::{KeyTrust, Table};
 use tablepro_sync::api::transport::TransportError;
 use tablepro_sync_testing::FakeServer;
@@ -953,7 +953,7 @@ async fn a_team_step_that_meets_create_only_rotates_again_after_a_pull_while_sti
     c.genesis().await;
     crate::harness::team_pass(&c, team).await;
     crate::harness::team_pass(&a, team).await;
-    a.service.confirm_member(team, admin).await.unwrap();
+    a.service.confirm_member(team, admin, ShownAs::default()).await.unwrap();
     crate::harness::team_pass(&c, team).await;
     c.service.rotate_team(team, Vec::new()).await.unwrap();
     assert!(stored_in_team(&server, team, "key.version", &team_version(team, 2)));
@@ -1383,7 +1383,7 @@ async fn a_version_wrapped_to_the_old_account_key_is_rotated_again_though_the_se
     c.genesis().await;
     crate::harness::team_pass(&c, team).await;
     crate::harness::team_pass(&a, team).await;
-    a.service.confirm_member(team, admin).await.unwrap();
+    a.service.confirm_member(team, admin, ShownAs::default()).await.unwrap();
     crate::harness::team_pass(&c, team).await;
     c.service.rotate_team(team, Vec::new()).await.unwrap();
 
@@ -1449,7 +1449,7 @@ async fn a_wrap_to_the_new_account_key_that_does_not_verify_leaves_the_team_rota
     c.genesis().await;
     crate::harness::team_pass(&c, team).await;
     crate::harness::team_pass(&a, team).await;
-    a.service.confirm_member(team, admin).await.unwrap();
+    a.service.confirm_member(team, admin, ShownAs::default()).await.unwrap();
     crate::harness::team_pass(&c, team).await;
     c.service.rotate_team(team, Vec::new()).await.unwrap();
     rotate_keeping_only_self(&a, &r).await;
@@ -1569,7 +1569,7 @@ async fn a_wrap_from_this_device_s_refused_rotation_leaves_the_team_rotation_due
     c.genesis().await;
     crate::harness::team_pass(&c, team).await;
     crate::harness::team_pass(&a, team).await;
-    a.service.confirm_member(team, admin).await.unwrap();
+    a.service.confirm_member(team, admin, ShownAs::default()).await.unwrap();
     crate::harness::team_pass(&c, team).await;
     c.service.rotate_team(team, Vec::new()).await.unwrap();
     rotate_keeping_only_self(&a, &r).await;

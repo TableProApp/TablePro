@@ -102,13 +102,13 @@ enum TeamKeysFixtures {
 final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
     enum Call: Equatable {
         case create(team: String)
-        case confirm(team: String, account: String)
+        case confirm(team: String, account: String, shownAs: ShownAsInfo)
         case accept(account: String, offeredIk: String, compared: Bool)
         case rotate(team: String, remove: [String])
         case restart(team: String, confirm: [String])
         case acceptRestart(team: String, signerIk: String)
         case compareQR(account: String, text: String)
-        case wordsMatch(account: String, ik: String)
+        case wordsMatch(account: String, ik: String, shownAs: ShownAsInfo)
         case wordsDiffer(account: String, ik: String)
         case dismiss(notice: String)
         case syncKeys
@@ -163,22 +163,22 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         try answer("ownFingerprint") { $0.own }
     }
 
-    func accountFingerprint(account: String) async throws -> FingerprintInfo {
+    func accountFingerprint(account: String, shownAs: ShownAsInfo?) async throws -> FingerprintInfo {
         try answer("accountFingerprint") { state in
             state.fingerprints[account]
                 ?? FingerprintInfo(ik: "their-ik", words: TeamKeysFixtures.otherWords, qr: TeamKeysFixtures.qr)
         }
     }
 
-    func compareFingerprintQr(account: String, text: String) async throws -> ScannedCodeInfo {
+    func compareFingerprintQr(account: String, text: String, shownAs: ShownAsInfo) async throws -> ScannedCodeInfo {
         try answer("compareFingerprintQr", call: .compareQR(account: account, text: text)) { state in
             if state.matchingCodes[account] == text { return .matches }
             return state.scannedCodes[text] ?? .differs
         }
     }
 
-    func wordsCompared(account: String, ik: String) async throws {
-        try answer("wordsCompared", call: .wordsMatch(account: account, ik: ik)) { _ in }
+    func wordsCompared(account: String, ik: String, shownAs: ShownAsInfo) async throws {
+        try answer("wordsCompared", call: .wordsMatch(account: account, ik: ik, shownAs: shownAs)) { _ in }
     }
 
     func accountWordsDiffer(account: String, ik: String) async throws {
@@ -189,7 +189,7 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         try answer("accountKeyChange") { $0.keyChanges[account] }
     }
 
-    func acceptKeyChange(account: String, offeredIk: String, compared: Bool) async throws {
+    func acceptKeyChange(account: String, offeredIk: String, compared: Bool, shownAs: ShownAsInfo) async throws {
         try answer("acceptKeyChange", call: .accept(account: account, offeredIk: offeredIk, compared: compared)) { _ in }
     }
 
@@ -197,8 +197,8 @@ final class FakeTeamKeysService: TeamKeysService, @unchecked Sendable {
         try answer("createTeamKeys", call: .create(team: team)) { _ in }
     }
 
-    func confirmMember(team: String, account: String) async throws {
-        try answer("confirmMember", call: .confirm(team: team, account: account)) { _ in }
+    func confirmMember(team: String, account: String, shownAs: ShownAsInfo) async throws {
+        try answer("confirmMember", call: .confirm(team: team, account: account, shownAs: shownAs)) { _ in }
     }
 
     func rotateTeamKey(team: String, remove: [String]) async throws {

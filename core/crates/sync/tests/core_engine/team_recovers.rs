@@ -12,7 +12,9 @@ use tablepro_keys::record_id::KeyRecordId;
 use tablepro_keys::scope_key::{KeyRef, Start, VersionRecord};
 use tablepro_keys::wrap::{Wrap, Wrapper, scope_key_target};
 use tablepro_sync::api::ids::KindName;
-use tablepro_sync::api::key_flows::{ApprovalFlows, DeviceFlows, MemberKeyStatus, SessionPhase, TeamFlows, TeamKeys};
+use tablepro_sync::api::key_flows::{
+    ApprovalFlows, DeviceFlows, MemberKeyStatus, SessionPhase, ShownAs, TeamFlows, TeamKeys,
+};
 use tablepro_sync::api::scopes::{LibraryState, Role};
 use tablepro_sync::api::state::KeyVersionState;
 use tablepro_sync::api::team_encryption::TeamAccess;
@@ -47,8 +49,16 @@ pub(super) async fn owned(sealed: bool) -> (World, SecretString) {
     let editor = joined(&server, editor_id, "dev_editor", dir.path()).await;
     let viewer = joined(&server, viewer_id, "dev_viewer", dir.path()).await;
     owner.pass().await;
-    owner.keys.confirm_member(team, editor_id).await.unwrap();
-    owner.keys.confirm_member(team, viewer_id).await.unwrap();
+    owner
+        .keys
+        .confirm_member(team, editor_id, ShownAs::default())
+        .await
+        .unwrap();
+    owner
+        .keys
+        .confirm_member(team, viewer_id, ShownAs::default())
+        .await
+        .unwrap();
     server.set_sealed_library(sealed);
     server.set_library(team, sealed.then_some(LibraryState::Sealed));
     editor.pass().await;
@@ -76,7 +86,11 @@ pub(super) async fn status(device: &Device, world: &World, of: AccountId) -> Mem
 
 pub(super) async fn confirm(device: &Device, world: &World, members: &[&Device]) {
     for member in members {
-        device.keys.confirm_member(world.team, member.account).await.unwrap();
+        device
+            .keys
+            .confirm_member(world.team, member.account, ShownAs::default())
+            .await
+            .unwrap();
     }
 }
 
@@ -584,7 +598,10 @@ async fn a_second_recovery_before_the_first_read_the_team_waits_for_an_admin_or_
         assert!(!holds_version(&world, 2), "{case}");
         let waiting = keys(&second, &world).await;
         assert!(!waiting.holder && waiting.holders_known, "{case}: {waiting:?}");
-        let refused = second.keys.confirm_member(world.team, world.editor.account).await;
+        let refused = second
+            .keys
+            .confirm_member(world.team, world.editor.account, ShownAs::default())
+            .await;
         assert_eq!(refused.map_err(|error| error.code()), Err("keys.not_holder"), "{case}");
 
         if replaces {
@@ -751,7 +768,11 @@ async fn an_older_computer_approved_again_leaves_the_rotation_to_the_person() {
         let old = keys(&world.owner, &world).await;
         assert!(old.holder && old.rotation_due, "{case}: {old:?}");
         for member in [&world.editor, &newcomer] {
-            let told = world.owner.keys.confirm_member(world.team, member.account).await;
+            let told = world
+                .owner
+                .keys
+                .confirm_member(world.team, member.account, ShownAs::default())
+                .await;
             assert_eq!(
                 told.map_err(|error| error.code()),
                 Err("sync.team_key_change_first"),
@@ -791,7 +812,11 @@ async fn an_older_computer_confirms_nobody_when_the_server_hides_that_the_key_ha
     world.server.set_rotation_due(world.team, false);
     settle(&[&world.owner, &new]).await;
 
-    let told = world.owner.keys.confirm_member(world.team, newcomer.account).await;
+    let told = world
+        .owner
+        .keys
+        .confirm_member(world.team, newcomer.account, ShownAs::default())
+        .await;
 
     assert_eq!(told.map_err(|error| error.code()), Err("sync.team_key_change_first"));
     assert!(wraps_to(&world, newcomer.account).is_empty());
@@ -837,7 +862,11 @@ async fn an_older_computer_counts_nobody_the_lost_one_confirms_after_the_recover
         status(&world.owner, &world, invented.account).await,
         MemberKeyStatus::AwaitingConfirmation
     );
-    let told = world.owner.keys.confirm_member(world.team, invented.account).await;
+    let told = world
+        .owner
+        .keys
+        .confirm_member(world.team, invented.account, ShownAs::default())
+        .await;
     assert_eq!(told.map_err(|error| error.code()), Err("sync.team_key_change_first"));
 
     world.owner.keys.rotate_team(world.team, Vec::new()).await.unwrap();
@@ -856,7 +885,7 @@ async fn a_confirmation_that_changes_nothing_is_never_a_success_while_the_rotati
     let new = recovered_on(&world, world.owner.account, key, "dev_new").await;
     world.server.set_rotation_due(world.team, true);
     settle(&[&new]).await;
-    let again = |member: AccountId| new.keys.confirm_member(world.team, member);
+    let again = |member: AccountId| new.keys.confirm_member(world.team, member, ShownAs::default());
 
     confirm(&new, &world, &[&world.editor]).await;
     let told = again(world.editor.account).await;
@@ -1022,7 +1051,10 @@ async fn two_owners_who_recover_at_once_drop_nobody() {
         confirm(&one, &world, &[&two, &guest, &world.editor, &world.viewer]).await;
         if both_confirm {
             // The first owner's rotation answered already, so this may find nothing left to confirm.
-            let _ = two.keys.confirm_member(world.team, world.viewer.account).await;
+            let _ = two
+                .keys
+                .confirm_member(world.team, world.viewer.account, ShownAs::default())
+                .await;
         }
         settle(&all).await;
 
@@ -1102,7 +1134,7 @@ async fn a_teammate_s_rotation_during_the_recovery_is_followed_by_one_to_the_new
 }
 
 // The account keys a lost computer keeps.
-struct Lost {
+pub(super) struct Lost {
     account: AccountId,
     av: Version,
     keys: AccountKeys,
@@ -1110,7 +1142,7 @@ struct Lost {
 }
 
 impl Lost {
-    async fn of(device: &Device) -> Self {
+    pub(super) async fn of(device: &Device) -> Self {
         let mut txn = device.state.begin().await.unwrap();
         let own = device.keys.own_account(txn.as_mut()).await.unwrap().unwrap();
         Self {
@@ -1121,7 +1153,7 @@ impl Lost {
         }
     }
 
-    fn version(&self, team: TeamId, number: u32, key: &ScopeKey) -> KeyObject {
+    pub(super) fn version(&self, team: TeamId, number: u32, key: &ScopeKey) -> KeyObject {
         let record = VersionRecord::sign(
             &origin(),
             team_key(team, number),

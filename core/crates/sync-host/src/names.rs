@@ -208,6 +208,15 @@ impl DeviceRows {
         }
     }
 
+    // None for a row of another account, which the list leaves out.
+    pub fn row_name(&self, row: &DeviceRowId) -> Option<String> {
+        self.rows
+            .iter()
+            .chain(&self.gone)
+            .find(|held| held.id == row.0)
+            .map(|held| held.name.clone())
+    }
+
     // What the engine left out, from the row that holds the key device, or for this device its own row. A key device
     // no row holds any more, as after its Sign Out or once its row was removed, takes only the name and platform of
     // the row that held it or asked for it: it still waits to be removed, so that row is not its own.

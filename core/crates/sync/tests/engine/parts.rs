@@ -70,6 +70,7 @@ fn change(record: &str, bytes: usize) -> Change {
             fields: fields.clone(),
             patch: fields,
         },
+        keep_replaced: false,
     }
 }
 

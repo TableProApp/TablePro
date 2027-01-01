@@ -11,7 +11,7 @@ use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::ScopeName;
 use tablepro_sync::api::key_flows::{
     Acceptance, AccountFlows, ApprovalFlows, DeviceFlows, KeyNoticeKind, KeyState, LockCause, MemberKeyStatus,
-    ResetFlows, ResetKind, ResetState, TeamFlows,
+    ResetFlows, ResetKind, ResetState, ShownAs, TeamFlows,
 };
 use tablepro_sync::api::scopes::Role;
 use tablepro_sync::api::state::{HeldReason, Row, RowKey, RowRange, Table};
@@ -206,7 +206,10 @@ async fn a_change_cut_off_between_the_two_is_finished() {
             assert_eq!(answer.is_ok(), first_applied, "{case}: {answer:?}");
             if fault == Fault::SecondCut {
                 new.approve().await;
-                let early = new.keys.confirm_member(world.team, world.editor.account).await;
+                let early = new
+                    .keys
+                    .confirm_member(world.team, world.editor.account, ShownAs::default())
+                    .await;
                 assert_eq!(early.map_err(|error| error.code()), Err("sync.not_allowed"), "{case}");
             }
 
@@ -296,7 +299,10 @@ async fn a_device_that_refuses_the_keys_that_confirmed_it_again_is_not_offered_t
     let (world, new, key) = stopped().await;
 
     let shown = keys(&new, &world).await.stopped;
-    let answer = new.keys.confirm_member(world.team, world.editor.account).await;
+    let answer = new
+        .keys
+        .confirm_member(world.team, world.editor.account, ShownAs::default())
+        .await;
     assert_eq!(shown.len(), 1);
     assert!(!shown[0].can_reconfirm && shown[0].confirmed_again, "{shown:?}");
     assert_eq!(answer.map_err(|error| error.code()), Err("sync.not_allowed"));
@@ -847,9 +853,10 @@ async fn a_reset_after_a_restore_asks_for_a_new_recovery_key() {
         }
         for device in [&world.owner, &world.editor, &world.viewer] {
             let change = device.keys.key_change(member).await.unwrap().unwrap();
-            let compared = device
-                .keys
-                .accept_key_change(member, change.offered_ik, Acceptance::Compared);
+            let compared =
+                device
+                    .keys
+                    .accept_key_change(member, change.offered_ik, Acceptance::Compared, ShownAs::default());
             compared.await.unwrap();
         }
         confirm(&world.owner, &world, &[&old]).await;
@@ -878,9 +885,12 @@ async fn a_reset_from_before_two_people_met_asks_for_no_comparison() {
         resets(editor, &world, kind).await;
         settle(&[owner, editor, &world.viewer]).await;
         let change = owner.keys.key_change(editor.account).await.unwrap().unwrap();
-        let compared = owner
-            .keys
-            .accept_key_change(editor.account, change.offered_ik, Acceptance::Compared);
+        let compared = owner.keys.accept_key_change(
+            editor.account,
+            change.offered_ik,
+            Acceptance::Compared,
+            ShownAs::default(),
+        );
         compared.await.unwrap();
         confirm(owner, &world, &[editor]).await;
         settle(&[owner, editor]).await;

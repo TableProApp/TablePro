@@ -10,10 +10,11 @@ use tablepro_records::Kind;
 use tablepro_sync::api::error::SyncError;
 use tablepro_sync::api::ids::{ChangeTag, KindName, ScopeName};
 use tablepro_sync::api::key_flows::{
-    AccountFlows, ApprovalFlows, ArrivalOrder, DeviceFlows, KeyArrival, KeyState, SessionEnd, SessionPhase, TeamFlows,
+    AccountFlows, ApprovalFlows, ArrivalOrder, DeviceFlows, KeyArrival, KeyState, SessionEnd, SessionPhase, ShownAs,
+    TeamFlows,
 };
 use tablepro_sync::api::scopes::Role;
-use tablepro_sync::api::state::{KeyPinRow, Row, RowKey, ScopeRow, Table};
+use tablepro_sync::api::state::{ComparedNameRow, KeyPinRow, Row, RowKey, ScopeRow, Table};
 use tablepro_sync::api::transport::{PulledRecord, RejectedCode, TransportError};
 use tablepro_sync_testing::FakeServer;
 use tablepro_sync_testing::key_flows::HookCall;
@@ -1724,6 +1725,13 @@ async fn an_approver_who_met_too_many_people_leaves_out_those_who_left_every_tea
     for _ in 0..7_000 {
         rows.push(person(new_account(), PinHow::Replaced, false));
     }
+    rows.push(Row::ComparedName(ComparedNameRow {
+        account: compared,
+        shown: ShownAs {
+            name: Some("Ana".to_owned()),
+            email: None,
+        },
+    }));
     put_rows(&a, rows).await;
     let unread = ScopeName::Team(TeamId(random_uuid().unwrap()));
     put_rows(&a, vec![Row::Scope(ScopeRow::new(unread))]).await;
@@ -1755,6 +1763,8 @@ async fn an_approver_who_met_too_many_people_leaves_out_those_who_left_every_tea
     assert!(n.pin(teammate).await.is_some());
     assert!(n.pin(alerted).await.unwrap().alert);
     assert_eq!(n.pin(compared).await.unwrap().how, PinHow::Compared);
+    // Names stay on the computer that compared: a new one asks once.
+    assert_eq!(n.service.fingerprint(compared).await.unwrap().compared_as, None);
 }
 
 // A server fills the wrap with people it made up, on the roster and first in line to stay. The owner who signed the
@@ -1773,7 +1783,11 @@ async fn a_flood_of_made_up_people_never_pushes_out_whoever_signed_a_held_key() 
     owner.service.create_team_keys(team).await.unwrap();
     team_pass(&a, team).await;
     team_pass(&owner, team).await;
-    owner.service.confirm_member(team, account).await.unwrap();
+    owner
+        .service
+        .confirm_member(team, account, ShownAs::default())
+        .await
+        .unwrap();
     team_pass(&a, team).await;
     let signer = a.pin(owner.account).await.unwrap();
     let made_up: Vec<AccountId> = (1..=7_000).map(|id| AccountId(uuid::Uuid::from_u128(id))).collect();

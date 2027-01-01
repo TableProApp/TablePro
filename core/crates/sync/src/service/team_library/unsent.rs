@@ -382,6 +382,7 @@ impl ServiceSync {
                     .await?;
                 reverted.push((row.kind, row.key.record_id));
             }
+            self.drop_restores(scope).await?;
             reverted.extend(self.revert(scope).await?);
             self.forget_refusals(scope).await?;
             // The team never took these, and each source is still where it was.
