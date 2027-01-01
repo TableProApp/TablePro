@@ -24,7 +24,7 @@
                     TextWrapping="Wrap" />
                 <toolkit:SettingsCard x:Uid="TeamOwnWordsCard" AutomationProperties.AutomationId="TeamOwnWordsCard">
                     <toolkit:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8D4;" /></toolkit:SettingsCard.HeaderIcon>
-                    <Button x:Uid="TeamShowMyWords" AutomationProperties.AutomationId="TeamShowMyWords" Click="OnShowMyWords" />
+                    <Button x:Uid="TeamShowMyWords" x:Name="ShowMyWordsButton" AutomationProperties.AutomationId="TeamShowMyWords" Click="OnShowMyWords" />
                 </toolkit:SettingsCard>
                 <StackPanel x:Name="TeamsHost" Spacing="{StaticResource SettingsCardSpacing}" />
             </StackPanel>
