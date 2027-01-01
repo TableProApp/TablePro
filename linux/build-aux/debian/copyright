@@ -24642,12 +24642,12 @@ License: Expat
  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  SOFTWARE.
 
-Files: vendor/zbus-5.19.2/*
- vendor/zbus-6.11.0/*
- vendor/zbus_macros-5.19.2/*
- vendor/zbus_macros-6.11.0/*
+Files: vendor/zbus-5.19.3/*
+ vendor/zbus-6.12.0/*
+ vendor/zbus_macros-5.19.3/*
+ vendor/zbus_macros-6.12.0/*
  vendor/zbus_names-4.3.4/*
- vendor/zbus_utils-6.2.1/*
+ vendor/zbus_utils-6.3.0/*
  vendor/zvariant-5.15.2/*
  vendor/zvariant_derive-5.15.0/*
 Copyright: 2024 Zeeshan Ali Khan & zbus contributors
@@ -24905,8 +24905,8 @@ License: Apache-2.0 or Expat
  IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
  DEALINGS IN THE SOFTWARE.
 
-Files: vendor/zgvariant-2.0.0/*
- vendor/zgvariant_derive-2.0.0/*
+Files: vendor/zgvariant-2.1.0/*
+ vendor/zgvariant_derive-2.1.0/*
 Copyright: 2026 Zeeshan Ali Khan & zgvariant contributors
 License: Expat
  Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors

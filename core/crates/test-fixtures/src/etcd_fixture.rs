@@ -36,7 +36,18 @@ impl EtcdFixture {
                 .image()
                 .generic()
                 .with_exposed_port(PORT.tcp())
-                .with_env_var("ALLOW_NONE_AUTHENTICATION", "yes")
+                // The image's default command binds the client API to localhost,
+                // which the mapped port cannot reach, so listen on every interface.
+                // The embedded gRPC-gateway dials the advertised URL to reach its
+                // own backend, and 0.0.0.0 is not dialable, so advertise loopback.
+                // etcd runs with authentication off by default.
+                .with_cmd([
+                    "etcd",
+                    "--listen-client-urls",
+                    "http://0.0.0.0:2379",
+                    "--advertise-client-urls",
+                    "http://127.0.0.1:2379",
+                ])
         })
         .await?;
         let host = container.get_host().await?.to_string();

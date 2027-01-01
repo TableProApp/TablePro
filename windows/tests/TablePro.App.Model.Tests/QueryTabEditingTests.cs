@@ -275,6 +275,21 @@ public sealed class QueryTabEditingTests
     }
 
     [Fact]
+    public async Task ARestoreDropsTheResultsEditsAndRunsTheStatementAgain()
+    {
+        await _tab.RunAsync();
+        _tab.CommitEdit(0, 1, "changed");
+        Assert.True(_tab.HasDatabaseChanges);
+
+        await _tab.DropDatabaseChangesAsync();
+
+        Assert.False(_tab.HasDatabaseChanges);
+        Assert.Empty(Editor.Saves);
+        Assert.Empty(_edits.ReplacesNamed);
+        Assert.Equal(2, Assert.Single(_session.Editors).Runs.Count);
+    }
+
+    [Fact]
     public async Task AnUnknownOutcomeBlocksSaveUntilDiscardWhichRunsTheStatementAgain()
     {
         Editor.Outcome = () => new RowSaveOutcome.Unknown(Errors.Of("driver.commit_outcome_unknown"), 0);
