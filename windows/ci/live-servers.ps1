@@ -148,8 +148,17 @@ switch ($Server) {
         tar -xzf $archive -C $env:RUNNER_TEMP
         $root = Join-Path $env:RUNNER_TEMP 'apache-cassandra-4.0.21'
         $conf = Join-Path $root 'conf'
+        $settings = Join-Path $conf 'cassandra.yaml'
         # Windows cannot delete a file while it is mapped, and dropping a table deletes its files.
-        Add-Content (Join-Path $conf 'cassandra.yaml') 'disk_access_mode: standard'
+        Add-Content $settings 'disk_access_mode: standard'
+        # A busy runner misses the 2 s a write gets by default.
+        $yaml = Get-Content -Raw $settings
+        foreach ($name in 'write_request', 'read_request', 'range_request', 'request') {
+            $line = "(?m)^${name}_timeout_in_ms: \d+"
+            if ($yaml -notmatch $line) { throw "cassandra.yaml has no ${name}_timeout_in_ms" }
+            $yaml = $yaml -replace $line, "${name}_timeout_in_ms: 20000"
+        }
+        Set-Content $settings $yaml
         $options = @('jvm-server.options', 'jvm11-server.options') |
             ForEach-Object { Get-Content (Join-Path $conf $_) } |
             ForEach-Object { $_.Trim() } |
