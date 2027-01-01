@@ -183,6 +183,7 @@ public sealed partial class WorkspaceView
             {
                 await DiscardTabsAsync(view => view.Shows(target.Schema, target.Name)).ConfigureAwait(true);
                 _workbench.TableFilters.ForgetTable(FilterConnection, session.Database, target.Table);
+                _workbench.FilterPresets.ForgetTable(FilterConnection, session.Database, target.Table);
                 _workbench.ColumnLayouts.ForgetTable(FilterConnection, session.Database, target.Table);
                 _workbench.HighlightRules.ForgetTable(FilterConnection, session.Database, target.Table);
             }
@@ -199,6 +200,7 @@ public sealed partial class WorkspaceView
             await DiscardObjectTabsAsync(shown => string.Equals(shown.Schema, schema, StringComparison.Ordinal))
                 .ConfigureAwait(true);
             _workbench.TableFilters.ForgetSchema(FilterConnection, session.Database, schema);
+            _workbench.FilterPresets.ForgetSchema(FilterConnection, session.Database, schema);
             _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, schema);
             _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, schema);
             if (session.Layout == DatabaseLayout.AsSchemas && _database.Dropped(schema))
@@ -211,6 +213,7 @@ public sealed partial class WorkspaceView
         foreach (var database in session.Layout == DatabaseLayout.AsSchemas ? [] : databases)
         {
             _workbench.TableFilters.ForgetDatabase(FilterConnection, database.Name);
+            _workbench.FilterPresets.ForgetDatabase(FilterConnection, database.Name);
             _workbench.ColumnLayouts.ForgetDatabase(FilterConnection, database.Name);
             _workbench.HighlightRules.ForgetDatabase(FilterConnection, database.Name);
         }

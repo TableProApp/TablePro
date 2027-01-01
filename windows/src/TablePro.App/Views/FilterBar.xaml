@@ -84,6 +84,7 @@
         <Grid x:Name="Footer" Grid.Row="3" ColumnSpacing="8" Visibility="Collapsed">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -98,10 +99,21 @@
                 <ComboBoxItem x:Uid="FilterMatchAll" AutomationProperties.AutomationId="FilterMatchAll" />
                 <ComboBoxItem x:Uid="FilterMatchAny" AutomationProperties.AutomationId="FilterMatchAny" />
             </ComboBox>
+            <DropDownButton
+                x:Uid="FilterPresetsButton"
+                x:Name="PresetsButton"
+                Grid.Column="1"
+                AutomationProperties.AutomationId="FilterPresetsButton"
+                Click="OnPresetsClick"
+                Visibility="Collapsed">
+                <DropDownButton.Flyout>
+                    <MenuFlyout x:Name="PresetsMenu" Opening="OnPresetsMenuOpening" />
+                </DropDownButton.Flyout>
+            </DropDownButton>
             <Button
                 x:Uid="ApplyFilterButton"
                 x:Name="ApplyButton"
-                Grid.Column="2"
+                Grid.Column="3"
                 AutomationProperties.AutomationId="ApplyFilterButton"
                 Click="OnApply"
                 IsEnabled="False"
@@ -109,7 +121,7 @@
             <Button
                 x:Uid="ClearFilterButton"
                 x:Name="ClearButton"
-                Grid.Column="3"
+                Grid.Column="4"
                 AutomationProperties.AutomationId="ClearFilterButton"
                 Click="OnClear"
                 IsEnabled="False" />

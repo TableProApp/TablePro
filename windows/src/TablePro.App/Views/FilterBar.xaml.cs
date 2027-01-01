@@ -387,6 +387,167 @@ public sealed partial class FilterBar : UserControl
         var ready = _draft is not null && !_busy && !_applying;
         ApplyButton.IsEnabled = ready;
         ClearButton.IsEnabled = ready;
+        PresetsButton.Visibility = _tab.HasFilterPresets ? Visibility.Visible : Visibility.Collapsed;
+        PresetsButton.IsEnabled = ready;
+    }
+
+    private void OnPresetsClick(object sender, RoutedEventArgs e)
+    {
+        // MenuFlyout opens automatically via DropDownButton.Flyout.
+    }
+
+    private void OnPresetsMenuOpening(object sender, object e)
+    {
+        PresetsMenu.Items.Clear();
+        if (!_tab.HasFilterPresets || _draft is not { } draft)
+        {
+            return;
+        }
+
+        var presets = _tab.FilterPresets;
+        var defaultFilter = _tab.DefaultFilter;
+        var currentFilter = CurrentDraftFilter(draft) ?? _tab.Filter;
+        foreach (var preset in presets)
+        {
+            var isDefault = defaultFilter is not null && TableFilters.Same(preset.Filter, defaultFilter);
+            var label = isDefault ? Strings.Format("FilterPresetDefaultLabel", preset.Name) : preset.Name;
+            var item = new MenuFlyoutItem { Text = label };
+            AutomationProperties.SetAutomationId(item, "FilterPresetItem_" + preset.Id.ToString("N"));
+            item.Click += async (_, _) => await ApplyPresetAsync(preset.Filter).ConfigureAwait(true);
+            PresetsMenu.Items.Add(item);
+        }
+
+        if (presets.Count > 0)
+        {
+            PresetsMenu.Items.Add(new MenuFlyoutSeparator());
+        }
+
+        var save = new MenuFlyoutItem
+        {
+            Text = Strings.Get("FilterPresetSaveCurrent"),
+            IsEnabled = currentFilter is not null,
+        };
+        AutomationProperties.SetAutomationId(save, "FilterPresetSaveCurrent");
+        save.Click += async (_, _) => await SavePresetAsync().ConfigureAwait(true);
+        PresetsMenu.Items.Add(save);
+
+        var setDefault = new MenuFlyoutItem
+        {
+            Text = Strings.Get("FilterPresetSetDefault"),
+            IsEnabled = currentFilter is not null,
+        };
+        AutomationProperties.SetAutomationId(setDefault, "FilterPresetSetDefault");
+        setDefault.Click += (_, _) =>
+        {
+            if ((CurrentDraftFilter(draft) ?? _tab.Filter) is { } filter)
+            {
+                _tab.SetDefaultFilter(filter);
+            }
+        };
+        PresetsMenu.Items.Add(setDefault);
+
+        if (defaultFilter is not null)
+        {
+            var clearDefault = new MenuFlyoutItem { Text = Strings.Get("FilterPresetClearDefault") };
+            AutomationProperties.SetAutomationId(clearDefault, "FilterPresetClearDefault");
+            clearDefault.Click += (_, _) => _tab.SetDefaultFilter(null);
+            PresetsMenu.Items.Add(clearDefault);
+        }
+
+        if (presets.Count > 0)
+        {
+            PresetsMenu.Items.Add(new MenuFlyoutSeparator());
+            var manage = new MenuFlyoutSubItem { Text = Strings.Get("FilterPresetManage") };
+            foreach (var preset in presets)
+            {
+                var rename = new MenuFlyoutItem { Text = Strings.Format("FilterPresetRenameItem", preset.Name) };
+                rename.Click += async (_, _) => await RenamePresetAsync(preset).ConfigureAwait(true);
+                manage.Items.Add(rename);
+                var remove = new MenuFlyoutItem { Text = Strings.Format("FilterPresetDeleteItem", preset.Name) };
+                remove.Click += (_, _) => _tab.DeleteFilterPreset(preset.Id);
+                manage.Items.Add(remove);
+            }
+
+            PresetsMenu.Items.Add(manage);
+        }
+    }
+
+    private TableFilter? CurrentDraftFilter(TableFilterDraft draft)
+    {
+        Sync(draft);
+        return draft.TryBuild(out var filter, out _) ? filter : null;
+    }
+
+    private async Task ApplyPresetAsync(TableFilter filter)
+    {
+        if (_draft is not { } draft || _busy || _applying)
+        {
+            return;
+        }
+
+        MessageBar.IsOpen = false;
+        await RunFilterAsync(filter).ConfigureAwait(true);
+        if (!ReferenceEquals(_tab.Filter, filter) || !ReferenceEquals(_draft, draft))
+        {
+            return;
+        }
+
+        ShowDraft(Fresh(filter, draft.Choices));
+    }
+
+    private async Task SavePresetAsync()
+    {
+        if (_draft is not { } draft || (CurrentDraftFilter(draft) ?? _tab.Filter) is not { } filter)
+        {
+            return;
+        }
+
+        var name = await PromptPresetNameAsync(
+            Strings.Get("FilterPresetSaveTitle"),
+            Strings.Get("FilterPresetSaveAction"),
+            string.Empty).ConfigureAwait(true);
+        if (name is not null)
+        {
+            _tab.SaveFilterPreset(name, filter);
+        }
+    }
+
+    private async Task RenamePresetAsync(FilterPreset preset)
+    {
+        var name = await PromptPresetNameAsync(
+            Strings.Get("FilterPresetRenameTitle"),
+            Strings.Get("FilterPresetRenameAction"),
+            preset.Name).ConfigureAwait(true);
+        if (name is not null)
+        {
+            _tab.RenameFilterPreset(preset.Id, name);
+        }
+    }
+
+    private async Task<string?> PromptPresetNameAsync(string title, string action, string initial)
+    {
+        var box = new TextBox
+        {
+            Text = initial,
+            PlaceholderText = Strings.Get("FilterPresetNamePlaceholder"),
+        };
+        AutomationProperties.SetName(box, Strings.Get("FilterPresetNamePlaceholder"));
+        AutomationProperties.SetAutomationId(box, "FilterPresetNameBox");
+        var dialog = new ContentDialog
+        {
+            RequestedTheme = ActualTheme,
+            Title = title,
+            Content = box,
+            PrimaryButtonText = action,
+            CloseButtonText = Strings.Get("ValueViewerClose"),
+            DefaultButton = ContentDialogButton.Primary,
+            IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(initial),
+        };
+        box.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = !string.IsNullOrWhiteSpace(box.Text);
+        var result = await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true);
+        return result == ContentDialogResult.Primary && !string.IsNullOrWhiteSpace(box.Text)
+            ? box.Text.Trim()
+            : null;
     }
 
     private async void OnApply(object sender, RoutedEventArgs e) => await ApplyAsync().ConfigureAwait(true);

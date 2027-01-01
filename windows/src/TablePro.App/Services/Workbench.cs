@@ -27,6 +27,7 @@ internal sealed partial class Workbench : IDisposable
         _settings = new SettingsStore(Path.Combine(folder, "settings.json"));
         Sessions = new SessionStore(Path.Combine(folder, "session.json"));
         TableFilters = new TableFilterMemory(Path.Combine(folder, "table-filters.json"));
+        FilterPresets = new FilterPresetMemory(FilterPresetFile.Open(Path.Combine(folder, "filter-presets.json")));
         ColumnLayouts = new ColumnLayoutMemory(Path.Combine(folder, "table-columns.json"));
         HighlightRules = new HighlightRuleMemory(HighlightRuleFile.Open(Path.Combine(folder, "highlight-rules.json")));
         var loaded = _settings.Load();
@@ -78,6 +79,9 @@ internal sealed partial class Workbench : IDisposable
 
     // The last filter of each table, read when the table opens again.
     public TableFilterMemory TableFilters { get; }
+
+    // Saved filter presets and optional default filter per table on this device.
+    public FilterPresetMemory FilterPresets { get; }
 
     // Each table's column order, hidden columns and frozen count, read when the table opens again.
     public ColumnLayoutMemory ColumnLayouts { get; }
@@ -572,7 +576,9 @@ internal sealed partial class Workbench : IDisposable
             deleteHistory,
             savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
             history is null ? null : id => history.DeleteForConnectionAsync(id)).ConfigureAwait(true);
-        HighlightRules.ForgetConnection(TableFilterMemory.ConnectionKey(connectionId, null));
+        var key = TableFilterMemory.ConnectionKey(connectionId, null);
+        FilterPresets.ForgetConnection(key);
+        HighlightRules.ForgetConnection(key);
         if (deleteHistory && history is not null)
         {
             HistoryCleared?.Invoke(this, EventArgs.Empty);
@@ -607,6 +613,7 @@ internal sealed partial class Workbench : IDisposable
 
     public void Dispose()
     {
+        FilterPresets.Dispose();
         HighlightRules.Dispose();
         StopPolicy();
         _lifetime.Cancel();

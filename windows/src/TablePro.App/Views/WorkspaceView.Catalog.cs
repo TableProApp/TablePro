@@ -389,6 +389,7 @@ public sealed partial class WorkspaceView
         HashSet<ShownObject> gone = [];
         var schemas = ObjectTabs().Select(shown => shown.Schema)
             .Concat(_workbench.TableFilters.SchemasWithFilters(FilterConnection, session.Database))
+            .Concat(_workbench.FilterPresets.SchemasWithPresets(FilterConnection, session.Database))
             .Concat(_workbench.ColumnLayouts.SchemasWithLayouts(FilterConnection, session.Database))
             .Concat(_workbench.HighlightRules.SchemasWithRules(FilterConnection, session.Database))
             .Append(dropped)
@@ -418,6 +419,7 @@ public sealed partial class WorkspaceView
 
             var present = objects.Select(entry => entry.Name).ToHashSet(StringComparer.Ordinal);
             _workbench.TableFilters.ForgetMissing(FilterConnection, session.Database, schema, present);
+            _workbench.FilterPresets.ForgetMissing(FilterConnection, session.Database, schema, present);
             _workbench.ColumnLayouts.ForgetMissing(FilterConnection, session.Database, schema, present);
             _workbench.HighlightRules.ForgetMissing(FilterConnection, session.Database, schema, present);
 
