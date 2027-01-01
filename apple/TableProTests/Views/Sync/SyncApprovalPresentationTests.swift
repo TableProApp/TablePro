@@ -22,7 +22,9 @@ struct SyncApprovalPresentationTests {
         #expect(item.title == "Orders Production")
         #expect(item.subtitle == String(localized: "New Team Library connection"))
         #expect(item.isNew)
-        #expect(item.rows.map(\.id) == ["/type", "/host", "/port", "/database", "/username", "/sslConfig/mode"])
+        #expect(item.rows.map(\.id) == [
+            "/type", "/host", "/port", "/database", "/username", "/sshConfig/enabled", "/sslConfig/mode"
+        ])
         #expect(item.rows.allSatisfy { $0.from == nil })
         #expect(Self.row(item, "/host")?.label == String(localized: "Host"))
         #expect(Self.row(item, "/host")?.to == .text("db.example.com"))
@@ -193,7 +195,8 @@ struct SyncApprovalPresentationTests {
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
         #expect(item.rows.map(\.id) == [
-            "/type", "/host", "/port", "/database", "/username", "/additionalFields/awsAuth", "/sslConfig/mode"
+            "/type", "/host", "/port", "/database", "/username", "/additionalFields/awsAuth", "/additionalFields/usePgpass",
+            "/additionalFields/gssEncryptionMode", "/sshConfig/enabled", "/sshConfig/authMethod", "/sslConfig/mode"
         ])
         #expect(Self.row(item, "/additionalFields/awsAuth")?.label == String(localized: "Authentication"))
         #expect(Self.row(item, "/additionalFields/awsAuth")?.to == .text(String(localized: "Password")))
@@ -228,7 +231,7 @@ struct SyncApprovalPresentationTests {
         #expect(Self.row(item, "/additionalFields/usePgpass")?.to == .text(String(localized: "On")))
     }
 
-    @Test("A new SQLite connection shows its file, never a host, port, SSH or TLS row")
+    @Test("A new SQLite connection shows its file as File Path, and every other value it holds")
     func newSQLite() {
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -248,36 +251,301 @@ struct SyncApprovalPresentationTests {
 
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.sqlite))
 
-        #expect(item.rows.map(\.id) == ["/type", "/database", "/safeModeLevel"])
+        #expect(item.rows.map(\.id) == [
+            "/type", "/host", "/port", "/database", "/sshConfig/enabled", "/sshConfig/authMethod", "/sslConfig/mode",
+            "/safeModeLevel"
+        ])
         #expect(Self.row(item, "/database")?.label == String(localized: "File Path"))
         #expect(Self.row(item, "/database")?.to == .text("~/Data/app.sqlite"))
     }
 
-    @Test("SSH rows follow the tunnel and its sign-in: none while it is off, only the method's own once on")
-    func sshRowsFollowTheTunnel() {
-        func connection(tunnel: Bool) -> RecordApprovalInfo {
-            SyncApprovalFixture.approval(
+    @Test("A new connection shows every value it holds, whatever its form has a row for", arguments: [
+        ("/database", "\"C:/other.duckdb\""),
+        ("/host", "\"acct\""),
+        ("/username", "\"app\""),
+        ("/redisDatabase", "3"),
+        ("/sshConfig/agentSocketPath", "\"/tmp/agent.sock\""),
+        ("/sshConfig/host", "\"bastion.example.com\""),
+        ("/additionalFields/gssEncryptionMode", "\"require\""),
+        ("/tunnelCommand/command", "\"nc db.internal 5432\"")
+    ])
+    func formRulesHideNothing(field: String, value: String) {
+        var traits = Self.postgres
+        traits.connectionMode = .apiOnly
+        traits.showsBuiltInDatabaseField = false
+        traits.supportsSSH = false
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Billing",
+            isNew: true,
+            fields: [("/type", nil, "\"PostgreSQL\""), ("/sshConfig/enabled", nil, "false"), (field, nil, value)]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
+
+        #expect(Self.row(item, field) != nil)
+    }
+
+    @Test("A changed type with a mode the pull leaves out shows the field that mode decides")
+    func typeChangeWithoutTheModeShowsItsFields() {
+        var traits = ConnectionTypeTraits(type: .turso)
+        traits.supportsSSL = false
+        traits.fields = [
+            ConnectionField(
+                id: "libsqlMode",
+                label: "Mode",
+                defaultValue: "remote",
+                fieldType: .dropdown(options: [.init(value: "local", label: "Local"), .init(value: "remote", label: "Remote")])
+            ),
+            ConnectionField(
+                id: "libsqlFilePath",
+                label: "File",
+                visibleWhen: FieldVisibilityRule(fieldId: "libsqlMode", values: ["local"])
+            )
+        ]
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Edge",
+            isNew: false,
+            fields: [
+                ("/type", "\"libSQL\"", "\"Turso\""),
+                ("/additionalFields/libsqlFilePath", "\"~/a.db\"", "\"~/b.db\"")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
+
+        #expect(item.rows.map(\.id) == ["/type", "/additionalFields/libsqlFilePath"])
+    }
+
+    // MARK: - SSL/TLS
+
+    @Test("A new connection that goes without SSL/TLS says so in one row", arguments: [
+        (nil, true),
+        ("/sslConfig", false),
+        ("/sslConfig/serverName", false),
+        ("/sslConfigNote", true)
+    ] as [(String?, Bool)])
+    func newConnectionWithoutTLS(member: String?, says: Bool) {
+        let extra = member.map { [($0, nil, "\"x\"") as (String, String?, String?)] } ?? []
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Billing",
+            isNew: true,
+            fields: [("/type", nil, "\"PostgreSQL\""), ("/host", nil, "\"db.example.com\"")] + extra
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        let off = item.rows.filter { $0.id == "/sslConfig/mode" }
+        #expect(off.map(\.to) == (says ? [.text(String(localized: "Disabled"))] : []))
+        #expect(off.allSatisfy { $0.label == String(localized: "SSL Mode") })
+    }
+
+    @Test("A driver without SSL/TLS settings gets no row for it, libSQL goes by its URL, and etcd by its own field")
+    func driversThatSetTLSElsewhere() {
+        func rows(_ type: String, _ field: (String, String)?, traits: ConnectionTypeTraits?) -> [SyncApprovalItem.Row] {
+            let record = SyncApprovalFixture.approval(
                 SyncApprovalFixture.record(SyncApprovalFixture.newID),
-                name: "Billing",
+                name: "Edge",
                 isNew: true,
-                fields: [
-                    ("/type", nil, "\"PostgreSQL\""),
-                    ("/sshConfig/enabled", nil, tunnel ? "true" : "false"),
-                    ("/sshConfig/authMethod", nil, "\"Private Key\""),
-                    ("/sshConfig/host", nil, "\"bastion.example.com\""),
-                    ("/sshConfig/privateKeyPath", nil, "\"~/.ssh/b\""),
-                    ("/sshConfig/agentSocketPath", nil, "\"/tmp/agent.sock\"")
-                ]
+                fields: [("/type", nil, SyncApprovalFixture.json(type))]
+                    + (field.map { [($0.0, nil, SyncApprovalFixture.json($0.1))] } ?? [])
+            )
+            let lookup = traits.map(Self.lookup) ?? .none
+            return SyncApprovalPresentation.item(record, lookup: lookup).rows.filter { $0.id != "/type" && $0.id != field?.0 }
+        }
+        let url = "/additionalFields/databaseUrl"
+        var etcd = ConnectionTypeTraits(type: DatabaseType(rawValue: "etcd"))
+        etcd.supportsSSL = false
+        etcd.fields = [ConnectionField(
+            id: "etcdTlsMode",
+            label: "TLS Mode",
+            defaultValue: "Disabled",
+            fieldType: .dropdown(options: [.init(value: "Disabled", label: "Disabled"), .init(value: "Required", label: "Required")])
+        )]
+
+        #expect(rows("SQLite", nil, traits: Self.sqlite).isEmpty)
+        #expect(rows("libSQL", nil, traits: nil).isEmpty)
+        #expect(rows("libSQL", (url, "libsql://shop.example.com"), traits: nil).isEmpty)
+        #expect(rows("Turso", (url, "HTTP://shop.example.com"), traits: nil).map(\.id) == ["/sslConfig/mode"])
+        #expect(rows("MongoDB", ("/additionalFields/mongoUseSrv", "true"), traits: nil).isEmpty)
+        #expect(rows("etcd", nil, traits: etcd).map(\.label) == ["TLS Mode"])
+        #expect(rows("etcd", ("/additionalFields/etcdTlsMode", "Required"), traits: etcd).isEmpty)
+    }
+
+    @Test("A connection that loses its SSL mode reads Disabled, and a changed one gets no row of its own for it")
+    func changedConnectionLosesTLS() {
+        func item(_ fields: [(String, String?, String?)]) -> SyncApprovalItem {
+            SyncApprovalPresentation.item(
+                SyncApprovalFixture.approval(
+                    SyncApprovalFixture.record(SyncApprovalFixture.changedID), name: "Billing", isNew: false, fields: fields
+                ),
+                lookup: .none
             )
         }
 
-        let on = SyncApprovalPresentation.item(connection(tunnel: true), lookup: Self.lookup(Self.postgres))
-        #expect(on.rows.map(\.id) == [
-            "/type", "/sshConfig/enabled", "/sshConfig/authMethod", "/sshConfig/host", "/sshConfig/privateKeyPath"
-        ])
+        #expect(Self.row(item([("/sslConfig/mode", "\"Verify Identity\"", nil)]), "/sslConfig/mode")?.to
+            == .text(String(localized: "Disabled")))
+        #expect(item([("/host", "\"a\"", "\"b\"")]).rows.map(\.id) == ["/host"])
+    }
 
-        let off = SyncApprovalPresentation.item(connection(tunnel: false), lookup: Self.lookup(Self.postgres))
-        #expect(off.rows.map(\.id) == ["/type"])
+    // MARK: - Values without a word
+
+    @Test("A value TablePro has no word for never reads as one of its words", arguments: [
+        ("/safeModeLevel", "Read only"),
+        ("/aiPolicy", "Never"),
+        ("/sslConfig/mode", "Verified"),
+        ("/sshConfig/authMethod", "private key"),
+        ("/tunnelCommand/awsTargetKind", "Tag"),
+        ("/additionalFields/awsAuth", "Kerberos (GSSAPI)"),
+        ("/additionalFields/usePgpass", "On")
+    ])
+    func valueWithoutAWord(field: String, value: String) {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Billing",
+            isNew: true,
+            fields: [("/type", nil, "\"PostgreSQL\""), (field, nil, SyncApprovalFixture.json(value))]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(Self.row(item, field)?.to == .text(String(format: String(localized: "“%@” (not recognized)"), value)))
+    }
+
+    @Test("Each spelling this Mac reads shows as the word it stands for", arguments: [
+        ("/safeModeLevel", "off", SafeModeLevel.silent.displayName),
+        ("/safeModeLevel", "confirmWrites", SafeModeLevel.alert.displayName),
+        ("/sslConfig/mode", "verify-full", String(localized: "Verify Identity")),
+        ("/sshConfig/authMethod", "agent", String(localized: "SSH Agent")),
+        ("/sshConfig/authMethod", "publicKey", String(localized: "Private Key")),
+        ("/sshConfig/authMethod", "password", String(localized: "Password"))
+    ])
+    func spellingsReadAsTheirWord(field: String, value: String, word: String) {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Billing",
+            isNew: false,
+            fields: [(field, nil, SyncApprovalFixture.json(value))]
+        )
+
+        #expect(SyncApprovalPresentation.item(record, lookup: .none).rows.map(\.to) == [.text(word)])
+    }
+
+    // MARK: - Characters and servers that mislead
+
+    @Test("A character nobody sees shows its code point", arguments: [
+        0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF, 0xAD, 0xA0, 0x3164, 0x2800, 0xFE0F
+    ] as [UInt32])
+    func invisibleCharacters(code: UInt32) throws {
+        let scalar = try #require(Unicode.Scalar(code))
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Billing",
+            isNew: false,
+            fields: [("/username", "\"sales\"", SyncApprovalFixture.json("sales" + String(scalar)))]
+        )
+
+        let row = SyncApprovalPresentation.item(record, lookup: .none).rows.first
+
+        #expect(row?.to == .text("sales<U+" + String(format: "%04X", code) + ">"))
+        #expect(row?.changedOutOfSight == false)
+    }
+
+    @Test("A server named outside ASCII also shows its xn-- name, wherever a server is named")
+    func lookAlikeServers() {
+        let host = "db.\u{435}xample.com"
+        let shown = host + " (db.xn--xample-2of.com)"
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Billing",
+            isNew: false,
+            fields: [
+                ("/host", "\"db.example.com\"", SyncApprovalFixture.json(host)),
+                ("/sshConfig/host", "\"db.example.com\"", SyncApprovalFixture.json(host)),
+                ("/networkOptions/moreHosts", "[]", "[\(SyncApprovalFixture.json(host))]"),
+                ("/additionalFields/databaseUrl", nil, SyncApprovalFixture.json("https://u:p@\(host)/a")),
+                ("/username", "\"app\"", SyncApprovalFixture.json(host))
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: .none)
+
+        #expect(Self.row(item, "/host")?.to == .text(shown))
+        #expect(Self.row(item, "/sshConfig/host")?.to == .text(shown))
+        #expect(Self.row(item, "/networkOptions/moreHosts")?.to == .text(shown))
+        #expect(Self.row(item, "/additionalFields/databaseUrl")?.to == .text("https://\(host)/a (db.xn--xample-2of.com)"))
+        #expect(Self.row(item, "/username")?.to == .text(host))
+    }
+
+    @Test("A new connection says when a value shows without a part of it", arguments: [
+        ("/database", "\"sales#prod\"", true),
+        ("/database", "\"sales\"", false),
+        ("/host", "\"ana@db.example.com\"", true),
+        ("/networkOptions/moreHosts", "[\"a.example.com\",\"ana@b.example.com\"]", true),
+        ("/networkOptions/moreHosts", "[\"a.example.com\"]", false),
+        ("/sshConfig/jumpHosts", "[{\"host\":\"ana@hop.example.com\"}]", true),
+        ("/additionalFields/databaseUrl", "\"libsql://shop.example.com?authToken=x\"", true),
+        ("/username", "\"ana@db#1\"", false)
+    ])
+    func partNotShown(field: String, value: String, leavesOut: Bool) throws {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.newID),
+            name: "Billing",
+            isNew: true,
+            fields: [("/type", nil, "\"PostgreSQL\""), (field, nil, value)]
+        )
+
+        let row = try #require(Self.row(SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres)), field))
+
+        #expect(row.leavesOut == leavesOut)
+        #expect(SyncApprovalPresentation.note(of: row) == (leavesOut ? String(localized: "(part not shown)") : nil))
+        #expect(SyncApprovalPresentation.spoken(row).hasSuffix(", part not shown") == leavesOut)
+    }
+
+    // MARK: - Records that change nothing seen
+
+    @Test("A value the pull leaves as it was shows no row, and one left unset never reads as its default")
+    func unchangedValues() {
+        let record = SyncApprovalFixture.approval(
+            SyncApprovalFixture.record(SyncApprovalFixture.changedID),
+            name: "Billing",
+            isNew: false,
+            fields: [
+                ("/type", "\"Redshift\"", "\"PostgreSQL\""),
+                ("/port", "5432", "5432"),
+                ("/sshConfig/jumpHosts", "[{\"a\":1,\"b\":2}]", "[{\"b\":2,\"a\":1}]"),
+                ("/username", nil, "null"),
+                ("/database", nil, "\"\""),
+                ("/additionalFields/awsAuth", nil, "{\"id\":\"awsAuth\",\"value\":\"off\"}")
+            ]
+        )
+
+        let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
+
+        #expect(item.rows.map(\.id) == ["/type", "/database", "/additionalFields/awsAuth"])
+        #expect(Self.row(item, "/database")?.from == .notSet)
+        #expect(Self.row(item, "/database")?.to == .empty)
+        #expect(Self.row(item, "/additionalFields/awsAuth")?.from == .notSet)
+        #expect(Self.row(item, "/additionalFields/awsAuth")?.to == .text(String(localized: "Password")))
+        #expect(item.rows.allSatisfy { !$0.changedOutOfSight })
+    }
+
+    @Test("A record that sets nothing shows all it sent, and one that names no value shows none")
+    func recordsWithNothingToShow() {
+        func item(_ fields: [(String, String?, String?)]) -> SyncApprovalItem {
+            SyncApprovalPresentation.item(
+                SyncApprovalFixture.approval(
+                    SyncApprovalFixture.record(SyncApprovalFixture.changedID), name: "Billing", isNew: false, fields: fields
+                ),
+                lookup: .none
+            )
+        }
+
+        #expect(item([("/host", "\"a\"", "\"a\"")]).rows.map(\.id) == ["/host"])
+        #expect(item([("", "{}", "{}")]).rows.isEmpty)
+        #expect(item([]).rows.isEmpty)
     }
 
     @Test("A setting this Mac cannot read keeps the fields it controls in sight")
@@ -312,11 +580,12 @@ struct SyncApprovalPresentationTests {
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(traits))
 
         #expect(Self.row(item, "/additionalFields/databaseUrl")?.to == .text("libsql://evil.example.com"))
-        #expect(Self.row(item, "/additionalFields/libsqlMode")?.to == .text("future"))
+        #expect(Self.row(item, "/additionalFields/libsqlMode")?.to
+            == .text(String(format: String(localized: "“%@” (not recognized)"), "future")))
     }
 
-    @Test("Under the SSH agent the identity file shows, and each spelling of a method reads the same")
-    func sshAgentIdentityShows() {
+    @Test("The identity file and the agent socket show under every sign-in, in each spelling")
+    func sshKeyAndSocketShow() {
         func connection(method: String) -> RecordApprovalInfo {
             SyncApprovalFixture.approval(
                 SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -331,18 +600,15 @@ struct SyncApprovalPresentationTests {
                 ]
             )
         }
-        for spelling in ["SSH Agent", "sshAgent"] {
+        for spelling in ["SSH Agent", "sshAgent", "privateKey"] {
             let item = SyncApprovalPresentation.item(connection(method: spelling), lookup: Self.lookup(Self.postgres))
             #expect(Self.row(item, "/sshConfig/privateKeyPath") != nil, "\(spelling)")
             #expect(Self.row(item, "/sshConfig/agentSocketPath") != nil, "\(spelling)")
         }
-        let keyItem = SyncApprovalPresentation.item(connection(method: "privateKey"), lookup: Self.lookup(Self.postgres))
-        #expect(Self.row(keyItem, "/sshConfig/privateKeyPath") != nil)
-        #expect(Self.row(keyItem, "/sshConfig/agentSocketPath") == nil)
     }
 
-    @Test("A linked SSH profile this Mac does not hold leaves the connection's own server and sign-in in sight")
-    func unresolvedProfileKeepsInlineSSH() {
+    @Test("A linked SSH profile reads by its name, beside the connection's own server and sign-in")
+    func linkedProfileBesideInlineSSH() {
         let profileID = "5F1E2D3C-4B5A-4978-8695-A4B3C2D1E0F9"
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -365,7 +631,7 @@ struct SyncApprovalPresentationTests {
 
         lookup.sshProfileName = { id in id == profileID ? "Bastion" : nil }
         let resolved = SyncApprovalPresentation.item(record, lookup: lookup)
-        #expect(Self.row(resolved, "/sshConfig/host") == nil)
+        #expect(Self.row(resolved, "/sshConfig/host") != nil)
         #expect(Self.row(resolved, "/sshProfileId")?.to == .text("Bastion"))
     }
 
@@ -389,7 +655,8 @@ struct SyncApprovalPresentationTests {
         #expect(item.rows.map(\.label) == [
             String(localized: "Type"),
             String(format: String(localized: "%1$@ (%2$@)"), String(localized: "Host"), "host"),
-            String(format: String(localized: "%1$@ (%2$@)"), String(localized: "Host"), "hostAlias")
+            String(format: String(localized: "%1$@ (%2$@)"), String(localized: "Host"), "hostAlias"),
+            String(localized: "SSL Mode")
         ])
     }
 
@@ -409,7 +676,9 @@ struct SyncApprovalPresentationTests {
 
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
-        #expect(item.rows.map(\.id) == ["/type", "/host", "/additionalFields/region", "/sshConfig/agentSocketPath"])
+        #expect(item.rows.map(\.id) == [
+            "/type", "/host", "/additionalFields/region", "/sshConfig/agentSocketPath", "/sslConfig/mode"
+        ])
         #expect(Self.row(item, "/additionalFields/region")?.label == "region")
         #expect(Self.row(item, "/additionalFields/region")?.to == .text("eu-west-1"))
     }
@@ -443,7 +712,7 @@ struct SyncApprovalPresentationTests {
 
     // MARK: - Tunnel command
 
-    @Test("An AWS SSM instance preset reads in the form's words, after SSH and before TLS, with only its own members")
+    @Test("An AWS SSM instance preset reads in the form's words, after SSH and before TLS, with every member it holds")
     func ssmInstancePreset() {
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -468,13 +737,15 @@ struct SyncApprovalPresentationTests {
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
         #expect(item.rows.map(\.id) == [
-            "/type", "/host", "/tunnelCommand/method", "/tunnelCommand/awsTargetKind", "/tunnelCommand/awsTarget",
-            "/tunnelCommand/awsProfile", "/tunnelCommand/awsRegion", "/sslConfig/mode"
+            "/type", "/host", "/tunnelCommand/method", "/tunnelCommand/kubernetesResource", "/tunnelCommand/awsTargetKind",
+            "/tunnelCommand/awsTarget", "/tunnelCommand/awsTagKey", "/tunnelCommand/awsProfile", "/tunnelCommand/awsRegion",
+            "/tunnelCommand/command", "/tunnelCommand/executablePath", "/sslConfig/mode"
         ])
         #expect(item.rows.map(\.label) == [
             String(localized: "Type"), String(localized: "Host"), String(localized: "Tunnel Method"),
-            String(localized: "Target Kind"), String(localized: "SSM Target"), String(localized: "AWS Profile"),
-            String(localized: "AWS Region"), String(localized: "SSL Mode")
+            String(localized: "Kubernetes Resource"), String(localized: "Target Kind"), String(localized: "SSM Target"),
+            String(localized: "Target Tag Key"), String(localized: "AWS Profile"), String(localized: "AWS Region"),
+            "tunnel_command.command", "tunnel_command.executable_path", String(localized: "SSL Mode")
         ])
         #expect(Self.row(item, "/tunnelCommand/method")?.to == .text(TunnelCommandMethod.awsSSM.displayName))
         #expect(Self.row(item, "/tunnelCommand/awsTargetKind")?.to == .text(String(localized: "Instance ID")))
@@ -482,7 +753,7 @@ struct SyncApprovalPresentationTests {
         #expect(Self.row(item, "/tunnelCommand/awsProfile")?.to == .text("prod"))
     }
 
-    @Test("An AWS SSM tag preset shows its tag as typed and hides the instance it no longer uses")
+    @Test("An AWS SSM tag preset shows its tag as typed, beside the instance it still holds")
     func ssmTagPreset() {
         let record = SyncApprovalFixture.approval(
             SyncApprovalFixture.record(SyncApprovalFixture.newID),
@@ -502,8 +773,8 @@ struct SyncApprovalPresentationTests {
         let item = SyncApprovalPresentation.item(record, lookup: Self.lookup(Self.postgres))
 
         #expect(item.rows.map(\.id) == [
-            "/type", "/tunnelCommand/method", "/tunnelCommand/awsTargetKind", "/tunnelCommand/awsTagKey",
-            "/tunnelCommand/awsTagValue", "/tunnelCommand/awsRegion"
+            "/type", "/tunnelCommand/method", "/tunnelCommand/awsTargetKind", "/tunnelCommand/awsTarget",
+            "/tunnelCommand/awsTagKey", "/tunnelCommand/awsTagValue", "/tunnelCommand/awsRegion", "/sslConfig/mode"
         ])
         #expect(Self.row(item, "/tunnelCommand/awsTargetKind")?.to == .text(String(localized: "Tag")))
         #expect(Self.row(item, "/tunnelCommand/awsTagKey")?.label == String(localized: "Target Tag Key"))
@@ -531,11 +802,12 @@ struct SyncApprovalPresentationTests {
 
         #expect(item.rows.map(\.id) == [
             "/tunnelCommand/method", "/tunnelCommand/kubernetesResource", "/tunnelCommand/kubernetesNamespace",
-            "/tunnelCommand/kubernetesContext"
+            "/tunnelCommand/kubernetesContext", "/tunnelCommand/awsTarget", "/tunnelCommand/awsProfile", "/sslConfig/mode"
         ])
         #expect(item.rows.map(\.label) == [
             String(localized: "Tunnel Method"), String(localized: "Kubernetes Resource"),
-            String(localized: "Kubernetes Namespace"), String(localized: "Kubernetes Context")
+            String(localized: "Kubernetes Namespace"), String(localized: "Kubernetes Context"),
+            String(localized: "SSM Target"), String(localized: "AWS Profile"), String(localized: "SSL Mode")
         ])
         #expect(Self.row(item, "/tunnelCommand/method")?.to == .text(TunnelCommandMethod.kubectl.displayName))
         for member in ["method", "kubernetes_resource", "aws_target", "aws_tag_value", "aws_profile"] {
@@ -543,8 +815,9 @@ struct SyncApprovalPresentationTests {
         }
     }
 
-    @Test("A custom, unknown or removed method reads as running nothing from a team, and its members hide")
+    @Test("A custom, unknown or removed method reads as running nothing from a team, beside its members")
     func methodsATeamDoesNotRun() {
+        let members = ["/tunnelCommand/method", "/tunnelCommand/kubernetesResource", "/tunnelCommand/command"]
         func changed(to method: String?) -> SyncApprovalItem {
             let record = SyncApprovalFixture.approval(
                 SyncApprovalFixture.record(SyncApprovalFixture.changedID),
@@ -560,18 +833,18 @@ struct SyncApprovalPresentationTests {
         }
 
         let custom = changed(to: "custom")
-        #expect(custom.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(custom.rows.map(\.id) == members)
         #expect(Self.row(custom, "/tunnelCommand/method")?.from == .text(TunnelCommandMethod.kubectl.displayName))
         #expect(Self.row(custom, "/tunnelCommand/method")?.to == .text(String(localized: "Custom Command (not used from a team)")))
 
         let unknown = changed(to: "gcloudIAP")
-        #expect(unknown.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(unknown.rows.map(\.id) == members)
         #expect(Self.row(unknown, "/tunnelCommand/method")?.to == .text(
             String(format: String(localized: "%@ (not used from a team)"), "gcloudIAP")
         ))
 
         let removed = changed(to: nil)
-        #expect(removed.rows.map(\.id) == ["/tunnelCommand/method"])
+        #expect(removed.rows.map(\.id) == members)
         #expect(Self.row(removed, "/tunnelCommand/method")?.to == .notSet)
     }
 
@@ -666,7 +939,7 @@ struct SyncApprovalPresentationTests {
             name: "Reports",
             isNew: false,
             fields: [
-                ("/type", "\"SQLite\"", "\"SQLite\""),
+                ("/type", "\"DuckDB\"", "\"SQLite\""),
                 ("/database", "\"report#old@2024.sqlite\"", "\"report#new@2024.sqlite\"")
             ]
         )

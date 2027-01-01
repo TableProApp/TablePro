@@ -329,6 +329,26 @@ struct TeamLibraryFieldConflictSheetTests {
         #expect(rows["query"]?.mine == .code("select 1\n\t-- <U+202E>gnirts<U+202C>"))
         #expect(rows["x\u{202E}y"]?.label == "x<U+202E>y")
         #expect(TeamLibraryConflictText.visible("Grüße 😀 مرحبا", keepingLineBreaks: false) == "Grüße 😀 مرحبا")
+        #expect(TeamLibraryConflictText.visible("👩\u{200D}💻 ❤\u{FE0F}", keepingLineBreaks: false) == "👩\u{200D}💻 ❤\u{FE0F}")
+        #expect(TeamLibraryConflictText.visible("a\u{200D}b", keepingLineBreaks: false) == "a<U+200D>b")
+    }
+
+    @Test("A look-alike server shows its xn-- name, and a character nobody sees its code point")
+    func lookAlikeServersAndInvisibleCharacters() {
+        let presentation = Presentation(
+            conflict: TeamConflictFixture.conflict(
+                kind: "library_connection",
+                fields: ["host", "database"],
+                mine: ["name": "Prod", "host": "db.example.com", "database": "sales"],
+                theirs: ["name": "Prod", "host": "db.\u{435}xample.com", "database": "sales\u{200B}"]
+            ),
+            teamName: "Acme"
+        )
+
+        let rows = Dictionary(uniqueKeysWithValues: presentation.rows.map { ($0.field, $0) })
+        #expect(rows["host"]?.theirs == .text("db.\u{435}xample.com (db.xn--xample-2of.com)"))
+        #expect(rows["database"]?.theirs == .text("sales<U+200B>"))
+        #expect(rows.values.allSatisfy { !$0.changedOutOfSight })
     }
 
     @Test("Each side's value, Keep Mine, Keep Theirs and Decide Later are reachable through accessibility")
