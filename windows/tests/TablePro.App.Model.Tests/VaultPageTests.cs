@@ -354,22 +354,22 @@ public sealed class VaultPageTests
             new VaultKeyWait.OwnerWordsDiffer(Ana),
         })
         {
-            _calls.Calls.Clear();
+            var before = Changes.Length;
             _calls.VaultKey = new VaultKey.Starting(wait);
             var page = await OpenAsync(Vault());
 
             await page.CompareAsync(new VaultKeyAct.CompareWords(Ben), _ => Task.FromResult(true));
             await page.CompareAsync(Asked(page), _ => Task.FromResult(false));
-            Assert.Empty(Changes);
+            Assert.Equal(before, Changes.Length);
             await page.CompareAsync(Asked(page), comparison => Task.FromResult(comparison.Person.Account == "ana"));
-            Assert.Equal([$"request-key {Shop} Ana"], Changes);
+            Assert.Equal([$"request-key {Shop} Ana"], Changes[before..]);
         }
 
-        _calls.Calls.Clear();
+        var asked = Changes.Length;
         _calls.VaultKey = new VaultKey.KeysChanged(Ana);
         var held = await OpenAsync(Vault());
         await held.CompareAsync(Asked(held), _ => Task.FromResult(true));
-        Assert.Empty(Changes);
+        Assert.Equal(asked, Changes.Length);
     }
 
     private static VaultKeyAct.CompareWords Asked(VaultPageModel page) =>
