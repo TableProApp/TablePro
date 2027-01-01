@@ -522,7 +522,11 @@ internal enum TeamKeysFailureText {
                     """
             )
         case "sync.team_library.key_stopped":
-            return String(localized: "The key wasn't shared or changed, because this Mac doesn't use the newest one yet.")
+            return String(
+                localized: """
+                    Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs.
+                    """
+            )
         case "sync.name_changed":
             return String(localized: "Their name or email isn't the one you compared words under. Compare the words again.")
         case "sync.typed_back_wrong":
