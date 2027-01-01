@@ -209,14 +209,7 @@ mod tests {
 
         // The engines gated out of the default build (core ADR 0165). No
         // description names one, so no package offers an engine it can't reach.
-        const OFF_ENGINES: &[&str] = &[
-            "Neo4j",
-            "Snowflake",
-            "BigQuery",
-            "Bigtable",
-            "Spanner",
-            "Firestore",
-        ];
+        const OFF_ENGINES: &[&str] = &["Neo4j", "Snowflake", "BigQuery", "Bigtable", "Spanner", "Firestore"];
         for (place, text) in &descriptions {
             for off in OFF_ENGINES {
                 assert!(!text.contains(off), "{place} names {off}, which is off: {text}");

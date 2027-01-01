@@ -13,8 +13,8 @@ crate-type = ["cdylib", "lib"]
 [features]
 default = ["engines"]
 # The engines the release ships. The Apple build leaves them out until a slice moves one
-# (docs/decisions/0010-macos-on-the-core.md). cloudflared1, cloudflarer2sql and kingbasees have not been run against a
-# real server; starrocks has had a local smoke only.
+# (docs/decisions/0010-macos-on-the-core.md). Four ship without a run against a real server on the maintainer's
+# decision (core ADR 0165).
 engines = [
     "cassandra",
     "clickhouse",

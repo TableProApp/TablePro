@@ -361,7 +361,17 @@ mod tests {
                 .map(|driver| DriverInfo::of(driver.as_ref()).category)
         };
 
-        for id in ["cloudflared1", "cloudflarer2sql", "kingbasees", "libsql", "mssql", "mysql", "oracle", "postgres", "sqlite"] {
+        for id in [
+            "cloudflared1",
+            "cloudflarer2sql",
+            "kingbasees",
+            "libsql",
+            "mssql",
+            "mysql",
+            "oracle",
+            "postgres",
+            "sqlite",
+        ] {
             assert_eq!(category(id), Some(EngineCategoryTag::Relational), "{id}");
         }
         for id in ["mongodb", "qdrant", "surrealdb", "typesense", "weaviate"] {
