@@ -104,7 +104,8 @@ public sealed partial class DataGridView
             return;
         }
         CloseRefusal();
-        var args = new GridEditStartingEventArgs(row, column, _cache.ReadWhole(row, column) ?? string.Empty, inPlace);
+        var args = new GridEditStartingEventArgs(
+            row, column, () => _cache?.ReadWhole(row, column) ?? string.Empty, inPlace);
         CellEditStarting?.Invoke(this, args);
         // A TextBox cannot hold NUL, so such a value would come back changed.
         if (args.Cancel || args.Text.Contains('\0', StringComparison.Ordinal) || IsEditing || !Contains(row, column))
@@ -570,8 +571,10 @@ public sealed partial class DataGridView
     }
 }
 
-public sealed class GridEditStartingEventArgs(int row, int column, string text, bool inPlace) : EventArgs
+public sealed class GridEditStartingEventArgs(int row, int column, Func<string> whole, bool inPlace) : EventArgs
 {
+    private string? _text;
+
     public int Row { get; } = row;
 
     public int Column { get; } = column;
@@ -579,8 +582,13 @@ public sealed class GridEditStartingEventArgs(int row, int column, string text, 
     // True for Tab and BeginTextEdit, which want the TextBox; false for Enter, F2 and a double-click.
     public bool InPlace { get; } = inPlace;
 
-    // The editor's text: the cell's whole value until the host sets it.
-    public string Text { get; set; } = text;
+    // The editor's text: the cell's whole value until the host sets it. Read when asked for, since a cell the host
+    // refuses can hold megabytes.
+    public string Text
+    {
+        get => _text ??= whole();
+        set => _text = value;
+    }
 
     public bool Cancel { get; set; }
 }

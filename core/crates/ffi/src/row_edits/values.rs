@@ -1,12 +1,13 @@
 use tablepro_core::Value;
-use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn};
+use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, ReadForm, ResultColumn, TextLength};
 use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::document::OBJECT_ID_TYPE;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, EditText, array_from_json, edit_text_with, parse_edit_text,
+    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, array_from_json, edit_text_with, parse_edit_text,
     parse_edit_text_with, read_only_reason, read_only_reason_for, value_for_column,
 };
 use tablepro_core::export::value_to_text;
+use tablepro_core::hex::encode_lower;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::value::{JsonText, OtherValue, UndecodableReason, UndecodedValue};
 
@@ -39,6 +40,12 @@ pub(super) fn cell_input(
             // The column changed type since the edit was kept.
             _ => typed(if *value { "true" } else { "false" }),
         },
+        CellEdit::Bytes { bytes } => match column.column_type.kind {
+            ColumnKind::Bytes { .. } => Ok(CellInput::Value(Value::Bytes(bytes.clone()))),
+            _ => Err(EditParseError::NotEditable(
+                read_only_reason_for(&column.column_type.kind, dialect).unwrap_or(ReadOnlyReason::Bytes),
+            )),
+        },
     }
 }
 
@@ -53,21 +60,42 @@ pub(super) fn pending_cell(
             text: String::new(),
             float: false,
             toggle: false,
+            byte_length: None,
         },
+        CellInput::Value(Value::Bytes(bytes))
+            if column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bytes { .. })) =>
+        {
+            PendingCell {
+                kind: PendingKind::Value,
+                text: hex_head(bytes),
+                float: false,
+                toggle: false,
+                byte_length: Some(bytes.len() as u64),
+            }
+        }
         CellInput::Value(value) => PendingCell {
             kind: PendingKind::Value,
             text: pending_text(value, column, dialect).unwrap_or_default(),
             float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
             toggle: matches!(value, Value::Bool(_))
                 && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bool(_))),
+            byte_length: None,
         },
         CellInput::Default | CellInput::Expression(_) => PendingCell {
             kind: PendingKind::Default,
             text: String::new(),
             float: false,
             toggle: false,
+            byte_length: None,
         },
     }
+}
+
+pub(super) const HEAD_BYTES: usize = 64;
+
+// A value's first bytes: the whole of one loaded from a file is megabytes of hex no one reads.
+pub(super) fn hex_head(bytes: &[u8]) -> String {
+    format!("0x{}", encode_lower(&bytes[..bytes.len().min(HEAD_BYTES)]))
 }
 
 // The editor of an unsaved cell starts from this text, so an array has the form it is typed in.
@@ -217,7 +245,8 @@ pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo,
         CellEdit::Null if column.nullable => return Some(CellInput::Value(Value::Null)),
         CellEdit::Default => return Some(CellInput::Default),
         CellEdit::Text { text } => text,
-        CellEdit::Null | CellEdit::Float { .. } | CellEdit::Toggle { .. } => return None,
+        // A file's bytes are checked as in a stored row, against the column's length too.
+        CellEdit::Null | CellEdit::Float { .. } | CellEdit::Toggle { .. } | CellEdit::Bytes { .. } => return None,
     };
     let server_text = || {
         Value::Other(Box::new(OtherValue {
@@ -288,6 +317,30 @@ pub(super) fn unread_original(
             type_name: String::new(),
             reason: UndecodableReason::UnsupportedType,
         })),
+    }
+}
+
+// What a file loaded into a cell may not hold. The server would store an empty one as NULL on Oracle, for a BLOB too,
+// and cut or refuse one past the column's length.
+pub(super) fn check_bytes(
+    column: &ColumnInfo,
+    bytes: &[u8],
+    dialect: Option<&dyn SqlDialect>,
+) -> Result<(), CoreError> {
+    if bytes.is_empty() && dialect.is_some_and(SqlDialect::empty_text_is_null) {
+        return Err(CoreError::failed(
+            "edit.empty_is_null",
+            format!("the server stores an empty value of {} as NULL", column.name),
+        ));
+    }
+    match column.column_type.kind {
+        ColumnKind::Bytes {
+            length: TextLength::Fixed(limit) | TextLength::Varying(limit),
+        } if bytes.len() as u64 > u64::from(limit) => Err(CoreError::failed(
+            "edit.bytes_too_long",
+            format!("{} holds at most {limit} bytes", column.name),
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -647,5 +700,104 @@ mod tests {
 
         assert_eq!(copied_value(None, &read, &columns, &rows, 0, 0), None);
         assert!(!copies_exactly(None, &read, &columns, &rows, 0, |_| false));
+    }
+
+    #[test]
+    fn bytes_edits_keep_empty_blobs_non_null_and_mark_pending_cells() {
+        let blob = catalog(
+            "body",
+            ColumnKind::Bytes {
+                length: TextLength::Unbounded,
+            },
+        );
+        let text_col = catalog(
+            "note",
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+        );
+        let filled = CellEdit::Bytes {
+            bytes: vec![0x0a, 0xff],
+        };
+        let empty = CellEdit::Bytes { bytes: Vec::new() };
+
+        let filled_input = cell_input(&blob, &filled, EditContext::UpdateRow, None, None).unwrap();
+        let empty_input = cell_input(&blob, &empty, EditContext::UpdateRow, None, None).unwrap();
+        let null_input = cell_input(&blob, &CellEdit::Null, EditContext::UpdateRow, None, None).unwrap();
+        let refused = cell_input(&text_col, &filled, EditContext::UpdateRow, None, None).unwrap_err();
+        let filled_pending = pending_cell(&filled_input, Some(&blob), None);
+        let empty_pending = pending_cell(&empty_input, Some(&blob), None);
+
+        assert_eq!(filled_input, CellInput::Value(Value::Bytes(vec![0x0a, 0xff])));
+        assert_eq!(empty_input, CellInput::Value(Value::Bytes(Vec::new())));
+        assert_eq!(null_input, CellInput::Value(Value::Null));
+        assert!(matches!(refused, EditParseError::NotEditable(_)));
+        assert_eq!(filled_pending.byte_length, Some(2));
+        assert_eq!(filled_pending.text, "0x0aff");
+        assert_eq!(empty_pending.kind, PendingKind::Value);
+        assert_eq!(empty_pending.byte_length, Some(0));
+        assert_eq!(empty_pending.text, "0x");
+    }
+
+    #[test]
+    fn a_large_pending_value_is_shown_by_its_first_bytes() {
+        let blob = catalog(
+            "body",
+            ColumnKind::Bytes {
+                length: TextLength::Unbounded,
+            },
+        );
+
+        let pending = pending_cell(&CellInput::Value(Value::Bytes(vec![0xab; 1_000])), Some(&blob), None);
+
+        assert_eq!(pending.byte_length, Some(1_000));
+        assert_eq!(pending.text, format!("0x{}", "ab".repeat(HEAD_BYTES)));
+    }
+
+    #[cfg(feature = "oracle")]
+    #[test]
+    fn an_empty_file_is_refused_where_the_server_stores_it_as_null() {
+        let raw = catalog(
+            "BODY",
+            ColumnKind::Bytes {
+                length: TextLength::Varying(16),
+            },
+        );
+        let oracle = tablepro_driver_oracle::OracleDialect::new(23);
+
+        assert!(check_bytes(&raw, &[1], Some(&oracle)).is_ok());
+        assert_eq!(
+            check_bytes(&raw, &[], Some(&oracle)).unwrap_err().code(),
+            "edit.empty_is_null"
+        );
+        assert!(check_bytes(&raw, &[], None).is_ok());
+    }
+
+    #[test]
+    fn a_file_longer_than_its_column_is_refused() {
+        let refused = |length: TextLength, bytes: usize| {
+            check_bytes(&catalog("digest", ColumnKind::Bytes { length }), &vec![1; bytes], None)
+                .err()
+                .map(|error| error.code().to_owned())
+        };
+
+        for length in [TextLength::Fixed(4), TextLength::Varying(4)] {
+            assert_eq!(refused(length, 4), None);
+            assert_eq!(refused(length, 5), Some("edit.bytes_too_long".to_owned()));
+        }
+        assert_eq!(refused(TextLength::Unbounded, 5), None);
+    }
+
+    #[test]
+    fn a_file_put_in_a_new_row_is_left_to_the_same_check() {
+        let column = catalog(
+            "digest",
+            ColumnKind::Bytes {
+                length: TextLength::Varying(4),
+            },
+        );
+        for bytes in [vec![], vec![1; 5]] {
+            assert!(copied_back(None, &column, &CellEdit::Bytes { bytes }).is_none());
+        }
     }
 }

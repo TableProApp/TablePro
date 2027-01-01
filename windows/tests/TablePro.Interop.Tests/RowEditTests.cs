@@ -171,6 +171,67 @@ public sealed class RowEditTests
         Assert.Equal(["integer:0"], stored);
     }
 
+    [Fact]
+    public async Task BinaryCellsUpdateInsertEmptyBlobAndRefuseWrongColumns()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("CREATE TABLE blobs (id INTEGER PRIMARY KEY, label TEXT, body BLOB)");
+        await database.ExecuteAsync("INSERT INTO blobs VALUES (1, 'one', x'0102'), (2, 'two', x'0304'), (3, 'three', x'0506')");
+        var blobs = new TableName(null, "blobs");
+        using var editor = await database.Session.OpenTableEditorAsync(blobs, refresh: false, cancellationToken);
+        using var page = await PageAsync(database, blobs, cancellationToken);
+
+        Assert.False(editor.Columns[1].TakesBytes);
+        Assert.True(editor.Columns[2].TakesBytes);
+        Assert.False(editor.Columns[2].Editable);
+        Assert.Equal("edit.not_editable", editor.Check(1, new CellEdit.Bytes(new byte[] { 0xaa }), newRow: false)?.Code);
+        Assert.Equal("edit.not_editable", editor.Check(2, new CellEdit.Text("0xaa"), newRow: false)?.Code);
+
+        editor.SetCell(page.Rows, 0, 2, new CellEdit.Bytes(new byte[] { 0xde, 0xad }));
+        editor.SetCell(page.Rows, 1, 2, new CellEdit.Bytes(Array.Empty<byte>()));
+        editor.SetCell(page.Rows, 2, 2, CellEdit.Null.Instance);
+        editor.InsertRow();
+        editor.SetCell(page.Rows, 3, 1, new CellEdit.Text("four"));
+        editor.SetCell(page.Rows, 3, 2, new CellEdit.Bytes(new byte[] { 0xca, 0xfe }));
+        var pending = editor.Overlay(page.Rows);
+        Assert.Equal(2, pending.Cells.Single(cell => cell.Row == 0 && cell.Column == 2).Cell.ByteLength);
+        Assert.Equal(new byte[] { 0xde }, editor.GetPendingBytes(page.Rows, 0, 2, 1)!.Bytes.ToArray());
+        Assert.Equal(2, editor.GetPendingBytes(page.Rows, 3, 2, 0)!.Length);
+        Assert.Null(editor.GetPendingBytes(page.Rows, 2, 2, 1));
+        Assert.Equal("0xdead", pending.Cells.Single(cell => cell.Row == 0 && cell.Column == 2).Cell.Text);
+        Assert.Equal("0x", pending.Cells.Single(cell => cell.Row == 1 && cell.Column == 2).Cell.Text);
+
+        var outcome = await editor.SaveAsync(page.Rows, confirmed: false, cancellationToken);
+        var stored = await ReadAsync(database, "SELECT typeof(body) || ':' || coalesce(hex(body), '') FROM blobs ORDER BY id", cancellationToken);
+
+        Assert.Equal(new RowSaveOutcome.Saved(4), outcome);
+        // Empty 0-byte blob must stay non-NULL ('blob:'), never 'null:'.
+        Assert.Equal(["blob:DEAD", "blob:", "null:", "blob:CAFE"], stored);
+    }
+
+    [Fact]
+    public async Task ADuplicatedRowsBlobIsShownByItsStartAndCopiedAndReadWhole()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("CREATE TABLE blobs (id INTEGER PRIMARY KEY, body BLOB)");
+        await database.ExecuteAsync("INSERT INTO blobs VALUES (1, randomblob(100))");
+        var blobs = new TableName(null, "blobs");
+        using var editor = await database.Session.OpenTableEditorAsync(blobs, refresh: false, cancellationToken);
+        using var page = await PageAsync(database, blobs, cancellationToken);
+        var stored = page.Rows.GetCellBytes(0, 1, 100)!.Bytes.ToArray();
+        var hex = "0x" + Convert.ToHexStringLower(stored);
+
+        editor.DuplicateRows(page.Rows, [0]);
+
+        var copied = editor.Overlay(page.Rows).Drafts[0][1];
+        Assert.Equal(100, copied.ByteLength);
+        Assert.Equal(hex[..130], copied.Text);
+        Assert.Equal(stored, editor.GetPendingBytes(page.Rows, 1, 1, 100)!.Bytes.ToArray());
+        Assert.Contains(hex, editor.Copy(page.Rows, [1], [1], GridCopyFormat.Csv).Text, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static Task<Page> PageAsync(SqliteDatabase database, CancellationToken cancellationToken) =>
         PageAsync(database, People, cancellationToken);
 

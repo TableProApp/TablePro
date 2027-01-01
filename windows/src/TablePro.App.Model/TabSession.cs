@@ -150,6 +150,9 @@ public interface ITableEditor : IDisposable
     // The pending edits laid over `rows`, by place, which the grid draws.
     PendingOverlay Overlay(ResultSet? rows);
 
+    // A pending binary value's first maxBytes and its whole length, by its place in the overlay; null for any other cell.
+    CellBytes? GetPendingBytes(ResultSet? rows, long row, int column, long maxBytes);
+
     // The statements a save would run now, its Safe Mode gate and how many rows it deletes.
     SavePreview Preview();
 
@@ -484,6 +487,9 @@ internal sealed class CoreTableEditor(TableEditor editor) : ITableEditor
 
     // No set shown means nothing to lay over, so the overlay is empty.
     public PendingOverlay Overlay(ResultSet? rows) => rows is null ? EmptyOverlay : editor.Overlay(rows);
+
+    public CellBytes? GetPendingBytes(ResultSet? rows, long row, int column, long maxBytes) =>
+        rows is null ? null : editor.GetPendingBytes(rows, row, column, maxBytes);
 
     public SavePreview Preview() => editor.Preview();
 

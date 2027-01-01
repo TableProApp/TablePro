@@ -413,6 +413,86 @@ public sealed class TableTabEditingTests
     }
 
     [Fact]
+    public async Task ABinaryCellTakesAFileOrNullAndNeverText()
+    {
+        Editor.Columns =
+        [
+            Editor.Columns[0] with { TakesBytes = true },
+            Editor.Columns[1] with
+            {
+                Editable = false, EditableInNewRow = false, TakesEmpty = false, TakesDefault = true, TakesBytes = true,
+            },
+        ];
+        Editor.Start = (_, _) => EditStart.Locked.Instance;
+        await _tab.RunAsync();
+
+        Assert.True(_tab.CanSetValue(1, 1, CellValueKind.Null));
+        Assert.True(_tab.CanSetValue(1, 1, CellValueKind.Default));
+        Assert.False(_tab.CanSetValue(1, 1, CellValueKind.Empty));
+        Assert.False(_tab.CanSetValue(1, 0, CellValueKind.Null));
+        Assert.False(_tab.CanSetBytes(1, 0));
+        Assert.IsType<EditRefusal.CellLocked>(_tab.CommitEdit(1, 1, "0x01"));
+        Assert.Null(_tab.SetValue(1, 1, CellValueKind.Null));
+        Assert.Equal(CellEdit.Null.Instance, _tab.Edits!.GetCell(1, 1));
+
+        Assert.Null(_tab.SetBytes(1, 1, new byte[100_000]));
+        var field = _tab.FieldsAt(1, maxCharacters: 40)[1];
+        Assert.Equal("0x" + new string('0', 40), field.Text);
+        Assert.True(field is { TextCut: true, IsEdited: true, CanEdit: false });
+        Assert.All(Editor.PendingBytesAsked, asked => Assert.True(asked <= 20 || asked == long.MaxValue));
+
+        Editor.Columns = [Editor.Columns[0], Editor.Columns[1] with { Nullable = false }];
+        Assert.False(_tab.CanSetValue(1, 1, CellValueKind.Null));
+        _tab.DeleteRows([1]);
+        Assert.False(_tab.CanSetBytes(1, 1));
+    }
+
+    [Fact]
+    public async Task ACopyOfALoadedFileTakesAllOfItOrNothing()
+    {
+        Editor.Columns = [Editor.Columns[0], Editor.Columns[1] with { Editable = false, TakesBytes = true }];
+        Editor.Start = (_, _) => EditStart.Locked.Instance;
+        await _tab.RunAsync();
+        var file = Enumerable.Range(0, 70_000).Select(index => (byte)index).ToArray();
+        _tab.SetBytes(1, 1, file);
+        _tab.AddRow(out var added);
+        _tab.SetBytes(added, 1, file);
+        _tab.SetBytes(2, 1, new byte[64]);
+
+        var taken = _tab.Edits!.Snapshot();
+        Assert.True(taken.TryGetCell(1, 1, out var cell));
+        Assert.True(taken.TryGetCell(2, 1, out var whole));
+
+        Assert.Equal("0x" + Convert.ToHexStringLower(file.AsSpan(0, 64)), cell.Text);
+        Assert.Equal("0x" + Convert.ToHexStringLower(file), cell.ReadWhole!());
+        Assert.Equal("0x" + Convert.ToHexStringLower(file), taken.GetAddedCell(0, 1).ReadWhole!());
+        Assert.Null(whole.ReadWhole);
+
+        Editor.PendingBytesAsked.Clear();
+        Assert.IsType<EditRefusal.CellLocked>(_tab.StartEdit(1, 1, out _));
+        Assert.Empty(Editor.PendingBytesAsked);
+
+        // A change elsewhere, and one the core refuses, leave the copy to go on.
+        _tab.SetBytes(2, 1, new byte[] { 1 });
+        _tab.AddRow(out _);
+        _tab.DeleteRows([0]);
+        Editor.Checker = (_, _, _) => new CoreError("edit.bytes_too_long", ["edit.bytes_too_long"], "too long", null, null);
+        Assert.NotNull(_tab.SetBytes(1, 1, file));
+        Editor.Checker = (_, _, _) => null;
+        Assert.Equal(2 + (2 * file.Length), cell.ReadWhole!().Length);
+
+        // Another file of the same start and length is not the one the copy took.
+        file[^1]++;
+        _tab.SetBytes(1, 1, file);
+        Assert.Throws<PendingValueChangedException>(() => cell.ReadWhole!());
+
+        // A save that lands drops its rows before the tab hears of it.
+        var draft = _tab.Edits.Snapshot().GetAddedCell(0, 1);
+        Editor.Discard();
+        Assert.Throws<PendingValueChangedException>(() => draft.ReadWhole!());
+    }
+
+    [Fact]
     public async Task TheTablesInfoIsReadOnceAndAgainAfterARefresh()
     {
         _session.Info = new TableInfo(new RowEstimate(3, IsExact: true), "Artists", 8192, 4096, 12288);

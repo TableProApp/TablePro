@@ -155,7 +155,7 @@ fn stored_holds(needle: &Needle, cell: Cell<'_>) -> bool {
 }
 
 fn edited_holds(needle: &Needle, cell: &PendingCell) -> bool {
-    cell.kind == PendingKind::Value && needle.is_in(&cell.text)
+    cell.kind == PendingKind::Value && cell.byte_length.is_none() && needle.is_in(&cell.text)
 }
 
 pub(super) fn text(bytes: &[u8]) -> Cow<'_, str> {
@@ -267,6 +267,7 @@ mod tests {
                         text: "plum".to_owned(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                 },
                 OverlayCell {
@@ -277,6 +278,7 @@ mod tests {
                         text: "crab apple".to_owned(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                 },
             ],
@@ -289,12 +291,14 @@ mod tests {
                         text: String::new(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                     PendingCell {
                         kind: PendingKind::Value,
                         text: "apple".to_owned(),
                         float: false,
                         toggle: false,
+                        byte_length: None,
                     },
                 ],
             }],
@@ -306,6 +310,33 @@ mod tests {
             .unwrap();
 
         assert_eq!(all(&found), [at(1, 1), at(1, 2), at(2, 1), at(2, 2), at(4, 1)]);
+    }
+
+    #[tokio::test]
+    async fn the_hex_of_a_loaded_file_is_no_text_to_find() {
+        let overlay = GridOverlay {
+            cells: vec![OverlayCell {
+                row: 0,
+                column: 1,
+                cell: PendingCell {
+                    kind: PendingKind::Value,
+                    text: "0xabab".to_owned(),
+                    float: false,
+                    toggle: false,
+                    byte_length: Some(2),
+                },
+            }],
+            modified_rows: vec![0],
+            deleted_rows: Vec::new(),
+            drafts: Vec::new(),
+        };
+
+        let found = orchard()
+            .find("abab".to_owned(), vec![1], overlay, GridDateFormat::Iso, None)
+            .await
+            .unwrap();
+
+        assert_eq!(all(&found), []);
     }
 
     #[tokio::test]

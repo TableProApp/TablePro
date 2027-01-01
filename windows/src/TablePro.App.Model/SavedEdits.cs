@@ -13,12 +13,25 @@ public delegate IReadOnlyList<StoredValue> StoredValueReader(int column, int fir
 // Pending changes as the session file keeps them; a key names each row, since the next page can hold it elsewhere.
 public sealed record SavedEdits
 {
+    // The file is written as the tabs change, so the binary values of one tab's edits are kept up to this much.
+    public const long MaximumBytes = 4 * 1024 * 1024;
+
     // Each changed row once, in the order of its latest change, as a save orders them.
     public IReadOnlyList<SavedRowEdit> Rows { get; set; } = [];
 
     // A changed cell, a deleted row and a new row count one each.
     [JsonIgnore]
     public int Changes => (Rows ?? []).Sum(row => row?.Changes ?? 0);
+
+    // Rows whose binary values were too large for the file, which only the notice after a relaunch can tell of.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int RowsLeftOut { get; set; }
+
+    public static bool LeavesOut(TableEdits edits)
+    {
+        ArgumentNullException.ThrowIfNull(edits);
+        return edits.PendingByteCount > MaximumBytes;
+    }
 
     // Null with nothing pending or no key to find rows again; a draft is the open editor's text, kept as if typed.
     public static SavedEdits? From(
@@ -40,19 +53,52 @@ public sealed record SavedEdits
         }
 
         var overlay = edits.Overlay();
+        var room = MaximumBytes;
+        HashSet<int> leftOut = [];
+        HashSet<int> taken = [];
+        // A row goes in whole or not at all: without its file the next save would write a mix nobody made. Null for one
+        // with no room, and for one a save took meanwhile: this runs while a save does, and the server has that row then.
+        Dictionary<string, SavedCell>? Whole(int row, IReadOnlyList<(int Column, PendingCell Cell)> cells)
+        {
+            var size = cells.Sum(cell => cell.Cell.ByteLength ?? 0);
+            if (size > room)
+            {
+                leftOut.Add(row);
+                return null;
+            }
+
+            List<(int Column, CellEdit Edit)> kept = [];
+            foreach (var (column, cell) in cells)
+            {
+                if (cell.ByteLength is not { } length)
+                {
+                    kept.Add((column, Edit(cell)));
+                }
+                else if (Loaded(edits, row, column, length) is { } bytes)
+                {
+                    kept.Add((column, new CellEdit.Bytes(bytes)));
+                }
+                else
+                {
+                    taken.Add(row);
+                    return null;
+                }
+            }
+
+            room -= size;
+            return Named(columns, kept);
+        }
+
         List<(int Row, SavedRowEdit Edit)> rows = [];
 
         // Modified rows, then deletes, then new rows, each in row order so the file reads the same every time.
         foreach (var group in overlay.Cells.GroupBy(cell => cell.Row).OrderBy(group => group.Key))
         {
-            if (KeyOf(columns, key, checked((int)group.Key), stored) is { } named)
+            var row = checked((int)group.Key);
+            if (KeyOf(columns, key, row, stored) is { } named
+                && Whole(row, [.. group.Select(cell => (cell.Column, cell.Cell))]) is { } cells)
             {
-                rows.Add((checked((int)group.Key), new SavedRowEdit
-                {
-                    Key = named,
-                    Cells = Named(columns, group.Select(cell => (cell.Column, Edit(cell.Cell)))),
-                    Uncertain = uncertain,
-                }));
+                rows.Add((row, new SavedRowEdit { Key = named, Cells = cells, Uncertain = uncertain }));
             }
         }
 
@@ -66,19 +112,21 @@ public sealed record SavedEdits
 
         for (var index = 0; index < overlay.Drafts.Count; index++)
         {
-            rows.Add((edits.DataRows + index, new SavedRowEdit
+            var row = edits.DataRows + index;
+            if (Whole(row, [.. overlay.Drafts[index].Select((cell, column) => (column, cell))]) is { } cells)
             {
-                Cells = Named(columns, overlay.Drafts[index].Select((cell, column) => (column, Edit(cell)))),
-                Uncertain = uncertain,
-            }));
+                rows.Add((row, new SavedRowEdit { Cells = cells, Uncertain = uncertain }));
+            }
         }
 
-        if (open is not null && Drafted(columns, key, stored, edits, rows, open, uncertain) is { } drafted)
+        if (open is not null && !leftOut.Contains(open.Row) && !taken.Contains(open.Row) && Drafted(columns, key, stored, edits, rows, open, uncertain) is { } drafted)
         {
             rows.Add((open.Row, drafted));
         }
 
-        return rows.Count == 0 ? null : new SavedEdits { Rows = [.. rows.Select(row => row.Edit)] };
+        return rows.Count == 0 && leftOut.Count == 0
+            ? null
+            : new SavedEdits { Rows = [.. rows.Select(row => row.Edit)], RowsLeftOut = leftOut.Count };
     }
 
     // Waiting holds what did not go back; Uncertain says a change that went back may be on the server already.
@@ -163,7 +211,11 @@ public sealed record SavedEdits
             return waiting ?? pending;
         }
 
-        return new SavedEdits { Rows = [.. waiting.Rows ?? [], .. pending.Rows ?? []] };
+        return new SavedEdits
+        {
+            Rows = [.. waiting.Rows ?? [], .. pending.Rows ?? []],
+            RowsLeftOut = waiting.RowsLeftOut + pending.RowsLeftOut,
+        };
     }
 
     // The open editor's text, as its commit would make it: the cell's edit and the row's latest change.
@@ -212,6 +264,21 @@ public sealed record SavedEdits
         }
 
         return named;
+    }
+
+    private static ReadOnlyMemory<byte>? Loaded(TableEdits edits, int row, int column, long length)
+    {
+        try
+        {
+            // A plain null here would convert to empty memory, which is an empty file.
+            return edits.GetBytes(row, column, length) is { } binary && binary.Length == length
+                ? binary.Bytes
+                : (ReadOnlyMemory<byte>?)null;
+        }
+        catch (TableProException)
+        {
+            return null;
+        }
     }
 
     // A copied double the core marks as a float goes back as one, since its text would bind as TEXT where it stood, and
@@ -375,6 +442,8 @@ public sealed record SavedCell
             CellEdit.Float number => new SavedCell { Kind = nameof(CellEdit.Float), Text = number.Value },
             CellEdit.Toggle flag =>
                 new SavedCell { Kind = nameof(CellEdit.Toggle), Text = flag.Value ? "true" : "false" },
+            CellEdit.Bytes binary =>
+                new SavedCell { Kind = nameof(CellEdit.Bytes), Text = Convert.ToBase64String(binary.Value.Span) },
             CellEdit.Null => new SavedCell { Kind = nameof(CellEdit.Null) },
             _ => new SavedCell { Kind = nameof(CellEdit.ServerDefault) },
         };
@@ -385,8 +454,21 @@ public sealed record SavedCell
         nameof(CellEdit.Text) => new CellEdit.Text(Text ?? string.Empty),
         nameof(CellEdit.Float) when Text is not null => new CellEdit.Float(Text),
         nameof(CellEdit.Toggle) when Text is "true" or "false" => new CellEdit.Toggle(Text == "true"),
+        nameof(CellEdit.Bytes) when Text is not null && Decoded(Text) is { } bytes => new CellEdit.Bytes(bytes),
         nameof(CellEdit.Null) => CellEdit.Null.Instance,
         nameof(CellEdit.ServerDefault) => CellEdit.ServerDefault.Instance,
         _ => null,
     };
+
+    private static byte[]? Decoded(string text)
+    {
+        try
+        {
+            return Convert.FromBase64String(text);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
 }
