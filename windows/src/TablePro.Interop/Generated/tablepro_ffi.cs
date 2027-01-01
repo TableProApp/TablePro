@@ -54220,6 +54220,7 @@ class FfiConverterTypeIndexInput: FfiConverterRustBuffer<IndexInput> {
 
 internal record ItemHistoryInfo (
     TeamLibraryItemInfo? Current, 
+    bool UnsentEdit, 
     ItemVersionInfo[] Versions
 ) {
 }
@@ -54230,6 +54231,7 @@ class FfiConverterTypeItemHistoryInfo: FfiConverterRustBuffer<ItemHistoryInfo> {
     public override ItemHistoryInfo Read(BigEndianStream stream) {
         return new ItemHistoryInfo(
             Current: FfiConverterOptionalTypeTeamLibraryItemInfo.INSTANCE.Read(stream),
+            UnsentEdit: FfiConverterBoolean.INSTANCE.Read(stream),
             Versions: FfiConverterSequenceTypeItemVersionInfo.INSTANCE.Read(stream)
         );
     }
@@ -54237,11 +54239,13 @@ class FfiConverterTypeItemHistoryInfo: FfiConverterRustBuffer<ItemHistoryInfo> {
     public override int AllocationSize(ItemHistoryInfo value) {
         return 0
             + FfiConverterOptionalTypeTeamLibraryItemInfo.INSTANCE.AllocationSize(value.Current)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.UnsentEdit)
             + FfiConverterSequenceTypeItemVersionInfo.INSTANCE.AllocationSize(value.Versions);
     }
 
     public override void Write(ItemHistoryInfo value, BigEndianStream stream) {
             FfiConverterOptionalTypeTeamLibraryItemInfo.INSTANCE.Write(value.Current, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.UnsentEdit, stream);
             FfiConverterSequenceTypeItemVersionInfo.INSTANCE.Write(value.Versions, stream);
     }
 }
