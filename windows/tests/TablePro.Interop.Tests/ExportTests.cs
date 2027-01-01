@@ -159,7 +159,7 @@ public sealed class ExportTests
     }
 
     [Fact]
-    public async Task TsvOfAResultWritesTabsNullAndQuotedNewlines()
+    public async Task TsvOfAResultIsCsvWithTabsAndTakesItsOptions()
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         await using var database = await SqliteDatabase.CreateAsync();
@@ -174,7 +174,15 @@ public sealed class ExportTests
 
         Assert.Equal(3, rows);
         Assert.Equal(
-            "id\tname\tnote\n1\tAda\tNULL\n2\tGrace\t\"line one\nline two\"\n3\tZoë 👋\t中文\n",
+            "id\tname\tnote\n1\tAda\t\n2\tGrace\t\"line one\nline two\"\n3\tZoë 👋\t中文\n",
+            await File.ReadAllTextAsync(path, cancellationToken));
+
+        var options = CsvExportOptions.Default with { NullToEmpty = false, HeaderRow = false, LineBreakToSpace = true };
+        await database.Session.ExportRowsAsync(
+            set, 3, ExportFormat.Tsv, options, null, path, cancellationToken: cancellationToken);
+
+        Assert.Equal(
+            "1\tAda\tNULL\n2\tGrace\tline one line two\n3\tZoë 👋\t中文\n",
             await File.ReadAllTextAsync(path, cancellationToken));
     }
 

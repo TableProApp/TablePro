@@ -67,6 +67,8 @@ public sealed class ExportPlan
         _ => throw new ArgumentOutOfRangeException(nameof(format), format, null),
     };
 
+    public static bool TakesCsvOptions(ExportFormat format) => format is ExportFormat.Csv or ExportFormat.Tsv;
+
     // Windows refuses these characters in a file name, and drops a dot or a space at its end.
     private static string FileNameOf(string table, string fallback)
     {

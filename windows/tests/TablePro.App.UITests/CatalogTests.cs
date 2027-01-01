@@ -173,7 +173,7 @@ public sealed partial class ShellTests
 
     [Theory]
     [MemberData(nameof(Themes))]
-    public void AQueryResultExportsAsSqlInsert(string theme)
+    public void AQueryResultExportsAsTsvOrSqlInsert(string theme)
     {
         using var app = AppSession.Launch(theme);
         app.OpenSampleFromHelp();
@@ -189,6 +189,9 @@ public sealed partial class ShellTests
         app.RightClick(CellOf(grid, 0, 1), () => app.TryFindMenuItem("Export results...") is not null);
         Assert.Null(app.TryFindMenuItem("Filter"));
         app.Click(app.FindMenuItem("Export results..."), () => app.TryFind("ExportFormats") is not null);
+        app.Click(app.FindByName("TSV", app.Find("ExportFormats")), () => app.TryFind("ExportCsvDelimiter") is null);
+        Assert.Equal("TSV options", AppSession.TextOf(app.Find("ExportCsvHeader")));
+        app.Screenshot("105-export-result-as-tsv");
         var sqlInsert = app.FindByName("SQL INSERT", app.Find("ExportFormats"));
         app.Click(sqlInsert);
         app.Screenshot("105-export-result-as-sql-insert");

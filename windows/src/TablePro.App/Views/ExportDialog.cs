@@ -43,11 +43,11 @@ internal static class ExportDialog
             content.Children.Add(scopes);
         }
 
-        // The CSV options apply to CSV alone, and each change is kept so the next export starts as this one ended.
+        // CSV and TSV share the options, and each change is kept so the next export starts as this one ended.
         var csv = new CsvPanel(workbench);
         content.Children.Add(csv.Panel);
         void ShowCsv() =>
-            csv.Show(plan.Formats[Math.Max(0, formats.SelectedIndex)] == ExportFormat.Csv);
+            csv.Show(plan.Formats[Math.Max(0, formats.SelectedIndex)]);
         formats.SelectionChanged += (_, _) => ShowCsv();
         ShowCsv();
 
@@ -70,7 +70,8 @@ internal static class ExportDialog
         var path = await PickFileAsync(owner, plan.FileName, format).ConfigureAwait(true);
         return path is null
             ? null
-            : new ExportRequest(format, plan.Scopes[scopeAt], path, format == ExportFormat.Csv ? csv.Read() : null);
+            : new ExportRequest(
+                format, plan.Scopes[scopeAt], path, ExportPlan.TakesCsvOptions(format) ? csv.Read() : null);
     }
 
     public static string FormatName(ExportFormat format) => Strings.Get("ExportFormat_" + format);
@@ -111,6 +112,7 @@ internal static class ExportDialog
     private sealed class CsvPanel
     {
         private readonly Workbench _workbench;
+        private readonly TextBlock _header;
         private readonly CheckBox _nullToEmpty;
         private readonly CheckBox _lineBreakToSpace;
         private readonly CheckBox _headerRow;
@@ -162,14 +164,11 @@ internal static class ExportDialog
             AutomationProperties.SetName(reset, Strings.Get("ExportCsvReset"));
             reset.Click += (_, _) => Reset();
 
+            _header = Named(
+                new TextBlock { Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
+                "ExportCsvHeader");
             Panel = new StackPanel { Spacing = 12 };
-            Panel.Children.Add(Named(
-                new TextBlock
-                {
-                    Text = Strings.Get("ExportCsvHeader"),
-                    Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-                },
-                "ExportCsvHeader"));
+            Panel.Children.Add(_header);
             Panel.Children.Add(_nullToEmpty);
             Panel.Children.Add(_lineBreakToSpace);
             Panel.Children.Add(_headerRow);
@@ -183,8 +182,14 @@ internal static class ExportDialog
 
         public StackPanel Panel { get; }
 
-        public void Show(bool visible) =>
-            Panel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        // A TSV file's delimiter is its tab, so there is none to choose.
+        public void Show(ExportFormat format)
+        {
+            var tabs = format == ExportFormat.Tsv;
+            Panel.Visibility = ExportPlan.TakesCsvOptions(format) ? Visibility.Visible : Visibility.Collapsed;
+            _delimiter.Visibility = tabs ? Visibility.Collapsed : Visibility.Visible;
+            _header.Text = Strings.Get(tabs ? "ExportTsvHeader" : "ExportCsvHeader");
+        }
 
         public CsvExportOptions Read() => new(
             NullToEmpty: _nullToEmpty.IsChecked == true,
@@ -210,6 +215,11 @@ internal static class ExportDialog
         private void Reset()
         {
             var defaults = CsvExportOptions.Default;
+            if (_delimiter.Visibility == Visibility.Collapsed)
+            {
+                defaults = defaults with { Delimiter = Read().Delimiter };
+            }
+
             _workbench.UpdateSettings(settings => settings.WithCsvExport(defaults));
             ShowOptions(defaults);
         }

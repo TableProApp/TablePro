@@ -286,7 +286,7 @@ async fn json_lines_of_a_result_set_holds_one_object_per_line() {
 }
 
 #[tokio::test]
-async fn tsv_of_a_result_set_writes_tabs_and_null_and_quotes_special_values() {
+async fn tsv_of_a_result_set_is_csv_with_tabs() {
     let dir = tempfile::tempdir().unwrap();
     let (_core, session) = fixture(dir.path()).await;
     let set = run(&session, "SELECT id, name, score, note FROM people ORDER BY id")
@@ -302,9 +302,52 @@ async fn tsv_of_a_result_set_writes_tabs_and_null_and_quotes_special_values() {
     assert_eq!(rows, 2);
     assert_eq!(
         text(&path),
-        "id\tname\tscore\tnote\n1\tAda\t1.5\tNULL\n2\t\"Grace, \"\"Amazing\"\"\"\t2.25\t\"line one\nline two\"\n"
+        "id\tname\tscore\tnote\n1\tAda\t1.5\t\n2\t\"Grace, \"\"Amazing\"\"\"\t2.25\t\"line one\nline two\"\n"
     );
     assert_eq!(named(dir.path(), "people."), ["people.tsv"]);
+}
+
+#[tokio::test]
+async fn a_tsv_export_takes_the_csv_options_and_keeps_its_tab() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_core, session) = fixture(dir.path()).await;
+    run(&session, "INSERT INTO people VALUES (3, '=SUM(A1)', NULL, 'a\tb')").await;
+    let path = dir.path().join("people.tsv");
+    let options = CsvExportOptions {
+        null_to_empty: false,
+        line_break_to_space: true,
+        header_row: false,
+        sanitize_formulas: true,
+        delimiter: CsvExportDelimiter::Semicolon,
+        quote: CsvExportQuote::IfNeeded,
+        line_break: CsvExportLineBreak::CrLf,
+        decimal: CsvExportDecimal::Comma,
+    };
+
+    let rows = session
+        .export_table(
+            table("people"),
+            Some(ColumnSort {
+                column: 0,
+                ascending: true,
+            }),
+            None,
+            ExportFormatTag::Tsv,
+            Some(options),
+            spelled(&path),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(rows, 3);
+    assert_eq!(
+        text(&path),
+        "\"1\"\t\"Ada\"\t\"1,5\"\t\"NULL\"\r\n\
+         \"2\"\t\"Grace, \"\"Amazing\"\"\"\t\"2,25\"\t\"line one line two\"\r\n\
+         \"3\"\t\"'=SUM(A1)\"\t\"NULL\"\t\"a\tb\"\r\n"
+    );
 }
 
 #[tokio::test]

@@ -68,4 +68,12 @@ public sealed class ExportPlanTests
     [InlineData("...", "Results")]
     public void ATableNameWindowsRefusesInAFileNameIsMadeSafe(string table, string fileName) =>
         Assert.Equal(fileName, ExportPlan.For(new TableName(null, table), "Results").FileName);
+
+    [Fact]
+    public void CsvAndTsvAloneTakeTheCsvOptions()
+    {
+        Assert.Equal<ExportFormat>(
+            [ExportFormat.Csv, ExportFormat.Tsv],
+            Enum.GetValues<ExportFormat>().Where(ExportPlan.TakesCsvOptions));
+    }
 }

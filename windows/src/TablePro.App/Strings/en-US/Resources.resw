@@ -3297,6 +3297,9 @@ New fingerprint: {2}</value>
   <data name="ExportCsvHeader" xml:space="preserve">
     <value>CSV options</value>
   </data>
+  <data name="ExportTsvHeader" xml:space="preserve">
+    <value>TSV options</value>
+  </data>
   <data name="ExportCsvNullToEmpty" xml:space="preserve">
     <value>Convert NULL to empty</value>
   </data>
