@@ -27,6 +27,12 @@
     <string name="error_tls_required">This server takes only encrypted connections. Choose an encryption mode for the connection.</string>
     <string name="error_tls_handshake">The server ended the encrypted connection before it was set up.</string>
     <string name="error_tls_ca_file">The CA certificate couldn’t be read. Choose it again.</string>
+    <string name="error_iam_sign_in">This connection signs in with AWS or Google Cloud IAM, which this app can’t do yet. Edit it and enter a database password to use one here.</string>
+    <string name="error_mongo_sign_in">This connection’s Auth Mechanism is X.509 or AWS IAM, which this app can’t sign in with yet. In TablePro for macOS, set Auth Mechanism to Default and sign in with a database user.</string>
+    <string name="error_kafka_scram">This connection’s SASL Mechanism is SCRAM, and this app signs in to Kafka with PLAIN only. If the cluster takes PLAIN, choose it as the SASL Mechanism in TablePro for macOS.</string>
+    <string name="error_redis_mode">This connection’s Connection Mode is Sentinel or Cluster, and this app connects to one Redis server at a time. Add a connection with that server’s own host and port.</string>
+    <string name="error_password_needs_tls">A password is only sent to this server over an encrypted connection. Choose one of the required modes under Encryption, or clear the password if the server asks for none.</string>
+    <string name="error_iam_needs_tls">This connection signs in with AWS or Google Cloud IAM on your Mac, which needs encryption. Choose one of the required modes under Encryption.</string>
 
     <string name="error_ssh">The SSH tunnel couldn’t be opened.</string>
     <string name="error_ssh_protocol">The SSH server ended the connection. It may have waited too long for an answer. Try again.</string>
@@ -77,6 +83,7 @@
     <string name="edit_invalid_uuid">Enter a UUID.</string>
     <string name="edit_invalid_json">Enter valid JSON.</string>
     <string name="edit_invalid_date">Enter a date as YYYY-MM-DD.</string>
+    <string name="edit_date_out_of_range">This date is outside the range the column holds.</string>
     <string name="edit_invalid_time">Enter a time as HH:MM:SS.</string>
     <string name="edit_time_out_of_range">This time is outside the range the column holds.</string>
     <string name="edit_invalid_timestamp">Enter a date and time as YYYY-MM-DD HH:MM:SS.</string>

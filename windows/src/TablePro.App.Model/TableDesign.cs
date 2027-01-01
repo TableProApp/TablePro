@@ -711,6 +711,12 @@ public sealed class TableDesign : IDisposable
             return;
         }
 
+        ForgetDraft();
+    }
+
+    // Back to the table as last read, without reading it again.
+    public void ForgetDraft()
+    {
         SaveWaits = false;
         // A new table starts empty, so Discard keeps only the name typed, as on Linux.
         if (!IsNewTable)

@@ -265,6 +265,10 @@ internal sealed class TabManager : IWorkspaceTabsView<TabViewItem>
 
     internal PendingWork Pending() => _tabs.Pending();
 
+    internal bool HasDatabaseChanges => _tabs.HasDatabaseChanges;
+
+    internal Task RestoreAsync(Func<Task> restore, PendingCatalogChanges pending) => _tabs.RestoreAsync(restore, pending);
+
     internal IReadOnlyList<IWorkspaceTab> RunningQueries() => _tabs.RunningQueries();
 
     internal Task<bool> ConfirmCloseAsync(ISet<IWorkspaceTab> confirmed, bool offerSave = true) =>

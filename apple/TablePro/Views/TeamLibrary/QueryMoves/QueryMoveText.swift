@@ -35,9 +35,18 @@ internal enum QueryMoveText {
         return String(format: String(localized: "Move “%1$@” to %2$@?"), item.name, target)
     }
 
-    static func consequence(_ request: QueryMoveRequest, createsKeys: Bool, names: Names) -> String {
-        let text = [who(request, names: names), contents(request), hidden(request)].compactMap { $0 }.joined(separator: " ")
+    static func consequence(_ request: QueryMoveRequest, createsKeys: Bool, leavesVersions: Bool = false, names: Names) -> String {
+        let versions = leavesVersions ? versionsStay(request, names: names) : nil
+        let text = [who(request, names: names), contents(request), hidden(request), versions].compactMap { $0 }.joined(separator: " ")
         return TeamLibraryPublishing.confirmation(text, createsKeys: createsKeys)
+    }
+
+    // Versions are the vault's, so a moved item starts with none (core ADR 0161).
+    private static func versionsStay(_ request: QueryMoveRequest, names: Names) -> String {
+        let format = request.items.count == 1 && request.items.first?.isFolder == false
+            ? String(localized: "Its earlier versions stay in %@.")
+            : String(localized: "Their earlier versions stay in %@.")
+        return String(format: format, names.name(of: request.from))
     }
 
     private static func who(_ request: QueryMoveRequest, names: Names) -> String {

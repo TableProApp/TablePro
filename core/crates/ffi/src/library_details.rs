@@ -112,7 +112,7 @@ pub struct DeviceSettingsRecord {
     // The record's own database where the connection opens the DuckDB file a Mac named; None from the Apple apps.
     #[uniffi(default = None)]
     pub recorded_database: Option<String>,
-    // The record's own server where the connection opens the libSQL one a Mac named; None from the Apple apps.
+    // The record's own server and login where the connection opens the ones a Mac's fields name.
     #[uniffi(default = None)]
     pub recorded_server: Option<RecordedServerRecord>,
     // The engine the record names, where it opens with another engine's driver, kept the same way.
@@ -128,6 +128,11 @@ pub struct RecordedServerRecord {
     pub tls_mode: TlsModeTag,
     // Whether the connection had a tunnel or a proxy as it was read, so a save knows one was turned on or off.
     pub tunnelled: bool,
+    #[uniffi(default = "")]
+    pub username: String,
+    // The record's network options as JSON text, which no form here shows; None when it has none.
+    #[uniffi(default = None)]
+    pub network_options: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -599,6 +604,10 @@ impl From<&DeviceOnly> for DeviceSettingsRecord {
                     port: server.port,
                     tls_mode: server.tls_mode.into(),
                     tunnelled: held.is_tunnelled(),
+                    username: server.username.clone(),
+                    network_options: (!server.options.is_default())
+                        .then(|| serde_json::to_string(&server.options).ok())
+                        .flatten(),
                 }
             }),
             recorded_type: device.recorded_type.clone(),

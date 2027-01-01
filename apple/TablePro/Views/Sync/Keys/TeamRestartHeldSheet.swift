@@ -64,7 +64,7 @@ internal struct TeamRestartHeldSheet: View {
         .messageAlert(isPresented: $showsMismatch) {
             let content = AlertContent(
                 title: String(localized: "Don't Use the New Team Key"),
-                message: TeamKeysPresentation.mismatchText,
+                message: TeamKeysPresentation.mismatchText(),
                 kind: .acknowledge(String(localized: "Close"))
             )
             return .answered(content) { _ in dismiss() }

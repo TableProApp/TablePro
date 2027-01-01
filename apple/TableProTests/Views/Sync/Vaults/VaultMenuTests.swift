@@ -45,6 +45,16 @@ struct VaultMenuTests {
         #expect(item.isHidden)
     }
 
+    @Test("File > Show History is there and hidden until a vault may keep versions")
+    func historyHiddenWhileDark() throws {
+        let file = try #require(FileMenuBuilder.build(keyboard: KeyboardSettings()).submenu)
+        let item = try #require(file.items.first { $0.identifier == ItemHistoryMenuGroup.identifier })
+        #expect(item.isHidden)
+
+        ItemHistoryMenuGroup.apply(isShown: true, in: file)
+        #expect(!item.isHidden)
+    }
+
     @Test("It lists each vault's settings, and New Vault can't be picked where none can be made")
     func lists() async throws {
         let two = try await vaults([TeamVaultFixtures.first(), TeamVaultFixtures.production()], canMake: false)

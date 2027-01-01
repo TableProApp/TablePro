@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
-use tablepro_storage::{AwsTargetKind, TunnelCommand, TunnelCommandMethod};
+use tablepro_core::TlsMode;
+use tablepro_storage::{AwsTargetKind, EngineNames, TunnelCommand, TunnelCommandMethod};
 use uuid::Uuid;
 
 use super::{DriverNames, team_bundle, team_connection, team_copy_reads};
@@ -429,7 +430,7 @@ fn a_team_copy_of_a_plain_libsql_server_behind_a_tunnel_opens_plain_and_goes_bac
         ),
         ("libsql", "db.example.com", 8080, tablepro_core::TlsMode::Disable)
     );
-    saved.settle_libsql_server();
+    saved.settle_recorded_server(EngineNames::Core);
 
     assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle);
 }
@@ -448,6 +449,29 @@ fn a_switched_off_tunnel_and_disabled_tls_are_left_out() {
 
     assert!(bundle.get("sshConfig").is_none());
     assert!(bundle.get("sslConfig").is_none());
+}
+
+#[test]
+fn a_team_copy_opens_with_the_mac_s_own_tls_and_goes_back_out_unchanged() {
+    for (kind, fields, mode) in [
+        ("MongoDB", json!({"mongoUseSrv": "true"}), TlsMode::Require),
+        ("Kafka", json!({"kafkaSecurityProtocol": "SSL"}), TlsMode::VerifyFull),
+        ("etcd", json!({"etcdTlsMode": "VerifyIdentity"}), TlsMode::VerifyFull),
+        (
+            "Elasticsearch",
+            json!({"esHosts": "https://db.example.com:9200"}),
+            TlsMode::VerifyFull,
+        ),
+    ] {
+        let bundle = json!({"name": "Shop", "host": "db.example.com", "port": 9200, "database": "", "username": "app",
+            "type": kind, "additionalFields": fields});
+
+        let mut saved = team_connection(id(), &bundle, DriverNames::Core);
+        assert_eq!(saved.tls.mode, mode, "{kind}");
+        saved.settle_recorded_server(EngineNames::Core);
+
+        assert_eq!(team_bundle(&saved, None, DriverNames::Core), bundle, "{kind}");
+    }
 }
 
 // The pointer of each member of `value`, as an approval names it: into an object, and a list whole.
@@ -538,5 +562,31 @@ fn a_tunnel_preset_a_hop_and_a_driver_s_setting_are_read() {
         ("/additionalFields/connectTimeoutSeconds", json!("30")),
     ] {
         assert!(team_copy_reads(pointer, &value), "{pointer}");
+    }
+}
+
+#[test]
+fn a_field_that_decides_the_server_the_tls_or_the_login_is_read() {
+    for (name, value) in [
+        ("mongoUseSrv", "true"),
+        ("mongoHosts", "a:27017,b:27018"),
+        ("mongoAuthSource", "users"),
+        ("mongoReplicaSet", "rs0"),
+        ("mongoAuthMechanism", "MONGODB-AWS"),
+        ("kafkaSecurityProtocol", "SASL_SSL"),
+        ("kafkaSaslMechanism", "PLAIN"),
+        ("kafkaBootstrapServers", "broker:9092"),
+        ("etcdTlsMode", "Required"),
+        ("esHosts", "https://db.example.com:9200"),
+        ("esAuthMethod", "apiKey"),
+        ("awsAuth", "profile"),
+        ("redisMode", "cluster"),
+        ("redisClusterHosts", "n1.internal:7000"),
+        ("trinoAuthMethod", "jwt"),
+    ] {
+        assert!(
+            team_copy_reads(&format!("/additionalFields/{name}"), &json!(value)),
+            "{name}"
+        );
     }
 }

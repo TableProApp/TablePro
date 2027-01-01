@@ -15,6 +15,14 @@ import Testing
 struct TableTabRenderCostTests {
     private final class Flags {}
 
+    // CI logs only an issue's first line, which has an error's text and not an expectation's comment.
+    private struct CutTooSmall: Error, CustomStringConvertible {
+        let new: Double
+        let old: Double
+
+        var description: String { "A selection pass took \(new) ms with tableTab and \(old) ms with the whole tree" }
+    }
+
     private let contentToken = TableTabContentToken(
         tabId: UUID(),
         content: .grid,
@@ -83,19 +91,18 @@ struct TableTabRenderCostTests {
             + Double(info.user_time.microseconds + info.system_time.microseconds) / 1_000
     }
 
-    private func selectionPassCost(_ make: (Int) -> EditorAreaContent, flags: Flags, area: EditorAreaController) -> Double {
+    private func lay(out area: EditorAreaController) {
+        area.root.view.frame = NSRect(x: 0, y: 0, width: 1_200, height: 800)
+        area.root.view.layoutSubtreeIfNeeded()
+    }
+
+    private func passCost(_ content: EditorAreaContent, flags: Flags, area: EditorAreaController) -> Double {
         let root = area.root.view
-        root.frame = NSRect(x: 0, y: 0, width: 1_200, height: 800)
+        let start = Self.mainThreadCPUMilliseconds()
+        area.apply(input(content, flags))
         root.layoutSubtreeIfNeeded()
-        var costs: [Double] = []
-        for selected in 1...5 {
-            let start = Self.mainThreadCPUMilliseconds()
-            area.apply(input(make(selected), flags))
-            root.layoutSubtreeIfNeeded()
-            root.displayIfNeeded()
-            costs.append(Self.mainThreadCPUMilliseconds() - start)
-        }
-        return costs.sorted()[2]
+        root.displayIfNeeded()
+        return Self.mainThreadCPUMilliseconds() - start
     }
 
     @Test("A selection pass costs the main thread less than the whole-tree reassign, same content")
@@ -105,15 +112,25 @@ struct TableTabRenderCostTests {
         let oldFlags = Flags()
         let oldArea = EditorAreaController(input: input(wholeTree(0, content: content), oldFlags))
         defer { oldArea.teardown() }
-        let old = selectionPassCost({ wholeTree($0, content: content) }, flags: oldFlags, area: oldArea)
+        lay(out: oldArea)
 
         let newFlags = Flags()
         let newArea = EditorAreaController(input: input(tableTab(0, content: content), newFlags))
         defer { newArea.teardown() }
-        let new = selectionPassCost({ tableTab($0, content: content) }, flags: newFlags, area: newArea)
+        lay(out: newArea)
+
+        // One of each in turn, and the lowest of each: a burst on the runner only adds, and hits both sides.
+        var old = Double.infinity
+        var new = Double.infinity
+        for selected in 1...40 {
+            old = min(old, passCost(wholeTree(selected, content: content), flags: oldFlags, area: oldArea))
+            new = min(new, passCost(tableTab(selected, content: content), flags: newFlags, area: newArea))
+        }
 
         // Measured ~0.4 ms vs ~2.0 ms on an M4 Pro with this stand-in content; the real grid is heavier, so the
         // real cut is larger. Both sides move together on a slow runner, so the bound is a ratio, not an absolute.
-        #expect(new < old / 2, "selection pass: tableTab \(new) ms, whole-tree \(old) ms")
+        if new >= old / 2 {
+            Issue.record(CutTooSmall(new: new, old: old))
+        }
     }
 }

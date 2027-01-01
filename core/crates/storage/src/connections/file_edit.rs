@@ -80,6 +80,7 @@ impl SavedConnection {
         if edited.gives_access_on_ssh_host() && !self.gives_access_on_ssh_host() {
             edited.set_allows_file_access(false);
         }
+        edited.refuse_iam_without_tls()?;
         Ok(edited)
     }
 }

@@ -64,6 +64,9 @@ public sealed record DatabaseEngine(
     // Whether a key, held as the connection's password, opens and makes encrypted files.
     public bool OpensEncryptedFiles { get; init; }
 
+    // Whether the engine copies a database to a file and restores from one.
+    public bool BacksUpToFile { get; init; }
+
     // Whether a connect is refused until a database is named.
     public bool DatabaseRequired { get; init; }
 

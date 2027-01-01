@@ -298,7 +298,10 @@ impl Session {
     /// What to tell the user about how the current connection opened, which
     /// a reconnect finds out again. Empty once the session shut down.
     pub fn warnings(&self) -> Vec<ConnectionWarning> {
-        self.link.lease().map(|lease| lease.warnings()).unwrap_or_default()
+        self.link
+            .lease()
+            .map(|lease| self.origin.request.warnings(&*lease))
+            .unwrap_or_default()
     }
 
     // The database the current connection opened where its driver picked one the request left out, which a reconnect
@@ -1407,6 +1410,22 @@ mod tests {
         assert_eq!(session.reachability(), ReachabilityTarget::Local);
         assert_eq!(*session.link_changes().borrow(), LinkGeneration::FIRST);
         assert_eq!(session.metadata().name, "Fake");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_session_says_that_its_record_s_preferred_opened_without_tls() {
+        for tls_not_used in [true, false] {
+            let request = ConnectRequest {
+                tls_not_used,
+                ..FakeConnector::request().unwrap()
+            };
+            let (session, _, _) = start_request(request, Ok(()), []);
+
+            assert_eq!(
+                session.warnings().contains(&ConnectionWarning::TlsNotUsed),
+                tls_not_used
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]

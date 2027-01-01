@@ -98,7 +98,7 @@ impl LoginPlan {
     /// The configuration of a login to `host`, which names the server for
     /// the certificate check and the Kerberos SPN; the socket itself
     /// comes from the transport.
-    pub(crate) fn config(&self, host: &str, port: u16) -> Config {
+    pub(crate) fn config(&self, host: &str, port: u16) -> Result<Config, DriverError> {
         let mut config = Config::new();
         config.host(server_host(host));
         config.port(port);
@@ -118,8 +118,8 @@ impl LoginPlan {
         // fails the whole read and the error drops the connection; a lossy
         // decode reads it as U+FFFD, which a stored U+FFFD also reads as.
         config.undecodable_strings_as_bytes(true);
-        self.tls.apply(&mut config);
-        config
+        self.tls.apply(&mut config)?;
+        Ok(config)
     }
 
     fn auth_method(&self) -> AuthMethod {
@@ -259,7 +259,7 @@ where
     let mut port = transport.service_endpoint().port();
     let mut rerouted = false;
     loop {
-        match attempt(plan.config(&host, port), transport.clone()).await {
+        match attempt(plan.config(&host, port)?, transport.clone()).await {
             Ok(connected) => return Ok(connected),
             Err(Attempted::Failed(error)) => return Err(error),
             Err(Attempted::Routed {
@@ -583,7 +583,7 @@ mod tests {
     #[test]
     fn command_timeout_disabled() {
         let (plan, _, _) = plan("db.example");
-        let config = plan.config("db.example", 1433);
+        let config = plan.config("db.example", 1433).unwrap();
 
         assert_eq!(config.get_command_timeout(), None);
         assert_eq!(
@@ -595,7 +595,7 @@ mod tests {
     #[test]
     fn text_its_encoding_rejects_still_reads() {
         let (plan, _, _) = plan("db.example");
-        let config = plan.config("db.example", 1433);
+        let config = plan.config("db.example", 1433).unwrap();
 
         assert!(config.get_undecodable_strings_as_bytes());
         assert!(!config.get_lossy_codepage_decoding());
@@ -606,7 +606,7 @@ mod tests {
     fn the_local_shorthand_names_localhost() {
         let (plan, _, _) = plan("db.example");
 
-        assert_eq!(plan.config(".", 1433).get_addr(), "localhost:1433");
+        assert_eq!(plan.config(".", 1433).unwrap().get_addr(), "localhost:1433");
     }
 
     #[test]
@@ -615,7 +615,7 @@ mod tests {
         target.database = Some(String::new());
         let plan = LoginPlan::new(&target, &LivenessPolicy::DESKTOP).unwrap();
 
-        assert!(format!("{:?}", plan.config("db.example", 1433)).contains("database: None"));
+        assert!(format!("{:?}", plan.config("db.example", 1433).unwrap()).contains("database: None"));
     }
 
     #[cfg(not(any(all(unix, feature = "kerberos"), windows)))]
@@ -638,7 +638,7 @@ mod tests {
         let plan = LoginPlan::new(&target, &LivenessPolicy::DESKTOP).unwrap();
 
         assert!(plan.integrated());
-        assert!(format!("{:?}", plan.config("db.example", 1433)).contains("auth: Integrated"));
+        assert!(format!("{:?}", plan.config("db.example", 1433).unwrap()).contains("auth: Integrated"));
     }
 
     #[cfg(windows)]

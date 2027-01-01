@@ -51,6 +51,8 @@ A document write is one `_doc`, `_update`, `_delete` or `_bulk` request; there a
 
 ## Trust
 
+A connection a Mac made names its nodes in `esHosts`, where an `https://` entry turns TLS on, and its login in `esAuthMethod` ([core ADR 0168](../decisions/0168-a-connection-opens-by-the-fields-the-mac-reads.md)).
+
 TLS modes are Disable, Require and Verify Full, with a CA file and a client certificate. A self-managed cluster commonly serves HTTP in the clear on 9200, so no port forces TLS by itself and the default mode is Disable. The certificate is checked against `tls_server_name()` on every route, direct or forwarded.
 
 ## Server codes

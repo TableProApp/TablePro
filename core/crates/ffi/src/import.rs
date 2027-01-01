@@ -387,7 +387,7 @@ fn plan_file(
     let first_line = if options.has_header { 2 } else { 1 };
     let mut rows: Vec<Vec<CellInput>> = Vec::with_capacity(sheet.rows.len());
     for (index, row) in sheet.rows.into_iter().enumerate() {
-        match row_to_cells(&row, &mapping, columns, options, first_line + index) {
+        match row_to_cells(&row, &mapping, columns, options, first_line + index, dialect) {
             Ok(cells) => rows.push(cells),
             Err(error) => return Ok(Err(CsvRowFault::from(error))),
         }
