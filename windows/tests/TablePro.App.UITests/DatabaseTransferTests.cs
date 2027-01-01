@@ -74,4 +74,29 @@ public sealed partial class ShellTests
         app.Click(app.Find("DatabaseMenu"), () => app.TryFind(item) is { IsEnabled: true });
         app.Click(app.Find(item), landed);
     }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void AFileDatabaseOffersBackUpAndRestoreInTheDatabaseMenu(string theme)
+    {
+        using var app = AppSession.Launch(theme);
+        app.OpenSampleFromHelp();
+        app.FindByName("Genre", app.Find("ObjectTree"));
+
+        OpenDatabaseMenuItem(app, "MenuBackUpDatabase", () => FileDialog(app) is not null);
+        var save = FileDialog(app) ?? throw new InvalidOperationException("The backup Save As dialog did not appear.");
+        save.SetForeground();
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Assert.True(
+            Retry.WhileFalse(() => FileDialog(app) is null, AppSession.Wait, throwOnTimeout: false).Success,
+            "The backup Save As dialog stayed open.");
+
+        OpenDatabaseMenuItem(app, "MenuRestoreDatabase", () => FileDialog(app) is not null);
+        var open = FileDialog(app) ?? throw new InvalidOperationException("The restore Open dialog did not appear.");
+        open.SetForeground();
+        Keyboard.Type(VirtualKeyShort.ESCAPE);
+        Assert.True(
+            Retry.WhileFalse(() => FileDialog(app) is null, AppSession.Wait, throwOnTimeout: false).Success,
+            "The restore Open dialog stayed open.");
+    }
 }

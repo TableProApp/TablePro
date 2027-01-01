@@ -10,6 +10,10 @@ internal interface IObjectCommands
 
     SqlTransfer Transfer { get; }
 
+    bool CanBackUpDatabase { get; }
+
+    bool CanRestoreDatabase { get; }
+
     // An export, an import, a catalog change or a save of the waiting ones runs now.
     bool IsBusy { get; }
 
@@ -53,4 +57,8 @@ internal interface IObjectCommands
     Task ExportDatabaseAsync(string? schema, string? database);
 
     Task ImportSqlFileAsync(string? database);
+
+    Task BackUpDatabaseAsync();
+
+    Task RestoreDatabaseAsync();
 }

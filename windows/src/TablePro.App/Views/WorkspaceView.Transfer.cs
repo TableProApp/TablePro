@@ -18,6 +18,130 @@ public sealed partial class WorkspaceView
 
     public bool CanImportSqlFile => Transfer.Imports;
 
+    private DatabaseEngine? SessionEngine => _session is { } session ? _workbench.Engine(session.EngineId) : null;
+
+    private bool BacksUpToFile => SessionEngine is { BacksUpToFile: true };
+
+    public bool CanBackUpDatabase => _session is not null && !_activity.IsBusy && BacksUpToFile;
+
+    public bool CanRestoreDatabase =>
+        _session is { IsReadOnly: false } session
+        && session.SafeMode != SafeMode.ReadOnly
+        && !_activity.IsBusy
+        && BacksUpToFile;
+
+    public async Task BackUpDatabaseAsync()
+    {
+        if (_session is not { } session || !CanBackUpDatabase || SessionEngine is not { } engine || WindowDialogs.IsOpen(XamlRoot))
+        {
+            return;
+        }
+
+        var suggested = FileBackupPlan.FileName(
+            session.FilePath,
+            session.Name,
+            engine,
+            DateOnly.FromDateTime(DateTime.Now),
+            Strings.Get("DumpFileFallback"));
+        if (await PickBackupSavePathAsync(suggested, engine).ConfigureAwait(true) is not { } path
+            || !Holds(session)
+            || _activity.TryBegin() is not { } run)
+        {
+            return;
+        }
+
+        using var backingUp = run;
+        var name = Path.GetFileName(path);
+        Activity.ShowRunning(Strings.Format("BackupRunning", name));
+        try
+        {
+            await session.BackUpFileAsync(path, backingUp.Token).ConfigureAwait(true);
+            Activity.ShowEnded(InfoBarSeverity.Success, Strings.Format("BackupDone", name));
+        }
+        catch (OperationCanceledException)
+        {
+            Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("BackupStopped"));
+        }
+        catch (TableProException exception)
+        {
+            var message = FileBackupPlan.BackupErrorKey(exception.Error, path) is { } key
+                ? Strings.Format(key, path)
+                : Strings.Error(exception.Error);
+            Activity.ShowEnded(InfoBarSeverity.Error, message);
+        }
+        catch (ObjectDisposedException)
+        {
+            Activity.Close();
+        }
+    }
+
+    public async Task RestoreDatabaseAsync()
+    {
+        if (_session is not { } session || !CanRestoreDatabase || SessionEngine is not { } engine || WindowDialogs.IsOpen(XamlRoot))
+        {
+            return;
+        }
+
+        if (await PickBackupOpenPathAsync(engine).ConfigureAwait(true) is not { } path
+            || !Holds(session)
+            || !CanRestoreDatabase)
+        {
+            return;
+        }
+
+        var fileName = Path.GetFileName(path);
+        if (!await ConfirmRestoreAsync(session.Name, fileName).ConfigureAwait(true)
+            || !Holds(session)
+            || !CanRestoreDatabase
+            || _activity.TryBegin() is not { } run)
+        {
+            return;
+        }
+
+        bool restored;
+        using (var restoring = run)
+        {
+            Activity.ShowRunning(Strings.Format("RestoreRunning", fileName));
+            try
+            {
+                await session.RestoreFromFileAsync(path, restoring.Token).ConfigureAwait(true);
+                Activity.ShowEnded(InfoBarSeverity.Success, Strings.Format("RestoreDone", fileName));
+                restored = true;
+            }
+            catch (OperationCanceledException)
+            {
+                Activity.ShowEnded(InfoBarSeverity.Informational, Strings.Get("RestoreStopped"));
+                restored = false;
+            }
+            catch (TableProException exception)
+            {
+                var message = FileBackupPlan.RestoreErrorKey(exception.Error, path) is { } key
+                    ? Strings.Format(key, path)
+                    : Strings.Error(exception.Error);
+                Activity.ShowEnded(InfoBarSeverity.Error, message);
+                restored = false;
+            }
+            catch (ObjectDisposedException)
+            {
+                Activity.Close();
+                restored = false;
+            }
+        }
+
+        if (restored && Holds(session))
+        {
+            await RefreshAsync().ConfigureAwait(true);
+            foreach (var view in TableViews())
+            {
+                if (_tabManager.FindByContent(view) is not null)
+                {
+                    await view.ForgetCatalogAsync().ConfigureAwait(true);
+                    await view.RefreshRowsAsync().ConfigureAwait(true);
+                }
+            }
+        }
+    }
+
     // schema picks one schema where the database's schemas are its own; database names a database where the server's
     // databases are the catalog's schemas. Neither: the database the window shows.
     public async Task ExportDatabaseAsync(string? schema = null, string? database = null)
@@ -181,5 +305,79 @@ public sealed partial class WorkspaceView
 
         var result = await picker.PickSingleFileAsync();
         return result?.Path;
+    }
+
+    private async Task<string?> PickBackupSavePathAsync(string suggestedFileName, DatabaseEngine engine)
+    {
+        if (XamlRoot is not { } root)
+        {
+            return null;
+        }
+
+        var defaultExt = FileBackupPlan.DefaultExtension(engine);
+        var extensions = FileBackupPlan.Extensions(engine);
+        var picker = new FileSavePicker(root.ContentIslandEnvironment.AppWindowId)
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            SuggestedFileName = suggestedFileName,
+        };
+        if (defaultExt is not null)
+        {
+            picker.DefaultFileExtension = defaultExt;
+        }
+
+        if (extensions.Count > 0)
+        {
+            picker.FileTypeChoices.Add(Strings.Get("BackupFileType"), [.. extensions]);
+        }
+
+        var result = await picker.PickSaveFileAsync();
+        return result?.Path;
+    }
+
+    private async Task<string?> PickBackupOpenPathAsync(DatabaseEngine engine)
+    {
+        if (XamlRoot is not { } root)
+        {
+            return null;
+        }
+
+        var picker = new FileOpenPicker(root.ContentIslandEnvironment.AppWindowId)
+        {
+            SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+        };
+        var extensions = FileBackupPlan.Extensions(engine);
+        if (extensions.Count > 0)
+        {
+            foreach (var extension in extensions)
+            {
+                picker.FileTypeFilter.Add(extension);
+            }
+        }
+        else
+        {
+            picker.FileTypeFilter.Add("*");
+        }
+
+        var result = await picker.PickSingleFileAsync();
+        return result?.Path;
+    }
+
+    private async Task<bool> ConfirmRestoreAsync(string databaseName, string fileName)
+    {
+        var dialog = new ContentDialog
+        {
+            RequestedTheme = ActualTheme,
+            Title = Strings.Get("RestoreConfirmTitle"),
+            Content = new TextBlock
+            {
+                Text = Strings.Format("RestoreConfirmBody", databaseName, fileName),
+                TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap,
+            },
+            PrimaryButtonText = Strings.Get("RestoreConfirmAction"),
+            CloseButtonText = Strings.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await WindowDialogs.ShowAsync(dialog, this).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 }
