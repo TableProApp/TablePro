@@ -370,16 +370,18 @@ public sealed class VaultPageModel
         return true;
     });
 
-    public Task<bool> CreateKeyAsync() =>
-        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId, Owner));
+    public Task<bool> CreateKeyAsync() => CreateKeyAsync(Owner);
+
+    private Task<bool> CreateKeyAsync(VaultPerson? owner) =>
+        PerformAsync(VaultWork.CreatingKey, null, calls => calls.RequestVaultKeyAsync(VaultId, owner));
 
     // The note's CompareWords dialog calls this once the words match, and no other dialog does: only the note says who owns
-    // the vault (core ADR 0160).
+    // the vault (core ADR 0160). It passes whom the note named, since the list may name another Owner by now.
     public Task<bool> WordsMatchedAsync(string account) => Key switch
     {
-        VaultKey.Starting { Wait: VaultKeyWait.CompareOwner compare } when compare.Owner.Account == account => CreateKeyAsync(),
-        VaultKey.Starting { Wait: VaultKeyWait.OwnerKeysChanged changed } when changed.Owner.Account == account => CreateKeyAsync(),
-        VaultKey.Starting { Wait: VaultKeyWait.OwnerWordsDiffer differ } when differ.Owner.Account == account => CreateKeyAsync(),
+        VaultKey.Starting { Wait: VaultKeyWait.CompareOwner compare } when compare.Owner.Account == account => CreateKeyAsync(compare.Owner),
+        VaultKey.Starting { Wait: VaultKeyWait.OwnerKeysChanged changed } when changed.Owner.Account == account => CreateKeyAsync(changed.Owner),
+        VaultKey.Starting { Wait: VaultKeyWait.OwnerWordsDiffer differ } when differ.Owner.Account == account => CreateKeyAsync(differ.Owner),
         _ => Task.FromResult(false),
     };
 

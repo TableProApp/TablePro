@@ -424,6 +424,27 @@ struct VaultPageModelTests {
         #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
     }
 
+    @Test("The key is asked for with the Owner from the note, whoever the list names once the words match")
+    func asksWithTheOwnerOfTheNote() async {
+        let fixture = Fixture()
+        fixture.service.update { $0.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.mina)) }
+        await fixture.model.load()
+        fixture.model.noteComparison(of: "mina")
+
+        let people = [TeamVaultFixtures.member(TeamVaultFixtures.bo, .owner), TeamVaultFixtures.member(TeamVaultFixtures.you, .admin)]
+        fixture.service.update { state in
+            state.lists[TeamVaultFixtures.team.id] = TeamVaultFixtures.list(
+                [TeamVaultFixtures.first(), TeamVaultFixtures.production(people: people)]
+            )
+            state.key = .starting(wait: .compareOwner(owner: TeamVaultFixtures.bo))
+        }
+        await fixture.model.load()
+        #expect(fixture.model.owner == TeamVaultFixtures.bo)
+
+        await fixture.model.wordsMatched("mina")
+        #expect(fixture.service.calls == [.requestKey(vault: TeamVaultFixtures.vault, owner: TeamVaultFixtures.mina)])
+    }
+
     @Test("New keys the vault's key hangs on are compared, never only accepted, and that holds for this person alone")
     func mustCompare() async {
         let fixture = Fixture()

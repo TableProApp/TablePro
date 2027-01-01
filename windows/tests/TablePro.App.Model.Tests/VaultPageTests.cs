@@ -315,6 +315,21 @@ public sealed class VaultPageTests
     }
 
     [Fact]
+    public async Task TheKeyIsAskedForWithTheOwnerOfTheNoteWhoeverTheListNames()
+    {
+        _calls.VaultKey = new VaultKey.Starting(new VaultKeyWait.CompareOwner(Ana));
+        var vault = Vault();
+        var page = await OpenAsync(vault);
+
+        _calls.Vaults = List(vault with { People = [Member(Ben, TeamRole.Owner), Member(Me, TeamRole.Admin)] });
+        await page.LoadAsync();
+        Assert.Equal(Ben, page.Owner);
+
+        Assert.True(await page.WordsMatchedAsync("ana"));
+        Assert.Equal([$"request-key {Shop} Ana"], Changes);
+    }
+
+    [Fact]
     public async Task NewKeysTheVaultHangsOnAreComparedAndNeverOnlyAccepted()
     {
         _calls.VaultKey = new VaultKey.KeysChanged(Ana);
