@@ -109,6 +109,11 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
     public async void Load()
     {
         ListSources();
+        await ReadTargetAsync().ConfigureAwait(true);
+    }
+
+    private async Task ReadTargetAsync()
+    {
         _targetSchemas = await ReadSchemasAsync(_share).ConfigureAwait(true);
         if (_targetSchemas is null || _closed.IsCancellationRequested)
         {
@@ -185,8 +190,20 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
     private static string Described(string name, DatabaseSession session) =>
         CompareText.Server(session.Server) is { Length: > 0 } server ? $"{name} ({server})" : name;
 
-    // Opening the list asks again, as a connection may have opened since.
-    private void OnSourcesOpened(object? sender, object e) => ListSources();
+    // Opening the list asks again: a connection may have opened since, and a list of schemas that failed gets another go.
+    private async void OnSourcesOpened(object? sender, object e)
+    {
+        ListSources();
+        if (_targetSchemas is null)
+        {
+            await ReadTargetAsync().ConfigureAwait(true);
+        }
+
+        if (_source is { } source && _sourceSchemas is null)
+        {
+            await ReadSourceAsync(source).ConfigureAwait(true);
+        }
+    }
 
     private void ListSources()
     {
@@ -242,6 +259,11 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         _sourceSchemas = null;
         Fill(SourceSchemaBox, [], null);
         Forget();
+        await ReadSourceAsync(source).ConfigureAwait(true);
+    }
+
+    private async Task ReadSourceAsync(CompareSource source)
+    {
         var schemas = await ReadSchemasAsync(source.Share).ConfigureAwait(true);
         if (schemas is null || !ReferenceEquals(_source, source) || _closed.IsCancellationRequested)
         {
