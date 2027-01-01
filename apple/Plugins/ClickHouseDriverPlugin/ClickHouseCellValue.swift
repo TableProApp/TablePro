@@ -11,6 +11,8 @@ nonisolated enum ClickHouseCellValue {
     struct Misfit: Error, Equatable {
         let value: String
         let typeName: String
+
+        var shownValue: String { String(value.prefix(100)) }
     }
 
     indirect enum Item {
