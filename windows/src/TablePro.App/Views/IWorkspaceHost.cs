@@ -43,6 +43,9 @@ internal interface IWorkspaceHost
     // The open connections of every window, each session once.
     IReadOnlyList<CompareSource> CompareSources();
 
+    // A connection opened or closed, so the lists made of them are out of date.
+    void OpenSessionsChanged();
+
     // Every window's workspace on this session, whose query tabs number as one strip, as macOS numbers a connection's.
     IEnumerable<WorkspaceView> WorkspacesOf(DatabaseSession session);
 }

@@ -11,6 +11,9 @@ public interface ICompareTabView
     void ShowStopped();
 
     void ShowFailure(CoreError failure);
+
+    // The source's connection closed before it was read.
+    void ShowSourceClosed();
 }
 
 // The tables of another open connection against this one's. It only reads: the script opens in an editor tab.
@@ -124,6 +127,14 @@ public sealed class CompareTab : IWorkspaceTab
             {
                 SetRunning(false);
                 _view.ShowStopped();
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+            if (IsCurrent(read))
+            {
+                SetRunning(false);
+                _view.ShowSourceClosed();
             }
         }
         catch (TableProException exception)

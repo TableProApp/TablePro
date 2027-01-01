@@ -4,7 +4,7 @@ namespace TablePro.App.Model.Tests;
 
 public sealed class CompareTabTests
 {
-    private static readonly SchemaComparison Nothing = new([], [], [], string.Empty, HasChanges: false, RequiresConfirmation: false);
+    private static readonly SchemaComparison Nothing = new([], [], [], string.Empty, ScriptUndoesItself: false, HasChanges: false, RequiresConfirmation: false);
 
     private readonly FakeCompareView _view = new();
     private readonly CompareTab _tab;
@@ -66,6 +66,16 @@ public sealed class CompareTabTests
     }
 
     [Fact]
+    public async Task ASourceThatClosedIsSaidAndNotThrown()
+    {
+        await _tab.CompareAsync(_ => throw new ObjectDisposedException("session"));
+
+        Assert.Equal<string>(["reading", "source closed"], _view.Shown);
+        Assert.False(_tab.IsRunning);
+        Assert.Null(_tab.Comparison);
+    }
+
+    [Fact]
     public async Task AClosedTabShowsNothingMore()
     {
         var comparing = _tab.CompareAsync(Forever);
@@ -101,5 +111,7 @@ public sealed class CompareTabTests
         public void ShowStopped() => Shown.Add("stopped");
 
         public void ShowFailure(CoreError failure) => Shown.Add($"failed {failure.Code}");
+
+        public void ShowSourceClosed() => Shown.Add("source closed");
     }
 }

@@ -98,7 +98,7 @@ pub use column_visibility::ColumnVisibility;
 pub use database_choices::{DatabaseChoices, DatabaseDefaults};
 pub use database_draft::{CatalogOption, DatabaseDraft, DropDatabaseOptions, KeyspaceReplication};
 pub use ddl_capabilities::DdlCapabilities;
-pub use ddl_dialect::DdlDialect;
+pub use ddl_dialect::{DdlDialect, ScriptGuard};
 pub use ddl_operation::DdlOperation;
 pub use ddl_plan::DdlPlan;
 pub use ddl_precondition::DdlPrecondition;

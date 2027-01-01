@@ -17,8 +17,8 @@ use tablepro_core::ddl::ddl_sql::{column_list, default_sql, index_keys_sql, pare
 use tablepro_core::ddl::{
     BuildDdlError, CatalogCapabilities, ColumnCapabilities, ColumnDefinition, DdlCapabilities, DdlDialect,
     DdlOperation, DdlPlan, DdlPrecondition, DraftColumn, DropTableOptions, GeneratedStorage, MaintenanceInfo,
-    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, TableChanges, TableDefinition,
-    TableDraft, TruncateTableOptions, refuse_options,
+    MaintenanceOptions, MaintenanceTarget, Permission, RefusalReason, SchemaObjectKind, ScriptGuard, TableChanges,
+    TableDefinition, TableDraft, TruncateTableOptions, refuse_options,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::{IndexInfo, TableRef};
@@ -78,6 +78,14 @@ impl DdlDialect for SqliteDialect {
 
     fn sql_dialect(&self) -> &dyn SqlDialect {
         self
+    }
+
+    fn script_guard(&self) -> ScriptGuard {
+        // D1 keeps the foreign keys on whatever a PRAGMA says.
+        match self.host() {
+            SqliteHost::D1 => ScriptGuard::None,
+            SqliteHost::Library | SqliteHost::LibSqlServer => ScriptGuard::ForeignKeysOff,
+        }
     }
 
     /// On D1 and without a readable CREATE TABLE no rebuild runs, so no foreign key

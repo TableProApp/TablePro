@@ -67,8 +67,9 @@ internal static class CompareText
     public static string Summary(CompareSummary summary, SchemaComparison comparison) => Strings.Sentences(
         summary.Dropped > 0 ? Strings.Plural("CompareDrops", summary.Dropped, summary.Dropped) : null,
         summary.LosesData ? Strings.Get("CompareLosesData") : null,
-        comparison.Script.Length > 0 && comparison.ScriptUndoesItself ? Strings.Get("CompareUndoesItself") : null,
-        comparison.RequiresConfirmation && !comparison.ScriptUndoesItself ? Strings.Get("CompareStopsHalfway") : null,
+        comparison.RequiresConfirmation
+            ? Strings.Get(comparison.ScriptUndoesItself ? "CompareUndoesItself" : "CompareStopsHalfway")
+            : null,
         summary.Refused > 0 ? Strings.Plural("CompareRefused", summary.Refused, summary.Refused) : null,
         summary.Unreadable > 0 ? Strings.Plural("CompareUnreadable", summary.Unreadable, summary.Unreadable) : null);
 

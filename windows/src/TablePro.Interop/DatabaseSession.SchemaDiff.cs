@@ -32,6 +32,7 @@ public sealed partial class DatabaseSession
             [.. result.Steps.Select(MapSyncStep)],
             [.. result.Refused.Select(MapRefusedTable)],
             result.Script,
+            result.ScriptUndoesItself,
             result.HasChanges,
             result.RequiresConfirmation);
     }
@@ -52,6 +53,7 @@ public sealed partial class DatabaseSession
                 Native.UnreadableSideTag.Both => UnreadableSide.Both,
                 _ => throw new ArgumentOutOfRangeException(nameof(diff), unreadable.Side, "Unknown unreadable side."),
             }),
+            Native.TableDiffStatusTag.OtherKind other => new TableDiffStatus.OtherKind(other.InSource),
             _ => throw new ArgumentOutOfRangeException(nameof(diff), diff.Status, "Unknown table diff status."),
         },
         diff.HasChanges,
@@ -141,6 +143,7 @@ public sealed partial class DatabaseSession
             Native.SyncRefusalTag.DependsOn depends => new SchemaSyncRefusal.DependsOn(new TableName(depends.Table.Schema, depends.Table.Name)),
             Native.SyncRefusalTag.Partitioned => SchemaSyncRefusal.Partitioned.Instance,
             Native.SyncRefusalTag.ForeignKeyClause fk => new SchemaSyncRefusal.ForeignKeyClause(fk.Key, fk.Clause),
+            Native.SyncRefusalTag.MayBeHidden => SchemaSyncRefusal.MayBeHidden.Instance,
             _ => throw new ArgumentOutOfRangeException(nameof(refused)),
         });
 }

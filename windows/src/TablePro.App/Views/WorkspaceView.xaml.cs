@@ -282,6 +282,7 @@ public sealed partial class WorkspaceView : UserControl
     {
         _share = share;
         _session = share.Session;
+        Host?.OpenSessionsChanged();
         _database.Connect(share.Session.Layout, share.Session.Database);
         if (restore is not null && !adopted)
         {
@@ -434,6 +435,7 @@ public sealed partial class WorkspaceView : UserControl
         // A pending individual close must not create a replacement while disconnect is awaiting it.
         _share = null;
         _session = null;
+        Host?.OpenSessionsChanged();
         SidePane.SetSession(null);
         Sidebar.EndSession();
         _database.Disconnect();

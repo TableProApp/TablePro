@@ -22,6 +22,7 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
     private readonly SessionShare<DatabaseSession> _share;
     private readonly ConnectionContext _connectionContext;
     private readonly CancellationTokenSource _closed = new();
+    private readonly string? _product;
     private IReadOnlyList<CompareSource> _sources = [];
     private CompareSource? _source;
     private IReadOnlyList<SchemaEntry>? _sourceSchemas;
@@ -43,6 +44,7 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
             ShowRunning();
             StateChanged?.Invoke(this, EventArgs.Empty);
         };
+        _product = share.Session.Server?.Product;
         TargetText.Text = Described(connectionContext.Name, share.Session);
         var header = Strings.Get(share.Session.Layout == DatabaseLayout.AsSchemas ? "CompareDatabaseHeader" : "CompareSchemaHeader");
         SourceSchemaBox.Header = header;
@@ -187,6 +189,13 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         Show(InfoBarSeverity.Error, Strings.Get("CompareFailed"), Strings.Error(failure));
     }
 
+    void ICompareTabView.ShowSourceClosed()
+    {
+        ListSources();
+        ShowEmpty("CompareStartTitle", "CompareStartText");
+        Show(InfoBarSeverity.Warning, Strings.Get("CompareSourceClosed"), Strings.Get("CompareSourceClosedText"));
+    }
+
     private static string Described(string name, DatabaseSession session) =>
         CompareText.Server(session.Server) is { Length: > 0 } server ? $"{name} ({server})" : name;
 
@@ -209,11 +218,10 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
     internal void ListSources()
     {
         var session = _share.Session;
-        var product = session.Server?.Product;
         var sources = Sources()
             .Where(source => ReferenceEquals(source.Share.Session, session)
                 ? _targetSchemas is { Count: > 1 }
-                : source.Share.Session.EngineId == session.EngineId && source.Share.Session.Server?.Product == product)
+                : source.Share.Session.EngineId == session.EngineId && source.Share.Session.Server?.Product == _product)
             .OrderBy(source => ReferenceEquals(source.Share.Session, session))
             .ToList();
         if (sources.SequenceEqual(_sources))
@@ -386,7 +394,11 @@ public sealed partial class CompareTabView : UserControl, IPaneContent, ICompare
         }
         catch (ObjectDisposedException)
         {
-            ListSources();
+            if (!_closed.IsCancellationRequested)
+            {
+                ((ICompareTabView)this).ShowSourceClosed();
+            }
+
             return null;
         }
         catch (TableProException exception)

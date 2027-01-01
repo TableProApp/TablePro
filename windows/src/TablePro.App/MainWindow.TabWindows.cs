@@ -25,6 +25,14 @@ public sealed partial class MainWindow
             .Select(open => new Views.CompareSource(open.Title, open.View.OpenSession!)),
     ];
 
+    void Views.IWorkspaceHost.OpenSessionsChanged()
+    {
+        foreach (var open in _primary.AllWindows.SelectMany(window => window._open).ToList())
+        {
+            open.View.CompareSourcesChanged();
+        }
+    }
+
     // The front connection alone would miss the primary strip while another rail item is in front.
     IEnumerable<WorkspaceView> IWorkspaceHost.WorkspacesOf(DatabaseSession session) =>
         _primary.AllWindows

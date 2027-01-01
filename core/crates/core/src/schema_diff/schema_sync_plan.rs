@@ -1,7 +1,7 @@
 use thiserror::Error;
 
 use crate::ddl::ddl_plan;
-use crate::ddl::{BuildDdlError, ChangeReview, DdlPlan, script_statements};
+use crate::ddl::{BuildDdlError, ChangeReview, DdlDialect, DdlPlan, ScriptGuard, script_statements};
 use crate::meta::TableRef;
 use crate::write_ledger::WriteAtomicity;
 
@@ -88,12 +88,33 @@ impl SchemaSyncPlan {
     /// Only SQLite suspends foreign keys or guards a drop, and only the
     /// app's own write does that. The script turns the checks off around
     /// one transaction, and lists what broke before it commits.
-    pub fn script(&self) -> String {
-        let suspends = self
-            .steps
-            .iter()
-            .any(|step| !step.plan.foreign_keys.is_enforced() || step.plan.precondition.is_some());
+    pub fn script(&self, ddl: &dyn DdlDialect) -> String {
+        if self.steps.is_empty() {
+            return String::new();
+        }
+        let guard = ddl.script_guard();
+        let suspends = guard == ScriptGuard::ForeignKeysOff
+            && self
+                .steps
+                .iter()
+                .any(|step| !step.plan.foreign_keys.is_enforced() || step.plan.precondition.is_some());
         let plans: Vec<&DdlPlan> = self.steps.iter().map(|step| &step.plan).collect();
-        ddl_plan::script(script_statements(&plans, suspends).iter().map(String::as_str))
+        let statements = ddl_plan::script(script_statements(&plans, suspends).iter().map(String::as_str));
+        match guard {
+            ScriptGuard::Transaction { open, close } => format!("{open}\n\n{statements}\n\n{close}"),
+            ScriptGuard::None | ScriptGuard::ForeignKeysOff => statements,
+        }
+    }
+
+    /// Whether the script undoes all of itself when a statement fails.
+    pub fn script_undoes_itself(&self, ddl: &dyn DdlDialect) -> bool {
+        match ddl.script_guard() {
+            ScriptGuard::None => false,
+            ScriptGuard::Transaction { .. } => true,
+            ScriptGuard::ForeignKeysOff => {
+                let rebuilds = || self.steps.iter().filter_map(|step| step.plan.rebuild.as_ref());
+                rebuilds().next().is_some() && rebuilds().all(|rebuild| rebuild.script.keeps_transaction)
+            }
+        }
     }
 }

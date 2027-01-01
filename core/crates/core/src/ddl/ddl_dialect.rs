@@ -12,6 +12,20 @@ use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, ObjectKind, TableRef};
 use crate::write_ledger::WriteAtomicity;
 
+/// What a script says around its statements.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptGuard {
+    None,
+    /// The foreign keys are off while the statements run, and a table
+    /// that is copied brings a transaction.
+    ForeignKeysOff,
+    /// A failure undoes every statement before it.
+    Transaction {
+        open: &'static str,
+        close: &'static str,
+    },
+}
+
 /// How one engine plans structure changes.
 ///
 /// Reached through `SqlDialect::ddl`, which is `None` for an engine
@@ -30,6 +44,12 @@ pub trait DdlDialect: Send + Sync + std::fmt::Debug {
     /// differs: CockroachDB does behind PostgreSQL's.
     fn ddl_writes(&self, driver: WriteAtomicity) -> WriteAtomicity {
         driver
+    }
+
+    /// How a script of several changes is kept whole, since a person can
+    /// run it where the app's own write does not guard it.
+    fn script_guard(&self) -> ScriptGuard {
+        ScriptGuard::None
     }
 
     /// The dialect that quotes, binds and parses for this engine.

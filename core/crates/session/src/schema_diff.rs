@@ -39,6 +39,10 @@ impl LoadedSchema {
 pub struct SchemaComparison {
     pub diff: SchemaDiff,
     pub plan: SchemaSyncPlan,
+    /// The plan as one script for the target's engine.
+    pub script: String,
+    /// Whether that script undoes all of itself when a statement fails.
+    pub script_undoes_itself: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Error)]
@@ -143,7 +147,12 @@ pub async fn compare_schemas(
     let target = load_schema(target, target_schema, cancel).await?;
     let diff = diff_schemas(source.as_side(), target.as_side(), options, ddl);
     let plan = plan_schema_sync(&diff, ddl);
-    Ok(SchemaComparison { diff, plan })
+    Ok(SchemaComparison {
+        script: plan.script(ddl),
+        script_undoes_itself: plan.script_undoes_itself(ddl),
+        diff,
+        plan,
+    })
 }
 
 fn shares_names_with_tables(kind: ObjectKind) -> bool {

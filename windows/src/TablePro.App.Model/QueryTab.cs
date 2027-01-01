@@ -114,10 +114,10 @@ internal sealed record LeavingEditor(ITabEditor Editor, string? Database, bool T
 // One editor connection for the tab, so a transaction holds from one run to the next.
 public sealed partial class QueryTab : IWorkspaceTab
 {
-    // What File, Open file takes as SQL, as the picker lists them.
     // How the core writes it around a SQLite table change (core/crates/core/src/ddl/rebuild_script.rs).
     private const string ForeignKeysOff = "PRAGMA foreign_keys = OFF";
 
+    // What File, Open file takes as SQL, as the picker lists them.
     private static readonly string[] SqlExtensions = [".sql", ".psql", ".pgsql"];
 
     private readonly ITabSession _session;
@@ -1147,7 +1147,7 @@ public sealed partial class QueryTab : IWorkspaceTab
         ITabEditor editor, ScriptPlan plan, bool held, CancellationToken cancellationToken)
     {
         if (!_stopsAtError || !ReferenceEquals(_editor, editor)
-            || !plan.Batches.Any(planned => planned.Batch.Text.EndsWith(ForeignKeysOff, StringComparison.Ordinal)))
+            || !plan.Batches.Any(planned => planned.Batch.Text.Contains(ForeignKeysOff, StringComparison.Ordinal)))
         {
             return;
         }

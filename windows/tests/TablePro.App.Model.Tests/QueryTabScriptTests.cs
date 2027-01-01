@@ -320,6 +320,56 @@ public sealed class QueryTabScriptTests
         Assert.Contains("transaction InTransaction", _view.Shown);
     }
 
+    [Theory]
+    [InlineData(ScriptErrorPolicy.EngineDefault)]
+    [InlineData(ScriptErrorPolicy.Stop)]
+    [InlineData(ScriptErrorPolicy.Continue)]
+    public async Task AComparesScriptStopsAtTheFirstErrorAndLeavesTheTabAsItWas(ScriptErrorPolicy setting)
+    {
+        _settings = new AppSettings { ScriptErrorPolicy = setting };
+        _view.WholeText = "PRAGMA foreign_keys = OFF;BEGIN;insert bad;DROP TABLE t;COMMIT;PRAGMA foreign_keys = ON";
+        _session.Scripted = (batches, _) => batches.Count == 2
+            ? FakeScriptRun.Commands(2)
+            : new FakeScriptRun(
+            [
+                FakeScriptRun.Batch(0, BatchVerdict.Completed, new ScriptEntry.Command(0)),
+                FakeScriptRun.Batch(1, BatchVerdict.Completed, new ScriptEntry.Command(0)),
+                FakeScriptRun.Batch(2, BatchVerdict.Failed, new ScriptEntry.Failed(Errors.Of("driver.constraint"), ErrorChar: null)),
+                FakeScriptRun.Finished(TransactionState.InTransaction),
+            ]);
+        var tab = ComparesTab();
+
+        await tab.RunAsync();
+
+        var (script, undo) = _session.Editors.Single().Scripts switch
+        {
+            [var first, var second] => (first, second),
+            var others => throw new InvalidOperationException($"{others.Count} scripts ran"),
+        };
+        Assert.Equal(BatchErrorPolicy.StopScript, script.Policy);
+        Assert.Equal<string>(["ROLLBACK", "PRAGMA foreign_keys = ON"], [.. undo.Batches.Select(batch => batch.Text)]);
+        Assert.Equal(BatchErrorPolicy.ContinueNextBatch, undo.Policy);
+        Assert.Equal(TransactionState.Idle, tab.Transaction);
+        Assert.Contains("script undone", _view.Shown);
+        Assert.NotNull(tab.LastFailure);
+        Assert.True(tab.Snapshot().StopsAtError);
+    }
+
+    [Fact]
+    public async Task AComparesScriptThatEndsWellIsNotUndone()
+    {
+        _view.WholeText = "PRAGMA foreign_keys = OFF;BEGIN;COMMIT;PRAGMA foreign_keys = ON";
+        _session.Scripted = (batches, _) => FakeScriptRun.Commands(batches.Count);
+
+        await ComparesTab().RunAsync();
+
+        Assert.Single(Assert.Single(_session.Editors).Scripts);
+        Assert.DoesNotContain("script undone", _view.Shown);
+    }
+
+    private QueryTab ComparesTab() => new(
+        "Query 1", _session, _view, _results, DataModel.Relational, () => _settings, _history, resultEdits: _edits, stopsAtError: true);
+
     private static ScriptPlan Planned(string sql)
     {
         var batches = new List<PlannedBatch>();

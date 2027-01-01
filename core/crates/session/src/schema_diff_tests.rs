@@ -267,7 +267,7 @@ async fn a_read_only_target_gets_a_plan() {
     );
     let actions: Vec<SyncAction> = compared.plan.steps.iter().map(|step| step.action).collect();
     assert_eq!(actions, [SyncAction::Drop, SyncAction::Alter, SyncAction::Create]);
-    assert!(!compared.plan.script().contains("staging"));
+    assert!(!compared.script.contains("staging"));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

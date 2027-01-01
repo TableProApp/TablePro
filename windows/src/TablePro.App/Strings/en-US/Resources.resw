@@ -15131,7 +15131,7 @@ New fingerprint: {2}</value>
     <value>Next AUTO_INCREMENT number</value>
   </data>
   <data name="CompareLimits.Text" xml:space="preserve">
-    <value>Compares columns, indexes and foreign keys of tables. It doesn't compare rows, views, triggers, functions or types, and it can miss CHECK constraints.</value>
+    <value>Compares columns, indexes and foreign keys of tables. It doesn't compare rows, views, triggers, functions or types, and it can miss CHECK constraints. The script fits the target as it is when you compare, so compare again after a change.</value>
   </data>
   <data name="CompareTableList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Tables that differ</value>
@@ -15160,6 +15160,15 @@ New fingerprint: {2}</value>
   <data name="CompareFailed" xml:space="preserve">
     <value>Couldn't compare the tables</value>
   </data>
+  <data name="CompareSourceClosed" xml:space="preserve">
+    <value>The source's connection is closed</value>
+  </data>
+  <data name="CompareSourceClosedText" xml:space="preserve">
+    <value>Open it again, or choose another source.</value>
+  </data>
+  <data name="ScriptUndone" xml:space="preserve">
+    <value>The script stopped and was rolled back. Nothing has changed.</value>
+  </data>
   <data name="CompareSchemasFailed" xml:space="preserve">
     <value>Couldn't read the list of schemas</value>
   </data>
@@ -15183,6 +15192,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="CompareStopsHalfway" xml:space="preserve">
     <value>If a statement fails, the ones before it stay.</value>
+  </data>
+  <data name="CompareUndoesItself" xml:space="preserve">
+    <value>If a statement fails, the script undoes the ones before it.</value>
   </data>
   <data name="CompareRefused_one" xml:space="preserve">
     <value>{0:N0} table can't be changed, so it's left as it is.</value>
@@ -15228,6 +15240,12 @@ New fingerprint: {2}</value>
   </data>
   <data name="CompareStatusUnreadableBoth" xml:space="preserve">
     <value>Couldn't be read on either side</value>
+  </data>
+  <data name="CompareStatusOtherKindSource" xml:space="preserve">
+    <value>The source has a view or another object with this name, so the script leaves it as it is</value>
+  </data>
+  <data name="CompareStatusOtherKindTarget" xml:space="preserve">
+    <value>The target has a view or another object with this name, so the script leaves it as it is</value>
   </data>
   <data name="CompareSectionRefused" xml:space="preserve">
     <value>Why it's left as it is</value>
@@ -15377,6 +15395,9 @@ New fingerprint: {2}</value>
   </data>
   <data name="CompareRefusedForeignKeyClause" xml:space="preserve">
     <value>Foreign key “{0}” has {1}, which the script can't write.</value>
+  </data>
+  <data name="CompareRefusedMayBeHidden" xml:space="preserve">
+    <value>The source's login may not see every table. This one may be there too, so the script doesn't drop it.</value>
   </data>
   <data name="DiagramSurfaceName" xml:space="preserve">
     <value>ER diagram</value>

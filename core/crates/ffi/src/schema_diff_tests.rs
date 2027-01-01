@@ -64,6 +64,8 @@ fn empty_comparison_reports_no_changes() {
     let comparison = SchemaComparison {
         diff: tablepro_core::schema_diff::SchemaDiff::default(),
         plan: tablepro_core::schema_diff::SchemaSyncPlan::default(),
+        script: String::new(),
+        script_undoes_itself: false,
     };
     let result = SchemaComparisonResult::from_comparison(comparison, tablepro_core::WriteAtomicity::Transactional);
     assert!(!result.has_changes);

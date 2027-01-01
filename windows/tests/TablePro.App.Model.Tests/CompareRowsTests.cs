@@ -25,6 +25,7 @@ public sealed class CompareRowsTests
             ],
             [new RefusedTable(new TableName("target", "orders"), SchemaSyncRefusal.Partitioned.Instance)],
             "DROP TABLE old;",
+            ScriptUndoesItself: false,
             HasChanges: true,
             RequiresConfirmation: true);
 

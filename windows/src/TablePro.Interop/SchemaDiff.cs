@@ -44,6 +44,9 @@ public abstract record TableDiffStatus
     }
 
     public sealed record Unreadable(UnreadableSide Side) : TableDiffStatus;
+
+    // One side has the name as a view or a foreign table.
+    public sealed record OtherKind(bool InSource) : TableDiffStatus;
 }
 
 public enum ColumnFacet
@@ -184,6 +187,12 @@ public abstract record SchemaSyncRefusal
     }
 
     public sealed record ForeignKeyClause(string Key, string Clause) : SchemaSyncRefusal;
+
+    // The source's login may not see every table, so one that looks gone is not dropped.
+    public sealed record MayBeHidden : SchemaSyncRefusal
+    {
+        public static MayBeHidden Instance { get; } = new();
+    }
 }
 
 public sealed record RefusedTable(TableName Table, SchemaSyncRefusal Refusal);
@@ -193,5 +202,6 @@ public sealed record SchemaComparison(
     IReadOnlyList<SyncStep> Steps,
     IReadOnlyList<RefusedTable> Refused,
     string Script,
+    bool ScriptUndoesItself,
     bool HasChanges,
     bool RequiresConfirmation);

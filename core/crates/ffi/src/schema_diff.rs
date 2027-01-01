@@ -208,6 +208,8 @@ pub struct SchemaComparisonResult {
     pub steps: Vec<SyncStepInfo>,
     pub refused: Vec<RefusedTableInfo>,
     pub script: String,
+    // Whether the script rolls all of itself back when a statement fails.
+    pub script_undoes_itself: bool,
     pub has_changes: bool,
     pub requires_confirmation: bool,
 }
@@ -256,7 +258,6 @@ impl SchemaComparisonResult {
     fn from_comparison(comparison: SchemaComparison, ddl_writes: tablepro_core::WriteAtomicity) -> Self {
         let has_changes = comparison.diff.has_changes();
         let requires_confirmation = comparison.plan.requires_confirmation(ddl_writes);
-        let script = comparison.plan.script();
         Self {
             tables: comparison.diff.tables.iter().map(TableDiffSummary::from).collect(),
             steps: comparison.plan.steps.iter().map(SyncStepInfo::from).collect(),
@@ -266,7 +267,8 @@ impl SchemaComparisonResult {
                 .into_iter()
                 .map(RefusedTableInfo::from)
                 .collect(),
-            script,
+            script: comparison.script,
+            script_undoes_itself: comparison.script_undoes_itself,
             has_changes,
             requires_confirmation,
         }

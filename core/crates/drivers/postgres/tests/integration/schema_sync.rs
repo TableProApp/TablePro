@@ -50,9 +50,10 @@ async fn synced(connection: &dyn Connection) -> Vec<SyncStep> {
     let source = read(connection, "staging").await;
     let diff = compared(&source, &read(connection, "live").await, connection);
     let dialect = connection.dialect();
-    let plan = plan_schema_sync(&diff, dialect.ddl().expect("PostgreSQL plans its DDL"));
+    let ddl = dialect.ddl().expect("PostgreSQL plans its DDL");
+    let plan = plan_schema_sync(&diff, ddl);
     assert_eq!(plan.refused, []);
-    let script = plan.script();
+    let script = plan.script(ddl);
     assert!(!script.contains("staging"), "the plan names the source: {script}");
     for step in plan.steps.clone() {
         let sql = step.plan.preview();
