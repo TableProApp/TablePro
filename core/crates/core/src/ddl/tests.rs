@@ -887,6 +887,7 @@ fn a_dropped_foreign_key_and_a_rebuild_are_named() {
         }],
         renumbers_rowids: false,
         numbered_column: None,
+        ..TableRebuild::default()
     };
     plan.rebuild = Some(rebuild.clone());
 

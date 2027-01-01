@@ -17,15 +17,15 @@ use std::ops::Range;
 use tablepro_core::ddl::ddl_sql::{column_list, default_sql};
 use tablepro_core::ddl::{
     BuildDdlError, ColumnAlteration, ColumnDefinition, ColumnRename, DdlOperation, DdlPlan, DdlPrecondition,
-    DraftColumn, RecreatedObject, RefusalReason, SchemaObjectKind, SchemaObjectSource, TableChanges, TableDefinition,
-    TableRebuild, order_renames,
+    DraftColumn, RebuildKeyCheck, RebuildScript, RecreatedObject, RefusalReason, SchemaObjectKind, SchemaObjectSource,
+    TableChanges, TableDefinition, TableRebuild, order_renames,
 };
 use tablepro_core::dialect::SqlDialect;
 use tablepro_core::meta::TableRef;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::sql_syntax::script::{LexicalSettings, ScriptPlan, ScriptTokenKind};
 use tablepro_core::statement::{Statement, StatementBuilder};
-use tablepro_core::{ForeignKeyCheck, ForeignKeyMode};
+use tablepro_core::{ForeignKeyCheck, ForeignKeyInfo, ForeignKeyMode};
 
 use super::column_constraint_segment::ColumnConstraintKind;
 use super::create_table_source::{CreateTableSource, tokens};
@@ -35,7 +35,7 @@ use super::native_change_rules::names;
 use super::source_element::{SourceColumn, SourceElement, TableConstraint, TableConstraintKind};
 use super::{default_clause, foreign_key_constraint};
 use crate::catalog::MAIN_SCHEMA;
-use crate::dialect::SqliteDialect;
+use crate::dialect::{SqliteDialect, SqliteHost};
 
 /// The new table is built under this prefix and renamed over the old
 /// one once the rows are in it.
@@ -208,7 +208,9 @@ impl Rebuild<'_> {
                 statements.push(format!("DROP {keyword} {}", self.dialect.qualify(&name)));
             }
         }
+        let created = statements.len();
         statements.push(create);
+        let copied = statements.len();
         statements.push(copy);
         if self.carries_sequence() {
             let sequence = self.dialect.qualify(&TableRef::new(schema.clone(), "sqlite_sequence"));
@@ -220,6 +222,7 @@ impl Rebuild<'_> {
                 text_literal(&table.name)
             ));
         }
+        let dropped = statements.len();
         statements.push(format!("DROP TABLE {qualified}"));
         statements.push(format!(
             "ALTER TABLE {} RENAME TO {}",
@@ -254,9 +257,10 @@ impl Rebuild<'_> {
         );
 
         let mut plan = DdlPlan::from_sql(statements);
-        plan.foreign_keys = ForeignKeyMode::SuspendedThenVerified {
-            checks: self.checks(&target),
-        };
+        let checks = self.checks(&target);
+        let catalogue = self.dialect.qualify(&TableRef::new(schema.clone(), "sqlite_master"));
+        let key_checks = self.key_checks(&catalogue, &checks);
+        plan.foreign_keys = ForeignKeyMode::SuspendedThenVerified { checks };
         plan.precondition = Some(DdlPrecondition {
             probe: self.unchanged_probe(),
             rows: 0,
@@ -271,8 +275,77 @@ impl Rebuild<'_> {
                 .collect(),
             renumbers_rowids: self.rowids_renumbered(),
             numbered_column: self.numbered_column().map(|(_, final_name)| final_name),
+            script: RebuildScript {
+                create: created,
+                copy: copied,
+                drop: dropped,
+                rows: format!(
+                    "SELECT (SELECT count(*) FROM {}), (SELECT count(*) FROM {qualified})",
+                    self.dialect.qualify(&temporary)
+                ),
+                name_taken: format!(
+                    "SELECT count(*), 0 FROM {catalogue} WHERE name = {} COLLATE NOCASE",
+                    text_literal(&temporary.name)
+                ),
+                key_checks,
+                names: self.names_left(&temporary, &target),
+                needed_elsewhere: !elsewhere.is_empty()
+                    || self
+                        .original
+                        .inbound_foreign_keys
+                        .iter()
+                        .any(|key| !same_table(&key.table, table)),
+                keeps_transaction: self.dialect.host() == SqliteHost::Library,
+            },
         });
         Ok(plan)
+    }
+
+    /// A rebuild that carried on past an error can lack the table, an
+    /// index, a trigger, a view or a new column name, or still have the
+    /// temporary table.
+    fn names_left(&self, temporary: &TableRef, target: &TableRef) -> String {
+        let schema = target.schema.as_deref().unwrap_or(MAIN_SCHEMA);
+        let catalogue = self
+            .dialect
+            .qualify(&TableRef::new(target.schema.clone(), "sqlite_master"));
+        let named = |kind: SchemaObjectKind, name: &str| {
+            let kind = match kind {
+                SchemaObjectKind::Index => "index",
+                SchemaObjectKind::Trigger => "trigger",
+                SchemaObjectKind::View => "view",
+            };
+            text_literal(&format!("{kind} {name}"))
+        };
+        let mut names = vec![text_literal(&format!("table {}", target.name))];
+        names.extend(self.recreated().map(|object| named(object.kind, &object.name)));
+        names.extend(
+            self.changes
+                .added_indexes
+                .iter()
+                .map(|index| named(SchemaObjectKind::Index, &index.name)),
+        );
+        let columns: Vec<String> = self
+            .naming
+            .renames
+            .iter()
+            .map(|rename| text_literal(&rename.to))
+            .collect();
+        let mut found = format!(
+            "(SELECT count(*) FROM {catalogue} WHERE type || ' ' || name IN ({})) - (SELECT count(*) FROM {catalogue} \
+             WHERE name = {})",
+            names.join(", "),
+            text_literal(&temporary.name)
+        );
+        if !columns.is_empty() {
+            found.push_str(&format!(
+                " + (SELECT count(*) FROM pragma_table_xinfo({}, {}) WHERE name IN ({}))",
+                text_literal(&target.name),
+                text_literal(schema),
+                columns.join(", ")
+            ));
+        }
+        format!("SELECT {found}, {}", names.len() + columns.len())
     }
 
     /// A count of what differs between the schema the plan was built
@@ -401,6 +474,59 @@ impl Rebuild<'_> {
             }
         }
         checks
+    }
+
+    /// A key that is dropped and added again, for another action, is the
+    /// same key to the app's save, and so it is here.
+    fn key_checks(&self, catalogue: &str, checks: &[ForeignKeyCheck]) -> Vec<RebuildKeyCheck> {
+        let same = |dropped: &ForeignKeyInfo, added: &ForeignKeyInfo| {
+            let renamed: Vec<String> = dropped
+                .columns
+                .iter()
+                .map(|name| fold(&final_name(self.changes, name)))
+                .collect();
+            let columns: Vec<String> = added.columns.iter().map(|name| fold(name)).collect();
+            renamed == columns
+                && dropped.ref_table.eq_ignore_ascii_case(&added.ref_table)
+                && dropped.ref_columns == added.ref_columns
+        };
+        let (dropped, added) = (&self.changes.dropped_foreign_keys, &self.changes.added_foreign_keys);
+        let gone: Vec<&ForeignKeyInfo> = dropped
+            .iter()
+            .filter(|key| !added.iter().any(|added| same(key, added)))
+            .collect();
+        let new: Vec<&ForeignKeyInfo> = added
+            .iter()
+            .filter(|key| !dropped.iter().any(|dropped| same(dropped, key)))
+            .collect();
+        let kept = |table: &TableRef, left_out: &[&ForeignKeyInfo]| match left_out {
+            [] => broken_rows(catalogue, table, ""),
+            keys => broken_rows(
+                catalogue,
+                table,
+                &format!(" AND b.fkid NOT IN ({})", key_ids(table, keys)),
+            ),
+        };
+        checks
+            .iter()
+            .enumerate()
+            .filter_map(|(at, check)| {
+                // The first is the rebuilt table, and the edit changes no key of another one.
+                let (gone, new) = if at == 0 {
+                    (&gone[..], &new[..])
+                } else {
+                    (&[][..], &[][..])
+                };
+                Some(RebuildKeyCheck {
+                    kept_before: kept(check.before.as_ref()?, gone),
+                    kept_after: kept(&check.after, new),
+                    added_after: (!new.is_empty()).then(|| {
+                        let ids = format!(" AND b.fkid IN ({})", key_ids(&check.after, new));
+                        broken_rows(catalogue, &check.after, &ids)
+                    }),
+                })
+            })
+            .collect()
     }
 
     /// An index or trigger on the table goes with it when it is dropped.
@@ -1149,6 +1275,51 @@ fn same_table(left: &TableRef, right: &TableRef) -> bool {
 /// SQLite compares names without regard to ASCII case, and only ASCII.
 fn fold(name: &str) -> String {
     name.to_ascii_lowercase()
+}
+
+fn schema_literal(table: &TableRef) -> String {
+    let schema = table.schema.as_deref().filter(|schema| !schema.is_empty());
+    text_literal(schema.unwrap_or(MAIN_SCHEMA))
+}
+
+/// Read through the catalogue, since `pragma_foreign_key_check` fails on a
+/// table that is no longer there.
+fn broken_rows(catalogue: &str, table: &TableRef, which: &str) -> String {
+    format!(
+        "(SELECT count(*) FROM {catalogue} m, pragma_foreign_key_check(m.name, {}) b WHERE m.type = 'table' AND \
+         m.name = {} COLLATE NOCASE{which})",
+        schema_literal(table),
+        text_literal(&table.name)
+    )
+}
+
+/// The ids SQLite gives these keys of `table`, by their columns and the
+/// table they point at.
+fn key_ids(table: &TableRef, keys: &[&ForeignKeyInfo]) -> String {
+    let listed = format!(
+        "SELECT id FROM pragma_foreign_key_list({}, {})",
+        text_literal(&table.name),
+        schema_literal(table)
+    );
+    let keys: Vec<String> = keys
+        .iter()
+        .map(|key| {
+            let columns: Vec<String> = key
+                .columns
+                .iter()
+                .enumerate()
+                .map(|(seq, column)| format!("(seq = {seq} AND \"from\" = {} COLLATE NOCASE)", text_literal(column)))
+                .collect();
+            format!(
+                "{listed} WHERE \"table\" = {} COLLATE NOCASE GROUP BY id HAVING count(*) = {count} AND sum({}) = \
+                 {count}",
+                text_literal(&key.ref_table),
+                columns.join(" OR "),
+                count = columns.len()
+            )
+        })
+        .collect();
+    keys.join(" UNION ")
 }
 
 fn text_literal(text: &str) -> String {
