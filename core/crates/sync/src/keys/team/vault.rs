@@ -407,6 +407,10 @@ impl KeyService {
         if added.is_empty() || self.team_version(vault).await?.is_none() {
             return Ok(());
         }
+        // They get the next version once the person took it.
+        if self.held_behind_key_change(vault).await?.is_some() {
+            return Ok(());
+        }
         for account in added {
             let confirmed = if self.wraps_unasked(vault, account).await? {
                 self.confirm(vault, account).await.map(|_| ())

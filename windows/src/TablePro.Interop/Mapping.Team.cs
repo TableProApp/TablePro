@@ -176,6 +176,7 @@ internal static partial class Mapping
         HoldersKnown = keys.HoldersKnown,
         RosterKnown = keys.RosterKnown,
         NeedsUpdate = keys.NeedsUpdate,
+        NextVersionWaitsFor = keys.NextVersionWaitsFor is { } waits ? new NextVersionWait(Person(waits.Person), waits.WordsDiffer) : null,
     };
 
     private static TeamItemKind Kind(Native.TeamLibraryKindTag kind) => kind switch

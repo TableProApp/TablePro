@@ -328,6 +328,7 @@ struct TeamKeysPresentationTests {
             "sync.team_library.my_queries_not_synced", "sync.team_library.came_back", "sync.team_library.item_gone",
             "sync.team_library.item_differs", "sync.team_library.malformed",
             "sync.team_library.still_moving", "sync.team_library.in_conflict", "sync.team_library.needs_approval", "sync.locked",
+            "sync.team_library.key_stopped",
         ]
         let words = Set(codes.map { TeamKeysFailureText.message(code: $0) })
 

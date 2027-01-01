@@ -1043,6 +1043,9 @@
         }
       }
     },
+    "“%@” (not recognized)" : {
+
+    },
     "“%@” already exists. Do you want to replace it?" : {
 
     },
@@ -5835,6 +5838,9 @@
           }
         }
       }
+    },
+    "(part not shown)" : {
+
     },
     "(server default)" : {
       "extractionState" : "manual",
@@ -19402,6 +19408,9 @@
         }
       }
     },
+    "%@, part not shown" : {
+
+    },
     "%@, partly staged" : {
       "localizations" : {
         "fr" : {
@@ -21390,6 +21399,9 @@
           }
         }
       }
+    },
+    "%1$@ (not used by %2$@)" : {
+
     },
     "%1$@ (ORA-%2$ld)." : {
       "extractionState" : "manual",
@@ -300580,6 +300592,9 @@
         }
       }
     },
+    "Not text" : {
+
+    },
     "Not uploaded before TablePro updated: %@. Later keeps them in memory until you quit or sign out, which ask again." : {
       "localizations" : {
         "fr" : {
@@ -301313,6 +301328,9 @@
           }
         }
       }
+    },
+    "Nothing changed, because this Mac doesn't use the newest team key yet. The team's page says what it needs." : {
+
     },
     "Nothing changed, because the team key has to change first. If you used your recovery key on another computer, confirm everyone there. Otherwise confirm whoever is still waiting here, or try again once the key has changed." : {
 
@@ -512137,6 +512155,9 @@
       }
     },
     "This version of TablePro can't show this kind of item (%@)." : {
+
+    },
+    "This version of TablePro can't show what changed here. Update TablePro to review it." : {
 
     },
     "This version of the Firebase driver cannot make that kind of document write. Update the plugin." : {

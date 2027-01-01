@@ -18,7 +18,6 @@ yanked = "deny"
 unmaintained = "workspace"
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained with no patched version. arrow (under duckdb), bson, scylla, sqlx, tiberius, postgres-types, oauth2, rmcp, schemars and rust_xlsxwriter take or return its types, so it stays in the tree whatever date crate the workspace uses. Remove this once those crates move to jiff or time." },
-    { id = "RUSTSEC-2026-0724", reason = "Our own D-Bus connections use a fixed zbus. glycin still needs zbus 5, which has no fixed version, and uses it only to talk over a private socket to the sandboxed process that decodes one picture. Remove this once glycin moves to zbus 6.9." },
 ]
 
 [licenses]
