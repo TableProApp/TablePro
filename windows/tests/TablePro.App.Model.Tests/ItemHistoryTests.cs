@@ -10,10 +10,13 @@ public sealed class ItemHistoryTests
 
     private static readonly TeamItemRef Query = new(TeamItemKind.Query, "q-1");
 
-    private static readonly DatabaseEngine Postgres = new("postgres", "PostgreSQL", DataModel.Relational, 5432, []);
+    private static readonly DatabaseEngine Postgres = new("postgres", "PostgreSQL", DataModel.Relational, 5432, [])
+    {
+        SupportedTlsModes = [TlsMode.Disable, TlsMode.Require, TlsMode.VerifyFull],
+    };
 
     private static readonly ApprovalLookup Lookup = new(
-        type => type == "PostgreSQL" ? Postgres : null, key => key == "databaseUrl");
+        type => type == "PostgreSQL" ? Postgres : null, key => key == "databaseUrl", (_, _) => true);
 
     private readonly FakeTeamCalls _calls = new()
     {
