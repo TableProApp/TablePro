@@ -21,6 +21,7 @@ const CHECK_TABLE: &str = "temp.tablepro_rebuild_check";
 const FOREIGN_KEYS_OFF: &str = "PRAGMA foreign_keys = OFF";
 const FOREIGN_KEYS_ON: &str = "PRAGMA foreign_keys = ON";
 const SAVEPOINT: &str = "SAVEPOINT tablepro_rebuild";
+const VERSION: &str = "SELECT schema_version, schema_version FROM pragma_schema_version";
 const FOREIGN_KEY_CHECK: &str = "PRAGMA foreign_key_check";
 
 const SCRIPT_HEAD: &str = "\
@@ -108,8 +109,13 @@ fn noted(plans: &[&DdlPlan]) -> Vec<String> {
         }
         let rebuild = plan.rebuild.as_ref().map(|rebuild| &rebuild.script);
         for (at, sql) in plan.sql().into_iter().enumerate() {
+            // A rebuild checks the names it leaves. Any other statement shows only in the schema's version.
+            let version = rebuild.is_none().then(|| script.note(VERSION));
             script.run(SAVEPOINT);
             script.run(sql);
+            if let Some(version) = version {
+                script.note(&changed_since(version));
+            }
             if let Some(rebuild) = rebuild.filter(|rebuild| at == rebuild.copy) {
                 script.note(&rebuild.rows);
             }
@@ -173,6 +179,14 @@ impl Notes {
         self.run(&format!("DROP TABLE {CHECK_TABLE}"));
         self.statements
     }
+}
+
+/// Whether the schema is another one than at that note.
+fn changed_since(version: usize) -> String {
+    format!(
+        "SELECT schema_version <> (SELECT found FROM {CHECK_TABLE} WHERE rowid = {version}), 1 FROM \
+         pragma_schema_version"
+    )
 }
 
 fn probed(precondition: &DdlPrecondition) -> String {
@@ -336,15 +350,17 @@ mod tests {
             SAVEPOINT.to_owned(),
             "CREATE VIEW v AS\nSELECT 1".to_owned(),
             note("SELECT 2, 2"),
+            note(VERSION),
             SAVEPOINT.to_owned(),
             "CREATE TABLE u (a)".to_owned(),
+            note(&changed_since(8)),
             "PRAGMA foreign_key_check".to_owned(),
             note(
                 "SELECT max(0, (SELECT 4) - (SELECT found FROM temp.tablepro_rebuild_check WHERE rowid = 3)) + \
                  (SELECT 5), 0",
             ),
             note("SELECT max(0, (SELECT 7) - (SELECT found FROM temp.tablepro_rebuild_check WHERE rowid = 4)), 0"),
-            "INSERT OR ROLLBACK INTO temp.tablepro_rebuild_check SELECT count(*), 9 FROM temp.tablepro_rebuild_check"
+            "INSERT OR ROLLBACK INTO temp.tablepro_rebuild_check SELECT count(*), 11 FROM temp.tablepro_rebuild_check"
                 .to_owned(),
             "COMMIT".to_owned(),
             "PRAGMA foreign_keys = ON".to_owned(),
@@ -378,11 +394,13 @@ mod tests {
 
         assert!(whole[0].starts_with(SCRIPT_HEAD));
         assert_eq!(
-            whole[5..8],
+            whole[5..10],
             [
                 format!("INSERT INTO {CHECK_TABLE} SELECT (SELECT 7), 7"),
+                format!("INSERT INTO {CHECK_TABLE} {VERSION}"),
                 SAVEPOINT.to_owned(),
-                "DROP TABLE parent".to_owned()
+                "DROP TABLE parent".to_owned(),
+                format!("INSERT INTO {CHECK_TABLE} {}", changed_since(3)),
             ]
         );
         assert!(alone[0].ends_with("SELECT CASE WHEN (SELECT 7) <> 7 THEN abs(-9223372036854775807 - 1) END"));

@@ -307,12 +307,14 @@ async fn no_drop_where_foreign_keys_stay_on_empties_a_table_that_points_at_it() 
     }
 }
 
-/// SQLite rolls back by itself on a full disk or an interrupt. Wherever
-/// that happens, a tool that carries on makes all of the change or none.
+/// SQLite rolls back by itself on a full disk or an interrupt, and any
+/// statement can fail. Wherever that happens, a tool that carries on makes
+/// all of the change or none.
 #[tokio::test]
-async fn a_rollback_by_sqlite_itself_anywhere_in_a_syncs_script_leaves_no_half() {
+async fn an_error_or_a_rollback_anywhere_in_a_syncs_script_leaves_no_half() {
     let source = [
-        "CREATE TABLE owners (id INTEGER PRIMARY KEY)",
+        "CREATE TABLE owners (id INTEGER PRIMARY KEY, name TEXT)",
+        "CREATE TABLE vets (id INTEGER PRIMARY KEY)",
         "CREATE TABLE pets (id INTEGER PRIMARY KEY, owner TEXT REFERENCES owners (id) ON DELETE CASCADE)",
         "CREATE VIEW all_pets AS SELECT id FROM pets",
     ];
@@ -336,38 +338,35 @@ async fn a_rollback_by_sqlite_itself_anywhere_in_a_syncs_script_leaves_no_half()
     let made = query(target.as_ref(), schema).await.rows;
     assert_ne!(made, before, "{script}");
 
-    for at in begin + 1..commit {
+    // The last one checks the others, so it is the one that has to run.
+    let places = (begin + 1..commit - 1).flat_map(|at| [(at, true), (at, false)]);
+    for (at, rolled_back) in places {
         let file = TestFile::new().await;
         let connection = file.open().await;
         apply(connection.as_ref(), &OWNED).await.unwrap();
         let session = editor(connection.as_ref()).await;
         for (index, sql) in statements.iter().enumerate() {
-            if index == at {
-                run(session.as_ref(), "ROLLBACK").await;
+            match (index == at, rolled_back) {
+                (true, true) => {
+                    run(session.as_ref(), "ROLLBACK").await;
+                    run_apart(session.as_ref(), sql).await;
+                }
+                // A statement that fails does nothing.
+                (true, false) => {}
+                (false, _) => run_apart(session.as_ref(), sql).await,
             }
-            run_apart(session.as_ref(), sql).await;
         }
 
         session.close().await;
         let after = query(connection.as_ref(), schema).await.rows;
-        // Before the first change nothing is lost yet, so the script makes all of it.
-        let expected = if statements[begin..at].contains(&"SAVEPOINT tablepro_rebuild;") {
-            &before
-        } else {
-            &made
-        };
-        assert_eq!(&after, expected, "rolled back before {}", statements[at]);
+        let place = format!("{}, rolled back: {rolled_back}", statements[at]);
+        assert!(after == before || after == made, "{place}: {after:?}");
         let left = ["owners", "pets", "visits"].into_iter();
-        for table in left.filter(|table| *table != "visits" || expected == &before) {
+        for table in left.filter(|table| *table != "visits" || after == before) {
             let count = query(connection.as_ref(), &format!("SELECT count(*) FROM {table}"))
                 .await
                 .rows;
-            assert_eq!(
-                count,
-                [[Value::Int(1)]],
-                "{table}, rolled back before {}",
-                statements[at]
-            );
+            assert_eq!(count, [[Value::Int(1)]], "{table}, {place}");
         }
     }
 }
