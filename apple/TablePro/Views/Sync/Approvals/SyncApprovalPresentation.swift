@@ -877,8 +877,12 @@ internal enum SyncApprovalPresentation {
 
     // Why a row may not say all: two values that read alike seem to change nothing, and a part left out may matter.
     static func note(of row: SyncApprovalItem.Row) -> String? {
-        if row.changedOutOfSight { return String(localized: "(changed in a part not shown)") }
+        if row.changedOutOfSight { return changedOutOfSightNote }
         return row.leavesOut ? String(localized: "(part not shown)") : nil
+    }
+
+    static var changedOutOfSightNote: String {
+        String(localized: "(changed in a part not shown)")
     }
 
     static var nothingShown: String {
