@@ -10754,7 +10754,7 @@ New fingerprint: {2}</value>
     <value>Updating the team library...</value>
   </data>
   <data name="TeamPublishUnchanged" xml:space="preserve">
-    <value>The team library already has these saved queries.</value>
+    <value>The team library already has these changes.</value>
   </data>
   <data name="TeamPublished_one" xml:space="preserve">
     <value>Published {0:N0} change to the team library.</value>

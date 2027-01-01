@@ -416,4 +416,36 @@ public sealed partial class ShellTests
         Assert.True(app.HasExited);
         Assert.Equal(0, app.ExitCode);
     }
+
+    [Theory]
+    [MemberData(nameof(Themes))]
+    public void ClosingTheMainWindowAsksAboutAFormsEditsFirst(string theme)
+    {
+        const string Question = "Do you want to save changes to Half filled?";
+        using var app = AppSession.Launch(theme);
+        app.Click(app.Find("NewConnectionCard"), () => app.HasWindow("New connection"));
+        var form = app.WaitForWindow("New connection");
+        app.Click(app.Find("Engine_postgres", form), () => app.TryFind("HostBox", form) is not null, form);
+        app.Find("NameBox", form).AsTextBox().Text = "Half filled";
+
+        app.Window.Close();
+        app.FindByName(Question, form);
+        app.Screenshot("15-quit-form-question", form);
+        app.Find("CloseButton", form).AsButton().Invoke();
+        Assert.True(Retry.WhileFalse(
+            () => app.TryFind("SecondaryButton", form) is null, AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.False(app.HasExited);
+        Assert.Equal("Half filled", app.Find("NameBox", form).AsTextBox().Text);
+
+        // With the form's own question already open, the quit waits for that answer.
+        app.Find("CancelButton", form).AsButton().Invoke();
+        app.FindByName(Question, form);
+        app.Window.Close();
+        Thread.Sleep(1_000);
+        Assert.False(app.HasExited);
+        app.Find("SecondaryButton", form).AsButton().Invoke();
+
+        Assert.True(Retry.WhileFalse(() => app.HasExited, AppSession.Wait, throwOnTimeout: false).Success);
+        Assert.Equal(0, app.ExitCode);
+    }
 }
