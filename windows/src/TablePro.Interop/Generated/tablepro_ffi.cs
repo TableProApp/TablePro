@@ -55754,6 +55754,36 @@ class FfiConverterTypeNewIdentityPlanInfo: FfiConverterRustBuffer<NewIdentityPla
 
 
 
+internal record NextVersionWaitInfo (
+    VaultPersonInfo Person, 
+    bool WordsDiffer
+) {
+}
+
+class FfiConverterTypeNextVersionWaitInfo: FfiConverterRustBuffer<NextVersionWaitInfo> {
+    public static FfiConverterTypeNextVersionWaitInfo INSTANCE = new FfiConverterTypeNextVersionWaitInfo();
+
+    public override NextVersionWaitInfo Read(BigEndianStream stream) {
+        return new NextVersionWaitInfo(
+            Person: FfiConverterTypeVaultPersonInfo.INSTANCE.Read(stream),
+            WordsDiffer: FfiConverterBoolean.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(NextVersionWaitInfo value) {
+        return 0
+            + FfiConverterTypeVaultPersonInfo.INSTANCE.AllocationSize(value.Person)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.WordsDiffer);
+    }
+
+    public override void Write(NextVersionWaitInfo value, BigEndianStream stream) {
+            FfiConverterTypeVaultPersonInfo.INSTANCE.Write(value.Person, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.WordsDiffer, stream);
+    }
+}
+
+
+
 /// <param name="ParentTable">
 /// The table a trigger fires on.
 /// </param>
@@ -61666,7 +61696,8 @@ internal record TeamKeysInfo (
     bool SoleConfirmer, 
     MemberKeysInfo[] Members, 
     StoppedDeviceInfo[] Stopped, 
-    bool NeedsUpdate
+    bool NeedsUpdate, 
+    NextVersionWaitInfo? NextVersionWaitsFor
 ) {
 }
 
@@ -61687,7 +61718,8 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             SoleConfirmer: FfiConverterBoolean.INSTANCE.Read(stream),
             Members: FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Read(stream),
             Stopped: FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Read(stream),
-            NeedsUpdate: FfiConverterBoolean.INSTANCE.Read(stream)
+            NeedsUpdate: FfiConverterBoolean.INSTANCE.Read(stream),
+            NextVersionWaitsFor: FfiConverterOptionalTypeNextVersionWaitInfo.INSTANCE.Read(stream)
         );
     }
 
@@ -61705,7 +61737,8 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.SoleConfirmer)
             + FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.AllocationSize(value.Members)
             + FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.AllocationSize(value.Stopped)
-            + FfiConverterBoolean.INSTANCE.AllocationSize(value.NeedsUpdate);
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.NeedsUpdate)
+            + FfiConverterOptionalTypeNextVersionWaitInfo.INSTANCE.AllocationSize(value.NextVersionWaitsFor);
     }
 
     public override void Write(TeamKeysInfo value, BigEndianStream stream) {
@@ -61722,6 +61755,7 @@ class FfiConverterTypeTeamKeysInfo: FfiConverterRustBuffer<TeamKeysInfo> {
             FfiConverterSequenceTypeMemberKeysInfo.INSTANCE.Write(value.Members, stream);
             FfiConverterSequenceTypeStoppedDeviceInfo.INSTANCE.Write(value.Stopped, stream);
             FfiConverterBoolean.INSTANCE.Write(value.NeedsUpdate, stream);
+            FfiConverterOptionalTypeNextVersionWaitInfo.INSTANCE.Write(value.NextVersionWaitsFor, stream);
     }
 }
 
@@ -90220,6 +90254,37 @@ class FfiConverterOptionalTypeNetworkAddress: FfiConverterRustBuffer<NetworkAddr
         } else {
             stream.WriteByte(1);
             FfiConverterTypeNetworkAddress.INSTANCE.Write((NetworkAddress)value, stream);
+        }
+    }
+}
+
+
+
+
+class FfiConverterOptionalTypeNextVersionWaitInfo: FfiConverterRustBuffer<NextVersionWaitInfo?> {
+    public static FfiConverterOptionalTypeNextVersionWaitInfo INSTANCE = new FfiConverterOptionalTypeNextVersionWaitInfo();
+
+    public override NextVersionWaitInfo? Read(BigEndianStream stream) {
+        if (stream.ReadByte() == 0) {
+            return null;
+        }
+        return FfiConverterTypeNextVersionWaitInfo.INSTANCE.Read(stream);
+    }
+
+    public override int AllocationSize(NextVersionWaitInfo? value) {
+        if (value == null) {
+            return 1;
+        } else {
+            return 1 + FfiConverterTypeNextVersionWaitInfo.INSTANCE.AllocationSize((NextVersionWaitInfo)value);
+        }
+    }
+
+    public override void Write(NextVersionWaitInfo? value, BigEndianStream stream) {
+        if (value == null) {
+            stream.WriteByte(0);
+        } else {
+            stream.WriteByte(1);
+            FfiConverterTypeNextVersionWaitInfo.INSTANCE.Write((NextVersionWaitInfo)value, stream);
         }
     }
 }
