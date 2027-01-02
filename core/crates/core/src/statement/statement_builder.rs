@@ -26,7 +26,7 @@ impl StatementBuilder {
 
     // Writes each value as the dialect's literal and binds none, for SQL a person reads or a share link carries.
     // The app runs such SQL with values from outside only for a dialect whose inlines_values() is true:
-    // StarRocks, which takes no bound parameters, and whose literal() is mode-independent and injection-proof.
+    // StarRocks, which takes no bound parameters, and whose literal() renders a value the same in any sql_mode.
     pub fn inlining() -> Self {
         Self {
             inline: true,
