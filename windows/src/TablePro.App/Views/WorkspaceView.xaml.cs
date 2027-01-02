@@ -959,7 +959,17 @@ public sealed partial class WorkspaceView : UserControl
     }
 
     // One at a time with exports, so the bar and its Stop button belong to it while the rows go in.
-    private async Task ImportCsvAsync(ObjectEntry entry)
+    private Task ImportCsvAsync(ObjectEntry entry) =>
+        ImportIntoTableAsync(entry, (session, table, onRunning, token) =>
+            ImportCsvDialog.RunAsync(this, session, table, onRunning, token));
+
+    private Task ImportJsonAsync(ObjectEntry entry) =>
+        ImportIntoTableAsync(entry, (session, table, onRunning, token) =>
+            ImportJsonDialog.RunAsync(this, session, table, onRunning, token));
+
+    private async Task ImportIntoTableAsync(
+        ObjectEntry entry,
+        Func<DatabaseSession, TableName, Action<long>, CancellationToken, Task<CsvImportResult?>> runDialog)
     {
         if (_session is not { } session || _activity.TryBegin() is not { } run)
         {
@@ -970,8 +980,7 @@ public sealed partial class WorkspaceView : UserControl
         using var importing = run;
         try
         {
-            var result = await ImportCsvDialog.RunAsync(
-                    this,
+            var result = await runDialog(
                     session,
                     table,
                     rows => Activity.ShowRunning(Strings.Format("ImportCsvRunning", rows, entry.Name)),

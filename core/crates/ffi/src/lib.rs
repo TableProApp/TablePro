@@ -214,7 +214,7 @@ pub use host_stores::{
 };
 pub use import::{
     CsvDelimiterTag, CsvImport, CsvImportCheck, CsvImportOutcome, CsvPreview, CsvReadOptions, CsvRowFault,
-    ImportColumnInfo, LineSpan,
+    ImportColumnInfo, JsonCellPreview, JsonImport, JsonImportFormatTag, JsonPreview, LineSpan,
 };
 pub use key_read::{KeyKindTag, KeyReader, KeyTtlTag, KeyWindowInfo};
 pub use keymap::{

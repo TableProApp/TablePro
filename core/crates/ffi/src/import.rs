@@ -8,8 +8,9 @@ use tablepro_core::dialect::SqlDialect;
 use tablepro_core::edit::CellInput;
 use tablepro_core::export::CsvDelimiter;
 use tablepro_core::import::{
-    CsvImportOptions, CsvRowError, ImportColumn, ImportError, MAX_CSV_FILE_BYTES, MAX_PREVIEW_ROWS, plan_import,
-    read_csv, row_to_cells, suggest_mapping,
+    CsvImportOptions, CsvRowError, ImportColumn, ImportError, JsonCell, JsonImportError, JsonImportFormat,
+    MAX_CSV_FILE_BYTES, MAX_PREVIEW_ROWS, json_row_to_cells, plan_import, read_csv, read_json, row_to_cells,
+    suggest_mapping,
 };
 use tablepro_core::meta::TableRef;
 use tablepro_core::{CallOptions, DriverError, ErrorCategory, WriteBatch, WriteKind};
@@ -50,6 +51,26 @@ pub struct CsvPreview {
     // As long as the file wrote each: the import leaves a field a short row lacks to the column's default.
     pub rows: Vec<Vec<String>>,
     // More rows follow the ones shown; the import reads them all.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum JsonImportFormatTag {
+    Array,
+    Lines,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum JsonCellPreview {
+    Missing,
+    Null,
+    Text { value: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct JsonPreview {
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<JsonCellPreview>>,
     pub truncated: bool,
 }
 
@@ -126,6 +147,16 @@ pub struct CsvImport {
     plans: Mutex<Plans>,
 }
 
+// A table's columns as a JSON or JSON Lines import writes them, and the import planned last.
+#[derive(uniffi::Object)]
+pub struct JsonImport {
+    session: Arc<Session>,
+    tasks: Tasks,
+    table: TableRef,
+    columns: Arc<[ImportColumn]>,
+    plans: Mutex<Plans>,
+}
+
 // The last plan begun and the one ready to run, changed together so a slower plan never replaces a later one.
 #[derive(Default)]
 struct Plans {
@@ -138,6 +169,8 @@ struct Planned {
     batch: Arc<WriteBatch>,
     step_rows: Vec<Range<usize>>,
     first_line: usize,
+    // Exact 1-based line numbers per row when non-contiguous (e.g. JSON Lines skipping blank lines).
+    row_lines: Option<Vec<usize>>,
     rows: usize,
     gate: SaveGate,
 }
@@ -150,47 +183,62 @@ impl DatabaseSession {
         table: TableName,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<Arc<CsvImport>, CoreError> {
-        let session = self.session().clone();
-        let tasks = self.tasks().clone();
-        let cancel = token(cancel);
-        on_runtime(self.tasks(), async move {
-            let table: TableRef = table.into();
-            let definition = session
-                .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| {
-                    let table = table.clone();
-                    async move { Ok(lease.fetch_table_definition(&table, options).await?) }
-                })
-                .await?;
-            let columns: Arc<[ImportColumn]> = definition.columns.iter().map(ImportColumn::from_definition).collect();
-            if columns.is_empty() {
-                return Err(CoreError::failed("import.no_table_columns", "the table has no columns"));
-            }
-            Ok(Arc::new(CsvImport {
-                session,
-                tasks,
-                table,
-                columns,
-                plans: Mutex::new(Plans::default()),
-            }))
-        })
-        .await
+        let (session, tasks, table, columns) = open_import_target(self, table, cancel).await?;
+        Ok(Arc::new(CsvImport {
+            session,
+            tasks,
+            table,
+            columns,
+            plans: Mutex::new(Plans::default()),
+        }))
     }
+
+    // The table's columns as the server defines them now, for a JSON or JSON Lines import.
+    pub async fn open_json_import(
+        &self,
+        table: TableName,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<Arc<JsonImport>, CoreError> {
+        let (session, tasks, table, columns) = open_import_target(self, table, cancel).await?;
+        Ok(Arc::new(JsonImport {
+            session,
+            tasks,
+            table,
+            columns,
+            plans: Mutex::new(Plans::default()),
+        }))
+    }
+}
+
+async fn open_import_target(
+    db: &DatabaseSession,
+    table: TableName,
+    cancel: Option<Arc<CancelToken>>,
+) -> Result<(Arc<Session>, Tasks, TableRef, Arc<[ImportColumn]>), CoreError> {
+    let session = db.session().clone();
+    let tasks = db.tasks().clone();
+    let cancel = token(cancel);
+    on_runtime(db.tasks(), async move {
+        let table: TableRef = table.into();
+        let definition = session
+            .run_cancellable(OperationKind::Metadata, &cancel, |lease, options| {
+                let table = table.clone();
+                async move { Ok(lease.fetch_table_definition(&table, options).await?) }
+            })
+            .await?;
+        let columns: Arc<[ImportColumn]> = definition.columns.iter().map(ImportColumn::from_definition).collect();
+        if columns.is_empty() {
+            return Err(CoreError::failed("import.no_table_columns", "the table has no columns"));
+        }
+        Ok((session, tasks, table, columns))
+    })
+    .await
 }
 
 #[uniffi::export]
 impl CsvImport {
     pub fn columns(&self) -> Vec<ImportColumnInfo> {
-        self.columns
-            .iter()
-            .map(|column| ImportColumnInfo {
-                name: column.info.name.clone(),
-                type_name: column.info.column_type.name.clone(),
-                nullable: column.info.nullable,
-                has_default: !column.info.default.is_none(),
-                server_filled: column.server_filled,
-                takes_empty: column.info.column_type.kind.accepts_empty_string(),
-            })
-            .collect()
+        import_column_infos(&self.columns)
     }
 
     // The first rows, enough to judge the delimiter and the header.
@@ -210,10 +258,7 @@ impl CsvImport {
 
     // Per column, the field whose header names it, ignoring case and surrounding space; never a server-filled one.
     pub fn suggest_mapping(&self, headers: Vec<String>) -> Vec<Option<u32>> {
-        suggest_mapping(&headers, &self.columns)
-            .into_iter()
-            .map(|field| field.and_then(|field| u32::try_from(field).ok()))
-            .collect()
+        suggest_column_mapping(&headers, &self.columns)
     }
 
     // Reads the whole file and plans its rows into the table, `mapping` naming a field per column (None leaves the
@@ -224,22 +269,9 @@ impl CsvImport {
         options: CsvReadOptions,
         mapping: Vec<Option<u32>>,
     ) -> Result<CsvImportCheck, CoreError> {
-        if mapping.len() != self.columns.len() {
-            return Err(CoreError::failed(
-                "import.mapping_invalid",
-                format!("{} fields mapped for {} columns", mapping.len(), self.columns.len()),
-            ));
-        }
-        let id = {
-            let mut plans = self.plans();
-            plans.last = plans.last.wrapping_add(1);
-            plans.ready = None;
-            plans.last
-        };
-        let dialect = self
-            .session
-            .current_dialect()
-            .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))?;
+        validate_mapping_len(&mapping, self.columns.len())?;
+        let id = begin_plan(&self.plans);
+        let dialect = current_dialect(&self.session)?;
         let gate = save_gate(self.session.safe_mode());
         let columns = self.columns.clone();
         let table = self.table.clone();
@@ -248,33 +280,7 @@ impl CsvImport {
             plan_file(id, &path, &options, &mapping, &columns, &table, &*dialect, gate)
         })
         .await?;
-        let check = match &planned {
-            Ok(Some(planned)) => CsvImportCheck::Ready {
-                plan: planned.id,
-                rows: u64::try_from(planned.rows).unwrap_or(u64::MAX),
-                statements: planned
-                    .batch
-                    .steps
-                    .iter()
-                    .map(|step| step.statement.sql().to_owned())
-                    .collect(),
-                gate: planned.gate,
-            },
-            Ok(None) => CsvImportCheck::Empty,
-            Err(fault) => CsvImportCheck::RowRefused { fault: fault.clone() },
-        };
-        if let Ok(Some(planned)) = planned {
-            // A plan that finishes after a later one began is dropped, whatever order they end in.
-            let mut plans = self.plans();
-            if plans.last != id {
-                return Err(CoreError::failed(
-                    "import.plan_replaced",
-                    "a later plan replaced this one",
-                ));
-            }
-            plans.ready = Some(planned);
-        }
-        Ok(check)
+        finish_plan(&self.plans, id, planned)
     }
 
     // Writes the plan `plan` names, once, while it is the last one made. `confirmed` says the user answered Safe Mode's
@@ -285,72 +291,230 @@ impl CsvImport {
         confirmed: bool,
         cancel: Option<Arc<CancelToken>>,
     ) -> Result<CsvImportOutcome, CoreError> {
-        // Checked before the plan is taken, so a refusal leaves it to run once answered.
-        let planned = {
-            let mut plans = self.plans();
-            let Some(planned) = plans.ready.as_ref().filter(|planned| planned.id == plan) else {
-                return Err(CoreError::failed("import.not_planned", "no import is planned"));
-            };
-            if planned.gate == SaveGate::Confirm && !confirmed {
-                return Err(CoreError::failed(
-                    "import.not_confirmed",
-                    "Safe Mode asks before this import and it was not answered",
-                ));
-            }
-            match save_gate(self.session.safe_mode()) {
-                SaveGate::Refuse => {
-                    return Err(CoreError::failed(
-                        "edit.read_only_connection",
-                        "the connection is read-only",
-                    ));
-                }
-                now if now != planned.gate => return Err(safe_mode_changed()),
-                _ => {}
-            }
-            plans.ready.take()
-        };
-        let Some(planned) = planned else {
-            return Err(CoreError::failed("import.not_planned", "no import is planned"));
-        };
-        let session = self.session.clone();
-        let cancel = token(cancel);
-        on_runtime(&self.tasks, async move {
-            let gated = session.clone();
-            let batch = planned.batch.clone();
-            let gate = planned.gate;
-            let written = session
-                .run_cancellable(
-                    OperationKind::Save(WriteKind::RowChanges),
-                    &cancel,
-                    move |lease, options| {
-                        let (batch, gated) = (batch.clone(), gated.clone());
-                        async move {
-                            // Checked again on the lease, so a level saved while the import waited for it holds.
-                            if save_gate(gated.safe_mode()) != gate {
-                                return Ok(Err(safe_mode_changed()));
-                            }
-                            let options = with_time_for(options, batch.steps.len());
-                            Ok(Ok(lease.write_batch(&batch, options).await?))
-                        }
-                    },
-                )
-                .await;
-            match written {
-                Ok(Err(refused)) => Err(refused),
-                Ok(Ok(_)) => Ok(CsvImportOutcome::Imported {
-                    rows: u64::try_from(planned.rows).unwrap_or(u64::MAX),
-                }),
-                Err(error) => Ok(failed(&error, &planned)),
-            }
-        })
-        .await
+        run_plan(&self.session, &self.tasks, &self.plans, plan, confirmed, cancel).await
     }
 }
 
-impl CsvImport {
-    fn plans(&self) -> std::sync::MutexGuard<'_, Plans> {
-        self.plans.lock().unwrap_or_else(PoisonError::into_inner)
+#[uniffi::export]
+impl JsonImport {
+    pub fn columns(&self) -> Vec<ImportColumnInfo> {
+        import_column_infos(&self.columns)
     }
+
+    // The first records, keeping absent keys, JSON null, and scalar/nested text distinct.
+    pub async fn preview(&self, path: String, format: JsonImportFormatTag) -> Result<JsonPreview, CoreError> {
+        let format = JsonImportFormat::from(format);
+        blocking(&self.tasks, move || {
+            let bytes = read_file(&path)?;
+            let sheet = read_json(&bytes, format, Some(MAX_PREVIEW_ROWS)).map_err(json_read_error)?;
+            Ok(JsonPreview {
+                headers: sheet.headers,
+                rows: sheet
+                    .rows
+                    .into_iter()
+                    .map(|row| {
+                        row.into_iter()
+                            .map(|cell| match cell {
+                                JsonCell::Missing => JsonCellPreview::Missing,
+                                JsonCell::Null => JsonCellPreview::Null,
+                                JsonCell::String(value) | JsonCell::Text(value) => JsonCellPreview::Text { value },
+                            })
+                            .collect()
+                    })
+                    .collect(),
+                truncated: sheet.truncated,
+            })
+        })
+        .await
+    }
+
+    // Per column, the key whose name matches it, ignoring case and surrounding space; never a server-filled one.
+    pub fn suggest_mapping(&self, headers: Vec<String>) -> Vec<Option<u32>> {
+        suggest_column_mapping(&headers, &self.columns)
+    }
+
+    // Reads the whole file and plans its objects into the table. The plan replaces any planned before and is what
+    // `run` writes.
+    pub async fn plan(
+        &self,
+        path: String,
+        format: JsonImportFormatTag,
+        mapping: Vec<Option<u32>>,
+    ) -> Result<CsvImportCheck, CoreError> {
+        validate_mapping_len(&mapping, self.columns.len())?;
+        let id = begin_plan(&self.plans);
+        let dialect = current_dialect(&self.session)?;
+        let gate = save_gate(self.session.safe_mode());
+        let columns = self.columns.clone();
+        let table = self.table.clone();
+        let format = JsonImportFormat::from(format);
+        let planned = blocking(&self.tasks, move || {
+            plan_json_file(id, &path, format, &mapping, &columns, &table, &*dialect, gate)
+        })
+        .await?;
+        finish_plan(&self.plans, id, planned)
+    }
+
+    // Writes the plan `plan` names, once, while it is the last one made.
+    pub async fn run(
+        &self,
+        plan: u64,
+        confirmed: bool,
+        cancel: Option<Arc<CancelToken>>,
+    ) -> Result<CsvImportOutcome, CoreError> {
+        run_plan(&self.session, &self.tasks, &self.plans, plan, confirmed, cancel).await
+    }
+}
+
+fn lock_plans(plans: &Mutex<Plans>) -> std::sync::MutexGuard<'_, Plans> {
+    plans.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn import_column_infos(columns: &[ImportColumn]) -> Vec<ImportColumnInfo> {
+    columns
+        .iter()
+        .map(|column| ImportColumnInfo {
+            name: column.info.name.clone(),
+            type_name: column.info.column_type.name.clone(),
+            nullable: column.info.nullable,
+            has_default: !column.info.default.is_none(),
+            server_filled: column.server_filled,
+            takes_empty: column.info.column_type.kind.accepts_empty_string(),
+        })
+        .collect()
+}
+
+fn suggest_column_mapping(headers: &[String], columns: &[ImportColumn]) -> Vec<Option<u32>> {
+    suggest_mapping(headers, columns)
+        .into_iter()
+        .map(|field| field.and_then(|field| u32::try_from(field).ok()))
+        .collect()
+}
+
+fn validate_mapping_len(mapping: &[Option<u32>], column_count: usize) -> Result<(), CoreError> {
+    if mapping.len() != column_count {
+        return Err(CoreError::failed(
+            "import.mapping_invalid",
+            format!("{} fields mapped for {column_count} columns", mapping.len()),
+        ));
+    }
+    Ok(())
+}
+
+fn begin_plan(plans: &Mutex<Plans>) -> u64 {
+    let mut plans = lock_plans(plans);
+    plans.last = plans.last.wrapping_add(1);
+    plans.ready = None;
+    plans.last
+}
+
+fn current_dialect(session: &Session) -> Result<Arc<dyn SqlDialect>, CoreError> {
+    session
+        .current_dialect()
+        .ok_or_else(|| CoreError::failed("ffi.not_connected", "the session has no connection"))
+}
+
+fn finish_plan(
+    plans: &Mutex<Plans>,
+    id: u64,
+    planned: Result<Option<Planned>, CsvRowFault>,
+) -> Result<CsvImportCheck, CoreError> {
+    let check = match &planned {
+        Ok(Some(planned)) => CsvImportCheck::Ready {
+            plan: planned.id,
+            rows: u64::try_from(planned.rows).unwrap_or(u64::MAX),
+            statements: planned
+                .batch
+                .steps
+                .iter()
+                .map(|step| step.statement.sql().to_owned())
+                .collect(),
+            gate: planned.gate,
+        },
+        Ok(None) => CsvImportCheck::Empty,
+        Err(fault) => CsvImportCheck::RowRefused { fault: fault.clone() },
+    };
+    if let Ok(Some(planned)) = planned {
+        // A plan that finishes after a later one began is dropped, whatever order they end in.
+        let mut plans = lock_plans(plans);
+        if plans.last != id {
+            return Err(CoreError::failed(
+                "import.plan_replaced",
+                "a later plan replaced this one",
+            ));
+        }
+        plans.ready = Some(planned);
+    }
+    Ok(check)
+}
+
+async fn run_plan(
+    session: &Arc<Session>,
+    tasks: &Tasks,
+    plans: &Mutex<Plans>,
+    plan: u64,
+    confirmed: bool,
+    cancel: Option<Arc<CancelToken>>,
+) -> Result<CsvImportOutcome, CoreError> {
+    // Checked before the plan is taken, so a refusal leaves it to run once answered.
+    let planned = {
+        let mut plans = lock_plans(plans);
+        let Some(planned) = plans.ready.as_ref().filter(|planned| planned.id == plan) else {
+            return Err(CoreError::failed("import.not_planned", "no import is planned"));
+        };
+        if planned.gate == SaveGate::Confirm && !confirmed {
+            return Err(CoreError::failed(
+                "import.not_confirmed",
+                "Safe Mode asks before this import and it was not answered",
+            ));
+        }
+        match save_gate(session.safe_mode()) {
+            SaveGate::Refuse => {
+                return Err(CoreError::failed(
+                    "edit.read_only_connection",
+                    "the connection is read-only",
+                ));
+            }
+            now if now != planned.gate => return Err(safe_mode_changed()),
+            _ => {}
+        }
+        plans.ready.take()
+    };
+    let Some(planned) = planned else {
+        return Err(CoreError::failed("import.not_planned", "no import is planned"));
+    };
+    let session = session.clone();
+    let cancel = token(cancel);
+    on_runtime(tasks, async move {
+        let gated = session.clone();
+        let batch = planned.batch.clone();
+        let gate = planned.gate;
+        let written = session
+            .run_cancellable(
+                OperationKind::Save(WriteKind::RowChanges),
+                &cancel,
+                move |lease, options| {
+                    let (batch, gated) = (batch.clone(), gated.clone());
+                    async move {
+                        // Checked again on the lease, so a level saved while the import waited for it holds.
+                        if save_gate(gated.safe_mode()) != gate {
+                            return Ok(Err(safe_mode_changed()));
+                        }
+                        let options = with_time_for(options, batch.steps.len());
+                        Ok(Ok(lease.write_batch(&batch, options).await?))
+                    }
+                },
+            )
+            .await;
+        match written {
+            Ok(Err(refused)) => Err(refused),
+            Ok(Ok(_)) => Ok(CsvImportOutcome::Imported {
+                rows: u64::try_from(planned.rows).unwrap_or(u64::MAX),
+            }),
+            Err(error) => Ok(failed(&error, &planned)),
+        }
+    })
+    .await
 }
 
 #[expect(
@@ -400,6 +564,60 @@ fn plan_file(
         batch: Arc::new(plan.batch),
         step_rows: plan.step_rows,
         first_line,
+        row_lines: None,
+        rows: count,
+        gate,
+    })))
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one call, from plan, with what it read from the import"
+)]
+fn plan_json_file(
+    id: u64,
+    path: &str,
+    format: JsonImportFormat,
+    mapping: &[Option<u32>],
+    columns: &[ImportColumn],
+    table: &TableRef,
+    dialect: &dyn SqlDialect,
+    gate: SaveGate,
+) -> Result<Result<Option<Planned>, CsvRowFault>, CoreError> {
+    let bytes = read_file(path)?;
+    let sheet = read_json(&bytes, format, None).map_err(json_read_error)?;
+    drop(bytes);
+    if sheet.rows.is_empty() {
+        return Ok(Ok(None));
+    }
+    let width = sheet.headers.len();
+    let mapping: Vec<Option<usize>> = mapping
+        .iter()
+        .map(|field| field.and_then(|field| usize::try_from(field).ok()))
+        .collect();
+    if let Some(field) = mapping.iter().flatten().find(|field| **field >= width) {
+        return Err(CoreError::failed(
+            "import.mapping_invalid",
+            format!("field {field} is past the file's {width} fields"),
+        ));
+    }
+    let mut rows: Vec<Vec<CellInput>> = Vec::with_capacity(sheet.rows.len());
+    for (index, row) in sheet.rows.into_iter().enumerate() {
+        let row_line = sheet.lines.get(index).copied().unwrap_or(index + 1);
+        match json_row_to_cells(&row, &mapping, columns, row_line, dialect) {
+            Ok(cells) => rows.push(cells),
+            Err(error) => return Ok(Err(CsvRowFault::from(error))),
+        }
+    }
+    let count = rows.len();
+    let plan = plan_import(dialect, table, columns, rows)
+        .map_err(|error| CoreError::failed(error.code(), error.to_string()))?;
+    Ok(Ok(Some(Planned {
+        id,
+        batch: Arc::new(plan.batch),
+        step_rows: plan.step_rows,
+        first_line: 1,
+        row_lines: Some(sheet.lines),
         rows: count,
         gate,
     })))
@@ -440,6 +658,18 @@ fn read_error(error: ImportError) -> CoreError {
     CoreError::failed(code, error.to_string())
 }
 
+fn json_read_error(error: JsonImportError) -> CoreError {
+    let code = match &error {
+        JsonImportError::NotUtf8 { .. } => "import.not_utf8",
+        JsonImportError::Malformed { .. } => "import.json_malformed",
+        JsonImportError::ExpectedArray => "import.json_expected_array",
+        JsonImportError::ExpectedObject { .. } => "import.json_expected_object",
+        JsonImportError::NoColumns => "import.no_columns",
+        JsonImportError::TooManyFields { .. } => "import.json_too_many_fields",
+    };
+    CoreError::failed(code, error.to_string())
+}
+
 fn with_time_for(options: CallOptions, statements: usize) -> CallOptions {
     let extra = TIME_PER_STATEMENT.saturating_mul(u32::try_from(statements).unwrap_or(u32::MAX));
     CallOptions::new(
@@ -459,9 +689,21 @@ fn safe_mode_changed() -> CoreError {
 fn failed(error: &OperationError, planned: &Planned) -> CsvImportOutcome {
     let info = || CoreError::from(error).into_info();
     let lines = |step: usize| {
-        planned.step_rows.get(step).map(|rows| LineSpan {
-            first: line(planned.first_line + rows.start),
-            last: line(planned.first_line + rows.end.saturating_sub(1)),
+        planned.step_rows.get(step).map(|rows| {
+            if let Some(row_lines) = &planned.row_lines {
+                let first = row_lines.get(rows.start).copied().unwrap_or(rows.start + 1);
+                let last_idx = rows.end.saturating_sub(1);
+                let last = row_lines.get(last_idx).copied().unwrap_or(last_idx + 1);
+                LineSpan {
+                    first: line(first),
+                    last: line(last),
+                }
+            } else {
+                LineSpan {
+                    first: line(planned.first_line + rows.start),
+                    last: line(planned.first_line + rows.end.saturating_sub(1)),
+                }
+            }
         })
     };
     match error {
@@ -554,9 +796,26 @@ impl From<CsvRowError> for CsvRowFault {
     }
 }
 
+impl From<JsonImportFormatTag> for JsonImportFormat {
+    fn from(format: JsonImportFormatTag) -> Self {
+        match format {
+            JsonImportFormatTag::Array => Self::Array,
+            JsonImportFormatTag::Lines => Self::Lines,
+        }
+    }
+}
+
 impl std::fmt::Debug for CsvImport {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CsvImport")
+            .field("table", &self.table)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for JsonImport {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JsonImport")
             .field("table", &self.table)
             .finish_non_exhaustive()
     }
