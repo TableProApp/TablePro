@@ -39,6 +39,7 @@ unicode-segmentation.workspace = true
 unicode-width.workspace = true
 url.workspace = true
 uuid.workspace = true
+zip.workspace = true
 
 [target.'cfg(all(unix, not(any(target_os = "linux", target_os = "android"))))'.dependencies]
 rustix = { workspace = true, features = ["fs"] }
@@ -49,7 +50,6 @@ winapi-util.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 tablepro-test-support.workspace = true
-zip.workspace = true
 tokio = { workspace = true, features = ["rt", "test-util"] }
 
 [lints]
