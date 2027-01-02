@@ -244,6 +244,8 @@ impl SqlDialect for MySqlDialect {
                 _ => None,
             },
             has_character_set: true,
+            // A typed type is never information_schema's "bigint unsigned" spelling, and LARGEINT has its own arm.
+            is_starrocks: false,
         };
         Ok(column_type(&facts))
     }
@@ -560,6 +562,27 @@ mod tests {
         assert!(starrocks.inlines_values());
         assert!(!starrocks.takes_parameters(""));
         assert!(!SqlDialect::capabilities(&starrocks).exact_row_counts);
+    }
+
+    // The editor reads a typed type by its name, not by information_schema's spelling: LARGEINT is a signed
+    // 128-bit integer, and a typed BIGINT UNSIGNED stays an unsigned 64-bit one, never reread as LARGEINT.
+    #[test]
+    fn a_typed_largeint_is_128_bit_and_a_typed_bigint_unsigned_stays_unsigned() {
+        let starrocks = dialect(MySqlFlavour::StarRocks);
+        assert_eq!(
+            SqlDialect::parse_type(&starrocks, "LARGEINT").expect("largeint").kind,
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W128,
+                signed: true
+            })
+        );
+        assert_eq!(
+            SqlDialect::parse_type(&starrocks, "BIGINT UNSIGNED").expect("bigint unsigned").kind,
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W64,
+                signed: false
+            })
+        );
     }
 
     // StarRocks sends each value inlined as a literal and binds none, since the text protocol carries no parameters.
