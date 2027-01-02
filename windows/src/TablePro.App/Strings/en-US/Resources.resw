@@ -2557,6 +2557,90 @@ New fingerprint: {2}</value>
   <data name="ResultPicker.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Result set</value>
   </data>
+  <data name="PinResult" xml:space="preserve">
+    <value>Pin</value>
+  </data>
+  <data name="UnpinResult" xml:space="preserve">
+    <value>Unpin</value>
+  </data>
+  <data name="ResultPinnedLabel" xml:space="preserve">
+    <value>{0} (pinned)</value>
+  </data>
+  <data name="CompareResultsButton.Content" xml:space="preserve">
+    <value>Compare...</value>
+  </data>
+  <data name="CloseResultButton.Content" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="CloseOtherResultsButton.Content" xml:space="preserve">
+    <value>Close others</value>
+  </data>
+  <data name="CompareLeft" xml:space="preserve">
+    <value>Left result</value>
+  </data>
+  <data name="CompareRight" xml:space="preserve">
+    <value>Right result</value>
+  </data>
+  <data name="CompareVs" xml:space="preserve">
+    <value>vs</value>
+  </data>
+  <data name="CompareKeysAll" xml:space="preserve">
+    <value>Key: whole row</value>
+  </data>
+  <data name="CompareKeysSelected" xml:space="preserve">
+    <value>Key: {0}</value>
+  </data>
+  <data name="CompareKeysWholeRow" xml:space="preserve">
+    <value>Compare whole rows</value>
+  </data>
+  <data name="CompareDiffsOnly" xml:space="preserve">
+    <value>Differences only</value>
+  </data>
+  <data name="CompareClose" xml:space="preserve">
+    <value>Close comparison</value>
+  </data>
+  <data name="CompareDuplicateKey" xml:space="preserve">
+    <value>One of the results has duplicate values for the selected key columns.</value>
+  </data>
+  <data name="CompareResultGone" xml:space="preserve">
+    <value>One of the compared results is no longer available.</value>
+  </data>
+  <data name="CompareTruncated" xml:space="preserve">
+    <value>One or both results were capped, so more differences may exist.</value>
+  </data>
+  <data name="CompareUnmatchedColumns" xml:space="preserve">
+    <value>Columns in only one result are ignored: {0}</value>
+  </data>
+  <data name="CompareSame_one" xml:space="preserve">
+    <value>{0:N0} same</value>
+  </data>
+  <data name="CompareSame_other" xml:space="preserve">
+    <value>{0:N0} same</value>
+  </data>
+  <data name="CompareChanged_one" xml:space="preserve">
+    <value>{0:N0} changed</value>
+  </data>
+  <data name="CompareChanged_other" xml:space="preserve">
+    <value>{0:N0} changed</value>
+  </data>
+  <data name="CompareOnlyLeft_one" xml:space="preserve">
+    <value>{0:N0} only in left</value>
+  </data>
+  <data name="CompareOnlyLeft_other" xml:space="preserve">
+    <value>{0:N0} only in left</value>
+  </data>
+  <data name="CompareOnlyRight_one" xml:space="preserve">
+    <value>{0:N0} only in right</value>
+  </data>
+  <data name="CompareOnlyRight_other" xml:space="preserve">
+    <value>{0:N0} only in right</value>
+  </data>
+  <data name="CompareRowsCapped_one" xml:space="preserve">
+    <value>Showing the first {0:N0} row.</value>
+  </data>
+  <data name="CompareRowsCapped_other" xml:space="preserve">
+    <value>Showing the first {0:N0} rows.</value>
+  </data>
   <data name="CloseRunningTitle_one" xml:space="preserve">
     <value>Stop the running query?</value>
     <comment>{0} is the number of queries still running.</comment>

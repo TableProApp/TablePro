@@ -73,6 +73,7 @@ public sealed partial class QueryTabView
         InitializeComponent();
         DisplaySettings.FollowKeys(this, ShowKeys);
         Results.ShowsEdits = true;
+        Results.SupportsResultTabs = true;
         Results.FileAccessRequested += (_, _) => FileAccessRequested?.Invoke(this, EventArgs.Empty);
         var grid = Results.GridView;
         SqlText.Text = onDisk?.Text ?? sql ?? string.Empty;
@@ -121,7 +122,36 @@ public sealed partial class QueryTabView
             _resultsStatus = status;
             StatusText.Text = status;
         };
-        Results.SortRequested += async (_, sort) => await _model.SortAsync(sort).ConfigureAwait(true);
+        Results.SortRequested += async (_, sort) =>
+        {
+            if (Results.IsShowingEarlierResult)
+            {
+                try
+                {
+                    if (await Results.SortHeldRowsAsync(sort, CancellationToken.None).ConfigureAwait(true) && !_closed)
+                    {
+                        StatusText.Text = Strings.Format("StatusSortedHeld", Results.ShownRowCount);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (ObjectDisposedException)
+                {
+                }
+                catch (TableProException exception)
+                {
+                    if (!_closed)
+                    {
+                        Results.ShowError(exception.Error);
+                    }
+                }
+            }
+            else
+            {
+                await _model.SortAsync(sort).ConfigureAwait(true);
+            }
+        };
         Results.ResultPicked += (_, _) => _model.ResultPicked();
         SqlText.GotFocus += (_, _) => _target = EditTarget.Editor;
         grid.GotFocus += (_, _) =>
