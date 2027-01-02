@@ -1,0 +1,98 @@
+name: Try fk value picker
+
+on:
+  push:
+    branches: ['try/fk-value-picker']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-fk-value-picker
+  cancel-in-progress: true
+
+env:
+  UNIFFI_BINDGEN_CS_TAG: v0.12.1+v0.32.2
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RUSTFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          components: rustfmt
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang libclang-dev libkrb5-dev libdbus-1-dev pkgconf
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Core
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p tablepro-core
+      - name: Session
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p tablepro-session --lib
+      - name: The lookup on PostgreSQL
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p tablepro-session --test session_postgres -- --ignored a_reference_is_looked_up the_row_whose_key_is_the_term | tee pg.log; grep -q '2 passed' pg.log
+
+  managed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "1.98"
+          targets: x86_64-unknown-linux-gnu
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential clang libclang-dev libkrb5-dev libdbus-1-dev pkgconf xz-utils
+      - uses: ./.github/actions/setup-ghostty-vt
+        with:
+          target: x86_64-unknown-linux-gnu
+      - name: Install uniffi-bindgen-cs
+        run: |
+          cargo install uniffi-bindgen-cs --locked --root ~/.uniffi-bindgen-cs \
+            --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+      - name: Generate the bindings
+        working-directory: windows
+        run: |
+          dotnet msbuild src/TablePro.Interop -t:GenerateBindings -p:UniffiBindgenCs="$HOME/.uniffi-bindgen-cs/bin/uniffi-bindgen-cs"
+          git diff -- src/TablePro.Interop/Generated
+      - name: Keep the bindings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bindings
+          path: windows/src/TablePro.Interop/Generated
+      - name: Interop tests
+        working-directory: windows
+        run: timeout 1500 dotnet test --project tests/TablePro.Interop.Tests -- --filter-class "*RowReferenceTests*" --filter-class "*RowEdit*"
+      - name: Model tests
+        if: ${{ !cancelled() }}
+        working-directory: windows
+        env:
+          LC_ALL: en_US.UTF-8
+        run: timeout 1200 dotnet test --project tests/TablePro.App.Model.Tests
+
