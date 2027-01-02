@@ -36,6 +36,8 @@ jobs:
       - name: Start StarRocks
         run: |
           docker run -d --name starrocks -p 9030:9030 -p 8030:8030 -p 8040:8040 mirror.gcr.io/starrocks/allin1-ubuntu:latest
+      - name: Core unit tests
+        run: cargo test --locked -p tablepro-core --lib
       - name: Wait for the backend
         run: |
           for i in $(seq 1 60); do
