@@ -17,9 +17,9 @@ The core merges the text of a vault's query that several people edit at once, an
 - **A word still open in an input method isn't in the document**, so nothing of it is shared before it's done and the core is never told of one.
 - **The others' carets** have a color and a name. The names stand after the end of the line and never over SQL. In a contrast theme the carets differ by their line.
 - **One message at a time** above the text. `LiveNotice.Of` has the order: what keeps the person from going on comes first.
-- **Run asks** when somebody changed the statement in the last three seconds, or when part of the text came under an older key. It then runs the text as it was at the click.
+- **Run asks** when somebody changed the statement in the last three seconds, or when part of the text came under an older key. It then runs the text as it was at the click. A plan that runs the statement asks too, also with Safe Mode off.
 - **The library doesn't replace the text** of a tab that is edited together. The core compares each saved version with the shared text, and asks where both changed the same lines. An answer counts only for the saved text the dialog showed. If another was saved meanwhile, it asks again.
-- **A text that differs is never mixed in.** Where the others have another text than an unsaved tab, the person's own goes in a tab of its own. The core hears that it is kept once that tab is there and the session file has it. Without a connection there is no tab, so the session ends, and the editor and the core keep the text.
+- **A text that differs is never mixed in.** Where the others have another text than an unsaved tab, the person's own goes in a tab of its own. The core hears that it is kept once that tab is there and the session file has it. Without a connection, or while the session file can't be written, there is no such tab. The session then ends, and the editor and the core keep the text.
 - **Text that can't go out any more is offered** on the teams page, with the reason: the vault is lost, the role only reads, the vault takes no changes or the query was deleted. Sign out says that text which never reached the others goes.
 
 ## Consequences
