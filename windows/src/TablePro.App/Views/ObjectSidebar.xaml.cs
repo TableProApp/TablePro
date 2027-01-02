@@ -20,8 +20,14 @@ public sealed partial class ObjectSidebar : UserControl
     // Schemas a refresh reads again, the next time each one opens.
     private readonly HashSet<string> _stale = [];
 
-    // The schema and folder rows that are open, which a refresh opens again in the tree it rebuilds.
-    private readonly HashSet<(ObjectNodeKind Kind, string? Schema, FolderKind? Folder)> _openRows = [];
+    // The rows that are open, whose children a refresh reads again.
+    private readonly HashSet<string> _openRows = new(StringComparer.Ordinal);
+
+    // The row that was selected when a refresh began to change the rows, until they have settled.
+    private string? _picked;
+
+    // Where the keyboard was in the tree at that time.
+    private RowFocus? _focus;
 
     private IObjectCommands _commands = null!;
     private WorkspaceDatabase _database = null!;
@@ -86,6 +92,8 @@ public sealed partial class ObjectSidebar : UserControl
         _listingDatabases?.Cancel();
         _listingDatabases = null;
         _followed = null;
+        _picked = null;
+        _focus = null;
         ClearRows(Objects);
         _reads.Reset();
         ObjectFilter.Text = string.Empty;
@@ -176,14 +184,18 @@ public sealed partial class ObjectSidebar : UserControl
                 shown = [.. schemas];
             }
 
-            if (!refresh)
+            if (refresh)
             {
-                _openRows.Clear();
+                await RefreshRowsAsync(session, shown, loading.Token).ConfigureAwait(true);
+                return true;
             }
 
+            _openRows.Clear();
+            _picked = null;
+            _focus = null;
+            ObjectTree.SelectedItem = null;
+
             _defaultSchema = shown.FirstOrDefault(schema => schema.IsDefault)?.Name;
-            var wasSingleSchema = SingleSchema;
-            var listedSchema = Objects.FirstOrDefault()?.Schema;
             ClearRows(Objects);
             SingleSchema = shown.Count <= 1;
             _onlySchema = SingleSchema ? shown.FirstOrDefault()?.Name : null;
@@ -191,9 +203,7 @@ public sealed partial class ObjectSidebar : UserControl
             ForgetCatalog();
             if (SingleSchema)
             {
-                var objects = refresh
-                    ? await session.RefreshObjectsAsync(ObjectScope.DefaultSchema, loading.Token).ConfigureAwait(true)
-                    : await session.GetObjectsAsync(ObjectScope.DefaultSchema, loading.Token).ConfigureAwait(true);
+                var objects = await session.GetObjectsAsync(ObjectScope.DefaultSchema, loading.Token).ConfigureAwait(true);
                 // The core may answer after the cancel, and its answer then is the replaced load's.
                 loading.Token.ThrowIfCancellationRequested();
                 // The filter reads the same list where there is one schema.
@@ -201,9 +211,7 @@ public sealed partial class ObjectSidebar : UserControl
                 var folders = await GroupAsync(objects).ConfigureAwait(true);
                 loading.Token.ThrowIfCancellationRequested();
                 AddFolders(Objects, shown.FirstOrDefault()?.Name, folders);
-                // Tables opens on the first load; a refresh opens what was open.
-                foreach (var folder in Objects.Where(node =>
-                    refresh ? _openRows.Contains(RowKey(node)) : node.Folder?.Kind == FolderKind.Tables))
+                foreach (var folder in Objects.Where(node => node.Folder?.Kind == FolderKind.Tables))
                 {
                     RealizeFolder(folder);
                     folder.StartsExpanded = true;
@@ -215,28 +223,11 @@ public sealed partial class ObjectSidebar : UserControl
                 return true;
             }
 
-            // A second schema puts schema rows above the folders, and the schema they listed stays open.
-            if (refresh && wasSingleSchema
-                && (listedSchema ?? shown.FirstOrDefault(schema => schema.IsDefault)?.Name) is { } kept)
-            {
-                _openRows.Add((ObjectNodeKind.Schema, kept, null));
-            }
-
+            // The default schema opens, and its objects load when it does.
             foreach (var schema in shown.OrderByDescending(schema => schema.IsDefault))
             {
-                if (refresh)
-                {
-                    _stale.Add(schema.Name);
-                }
-
-                // The default schema opens, or after a refresh each one that was open, and its objects load when it does.
-                var node = new ObjectNode(ObjectNodeKind.Schema, schema.Name)
-                {
-                    Icon = Symbol.Folder,
-                    Schema = schema.Name,
-                    HasUnrealizedChildren = true,
-                };
-                node.StartsExpanded = refresh ? _openRows.Contains(RowKey(node)) : schema.IsDefault;
+                var node = SchemaNode(schema.Name);
+                node.StartsExpanded = schema.IsDefault;
                 Objects.Add(MarkPending(node));
             }
 
@@ -277,12 +268,20 @@ public sealed partial class ObjectSidebar : UserControl
         }
     }
 
-    // A rebuilt tree gives its rows the containers the old rows had, which raise no Loaded again, so the rows open here.
+    // A new row can get the container an old row had, which raises no Loaded again, so the rows open here.
     // The tree sets each new row's state in a later pass, which can fold a row opened here, as HomeView.Rebuild finds,
     // so two more passes open the rows again.
     private void OpenRows(IEnumerable<ObjectNode> nodes)
     {
-        var opening = nodes.Where(node => node.StartsExpanded).ToList();
+        // A row has its container once the row above it is open, so each level opens in turn.
+        List<List<ObjectNode>> opening = [];
+        for (var level = nodes.Where(node => node.StartsExpanded).ToList();
+            level.Count > 0;
+            level = [.. level.SelectMany(node => node.Children).Where(node => node.StartsExpanded)])
+        {
+            opening.Add(level);
+        }
+
         if (opening.Count == 0)
         {
             return;
@@ -304,6 +303,7 @@ public sealed partial class ObjectSidebar : UserControl
                 else
                 {
                     _treeRebuilds--;
+                    SettleRows();
                 }
             });
             if (!queued)
@@ -314,16 +314,28 @@ public sealed partial class ObjectSidebar : UserControl
     }
 
     // A row with no container yet keeps StartsExpanded, and OnObjectRowLoaded opens it.
-    private void Open(List<ObjectNode> nodes)
+    private void Open(List<List<ObjectNode>> levels)
     {
-        ObjectTree.UpdateLayout();
-        foreach (var node in nodes)
+        foreach (var level in levels)
         {
-            if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
+            ObjectTree.UpdateLayout();
+            foreach (var node in level)
             {
-                node.StartsExpanded = false;
-                row.IsExpanded = true;
+                if (ObjectTree.ContainerFromItem(node) is TreeViewItem row)
+                {
+                    node.StartsExpanded = false;
+                    row.IsExpanded = true;
+                }
             }
+        }
+    }
+
+    // The tree makes the rows after it says one is opening.
+    private void OpenRowsSoon(ObjectNode opened)
+    {
+        if (opened.Children.Any(node => node.StartsExpanded))
+        {
+            DispatcherQueue.TryEnqueueUi(() => OpenRows(opened.Children));
         }
     }
 
@@ -341,14 +353,11 @@ public sealed partial class ObjectSidebar : UserControl
         }
     }
 
-    private static (ObjectNodeKind Kind, string? Schema, FolderKind? Folder) RowKey(ObjectNode node) =>
-        (node.Kind, node.Schema, node.Folder?.Kind);
-
     private void OnTreeCollapsed(TreeView sender, TreeViewCollapsedEventArgs args)
     {
         if (_treeRebuilds == 0 && args.Item is ObjectNode node)
         {
-            _openRows.Remove(RowKey(node));
+            _openRows.Remove(node.RowKey);
         }
     }
 
@@ -391,7 +400,7 @@ public sealed partial class ObjectSidebar : UserControl
         var folders = await GroupAsync(objects).ConfigureAwait(true);
         ClearRows(node.Children);
         AddFolders(node.Children, schema, folders);
-        foreach (var folder in node.Children.Where(folder => _openRows.Contains(RowKey(folder))))
+        foreach (var folder in node.Children.Where(folder => _openRows.Contains(folder.RowKey)))
         {
             RealizeFolder(folder);
             folder.StartsExpanded = true;
@@ -433,16 +442,22 @@ public sealed partial class ObjectSidebar : UserControl
     {
         foreach (var folder in folders)
         {
-            target.Add(new ObjectNode(ObjectNodeKind.Folder, Strings.Get("Folder_" + folder.Kind))
-            {
-                Icon = Symbol.Folder,
-                Detail = folder.Objects.Count.ToString(CultureInfo.CurrentCulture),
-                Schema = schema,
-                Folder = folder,
-                HasUnrealizedChildren = folder.Objects.Count > 0,
-            });
+            target.Add(FolderNode(schema, folder));
         }
     }
+
+    private static ObjectNode FolderNode(string? schema, ObjectFolder folder) =>
+        new(ObjectNodeKind.Folder, Strings.Get("Folder_" + folder.Kind))
+        {
+            Icon = Symbol.Folder,
+            Detail = folder.Objects.Count.ToString(CultureInfo.CurrentCulture),
+            Schema = schema,
+            Folder = folder,
+            HasUnrealizedChildren = folder.Objects.Count > 0,
+        };
+
+    private static ObjectNode SchemaNode(string name) =>
+        new(ObjectNodeKind.Schema, name) { Icon = Symbol.Folder, Schema = name, HasUnrealizedChildren = true };
 
     // TreeView realizes a container per item, so a folder holds its first page; the rest is a list away.
     private void RealizeFolder(ObjectNode node)
@@ -455,7 +470,9 @@ public sealed partial class ObjectSidebar : UserControl
         node.HasUnrealizedChildren = false;
         foreach (var entry in folder.Objects.Take(ObjectFolders.PageSize))
         {
-            node.Children.Add(MarkPending(EntryNode(entry, showSchema: false)));
+            var row = MarkPending(EntryNode(entry, showSchema: false));
+            row.StartsExpanded = _openRows.Contains(row.RowKey);
+            node.Children.Add(row);
         }
 
         if (folder.Objects.Count > ObjectFolders.PageSize)
@@ -493,10 +510,7 @@ public sealed partial class ObjectSidebar : UserControl
             return;
         }
 
-        if (node.Kind is ObjectNodeKind.Schema or ObjectNodeKind.Folder)
-        {
-            _openRows.Add(RowKey(node));
-        }
+        _openRows.Add(node.RowKey);
 
         if (!node.HasUnrealizedChildren)
         {
@@ -515,6 +529,7 @@ public sealed partial class ObjectSidebar : UserControl
         else
         {
             RealizeFolder(node);
+            OpenRowsSoon(node);
             SelectFollowedSoon(node);
         }
     }
@@ -526,6 +541,7 @@ public sealed partial class ObjectSidebar : UserControl
             return;
         }
 
+        _picked = null;
         switch (node.Kind)
         {
             // A table's row opens it; only its chevron opens the columns under it.

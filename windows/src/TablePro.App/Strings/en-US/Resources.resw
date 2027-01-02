@@ -3724,9 +3724,6 @@ New fingerprint: {2}</value>
   <data name="StructureRefreshButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Refresh structure</value>
   </data>
-  <data name="StructureRefreshButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve">
-    <value>Refresh structure</value>
-  </data>
   <data name="StructureRetryButton.Content" xml:space="preserve">
     <value>Try again</value>
   </data>

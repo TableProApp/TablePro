@@ -29,8 +29,9 @@ public enum ObjectNodeKind
 }
 
 // A row of the object tree, or of the list that replaces it while filtering or showing a whole folder.
-public sealed partial class ObjectNode : INotifyPropertyChanged
+public sealed partial class ObjectNode : INotifyPropertyChanged, IMergedRow<ObjectNode>
 {
+    private string? _rowKey;
     private bool _hasUnrealizedChildren;
     private PendingObjectChange _pending;
 
@@ -44,7 +45,19 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
 
     public ObjectNodeKind Kind { get; }
 
-    public string Title { get; }
+    // Title tells a table's own rows apart: its columns, indexes and keys.
+    public string RowKey => _rowKey ??= string.Join(
+        '\0',
+        Kind,
+        Schema,
+        Folder?.Kind,
+        (Entry ?? Owner)?.Kind,
+        (Entry ?? Owner)?.Schema,
+        (Entry ?? Owner)?.Name,
+        (Entry ?? Owner)?.ParentTable,
+        Owner is null ? null : Title);
+
+    public string Title { get; private set; }
 
     public string Detail { get; set; } = string.Empty;
 
@@ -53,12 +66,13 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
 
     public Symbol Icon { get; set; } = Symbol.Document;
 
-    public string? Schema { get; set; }
+    // Set once with the row, which RowKey is read from. The XAML compiler writes a setter, so init doesn't build.
+    public string? Schema { get; internal set; }
 
-    public ObjectEntry? Entry { get; set; }
+    public ObjectEntry? Entry { get; internal set; }
 
     // The table a structure row belongs to.
-    public ObjectEntry? Owner { get; set; }
+    public ObjectEntry? Owner { get; internal set; }
 
     public ObjectFolder? Folder { get; set; }
 
@@ -132,6 +146,21 @@ public sealed partial class ObjectNode : INotifyPropertyChanged
     {
         get => _hasUnrealizedChildren;
         set => Set(ref _hasUnrealizedChildren, value);
+    }
+
+    public void Take(ObjectNode newer)
+    {
+        ArgumentNullException.ThrowIfNull(newer);
+        var changed = Title != newer.Title || Detail != newer.Detail || Icon != newer.Icon;
+        (Title, Detail, Icon) = (newer.Title, newer.Detail, newer.Icon);
+        Folder = newer.Folder;
+        StartsExpanded = newer.StartsExpanded;
+        HasUnrealizedChildren = newer.HasUnrealizedChildren;
+        Pending = newer.Pending;
+        if (changed)
+        {
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(string.Empty));
+        }
     }
 
     // The tree's row and the object's tab show the same symbol.

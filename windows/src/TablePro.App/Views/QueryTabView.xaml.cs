@@ -115,6 +115,7 @@ public sealed partial class QueryTabView
         _model.StateChanged += (_, _) => OnModelStateChanged();
         _model.FileSaved += (_, path) => FileSaved?.Invoke(this, path);
         _model.RunEnded += (_, end) => RunEnded?.Invoke(this, end);
+        _model.CatalogChanged += (_, _) => CatalogChanged?.Invoke(this, EventArgs.Empty);
         Results.StatusChanged += (_, status) =>
         {
             _resultsStatus = status;
@@ -182,6 +183,8 @@ public sealed partial class QueryTabView
 
     // A run the user started ended; the workspace holding the tab decides whether it notifies.
     internal event EventHandler<RunEnd>? RunEnded;
+
+    internal event EventHandler? CatalogChanged;
 
     // The tab's notification, which a later run's replaces.
     internal string NoticeKey { get; } = Guid.NewGuid().ToString("N");
