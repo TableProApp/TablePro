@@ -36,7 +36,8 @@ internal struct SourceObjectSyncBuilder {
     internal init(
         targetDriver: any PluginDatabaseDriver,
         targetDatabaseType: DatabaseType,
-        indexSchema: String? = nil
+        indexSchema: String? = nil,
+        options: StructureCompareOptions = .default
     ) {
         self.targetDriver = targetDriver
         self.targetDatabaseType = targetDatabaseType
@@ -48,7 +49,7 @@ internal struct SourceObjectSyncBuilder {
             ).execution
         )
         self.changeBuilder = SchemaSyncScriptBuilder(
-            targetDriver: targetDriver, targetDatabaseType: targetDatabaseType, targetSchema: indexSchema
+            targetDriver: targetDriver, targetDatabaseType: targetDatabaseType, targetSchema: indexSchema, options: options
         )
     }
 

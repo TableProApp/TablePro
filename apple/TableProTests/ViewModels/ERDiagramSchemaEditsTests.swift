@@ -70,6 +70,15 @@ private final class DiagramEditDriver: PluginDriverStub, @unchecked Sendable {
         )]
     }
 
+    func generateModifyIndexSQL(table: String, oldIndexName: String, newIndex: PluginIndexDefinition) -> String? {
+        "ALTER INDEX \"\(oldIndexName)\" ON \(qualified(table))"
+    }
+
+    func fetchIndexes(table: String, schema: String?) async throws -> [PluginIndexInfo] {
+        guard table == "customers" else { return [] }
+        return [PluginIndexInfo(name: "customers_email_idx", columns: ["email"])]
+    }
+
     func generateAddColumnSQL(table: String, column: PluginColumnDefinition) -> String? {
         "ALTER TABLE \(qualified(table)) ADD COLUMN \"\(column.name)\" \(column.dataType)"
     }
@@ -385,6 +394,21 @@ struct ERDiagramSchemaEditsTests {
         let failure = try #require(review.failure)
         #expect(failure.contains("“customers”"))
         #expect(failure.contains("Columns are fixed here."))
+    }
+
+    @Test("The review says what a changed index loses, as the Structure tab's does")
+    func reviewWarnsAboutAChangedIndex() async throws {
+        let fixture = try await Self.makeFixture()
+        defer { fixture.tearDown() }
+
+        let manager = try await fixture.edits.session(for: "customers").changeManager
+        var index = try #require(manager.workingIndexes.first)
+        index.isUnique = true
+        manager.updateIndex(id: index.id, with: index)
+
+        let review = await fixture.edits.reviewStatements()
+        #expect(review.statements.count == 1)
+        #expect(review.warning?.contains("replica identity") == true)
     }
 
     @Test("Renaming and dropping a column stage on the working copy the Structure tab edits")

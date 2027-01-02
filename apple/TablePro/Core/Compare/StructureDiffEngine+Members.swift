@@ -87,26 +87,100 @@ internal extension StructureDiffEngine {
         let targetIndexes = target.filter { !$0.isPrimary }
 
         var remaining = targetIndexes
-        var changes: [SchemaChange] = []
-        var notes: [String] = []
-
-        for index in sourceIndexes {
-            let signature = indexSignature(index)
-            guard let position = remaining.firstIndex(where: { indexSignature($0) == signature }) else {
-                changes.append(.addIndex(index.besideItsTable()))
-                continue
+        var matches: [UUID: EditableIndexDefinition] = [:]
+        for byName in [true, false] {
+            for index in sourceIndexes where matches[index.id] == nil {
+                guard let position = remaining.firstIndex(where: { pairs(index, $0, byName: byName) }) else { continue }
+                matches[index.id] = remaining.remove(at: position)
             }
-            let matched = remaining.remove(at: position)
+        }
+        var notes: [String] = []
+        for index in sourceIndexes {
+            guard let matched = matches[index.id] else { continue }
+            if index.hasUnreadFilter || matched.hasUnreadFilter {
+                notes.append(String(
+                    format: String(localized: "The filter of index %@ could not be read, so it was not compared."),
+                    index.name
+                ))
+            }
             guard options.matchKey(matched.name) != options.matchKey(index.name) else { continue }
             notes.append(String(
                 format: String(localized: "Index %@ matches %@ on the target but the names differ."),
                 index.name, matched.name
             ))
         }
-        for index in remaining {
-            changes.append(.deleteIndex(index))
+        let unpaired = unpairedIndexChanges(
+            missing: sourceIndexes.filter { matches[$0.id] == nil }, extra: remaining, target: target
+        )
+        return MemberOutcome(changes: unpaired.changes, notes: notes + unpaired.notes)
+    }
+
+    // Nothing is dropped on a guess, and nothing is added that can't be written or whose name stays taken. Each index
+    // left as it is says why.
+    private func unpairedIndexChanges(
+        missing: [EditableIndexDefinition],
+        extra: [EditableIndexDefinition],
+        target: [EditableIndexDefinition]
+    ) -> MemberOutcome {
+        var notes: [String] = []
+        var dropped: [EditableIndexDefinition] = []
+        for index in extra {
+            if let twin = missing.first(where: { filterIsUnread($0, index) && sameBesidesFilter($0, index) }) {
+                notes.append(String(
+                    format: String(localized: "Index %1$@ on the target isn't dropped, because it may be the same as %2$@."),
+                    index.name, twin.name
+                ))
+            } else if missing.contains(where: { $0.hasUnreadFilter && $0.name.lowercased() == index.name.lowercased() }) {
+                notes.append(String(
+                    format: String(localized: "Index %@ on the target isn't dropped, because the one to replace it can't be created."),
+                    index.name
+                ))
+            } else {
+                dropped.append(index)
+            }
         }
-        return MemberOutcome(changes: changes, notes: notes)
+
+        let droppedIDs = Set(dropped.map(\.id))
+        // Without case whatever the option says: MySQL and most SQL Server databases refuse `I2` beside `i2`.
+        let takenNames = Set(target.filter { !droppedIDs.contains($0.id) }.map { $0.name.lowercased() })
+        var added: [EditableIndexDefinition] = []
+        for index in missing {
+            if let note = index.notCreatedNote {
+                notes.append(note)
+            } else if takenNames.contains(index.name.lowercased()) {
+                notes.append(String(
+                    format: String(localized: "Index %@ isn't created, because the target keeps another index of that name."),
+                    index.name
+                ))
+            } else {
+                added.append(index.besideItsTable())
+            }
+        }
+        return MemberOutcome(changes: added.map(SchemaChange.addIndex) + dropped.map(SchemaChange.deleteIndex), notes: notes)
+    }
+
+    // A filter one login can't read pairs only with the index of its name, where nothing else says they are the same.
+    private func pairs(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition, byName: Bool) -> Bool {
+        if byName, options.matchKey(source.name) != options.matchKey(target.name) { return false }
+        if filterIsUnread(source, target) { return byName && sameBesidesFilter(source, target) }
+        return sameBesidesFilter(source, target)
+            && options.normalizedText(source.whereClause) ?? "" == options.normalizedText(target.whereClause) ?? ""
+    }
+
+    // With a filter on one side only, the two differ whatever it says.
+    private func filterIsUnread(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
+        source.whereClause?.isEmpty == false && target.whereClause?.isEmpty == false
+            && (source.hasUnreadFilter || target.hasUnreadFilter)
+    }
+
+    private func sameBesidesFilter(_ source: EditableIndexDefinition, _ target: EditableIndexDefinition) -> Bool {
+        indexSignature(source) == indexSignature(target) && Self.agree(source.keyNullsOrder, target.keyNullsOrder)
+    }
+
+    // A side that doesn't say its order is no difference.
+    private static func agree(_ source: [String]?, _ target: [String]?) -> Bool {
+        guard let source, let target else { return true }
+        return source == target
     }
 
     func foreignKeyChanges(
@@ -230,14 +304,23 @@ private extension StructureDiffEngine {
         return parts.joined(separator: "\u{1F}")
     }
 
+    // A clustered columnstore index holds every column of its table, and no columnstore index has a key with an order.
+    func indexKey(_ index: EditableIndexDefinition) -> String {
+        switch index.type.rawValue {
+        case "CLUSTERED COLUMNSTORE": ""
+        case "NONCLUSTERED COLUMNSTORE": index.columns.map { options.matchKey($0) }.sorted().joined(separator: "\u{1F}")
+        default: options.columnListKey(index.columns)
+        }
+    }
+
     /// `INCLUDE` columns are compared on their own: they are stored in the index without being part
     /// of its key, so `(a) INCLUDE (b)` and `(a, b)` are different indexes.
     func indexSignature(_ index: EditableIndexDefinition) -> String {
         var parts: [String] = [
-            options.columnListKey(index.columns),
+            indexKey(index),
+            options.columnListKey(index.columns.filter(index.descendingColumns.contains)),
             String(index.isUnique),
             options.matchKey(index.type.rawValue),
-            options.normalizedText(index.whereClause) ?? "",
             options.columnListKey(index.includedColumns)
         ]
         let prefixes = index.columnPrefixes

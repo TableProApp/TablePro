@@ -7,6 +7,7 @@
 
 import Foundation
 import TableProPluginKit
+import TableProPostgreSQLCore
 
 // Every statement names the object's own schema: reading `currentSchema` sent an export or a compare of an object
 // outside the connection's schema at a same-named object in that schema. The `?? currentSchema` fallback stays at the
@@ -74,6 +75,67 @@ public enum CockroachRelationSQL {
 
     public static func showIndexes(table: String, schema: String) -> String {
         "SHOW INDEXES FROM \(PostgreSQLObjectQueries.qualifiedName(schema: schema, name: table))"
+    }
+
+    // `implicit` rows are the key columns CockroachDB adds itself, such as the primary key's.
+    static func indexes(columns: [String], rows: [[PluginCellValue]]) -> [PluginIndexInfo] {
+        struct Entry {
+            let isUnique: Bool
+            var keys: [String] = []
+            var included: [String] = []
+            var descending: [String] = []
+            var expressions: [String] = []
+        }
+        func text(_ name: String, _ row: [PluginCellValue]) -> String? {
+            columns.firstIndex(of: name).flatMap { row[safe: $0]?.asText }
+        }
+        func isTrue(_ name: String, _ row: [PluginCellValue]) -> Bool {
+            PostgreSQLCatalogBoolean.isTrue(text(name, row))
+        }
+
+        var entries: [String: Entry] = [:]
+        var order: [String] = []
+        for row in rows {
+            guard let name = text("index_name", row), var column = text("column_name", row),
+                  !isTrue("implicit", row) else { continue }
+            if entries[name] == nil {
+                order.append(name)
+                entries[name] = Entry(isUnique: text("non_unique", row) != nil && !isTrue("non_unique", row))
+            }
+            if isTrue("storing", row) {
+                entries[name]?.included.append(column)
+                continue
+            }
+            // An expression is listed under a hidden column of CockroachDB's own.
+            if column.hasPrefix("crdb_internal_idx_expr"), let expression = text("definition", row) {
+                column = expression
+                entries[name]?.expressions.append(expression)
+            }
+            entries[name]?.keys.append(column)
+            if text("direction", row) == "DESC" { entries[name]?.descending.append(column) }
+        }
+
+        return order.compactMap { name in
+            guard let entry = entries[name] else { return nil }
+            let isPrimary = name.hasSuffix("_pkey") || name.lowercased() == "primary"
+            return PluginIndexInfo(
+                name: name,
+                columns: entry.keys,
+                isUnique: entry.isUnique,
+                isPrimary: isPrimary,
+                type: "BTREE",
+                columnPrefixes: nil,
+                whereClause: nil,
+                expressions: entry.expressions.isEmpty ? nil : entry.expressions,
+                // The primary key stores every other column without the table saying so.
+                includedColumns: isPrimary || entry.included.isEmpty ? nil : entry.included,
+                ddlMethodAndKeys: nil,
+                ddlWhereClause: nil,
+                isValid: nil,
+                descendingColumns: entry.descending.isEmpty ? nil : entry.descending,
+                isConstraint: nil
+            )
+        }
     }
 
     /// The key subquery pairs a constraint with its own table: CockroachDB names constraints per

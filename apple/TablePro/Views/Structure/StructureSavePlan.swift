@@ -18,6 +18,13 @@ internal enum StructureSavePlan {
             prepared.scriptStatements
         }
     }
+
+    var warning: String? {
+        switch self {
+        case .alter(let script): script.warning
+        case .rebuild: nil
+        }
+    }
 }
 
 internal extension StructureEditingSession {
@@ -86,7 +93,9 @@ internal extension StructureEditingSession {
         case .alter:
             let triggerStatements = await stagedTriggerStatements()
             guard mayPresentPreview(on: coordinator) else { return }
-            coordinator.presentChangeReview(plan.displayStatements + triggerStatements)
+            coordinator.presentChangeReview(
+                plan.displayStatements + triggerStatements, warning: plan.warning
+            )
         case .rebuild(let prepared):
             coordinator.tableRebuildRequest = TableRebuildReviewRequest(
                 tableName: prepared.tableName,

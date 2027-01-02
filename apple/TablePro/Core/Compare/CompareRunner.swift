@@ -50,15 +50,16 @@ internal struct CompareRunner {
                     return
                 }
                 session.activity = .comparing
+                var structureNotice: CompareNotice?
                 switch claim.mode {
                 case .structure:
-                    try await runStructureCompare(context, claim: claim)
+                    structureNotice = try await runStructureCompare(context, claim: claim)
                 case .data:
                     try await runDataCompare(context, claim: claim)
                 }
                 guard session.ownsAnswer(claim) else { return }
                 // A data comparison with no table ticked has already said so.
-                session.notice = session.notice ?? session.engineNotice
+                session.notice = session.notice ?? CompareNotice.joined(session.engineNotice, structureNotice)
                 report(.compareRun, startedAt: startedAt, outcome: .succeeded(OperationSummary()))
             } catch is CancellationError {
                 report(.compareRun, startedAt: startedAt, outcome: .cancelled)
@@ -290,9 +291,13 @@ internal struct CompareRunner {
         internal let report: CompareReport
         internal let sourceSnapshots: [String: TableStructureSnapshot]
         internal let targetSnapshots: [String: TableStructureSnapshot]
+        internal var notice: CompareNotice?
     }
 
-    private func runStructureCompare(_ context: Context, claim: CompareSyncSession.RunClaim) async throws {
+    private func runStructureCompare(
+        _ context: Context,
+        claim: CompareSyncSession.RunClaim
+    ) async throws -> CompareNotice? {
         let comparison = try await readAndCompareStructure(context)
 
         try Task.checkCancellation()
@@ -309,6 +314,7 @@ internal struct CompareRunner {
         session.invalidateScript()
         session.selectedObjectId = session.visibleResults.first?.id
         session.lastAction = .compared(Date(), differences: comparison.report.differenceCount)
+        return comparison.notice
     }
 
     /// The comparison itself, with nothing published. The script build runs it a second time so the
@@ -337,11 +343,27 @@ internal struct CompareRunner {
         let sourceTables = listedSource.map(visibility.sourceRead)
         let targetTables = listedTarget.map(visibility.targetRead)
 
-        let sourceSnapshots = sourceTables.compactMap {
+        var sourceSnapshots = sourceTables.compactMap {
             $0.sourceSnapshot?.droppingCatalogSpellings(ownSchema: context.source.schema)
         }
-        let targetSnapshots = targetTables.compactMap {
+        var targetSnapshots = targetTables.compactMap {
             $0.snapshot?.droppingCatalogSpellings(ownSchema: context.target.schema)
+        }
+        var notice: CompareNotice?
+        if (sourceSnapshots + targetSnapshots).contains(where: \.hasDescendingKeys) {
+            async let sourceOrder = metadataService.keyOrderStorage(context.source, connection: context.sourceConnection)
+            async let targetOrder = metadataService.keyOrderStorage(context.target, connection: context.targetConnection)
+            if try await !CompareSyncEngineFamily.comparesKeyOrder(sourceOrder, targetOrder) {
+                sourceSnapshots = sourceSnapshots.map { $0.droppingKeyOrder() }
+                targetSnapshots = targetSnapshots.map { $0.droppingKeyOrder() }
+                notice = CompareNotice(
+                    title: String(localized: "Index Order Not Compared"),
+                    detail: String(localized: """
+                        One of the two servers doesn't store DESC in an index, or isn't known to. Indexes that differ only \
+                        in that count as equal, and the script writes them ascending.
+                        """)
+                )
+            }
         }
 
         let options = session.structureOptions
@@ -388,7 +410,8 @@ internal struct CompareRunner {
         return StructureComparison(
             report: CompareReport(results: results.map(visibility.settling)),
             sourceSnapshots: sourceByName,
-            targetSnapshots: targetByName
+            targetSnapshots: targetByName,
+            notice: notice
         )
     }
 
@@ -530,6 +553,7 @@ internal struct CompareRunner {
         )
 
         let targetSchema = context.target.scope.schema
+        let options = session.structureOptions
         return try await DatabaseManager.shared.withMetadataDriver(scope: context.target.scope) { driver in
             guard let plugin = CompareMetadataService.pluginDriver(from: driver) else {
                 throw CompareSyncError.unsupportedOperation(
@@ -537,12 +561,14 @@ internal struct CompareRunner {
                 )
             }
             var statements = try SchemaSyncScriptBuilder(
-                targetDriver: plugin, targetDatabaseType: driver.connection.type, targetSchema: targetSchema
+                targetDriver: plugin, targetDatabaseType: driver.connection.type, targetSchema: targetSchema,
+                options: options
             ).build(operations: tableOperations, foreignKeysByTable: foreignKeys)
             let sourceBuilder = SourceObjectSyncBuilder(
                 targetDriver: plugin,
                 targetDatabaseType: driver.connection.type,
-                indexSchema: plugin.currentSchema
+                indexSchema: plugin.currentSchema,
+                options: options
             )
             for entry in sourceDefined {
                 statements += try sourceBuilder.build(for: entry.result, action: entry.action)

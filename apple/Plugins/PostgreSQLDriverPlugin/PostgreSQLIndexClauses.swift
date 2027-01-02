@@ -33,8 +33,14 @@ nonisolated enum PostgreSQLIndexClauses {
             return spelling
         }
         let expressions = Set(index.expressions ?? [])
+        // Only a b-tree takes an order, and the type can be changed in the editor.
+        let takesOrder = ["btree", nil].contains(method(for: index))
+        let descending = takesOrder ? Set(index.descendingColumns ?? []) : []
         let keys = index.columns
-            .map { expressions.contains($0) ? "(\($0))" : PostgreSQLObjectQueries.quoteIdentifier($0) }
+            .map {
+                (expressions.contains($0) ? "(\($0))" : PostgreSQLObjectQueries.quoteIdentifier($0))
+                    + (descending.contains($0) ? " DESC" : "")
+            }
             .joined(separator: ", ")
         var clause = method(for: index).map { "USING \($0) " } ?? ""
         clause += "(\(keys))"

@@ -67,6 +67,31 @@ internal enum CompareSyncEngineFamily {
         )
     }
 
+    internal enum KeyOrderStorage: Equatable {
+        case stored
+        case ignored
+        case unknown
+    }
+
+    // MySQL before 8.0 and MariaDB before 10.8 read `DESC` in an index and keep the key ascending. Another server that
+    // speaks their protocol, or one that doesn't say its version, isn't known to do either.
+    internal static func keyOrderStorage(_ type: DatabaseType, serverVersion: String?) -> KeyOrderStorage {
+        guard ![.tidb, .oceanbase, .databend, .starrocks].contains(type) else { return .unknown }
+        guard type == .mysql || type == .mariadb else { return .stored }
+        guard var version = serverVersion?.lowercased() else { return .unknown }
+        let others = ["tidb", "oceanbase", "databend", "starrocks", "doris", "maxscale", "proxysql", "vitess"]
+        guard !others.contains(where: version.contains) else { return .unknown }
+        if version.hasPrefix("5.5.5-") { version.removeFirst(6) }
+        let release = version.prefix { $0.isNumber || $0 == "." }.split(separator: ".").compactMap { Int($0) }
+        guard let major = release.first, let minor = release[safe: 1] else { return .unknown }
+        let ignores = version.contains("mariadb") ? (major, minor) < (10, 8) : major < 8
+        return ignores ? .ignored : .stored
+    }
+
+    internal static func comparesKeyOrder(_ source: KeyOrderStorage, _ target: KeyOrderStorage) -> Bool {
+        source == .stored && target == .stored
+    }
+
     internal static func crossEngineDataWarning(from source: DatabaseType, to target: DatabaseType) -> String? {
         guard source != target else { return nil }
         return String(

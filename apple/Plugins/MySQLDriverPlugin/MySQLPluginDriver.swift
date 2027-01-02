@@ -1173,10 +1173,14 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
         guard flavor.hasMySQLObjectCatalogs else { return [] }
         let result = try await execute(query: "SHOW INDEX FROM \(qualifiedName(table, schema: schema))")
         let expressionColumn = result.columns.firstIndex(of: "Expression")
+        let visibleColumn = result.columns.firstIndex(of: "Visible")
+        let ignoredColumn = result.columns.firstIndex(of: "Ignored")
 
         let rows = result.rows.compactMap { row -> MySQLIndexRow? in
             guard let indexName = row[safe: 2]?.asText else { return nil }
-            return MySQLIndexRow(
+            let invisible = visibleColumn.flatMap { row[safe: $0]?.asText } == "NO" ? "INVISIBLE" : nil
+            let ignored = ignoredColumn.flatMap { row[safe: $0]?.asText } == "YES" ? "IGNORED" : nil
+            var read = MySQLIndexRow(
                 table: table,
                 index: indexName,
                 column: row[safe: 4]?.asText,
@@ -1186,6 +1190,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
                 isNonUnique: (row[safe: 1]?.asText) == "1",
                 type: (row[safe: 10]?.asText) ?? "BTREE"
             )
+            read?.options = MySQLIndexRow.options(comment: row[safe: 12]?.asText, hidden: invisible ?? ignored)
+            return read
         }
         return MySQLIndexGrouping.group(rows)[table] ?? []
     }
@@ -1597,6 +1603,8 @@ final class MySQLPluginDriver: PluginDatabaseDriver, @unchecked Sendable {
     func schemaOperationRefusal(_ operation: PluginSchemaOperation) -> String? {
         let identity = bannerAndFlavor
         switch operation {
+        case .modifyIndex(let old, let new):
+            return mysqlHiddenIndexRefusal(from: old, to: new)
         case .addIndex(let index):
             return mysqlReservedIndexNameRefusal(for: index)
                 ?? MySQLFunctionalKeyParts.refusal(for: index, banner: identity.banner, flavor: identity.flavor)

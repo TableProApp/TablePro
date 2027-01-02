@@ -75,7 +75,7 @@ internal enum CrossEngineIndexTranslator {
         from source: DatabaseType,
         to target: DatabaseType
     ) -> Result {
-        decided(indexes, table: table, from: source, to: target) { _ in nil }
+        decided(indexes, table: table, from: source, to: target) { $0.notCreatedNote }
     }
 
     private static func decided(
@@ -138,6 +138,9 @@ internal enum CrossEngineIndexTranslator {
             return family == .mysql ? type : nil
         case .gin, .gist, .brin, .spgist:
             return family == .postgres ? type : nil
+        // It holds the whole table, or columns no key could: as a b-tree it is another index, or refused.
+        case _ where type.rawValue.hasSuffix(" COLUMNSTORE"):
+            return nil
         default:
             guard accessMethodSources.contains(source) else { return .btree }
             return family == .postgres ? type : nil
@@ -186,6 +189,7 @@ internal enum CrossEngineIndexTranslator {
         }
         guard let condition = index.whereClause?.nilIfEmpty else { return nil }
         if supportsPartialIndexes(family) {
+            if let note = index.notCreatedNote { return note }
             // `([state]=N'live')`: the others carry over as written.
             return source == .mssql ? String(
                 format: String(localized: "Its WHERE clause is in the source engine's SQL: %@"), condition

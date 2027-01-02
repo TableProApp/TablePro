@@ -34,6 +34,38 @@ struct CompareSyncSessionFamilyTests {
         #expect(refusal.contains("compatibility mode"))
     }
 
+    @Test("A server that reads DESC and doesn't store it is known by its version", arguments: [
+        ("5.7.44-log", .ignored), ("5.6.51", .ignored), ("8.0.36", .stored), ("8.4.13", .stored), ("9.1.0", .stored),
+        ("10.6.28-MariaDB-ubu2204", .ignored), ("5.5.5-10.3.39-MariaDB", .ignored), ("10.8.1-MariaDB", .stored),
+        ("11.4.14-MariaDB-ubu2404", .stored), ("5.5.5-10.11.6-MariaDB", .stored),
+        ("5.7.25-TiDB-v7.5.1", .unknown), ("5.7.44-ProxySQL", .unknown), ("", .unknown), (nil, .unknown)
+    ] as [(String?, CompareSyncEngineFamily.KeyOrderStorage)])
+    func olderServersKeepNoKeyOrder(version: String?, storage: CompareSyncEngineFamily.KeyOrderStorage) {
+        #expect(CompareSyncEngineFamily.keyOrderStorage(.mysql, serverVersion: version) == storage)
+        #expect(CompareSyncEngineFamily.keyOrderStorage(.mariadb, serverVersion: version) == storage)
+        #expect(CompareSyncEngineFamily.keyOrderStorage(.postgresql, serverVersion: version) == .stored)
+        #expect(CompareSyncEngineFamily.keyOrderStorage(.tidb, serverVersion: version) == .unknown)
+    }
+
+    @Test("The order is compared only where both servers are known to store it")
+    func bothSidesMustStoreTheOrder() {
+        #expect(CompareSyncEngineFamily.comparesKeyOrder(.stored, .stored))
+        for other in [CompareSyncEngineFamily.KeyOrderStorage.ignored, .unknown] {
+            #expect(!CompareSyncEngineFamily.comparesKeyOrder(other, .stored))
+            #expect(!CompareSyncEngineFamily.comparesKeyOrder(.stored, other))
+        }
+    }
+
+    @Test("Two notices share one bar, under the first one's title")
+    func noticesAreJoined() {
+        let script = CompareNotice(severity: .warning, title: "Review", detail: "a")
+        let order = CompareNotice(title: "Order", detail: "b")
+        #expect(CompareNotice.joined(script, order) == CompareNotice(severity: .warning, title: "Review", detail: "a\nb"))
+        #expect(CompareNotice.joined(nil, order) == order)
+        #expect(CompareNotice.joined(script, nil) == script)
+        #expect(CompareNotice.joined(nil, nil) == nil)
+    }
+
     @Test
     func postgreSQLStaysUnpairedWithItsOtherVariants() {
         #expect(!CompareSyncEngineFamily.canGenerateStructureScript(from: .postgresql, to: .cockroachdb))

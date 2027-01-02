@@ -153,6 +153,130 @@ struct SchemaOperationRefusalTests {
         #expect(refusal(of: .addIndex(index("ix_btree", type: .btree)), driver: driver) == nil)
     }
 
+    private func read(_ columns: [String], _ spelling: String, expressions: [String] = [], unique: Bool = false)
+        -> EditableIndexDefinition {
+        EditableIndexDefinition(
+            id: UUID(), name: "ix", columns: columns, type: .btree, isUnique: unique, isPrimary: false, comment: nil,
+            expressions: expressions, ddlMethodAndKeys: spelling
+        )
+    }
+
+    @Test("An edit that would lose what only the server's own text says is refused, and says what", arguments: [
+        ("USING btree (a, b DESC NULLS LAST)", "NULLS LAST"),
+        ("USING btree (a, b NULLS FIRST) INCLUDE (c)", "NULLS FIRST"),
+        (#"USING btree (a COLLATE "C" text_pattern_ops DESC, b)"#, #"COLLATE "C" text_pattern_ops"#),
+        (#"USING btree ("a" public.my_ops NULLS FIRST, b)"#, "public.my_ops NULLS FIRST"),
+        ("USING btree (a, b) NULLS NOT DISTINCT", "NULLS NOT DISTINCT"),
+        ("(a COLLATE NOCASE DESC, [b] asc)", "COLLATE NOCASE"),
+        ("USING btree (a, b) WITH (fillfactor='70')", "WITH (fillfactor='70')"),
+        ("USING btree (a, b) INCLUDE (c) NULLS NOT DISTINCT WITH (fillfactor='70')", "NULLS NOT DISTINCT, WITH (fillfactor='70')"),
+        ("(`a`, `b` DESC) USING BTREE COMMENT 'it''s (b)' INVISIBLE", "COMMENT 'it''s (b)' INVISIBLE"),
+        ("([a], [b] DESC) INCLUDE ([c]) WITH (FILLFACTOR = 70, IGNORE_DUP_KEY = ON) DISABLED",
+         "WITH (FILLFACTOR = 70, IGNORE_DUP_KEY = ON), DISABLED")
+    ])
+    func editsThatLoseAClauseAreRefused(spelling: String, clause: String) {
+        let index = read(["a", "b"], spelling, unique: true)
+        var edited = index
+        edited.columns.append("qty")
+        let reason = refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver())
+        #expect(reason?.contains("ix") == true)
+        #expect(reason?.contains(" \(clause).") == true)
+    }
+
+    @Test("An edit that loses nothing isn't refused", arguments: [
+        "USING btree (a, b DESC)", "(`a`, `b` DESC) USING BTREE", "(a, b asc)", #"(a, "b" DESC)"#
+    ])
+    func editsThatLoseNothingAreNotRefused(spelling: String) {
+        let index = read(["a", "b"], spelling, unique: true)
+        var edited = index
+        edited.columns.append("qty")
+        #expect(refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver()) == nil)
+    }
+
+    @Test("A rename, a key taken out with its order, another type and a new index under the name all go through")
+    func otherChangesGoThrough() {
+        let index = read(["a", "b"], "USING btree (a, b DESC NULLS LAST)")
+        func change(_ edit: (inout EditableIndexDefinition) -> Void) -> String? {
+            var edited = index
+            edit(&edited)
+            return refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver())
+        }
+        #expect(change { $0.name = "ix2" } == nil)
+        #expect(change { $0.columns = ["a"] } == nil)
+        #expect(change { $0.type = .hash } == nil)
+        var replacement = index
+        replacement.id = UUID()
+        replacement.columns = ["b"]
+        #expect(refusalOfBatch([.deleteIndex(index), .addIndex(replacement)], driver: RefusingDDLDriver()) == nil)
+        let expression = read(["lower(a)"], "USING btree (lower((a)::text) NULLS FIRST)", expressions: ["lower(a)"])
+        var edited = expression
+        edited.columns.append("b")
+        #expect(refusal(of: .modifyIndex(old: expression, new: edited), driver: RefusingDDLDriver())?
+            .contains(" NULLS FIRST.") == true)
+    }
+
+    @Test("What follows an expression key is a clause too", arguments: [
+        ("lower(email)", "USING btree (lower(email) text_pattern_ops)", "text_pattern_ops"),
+        ("lower(email)", #"USING btree (lower((email)::text) COLLATE "C" DESC NULLS LAST)"#, #"COLLATE "C" NULLS LAST"#),
+        ("(a || b)", "USING gist (((a || b)) public.gist_trgm_ops(siglen='32'))", "public.gist_trgm_ops(siglen='32')")
+    ])
+    func expressionKeysKeepTheirClauses(expression: String, spelling: String, clause: String) {
+        let index = read([expression], spelling, expressions: [expression])
+        var edited = index
+        edited.columns.append("qty")
+        #expect(refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver())?
+            .contains(" \(clause).") == true)
+    }
+
+    @Test("An expression key with nothing after it can still be edited", arguments: [
+        ("lower(email)", "USING btree (lower((email)::text) DESC)"), ("a + b COLLATE NOCASE", "(a + b COLLATE NOCASE DESC)"),
+        ("lower(`a`)", "((lower(`a`)) DESC) USING BTREE")
+    ])
+    func plainExpressionKeysAreEdited(expression: String, spelling: String) {
+        let index = read([expression], spelling, expressions: [expression])
+        var edited = index
+        edited.columns.append("qty")
+        #expect(refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver()) == nil)
+    }
+
+    @Test("An index whose own text can't be read apart is renamed and not changed otherwise", arguments: [
+        "USING btree (a)", "USING btree (a, other)", "USING btree"
+    ])
+    func unreadableSpellingIsRefused(spelling: String) {
+        let index = read(["a", "b"], spelling)
+        var edited = index
+        edited.name = "ix2"
+        #expect(refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver()) == nil)
+        edited.columns.append("qty")
+        #expect(refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver())?.contains("ix ") == true)
+    }
+
+    @Test("Another type goes without PostgreSQL's operator class and order, and is refused for everything else")
+    func typeChangesKeepWhatFits() {
+        func change(_ spelling: String) -> String? {
+            let index = read(["a", "b"], spelling)
+            var edited = index
+            edited.type = .hash
+            return refusal(of: .modifyIndex(old: index, new: edited), driver: RefusingDDLDriver())
+        }
+        #expect(change("USING btree (a text_ops, b DESC NULLS LAST)") == nil)
+        #expect(change("USING btree (a text_ops, b) WITH (fillfactor='70')")?.contains(" WITH (fillfactor='70').") == true)
+        #expect(change("USING btree (a, b) SOMETHING new")?.contains(" SOMETHING new.") == true)
+        #expect(change(#"USING btree (a COLLATE "C", b)"#)?.contains(#" COLLATE "C"."#) == true)
+        #expect(change("(`a`, `b`) USING BTREE COMMENT 'x'")?.contains(" COMMENT 'x'.") == true)
+    }
+
+    @Test("A prefix length is a field")
+    func prefixLengthIsNoClause() {
+        var index = EditableIndexDefinition(
+            id: UUID(), name: "ix", columns: ["a"], type: .btree, isUnique: false, isPrimary: false, comment: nil,
+            columnPrefixes: ["a": 10], ddlMethodAndKeys: "(`a`(10) DESC) USING BTREE"
+        )
+        let old = index
+        index.columns.append("qty")
+        #expect(refusal(of: .modifyIndex(old: old, new: index), driver: RefusingDDLDriver()) == nil)
+    }
+
     @Test("An index edited in place and a dropped index reach the driver as their own operations")
     func modifyAndDropIndexReachTheDriver() {
         let driver = RefusingDDLDriver()
