@@ -577,12 +577,24 @@ pub(crate) fn identity_of(indexes: &[IndexInfo], columns: &[ColumnInfo]) -> RowI
         };
     }
     let not_null = |name: &str| columns.iter().any(|column| column.name == name && !column.nullable);
-    indexes
+    if let Some(index) = indexes
         .iter()
         .find(|index| index.can_identify_rows() && index.key_columns().iter().all(|name| not_null(name)))
-        .map_or(RowIdentity::Unordered, |index| RowIdentity::UniqueKey {
+    {
+        return RowIdentity::UniqueKey {
             columns: index.key_columns(),
-        })
+        };
+    }
+    // StarRocks keeps no index row for a primary-key table; take the key from the columns' COLUMN_KEY flag.
+    let primary_key: Vec<String> = columns
+        .iter()
+        .filter(|column| column.primary_key)
+        .map(|column| column.name.clone())
+        .collect();
+    match !primary_key.is_empty() && primary_key.iter().all(|name| not_null(name)) {
+        true => RowIdentity::UniqueKey { columns: primary_key },
+        false => RowIdentity::Unordered,
+    }
 }
 
 const TABLE_ROWS_SQL: &str = "\
@@ -1078,6 +1090,24 @@ mod tests {
 
         let nullable_only = [index("nick_unique", true, &["nick"]), index("plain", false, &["id"])];
         assert_eq!(identity_of(&nullable_only, &columns), RowIdentity::Unordered);
+    }
+
+    #[test]
+    fn a_primary_key_column_identifies_rows_when_no_index_names_it() {
+        let mut id = column("id", false);
+        id.primary_key = true;
+        let region = {
+            let mut region = column("region", false);
+            region.primary_key = true;
+            region
+        };
+        let columns = [region, id, column("v", true)];
+        assert_eq!(
+            identity_of(&[], &columns),
+            RowIdentity::UniqueKey {
+                columns: vec!["region".to_owned(), "id".to_owned()],
+            }
+        );
     }
 
     #[test]

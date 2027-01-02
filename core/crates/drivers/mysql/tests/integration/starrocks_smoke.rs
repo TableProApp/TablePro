@@ -10,11 +10,11 @@ use std::sync::Arc;
 
 use secrecy::SecretString;
 use tablepro_core::admin::ProcessList;
-use tablepro_core::dml::build_insert;
+use tablepro_core::dml::{build_delete, build_insert, build_update};
 use tablepro_core::edit::CellInput;
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
 use tablepro_core::meta::{ObjectScope, RowIdentity};
-use tablepro_core::statement::{GuardedStatement, StatementBuilder};
+use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
     Connection, Credentials, DatabaseDriver, DriverError, ForeignKeyMode, ReadStatement, RowLimit, RunEnd, TableRef,
     TlsConfig, UserSql, Value, WorkspaceSettings, WriteBatch, WriteKind,
@@ -23,7 +23,9 @@ use tablepro_driver_mysql::StarRocksDriver;
 use tablepro_test_support::conformance::test_liveness;
 use tokio_util::sync::CancellationToken;
 
-use crate::support::{CALL, EventSink, Events, direct, options_over, run, run_ok, session, statement, within};
+use crate::support::{
+    CALL, EventSink, Events, count, direct, options_over, rows, run, run_ok, session, statement, text, within,
+};
 
 const DB: &str = "tablepro_smoke";
 
@@ -367,8 +369,9 @@ async fn starrocks_full_surface() {
         }
     }
 
-    // Writes reach the grid only when the driver finds a row identity. A StarRocks table reports Unordered,
-    // so the grid is read-only and the app never builds a write. Record that; attempt a write only if a key appears.
+    // A primary-key table is editable: the driver surfaces its key as the row identity, so the grid builds
+    // a write. A table with no primary key reports Unordered and stays read-only. starrocks_pk_editing
+    // exercises the full edit path; here we only record that a write on the key table reaches the server.
     {
         let identity = connection.row_identity(&pk, within(CALL)).await.expect("row identity");
         if matches!(identity, RowIdentity::Unordered) {
@@ -519,4 +522,292 @@ async fn starrocks_parallel_reads() {
         (0, 0),
         "StarRocks bound reads failed on the text protocol: serial {serial_fail}/200, parallel {parallel_fail}/600; first {sample}"
     );
+}
+
+/// One row change as the grid sends it on StarRocks: no row-count guard, since the driver
+/// distrusts counts and confirms a save with a follow-up probe.
+async fn save(connection: &dyn Connection, table: &TableRef, statement: Statement) -> Result<(), DriverError> {
+    connection
+        .write_batch(
+            &WriteBatch::new(
+                WriteKind::RowChanges,
+                table.clone(),
+                vec![GuardedStatement::unguarded(statement)],
+                ForeignKeyMode::Enforced,
+            ),
+            within(CALL),
+        )
+        .await
+        .map(|_| ())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_pk_editing() {
+    const EDB: &str = "tablepro_edit";
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+    let dialect_arc = connection.dialect();
+    let dialect = dialect_arc.as_ref();
+
+    for sql in [
+        format!("DROP DATABASE IF EXISTS {EDB}"),
+        format!("CREATE DATABASE {EDB}"),
+        format!(
+            "CREATE TABLE {EDB}.pk1 (id INT NOT NULL, v VARCHAR(200)) \
+             PRIMARY KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {EDB}.pkj (id INT NOT NULL, j JSON) \
+             PRIMARY KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {EDB}.pk2 (region VARCHAR(20) NOT NULL, id INT NOT NULL, v VARCHAR(200)) \
+             PRIMARY KEY(region, id) DISTRIBUTED BY HASH(region, id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {EDB}.uniq (id INT NOT NULL, v VARCHAR(50)) \
+             UNIQUE KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {EDB}.agg (id INT NOT NULL, total INT SUM) \
+             AGGREGATE KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {EDB}.dup (id INT NOT NULL, v VARCHAR(50)) \
+             DUPLICATE KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+    ] {
+        let (summary, _) = run(editor.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
+    }
+
+    let pk1 = TableRef::new(Some(EDB.to_owned()), "pk1");
+    let pkj = TableRef::new(Some(EDB.to_owned()), "pkj");
+    let pk2 = TableRef::new(Some(EDB.to_owned()), "pk2");
+
+    // Only a primary-key table carries a row identity; every other key model is read-only,
+    // the same rule every engine follows on Windows and Linux.
+    let id1 = RowIdentity::UniqueKey {
+        columns: vec!["id".to_owned()],
+    };
+    let id2 = RowIdentity::UniqueKey {
+        columns: vec!["region".to_owned(), "id".to_owned()],
+    };
+    assert_eq!(connection.row_identity(&pk1, within(CALL)).await.expect("id pk1"), id1);
+    assert_eq!(connection.row_identity(&pk2, within(CALL)).await.expect("id pk2"), id2);
+    for name in ["uniq", "agg", "dup"] {
+        let table = TableRef::new(Some(EDB.to_owned()), name);
+        assert_eq!(
+            connection.row_identity(&table, within(CALL)).await.expect("identity"),
+            RowIdentity::Unordered,
+            "{name} must be read-only"
+        );
+        let columns = connection.fetch_columns(&table, within(CALL)).await.expect("columns");
+        assert!(
+            columns.iter().all(|column| !column.primary_key),
+            "{name} has no primary-key column"
+        );
+        assert!(
+            build_delete(dialect, &table, &columns, &RowIdentity::Unordered, &[]).is_err(),
+            "the builder refuses a delete on read-only {name}"
+        );
+    }
+
+    // Single primary key: insert each tricky value, read it back byte-for-byte, then update and delete.
+    let cols1 = connection.fetch_columns(&pk1, within(CALL)).await.expect("pk1 columns");
+    assert!(
+        cols1.iter().any(|column| column.name == "id" && column.primary_key),
+        "pk1.id is the key"
+    );
+    let tricky = [
+        (101_i64, "O'Brien"),
+        (102, "back\\slash"),
+        (103, "line\nbreak"),
+        (104, "tab\there"),
+        (105, "\"quoted\""),
+        (106, "semi;colon -- /* */"),
+        (107, "emoji 🦀 accent é"),
+        (108, ""),
+        (109, "NULL"),
+        (110, "90% _like_ pattern"),
+    ];
+    for (id, value) in tricky {
+        let cells = [
+            CellInput::Value(Value::Int(id)),
+            CellInput::Value(Value::Text(value.to_owned())),
+        ];
+        let insert = build_insert(dialect, &pk1, &cols1, &cells).expect("build insert");
+        save(connection.as_ref(), &pk1, insert)
+            .await
+            .unwrap_or_else(|error| panic!("insert {id} ({value:?}): {error:?}"));
+        let got = rows(connection.as_ref(), &format!("SELECT v FROM {EDB}.pk1 WHERE id = {id}")).await;
+        assert_eq!(got.len(), 1, "one row for id {id}");
+        assert_eq!(text(&got[0][0]), value, "read back id {id}");
+    }
+    let new_value = "O'Brien & co \\ \"ok\"";
+    let update = build_update(
+        dialect,
+        &pk1,
+        &cols1,
+        &id1,
+        &[Value::Int(101)],
+        &[(1, CellInput::Value(Value::Text(new_value.to_owned())))],
+        &[],
+    )
+    .expect("build update");
+    save(connection.as_ref(), &pk1, update).await.expect("update");
+    let got = rows(connection.as_ref(), &format!("SELECT v FROM {EDB}.pk1 WHERE id = 101")).await;
+    assert_eq!(text(&got[0][0]), new_value, "update read back");
+    let delete = build_delete(dialect, &pk1, &cols1, &id1, &[Value::Int(101)]).expect("build delete");
+    save(connection.as_ref(), &pk1, delete).await.expect("delete");
+    assert_eq!(
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 101")
+        )
+        .await,
+        0,
+        "row deleted"
+    );
+
+    // Composite primary key: the WHERE carries every key column.
+    let cols2 = connection.fetch_columns(&pk2, within(CALL)).await.expect("pk2 columns");
+    let cells = [
+        CellInput::Value(Value::Text("eu-west".to_owned())),
+        CellInput::Value(Value::Int(7)),
+        CellInput::Value(Value::Text("O'Hare".to_owned())),
+    ];
+    save(
+        connection.as_ref(),
+        &pk2,
+        build_insert(dialect, &pk2, &cols2, &cells).expect("insert pk2"),
+    )
+    .await
+    .expect("insert pk2");
+    let key2 = [Value::Text("eu-west".to_owned()), Value::Int(7)];
+    let update2 = build_update(
+        dialect,
+        &pk2,
+        &cols2,
+        &id2,
+        &key2,
+        &[(2, CellInput::Value(Value::Text("changed".to_owned())))],
+        &[],
+    )
+    .expect("update pk2");
+    save(connection.as_ref(), &pk2, update2).await.expect("update pk2");
+    let got = rows(
+        connection.as_ref(),
+        &format!("SELECT v FROM {EDB}.pk2 WHERE region = 'eu-west' AND id = 7"),
+    )
+    .await;
+    assert_eq!(text(&got[0][0]), "changed", "composite update read back");
+    let delete2 = build_delete(dialect, &pk2, &cols2, &id2, &key2).expect("delete pk2");
+    save(connection.as_ref(), &pk2, delete2).await.expect("delete pk2");
+    assert_eq!(
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {EDB}.pk2 WHERE region = 'eu-west' AND id = 7")
+        )
+        .await,
+        0,
+        "composite row deleted"
+    );
+
+    // JSON column: valid documents round-trip, a non-JSON string is refused cleanly, SQL NULL stays NULL.
+    let colsj = connection.fetch_columns(&pkj, within(CALL)).await.expect("pkj columns");
+    let json_ok = [
+        (201_i64, r#"{"a":"say \"hi\""}"#),
+        (202, r#"{"s":"line\nbreak"}"#),
+        (203, r#""\u00e9""#),
+        (204, r#"{"path":"C:\\dir\\"}"#),
+        (205, "{\n  \"pretty\": true\n}"),
+        (206, r#"{"emoji":"🦀"}"#),
+        (207, r#"{"sql":"SELECT 1; DROP TABLE x"}"#),
+        (208, "null"),
+    ];
+    for (id, doc) in json_ok {
+        let cells = [
+            CellInput::Value(Value::Int(id)),
+            CellInput::Value(Value::Text(doc.to_owned())),
+        ];
+        let insert = build_insert(dialect, &pkj, &colsj, &cells).expect("build json insert");
+        save(connection.as_ref(), &pkj, insert)
+            .await
+            .unwrap_or_else(|error| panic!("json insert {id} ({doc:?}): {error:?}"));
+        assert_eq!(
+            count(
+                connection.as_ref(),
+                &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = {id} AND j IS NOT NULL")
+            )
+            .await,
+            1,
+            "json {id} stored"
+        );
+    }
+    let not_json = [
+        CellInput::Value(Value::Int(291)),
+        CellInput::Value(Value::Text("this is not json".to_owned())),
+    ];
+    let insert = build_insert(dialect, &pkj, &colsj, &not_json).expect("build insert");
+    assert!(
+        save(connection.as_ref(), &pkj, insert).await.is_err(),
+        "a non-JSON value is refused"
+    );
+    let sql_null = [CellInput::Value(Value::Int(292)), CellInput::Value(Value::Null)];
+    save(
+        connection.as_ref(),
+        &pkj,
+        build_insert(dialect, &pkj, &colsj, &sql_null).expect("insert null"),
+    )
+    .await
+    .expect("insert null");
+    assert_eq!(
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 292 AND j IS NULL")
+        )
+        .await,
+        1,
+        "SQL NULL stays NULL, not the JSON literal null"
+    );
+
+    // Two statements, the second rejected by the server: StarRocks autocommits the first, so the save
+    // reports the first as written rather than claiming the whole batch landed.
+    let good = build_insert(
+        dialect,
+        &pk1,
+        &cols1,
+        &[
+            CellInput::Value(Value::Int(150)),
+            CellInput::Value(Value::Text("kept".to_owned())),
+        ],
+    )
+    .expect("good insert");
+    let bad = statement(&format!("INSERT INTO {EDB}.pk1 (id, nope) VALUES (151, 'x')"));
+    let batch = WriteBatch::new(
+        WriteKind::RowChanges,
+        pk1.clone(),
+        vec![GuardedStatement::unguarded(good), GuardedStatement::unguarded(bad)],
+        ForeignKeyMode::Enforced,
+    );
+    assert!(
+        connection.write_batch(&batch, within(CALL)).await.is_err(),
+        "the second statement fails the batch"
+    );
+    assert_eq!(
+        count(
+            connection.as_ref(),
+            &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 150")
+        )
+        .await,
+        1,
+        "the first statement is already committed"
+    );
+
+    run_ok(editor.as_ref(), &format!("DROP DATABASE {EDB}")).await;
+    connection.close().await.expect("close");
 }
