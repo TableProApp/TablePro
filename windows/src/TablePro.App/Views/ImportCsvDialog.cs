@@ -109,13 +109,13 @@ internal static class ImportCsvDialog
         }
     }
 
-    private static CoreError ReadOnlyRefusal =>
+    internal static CoreError ReadOnlyRefusal =>
         new("edit.read_only_connection", ["edit.read_only_connection"], "the connection is read-only", null, null);
 
     // A style keeps the dialog's own theme, which a brush read from the app's resources in code would not.
-    private static Style Caption => (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+    internal static Style Caption => (Style)Application.Current.Resources["CaptionTextBlockStyle"];
 
-    private static CsvImportResult Ended(TableName table, CsvImportReport report) =>
+    internal static CsvImportResult Ended(TableName table, CsvImportReport report) =>
         new(report, Describe(table, report));
 
     // As the Linux app words a failure: by the lines of the file the failed statement held.
@@ -140,6 +140,48 @@ internal static class ImportCsvDialog
         };
     }
 
+    internal static string FieldText(CsvField field)
+    {
+        var label = field.Header ?? Strings.Format("ImportCsvFieldNumber", field.Index + 1);
+        return field.Sample is { } sample ? Strings.Format("ImportCsvFieldSample", label, sample) : label;
+    }
+
+    internal static string NoteText(CsvColumnLine line) => line.Note switch
+    {
+        CsvColumnNote.ServerFilled => Strings.Get("ImportCsvServerFilled"),
+        CsvColumnNote.UsesDefault => Strings.Get("ImportCsvUsesDefault"),
+        CsvColumnNote.LeftOut => Strings.Get("ImportCsvLeftOut"),
+        _ when line.Samples.Count == 0 => Strings.Get("ImportCsvNoValues"),
+        _ => string.Join(" · ", line.Samples.Select(SampleText)),
+    };
+
+    private static string SampleText(CsvSample sample) => sample.Kind switch
+    {
+        CsvSampleKind.Null => Strings.Get("GridMenuNull"),
+        CsvSampleKind.Default => Strings.Get("ImportCsvSampleDefault"),
+        CsvSampleKind.Empty => Strings.Get("ImportCsvSampleEmpty"),
+        _ => sample.Text,
+    };
+
+    internal static string SummaryText(CsvPreviewSummary summary)
+    {
+        var fields = Strings.Plural("ImportCsvFields", summary.Fields, summary.Fields);
+        var rows = Strings.Plural("ImportCsvRows", summary.Rows, summary.Rows);
+        return Strings.Format(summary.Truncated ? "ImportCsvSummaryTruncated" : "ImportCsvSummary", fields, rows);
+    }
+
+    // The reason is the code a cell edit refused alike has, which the app already words.
+    internal static string FaultText(CsvRowFault fault)
+    {
+        var reason = Strings.Get("Error_" + fault.Reason.Replace('.', '_'));
+        return Strings.Format(
+            "ImportCsvRowFault",
+            fault.Line,
+            fault.Column,
+            CsvImportForm.Clip(fault.Text),
+            reason.Length > 0 ? reason : Strings.Get("ImportCsvRowFaultUnknown"));
+    }
+
     // The picker belongs to the window the workspace is in, which a tab window has its own of.
     private static async Task<string?> PickFileAsync(FrameworkElement owner)
     {
@@ -162,7 +204,7 @@ internal static class ImportCsvDialog
     }
 
     // Safe Mode's question before the rows are sent, with the statements that send them.
-    private static async Task<bool> ConfirmAsync(
+    internal static async Task<bool> ConfirmAsync(
         FrameworkElement owner, string connection, TableName table, CsvImportCheck.Ready planned)
     {
         var review = CsvImportForm.Review(planned.Statements);
@@ -200,7 +242,7 @@ internal static class ImportCsvDialog
         return await WindowDialogs.ShowAsync(dialog, owner).ConfigureAwait(true) == ContentDialogResult.Primary;
     }
 
-    private static T Named<T>(T element, string automationId, string? name = null)
+    internal static T Named<T>(T element, string automationId, string? name = null)
         where T : UIElement
     {
         AutomationProperties.SetAutomationId(element, automationId);
@@ -505,48 +547,6 @@ internal static class ImportCsvDialog
             // Narrator reads an InfoBar when it opens, not when its text changes.
             _message.IsOpen = false;
             _message.IsOpen = true;
-        }
-
-        private static string FieldText(CsvField field)
-        {
-            var label = field.Header ?? Strings.Format("ImportCsvFieldNumber", field.Index + 1);
-            return field.Sample is { } sample ? Strings.Format("ImportCsvFieldSample", label, sample) : label;
-        }
-
-        private static string NoteText(CsvColumnLine line) => line.Note switch
-        {
-            CsvColumnNote.ServerFilled => Strings.Get("ImportCsvServerFilled"),
-            CsvColumnNote.UsesDefault => Strings.Get("ImportCsvUsesDefault"),
-            CsvColumnNote.LeftOut => Strings.Get("ImportCsvLeftOut"),
-            _ when line.Samples.Count == 0 => Strings.Get("ImportCsvNoValues"),
-            _ => string.Join(" · ", line.Samples.Select(SampleText)),
-        };
-
-        private static string SampleText(CsvSample sample) => sample.Kind switch
-        {
-            CsvSampleKind.Null => Strings.Get("GridMenuNull"),
-            CsvSampleKind.Default => Strings.Get("ImportCsvSampleDefault"),
-            CsvSampleKind.Empty => Strings.Get("ImportCsvSampleEmpty"),
-            _ => sample.Text,
-        };
-
-        private static string SummaryText(CsvPreviewSummary summary)
-        {
-            var fields = Strings.Plural("ImportCsvFields", summary.Fields, summary.Fields);
-            var rows = Strings.Plural("ImportCsvRows", summary.Rows, summary.Rows);
-            return Strings.Format(summary.Truncated ? "ImportCsvSummaryTruncated" : "ImportCsvSummary", fields, rows);
-        }
-
-        // The reason is the code a cell edit refused alike has, which the app already words.
-        private static string FaultText(CsvRowFault fault)
-        {
-            var reason = Strings.Get("Error_" + fault.Reason.Replace('.', '_'));
-            return Strings.Format(
-                "ImportCsvRowFault",
-                fault.Line,
-                fault.Column,
-                CsvImportForm.Clip(fault.Text),
-                reason.Length > 0 ? reason : Strings.Get("ImportCsvRowFaultUnknown"));
         }
     }
 }
