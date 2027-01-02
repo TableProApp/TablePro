@@ -149,8 +149,9 @@ fn refuse_computed_replaced_key(
 /// An insert, proved by its count where a taken key is skipped rather
 /// than refused, and by a probe that finds no row with its key where a
 /// taken key is replaced. The probe takes each key column's written value
-/// or its literal default; an auto-increment key, or a key column with no
-/// default the server refuses, needs no probe.
+/// or its literal default; a key column the file leaves to the server, an
+/// auto-increment column or one with no default, has no value to probe, so
+/// the insert goes unguarded.
 pub(crate) fn insert_step<'a>(
     dialect: &dyn SqlDialect,
     table: &TableRef,
@@ -170,10 +171,11 @@ pub(crate) fn insert_step<'a>(
                     return Err(BuildSqlError::NoRowIdentity);
                 }
             } else {
-                // Probe every key column, not only the written ones. A column the server fills can still collide:
-                // a literal default is the value to probe; an auto-increment or a column with no default cannot
-                // collide or the server refuses it, so the insert needs no probe; any other default is the server's
-                // to compute, which a probe cannot name.
+                // Probe every key column, not only the written ones. A literal default is a value the probe uses.
+                // A key column the file leaves to the server, an auto-increment column or one with no default the
+                // server fills or refuses, has no value to probe before the insert, so the insert goes unguarded; a
+                // written value can still collide with a generated one later, which no probe here could catch. Any
+                // other default is the server's to compute, which a probe cannot name, so refuse it.
                 let mut key = Vec::with_capacity(keyed.len());
                 let mut probe = true;
                 for (column, value) in &keyed {
