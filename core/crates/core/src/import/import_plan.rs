@@ -73,6 +73,9 @@ pub fn plan_import(
             continue;
         }
         let mut bytes = row_bytes(&cells);
+        // The guard probes by key, and a key column the file leaves out is not in `written`, so keep this row's
+        // full cells for it. A keyed group holds one row; a batched group's guard ignores the row.
+        let guard_cells = cells.clone();
         let mut group = vec![written_values(cells, &shape)];
         while let Some((_, next)) = rows.peek() {
             let size = row_bytes(next);
@@ -94,11 +97,6 @@ pub fn plan_import(
             .zip(&shape)
             .filter_map(|(column, written)| written.then_some(column))
             .collect();
-        let probed_row = match dialect.capabilities().insert_conflict {
-            InsertConflict::Replaced => group.first().cloned().unwrap_or_default(),
-            InsertConflict::ReplacedWhenKeyed if has_key => group.first().cloned().unwrap_or_default(),
-            InsertConflict::Refused | InsertConflict::Skipped | InsertConflict::ReplacedWhenKeyed => Vec::new(),
-        };
         // StarRocks inlines values into the text, so keep the bound form for history and the log; every other
         // dialect binds, so the sent text is the recorded text and no clone is made.
         let statement = match dialect.inlines_values() {
@@ -112,7 +110,7 @@ pub fn plan_import(
         steps.push(insert_step(
             dialect,
             table,
-            written.iter().copied().zip(probed_row.iter().map(Some)),
+            infos.iter().zip(guard_cells.iter().map(CellInput::value)),
             statement,
         )?);
         step_rows.push(first..first + count);
@@ -311,6 +309,111 @@ mod tests {
         assert_eq!(batched.batch.steps.len(), 1);
         assert!(batched.batch.steps[0].guard.probe().is_none());
         assert_eq!(batched.step_rows, vec![0..2]);
+    }
+
+    fn text(name: &str) -> ImportColumn {
+        column(
+            name,
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+        )
+    }
+
+    fn integer(name: &str) -> ImportColumn {
+        column(
+            name,
+            ColumnKind::Integer(IntegerKind {
+                width: IntegerWidth::W64,
+                signed: true,
+            }),
+        )
+    }
+
+    #[test]
+    fn replaced_when_keyed_probes_a_key_column_the_file_leaves_out_by_its_default() {
+        let dialect = TestDialect::default().with_insert_conflict(InsertConflict::ReplacedWhenKeyed);
+        let mut columns = vec![text("region"), text("name")];
+        columns[0].info.primary_key = true;
+        columns[0].info.default = ColumnDefault::Literal(Value::Text("eu".to_owned()));
+
+        // The file writes only name; region is the key and falls to its default, so both rows probe the same key.
+        let plan = plan_import(
+            &dialect,
+            &table(),
+            &columns,
+            vec![
+                vec![CellInput::Default, CellInput::Value(Value::Text("ada".to_owned()))],
+                vec![CellInput::Default, CellInput::Value(Value::Text("grace".to_owned()))],
+            ],
+        )
+        .expect("the plan");
+
+        assert_eq!(plan.step_rows, vec![0..1, 1..2]);
+        let keys: Vec<_> = plan
+            .batch
+            .steps
+            .iter()
+            .map(|step| {
+                step.guard
+                    .probe()
+                    .map(|(probe, rows)| (probe.params()[0].value().clone(), rows))
+            })
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                Some((Value::Text("eu".to_owned()), 0)),
+                Some((Value::Text("eu".to_owned()), 0)),
+            ]
+        );
+    }
+
+    #[test]
+    fn replaced_when_keyed_probes_the_whole_key_when_the_file_writes_part_of_it() {
+        let dialect = TestDialect::default().with_insert_conflict(InsertConflict::ReplacedWhenKeyed);
+        let mut columns = vec![text("region"), integer("id"), text("name")];
+        columns[0].info.primary_key = true;
+        columns[0].info.default = ColumnDefault::Literal(Value::Text("eu".to_owned()));
+        columns[1].info.primary_key = true;
+
+        // The file writes id and name, not region; the probe is the whole key, region default and id.
+        let plan = plan_import(
+            &dialect,
+            &table(),
+            &columns,
+            vec![vec![
+                CellInput::Default,
+                CellInput::Value(Value::Int(7)),
+                CellInput::Value(Value::Text("ada".to_owned())),
+            ]],
+        )
+        .expect("the plan");
+
+        let (probe, rows) = plan.batch.steps[0].guard.probe().expect("a probe");
+        let values: Vec<_> = probe.params().iter().map(|param| param.value().clone()).collect();
+        assert_eq!(values, vec![Value::Text("eu".to_owned()), Value::Int(7)]);
+        assert_eq!(rows, 0);
+    }
+
+    #[test]
+    fn replaced_when_keyed_skips_the_probe_for_an_auto_increment_key_the_file_leaves_out() {
+        let dialect = TestDialect::default().with_insert_conflict(InsertConflict::ReplacedWhenKeyed);
+        let mut columns = vec![integer("id"), text("region")];
+        columns[0].info.primary_key = true;
+        columns[0].info.is_auto_increment = true;
+        columns[1].info.primary_key = true;
+
+        // The file writes region, not the auto-increment id; the server fills it, so the row is not probed.
+        let plan = plan_import(
+            &dialect,
+            &table(),
+            &columns,
+            vec![vec![CellInput::Default, CellInput::Value(Value::Text("us".to_owned()))]],
+        )
+        .expect("the plan");
+
+        assert!(plan.batch.steps[0].guard.probe().is_none());
     }
 
     #[test]
