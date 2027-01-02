@@ -157,6 +157,79 @@ struct TeamLibrarySecretsTests {
         #expect(fixture.forgottenRows == [deleted.connection.id])
     }
 
+    @Test("What an opened team connection left here goes once its team is read without it, after a relaunch too")
+    func deletedConnectionTakesItsLocalState() async throws {
+        let (first, second) = (TeamLibraryFixture.connection("c1", name: "Prod"), TeamLibraryFixture.connection("c2", name: "Staging"))
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [first, second])])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        try await waitUntil { fixture.library.content.connections.count == 2 }
+        let rows = fixture.library.content.connections
+        rows.forEach { fixture.library.opened($0.connection) }
+        let deleted = try #require(rows.first { $0.id == "c1" })
+
+        fixture.relaunch()
+        engine.hold(teams: [TeamLibraryFixture.acme(items: [second])])
+        engine.hold(scopes: ["personal", TeamLibraryFixture.team])
+        try await fixture.start()
+        #expect(fixture.purgedRows.isEmpty)
+
+        engine.hold(statuses: [TeamScopeStatusInfo(
+            teamId: TeamLibraryFixture.team, lastSyncedMs: 1_700_000_000_000, pullOnly: false, writeForbidden: false, problem: nil
+        )])
+        await fixture.library.refresh()
+
+        #expect(fixture.purgedRows == [deleted.connection.id])
+    }
+
+    @Test("A team is left once the server's answer no longer names it, not while no answer came")
+    func leftTeamTakesItsLocalState() async throws {
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let row = try #require(fixture.library.content.connections.first)
+        fixture.library.opened(row.connection)
+
+        // As after a sync reset: the core lists no team until the server answers.
+        engine.hold(teams: [])
+        await fixture.library.refresh()
+        #expect(fixture.purgedRows.isEmpty)
+
+        engine.hold(scopes: ["personal"])
+        await fixture.library.refresh()
+        #expect(fixture.purgedRows == [row.connection.id])
+    }
+
+    @Test("A sign-out takes what every opened team connection left here")
+    func signOutTakesLocalState() async throws {
+        let engine = FakeTeamLibraryEngine(teams: [TeamLibraryFixture.acme(items: [TeamLibraryFixture.connection("c1", name: "Prod")])])
+        let fixture = try await TeamLibraryFixture(engine: engine)
+        try await fixture.start()
+        let row = try #require(fixture.library.content.connections.first)
+        fixture.library.opened(row.connection)
+
+        let services = fixture.account.services
+        _ = await fixture.library.signOut(session: services.access.state.sessionID) { await services.signOut() }
+
+        #expect(fixture.purgedRows == [row.connection.id])
+    }
+
+    @Test("Another account's rows go, and this account's stay")
+    func anotherAccountsRowsGo() throws {
+        let suite = try EphemeralDefaults()
+        var purged: Set<UUID> = []
+        let ledger = TeamConnectionLedger(defaults: suite.defaults) { purged.formUnion($0) }
+        let mine = TeamConnectionLedger.Row(id: UUID(), account: "origin|ann", team: "team_a")
+        let theirs = TeamConnectionLedger.Row(id: UUID(), account: "origin|ben", team: "team_a")
+        ledger.record(mine)
+        ledger.record(theirs)
+
+        ledger.forget { $0.account != "origin|ann" }
+
+        #expect(purged == [theirs.id])
+        #expect(ledger.rows == [mine])
+    }
+
     @Test("A sign-out forgets every team secret this Mac opened")
     func signOutForgetsSecrets() async throws {
         let fixture = try await TeamLibraryFixture()

@@ -143,15 +143,25 @@ impl FilterPresetStore {
 
     // Every scope that starts with `prefix`, as for a deleted connection or a dropped database.
     pub fn forget_scopes(&self, prefix: String) -> Result<(), CoreError> {
-        self.forget(|document| document.forget_scopes(|scope| scope.starts_with(&prefix)))
+        self.apply(|document| document.forget_scopes(|scope| scope.starts_with(&prefix)))
     }
 
     pub fn forget_schema(&self, scope: String, schema: Option<String>) -> Result<(), CoreError> {
-        self.forget(|document| document.forget_schema(&scope, schema.as_deref()))
+        self.apply(|document| document.forget_schema(&scope, schema.as_deref()))
     }
 
     pub fn forget_table(&self, scope: String, schema: Option<String>, table: String) -> Result<(), CoreError> {
-        self.forget(|document| document.forget_table(&scope, schema.as_deref(), &table))
+        self.apply(|document| document.forget_table(&scope, schema.as_deref(), &table))
+    }
+
+    pub fn scopes(&self) -> Vec<String> {
+        self.document().scopes()
+    }
+
+    // For a file or a team's copy that was saved as a connection: what the scopes that start with `from` hold goes under
+    // `to`, and stays under `from` too when `keep` says so.
+    pub fn carry_scopes(&self, from: String, to: String, keep: bool) -> Result<(), CoreError> {
+        self.apply(|document| document.carry_scopes(&from, &to, keep))
     }
 
     pub fn schemas(&self, scope: String) -> Vec<Option<String>> {
@@ -179,9 +189,9 @@ impl FilterPresetStore {
         Ok(answer)
     }
 
-    // What goes with a dropped table or a deleted connection is gone from memory even when the write fails, and the
-    // next write takes it out of the file.
-    fn forget(&self, change: impl FnOnce(&mut FilterPresetsDocument) -> bool) -> Result<(), CoreError> {
+    // What follows a dropped table or a connection that was deleted or saved holds in memory even when the write fails,
+    // and the next write puts it in the file.
+    fn apply(&self, change: impl FnOnce(&mut FilterPresetsDocument) -> bool) -> Result<(), CoreError> {
         let mut document = self.document();
         if !change(&mut document) || self.problem.is_some() {
             return Ok(());
@@ -367,6 +377,26 @@ mod tests {
         assert!(store.presets(scope(), None, "orders".to_owned()).is_empty());
         assert_eq!(store.default_filter(scope(), None, "orders".to_owned()), None);
         assert_eq!(store.presets(scope(), None, "notes".to_owned()).len(), 1);
+    }
+
+    #[test]
+    fn a_connection_saved_from_a_file_takes_its_presets_along() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("filter-presets.json").display().to_string();
+        let store = FilterPresetStore::open(path.clone());
+        let preset = sample(&Uuid::from_u128(1).to_string(), "Open", "open");
+        store
+            .save_preset("file.main.".to_owned(), None, "orders".to_owned(), preset.clone())
+            .unwrap();
+
+        store.carry_scopes("file.".to_owned(), "id.".to_owned(), false).unwrap();
+
+        let reopened = FilterPresetStore::open(path);
+        assert_eq!(reopened.scopes(), ["id.main."]);
+        assert_eq!(
+            reopened.presets("id.main.".to_owned(), None, "orders".to_owned()),
+            [preset]
+        );
     }
 
     #[test]

@@ -30,6 +30,9 @@ internal sealed partial class Workbench : IDisposable
         FilterPresets = new FilterPresetMemory(FilterPresetFile.Open(Path.Combine(folder, "filter-presets.json")));
         ColumnLayouts = new ColumnLayoutMemory(Path.Combine(folder, "table-columns.json"));
         HighlightRules = new HighlightRuleMemory(HighlightRuleFile.Open(Path.Combine(folder, "highlight-rules.json")));
+        TableMemories = new TableMemories(
+            [TableFilters, FilterPresets, ColumnLayouts, HighlightRules],
+            Path.Combine(folder, "team-tables.json"));
         var loaded = _settings.Load();
         Settings = loaded.WithDefaultModel(Core.Assistant.DefaultModel);
         if (Settings != loaded)
@@ -88,6 +91,9 @@ internal sealed partial class Workbench : IDisposable
 
     // Each table's highlight rules, read when the table opens again.
     public HighlightRuleMemory HighlightRules { get; }
+
+    // The four above as one, for a connection that goes or is saved under another key.
+    public TableMemories TableMemories { get; }
 
     public AppSettings Settings { get; private set; }
 
@@ -585,21 +591,42 @@ internal sealed partial class Workbench : IDisposable
             deleteHistory,
             savedQueries is null ? null : id => savedQueries.DeleteForConnectionAsync(id),
             history is null ? null : id => history.DeleteForConnectionAsync(id),
-            history is null ? null : id => history.DeletePlansForConnectionAsync(id)).ConfigureAwait(true);
-        ForgetTables(connectionId);
+            history is null ? null : id => history.DeletePlansForConnectionAsync(id),
+            TableMemories.ForgetConnection).ConfigureAwait(true);
         if (deleteHistory && history is not null)
         {
             HistoryCleared?.Invoke(this, EventArgs.Empty);
         }
     }
 
-    private void ForgetTables(Guid connectionId)
+    // On the UI thread, but for the files: at the launch this is the first read of each.
+    public async Task ForgetLeftTablesAsync()
     {
-        var key = TableFilterMemory.ConnectionKey(connectionId, null);
-        TableFilters.ForgetConnection(key);
-        FilterPresets.ForgetConnection(key);
-        ColumnLayouts.ForgetConnection(key);
-        HighlightRules.ForgetConnection(key);
+        try
+        {
+            await Task.Run(TableMemories.ForgetSignedOutTeams).ConfigureAwait(true);
+            var library = await Library.GetDeletionsAsync().ConfigureAwait(true);
+            var forgotten = await Task.Run(() => TableMemories.ForgetDeleted(library)).ConfigureAwait(true);
+            if (library.DeletedElsewhere.Count == 0)
+            {
+                return;
+            }
+
+            var history = await GetHistoryAsync().ConfigureAwait(true);
+            await DeletedConnectionCleanup.PurgeElsewhereAsync(
+                library.DeletedElsewhere,
+                history is null ? null : id => history.DeletePlansForConnectionAsync(id),
+                forgotten,
+                Library.ForgetDeletedElsewhereAsync).ConfigureAwait(true);
+        }
+        catch (TableProException exception)
+        {
+            CrashLog.Note("what deleted connections left", exception.Error.Code);
+        }
+        catch (ObjectDisposedException)
+        {
+            // The app is closing.
+        }
     }
 
     // The Chinook sample is copied out of the app once, so edits to it stay.

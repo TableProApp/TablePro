@@ -8877,6 +8877,18 @@ New fingerprint: {2}</value>
     <value>The connections were deleted, but the saved queries and query history of {0:N0} of them couldn't be removed from this computer.</value>
     <comment>{0} is the number of connections whose saved queries or history stayed.</comment>
   </data>
+  <data name="DeleteKeptTables_one" xml:space="preserve">
+    <value>The connection was deleted, but the filters, layouts and highlight rules of its tables couldn't be removed from this computer. TablePro tries again the next time it starts.</value>
+    <comment>{0} is the number of connections whose filters, layouts and highlight rules stayed.</comment>
+  </data>
+  <data name="DeleteKeptTables_other" xml:space="preserve">
+    <value>The connections were deleted, but the filters, layouts and highlight rules of the tables of {0:N0} of them couldn't be removed from this computer. TablePro tries again the next time it starts.</value>
+    <comment>{0} is the number of connections whose filters, layouts and highlight rules stayed.</comment>
+  </data>
+  <data name="DeleteKeptTablesToo" xml:space="preserve">
+    <value>Filters, layouts and highlight rules of tables stayed too. TablePro tries to remove them the next time it starts.</value>
+    <comment>Follows a sentence that says saved queries or query history couldn't be removed.</comment>
+  </data>
   <data name="Error_storage_project_not_found" xml:space="preserve">
     <value>The project is gone. It may have been deleted.</value>
   </data>

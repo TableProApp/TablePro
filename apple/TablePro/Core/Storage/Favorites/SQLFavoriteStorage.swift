@@ -439,7 +439,10 @@ internal actor SQLFavoriteStorage {
             return nil
         }
 
-        guard sqlite3_exec(db, "COMMIT;", nil, nil, nil) == SQLITE_OK else { return nil }
+        guard sqlite3_exec(db, "COMMIT;", nil, nil, nil) == SQLITE_OK else {
+            sqlite3_exec(db, "ROLLBACK;", nil, nil, nil)
+            return nil
+        }
         return DeletedFavoriteRecords(favorites: favorites, folders: folders, detached: detached)
     }
 

@@ -277,6 +277,20 @@ impl Settle<'_, '_> {
                     LocalChange::Delete { .. } => self.counts.removed += 1,
                 }
             }
+            let named: Vec<String> = changes
+                .iter()
+                .filter_map(|(wire, change)| match change {
+                    LocalChange::Delete { record_id }
+                        if self.named.contains(&RecordKey::new(SCOPE, kind, wire.clone())) =>
+                    {
+                        Some(record_id.clone())
+                    }
+                    LocalChange::Delete { .. } | LocalChange::Put { .. } => None,
+                })
+                .collect();
+            if !named.is_empty() {
+                adapter.deleted_elsewhere(&named);
+            }
             let applied = apply_keeping(adapter.as_ref(), SCOPE, changes, || fetcher.check_stop()).await?;
             for wire in applied.refused {
                 self.refused(kind, wire).await?;

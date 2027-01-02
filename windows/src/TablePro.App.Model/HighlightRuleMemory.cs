@@ -13,7 +13,7 @@ public interface ITableHighlights
 
 // Each table's highlight rules on this device, per connection, database, schema and table, as macOS and Linux keep
 // them, in the core's file (core ADR 0094). They stay off TablePro Sync, as the Mac's catalog keeps them.
-public sealed class HighlightRuleMemory : IDisposable
+public sealed class HighlightRuleMemory : ITableMemory, IDisposable
 {
     private readonly HighlightRuleFile _file;
 
@@ -23,7 +23,9 @@ public sealed class HighlightRuleMemory : IDisposable
         _file = file;
     }
 
-    public ITableHighlights For(string connection, string? database) => new Scope(this, connection, database);
+    public ITableHighlights For(string connection, string? database) => For(() => connection, database);
+
+    public ITableHighlights For(Func<string> connection, string? database) => new Scope(this, connection, database);
 
     public IReadOnlyList<HighlightRule> Recall(string connection, string? database, TableName table)
     {
@@ -56,9 +58,23 @@ public sealed class HighlightRuleMemory : IDisposable
         Write(() => _file.ForgetScopes(ScopeOf(connection, database)));
     }
 
-    // A deleted connection's rules in each of its databases.
-    public void ForgetConnection(string connection) =>
-        Write(() => _file.ForgetScopes(TableMemoryKey.Part(connection) + "."));
+    public IReadOnlyList<string> Connections() => TableMemoryKey.Connections(_file.Scopes());
+
+    // Each connection's rules in every one of its databases.
+    public bool ForgetConnections(IReadOnlyCollection<string> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        var all = true;
+        foreach (var connection in connections)
+        {
+            all &= Write(() => _file.ForgetScopes(TableMemoryKey.Part(connection) + "."));
+        }
+
+        return all;
+    }
+
+    public void CarryConnection(string before, string after, bool keep) =>
+        Write(() => _file.CarryScopes(TableMemoryKey.Part(before) + ".", TableMemoryKey.Part(after) + ".", keep));
 
     public IReadOnlyList<string?> SchemasWithRules(string connection, string? database) =>
         _file.Schemas(ScopeOf(connection, database));
@@ -70,22 +86,24 @@ public sealed class HighlightRuleMemory : IDisposable
         TableMemoryKey.Part(connection) + "." + TableMemoryKey.Part(database) + ".";
 
     // A file another program holds keeps the rules in memory until the next change writes it.
-    private static void Write(Action write)
+    private static bool Write(Action write)
     {
         try
         {
             write();
+            return true;
         }
         catch (TableProException)
         {
+            return false;
         }
     }
 
-    private sealed class Scope(HighlightRuleMemory memory, string connection, string? database) : ITableHighlights
+    private sealed class Scope(HighlightRuleMemory memory, Func<string> connection, string? database) : ITableHighlights
     {
-        public IReadOnlyList<HighlightRule> Recall(TableName table) => memory.Recall(connection, database, table);
+        public IReadOnlyList<HighlightRule> Recall(TableName table) => memory.Recall(connection(), database, table);
 
         public void Remember(TableName table, IReadOnlyList<HighlightRule> rules) =>
-            memory.Remember(connection, database, table, rules);
+            memory.Remember(connection(), database, table, rules);
     }
 }

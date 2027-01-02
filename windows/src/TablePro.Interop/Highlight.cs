@@ -151,6 +151,17 @@ public sealed class HighlightRuleFile : IDisposable
         CoreCall.Run(() => _store.ForgetScopes(prefix));
     }
 
+    public IReadOnlyList<string> Scopes() => CoreCall.Run(() => _store.Scopes());
+
+    // For a connection that goes on under another key: what the scopes that start with from hold goes under to, and
+    // stays under from too when keep says so.
+    public void CarryScopes(string from, string to, bool keep)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        CoreCall.Run(() => _store.CarryScopes(from, to, keep));
+    }
+
     public void ForgetSchema(string scope, string? schema)
     {
         ArgumentNullException.ThrowIfNull(scope);

@@ -17,7 +17,7 @@ public sealed record ColumnLayoutFile
 
 // Each table's column order, hidden columns and frozen count, as macOS keeps a table's column layout, so a table opened
 // again shows its columns as they were left. One file for every connection, written whole on each change.
-public sealed class ColumnLayoutMemory
+public sealed class ColumnLayoutMemory : ITableMemory
 {
     private readonly string _path;
     private readonly Lock _lock = new();
@@ -29,7 +29,9 @@ public sealed class ColumnLayoutMemory
         _path = path;
     }
 
-    public ITableColumns For(string connection, string? database) => new Scope(this, connection, database);
+    public ITableColumns For(string connection, string? database) => For(() => connection, database);
+
+    public ITableColumns For(Func<string> connection, string? database) => new Scope(this, connection, database);
 
     public ColumnLayout Recall(string connection, string? database, TableName table)
     {
@@ -89,8 +91,36 @@ public sealed class ColumnLayoutMemory
         ForgetPrefix(TableMemoryKey.Part(connection) + "." + TableMemoryKey.Part(database) + ".");
     }
 
-    // A deleted connection's tables in each of its databases.
-    public void ForgetConnection(string connection) => ForgetPrefix(TableMemoryKey.Part(connection) + ".");
+    public IReadOnlyList<string> Connections()
+    {
+        lock (_lock)
+        {
+            return TableMemoryKey.Connections(Tables().Keys);
+        }
+    }
+
+    // Each connection's tables in every one of its databases.
+    public bool ForgetConnections(IReadOnlyCollection<string> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        lock (_lock)
+        {
+            var tables = Tables();
+            return !TableMemoryKey.Forget(tables, connections) || Write(tables);
+        }
+    }
+
+    public void CarryConnection(string before, string after, bool keep)
+    {
+        lock (_lock)
+        {
+            var tables = Tables();
+            if (TableMemoryKey.Carry(tables, before, after, keep))
+            {
+                Write(tables);
+            }
+        }
+    }
 
     // The schemas holding a kept layout under the connection and database; null for a table named with no schema.
     public IReadOnlyList<string?> SchemasWithLayouts(string connection, string? database)
@@ -137,21 +167,23 @@ public sealed class ColumnLayoutMemory
             : new Dictionary<string, ColumnLayout>(StringComparer.Ordinal);
 
     // A file another program holds keeps the layout in memory until the next change writes it.
-    private void Write(Dictionary<string, ColumnLayout> tables)
+    private bool Write(Dictionary<string, ColumnLayout> tables)
     {
         try
         {
             JsonFile.Write(_path, new ColumnLayoutFile { Tables = tables }, ModelJson.Default.ColumnLayoutFile);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            return false;
         }
     }
 
-    private sealed class Scope(ColumnLayoutMemory memory, string connection, string? database) : ITableColumns
+    private sealed class Scope(ColumnLayoutMemory memory, Func<string> connection, string? database) : ITableColumns
     {
-        public ColumnLayout Recall(TableName table) => memory.Recall(connection, database, table);
+        public ColumnLayout Recall(TableName table) => memory.Recall(connection(), database, table);
 
-        public void Remember(TableName table, ColumnLayout layout) => memory.Remember(connection, database, table, layout);
+        public void Remember(TableName table, ColumnLayout layout) => memory.Remember(connection(), database, table, layout);
     }
 }
