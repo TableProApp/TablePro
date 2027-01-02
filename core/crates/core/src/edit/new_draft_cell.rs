@@ -58,5 +58,8 @@ mod tests {
             CellInput::Value(Value::Int(1))
         );
         assert_eq!(read_cell(Value::Null, &field, &rows), CellInput::Value(Value::Null));
+
+        field.default = ColumnDefault::Unseen;
+        assert_eq!(new_draft_cell(&field), CellInput::Default, "a NULL would replace it");
     }
 }

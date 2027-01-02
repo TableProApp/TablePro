@@ -85,6 +85,7 @@ pub(crate) fn table_definition(table: TableRef, collection: &Collection) -> Tabl
         source: None,
         options: None,
         partitioning: None,
+        unseen: Vec::new(),
     }
 }
 

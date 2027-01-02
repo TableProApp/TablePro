@@ -1,4 +1,8 @@
-use super::{ColumnDefinition, InboundForeignKey, PrimaryKeyConstraint, TableOptions, TablePartitioning, TableSource};
+use super::{
+    BuildDdlError, ColumnDefinition, DdlDialect, InboundForeignKey, PrimaryKeyConstraint, TableOptions,
+    TablePartitioning, TableSource, UnseenPart,
+};
+use crate::dump::comment_safe;
 use crate::foreign_key_info::ForeignKeyInfo;
 use crate::meta::{IndexInfo, TableRef};
 
@@ -23,11 +27,32 @@ pub struct TableDefinition {
     /// view.
     pub options: Option<TableOptions>,
     pub partitioning: Option<TablePartitioning>,
+    /// What the rest leaves out, because the login may not read it.
+    pub unseen: Vec<UnseenPart>,
 }
 
 impl TableDefinition {
     pub fn column(&self, name: &str) -> Option<&ColumnDefinition> {
         self.columns.iter().find(|column| column.name() == name)
+    }
+
+    pub fn hides_filter(&self, index: &str) -> bool {
+        let hidden = |part: &UnseenPart| matches!(part, UnseenPart::IndexFilter(name) if name == index);
+        self.unseen.iter().any(hidden)
+    }
+
+    /// A `--` line per part of `unseen`, to write over the CREATE.
+    pub fn unseen_notes(&self) -> String {
+        let note = |part: &UnseenPart| match part {
+            UnseenPart::ComputedColumn(name) => {
+                format!("This login may not read the formula of column {name}, so it is an ordinary column here")
+            }
+            part => format!("Left out, because this login may not read it: {part}"),
+        };
+        self.unseen
+            .iter()
+            .map(|part| format!("-- {}\n", comment_safe(&note(part))))
+            .collect()
     }
 
     /// The primary key's columns in key order, or in column order where
@@ -51,6 +76,20 @@ impl TableDefinition {
             (!columns.is_empty()).then_some(PrimaryKeyConstraint { name: None, columns })
         })
     }
+}
+
+/// The CREATE statements of a table as a person reads them, which name
+/// first what the login could not read. `None` for a table with no
+/// columns, which has nothing to create.
+pub fn table_script_text(ddl: &dyn DdlDialect, definition: &TableDefinition) -> Result<Option<String>, BuildDdlError> {
+    if definition.columns.is_empty() {
+        return Ok(None);
+    }
+    let script = ddl.create_table_script(definition)?;
+    if script.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!("{}{}", definition.unseen_notes(), script.preview())))
 }
 
 #[cfg(test)]
@@ -99,6 +138,7 @@ mod tests {
             source: None,
             options: None,
             partitioning: None,
+            unseen: Vec::new(),
         };
 
         assert_eq!(definition.column("Email").map(ColumnDefinition::name), Some("Email"));

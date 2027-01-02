@@ -100,6 +100,7 @@ impl Restatement<'_> {
                 .partitioning
                 .as_ref()
                 .map(|split| self.partitioning(split, &names)),
+            unseen: source.unseen.clone(),
         };
         (restated, notes)
     }

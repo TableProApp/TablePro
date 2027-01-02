@@ -29,6 +29,7 @@ pub(crate) fn column_info(row: &MssqlColumnRow) -> ColumnInfo {
     // the insert form leaves it to the server.
     let default = match row.identity {
         true => ColumnDefault::None,
+        false if row.default_unseen => ColumnDefault::Unseen,
         false => classify_default(row.default_definition.as_deref(), &column_type),
     };
     ColumnInfo {

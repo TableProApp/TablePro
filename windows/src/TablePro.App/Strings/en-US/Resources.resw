@@ -12069,6 +12069,24 @@ New fingerprint: {2}</value>
   <data name="DesignRefusalUnreadableDefinition" xml:space="preserve">
     <value>The server gave no definition of the column to restate.</value>
   </data>
+  <data name="StructureUnseen" xml:space="preserve">
+    <value>This login can't read {0}.</value>
+  </data>
+  <data name="StructureUnseen_ColumnDefault" xml:space="preserve">
+    <value>the default of {0}</value>
+  </data>
+  <data name="StructureUnseen_ComputedColumn" xml:space="preserve">
+    <value>what {0} computes</value>
+  </data>
+  <data name="StructureUnseen_IndexFilter" xml:space="preserve">
+    <value>the filter of index {0}</value>
+  </data>
+  <data name="StructureUnseen_ForeignKey" xml:space="preserve">
+    <value>the table foreign key {0} points to</value>
+  </data>
+  <data name="DesignRefusalUnseenDefault" xml:space="preserve">
+    <value>This login may not read the column's default, which the change would drop.</value>
+  </data>
   <data name="DesignRefusalConflictingAttribute" xml:space="preserve">
     <value>The column's {0} doesn't allow it.</value>
   </data>

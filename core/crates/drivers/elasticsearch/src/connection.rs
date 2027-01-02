@@ -291,6 +291,7 @@ impl Connection for ElasticsearchConnection {
                 source: None,
                 options: None,
                 partitioning: None,
+                unseen: Vec::new(),
             })
         })
         .await

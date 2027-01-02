@@ -8,7 +8,7 @@ use crate::value::Value;
 /// back in.
 pub fn default_text(dialect: &dyn SqlDialect, default: &ColumnDefault, column_type: &ColumnType) -> String {
     match default {
-        ColumnDefault::None => String::new(),
+        ColumnDefault::None | ColumnDefault::Unseen => String::new(),
         ColumnDefault::Literal(value) => dialect
             .literal(value, column_type)
             .ok()

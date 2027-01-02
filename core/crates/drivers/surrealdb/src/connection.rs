@@ -330,6 +330,7 @@ impl Connection for SurrealConnection {
                 source: None,
                 options: None,
                 partitioning: None,
+                unseen: Vec::new(),
             })
         })
         .await

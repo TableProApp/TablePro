@@ -125,6 +125,8 @@ public sealed partial class StructureView : UserControl
         if (!ReferenceEquals(structure, _shown))
         {
             _shown = structure;
+            UnseenBar.Message = structure.Unseen.Count == 0 ? string.Empty : DesignText.Unseen(structure.Unseen);
+            UnseenBar.IsOpen = structure.Unseen.Count > 0;
         }
 
         ShowSection();

@@ -249,6 +249,7 @@ impl Connection for QdrantConnection {
                 source: None,
                 options: None,
                 partitioning: None,
+                unseen: Vec::new(),
             })
         })
         .await
