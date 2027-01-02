@@ -1,6 +1,7 @@
 use tablepro_core::column::{ColumnType, SqlExpression};
 use tablepro_core::dialect::{
-    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LiteralError, Placeholder, SqlDialect,
+    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LikeCase, LikeForm, LiteralError,
+    Placeholder, SqlDialect,
 };
 use tablepro_core::meta::{EngineRowId, EngineRowIdPart};
 use tablepro_core::sql_syntax::{
@@ -94,6 +95,16 @@ impl SqlDialect for BigQueryDialect {
             escaped.push(character);
         }
         escaped
+    }
+
+    // GoogleSQL has no ILIKE and no ESCAPE clause: a backslash always escapes a wildcard.
+    fn like_predicate(&self, column_sql: &str, pattern_sql: &str, form: LikeForm) -> String {
+        let (left, right) = match form.case {
+            LikeCase::Insensitive => (format!("LOWER({column_sql})"), format!("LOWER({pattern_sql})")),
+            LikeCase::EngineDefault => (column_sql.to_owned(), pattern_sql.to_owned()),
+        };
+        let operator = if form.negated { "NOT LIKE" } else { "LIKE" };
+        format!("{left} {operator} {right}")
     }
 
     fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
@@ -192,6 +203,19 @@ mod tests {
                 .literal(&Value::Text("a'b\n".to_owned()), &ColumnType::unknown())
                 .unwrap(),
             "'a\\'b\\n'"
+        );
+    }
+
+    #[test]
+    fn a_pattern_folds_case_with_lower_and_escapes_with_a_backslash() {
+        assert_eq!(BigQueryDialect.escape_like_text("50%"), "50\\%");
+        assert_eq!(
+            BigQueryDialect.like_predicate("`a`", "'%x%'", LikeForm::contains_ignoring_case()),
+            "LOWER(`a`) LIKE LOWER('%x%')"
+        );
+        assert_eq!(
+            BigQueryDialect.like_predicate("`a`", "'%x%'", LikeForm::contains()),
+            "`a` LIKE '%x%'"
         );
     }
 

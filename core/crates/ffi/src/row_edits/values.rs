@@ -3,15 +3,16 @@ use tablepro_core::column::{BoolStorage, ColumnDefault, ColumnInfo, ColumnKind, 
 use tablepro_core::dialect::{BindTarget, SqlDialect};
 use tablepro_core::document::OBJECT_ID_TYPE;
 use tablepro_core::edit::{
-    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, array_from_json, edit_text_with, parse_edit_text,
-    parse_edit_text_with, read_only_reason, read_only_reason_for, value_for_column,
+    CellInput, EditContext, EditParseError, EditText, ReadOnlyReason, array_from_json, edit_text_with, exact_double,
+    parse_edit_text, parse_edit_text_with, parse_untyped_number, read_only_reason, read_only_reason_for,
+    value_for_column,
 };
 use tablepro_core::export::value_to_text;
 use tablepro_core::hex::encode_lower;
 use tablepro_core::sql_syntax::SqlGrammar;
 use tablepro_core::value::{JsonText, OtherValue, UndecodableReason, UndecodedValue};
 
-use super::{CellEdit, PendingCell, PendingKind};
+use super::{CellEdit, PendingCell, PendingKind, StorageClass};
 use crate::error::CoreError;
 use crate::results::{ResultSet, ValueKind};
 
@@ -34,6 +35,10 @@ pub(super) fn cell_input(
             .map(|value| CellInput::Value(Value::Float64(value)))
             .ok_or(EditParseError::InvalidFloat),
         CellEdit::Float { value } => typed(value),
+        CellEdit::Stored { value, storage } => match kept_as(column, value, *storage) {
+            Some(kept) => Ok(CellInput::Value(kept)),
+            None => typed(value),
+        },
         CellEdit::Toggle { value } => match column.column_type.kind {
             ColumnKind::Bool(BoolStorage::Native) => Ok(CellInput::Value(Value::Bool(*value))),
             ColumnKind::Bool(BoolStorage::Integer) => Ok(CellInput::Value(Value::Int(i64::from(*value)))),
@@ -60,6 +65,7 @@ pub(super) fn pending_cell(
             text: String::new(),
             float: false,
             toggle: false,
+            storage: StorageClass::Declared,
             byte_length: None,
         },
         CellInput::Value(Value::Bytes(bytes))
@@ -70,6 +76,7 @@ pub(super) fn pending_cell(
                 text: hex_head(bytes),
                 float: false,
                 toggle: false,
+                storage: StorageClass::Declared,
                 byte_length: Some(bytes.len() as u64),
             }
         }
@@ -79,6 +86,13 @@ pub(super) fn pending_cell(
             float: matches!(value, Value::Float64(_)) && column.is_some_and(keeps_float_storage),
             toggle: matches!(value, Value::Bool(_))
                 && column.is_some_and(|column| matches!(column.column_type.kind, ColumnKind::Bool(_))),
+            storage: match column {
+                // `float` marks a double.
+                Some(column) if column.column_type.stores_any_type() && !matches!(value, Value::Float64(_)) => {
+                    StorageClass::of(value)
+                }
+                _ => StorageClass::Declared,
+            },
             byte_length: None,
         },
         CellInput::Default | CellInput::Expression(_) => PendingCell {
@@ -86,8 +100,40 @@ pub(super) fn pending_cell(
             text: String::new(),
             float: false,
             toggle: false,
+            storage: StorageClass::Declared,
             byte_length: None,
         },
+    }
+}
+
+impl StorageClass {
+    pub(crate) fn of(value: &Value) -> Self {
+        match value {
+            Value::Int32(_) | Value::Int(_) | Value::UInt(_) => Self::Integer,
+            Value::Float32(_) | Value::Float64(_) => Self::Real,
+            Value::Text(_) => Self::Text,
+            // A DECIMAL column of SQLite keeps a number as one of the two above.
+            Value::Decimal(decimal) => {
+                parse_untyped_number(&decimal.to_string()).map_or(Self::Declared, |number| Self::of(&number))
+            }
+            _ => Self::Declared,
+        }
+    }
+}
+
+// None where the column's own type decides, or the text is not of that class.
+fn kept_as(column: &ColumnInfo, text: &str, storage: StorageClass) -> Option<Value> {
+    if !column.column_type.stores_any_type() {
+        return None;
+    }
+    match storage {
+        StorageClass::Declared => None,
+        StorageClass::Integer => text.parse().ok().map(Value::Int),
+        // A key can be typed in another form than the double prints, such as 1.50, but never as a number it would round.
+        StorageClass::Real => exact_float(text)
+            .or_else(|| exact_double(text).filter(|real| real.is_finite()))
+            .map(Value::Float64),
+        StorageClass::Text => Some(Value::Text(text.to_owned())),
     }
 }
 
@@ -246,7 +292,11 @@ pub(super) fn copied_back(dialect: Option<&dyn SqlDialect>, column: &ColumnInfo,
         CellEdit::Default => return Some(CellInput::Default),
         CellEdit::Text { text } => text,
         // A file's bytes are checked as in a stored row, against the column's length too.
-        CellEdit::Null | CellEdit::Float { .. } | CellEdit::Toggle { .. } | CellEdit::Bytes { .. } => return None,
+        CellEdit::Null
+        | CellEdit::Float { .. }
+        | CellEdit::Stored { .. }
+        | CellEdit::Toggle { .. }
+        | CellEdit::Bytes { .. } => return None,
     };
     let server_text = || {
         Value::Other(Box::new(OtherValue {
@@ -486,6 +536,76 @@ mod tests {
             "a REAL column parses the text as the same double"
         );
         assert!(!pending_cell(&CellInput::Value(Value::Text("1.5".to_owned())), Some(&loose), None).float);
+    }
+
+    #[test]
+    fn a_value_put_back_in_a_column_of_any_type_keeps_its_storage_class() {
+        let mut loose = catalog("v", ColumnKind::Other);
+        loose.column_type.name = String::new();
+        loose.column_type.dynamic_storage = true;
+        let stored = |text: &str, storage| CellEdit::Stored {
+            value: text.to_owned(),
+            storage,
+        };
+        let put = |column: &ColumnInfo, edit: &CellEdit, read: Option<&Value>| {
+            cell_input(column, edit, EditContext::UpdateRow, read, None).unwrap()
+        };
+
+        let number = put(&loose, &stored("5", StorageClass::Integer), None);
+        let text = put(&loose, &stored("7", StorageClass::Text), Some(&Value::Int(5)));
+        let real = put(&loose, &stored("1.5", StorageClass::Real), None);
+
+        assert_eq!(number, CellInput::Value(Value::Int(5)));
+        assert_eq!(
+            text,
+            CellInput::Value(Value::Text("7".to_owned())),
+            "a text key became a number"
+        );
+        assert_eq!(real, CellInput::Value(Value::Float64(1.5)));
+        assert_eq!(put(&loose, &stored("1.50", StorageClass::Real), None), real);
+        for rounded in [
+            "0.1234567890123456789",
+            "99999999999999999999",
+            "9223372036854775808",
+            "9007199254740993.5",
+            "1e-400",
+            "1e400",
+        ] {
+            let CellInput::Value(kept) = put(&loose, &stored(rounded, StorageClass::Real), None) else {
+                panic!("{rounded} is a value");
+            };
+            assert!(!matches!(kept, Value::Float64(_)), "{rounded} was rounded to {kept:?}");
+            assert_eq!(value_to_text(&kept).as_deref(), Some(rounded));
+        }
+        for input in [&number, &text] {
+            let pending = pending_cell(input, Some(&loose), None);
+            assert_eq!(
+                put(&loose, &stored(&pending.text, pending.storage), Some(&Value::Int(5))),
+                *input
+            );
+        }
+
+        let name = catalog(
+            "name",
+            ColumnKind::Text {
+                length: TextLength::Unbounded,
+            },
+        );
+        assert_eq!(
+            put(&name, &stored("5", StorageClass::Integer), None),
+            CellInput::Value(Value::Text("5".to_owned())),
+            "the column's own type decides"
+        );
+        assert_eq!(pending_cell(&number, Some(&name), None).storage, StorageClass::Declared);
+    }
+
+    #[test]
+    fn a_decimal_key_is_stored_as_the_number_sqlite_keeps() {
+        let class = |text: &str| StorageClass::of(&Value::Decimal(text.parse().unwrap()));
+
+        assert_eq!(class("7"), StorageClass::Integer);
+        assert_eq!(class("7.50"), StorageClass::Real);
+        assert_eq!(class("NaN"), StorageClass::Declared);
     }
 
     #[test]

@@ -281,6 +281,14 @@ internal sealed class DefinitionSession : ITabSession
     public Task<ITableKeys> ReadTableKeysAsync(TableName table, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
+        ITableKeys keys,
+        string column,
+        string searchTerm,
+        IReadOnlyList<string>? labelColumns,
+        CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<ITableDesigner> OpenTableDesignerAsync(
         TableName? table,
         string? schema,

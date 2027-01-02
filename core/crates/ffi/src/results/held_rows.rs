@@ -6,7 +6,7 @@ use tablepro_core::grid::DateFormat;
 use super::ResultSet;
 use super::cell_view::Cell;
 use super::store::Chunk;
-use crate::row_edits::{GridOverlay, PendingCell, PendingKind};
+use crate::row_edits::{GridOverlay, PendingCell, PendingKind, StorageClass};
 
 // The rows a set holds now, in the order its grid shows them, read without the store's lock.
 pub(super) struct HeldRows {
@@ -96,6 +96,7 @@ impl Pending {
             text: String::new(),
             float: false,
             toggle: false,
+            storage: StorageClass::Declared,
             byte_length: None,
         };
         let row = self.drafts.get(usize::try_from(draft).ok()?)?;

@@ -192,6 +192,26 @@ internal static class CellEditorFlyouts
         ShowFlyout(flyout, request.Grid);
     }
 
+    public static void ShowForeignKey(CellEditRequest request, ForeignKeyPicker picker, string table)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(picker);
+        var flyout = new Flyout();
+        // Not held to the focused cell: the pick knows its own cell, which a refresh can move.
+        void Pick(CellEdit edit)
+        {
+            flyout.Hide();
+            request.Commit(edit);
+        }
+
+        var view = new ForeignKeyPickerView(
+            picker, table, request.Column, request.Grid.CellFontFamily, Pick, EditAsTextOnClose(flyout, request));
+        flyout.Content = view;
+        flyout.Opened += (_, _) => view.Start();
+        flyout.Closed += (_, _) => picker.Dispose();
+        ShowFlyout(flyout, request.Grid);
+    }
+
     private static void Commit(CellEditRequest request, string text)
     {
         if (request.IsCurrent())

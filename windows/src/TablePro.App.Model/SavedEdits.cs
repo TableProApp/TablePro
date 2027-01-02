@@ -281,14 +281,15 @@ public sealed record SavedEdits
         }
     }
 
-    // A copied double the core marks as a float goes back as one, since its text would bind as TEXT where it stood, and
-    // a toggled boolean as one, since its text would stay text over text.
+    // A copied double the core marks as a float goes back as one, since its text would bind as TEXT where it stood, a
+    // toggled boolean as one, since its text would stay text over text, and a picked key as what its own row holds.
     private static CellEdit Edit(PendingCell cell) => cell.Kind switch
     {
         PendingKind.Null => CellEdit.Null.Instance,
         PendingKind.Default => CellEdit.ServerDefault.Instance,
         _ when cell.Float => new CellEdit.Float(cell.Text),
         _ when cell.Toggle => new CellEdit.Toggle(cell.Text == "true"),
+        _ when cell.Storage != StorageClass.Declared => new CellEdit.Stored(cell.Text, cell.Storage),
         _ => new CellEdit.Text(cell.Text),
     };
 
@@ -433,6 +434,10 @@ public sealed record SavedCell
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Text { get; set; }
 
+    // The StorageClass of a Stored edit, which a build that knows none puts back as its text.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Storage { get; set; }
+
     public static SavedCell From(CellEdit edit)
     {
         ArgumentNullException.ThrowIfNull(edit);
@@ -440,6 +445,10 @@ public sealed record SavedCell
         {
             CellEdit.Text text => new SavedCell { Kind = nameof(CellEdit.Text), Text = text.Value },
             CellEdit.Float number => new SavedCell { Kind = nameof(CellEdit.Float), Text = number.Value },
+            CellEdit.Stored stored => new SavedCell
+            {
+                Kind = nameof(CellEdit.Text), Text = stored.Value, Storage = stored.Storage.ToString(),
+            },
             CellEdit.Toggle flag =>
                 new SavedCell { Kind = nameof(CellEdit.Toggle), Text = flag.Value ? "true" : "false" },
             CellEdit.Bytes binary =>
@@ -451,6 +460,8 @@ public sealed record SavedCell
 
     public CellEdit? ToEdit() => Kind switch
     {
+        nameof(CellEdit.Text) when SavedName.TryParse(Storage, out StorageClass storage) =>
+            new CellEdit.Stored(Text ?? string.Empty, storage),
         nameof(CellEdit.Text) => new CellEdit.Text(Text ?? string.Empty),
         nameof(CellEdit.Float) when Text is not null => new CellEdit.Float(Text),
         nameof(CellEdit.Toggle) when Text is "true" or "false" => new CellEdit.Toggle(Text == "true"),

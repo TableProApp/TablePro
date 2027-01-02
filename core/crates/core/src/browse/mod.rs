@@ -9,6 +9,7 @@ mod build_page;
 mod declared_precision;
 mod exact_key;
 mod export_request;
+mod foreign_key_lookup;
 mod page_layout;
 mod page_request;
 mod page_spec;
@@ -32,6 +33,9 @@ pub use build_page::build_page;
 pub use declared_precision::DeclaredPrecisionSink;
 pub use exact_key::exact_key_position;
 pub use export_request::{ExportFields, ExportRequest};
+pub use foreign_key_lookup::{
+    FK_LOOKUP_LIMIT, ForeignKeyLookupPlan, build_fk_lookup, fk_label_columns, supports_pattern_match, typed_key,
+};
 pub use page_layout::PageLayout;
 pub use page_request::PageRequest;
 pub use page_spec::PageSpec;

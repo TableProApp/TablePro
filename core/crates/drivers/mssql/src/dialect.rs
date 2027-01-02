@@ -288,10 +288,16 @@ impl SqlDialect for MssqlDialect {
         }
     }
 
-    /// xml takes neither LIKE nor `=`.
+    /// xml takes neither LIKE nor `=`, and LOWER refuses text and ntext.
     fn text_operand(&self, column: &ColumnInfo) -> Option<String> {
-        matches!(column.column_type.kind, ColumnKind::Xml)
-            .then(|| format!("CAST({} AS nvarchar(max))", self.quote_identifier(&column.name)))
+        match column.column_type.kind {
+            ColumnKind::Xml => Some(format!(
+                "CAST({} AS nvarchar(max))",
+                self.quote_identifier(&column.name)
+            )),
+            ColumnKind::Text { .. } => self.compared_operand(column),
+            _ => None,
+        }
     }
 
     fn equality_as_text(&self, column: &ColumnInfo) -> bool {
@@ -596,11 +602,29 @@ mod tests {
     }
 
     #[test]
+    fn a_legacy_text_column_is_cast_before_it_meets_a_pattern() {
+        assert_eq!(
+            dialect().text_operand(&column("text")).as_deref(),
+            Some("CAST([c] AS varchar(max))")
+        );
+        assert_eq!(
+            dialect().text_operand(&column("ntext")).as_deref(),
+            Some("CAST([c] AS nvarchar(max))")
+        );
+        assert_eq!(dialect().text_operand(&column("nvarchar(50)")), None);
+        assert!(!dialect().equality_as_text(&column("ntext")));
+    }
+
+    #[test]
     fn like_escape_covers_the_bracket() {
         assert_eq!(dialect().escape_like_text("50%_[a]!"), "50!%!_![a]!!");
         assert_eq!(
             dialect().like_predicate("[c]", "@P1", LikeForm::contains()),
             "[c] LIKE @P1 ESCAPE '!'"
+        );
+        assert_eq!(
+            dialect().like_predicate("[c]", "@P1", LikeForm::contains_ignoring_case()),
+            "LOWER([c]) LIKE LOWER(@P1) ESCAPE '!'"
         );
         assert_eq!(
             dialect().like_predicate("[c]", "@P1", LikeForm::insensitive(true)),

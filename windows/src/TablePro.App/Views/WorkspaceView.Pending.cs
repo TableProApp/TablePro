@@ -205,6 +205,7 @@ public sealed partial class WorkspaceView
             _workbench.FilterPresets.ForgetSchema(FilterConnection, session.Database, schema);
             _workbench.ColumnLayouts.ForgetSchema(FilterConnection, session.Database, schema);
             _workbench.HighlightRules.ForgetSchema(FilterConnection, session.Database, schema);
+            _workbench.ReferenceLabels.ForgetSchema(FilterConnection, session.Database, schema);
             if (session.Layout == DatabaseLayout.AsSchemas && _database.Dropped(schema))
             {
                 SessionChanged?.Invoke(this, EventArgs.Empty);
@@ -218,6 +219,7 @@ public sealed partial class WorkspaceView
             _workbench.FilterPresets.ForgetDatabase(FilterConnection, database.Name);
             _workbench.ColumnLayouts.ForgetDatabase(FilterConnection, database.Name);
             _workbench.HighlightRules.ForgetDatabase(FilterConnection, database.Name);
+            _workbench.ReferenceLabels.ForgetDatabase(FilterConnection, database.Name);
         }
 
         var kept = objects.Select(target => target.Schema)

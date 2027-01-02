@@ -86,6 +86,12 @@ public abstract record EditRefusal
     // A query result the app refuses before it asks the core, as one read inside a transaction.
     public sealed record ResultBlocked(ResultEditBlock Block) : EditRefusal;
 
+    // The row an open picker was for is no longer on the page shown.
+    public sealed record RowGone : EditRefusal
+    {
+        public static RowGone Instance { get; } = new();
+    }
+
     // A row holding a value no copy names exactly, as text that may not name it or one the driver could not decode.
     public sealed record NotCopyable : EditRefusal
     {
@@ -150,6 +156,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
     private readonly KeptRead<TableInfo> _info;
     private readonly ITableFilters? _filters;
     private readonly ITableFilterPresets? _filterPresets;
+    private readonly IReferenceLabels? _referenceLabels;
 
     // Where each page of a server-paged table resumes, by its offset: a paging state only goes forward.
     private readonly Dictionary<long, IPageResume> _resumes = [];
@@ -216,7 +223,8 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         Func<AppSettings> settings,
         SessionTab? restore = null,
         ITableFilters? filters = null,
-        ITableFilterPresets? filterPresets = null)
+        ITableFilterPresets? filterPresets = null,
+        IReferenceLabels? referenceLabels = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(view);
@@ -240,6 +248,7 @@ public sealed partial class TableTab : IWorkspaceTab, IRowsClipboard, IRowEditHo
         _page = first.At(restore?.Sort is null ? offset / first.Size * first.Size : offset);
         _filters = filters;
         _filterPresets = filterPresets;
+        _referenceLabels = referenceLabels;
         // A restored filter stays until the user changes it, even when the first read refuses it. A table opened again
         // uses its default filter if one is set, else the filter it last had.
         Filter = restore is null

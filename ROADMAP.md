@@ -71,7 +71,7 @@ Linux paths are under `linux/crates/app/src/`.
 ### Grid and editing
 
 - **S-10** Saved filter presets and a default filter per table · STD · Linux
-- **S-11** Foreign key value picker in the cell editor · STD · Linux, Windows
+- **S-11** Foreign key value picker in the cell editor · STD · Linux
 - **S-12** Edit binary values from and to a file (Linux, macOS); array and spatial values · STD. The reference for files is Windows: the Mac saves and loads none.
 - **S-13** A clock in the grid's cell editor (Row Details has one) · STD · Linux
 - **S-14** Display As: UUID forms, Unix timestamps, JSON inside text; MessagePack, Protobuf and PHP after · ADV

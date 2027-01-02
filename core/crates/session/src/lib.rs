@@ -17,6 +17,7 @@ pub mod health;
 pub mod link;
 pub mod operation;
 pub mod processes;
+pub mod reference_lookup;
 pub mod registry;
 pub mod runtime;
 pub mod schema_diff;

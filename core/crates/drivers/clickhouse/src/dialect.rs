@@ -1188,6 +1188,10 @@ mod tests {
             dialect.like_predicate("`a`", "{p0:String}", LikeForm::insensitive(true)),
             "`a` NOT ILIKE {p0:String}"
         );
+        assert_eq!(
+            dialect.like_predicate("`a`", "{p0:String}", LikeForm::contains_ignoring_case()),
+            "`a` ILIKE {p0:String}"
+        );
     }
 
     #[test]

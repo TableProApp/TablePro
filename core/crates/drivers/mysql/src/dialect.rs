@@ -761,6 +761,10 @@ mod tests {
             "`a` LIKE ? ESCAPE '!'"
         );
         assert_eq!(
+            dialect.like_predicate("`a`", "?", LikeForm::contains_ignoring_case()),
+            "LOWER(`a`) LIKE LOWER(?) ESCAPE '!'"
+        );
+        assert_eq!(
             dialect.row_value_after(
                 &["`a`".to_owned(), "`b`".to_owned()],
                 &["?".to_owned(), "?".to_owned()],

@@ -40,4 +40,20 @@ internal static partial class Mapping
         Native.FilterValueArg.List list => new FilterValue.List(list.Values),
         _ => null,
     };
+
+    public static ForeignKeyTarget Target(Native.ForeignKeyTarget target) => new(
+        target.KeyName,
+        new TableName(target.RefTable.Schema, target.RefTable.Name),
+        target.Column,
+        target.RefColumn);
+
+    public static ForeignKeyLookupResult Lookup(Native.ForeignKeyLookupResult found) => new(
+        [.. found.Rows.Select(row => new ForeignKeyLookupRow(row.Key, row.Labels, Storage(row.Storage)))],
+        [.. found.Columns.Select(column => new ForeignKeyLookupColumn(column.Name, column.TypeName, column.Searchable))],
+        found.SelectedLabels,
+        found.AcceptsTypedKey,
+        found.TermSearched,
+        found.HasMore,
+        checked((int)found.LeftOut),
+        Storage(found.TypedKeyStorage));
 }

@@ -2969,6 +2969,9 @@ New fingerprint: {2}</value>
   <data name="EditCellReadOnly" xml:space="preserve">
     <value>This value can't be edited here.</value>
   </data>
+  <data name="EditRowGone" xml:space="preserve">
+    <value>The row isn't on this page anymore, so the value wasn't set.</value>
+  </data>
   <data name="EditRowsNotCopyable" xml:space="preserve">
     <value>These rows can't be duplicated, because a value they hold can't be read back exactly.</value>
   </data>
@@ -7201,6 +7204,76 @@ New fingerprint: {2}</value>
   </data>
   <data name="CellTimeName" xml:space="preserve">
     <value>Time for {0}</value>
+  </data>
+  <data name="CellFkKey" xml:space="preserve">
+    <value>{0} → {1}</value>
+    <comment>{0} is the column being edited, {1} the column it points at.</comment>
+  </data>
+  <data name="CellFkSearch" xml:space="preserve">
+    <value>Search {0}</value>
+    <comment>{0} is a table.</comment>
+  </data>
+  <data name="CellFkLoading" xml:space="preserve">
+    <value>Loading rows...</value>
+  </data>
+  <data name="CellFkNoMatches" xml:space="preserve">
+    <value>No matching rows</value>
+  </data>
+  <data name="CellFkNotSearchable" xml:space="preserve">
+    <value>No text column to search</value>
+  </data>
+  <data name="CellFkFailed" xml:space="preserve">
+    <value>Couldn't read {0}</value>
+    <comment>{0} is a table.</comment>
+  </data>
+  <data name="CellFkMissingColumn" xml:space="preserve">
+    <value>{0} has no column named {1}</value>
+    <comment>{0} is a table.</comment>
+  </data>
+  <data name="CellFkRetry" xml:space="preserve">
+    <value>Try again</value>
+  </data>
+  <data name="CellFkUse" xml:space="preserve">
+    <value>Use "{0}"</value>
+    <comment>{0} is what was typed in the search box.</comment>
+  </data>
+  <data name="CellFkCurrentRow" xml:space="preserve">
+    <value>{0}, current value</value>
+    <comment>Read out by Narrator. {0} is the key and what is shown beside it.</comment>
+  </data>
+  <data name="CellFkFirst" xml:space="preserve">
+    <value>First {0:N0}</value>
+    <comment>{0} is the number of rows listed when there are more.</comment>
+  </data>
+  <data name="CellFkRowsFound_one" xml:space="preserve">
+    <value>{0:N0} row</value>
+    <comment>Read out by Narrator when a search ends.</comment>
+  </data>
+  <data name="CellFkRowsFound_other" xml:space="preserve">
+    <value>{0:N0} rows</value>
+    <comment>Read out by Narrator when a search ends.</comment>
+  </data>
+  <data name="CellFkLeftOut_one" xml:space="preserve">
+    <value>{0:N0} row isn't listed because its key has no exact text.</value>
+  </data>
+  <data name="CellFkLeftOut_other" xml:space="preserve">
+    <value>{0:N0} rows aren't listed because their keys have no exact text.</value>
+  </data>
+  <data name="CellFkDisplayed" xml:space="preserve">
+    <value>Display: {0}</value>
+    <comment>{0} lists the columns shown beside each key.</comment>
+  </data>
+  <data name="CellFkDisplayNone" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="CellFkDisplayTip" xml:space="preserve">
+    <value>Choose the columns shown beside each key</value>
+  </data>
+  <data name="CellFkKeysOnly" xml:space="preserve">
+    <value>Show only keys</value>
+  </data>
+  <data name="CellFkSetNull" xml:space="preserve">
+    <value>Set NULL</value>
   </data>
   <data name="ResultModes.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
     <value>Data or JSON</value>

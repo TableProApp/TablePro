@@ -43,6 +43,11 @@ internal sealed class FakeSession : ITabSession
 
     public List<TableFilter?> CountFilters { get; } = [];
 
+    // The single-column key the table has, if any, and what its pickers looked up.
+    public ForeignKeyTarget? KeyTarget { get; set; }
+
+    public List<(string Column, string Term, IReadOnlyList<string>? Labels)> Lookups { get; } = [];
+
     // The run each page read started.
     public List<FakeRun> Pages { get; } = [];
 
@@ -459,6 +464,17 @@ internal sealed class FakeSession : ITabSession
         return Task.FromResult<ITableKeys>(keys);
     }
 
+    public Task<ForeignKeyLookupResult> LookupForeignKeyAsync(
+        ITableKeys keys,
+        string column,
+        string searchTerm,
+        IReadOnlyList<string>? labelColumns,
+        CancellationToken cancellationToken)
+    {
+        Lookups.Add((column, searchTerm, labelColumns));
+        return Task.FromResult(new ForeignKeyLookupResult([], [], [], true, true, false, 0));
+    }
+
     public ValueTask ReleaseAsync()
     {
         Releases++;
@@ -497,6 +513,9 @@ internal sealed class FakeKeys(FakeSession session) : ITableKeys
         Follows.Add((row, choice));
         return session.Followed;
     }
+
+    public ForeignKeyTarget? SingleColumnTarget(string column) =>
+        session.KeyTarget is { } target && target.Column == column ? target : null;
 
     public void Dispose() => IsDisposed = true;
 }
@@ -1432,6 +1451,8 @@ internal sealed class FakeTableEditor : ITableEditor
         CellEdit.Text text => new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Value, text.Value),
         CellEdit.Float number =>
             new TablePro.Interop.PendingCell(TablePro.Interop.PendingKind.Value, number.Value, Float: true),
+        CellEdit.Stored stored => new TablePro.Interop.PendingCell(
+            TablePro.Interop.PendingKind.Value, stored.Value, Storage: stored.Storage),
         CellEdit.Toggle flag => new TablePro.Interop.PendingCell(
             TablePro.Interop.PendingKind.Value, flag.Value ? "true" : "false", Toggle: true),
         CellEdit.Bytes binary => new TablePro.Interop.PendingCell(

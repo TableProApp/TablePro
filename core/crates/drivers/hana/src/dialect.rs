@@ -1,6 +1,7 @@
 use tablepro_core::column::{ColumnType, SqlExpression};
 use tablepro_core::dialect::{
-    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LiteralError, Placeholder, SqlDialect,
+    BindError, BindTarget, DialectCapabilities, InsertConflict, KeysetDirection, LikeCase, LikeForm, LiteralError,
+    Placeholder, SqlDialect,
 };
 use tablepro_core::sql_syntax::{
     ExpressionSyntaxError, HistoryRecording, MAX_EXPRESSION_LEN, MAX_TYPE_LEN, SqlGrammar, TypeSyntaxError,
@@ -69,6 +70,18 @@ impl SqlDialect for HanaDialect {
     }
     fn escape_like_text(&self, text: &str) -> String {
         text.replace('!', "!!").replace('%', "!%").replace('_', "!_")
+    }
+    // HANA has no ILIKE.
+    fn like_predicate(&self, column_sql: &str, pattern_sql: &str, form: LikeForm) -> String {
+        let (left, right) = match form.case {
+            LikeCase::Insensitive => (format!("LOWER({column_sql})"), format!("LOWER({pattern_sql})")),
+            LikeCase::EngineDefault => (column_sql.to_owned(), pattern_sql.to_owned()),
+        };
+        let operator = if form.negated { "NOT LIKE" } else { "LIKE" };
+        match form.escaped {
+            true => format!("{left} {operator} {right} ESCAPE '!'"),
+            false => format!("{left} {operator} {right}"),
+        }
     }
     fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
         format!(
@@ -144,6 +157,18 @@ mod tests {
         assert_eq!(literal(&Value::Text("O'Brien".to_owned())).unwrap(), "'O''Brien'");
         assert_eq!(literal(&Value::Bytes(vec![0, 15, 255])).unwrap(), "X'000fff'");
         assert_eq!(dialect.escape_like_text("50%_!"), "50!%!_!!");
+    }
+
+    #[test]
+    fn a_pattern_folds_case_with_lower() {
+        assert_eq!(
+            HanaDialect.like_predicate("\"a\"", "'%x%'", LikeForm::contains_ignoring_case()),
+            "LOWER(\"a\") LIKE LOWER('%x%') ESCAPE '!'"
+        );
+        assert_eq!(
+            HanaDialect.like_predicate("\"a\"", "'x'", LikeForm::insensitive(false)),
+            "LOWER(\"a\") LIKE LOWER('x')"
+        );
     }
 
     #[test]

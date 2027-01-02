@@ -371,6 +371,7 @@ public sealed class SettingsStore(string path)
 [JsonSerializable(typeof(TableFilterFile))]
 [JsonSerializable(typeof(TeamTablesFile))]
 [JsonSerializable(typeof(ColumnLayoutFile))]
+[JsonSerializable(typeof(ReferenceLabelFile))]
 [JsonSerializable(typeof(LocalUseApprovalFile))]
 [JsonSerializable(typeof(SettingsKept))]
 [JsonSerializable(typeof(UsageDataState))]

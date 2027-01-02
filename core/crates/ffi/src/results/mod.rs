@@ -27,3 +27,10 @@ pub use highlight::{CellTint, GridHighlighter, RowTint};
 pub use result_set::{CellBytes, CellTextHead, ResultColumnInfo, ResultSet};
 pub(crate) use store::ResultStore;
 pub use value_kind::ValueKind;
+
+// As a grid cell shows a text: on one line, and cut at `max_chars`.
+pub(crate) fn one_line(text: &str, max_chars: usize) -> String {
+    let mut shown = Vec::new();
+    cell_text::display(ValueKind::Text, text.as_bytes(), max_chars, &mut shown);
+    String::from_utf8_lossy(&shown).into_owned()
+}
