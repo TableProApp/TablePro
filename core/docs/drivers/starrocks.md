@@ -18,6 +18,8 @@ The text protocol carries no parameters, so every value is written into the SQL 
 
 A string or JSON value is written as a quoted literal with backslash escapes, not `X'..'`. StarRocks cannot cast `X'..'` to a JSON column, and it honours backslash escapes in any `sql_mode`.
 
+Because every value is inlined, it appears verbatim in the server's audit log, where a bound parameter would not.
+
 ## Session setup
 
 StarRocks does not know the InnoDB session variables and has no read-only transaction, and a rejected session statement fails the whole login, so a workspace or editor session sends only:
