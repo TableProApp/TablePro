@@ -30,9 +30,19 @@ public sealed partial class QueryTab
 
     private void FollowLiveVault()
     {
-        if (!CanEditTogether && TeamQuery is { } origin && !_work.IsClosed)
+        if (Live is not { } live || TeamQuery is not { } origin || _work.IsClosed)
         {
-            Live?.EndStopped(_teams?.HasLost(origin.TeamId) == true);
+            return;
+        }
+
+        if (_teams?.Team(origin.TeamId) is not null)
+        {
+            live.VaultIsBack();
+        }
+
+        if (!CanEditTogether)
+        {
+            live.EndStopped(_teams?.HasLost(origin.TeamId) == true);
         }
     }
 

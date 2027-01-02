@@ -282,6 +282,12 @@ struct LiveEditingTabTests {
         #expect(sut.coordinator.liveFooter(forTab: tab) == nil)
         #expect(sut.coordinator.liveActions(for: .ended(end), tabId: sut.id, canStartOver: false).isEmpty)
         #expect(tab.content.query == "select 1")
+
+        // Also for somebody who may only read from here on.
+        sut.fixture.engine.hold(teams: [Self.team("select 1")])
+        await sut.fixture.library.refresh()
+        sut.coordinator.followTeamQueries()
+        #expect(sut.queries.notices[sut.id] == nil)
     }
 
     @Test("A query that can't be joined says why")

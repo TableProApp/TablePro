@@ -119,6 +119,15 @@ public sealed class LiveQueryEditing
         }
     }
 
+    public void VaultIsBack()
+    {
+        if (Ended is { Code: NoAccess })
+        {
+            Ended = null;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     // The tab closes. What was typed last still goes out.
     public void Close()
     {

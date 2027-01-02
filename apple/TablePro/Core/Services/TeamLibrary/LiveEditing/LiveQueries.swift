@@ -186,6 +186,10 @@ internal final class LiveQueries: ObservableObject {
         }
     }
 
+    func vaultIsBack(for tabId: UUID) {
+        if case .ended(let end)? = notices[tabId], end.code == Self.noAccess { notices[tabId] = nil }
+    }
+
     private func end(_ session: LiveQuerySession, _ end: LiveEditingEnd) {
         guard sessions[session.tabId] === session, remove(session.tabId) != nil else { return }
         notices[session.tabId] = .ended(end)
