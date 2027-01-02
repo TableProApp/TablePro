@@ -360,10 +360,10 @@ public sealed class LiveQuerySession : ISharedHistory
             return;
         }
 
-        var (shown, shared) = (_view.LiveText, _query.Attach());
-        if (shown.Length != shared.Length)
+        var edits = Difference(_view.LiveText, _query.Attach());
+        if (edits.Count > 0)
         {
-            _view.ApplyLive(Difference(shown, shared));
+            _view.ApplyLive(edits);
         }
     }
 

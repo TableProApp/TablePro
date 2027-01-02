@@ -244,15 +244,42 @@ public sealed class QueryTabLiveTests
     [InlineData(false)]
     public async Task APlanThatRunsTheStatementAsksWithSafeModeOff(bool runsStatement)
     {
-        var tab = await JoinedAsync();
+        var tab = await JoinedAsync(new FakeSession { Statement = (_, _) => new Range(0, 8) });
         _live.Runs = false;
         Core.Others(new LiveEdit(7, 1, "4"));
 
-        tab.AssistantStatement();
+        var statement = tab.StatementHere();
+
+        Assert.Equal(new TypedStatement("SELECT 4", 0), statement);
+        Assert.Equal(!runsStatement, await tab.MayExplainAsync(statement!, new RunGate(false, [], false), runsStatement));
+        Assert.Equal(runsStatement ? [LiveRunWarning.JustChanged] : [], _live.Warnings);
+    }
+
+    [Fact]
+    public async Task APlanDoesntAskAboutAChangeInAnotherStatement()
+    {
+        var tab = await JoinedAsync(new FakeSession { Statement = (_, _) => new Range(10, 18) });
+        Others(new LiveEdit(8, 0, "; SELECT 5"));
+        _clock.Pass(LiveQuerySession.FreshFor);
+        Others(new LiveEdit(7, 1, "4"));
+        _live.Runs = false;
+
+        var statement = tab.StatementHere();
+
+        Assert.Equal(new TypedStatement("SELECT 5", 10), statement);
+        Assert.True(await tab.MayExplainAsync(statement!, new RunGate(false, [], false), runsStatement: true));
+    }
+
+    [Fact]
+    public async Task ATextOfTheSameLengthIsEvenedOutToo()
+    {
+        await JoinedAsync();
+        Core.Gives(new LiveEdit(40, 1, "x"), "SELECT 4");
+
+        _teams.Calls.LiveChanged!();
+        Settle();
 
         Assert.Equal("SELECT 4", _view.WholeText);
-        Assert.Equal(!runsStatement, await tab.MayExplainAsync(new RunGate(false, [], false), runsStatement));
-        Assert.Equal(runsStatement ? [LiveRunWarning.JustChanged] : [], _live.Warnings);
     }
 
     [Fact]

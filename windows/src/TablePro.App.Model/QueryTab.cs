@@ -96,6 +96,9 @@ public interface IQueryFileView
     Task ShowReloadFailedAsync(string path, Exception failure);
 }
 
+// Start is its place in the text, null when it joins several selections.
+public sealed record TypedStatement(string Text, int? Start);
+
 // A typed run the server refused: its SQL and the words the results pane showed, which Fix with AI sends.
 public sealed record RunFailure(string Statement, string Error);
 
@@ -294,13 +297,16 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     // What Explain, Review and Optimize with AI send: the selection, else the statement the caret is in, as Run
     // statement takes it. Null when there is none.
-    public string? AssistantStatement()
+    public string? AssistantStatement() => StatementHere()?.Text;
+
+    // With its place, which Explain's question about other people's changes needs.
+    public TypedStatement? StatementHere()
     {
         Live?.Session?.Sync();
         var selected = _view.SelectedText;
         if (!string.IsNullOrWhiteSpace(selected))
         {
-            return selected.Trim();
+            return Trimmed(selected, _view.SelectedTextStart);
         }
 
         var text = _view.DocumentText;
@@ -323,8 +329,13 @@ public sealed partial class QueryTab : IWorkspaceTab
             end = after + 1;
         }
 
-        var found = text[start..end].Trim();
-        return found.Length > 0 ? found : null;
+        return Trimmed(text[start..end], start);
+    }
+
+    private static TypedStatement? Trimmed(string text, int? start)
+    {
+        var found = text.Trim();
+        return found.Length > 0 ? new TypedStatement(found, start + text.Length - text.TrimStart().Length) : null;
     }
 
     // Read afresh, since the view reports edits a moment later than they land; a file still being written counts too.
@@ -796,10 +807,10 @@ public sealed partial class QueryTab : IWorkspaceTab
 
     // An explain plan asks as a run does, by what the plan would run (DatabaseSession.GateExplain).
     // With Safe Mode off the gate has nothing to confirm, and the plan can still run what somebody just changed.
-    public async Task<bool> MayExplainAsync(RunGate gate, bool runsStatement)
+    public async Task<bool> MayExplainAsync(TypedStatement statement, RunGate gate, bool runsStatement)
     {
         ArgumentNullException.ThrowIfNull(gate);
-        return (!(runsStatement || gate.Confirm.Count > 0) || await LiveAllowsAsync(null, 0).ConfigureAwait(true))
+        return (!(runsStatement || gate.Confirm.Count > 0) || await LiveAllowsAsync(statement.Start, statement.Text.Length).ConfigureAwait(true))
             && await SafeModeAllowsAsync(gate).ConfigureAwait(true);
     }
 
