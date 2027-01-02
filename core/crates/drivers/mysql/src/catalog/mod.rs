@@ -61,6 +61,7 @@ pub(crate) struct TypeFacts<'a> {
     pub character_maximum_length: Option<u64>,
     /// `None` is the `binary` charset, which holds bytes.
     pub has_character_set: bool,
+    pub is_starrocks: bool,
 }
 
 impl<'a> TypeFacts<'a> {
@@ -75,6 +76,7 @@ impl<'a> TypeFacts<'a> {
             // StarRocks reports no charset for its string columns, but they are UTF-8 text, never the binary
             // charset; its bytes live in BINARY and VARBINARY, which classify on their own names.
             has_character_set: row.character_set.is_some() || flavour.is_starrocks(),
+            is_starrocks: flavour.is_starrocks(),
         }
     }
 }
@@ -83,6 +85,15 @@ impl<'a> TypeFacts<'a> {
 /// build does not know, is `Other` read as the server's text, never a
 /// guess.
 pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
+    // StarRocks' information_schema spells LARGEINT as DATA_TYPE "bigint unsigned" (COLUMN_TYPE
+    // "bigint(20) unsigned"), which a MySQL server never writes: it keeps "unsigned" out of DATA_TYPE. LARGEINT
+    // is a signed 128-bit integer, not an unsigned 64-bit one.
+    if facts.is_starrocks && facts.data_type.eq_ignore_ascii_case("bigint unsigned") {
+        return ColumnKind::Integer(IntegerKind {
+            width: IntegerWidth::W128,
+            signed: true,
+        });
+    }
     let Ok(scanned) = scan(facts.data_type, facts.column_type) else {
         return ColumnKind::Other;
     };
@@ -104,16 +115,7 @@ pub(crate) fn classify(facts: &TypeFacts<'_>) -> ColumnKind {
     let fraction = facts
         .datetime_precision
         .map(|digits| u8::try_from(digits).unwrap_or(u8::MAX));
-    // StarRocks reports a display width on the data type (`largeint(40)`) where MySQL keeps it only on the column
-    // type, so match on the leading name.
-    let base = facts
-        .data_type
-        .split('(')
-        .next()
-        .unwrap_or(&facts.data_type)
-        .trim()
-        .to_ascii_lowercase();
-    match base.as_str() {
+    match facts.data_type.to_ascii_lowercase().as_str() {
         "tinyint" if scanned.args.as_deref() == Some("1") => ColumnKind::Bool(BoolStorage::Integer),
         "tinyint" => integer(IntegerWidth::W8),
         "smallint" => integer(IntegerWidth::W16),
@@ -465,15 +467,22 @@ mod tests {
     }
 
     #[test]
-    fn starrocks_largeint_with_a_display_width_is_a_128_bit_integer() {
-        // StarRocks reports the width on the data type, where MySQL keeps it on the column type only.
+    fn starrocks_reports_largeint_as_a_signed_128_bit_bigint_unsigned() {
+        // Measured from a live StarRocks: DATA_TYPE "bigint unsigned", COLUMN_TYPE "bigint(20) unsigned".
+        let starrocks = TypeFacts {
+            is_starrocks: true,
+            ..facts("bigint unsigned", "bigint(20) unsigned")
+        };
         assert_eq!(
-            classify(&facts("largeint(40)", "largeint(40)")),
+            classify(&starrocks),
             ColumnKind::Integer(IntegerKind {
                 width: IntegerWidth::W128,
                 signed: true
             })
         );
+        // The same pair off StarRocks is no 128-bit type: "bigint unsigned" in DATA_TYPE does not scan, so Other.
+        assert_eq!(classify(&facts("bigint unsigned", "bigint(20) unsigned")), ColumnKind::Other);
+        // A user declaring LARGEINT in the editor reaches classify through the data type name.
         assert_eq!(
             classify(&facts("largeint", "largeint")),
             ColumnKind::Integer(IntegerKind {
