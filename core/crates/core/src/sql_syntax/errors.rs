@@ -18,10 +18,6 @@ pub enum TypeSyntaxError {
     /// sqlparser's own message is English only, so none is kept.
     #[error("the type is not valid for this engine")]
     Invalid,
-    /// MySQL and PostgreSQL read a backslash differently depending on a
-    /// session setting, so text containing one cannot be validated here.
-    #[error("the value contains a backslash, which this engine reads differently per session")]
-    SessionDependentBackslash,
 }
 
 /// Why a user-typed SQL expression was refused.
@@ -42,6 +38,4 @@ pub enum ExpressionSyntaxError {
     /// expression.
     #[error("the expression is not valid for this engine")]
     Invalid,
-    #[error("the value contains a backslash, which this engine reads differently per session")]
-    SessionDependentBackslash,
 }

@@ -12,7 +12,6 @@ pub fn type_syntax_message(error: &TypeSyntaxError) -> String {
         TypeSyntaxError::Comment => gettext("Remove the comment. It would hide the rest of the statement."),
         TypeSyntaxError::DoesNotEndCleanly => does_not_end_cleanly(),
         TypeSyntaxError::Invalid => gettext("This database does not read this as one type."),
-        TypeSyntaxError::SessionDependentBackslash => backslash(),
     }
 }
 
@@ -24,7 +23,6 @@ pub fn expression_syntax_message(error: &ExpressionSyntaxError) -> String {
         ExpressionSyntaxError::Comment => gettext("Remove the comment. It would hide the rest of the statement."),
         ExpressionSyntaxError::DoesNotEndCleanly => does_not_end_cleanly(),
         ExpressionSyntaxError::Invalid => gettext("This database does not read this as one expression."),
-        ExpressionSyntaxError::SessionDependentBackslash => backslash(),
     }
 }
 
@@ -78,10 +76,6 @@ fn too_long(max: usize) -> String {
     )
 }
 
-fn backslash() -> String {
-    gettext("Remove the backslash. This database reads it differently from one session to another.")
-}
-
 fn does_not_end_cleanly() -> String {
     gettext("This doesn’t end where it should. Check the quotes, backslashes, parentheses and semicolons.")
 }
@@ -100,7 +94,6 @@ mod tests {
             TypeSyntaxError::Comment,
             TypeSyntaxError::DoesNotEndCleanly,
             TypeSyntaxError::Invalid,
-            TypeSyntaxError::SessionDependentBackslash,
         ];
 
         let messages: Vec<String> = errors.iter().map(type_syntax_message).collect();
@@ -124,7 +117,6 @@ mod tests {
             ExpressionSyntaxError::Comment,
             ExpressionSyntaxError::DoesNotEndCleanly,
             ExpressionSyntaxError::Invalid,
-            ExpressionSyntaxError::SessionDependentBackslash,
         ];
 
         let messages: Vec<String> = errors.iter().map(expression_syntax_message).collect();

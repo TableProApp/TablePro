@@ -12193,9 +12193,6 @@ New fingerprint: {2}</value>
   <data name="DesignDefaultInvalid" xml:space="preserve">
     <value>This database doesn't read this as a value or an expression. Quote text, as in 'text'.</value>
   </data>
-  <data name="DesignBackslash" xml:space="preserve">
-    <value>This database reads a backslash differently per session, so the text can't be checked. Leave the backslash out.</value>
-  </data>
   <data name="DesignBlockedDefault" xml:space="preserve">
     <value>The default of {0} isn't a value the column takes.</value>
   </data>

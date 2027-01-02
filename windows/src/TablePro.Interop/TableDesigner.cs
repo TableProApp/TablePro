@@ -155,9 +155,6 @@ public abstract record SyntaxProblem
     public sealed record Comment : SyntaxProblem;
 
     public sealed record Invalid : SyntaxProblem;
-
-    // A backslash, which the engine reads differently per session.
-    public sealed record SessionDependentBackslash : SyntaxProblem;
 }
 
 // Why a draft cannot be saved as it stands, for the app to word. A plan carrying one is a preview only, with no
@@ -468,7 +465,6 @@ internal static class Designer
         Native.SyntaxProblemTag.TooLong tooLong => new SyntaxProblem.TooLong(Mapping.Count(tooLong.Max)),
         Native.SyntaxProblemTag.Comment => new SyntaxProblem.Comment(),
         Native.SyntaxProblemTag.Invalid => new SyntaxProblem.Invalid(),
-        Native.SyntaxProblemTag.SessionDependentBackslash => new SyntaxProblem.SessionDependentBackslash(),
         _ => throw new InvalidOperationException("The core sent a syntax problem this build does not know."),
     };
 

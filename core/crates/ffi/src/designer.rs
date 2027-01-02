@@ -185,8 +185,6 @@ pub enum SyntaxProblemTag {
     TooLong { max: u64 },
     Comment,
     Invalid,
-    // A backslash, which the engine reads differently per session.
-    SessionDependentBackslash,
 }
 
 // Why a draft cannot be saved as it stands, for the app to word. A plan carrying one is a preview only, with no
@@ -1060,7 +1058,6 @@ fn type_problem_tag(error: TypeSyntaxError) -> SyntaxProblemTag {
         TypeSyntaxError::Comment => SyntaxProblemTag::Comment,
         TypeSyntaxError::DoesNotEndCleanly => SyntaxProblemTag::Invalid,
         TypeSyntaxError::Invalid => SyntaxProblemTag::Invalid,
-        TypeSyntaxError::SessionDependentBackslash => SyntaxProblemTag::SessionDependentBackslash,
     }
 }
 
@@ -1071,7 +1068,6 @@ fn expression_problem_tag(error: &ExpressionSyntaxError) -> SyntaxProblemTag {
         ExpressionSyntaxError::Comment => SyntaxProblemTag::Comment,
         ExpressionSyntaxError::DoesNotEndCleanly => SyntaxProblemTag::Invalid,
         ExpressionSyntaxError::Invalid => SyntaxProblemTag::Invalid,
-        ExpressionSyntaxError::SessionDependentBackslash => SyntaxProblemTag::SessionDependentBackslash,
     }
 }
 

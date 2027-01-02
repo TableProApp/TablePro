@@ -37,7 +37,6 @@ internal static class DesignText
         SyntaxProblem.Empty => Strings.Get("DesignTypeEmpty"),
         SyntaxProblem.TooLong tooLong => Strings.Format("DesignTypeTooLong", tooLong.Max),
         SyntaxProblem.Comment => Strings.Get("DesignTypeComment"),
-        SyntaxProblem.SessionDependentBackslash => Strings.Get("DesignBackslash"),
         _ => Strings.Get("DesignTypeInvalid"),
     };
 
@@ -46,7 +45,6 @@ internal static class DesignText
         SyntaxProblem.Empty => Strings.Get("DesignDefaultEmpty"),
         SyntaxProblem.TooLong tooLong => Strings.Format("DesignDefaultTooLong", tooLong.Max),
         SyntaxProblem.Comment => Strings.Get("DesignDefaultComment"),
-        SyntaxProblem.SessionDependentBackslash => Strings.Get("DesignBackslash"),
         _ => Strings.Get("DesignDefaultInvalid"),
     };
 
@@ -55,7 +53,6 @@ internal static class DesignText
         SyntaxProblem.Empty => Strings.Get("DesignExpressionEmpty"),
         SyntaxProblem.TooLong tooLong => Strings.Format("DesignExpressionTooLong", tooLong.Max),
         SyntaxProblem.Comment => Strings.Get("DesignExpressionComment"),
-        SyntaxProblem.SessionDependentBackslash => Strings.Get("DesignBackslash"),
         _ => Strings.Get("DesignExpressionInvalid"),
     };
 
