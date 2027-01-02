@@ -442,7 +442,7 @@ public sealed class QueryTabLiveTests
 
         Becomes(new LiveState(new LivePhase.Stopped("sync.live.split", CanJoinAgain: true)));
 
-        Assert.Equal(new LiveNotice.Stopped("sync.live.split"), tab.Live!.Notice);
+        Assert.Equal(new LiveNotice.Stopped("sync.live.split", HadJoined: true), tab.Live!.Notice);
         tab.Live.Session!.JoinAgain();
         Assert.Contains("join again", Core.Calls);
     }

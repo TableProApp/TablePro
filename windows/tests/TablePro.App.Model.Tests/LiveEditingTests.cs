@@ -41,8 +41,8 @@ public sealed class LiveEditingTests
         };
         var read = new LiveReading { HasMovedText = true, HasChangedWhileAway = true };
 
-        Assert.IsType<LiveNotice.Stopped>(LiveNotice.Of(
-            state with { Phase = new LivePhase.Stopped("sync.live.split", CanJoinAgain: true) }, read));
+        var stopped = state with { Phase = new LivePhase.Stopped("sync.live.behind", CanJoinAgain: true) };
+        Assert.Equal(new LiveNotice.Stopped("sync.live.behind", HadJoined: false), LiveNotice.Of(stopped, read));
         Assert.IsType<LiveNotice.Conflict>(LiveNotice.Of(state, read));
         state = state with { Conflict = false };
         Assert.IsType<LiveNotice.OlderKey>(LiveNotice.Of(state, read));

@@ -60,6 +60,7 @@ public sealed class LiveQuerySession : ISharedHistory
         _post = post;
         _clock = clock;
         State = query.State;
+        Reading = Joined(State, new());
     }
 
     // The state or what is left to read changed.
@@ -67,7 +68,7 @@ public sealed class LiveQuerySession : ISharedHistory
 
     public LiveState State { get; private set; }
 
-    public LiveReading Reading { get; private set; } = new();
+    public LiveReading Reading { get; private set; }
 
     public LiveNotice? Notice => LiveNotice.Of(State, Reading);
 
@@ -398,8 +399,12 @@ public sealed class LiveQuerySession : ISharedHistory
         }
     }
 
+    private static LiveReading Joined(LiveState state, LiveReading reading) =>
+        state.Phase is LivePhase.Together ? reading with { HasJoined = true } : reading;
+
     private void Show(LiveState state, LiveReading reading)
     {
+        reading = Joined(state, reading);
         if (state == State && reading == Reading)
         {
             return;

@@ -48,7 +48,9 @@ internal static class LiveText
             LiveNotice.Ended ended => (
                 Strings.Get(ended.HadJoined ? "LiveStoppedTitle" : "LiveNotStartedTitle"),
                 Why(ended.Code, ended.HadJoined, canStartOver)),
-            LiveNotice.Stopped stopped => (Strings.Get("LiveStoppedTitle"), Why(stopped.Code, true, canStartOver)),
+            LiveNotice.Stopped stopped => (
+                Strings.Get(stopped.HadJoined ? "LiveStoppedTitle" : "LiveNotStartedTitle"),
+                Why(stopped.Code, stopped.HadJoined, canStartOver)),
             LiveNotice.Conflict => (Strings.Format("LiveConflictTitle", query), Strings.Get("LiveConflictMessage")),
             LiveNotice.OlderKey => (Strings.Get("LiveOlderKeyTitle"), Strings.Get("LiveOlderKeyMessage")),
             LiveNotice.TextMoved => (
@@ -98,6 +100,7 @@ internal static class LiveText
             "sync.live.open_here" => Strings.Get("LiveWhy_OpenHere"),
             "sync.live.not_kept" => Strings.Get("LiveWhy_NotKept"),
             "sync.live.starting" => Strings.Get("LiveWhy_Starting"),
+            "sync.live.behind" => Strings.Get("LiveWhy_Behind"),
             "sync.live.gone" or "sync.not_found" => Strings.Get("LiveWhy_Gone"),
             "sync.live.refused" or "sync.vault_role_required" or "sync.not_allowed" => Strings.Get("LiveWhy_ReadOnly"),
             "live_text.too_long" => Strings.Get("LiveWhy_TooLong"),

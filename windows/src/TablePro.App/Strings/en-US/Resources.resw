@@ -16067,6 +16067,9 @@ New fingerprint: {2}</value>
   <data name="LiveWhy_Starting" xml:space="preserve">
     <value>Somebody else is starting it. Try again in a moment.</value>
   </data>
+  <data name="LiveWhy_Behind" xml:space="preserve">
+    <value>The server hasn't answered yet.</value>
+  </data>
   <data name="LiveWhy_Gone" xml:space="preserve">
     <value>The query isn't in the vault anymore, or you can't change it.</value>
   </data>

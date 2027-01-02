@@ -168,7 +168,8 @@ public sealed partial class QueryTabView
         // Somebody with the query open on two devices is one person.
         IReadOnlyList<LivePerson> people = [.. (live.Session?.State.People ?? []).DistinctBy(person => person.Account)];
         var names = people.Select(person => LiveName(person.Account)).ToList();
-        var status = live.Session is { } session ? LiveText.Status(session.State.Phase, names)
+        var status = live.Notice is LiveNotice.Stopped { HadJoined: false } ? string.Empty
+            : live.Session is { } session ? LiveText.Status(session.State.Phase, names)
             : live.IsJoining ? Strings.Get("LiveJoining")
             : string.Empty;
         var listsPeople = people.Count > 0 && live.Session?.State.Phase is LivePhase.Together;
@@ -244,7 +245,7 @@ public sealed partial class QueryTabView
         LiveNotice.Ended when !_model.CanEditTogether => null,
         LiveNotice.Ended { HadJoined: true } => ("LiveJoinAgain", ToggleEditTogether),
         LiveNotice.Ended => ("AccountTryAgain", ToggleEditTogether),
-        LiveNotice.Stopped => ("LiveJoinAgain", () => Live?.JoinAgain()),
+        LiveNotice.Stopped stopped => (stopped.HadJoined ? "LiveJoinAgain" : "AccountTryAgain", () => Live?.JoinAgain()),
         LiveNotice.Conflict => ("LiveCompare", SettleLiveConflict),
         LiveNotice.OlderKey => ("LiveKeepText", () => _model.Live?.Acknowledge(notice)),
         LiveNotice.SendingStopped => ("AccountTryAgain", () => Live?.ResumeSending()),
@@ -296,10 +297,11 @@ public sealed partial class QueryTabView
         body.Children.Add(KeyDialogs.Paragraph(Strings.Get("LiveConflictExplained")));
         var text = new TextBox
         {
+            // Before Text, which a box that takes no line break cuts at the first one.
+            AcceptsReturn = true,
             Text = saved,
             Header = Strings.Get("LiveConflictSaved"),
             IsReadOnly = true,
-            AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MaxHeight = 280,
             FontFamily = new Microsoft.UI.Xaml.Media.FontFamily("Cascadia Mono, Consolas"),

@@ -378,7 +378,10 @@ struct LiveQuerySessionTests {
         #expect(LiveNotice.of(FakeLiveEditing.state(unconfirmed: true), LiveReading()) == .unconfirmed)
         // One that won't come back by itself is the hub's to end.
         #expect(LiveNotice.of(FakeLiveEditing.state(.stopped(code: "sync.live.split", canJoinAgain: false)), reading) == nil)
-        #expect(LiveNotice.of(FakeLiveEditing.state(.stopped(code: "sync.live.ended", canJoinAgain: true)), reading)
-            == .stopped(code: "sync.live.ended"))
+        for hasJoined in [false, true] {
+            reading.hasJoined = hasJoined
+            #expect(LiveNotice.of(FakeLiveEditing.state(.stopped(code: "sync.live.behind", canJoinAgain: true)), reading)
+                == .stopped(LiveEditingEnd(code: "sync.live.behind", hadJoined: hasJoined)))
+        }
     }
 }

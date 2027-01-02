@@ -12,7 +12,7 @@ public abstract record LiveNotice
     // HadJoined is false when it never began.
     public sealed record Ended(string Code, bool HadJoined) : LiveNotice;
 
-    public sealed record Stopped(string Code) : LiveNotice;
+    public sealed record Stopped(string Code, bool HadJoined) : LiveNotice;
 
     public sealed record Conflict : LiveNotice;
 
@@ -45,7 +45,7 @@ public abstract record LiveNotice
         ArgumentNullException.ThrowIfNull(read);
         return state switch
         {
-            { Phase: LivePhase.Stopped { CanJoinAgain: true } stopped } => new Stopped(stopped.Code),
+            { Phase: LivePhase.Stopped { CanJoinAgain: true } stopped } => new Stopped(stopped.Code, read.HasJoined),
             { Conflict: true } => new Conflict(),
             _ when state.Undecided || read.IsUnderOlderKey => new OlderKey(),
             _ when read.HasMovedText => new TextMoved(),
@@ -61,9 +61,11 @@ public abstract record LiveNotice
     }
 }
 
-// What the person has still to read, or has read.
+// What the person has still to read, has read, or was in.
 public sealed record LiveReading
 {
+    public bool HasJoined { get; init; }
+
     public bool IsUnderOlderKey { get; init; }
 
     public bool HasMovedText { get; init; }

@@ -196,8 +196,10 @@ extension MainContentCoordinator {
             return [PaneAction(end.hadJoined ? String(localized: "Join Again") : String(localized: "Try Again")) { [weak self] in
                 self?.editTogether(tabId)
             }]
-        case .stopped:
-            return [PaneAction(String(localized: "Join Again")) { session?.joinAgain() }]
+        case .stopped(let end):
+            return [PaneAction(end.hadJoined ? String(localized: "Join Again") : String(localized: "Try Again")) {
+                session?.joinAgain()
+            }]
         case .conflict:
             return [
                 PaneAction(String(localized: "Compare…")) { [weak self] in self?.settleLiveConflict(tabId) }

@@ -48,10 +48,8 @@ internal enum LiveQueryText {
 
     static func notice(_ notice: LiveNotice, query: String, canStartOver: Bool, names: ([String]) -> [String]) -> LiveNoticeText {
         switch notice {
-        case .ended(let end):
+        case .ended(let end), .stopped(let end):
             ended(end, canStartOver: canStartOver)
-        case .stopped(let code):
-            ended(LiveEditingEnd(code: code, hadJoined: true), canStartOver: canStartOver)
         case .conflict:
             LiveNoticeText(
                 severity: .warning,
@@ -143,6 +141,8 @@ internal enum LiveQueryText {
             String(localized: "The others have another text. TablePro couldn't open a tab for yours, so it keeps yours and tries again the next time you join.")
         case "sync.live.starting":
             String(localized: "Somebody else is starting it. Try again in a moment.")
+        case "sync.live.behind":
+            String(localized: "The server hasn't answered yet.")
         case "sync.live.gone", "sync.not_found":
             String(localized: "The query isn't in the vault anymore, or you can't change it.")
         case "sync.live.refused", "sync.vault_role_required", "sync.not_allowed":

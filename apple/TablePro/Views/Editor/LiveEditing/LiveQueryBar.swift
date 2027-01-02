@@ -53,7 +53,10 @@ private struct LiveQueryStatus: View {
 
     var body: some View {
         let status = LiveQueryText.status(session.state.phase, people: people.map { nameOf($0.account) })
-        if session.state.phase == .together, !people.isEmpty {
+        if case .stopped = session.state.phase, !session.reading.hasJoined {
+            // The notice above the text says that it never began.
+            EmptyView()
+        } else if session.state.phase == .together, !people.isEmpty {
             Menu(status) {
                 ForEach(people, id: \.account) { person in
                     Button(String(format: String(localized: "Go to Cursor of %@"), nameOf(person.account))) { onGoTo(person) }

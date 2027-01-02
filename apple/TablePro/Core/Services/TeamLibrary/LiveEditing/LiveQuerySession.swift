@@ -76,6 +76,7 @@ internal final class LiveQuerySession: ObservableObject {
         self.tab = tab
         self.now = now
         state = handle.state()
+        reading.hasJoined = state.phase == .together
     }
 
     // MARK: - The editor
@@ -286,6 +287,8 @@ internal final class LiveQuerySession: ObservableObject {
         guard next != state else { return }
         let (peopleChanged, phaseChanged) = (next.people != state.people, next.phase != state.phase)
         state = next
+        // After the state, or a notice that is over would change once more.
+        if next.phase == .together, !reading.hasJoined { reading.hasJoined = true }
         if peopleChanged { surface?.showLivePeople(next.people) }
         if peopleChanged || phaseChanged { onPresenceChange?() }
     }
