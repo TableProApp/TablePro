@@ -303,7 +303,9 @@ mod tests {
         let (sql, params) = lookup(&int_col("id"), &[&name, &email, &age], "a_da").unwrap();
 
         assert!(
-            sql.contains(r#"WHERE ("id" IS NOT NULL) AND ("name" ILIKE $1 ESCAPE '!' OR "email" ILIKE $2 ESCAPE '!') "#),
+            sql.contains(
+                r#"WHERE ("id" IS NOT NULL) AND ("name" ILIKE $1 ESCAPE '!' OR "email" ILIKE $2 ESCAPE '!') "#
+            ),
             "{sql}"
         );
         assert_eq!(params, vec![Value::Text("%a!_da%".to_owned()); 2]);

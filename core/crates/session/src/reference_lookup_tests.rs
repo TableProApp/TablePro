@@ -221,7 +221,10 @@ async fn a_failed_search_keeps_the_servers_words_and_reads_the_columns_again_nex
     let failure = read(&session, &lookup("id", "")).await.unwrap_err();
     let again = read(&session, &lookup("id", "")).await.unwrap();
 
-    assert!(failure.to_string().contains("permission denied for table users"), "{failure}");
+    assert!(
+        failure.to_string().contains("permission denied for table users"),
+        "{failure}"
+    );
     assert_eq!(again.rows.len(), 1);
     assert_eq!(column_reads(&connection), 2);
 }

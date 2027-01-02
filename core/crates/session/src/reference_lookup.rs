@@ -78,13 +78,12 @@ pub async fn look_up_references(
     cancel: &CancellationToken,
 ) -> Result<ReferenceMatches, ReferenceLookupError> {
     let columns = key_table_columns(session, lookup, cancel).await?;
-    let key = columns
-        .iter()
-        .find(|column| column.name == lookup.key)
-        .ok_or_else(|| ReferenceLookupError::MissingKeyColumn {
+    let key = columns.iter().find(|column| column.name == lookup.key).ok_or_else(|| {
+        ReferenceLookupError::MissingKeyColumn {
             table: lookup.table.name.clone(),
             column: lookup.key.clone(),
-        })?;
+        }
+    })?;
     let labels = fk_label_columns(&columns, &key.name, lookup.labels.as_deref());
     let read = session
         .run_cancellable(OperationKind::Page, cancel, |lease, options| {
@@ -170,7 +169,9 @@ fn matches(read: QueryResult, key: &ColumnInfo, labels: usize) -> (Vec<Reference
         };
         rows.push(ReferenceMatch {
             key: text,
-            labels: (1..=labels).map(|index| row.get(index).and_then(value_to_text)).collect(),
+            labels: (1..=labels)
+                .map(|index| row.get(index).and_then(value_to_text))
+                .collect(),
         });
     }
     (rows, has_more, left_out)

@@ -343,7 +343,10 @@ async fn a_reference_is_looked_up_by_its_label_in_any_case() {
     };
 
     assert_eq!(found("").await.0, ["Ada_Lovelace", "Adam", "Grace"]);
-    assert_eq!(found("aDA").await, (vec!["Ada_Lovelace".to_owned(), "Adam".to_owned()], false));
+    assert_eq!(
+        found("aDA").await,
+        (vec!["Ada_Lovelace".to_owned(), "Adam".to_owned()], false)
+    );
     assert_eq!(found("a_l").await.0, ["Ada_Lovelace"]);
     assert_eq!(
         found("00000000-0000-0000-0000-000000000003").await,

@@ -222,9 +222,8 @@ impl TableKeys {
 impl TableKeys {
     // None as well for a column a composite key also holds: one value picked alone could break that key.
     pub(crate) fn find_single_column_target(&self, column: &str) -> Option<ForeignKeyTarget> {
-        let in_composite = |key: &OutboundForeignKey| {
-            key.key.columns.len() > 1 && key.key.columns.iter().any(|name| name == column)
-        };
+        let in_composite =
+            |key: &OutboundForeignKey| key.key.columns.len() > 1 && key.key.columns.iter().any(|name| name == column);
         if self.outbound.iter().any(in_composite) {
             return None;
         }
