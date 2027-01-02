@@ -103,6 +103,12 @@ jobs:
         shell: pwsh
         timeout-minutes: 25
         run: |
+          # What the app itself wrote down, if its own handler ran.
+          Get-ChildItem ([IO.Path]::GetTempPath()) -Directory -Filter 'tablepro-ui-*' | ForEach-Object {
+            Get-ChildItem $_.FullName -Recurse -File | Where-Object { $_.Name -match 'crash' } | ForEach-Object {
+              Write-Output "==== $($_.FullName) $($_.LastWriteTimeUtc.ToString('u'))"; Get-Content $_.FullName -TotalCount 80
+            }
+          }
           $cdb = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\${{ matrix.arch }}\cdb.exe"
           if (-not (Test-Path $cdb)) { Write-Output "no cdb at $cdb"; exit 0 }
           $symbols = "$env:RUNNER_TEMP\app;srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols"
