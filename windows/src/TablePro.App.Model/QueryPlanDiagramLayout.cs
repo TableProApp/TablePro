@@ -5,7 +5,7 @@ namespace TablePro.App.Model;
 public static class QueryPlanDiagramMetrics
 {
     public const double NodeWidth = 200;
-    public const double NodeMinHeight = 50;
+    public const double NodeMinHeight = 56;
     public const double HorizontalSpacing = 24;
     public const double VerticalSpacing = 40;
     public const double NodePadding = 8;
@@ -69,25 +69,26 @@ public sealed class QueryPlanDiagramLayout
     public static double NodeHeight(QueryPlanNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
-        double height = 18;
+        // Line heights follow WinUI 3 defaults (14 px semibold title, 12 px body lines, 2 px spacing) plus bar room.
+        double height = 22;
         if (node.Relation is { Length: > 0 })
         {
-            height += 14;
+            height += 18;
         }
 
-        if (node.EstimatedTotalCost is not null || node.EstimatedRows is not null)
+        if (node.EstimatedTotalCost is not null || node.EstimatedRows is not null || node.CostFraction is not null)
         {
-            height += 12;
+            height += 18;
         }
 
         if (node.ActualTotalTime is not null)
         {
-            height += 12;
+            height += 18;
         }
 
         return Math.Max(
             QueryPlanDiagramMetrics.NodeMinHeight,
-            height + (QueryPlanDiagramMetrics.NodePadding * 2));
+            height + (QueryPlanDiagramMetrics.NodePadding * 2) + 4);
     }
 
     // Walks the drawn tree with arrow keys; with nothing selected any move starts at the root.

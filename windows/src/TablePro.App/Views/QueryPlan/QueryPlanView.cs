@@ -126,18 +126,17 @@ internal sealed partial class QueryPlanView : UserControl
         _diagramItem.IsEnabled = plan is not null;
         _summary.Text = plan is null ? string.Empty : SummaryText(plan);
         _summary.Visibility = _summary.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        FillMetrics(plan);
+        ResetDiagramSelection();
         // Compare stays chosen from one run to the next, as it is what an index is added and tried again for.
         var target = ShowsCompare ? _compareItem : plan is null ? _rawItem : _treeItem;
         SetCompareContext(context, session);
-        if (ReferenceEquals(_modes.SelectedItem, target))
-        {
-            ShowMode();
-        }
-        else
+        if (!ReferenceEquals(_modes.SelectedItem, target))
         {
             _modes.SelectedItem = target;
         }
+
+        FillMetrics(plan);
+        ShowMode();
     }
 
     public void Clear()
