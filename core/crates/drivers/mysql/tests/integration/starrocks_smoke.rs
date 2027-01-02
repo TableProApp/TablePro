@@ -20,8 +20,8 @@ use tablepro_core::meta::{ObjectScope, RowIdentity};
 use tablepro_core::save::{ChangeSet, RowChange, plan_save};
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
-    Connection, Credentials, DatabaseDriver, DriverError, ForeignKeyMode, ReadStatement, RowLimit, RunEnd, RunOptions,
-    TableRef, TlsConfig, UserSql, Value, WorkspaceSettings, WriteBatch, WriteKind,
+    Connection, Credentials, DatabaseDriver, DriverError, EditorSession, ForeignKeyMode, ReadStatement, RowLimit,
+    RunEnd, RunOptions, TableRef, TlsConfig, UserSql, Value, WorkspaceSettings, WriteBatch, WriteKind,
 };
 use tablepro_driver_mysql::StarRocksDriver;
 use tablepro_test_support::conformance::test_liveness;
@@ -62,16 +62,310 @@ async fn connect(tls: TlsConfig, read_only: bool) -> Result<Arc<dyn Connection>,
 
 /// Print an operation's outcome. A server or protocol error is recorded as
 /// screen-breaking; a clean `Unsupported`/`ReadOnly`/guard refusal is not.
+// Records only a breaking failure (a server or protocol error); a clean result or a cleanly-refused operation is
+// dropped. The test asserts the list is empty.
 fn note(fail: &mut Vec<String>, label: &str, result: Result<String, DriverError>) {
-    match result {
-        Ok(summary) => println!("[ ok  ] {label}: {summary}"),
-        Err(error) => {
-            let breaking = matches!(error, DriverError::Server(_) | DriverError::Protocol(_));
-            println!("[{}] {label}: {error:?}", if breaking { "BREAK" } else { " off " });
-            if breaking {
-                fail.push(format!("{label}: {error:?}"));
-            }
+    if let Err(error) = result
+        && matches!(error, DriverError::Server(_) | DriverError::Protocol(_))
+    {
+        fail.push(format!("{label}: {error:?}"));
+    }
+}
+
+async fn surface_catalog_objects(
+    connection: &dyn Connection,
+    pk: &TableRef,
+    kinds: &TableRef,
+    dup: &TableRef,
+    view: &TableRef,
+    fail: &mut Vec<String>,
+) {
+    note(
+        fail,
+        "list_schemas",
+        connection
+            .list_schemas(within(CALL))
+            .await
+            .map(|s| format!("{} schemas", s.len())),
+    );
+    note(
+        fail,
+        "list_objects schema",
+        connection
+            .list_objects(&ObjectScope::Schema(DB.to_owned()), within(CALL))
+            .await
+            .map(|o| format!("{:?}", o.iter().map(|o| (o.name.clone(), o.kind)).collect::<Vec<_>>())),
+    );
+    note(
+        fail,
+        "list_objects all",
+        connection
+            .list_objects(&ObjectScope::AllSchemas, within(CALL))
+            .await
+            .map(|o| format!("{} objects", o.len())),
+    );
+    for (label, table) in [("pk", pk), ("kinds", kinds), ("dup", dup), ("view", view)] {
+        note(
+            fail,
+            &format!("fetch_columns {label}"),
+            connection.fetch_columns(table, within(CALL)).await.map(|c| {
+                format!(
+                    "{:?}",
+                    c.iter()
+                        .map(|c| (c.name.clone(), c.column_type.name.clone()))
+                        .collect::<Vec<_>>()
+                )
+            }),
+        );
+    }
+}
+
+async fn surface_catalog_keys(connection: &dyn Connection, pk: &TableRef, dup: &TableRef, fail: &mut Vec<String>) {
+    note(
+        fail,
+        "fetch_indexes pk",
+        connection
+            .fetch_indexes(pk, within(CALL))
+            .await
+            .map(|i| format!("{} indexes", i.len())),
+    );
+    note(
+        fail,
+        "row_identity pk",
+        connection
+            .row_identity(pk, within(CALL))
+            .await
+            .map(|r| format!("{r:?}")),
+    );
+    note(
+        fail,
+        "row_identity dup",
+        connection
+            .row_identity(dup, within(CALL))
+            .await
+            .map(|r| format!("{r:?}")),
+    );
+    note(
+        fail,
+        "fetch_foreign_keys pk",
+        connection
+            .fetch_foreign_keys(pk, within(CALL))
+            .await
+            .map(|f| format!("{} fks", f.len())),
+    );
+    note(
+        fail,
+        "fetch_outbound_foreign_keys pk",
+        connection
+            .fetch_outbound_foreign_keys(pk, within(CALL))
+            .await
+            .map(|f| format!("{} outbound", f.len())),
+    );
+    note(
+        fail,
+        "fetch_inbound_foreign_keys pk",
+        connection
+            .fetch_inbound_foreign_keys(pk, within(CALL))
+            .await
+            .map(|f| format!("{} inbound", f.len())),
+    );
+}
+
+async fn surface_catalog_meta(connection: &dyn Connection, pk: &TableRef, view: &TableRef, fail: &mut Vec<String>) {
+    note(
+        fail,
+        "fetch_table_definition pk",
+        connection.fetch_table_definition(pk, within(CALL)).await.map(|d| {
+            format!(
+                "cols={} pk={} idx={} fk={} inbound={} ddl={}",
+                d.columns.len(),
+                d.primary_key.is_some(),
+                d.indexes.len(),
+                d.foreign_keys.len(),
+                d.inbound_foreign_keys.len(),
+                d.source.is_some()
+            )
+        }),
+    );
+    note(
+        fail,
+        "fetch_table_definition view",
+        connection
+            .fetch_table_definition(view, within(CALL))
+            .await
+            .map(|d| format!("cols={} ddl={}", d.columns.len(), d.source.is_some())),
+    );
+    note(
+        fail,
+        "table_estimate pk",
+        connection
+            .table_estimate(pk, within(CALL))
+            .await
+            .map(|e| format!("{:?}", e.rows)),
+    );
+    note(
+        fail,
+        "table_info pk",
+        connection
+            .table_info(pk, within(CALL))
+            .await
+            .map(|i| format!("data={:?} total={:?}", i.data_bytes, i.total_bytes)),
+    );
+    note(
+        fail,
+        "fetch_character_sets",
+        connection
+            .fetch_character_sets(within(CALL))
+            .await
+            .map(|s| format!("{} sets", s.len())),
+    );
+}
+
+async fn surface_reads(connection: &dyn Connection, dialect: &dyn SqlDialect, pk: &TableRef, fail: &mut Vec<String>) {
+    note(
+        fail,
+        "query_bound kinds (int/text/date/decimal/null/array/json)",
+        connection
+            .query_bound(
+                &statement(&format!("SELECT id, i, t, d, amt, arr, j FROM {DB}.kinds ORDER BY id")),
+                RowLimit::EDITOR_DEFAULT,
+                within(CALL),
+            )
+            .await
+            .map(|r| format!("{} rows, {} cols", r.rows.len(), r.columns.len())),
+    );
+    note(
+        fail,
+        "count_rows kinds",
+        connection
+            .count_rows(&statement(&format!("SELECT COUNT(*) FROM {DB}.kinds")), within(CALL))
+            .await
+            .map(|n| format!("{n}")),
+    );
+
+    let columns = connection.fetch_columns(pk, within(CALL)).await.expect("pk columns");
+    let mut builder = StatementBuilder::for_dialect(dialect);
+    builder.push_sql(&format!("SELECT id, v FROM {} WHERE ", dialect.qualify(pk)));
+    let filter = FilterSet {
+        rules: vec![FilterRule {
+            column: "id".to_owned(),
+            op: FilterOp::Eq,
+            value: Some(FilterValue::Single("1".to_owned())),
+        }],
+        ..FilterSet::default()
+    };
+    build_filter(&mut builder, dialect, &columns, &filter).expect("a bound filter");
+    builder.push_sql(" ORDER BY id");
+    note(
+        fail,
+        "query_bound pk bound-filter+sort",
+        connection
+            .query_bound(&builder.finish(), RowLimit::EDITOR_DEFAULT, within(CALL))
+            .await
+            .map(|r| format!("{} rows", r.rows.len())),
+    );
+
+    let events = Events::default();
+    let outcome = connection
+        .stream_read(
+            &ReadStatement::User(UserSql::new(format!("SELECT id, v FROM {DB}.pk ORDER BY id").as_str())),
+            Box::new(EventSink::new(&events)),
+            within(CALL),
+        )
+        .await;
+    note(
+        fail,
+        "stream_read export",
+        outcome.map(|s| format!("{} rows streamed", s.rows)),
+    );
+}
+
+async fn surface_activity_and_settings(connection: &dyn Connection, dialect: &dyn SqlDialect, fail: &mut Vec<String>) {
+    if let Some(activity) = dialect.activity() {
+        note(
+            fail,
+            "processes_sql",
+            connection
+                .query_bound(
+                    &statement(&activity.processes_sql()),
+                    RowLimit::EDITOR_DEFAULT,
+                    within(CALL),
+                )
+                .await
+                .map(|r| {
+                    format!(
+                        "{} rows; parsed={}",
+                        r.rows.len(),
+                        ProcessList::read(activity, &r).is_some()
+                    )
+                }),
+        );
+    }
+    if let Some(settings) = dialect.settings() {
+        if let Some(sql) = settings.variables_sql() {
+            note(
+                fail,
+                "server variables",
+                connection
+                    .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+                    .await
+                    .map(|r| format!("{} rows", r.rows.len())),
+            );
         }
+        if let Some(sql) = settings.status_sql() {
+            note(
+                fail,
+                "server status",
+                connection
+                    .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
+                    .await
+                    .map(|r| format!("{} rows", r.rows.len())),
+            );
+        }
+    }
+}
+
+async fn surface_write_and_explain(
+    connection: &dyn Connection,
+    editor: &dyn EditorSession,
+    dialect: &dyn SqlDialect,
+    pk: &TableRef,
+    fail: &mut Vec<String>,
+) {
+    let identity = connection.row_identity(pk, within(CALL)).await.expect("row identity");
+    if !matches!(identity, RowIdentity::Unordered) {
+        let columns = connection.fetch_columns(pk, within(CALL)).await.expect("pk columns");
+        let cells = [
+            CellInput::Value(Value::Int(3)),
+            CellInput::Value(Value::Text("c".to_owned())),
+        ];
+        if let Ok(insert) = build_insert(dialect, pk, &columns, &cells) {
+            note(
+                fail,
+                "write insert pk",
+                connection
+                    .write_batch(
+                        &WriteBatch::new(
+                            WriteKind::RowChanges,
+                            pk.clone(),
+                            vec![GuardedStatement::affecting_exactly(insert, 1)],
+                            ForeignKeyMode::Enforced,
+                        ),
+                        within(CALL),
+                    )
+                    .await
+                    .map(|r| format!("{:?}", r.rows_affected)),
+            );
+        }
+    }
+
+    let (explain_end, explain) = run(editor, &format!("EXPLAIN SELECT id FROM {DB}.pk")).await;
+    if explain_end.end != RunEnd::Completed || explain.rows().is_empty() {
+        fail.push(format!(
+            "explain: end={:?} rows={}",
+            explain_end.end,
+            explain.rows().len()
+        ));
     }
 }
 
@@ -83,10 +377,6 @@ async fn starrocks_full_surface() {
         .expect("a StarRocks connection");
     let editor = session(connection.as_ref()).await;
     let dialect = connection.dialect();
-
-    println!("server_info: {:?}", connection.server_info());
-    let (end, version) = run(editor.as_ref(), "SELECT current_version()").await;
-    println!("current_version(): end={:?} rows={:?}", end.end, version.rows());
 
     for sql in [
         format!("DROP DATABASE IF EXISTS {DB}"),
@@ -113,9 +403,7 @@ async fn starrocks_full_surface() {
         format!("INSERT INTO {DB}.dup VALUES (1, 'a'), (1, 'a')"),
     ] {
         let (summary, _) = run(editor.as_ref(), &sql).await;
-        if summary.end != RunEnd::Completed {
-            println!("[setup] NOT Completed: end={:?} :: {sql}", summary.end);
-        }
+        assert_eq!(summary.end, RunEnd::Completed, "setup: {sql}");
     }
 
     let pk = TableRef::new(Some(DB.to_owned()), "pk");
@@ -133,139 +421,9 @@ async fn starrocks_full_surface() {
         ));
     }
 
-    note(
-        &mut fail,
-        "list_schemas",
-        connection
-            .list_schemas(within(CALL))
-            .await
-            .map(|s| format!("{} schemas", s.len())),
-    );
-    note(
-        &mut fail,
-        "list_objects schema",
-        connection
-            .list_objects(&ObjectScope::Schema(DB.to_owned()), within(CALL))
-            .await
-            .map(|o| format!("{:?}", o.iter().map(|o| (o.name.clone(), o.kind)).collect::<Vec<_>>())),
-    );
-    note(
-        &mut fail,
-        "list_objects all",
-        connection
-            .list_objects(&ObjectScope::AllSchemas, within(CALL))
-            .await
-            .map(|o| format!("{} objects", o.len())),
-    );
-    for (label, table) in [("pk", &pk), ("kinds", &kinds), ("dup", &dup), ("view", &view)] {
-        note(
-            &mut fail,
-            &format!("fetch_columns {label}"),
-            connection.fetch_columns(table, within(CALL)).await.map(|c| {
-                format!(
-                    "{:?}",
-                    c.iter()
-                        .map(|c| (c.name.clone(), c.column_type.name.clone()))
-                        .collect::<Vec<_>>()
-                )
-            }),
-        );
-    }
-    note(
-        &mut fail,
-        "fetch_indexes pk",
-        connection
-            .fetch_indexes(&pk, within(CALL))
-            .await
-            .map(|i| format!("{} indexes", i.len())),
-    );
-    note(
-        &mut fail,
-        "row_identity pk",
-        connection
-            .row_identity(&pk, within(CALL))
-            .await
-            .map(|r| format!("{r:?}")),
-    );
-    note(
-        &mut fail,
-        "row_identity dup",
-        connection
-            .row_identity(&dup, within(CALL))
-            .await
-            .map(|r| format!("{r:?}")),
-    );
-    note(
-        &mut fail,
-        "fetch_foreign_keys pk",
-        connection
-            .fetch_foreign_keys(&pk, within(CALL))
-            .await
-            .map(|f| format!("{} fks", f.len())),
-    );
-    note(
-        &mut fail,
-        "fetch_outbound_foreign_keys pk",
-        connection
-            .fetch_outbound_foreign_keys(&pk, within(CALL))
-            .await
-            .map(|f| format!("{} outbound", f.len())),
-    );
-    note(
-        &mut fail,
-        "fetch_inbound_foreign_keys pk",
-        connection
-            .fetch_inbound_foreign_keys(&pk, within(CALL))
-            .await
-            .map(|f| format!("{} inbound", f.len())),
-    );
-    note(
-        &mut fail,
-        "fetch_table_definition pk",
-        connection.fetch_table_definition(&pk, within(CALL)).await.map(|d| {
-            format!(
-                "cols={} pk={} idx={} fk={} inbound={} ddl={}",
-                d.columns.len(),
-                d.primary_key.is_some(),
-                d.indexes.len(),
-                d.foreign_keys.len(),
-                d.inbound_foreign_keys.len(),
-                d.source.is_some()
-            )
-        }),
-    );
-    note(
-        &mut fail,
-        "fetch_table_definition view",
-        connection
-            .fetch_table_definition(&view, within(CALL))
-            .await
-            .map(|d| format!("cols={} ddl={}", d.columns.len(), d.source.is_some())),
-    );
-    note(
-        &mut fail,
-        "table_estimate pk",
-        connection
-            .table_estimate(&pk, within(CALL))
-            .await
-            .map(|e| format!("{:?}", e.rows)),
-    );
-    note(
-        &mut fail,
-        "table_info pk",
-        connection
-            .table_info(&pk, within(CALL))
-            .await
-            .map(|i| format!("data={:?} total={:?}", i.data_bytes, i.total_bytes)),
-    );
-    note(
-        &mut fail,
-        "fetch_character_sets",
-        connection
-            .fetch_character_sets(within(CALL))
-            .await
-            .map(|s| format!("{} sets", s.len())),
-    );
+    surface_catalog_objects(connection.as_ref(), &pk, &kinds, &dup, &view, &mut fail).await;
+    surface_catalog_keys(connection.as_ref(), &pk, &dup, &mut fail).await;
+    surface_catalog_meta(connection.as_ref(), &pk, &view, &mut fail).await;
 
     // StarRocks does not claim to list every table, and a table is treated as hiding parts, so compare never
     // drops what the login could not see.
@@ -284,156 +442,12 @@ async fn starrocks_full_surface() {
         "StarRocks is treated as hiding parts of a table"
     );
 
-    note(
-        &mut fail,
-        "query_bound kinds (int/text/date/decimal/null/array/json)",
-        connection
-            .query_bound(
-                &statement(&format!("SELECT id, i, t, d, amt, arr, j FROM {DB}.kinds ORDER BY id")),
-                RowLimit::EDITOR_DEFAULT,
-                within(CALL),
-            )
-            .await
-            .map(|r| format!("{} rows, {} cols", r.rows.len(), r.columns.len())),
-    );
-    note(
-        &mut fail,
-        "count_rows kinds",
-        connection
-            .count_rows(&statement(&format!("SELECT COUNT(*) FROM {DB}.kinds")), within(CALL))
-            .await
-            .map(|n| format!("{n}")),
-    );
-
-    {
-        let columns = connection.fetch_columns(&pk, within(CALL)).await.expect("pk columns");
-        let mut builder = StatementBuilder::for_dialect(dialect.as_ref());
-        builder.push_sql(&format!("SELECT id, v FROM {} WHERE ", dialect.qualify(&pk)));
-        let filter = FilterSet {
-            rules: vec![FilterRule {
-                column: "id".to_owned(),
-                op: FilterOp::Eq,
-                value: Some(FilterValue::Single("1".to_owned())),
-            }],
-            ..FilterSet::default()
-        };
-        build_filter(&mut builder, dialect.as_ref(), &columns, &filter).expect("a bound filter");
-        builder.push_sql(" ORDER BY id");
-        note(
-            &mut fail,
-            "query_bound pk bound-filter+sort",
-            connection
-                .query_bound(&builder.finish(), RowLimit::EDITOR_DEFAULT, within(CALL))
-                .await
-                .map(|r| format!("{} rows", r.rows.len())),
-        );
-    }
-
-    {
-        let events = Events::default();
-        let outcome = connection
-            .stream_read(
-                &ReadStatement::User(UserSql::new(format!("SELECT id, v FROM {DB}.pk ORDER BY id").as_str())),
-                Box::new(EventSink::new(&events)),
-                within(CALL),
-            )
-            .await;
-        note(
-            &mut fail,
-            "stream_read export",
-            outcome.map(|s| format!("{} rows streamed", s.rows)),
-        );
-    }
-
-    match dialect.activity() {
-        None => println!("[ off ] activity: StarRocks exposes no process list"),
-        Some(activity) => note(
-            &mut fail,
-            "processes_sql",
-            connection
-                .query_bound(
-                    &statement(&activity.processes_sql()),
-                    RowLimit::EDITOR_DEFAULT,
-                    within(CALL),
-                )
-                .await
-                .map(|r| {
-                    format!(
-                        "{} rows; parsed={}",
-                        r.rows.len(),
-                        ProcessList::read(activity, &r).is_some()
-                    )
-                }),
-        ),
-    }
-
-    if let Some(settings) = dialect.settings() {
-        if let Some(sql) = settings.variables_sql() {
-            note(
-                &mut fail,
-                "server variables",
-                connection
-                    .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
-                    .await
-                    .map(|r| format!("{} rows", r.rows.len())),
-            );
-        }
-        if let Some(sql) = settings.status_sql() {
-            note(
-                &mut fail,
-                "server status",
-                connection
-                    .query_bound(&statement(&sql), RowLimit::EDITOR_DEFAULT, within(CALL))
-                    .await
-                    .map(|r| format!("{} rows", r.rows.len())),
-            );
-        }
-    }
-
+    surface_reads(connection.as_ref(), dialect.as_ref(), &pk, &mut fail).await;
+    surface_activity_and_settings(connection.as_ref(), dialect.as_ref(), &mut fail).await;
     // A primary-key table is editable: the driver surfaces its key as the row identity, so the grid builds
-    // a write. A table with no primary key reports Unordered and stays read-only. starrocks_pk_editing
-    // exercises the full edit path; here we only record that a write on the key table reaches the server.
-    {
-        let identity = connection.row_identity(&pk, within(CALL)).await.expect("row identity");
-        if matches!(identity, RowIdentity::Unordered) {
-            println!("[ off ] writes pk: grid read-only (row_identity {identity:?})");
-        } else {
-            let columns = connection.fetch_columns(&pk, within(CALL)).await.expect("pk columns");
-            let cells = [
-                CellInput::Value(Value::Int(3)),
-                CellInput::Value(Value::Text("c".to_owned())),
-            ];
-            match build_insert(dialect.as_ref(), &pk, &columns, &cells) {
-                Ok(insert) => note(
-                    &mut fail,
-                    "write insert pk",
-                    connection
-                        .write_batch(
-                            &WriteBatch::new(
-                                WriteKind::RowChanges,
-                                pk.clone(),
-                                vec![GuardedStatement::affecting_exactly(insert, 1)],
-                                ForeignKeyMode::Enforced,
-                            ),
-                            within(CALL),
-                        )
-                        .await
-                        .map(|r| format!("{:?}", r.rows_affected)),
-                ),
-                Err(error) => println!("[ off ] write insert pk: build refused: {error:?}"),
-            }
-        }
-    }
-
-    let (explain_end, explain) = run(editor.as_ref(), &format!("EXPLAIN SELECT id FROM {DB}.pk")).await;
-    println!("explain: end={:?} rows={}", explain_end.end, explain.rows().len());
-    if explain_end.end != RunEnd::Completed || explain.rows().is_empty() {
-        fail.push(format!(
-            "explain: end={:?} rows={}",
-            explain_end.end,
-            explain.rows().len()
-        ));
-    }
+    // a write. starrocks_pk_editing exercises the full edit path; here we only record that a write on the
+    // key table reaches the server, then that EXPLAIN runs.
+    surface_write_and_explain(connection.as_ref(), editor.as_ref(), dialect.as_ref(), &pk, &mut fail).await;
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {DB}")).await;
     connection.close().await.expect("close");
@@ -741,10 +755,313 @@ async fn starrocks_maps_each_type_to_its_filter_operators() {
     connection.close().await.expect("close");
 }
 
+const EDB: &str = "tablepro_edit";
+
+async fn edit_row_identity_is_pk_only(
+    connection: &dyn Connection,
+    dialect: &dyn SqlDialect,
+    pk1: &TableRef,
+    pk2: &TableRef,
+) {
+    // Only a primary-key table carries a row identity; every other key model is read-only,
+    // the same rule every engine follows on Windows and Linux.
+    let id1 = RowIdentity::UniqueKey {
+        columns: vec!["id".to_owned()],
+    };
+    let id2 = RowIdentity::UniqueKey {
+        columns: vec!["region".to_owned(), "id".to_owned()],
+    };
+    assert_eq!(connection.row_identity(pk1, within(CALL)).await.expect("id pk1"), id1);
+    assert_eq!(connection.row_identity(pk2, within(CALL)).await.expect("id pk2"), id2);
+    for name in ["uniq", "agg", "dup"] {
+        let table = TableRef::new(Some(EDB.to_owned()), name);
+        assert_eq!(
+            connection.row_identity(&table, within(CALL)).await.expect("identity"),
+            RowIdentity::Unordered,
+            "{name} must be read-only"
+        );
+        let columns = connection.fetch_columns(&table, within(CALL)).await.expect("columns");
+        assert!(
+            columns.iter().all(|column| !column.primary_key),
+            "{name} has no primary-key column"
+        );
+        assert!(
+            build_delete(dialect, &table, &columns, &RowIdentity::Unordered, &[]).is_err(),
+            "the builder refuses a delete on read-only {name}"
+        );
+    }
+}
+
+async fn edit_single_key(connection: &dyn Connection, dialect: &dyn SqlDialect, pk1: &TableRef) {
+    // Single primary key: insert each tricky value, read it back byte-for-byte, then update and delete.
+    let cols1 = connection.fetch_columns(pk1, within(CALL)).await.expect("pk1 columns");
+    assert!(
+        cols1.iter().any(|column| column.name == "id" && column.primary_key),
+        "pk1.id is the key"
+    );
+    let id1 = RowIdentity::UniqueKey {
+        columns: vec!["id".to_owned()],
+    };
+    let tricky = [
+        (101_i64, "O'Brien"),
+        (102, "back\\slash"),
+        (103, "line\nbreak"),
+        (104, "tab\there"),
+        (105, "\"quoted\""),
+        (106, "semi;colon -- /* */"),
+        (107, "emoji 🦀 accent é"),
+        (108, ""),
+        (109, "NULL"),
+        (110, "90% _like_ pattern"),
+    ];
+    for (id, value) in tricky {
+        let cells = [
+            CellInput::Value(Value::Int(id)),
+            CellInput::Value(Value::Text(value.to_owned())),
+        ];
+        let insert = build_insert(dialect, pk1, &cols1, &cells).expect("build insert");
+        let outcome = save(connection, pk1, insert).await;
+        assert!(outcome.is_ok(), "insert {id} ({value:?}): {outcome:?}");
+        let got = rows(connection, &format!("SELECT v FROM {EDB}.pk1 WHERE id = {id}")).await;
+        assert_eq!(got.len(), 1, "one row for id {id}");
+        assert_eq!(text(&got[0][0]), value, "read back id {id}");
+    }
+    let new_value = "O'Brien & co \\ \"ok\"";
+    let update = build_update(
+        dialect,
+        pk1,
+        &cols1,
+        &id1,
+        &[Value::Int(101)],
+        &[(1, CellInput::Value(Value::Text(new_value.to_owned())))],
+        &[],
+    )
+    .expect("build update");
+    save(connection, pk1, update).await.expect("update");
+    let got = rows(connection, &format!("SELECT v FROM {EDB}.pk1 WHERE id = 101")).await;
+    assert_eq!(text(&got[0][0]), new_value, "update read back");
+    let delete = build_delete(dialect, pk1, &cols1, &id1, &[Value::Int(101)]).expect("build delete");
+    save(connection, pk1, delete).await.expect("delete");
+}
+
+async fn edit_refuses_a_taken_key(connection: &dyn Connection, dialect: &dyn SqlDialect, pk1: &TableRef) {
+    let cols1 = connection.fetch_columns(pk1, within(CALL)).await.expect("pk1 columns");
+    let id1 = RowIdentity::UniqueKey {
+        columns: vec!["id".to_owned()],
+    };
+    // An insert whose key is already taken is refused before it can replace the row without a word.
+    let taken = |v: &str| ChangeSet {
+        changes: vec![RowChange::Insert {
+            cells: vec![
+                CellInput::Value(Value::Int(200)),
+                CellInput::Value(Value::Text(v.to_owned())),
+            ],
+        }],
+    };
+    let first = plan_save(dialect, pk1, &cols1, &id1, &taken("first")).expect("plan first insert");
+    connection
+        .write_batch(&first.batch, within(CALL))
+        .await
+        .expect("first insert");
+    let second = plan_save(dialect, pk1, &cols1, &id1, &taken("second")).expect("plan second insert");
+    assert!(
+        connection.write_batch(&second.batch, within(CALL)).await.is_err(),
+        "an insert with a taken key is refused"
+    );
+    let got = rows(connection, &format!("SELECT v FROM {EDB}.pk1 WHERE id = 200")).await;
+    assert_eq!(text(&got[0][0]), "first", "the taken key is not overwritten");
+    assert_eq!(
+        count(connection, &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 101")).await,
+        0,
+        "row deleted"
+    );
+}
+
+async fn edit_composite_key(connection: &dyn Connection, dialect: &dyn SqlDialect, pk2: &TableRef) {
+    // Composite primary key: the WHERE carries every key column.
+    let id2 = RowIdentity::UniqueKey {
+        columns: vec!["region".to_owned(), "id".to_owned()],
+    };
+    let cols2 = connection.fetch_columns(pk2, within(CALL)).await.expect("pk2 columns");
+    let cells = [
+        CellInput::Value(Value::Text("eu-west".to_owned())),
+        CellInput::Value(Value::Int(7)),
+        CellInput::Value(Value::Text("O'Hare".to_owned())),
+    ];
+    save(
+        connection,
+        pk2,
+        build_insert(dialect, pk2, &cols2, &cells).expect("insert pk2"),
+    )
+    .await
+    .expect("insert pk2");
+    let key2 = [Value::Text("eu-west".to_owned()), Value::Int(7)];
+    let update2 = build_update(
+        dialect,
+        pk2,
+        &cols2,
+        &id2,
+        &key2,
+        &[(2, CellInput::Value(Value::Text("changed".to_owned())))],
+        &[],
+    )
+    .expect("update pk2");
+    save(connection, pk2, update2).await.expect("update pk2");
+    let got = rows(
+        connection,
+        &format!("SELECT v FROM {EDB}.pk2 WHERE region = 'eu-west' AND id = 7"),
+    )
+    .await;
+    assert_eq!(text(&got[0][0]), "changed", "composite update read back");
+    let delete2 = build_delete(dialect, pk2, &cols2, &id2, &key2).expect("delete pk2");
+    save(connection, pk2, delete2).await.expect("delete pk2");
+    assert_eq!(
+        count(
+            connection,
+            &format!("SELECT count(*) FROM {EDB}.pk2 WHERE region = 'eu-west' AND id = 7")
+        )
+        .await,
+        0,
+        "composite row deleted"
+    );
+}
+
+async fn edit_json_column(connection: &dyn Connection, dialect: &dyn SqlDialect, pkj: &TableRef) {
+    // JSON column: valid documents round-trip, a non-JSON string is refused cleanly, SQL NULL stays NULL.
+    let colsj = connection.fetch_columns(pkj, within(CALL)).await.expect("pkj columns");
+    let json_ok = [
+        (201_i64, r#"{"a":"say \"hi\""}"#),
+        (202, r#"{"s":"line\nbreak"}"#),
+        (203, r#""\u00e9""#),
+        (204, r#"{"path":"C:\\dir\\"}"#),
+        (205, "{\n  \"pretty\": true\n}"),
+        (206, r#"{"emoji":"🦀"}"#),
+        (207, r#"{"sql":"SELECT 1; DROP TABLE x"}"#),
+        (208, "null"),
+    ];
+    for (id, doc) in json_ok {
+        let cells = [
+            CellInput::Value(Value::Int(id)),
+            CellInput::Value(Value::Text(doc.to_owned())),
+        ];
+        let insert = build_insert(dialect, pkj, &colsj, &cells).expect("build json insert");
+        let outcome = save(connection, pkj, insert).await;
+        assert!(outcome.is_ok(), "json insert {id} ({doc:?}): {outcome:?}");
+        assert_eq!(
+            count(
+                connection,
+                &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = {id} AND j IS NOT NULL")
+            )
+            .await,
+            1,
+            "json {id} stored"
+        );
+    }
+    // StarRocks is lenient: a plain string casts to a JSON string rather than being rejected. The grid
+    // sends the value escaped and lets the server decide; the point here is that nothing raw leaks through.
+    let not_json = [
+        CellInput::Value(Value::Int(291)),
+        CellInput::Value(Value::Text("this is not json".to_owned())),
+    ];
+    let insert = build_insert(dialect, pkj, &colsj, &not_json).expect("build insert");
+    save(connection, pkj, insert)
+        .await
+        .expect("lenient cast stores the value");
+    assert_eq!(
+        count(
+            connection,
+            &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 291 AND j IS NOT NULL")
+        )
+        .await,
+        1,
+        "the coerced value is stored, not NULL"
+    );
+    let sql_null = [CellInput::Value(Value::Int(292)), CellInput::Value(Value::Null)];
+    save(
+        connection,
+        pkj,
+        build_insert(dialect, pkj, &colsj, &sql_null).expect("insert null"),
+    )
+    .await
+    .expect("insert null");
+    assert_eq!(
+        count(
+            connection,
+            &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 292 AND j IS NULL")
+        )
+        .await,
+        1,
+        "SQL NULL stays NULL, not the JSON literal null"
+    );
+}
+
+async fn edit_autocommits_before_a_rejected_statement(
+    connection: &dyn Connection,
+    dialect: &dyn SqlDialect,
+    pk1: &TableRef,
+) {
+    // Two statements, the second rejected by the server: StarRocks autocommits the first, so the save
+    // reports the first as written rather than claiming the whole batch landed.
+    let cols1 = connection.fetch_columns(pk1, within(CALL)).await.expect("pk1 columns");
+    let good = build_insert(
+        dialect,
+        pk1,
+        &cols1,
+        &[
+            CellInput::Value(Value::Int(150)),
+            CellInput::Value(Value::Text("kept".to_owned())),
+        ],
+    )
+    .expect("good insert");
+    let bad = statement(&format!("INSERT INTO {EDB}.pk1 (id, nope) VALUES (151, 'x')"));
+    let batch = WriteBatch::new(
+        WriteKind::RowChanges,
+        pk1.clone(),
+        vec![GuardedStatement::unguarded(good), GuardedStatement::unguarded(bad)],
+        ForeignKeyMode::Enforced,
+    );
+    assert!(
+        connection.write_batch(&batch, within(CALL)).await.is_err(),
+        "the second statement fails the batch"
+    );
+    assert_eq!(
+        count(connection, &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 150")).await,
+        1,
+        "the first statement is already committed"
+    );
+}
+
+async fn edit_read_only_refuses_a_write(connection: &dyn Connection, dialect: &dyn SqlDialect, pk1: &TableRef) {
+    // A read-only connection refuses a write before it reaches the server.
+    let cols1 = connection.fetch_columns(pk1, within(CALL)).await.expect("pk1 columns");
+    let read_only = connect(TlsConfig::disabled(), true)
+        .await
+        .expect("read-only connection");
+    let refused = build_insert(
+        dialect,
+        pk1,
+        &cols1,
+        &[
+            CellInput::Value(Value::Int(199)),
+            CellInput::Value(Value::Text("no".to_owned())),
+        ],
+    )
+    .expect("build insert");
+    assert!(
+        save(read_only.as_ref(), pk1, refused).await.is_err(),
+        "read-only refuses a write"
+    );
+    assert_eq!(
+        count(connection, &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 199")).await,
+        0,
+        "the refused write left nothing behind"
+    );
+    read_only.close().await.expect("close read-only");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "requires a running starrocks/allin1 on 9030"]
 async fn starrocks_pk_editing() {
-    const EDB: &str = "tablepro_edit";
     let connection = connect(TlsConfig::disabled(), false)
         .await
         .expect("a StarRocks connection");
@@ -788,288 +1105,155 @@ async fn starrocks_pk_editing() {
     let pkj = TableRef::new(Some(EDB.to_owned()), "pkj");
     let pk2 = TableRef::new(Some(EDB.to_owned()), "pk2");
 
-    // Only a primary-key table carries a row identity; every other key model is read-only,
-    // the same rule every engine follows on Windows and Linux.
-    let id1 = RowIdentity::UniqueKey {
+    edit_row_identity_is_pk_only(connection.as_ref(), dialect, &pk1, &pk2).await;
+    edit_single_key(connection.as_ref(), dialect, &pk1).await;
+    edit_refuses_a_taken_key(connection.as_ref(), dialect, &pk1).await;
+    edit_composite_key(connection.as_ref(), dialect, &pk2).await;
+    edit_json_column(connection.as_ref(), dialect, &pkj).await;
+    edit_autocommits_before_a_rejected_statement(connection.as_ref(), dialect, &pk1).await;
+    edit_read_only_refuses_a_write(connection.as_ref(), dialect, &pk1).await;
+
+    run_ok(editor.as_ref(), &format!("DROP DATABASE {EDB}")).await;
+    connection.close().await.expect("close");
+}
+
+const GDB: &str = "tablepro_guard";
+
+async fn guard_refuses_a_same_key_insert(connection: &dyn Connection, dialect: &dyn SqlDialect) {
+    let pk = TableRef::new(Some(GDB.to_owned()), "pk");
+    let pk_id = RowIdentity::UniqueKey {
         columns: vec!["id".to_owned()],
     };
-    let id2 = RowIdentity::UniqueKey {
-        columns: vec!["region".to_owned(), "id".to_owned()],
-    };
-    assert_eq!(connection.row_identity(&pk1, within(CALL)).await.expect("id pk1"), id1);
-    assert_eq!(connection.row_identity(&pk2, within(CALL)).await.expect("id pk2"), id2);
-    for name in ["uniq", "agg", "dup"] {
-        let table = TableRef::new(Some(EDB.to_owned()), name);
-        assert_eq!(
-            connection.row_identity(&table, within(CALL)).await.expect("identity"),
-            RowIdentity::Unordered,
-            "{name} must be read-only"
-        );
-        let columns = connection.fetch_columns(&table, within(CALL)).await.expect("columns");
-        assert!(
-            columns.iter().all(|column| !column.primary_key),
-            "{name} has no primary-key column"
-        );
-        assert!(
-            build_delete(dialect, &table, &columns, &RowIdentity::Unordered, &[]).is_err(),
-            "the builder refuses a delete on read-only {name}"
-        );
-    }
-
-    // Single primary key: insert each tricky value, read it back byte-for-byte, then update and delete.
-    let cols1 = connection.fetch_columns(&pk1, within(CALL)).await.expect("pk1 columns");
-    assert!(
-        cols1.iter().any(|column| column.name == "id" && column.primary_key),
-        "pk1.id is the key"
-    );
-    let tricky = [
-        (101_i64, "O'Brien"),
-        (102, "back\\slash"),
-        (103, "line\nbreak"),
-        (104, "tab\there"),
-        (105, "\"quoted\""),
-        (106, "semi;colon -- /* */"),
-        (107, "emoji 🦀 accent é"),
-        (108, ""),
-        (109, "NULL"),
-        (110, "90% _like_ pattern"),
-    ];
-    for (id, value) in tricky {
-        let cells = [
+    let cols = connection.fetch_columns(&pk, within(CALL)).await.expect("pk columns");
+    let row = |id: i64, v: &str| RowChange::Insert {
+        cells: vec![
             CellInput::Value(Value::Int(id)),
-            CellInput::Value(Value::Text(value.to_owned())),
-        ];
-        let insert = build_insert(dialect, &pk1, &cols1, &cells).expect("build insert");
-        save(connection.as_ref(), &pk1, insert)
-            .await
-            .unwrap_or_else(|error| panic!("insert {id} ({value:?}): {error:?}"));
-        let got = rows(connection.as_ref(), &format!("SELECT v FROM {EDB}.pk1 WHERE id = {id}")).await;
-        assert_eq!(got.len(), 1, "one row for id {id}");
-        assert_eq!(text(&got[0][0]), value, "read back id {id}");
-    }
-    let new_value = "O'Brien & co \\ \"ok\"";
-    let update = build_update(
-        dialect,
-        &pk1,
-        &cols1,
-        &id1,
-        &[Value::Int(101)],
-        &[(1, CellInput::Value(Value::Text(new_value.to_owned())))],
-        &[],
-    )
-    .expect("build update");
-    save(connection.as_ref(), &pk1, update).await.expect("update");
-    let got = rows(connection.as_ref(), &format!("SELECT v FROM {EDB}.pk1 WHERE id = 101")).await;
-    assert_eq!(text(&got[0][0]), new_value, "update read back");
-    let delete = build_delete(dialect, &pk1, &cols1, &id1, &[Value::Int(101)]).expect("build delete");
-    save(connection.as_ref(), &pk1, delete).await.expect("delete");
+            CellInput::Value(Value::Text(v.to_owned())),
+        ],
+    };
+    // Two rows with the same key in one save: the first writes, the second is refused before it can overwrite it.
+    let both = ChangeSet {
+        changes: vec![row(1, "first"), row(1, "second")],
+    };
+    let plan = plan_save(dialect, &pk, &cols, &pk_id, &both).expect("plan same-key inserts");
+    assert!(
+        connection.write_batch(&plan.batch, within(CALL)).await.is_err(),
+        "the second same-key insert is refused"
+    );
+    let got = rows(connection, &format!("SELECT v FROM {GDB}.pk WHERE id = 1")).await;
+    assert_eq!(text(&got[0][0]), "first", "the first row stands");
+}
 
-    // An insert whose key is already taken is refused before it can replace the row without a word.
-    let taken = |v: &str| ChangeSet {
+async fn guard_runs_a_delete_then_reinsert(connection: &dyn Connection, dialect: &dyn SqlDialect) {
+    let pk = TableRef::new(Some(GDB.to_owned()), "pk");
+    let pk_id = RowIdentity::UniqueKey {
+        columns: vec!["id".to_owned()],
+    };
+    let cols = connection.fetch_columns(&pk, within(CALL)).await.expect("pk columns");
+    // A delete and an insert of one key in one save run in order: the row ends with the inserted value.
+    let seed = ChangeSet {
         changes: vec![RowChange::Insert {
             cells: vec![
-                CellInput::Value(Value::Int(200)),
+                CellInput::Value(Value::Int(2)),
+                CellInput::Value(Value::Text("old".to_owned())),
+            ],
+        }],
+    };
+    let plan = plan_save(dialect, &pk, &cols, &pk_id, &seed).expect("plan seed");
+    connection
+        .write_batch(&plan.batch, within(CALL))
+        .await
+        .expect("seed id 2");
+    let swap = ChangeSet {
+        changes: vec![
+            RowChange::Delete {
+                key: vec![Value::Int(2)],
+            },
+            RowChange::Insert {
+                cells: vec![
+                    CellInput::Value(Value::Int(2)),
+                    CellInput::Value(Value::Text("new".to_owned())),
+                ],
+            },
+        ],
+    };
+    let plan = plan_save(dialect, &pk, &cols, &pk_id, &swap).expect("plan swap");
+    connection
+        .write_batch(&plan.batch, within(CALL))
+        .await
+        .expect("delete then insert one key");
+    let got = rows(connection, &format!("SELECT v FROM {GDB}.pk WHERE id = 2")).await;
+    assert_eq!(text(&got[0][0]), "new", "the re-inserted value stands");
+}
+
+async fn guard_probes_a_default_key(connection: &dyn Connection, dialect: &dyn SqlDialect) {
+    let def = TableRef::new(Some(GDB.to_owned()), "def");
+    let def_id = RowIdentity::UniqueKey {
+        columns: vec!["region".to_owned(), "id".to_owned()],
+    };
+    let cols = connection.fetch_columns(&def, within(CALL)).await.expect("def columns");
+    // A key column left to its literal default is probed by that default, so a second insert cannot overwrite the row.
+    let insert = |v: &str| ChangeSet {
+        changes: vec![RowChange::Insert {
+            cells: vec![
+                CellInput::Default,
+                CellInput::Value(Value::Int(7)),
                 CellInput::Value(Value::Text(v.to_owned())),
             ],
         }],
     };
-    let first = plan_save(dialect, &pk1, &cols1, &id1, &taken("first")).expect("plan first insert");
+    let plan = plan_save(dialect, &def, &cols, &def_id, &insert("first")).expect("plan first");
     connection
-        .write_batch(&first.batch, within(CALL))
+        .write_batch(&plan.batch, within(CALL))
         .await
-        .expect("first insert");
-    let second = plan_save(dialect, &pk1, &cols1, &id1, &taken("second")).expect("plan second insert");
+        .expect("first default-region insert");
+    let plan = plan_save(dialect, &def, &cols, &def_id, &insert("second")).expect("plan second");
     assert!(
-        connection.write_batch(&second.batch, within(CALL)).await.is_err(),
-        "an insert with a taken key is refused"
+        connection.write_batch(&plan.batch, within(CALL)).await.is_err(),
+        "the second insert through the default key is refused"
     );
-    let got = rows(connection.as_ref(), &format!("SELECT v FROM {EDB}.pk1 WHERE id = 200")).await;
-    assert_eq!(text(&got[0][0]), "first", "the taken key is not overwritten");
-    assert_eq!(
-        count(
-            connection.as_ref(),
-            &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 101")
-        )
-        .await,
-        0,
-        "row deleted"
-    );
-
-    // Composite primary key: the WHERE carries every key column.
-    let cols2 = connection.fetch_columns(&pk2, within(CALL)).await.expect("pk2 columns");
-    let cells = [
-        CellInput::Value(Value::Text("eu-west".to_owned())),
-        CellInput::Value(Value::Int(7)),
-        CellInput::Value(Value::Text("O'Hare".to_owned())),
-    ];
-    save(
-        connection.as_ref(),
-        &pk2,
-        build_insert(dialect, &pk2, &cols2, &cells).expect("insert pk2"),
-    )
-    .await
-    .expect("insert pk2");
-    let key2 = [Value::Text("eu-west".to_owned()), Value::Int(7)];
-    let update2 = build_update(
-        dialect,
-        &pk2,
-        &cols2,
-        &id2,
-        &key2,
-        &[(2, CellInput::Value(Value::Text("changed".to_owned())))],
-        &[],
-    )
-    .expect("update pk2");
-    save(connection.as_ref(), &pk2, update2).await.expect("update pk2");
     let got = rows(
-        connection.as_ref(),
-        &format!("SELECT v FROM {EDB}.pk2 WHERE region = 'eu-west' AND id = 7"),
+        connection,
+        &format!("SELECT v FROM {GDB}.def WHERE region = 'eu' AND id = 7"),
     )
     .await;
-    assert_eq!(text(&got[0][0]), "changed", "composite update read back");
-    let delete2 = build_delete(dialect, &pk2, &cols2, &id2, &key2).expect("delete pk2");
-    save(connection.as_ref(), &pk2, delete2).await.expect("delete pk2");
-    assert_eq!(
-        count(
-            connection.as_ref(),
-            &format!("SELECT count(*) FROM {EDB}.pk2 WHERE region = 'eu-west' AND id = 7")
-        )
-        .await,
-        0,
-        "composite row deleted"
-    );
+    assert_eq!(text(&got[0][0]), "first", "the default-key row is not overwritten");
+}
 
-    // JSON column: valid documents round-trip, a non-JSON string is refused cleanly, SQL NULL stays NULL.
-    let colsj = connection.fetch_columns(&pkj, within(CALL)).await.expect("pkj columns");
-    let json_ok = [
-        (201_i64, r#"{"a":"say \"hi\""}"#),
-        (202, r#"{"s":"line\nbreak"}"#),
-        (203, r#""\u00e9""#),
-        (204, r#"{"path":"C:\\dir\\"}"#),
-        (205, "{\n  \"pretty\": true\n}"),
-        (206, r#"{"emoji":"🦀"}"#),
-        (207, r#"{"sql":"SELECT 1; DROP TABLE x"}"#),
-        (208, "null"),
-    ];
-    for (id, doc) in json_ok {
-        let cells = [
-            CellInput::Value(Value::Int(id)),
-            CellInput::Value(Value::Text(doc.to_owned())),
-        ];
-        let insert = build_insert(dialect, &pkj, &colsj, &cells).expect("build json insert");
-        save(connection.as_ref(), &pkj, insert)
-            .await
-            .unwrap_or_else(|error| panic!("json insert {id} ({doc:?}): {error:?}"));
-        assert_eq!(
-            count(
-                connection.as_ref(),
-                &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = {id} AND j IS NOT NULL")
-            )
-            .await,
-            1,
-            "json {id} stored"
-        );
+// An insert is guarded by its whole key, even across one batch: two rows with the same key do not overwrite each
+// other, a delete and an insert of one key run in order, and a key column left to a literal default is probed by
+// that default.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires a running starrocks/allin1 on 9030"]
+async fn starrocks_guards_inserts_by_their_full_key() {
+    let connection = connect(TlsConfig::disabled(), false)
+        .await
+        .expect("a StarRocks connection");
+    let editor = session(connection.as_ref()).await;
+    let dialect_arc = connection.dialect();
+    let dialect = dialect_arc.as_ref();
+
+    for sql in [
+        format!("DROP DATABASE IF EXISTS {GDB}"),
+        format!("CREATE DATABASE {GDB}"),
+        format!(
+            "CREATE TABLE {GDB}.pk (id INT NOT NULL, v VARCHAR(50)) \
+             PRIMARY KEY(id) DISTRIBUTED BY HASH(id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+        format!(
+            "CREATE TABLE {GDB}.def (region VARCHAR(20) NOT NULL DEFAULT \"eu\", id INT NOT NULL, v VARCHAR(50)) \
+             PRIMARY KEY(region, id) DISTRIBUTED BY HASH(region, id) PROPERTIES(\"replication_num\"=\"1\")"
+        ),
+    ] {
+        let (summary, _) = run(editor.as_ref(), &sql).await;
+        assert_eq!(summary.end, RunEnd::Completed, "setup failed: {sql}");
     }
-    // StarRocks is lenient: a plain string casts to a JSON string rather than being rejected. The grid
-    // sends the value escaped and lets the server decide; the point here is that nothing raw leaks through.
-    let not_json = [
-        CellInput::Value(Value::Int(291)),
-        CellInput::Value(Value::Text("this is not json".to_owned())),
-    ];
-    let insert = build_insert(dialect, &pkj, &colsj, &not_json).expect("build insert");
-    save(connection.as_ref(), &pkj, insert)
-        .await
-        .expect("lenient cast stores the value");
-    assert_eq!(
-        count(
-            connection.as_ref(),
-            &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 291 AND j IS NOT NULL")
-        )
-        .await,
-        1,
-        "the coerced value is stored, not NULL"
-    );
-    let sql_null = [CellInput::Value(Value::Int(292)), CellInput::Value(Value::Null)];
-    save(
-        connection.as_ref(),
-        &pkj,
-        build_insert(dialect, &pkj, &colsj, &sql_null).expect("insert null"),
-    )
-    .await
-    .expect("insert null");
-    assert_eq!(
-        count(
-            connection.as_ref(),
-            &format!("SELECT count(*) FROM {EDB}.pkj WHERE id = 292 AND j IS NULL")
-        )
-        .await,
-        1,
-        "SQL NULL stays NULL, not the JSON literal null"
-    );
 
-    // Two statements, the second rejected by the server: StarRocks autocommits the first, so the save
-    // reports the first as written rather than claiming the whole batch landed.
-    let good = build_insert(
-        dialect,
-        &pk1,
-        &cols1,
-        &[
-            CellInput::Value(Value::Int(150)),
-            CellInput::Value(Value::Text("kept".to_owned())),
-        ],
-    )
-    .expect("good insert");
-    let bad = statement(&format!("INSERT INTO {EDB}.pk1 (id, nope) VALUES (151, 'x')"));
-    let batch = WriteBatch::new(
-        WriteKind::RowChanges,
-        pk1.clone(),
-        vec![GuardedStatement::unguarded(good), GuardedStatement::unguarded(bad)],
-        ForeignKeyMode::Enforced,
-    );
-    assert!(
-        connection.write_batch(&batch, within(CALL)).await.is_err(),
-        "the second statement fails the batch"
-    );
-    assert_eq!(
-        count(
-            connection.as_ref(),
-            &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 150")
-        )
-        .await,
-        1,
-        "the first statement is already committed"
-    );
+    guard_refuses_a_same_key_insert(connection.as_ref(), dialect).await;
+    guard_runs_a_delete_then_reinsert(connection.as_ref(), dialect).await;
+    guard_probes_a_default_key(connection.as_ref(), dialect).await;
 
-    // A read-only connection refuses a write before it reaches the server.
-    let read_only = connect(TlsConfig::disabled(), true)
-        .await
-        .expect("read-only connection");
-    let refused = build_insert(
-        dialect,
-        &pk1,
-        &cols1,
-        &[
-            CellInput::Value(Value::Int(199)),
-            CellInput::Value(Value::Text("no".to_owned())),
-        ],
-    )
-    .expect("build insert");
-    assert!(
-        save(read_only.as_ref(), &pk1, refused).await.is_err(),
-        "read-only refuses a write"
-    );
-    assert_eq!(
-        count(
-            connection.as_ref(),
-            &format!("SELECT count(*) FROM {EDB}.pk1 WHERE id = 199")
-        )
-        .await,
-        0,
-        "the refused write left nothing behind"
-    );
-    read_only.close().await.expect("close read-only");
-
-    run_ok(editor.as_ref(), &format!("DROP DATABASE {EDB}")).await;
+    run_ok(editor.as_ref(), &format!("DROP DATABASE {GDB}")).await;
     connection.close().await.expect("close");
 }
 
