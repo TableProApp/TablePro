@@ -16,6 +16,9 @@ pub fn validate_raw_predicate(dialect: &dyn SqlDialect, text: &str) -> Result<()
             .map(|_| ())
             .map_err(|_| ExpressionSyntaxError::Invalid);
     }
+    if dialect.escapes_plain_strings() && text.contains('\\') {
+        return Err(ExpressionSyntaxError::SessionDependentBackslash);
+    }
     parse_expression(dialect.grammar(), text, MAX_EXPRESSION_LEN).map(|_| ())
 }
 

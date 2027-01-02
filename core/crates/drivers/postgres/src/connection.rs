@@ -63,9 +63,10 @@ impl PgConnection {
         tracker: TaskTracker,
         settings: WorkspaceSettings,
         server: ServerInfo,
+        string_escapes: bool,
     ) -> Self {
         let grace = endpoint.liveness().cancel_grace;
-        let dialect = Arc::new(PgDialect::new(&server));
+        let dialect = Arc::new(PgDialect::new(&server).with_string_escapes(string_escapes));
         Self {
             endpoint,
             pool,
