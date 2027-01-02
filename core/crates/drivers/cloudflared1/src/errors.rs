@@ -21,6 +21,13 @@ pub(crate) fn api_error(status: StatusCode, envelope: Envelope) -> DriverError {
     if first.is_some_and(|error| names_no_database(&error)) {
         diagnostics.hint = Some("The database is the ID Cloudflare shows for it, not its name.".to_owned());
     }
+    if message.contains("LIKE or GLOB pattern too complex") {
+        diagnostics.hint = Some(
+            "D1 takes a pattern of 50 bytes at most, wildcards included. Contains, Starts with and Ends with take a \
+             longer text."
+                .to_owned(),
+        );
+    }
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => DriverError::auth(Some(diagnostics)),
         _ => DriverError::reported(diagnostics),
@@ -107,6 +114,27 @@ mod tests {
             panic!("{error:?}");
         };
         assert!(diagnostics.hint.as_deref().is_some_and(|hint| hint.contains("ID")));
+    }
+
+    #[test]
+    fn a_pattern_too_long_says_what_takes_a_longer_text() {
+        let error = api_error(
+            StatusCode::BAD_REQUEST,
+            body(
+                r#"{"success":false,"errors":[{"code":7500,"message":"LIKE or GLOB pattern too complex: SQLITE_ERROR"}]}"#,
+            ),
+        );
+
+        let DriverError::Server(diagnostics) = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(diagnostics.message, "LIKE or GLOB pattern too complex");
+        assert!(
+            diagnostics
+                .hint
+                .as_deref()
+                .is_some_and(|hint| hint.contains("50 bytes"))
+        );
     }
 
     #[test]

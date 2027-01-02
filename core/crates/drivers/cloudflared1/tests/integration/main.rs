@@ -20,7 +20,7 @@ use tablepro_core::{DatabaseDriver, DriverError, ErrorCategory, RowLimit, RunEnd
 use tablepro_driver_cloudflared1::CloudflareD1Driver;
 use tokio_util::sync::CancellationToken;
 
-use support::{Live, close, connect, live, rows, run, run_with, session, statement, within};
+use support::{CALL, Live, close, connect, live, rows, run, run_with, session, statement, within};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires Cloudflare D1 credentials in TABLEPRO_D1_*"]
@@ -127,7 +127,7 @@ async fn a_statement_past_its_time_ends_and_leaves_the_connection_usable() {
         return;
     };
     let connection = connect(&live, false).await;
-    let slow = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 20000000) \
+    let slow = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 6000000) \
                 SELECT count(*) FROM c";
 
     let outcome = connection
@@ -149,6 +149,24 @@ async fn a_statement_past_its_time_ends_and_leaves_the_connection_usable() {
         }
     );
 
-    assert_eq!(rows(connection.as_ref(), "SELECT 1").await, vec![vec![Value::Int(1)]]);
+    // D1 answers "overloaded" until the work of the last ten seconds is light again.
+    let patience = std::time::Instant::now() + Duration::from_secs(40);
+    let answer = loop {
+        let answer = connection
+            .query_bound(&statement("SELECT 1"), RowLimit::EDITOR_DEFAULT, within(CALL))
+            .await;
+        match &answer {
+            Err(DriverError::Server(refusal))
+                if refusal.message.contains("overloaded") && std::time::Instant::now() < patience =>
+            {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+            _ => break answer,
+        }
+    };
+    assert_eq!(
+        answer.expect("the connection still reads").rows,
+        vec![vec![Value::Int(1)]]
+    );
     close(connection).await;
 }

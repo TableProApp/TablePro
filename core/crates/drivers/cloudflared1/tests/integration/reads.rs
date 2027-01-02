@@ -9,6 +9,8 @@ use tablepro_core::{ReadStatement, TableRef};
 
 use crate::support::{CALL, EventSink, Events, browsed, close, connect, live, rows, run, session, setup, within};
 
+/// Past the 50 bytes D1 gives a LIKE pattern.
+const LONG: &str = "A 50% text_ longer than D1 lets a LIKE pattern be, by far";
 const LARGE: i64 = 9_007_199_254_740_993;
 
 fn rule(column: &str, op: FilterOp, value: &str) -> FilterSet {
@@ -265,6 +267,10 @@ async fn a_filter_takes_wildcards_and_quotes_as_typed() {
             "CREATE TABLE \"tablepro-throwaway-filters\" (id INTEGER PRIMARY KEY, \"odd \"\"name\" TEXT, n INTEGER)",
             "INSERT INTO \"tablepro-throwaway-filters\" VALUES (1, '50% off', 9007199254740993), (2, '50 off', 5), \
              (3, 'a_b', 9007199254740992), (4, 'aXb', NULL), (5, 'it''s \"here\"', 1), (6, 'back\\slash', 2)",
+            &format!(
+                "INSERT INTO \"tablepro-throwaway-filters\" VALUES (7, '{LONG}', 0), (8, '{LONG}.', 0), (9, '{LONG}{LONG}', 0), \
+                 (10, 'A 50% text_ longer than D1''s LIKE pattern may be, or not', 0)"
+            ),
         ],
     )
     .await;
@@ -272,14 +278,17 @@ async fn a_filter_takes_wildcards_and_quotes_as_typed() {
     let odd = "odd \"name";
 
     for (filter, expected) in [
-        (rule(odd, FilterOp::Contains, "0%"), vec![1]),
-        (rule(odd, FilterOp::Contains, "_"), vec![3]),
+        (rule(odd, FilterOp::Contains, "0% o"), vec![1]),
+        (rule(odd, FilterOp::Contains, "_b"), vec![3]),
         (rule(odd, FilterOp::Like, "a_b"), vec![3, 4]),
         (rule(odd, FilterOp::Eq, "it's \"here\""), vec![5]),
         (rule(odd, FilterOp::EndsWith, "\\slash"), vec![6]),
         (rule("n", FilterOp::Eq, "9007199254740993"), vec![1]),
         (rule("n", FilterOp::GtEq, "9007199254740992"), vec![1, 3]),
         (rule("n", FilterOp::Eq, "5"), vec![2]),
+        (rule(odd, FilterOp::Contains, LONG), vec![7, 8, 9]),
+        (rule(odd, FilterOp::StartsWith, &LONG.to_lowercase()), vec![7, 8, 9]),
+        (rule(odd, FilterOp::EndsWith, LONG), vec![7, 9]),
     ] {
         let page = filters
             .page(connection.as_ref(), &filter, &[], &PagePosition::First, 10)
@@ -294,7 +303,7 @@ async fn a_filter_takes_wildcards_and_quotes_as_typed() {
         "SELECT count(*) FROM \"tablepro-throwaway-filters\"",
     )
     .await;
-    assert_eq!(left, vec![vec![Value::Int(6)]]);
+    assert_eq!(left, vec![vec![Value::Int(10)]]);
     setup(connection.as_ref(), &["DROP TABLE \"tablepro-throwaway-filters\""]).await;
     close(connection).await;
 }

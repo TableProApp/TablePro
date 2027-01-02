@@ -1,5 +1,5 @@
 use crate::column::ColumnInfo;
-use crate::dialect::{BindTarget, LikeForm, SqlDialect};
+use crate::dialect::{BindTarget, LikeForm, SqlDialect, TextPlace, find_text};
 use crate::edit::{parse_filter_text, parse_untyped_number};
 use crate::statement::StatementBuilder;
 use crate::value::Value;
@@ -96,16 +96,15 @@ fn rule_sql(
             Ok(format!("{compared_sql} {} {marker}", comparison_operator(rule.op)))
         }
         FilterOp::Contains | FilterOp::StartsWith | FilterOp::EndsWith => {
-            // The app is building the pattern, so what the user typed
-            // is data: a search for "50%" must not match everything.
-            let escaped = dialect.escape_like_text(require_single(rule)?);
-            let pattern = match rule.op {
-                FilterOp::Contains => format!("%{escaped}%"),
-                FilterOp::StartsWith => format!("{escaped}%"),
-                _ => format!("%{escaped}"),
+            let place = match rule.op {
+                FilterOp::Contains => TextPlace::Anywhere,
+                FilterOp::StartsWith => TextPlace::Start,
+                _ => TextPlace::End,
             };
-            let marker = builder.bind(dialect, Value::Text(pattern), BindTarget::Pattern)?;
-            Ok(dialect.like_predicate(&text_sql, &marker, LikeForm::contains()))
+            let text = require_single(rule)?;
+            find_text(dialect, &text_sql, text, place, LikeForm::contains(), |compared| {
+                bind_text(builder, dialect, compared)
+            })
         }
         FilterOp::Like | FilterOp::NotLike => {
             // The user typed the wildcards, so they stay.

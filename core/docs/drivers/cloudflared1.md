@@ -68,7 +68,7 @@ A lost link leaves what already landed. D1 keeps no record to ask about a statem
 ## Limits
 
 - A statement takes 100 parameters, returns 100 columns and is 100 KB of SQL at most. `insert_batch_limits` keeps an import within the first.
-- A `LIKE` pattern is 50 bytes at most, its wildcards included, so a "contains" filter takes 48.
+- A `LIKE` pattern is 50 bytes at most, its wildcards included. A longer text in a Contains, Starts with or Ends with filter is found with `instr` or `substr` on both sides lowered, which gives the same rows (`SqliteDialect::long_text_search`), except that it also finds a text after a NUL character. A pattern the user wrote is refused by D1, and the error says so.
 - A statement past D1's CPU limit ends with the status 429 and the message "D1 DB exceeded its CPU time limit and was reset."
 - An integer-valued real loses its form, and a large integer in SQL the user wrote is unreadable (see Values).
 - A large table's export is bounded by D1's response cap, since the REST API has no cursor. Keyset paging would lift this.

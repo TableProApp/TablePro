@@ -2,7 +2,7 @@ use tablepro_core::column::{ColumnInfo, ColumnKind, ColumnType, SqlExpression};
 use tablepro_core::ddl::DdlDialect;
 use tablepro_core::dialect::{
     BindError, BindTarget, DialectCapabilities, InsertBatchLimits, InsertConflict, KeysetDirection, LikeCase, LikeForm,
-    LiteralError, Placeholder, SqlDialect,
+    LiteralError, LongTextSearch, Placeholder, SqlDialect, TextPlace, TextSearch,
 };
 use tablepro_core::dump::DumpDialect;
 use tablepro_core::edit::{CellExpression, MomentKind};
@@ -65,6 +65,24 @@ impl SqliteDialect {
 
     pub fn version(&self) -> SqliteVersion {
         self.version
+    }
+}
+
+/// D1 refuses a longer one with "LIKE or GLOB pattern too complex".
+const D1_PATTERN_BYTES: usize = 50;
+
+/// `LOWER` folds the ASCII letters alone, as LIKE does. The end is compared
+/// by itself, since `instr` gives only the first place.
+fn find_without_like(search: &TextSearch<'_>) -> String {
+    let column = format!("LOWER({})", search.column_sql);
+    let text = format!("LOWER({})", search.text_sql);
+    match (search.place, search.negated) {
+        (TextPlace::Anywhere, false) => format!("instr({column}, {text}) > 0"),
+        (TextPlace::Anywhere, true) => format!("instr({column}, {text}) = 0"),
+        (TextPlace::Start, false) => format!("instr({column}, {text}) = 1"),
+        (TextPlace::Start, true) => format!("instr({column}, {text}) <> 1"),
+        (TextPlace::End, false) => format!("substr({column}, -{}) = {text}", search.characters),
+        (TextPlace::End, true) => format!("substr({column}, -{}) <> {text}", search.characters),
     }
 }
 
@@ -191,6 +209,13 @@ impl SqlDialect for SqliteDialect {
             true => format!("{left} {operator} {right} ESCAPE '!'"),
             false => format!("{left} {operator} {right}"),
         }
+    }
+
+    fn long_text_search(&self) -> Option<LongTextSearch> {
+        (self.host == SqliteHost::D1).then_some(LongTextSearch {
+            pattern_bytes: D1_PATTERN_BYTES,
+            predicate: find_without_like,
+        })
     }
 
     fn row_window(&self, order_by: Option<&str>, limit: u64, offset: u64) -> String {
@@ -371,6 +396,8 @@ fn value_param(value: Value) -> Result<(Value, ParamType), BindError> {
 #[cfg(test)]
 mod tests {
     use tablepro_core::column::{BoolStorage, ColumnDefault, ReadForm, TextLength};
+    use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter};
+    use tablepro_core::statement::StatementBuilder;
     use tablepro_core::value::OtherValue;
 
     use super::*;
@@ -527,6 +554,81 @@ mod tests {
         assert_eq!(
             dialect().like_predicate("\"a\"", "?", LikeForm::insensitive(true)),
             "LOWER(\"a\") NOT LIKE LOWER(?)"
+        );
+    }
+
+    #[test]
+    fn a_text_too_long_for_d1s_like_is_found_without_it() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+        let long = d1.long_text_search().expect("D1 limits a pattern");
+        let find = |place, negated| {
+            (long.predicate)(&TextSearch {
+                column_sql: "\"a\"",
+                text_sql: "?",
+                characters: 60,
+                place,
+                negated,
+            })
+        };
+
+        assert_eq!(long.pattern_bytes, 50);
+        assert_eq!(find(TextPlace::Anywhere, false), "instr(LOWER(\"a\"), LOWER(?)) > 0");
+        assert_eq!(find(TextPlace::Anywhere, true), "instr(LOWER(\"a\"), LOWER(?)) = 0");
+        assert_eq!(find(TextPlace::Start, false), "instr(LOWER(\"a\"), LOWER(?)) = 1");
+        assert_eq!(find(TextPlace::End, false), "substr(LOWER(\"a\"), -60) = LOWER(?)");
+        assert!(
+            dialect().long_text_search().is_none(),
+            "a local file takes a long pattern"
+        );
+    }
+
+    #[test]
+    fn a_filter_leaves_like_only_once_its_pattern_is_past_the_limit() {
+        let d1 = SqliteDialect::d1(SqliteVersion::new(3, 46, 0));
+        let columns = [column("TEXT", false)];
+        let filtered = |op, text: &str| {
+            let filter = FilterSet {
+                rules: vec![FilterRule {
+                    column: "c".to_owned(),
+                    op,
+                    value: Some(FilterValue::Single(text.to_owned())),
+                }],
+                ..FilterSet::default()
+            };
+            let mut builder = StatementBuilder::new();
+            assert!(build_filter(&mut builder, &d1, &columns, &filter).expect("a filter"));
+            let statement = builder.finish();
+            (statement.sql().to_owned(), statement.params()[0].value().clone())
+        };
+        let (fits, long) = ("a".repeat(48), "\u{e9}".repeat(25));
+
+        assert_eq!(
+            filtered(FilterOp::Contains, &fits),
+            ("\"c\" LIKE ? ESCAPE '!'".to_owned(), Value::Text(format!("%{fits}%")))
+        );
+        assert_eq!(
+            filtered(FilterOp::Contains, &long),
+            (
+                "instr(LOWER(\"c\"), LOWER(?)) > 0".to_owned(),
+                Value::Text(long.clone())
+            )
+        );
+        assert_eq!(
+            filtered(FilterOp::EndsWith, &long),
+            (
+                "substr(LOWER(\"c\"), -25) = LOWER(?)".to_owned(),
+                Value::Text(long.clone())
+            )
+        );
+        let escaped = "%".repeat(24);
+        assert_eq!(
+            filtered(FilterOp::StartsWith, &escaped).0,
+            "\"c\" LIKE ? ESCAPE '!'",
+            "49 bytes still fit"
+        );
+        assert_eq!(
+            filtered(FilterOp::StartsWith, &format!("{escaped}%")).0,
+            "instr(LOWER(\"c\"), LOWER(?)) = 1"
         );
     }
 
