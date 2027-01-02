@@ -236,12 +236,23 @@ struct QueryClassifierLexicalTests {
         (DatabaseType.duckdb, "SELECT $tag$a;b$tag$"),
         (DatabaseType.mssql, "SELECT [a;b] FROM t"),
         (DatabaseType.oracle, "SELECT q'[a;b]' FROM dual"),
-        (DatabaseType.mysql, "SELECT 1 # a;b"),
         (DatabaseType.snowflake, "SELECT 1 // a;b"),
     ])
     func literalsStayWhole(engine: DatabaseType, sql: String) {
         #expect(!QueryClassifier.isMultiStatement(sql, databaseType: engine))
         #expect(QueryClassifier.classifyTier(sql, databaseType: engine) == .safe)
+    }
+
+    @Test("A hash comment stays one safe statement on a MySQL server, and is read every way before a server answered")
+    func hashCommentGoesByTheServer() {
+        let sql = "SELECT 1 # a;b"
+        let answered = SQLLexicalResolver.readings(for: .mysql, session: ServerLexicalFactsTests.mySQL)
+        #expect(!QueryClassifier.isMultiStatement(sql, databaseType: .mysql, readings: answered))
+        #expect(QueryClassifier.classifyTier(sql, databaseType: .mysql, readings: answered) == .safe)
+
+        let open = SQLLexicalResolver.readings(for: .mysql)
+        #expect(QueryClassifier.isMultiStatement(sql, databaseType: .mysql, readings: open))
+        #expect(QueryClassifier.classifyTier(sql, databaseType: .mysql, readings: open) != .safe)
     }
 
     @Test("A statement run by EXECUTE IMMEDIATE is tiered by its body once a dollar-quoted body is one literal")

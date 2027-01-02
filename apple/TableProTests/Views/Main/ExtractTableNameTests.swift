@@ -9,7 +9,10 @@ import Testing
 @MainActor
 struct ExtractTableNameTests {
     private func makeCoordinator(type: DatabaseType = .mysql) -> MainContentCoordinator {
-        let connection = TestFixtures.makeConnection(database: "db_a", type: type)
+        makeCoordinator(for: TestFixtures.makeConnection(database: "db_a", type: type))
+    }
+
+    private func makeCoordinator(for connection: DatabaseConnection) -> MainContentCoordinator {
         let tabManager = QueryTabManager()
         let toolbarState = ConnectionToolbarState()
 
@@ -18,6 +21,13 @@ struct ExtractTableNameTests {
             tabManager: tabManager,
             toolbarState: toolbarState
         )
+    }
+
+    private func connect(_ state: PluginSessionLexicalState?) -> DatabaseConnection {
+        let connection = TestFixtures.makeConnection(database: "db_a", type: .mysql)
+        let driver = PluginDriverAdapter(connection: connection, pluginDriver: AnsweringDriver(state))
+        DatabaseManager.shared.injectSession(ConnectionSession(connection: connection, driver: driver), for: connection.id)
+        return connection
     }
 
     // MARK: - SQL extraction
@@ -186,11 +196,66 @@ struct ExtractTableNameTests {
         #expect(coordinator.extractTableName(from: "SELECT data #>> '{name}' FROM users WHERE id = 1") == "users")
     }
 
-    @Test("A MySQL hash comment does not hide the table")
+    @Test("A hash comment does not hide the table on a MySQL server, and names none before a server answered")
     func mysqlHashCommentIsTrivia() {
-        let coordinator = makeCoordinator(type: .mysql)
-        defer { coordinator.teardown() }
+        // Tests beside this one read by type alone: an unanswered connection keeps every reading open for them.
+        let unanswered = connect(nil)
+        defer { DatabaseManager.shared.removeSession(for: unanswered.id) }
+        let answered = connect(ServerLexicalFactsTests.mySQL)
+        defer { DatabaseManager.shared.removeSession(for: answered.id) }
 
-        #expect(coordinator.extractTableName(from: "SELECT * # FROM evil\nFROM users") == "users")
+        let sql = "SELECT * # FROM evil\nFROM users"
+        for (connection, table) in [(answered, "users"), (unanswered, nil)] {
+            let coordinator = makeCoordinator(for: connection)
+            defer { coordinator.teardown() }
+            #expect(coordinator.extractTableName(from: sql) == table)
+        }
+    }
+
+    @Test("Before a server answered, a comment servers read differently names no table, and any other still does", arguments: [
+        ("SELECT id, name\n--FROM orders WHERE id = 1\nFROM users", "orders", nil),
+        ("SELECT id /*! , name */ FROM users", "users", nil),
+        ("SELECT id /* a /* b */ FROM orders WHERE id = 1 -- */\nFROM users", "orders", nil),
+        ("SELECT id -- note\rFROM orders WHERE id = 1\nFROM users", nil, nil),
+        ("SELECT id -- note\r\nFROM users", "users", "users"),
+        ("SELECT id -- note\nFROM users", "users", "users"),
+        ("SELECT id --\nFROM users", "users", "users"),
+        ("SELECT * FROM users --", "users", "users"),
+        ("SELECT id /* note */ FROM users", "users", "users"),
+    ] as [(String, String?, String?)])
+    func commentsBeforeAndAfterAnAnswer(sql: String, answeredTable: String?, unansweredTable: String?) {
+        let unanswered = connect(nil)
+        defer { DatabaseManager.shared.removeSession(for: unanswered.id) }
+        let answered = connect(ServerLexicalFactsTests.mySQL)
+        defer { DatabaseManager.shared.removeSession(for: answered.id) }
+
+        for (connection, table) in [(answered, answeredTable), (unanswered, unansweredTable)] {
+            let coordinator = makeCoordinator(for: connection)
+            defer { coordinator.teardown() }
+            #expect(coordinator.extractTableName(from: sql) == table)
+        }
+    }
+
+    @Test("Two connections of one type each read the table by their own server, and both stay editable")
+    func eachConnectionReadsByItsOwnServer() {
+        let unanswered = connect(nil)
+        defer { DatabaseManager.shared.removeSession(for: unanswered.id) }
+        let mySQL = connect(ServerLexicalFactsTests.mySQL)
+        defer { DatabaseManager.shared.removeSession(for: mySQL.id) }
+        let starRocks = connect(ServerLexicalFactsTests.starRocks)
+        defer { DatabaseManager.shared.removeSession(for: starRocks.id) }
+
+        let cases = [
+            (mySQL, "SELECT * FROM users # newest first", "users"),
+            (mySQL, "SELECT a --b FROM orders WHERE 1\nFROM users", "orders"),
+            (starRocks, "SELECT a --b FROM orders WHERE 1\nFROM users", "users"),
+        ]
+        for (connection, sql, table) in cases {
+            let coordinator = makeCoordinator(for: connection)
+            defer { coordinator.teardown() }
+            let resolved = coordinator.resolveTableEditability(tab: QueryTab(query: sql, tabType: .query), sql: sql)
+            #expect(resolved.tableName == table)
+            #expect(resolved.isEditable)
+        }
     }
 }

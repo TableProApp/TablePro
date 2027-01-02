@@ -26,10 +26,11 @@ public struct SQLSessionLexicalFacts: Sendable, Hashable {
 /// decides per session and a driver did not report, a fact nobody measured, and an engine TablePro does not know at
 /// all. Execution splits with ``execution`` alone, because a statement can only be sent one way.
 ///
-/// A fact the session reported never narrows what a gate reads. It widens it when it disagrees with the curated
-/// reading, and it chooses ``execution``. Narrowing would be wrong twice over: MySQL applies a `SET sql_mode` to the
-/// rest of the same call, and its status flag after connect does not yet show a mode `init_connect` set, both
-/// measured on 8.4 and 11.8.
+/// A fact the session reported never narrows what a gate reads, except those its server decides for as long as the
+/// connection lasts, ``SQLLexicalProfile/decidedByServer``. It widens it when it disagrees with the curated reading,
+/// and it chooses ``execution``. Narrowing would be wrong twice over: MySQL applies a `SET sql_mode` to the rest of
+/// the same call, and its status flag after connect does not yet show a mode `init_connect` set, both measured on 8.4
+/// and 11.8.
 public struct SQLLexicalReadings: Sendable, Hashable {
     public let execution: SQLLexicalGrammar
 
@@ -59,7 +60,9 @@ public struct SQLLexicalReadings: Sendable, Hashable {
         declared: SQLLexicalGrammar?,
         session: SQLSessionLexicalFacts?
     ) -> SQLLexicalReadings {
-        let base = baseReadings(databaseTypeId: databaseTypeId, queryLanguage: queryLanguage, declared: declared)
+        let base = baseReadings(
+            databaseTypeId: databaseTypeId, queryLanguage: queryLanguage, declared: declared, session: session
+        )
         guard let session else { return base }
         let execution = session.applied(to: base.execution)
         return SQLLexicalReadings(execution: execution, all: base.all)
@@ -119,11 +122,13 @@ public struct SQLLexicalReadings: Sendable, Hashable {
     private static func baseReadings(
         databaseTypeId: String,
         queryLanguage: String?,
-        declared: SQLLexicalGrammar?
+        declared: SQLLexicalGrammar?,
+        session: SQLSessionLexicalFacts?
     ) -> SQLLexicalReadings {
         if let profile = SQLLexicalProfile.curated(forDatabaseTypeId: databaseTypeId)
             ?? queryLanguage.flatMap({ SQLLexicalProfile.curated(forQueryLanguage: $0) }) {
-            return SQLLexicalReadings(execution: profile.grammar, all: profile.readings)
+            let readings = profile.readings(for: session)
+            return SQLLexicalReadings(execution: readings.first ?? profile.grammar, all: readings)
         }
         if let declared {
             return .single(declared)

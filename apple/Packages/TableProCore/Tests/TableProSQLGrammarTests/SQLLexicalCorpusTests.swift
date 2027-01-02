@@ -63,7 +63,7 @@ struct SQLLexicalCorpusTests {
         Case(engine: "PostgreSQL", sql: nestedComment, executed: 2, plausible: 2, measured: "comments nest"),
         Case(engine: "DuckDB", sql: nestedComment, executed: 2, plausible: 2, measured: "comments nest"),
         Case(engine: "SQL Server", sql: nestedComment, executed: 2, plausible: 2, measured: "comments nest"),
-        Case(engine: "MySQL", sql: nestedComment, executed: 1, plausible: 1, measured: "flat, the DROP stayed"),
+        Case(engine: "MySQL", sql: nestedComment, executed: 1, plausible: 2, measured: "flat, the DROP stayed; Doris nests"),
         Case(engine: "SQLite", sql: nestedComment, executed: 1, plausible: 1, measured: "flat, the DROP stayed"),
         Case(engine: "Oracle", sql: nestedComment, executed: 1, plausible: 1, measured: "flat"),
         Case(engine: "Dameng", sql: nestedComment, executed: 1, plausible: 1, measured: "flat"),
@@ -113,7 +113,7 @@ struct SQLLexicalCorpusTests {
 
         Case(engine: "PostgreSQL", sql: carriageReturn, executed: 2, plausible: 2, measured: "CR ends --"),
         Case(engine: "SQL Server", sql: carriageReturn, executed: 2, plausible: 2, measured: "CR ends --"),
-        Case(engine: "MySQL", sql: carriageReturn, executed: 1, plausible: 1, measured: "only LF ends --"),
+        Case(engine: "MySQL", sql: carriageReturn, executed: 1, plausible: 2, measured: "only LF ends --, CR too on OceanBase"),
         Case(engine: "SQLite", sql: carriageReturn, executed: 1, plausible: 1, measured: "only LF ends --"),
 
         Case(engine: "MySQL", sql: tightDashes, executed: 2, plausible: 2, measured: "--x is arithmetic"),

@@ -45,7 +45,7 @@ enum SelectSourceTableParser {
     /// - Parameters:
     ///   - dialect: decides whether `MINUS` is a set operator, which is grammar and not lexing.
     ///   - readings: where strings, comments and identifiers end. The parse reads the execution grammar and gives up
-    ///     wherever the plausible readings disagree about whether `#` or `//` starts a comment.
+    ///     at a comment the plausible readings disagree about.
     static func singleSourceTable(in sql: String, dialect: SqlDialect, readings: SQLLexicalReadings) -> SourceTable? {
         var cursor = Cursor(sql, dialect: dialect, readings: readings)
         guard cursor.consumeKeyword("SELECT") else { return nil }
@@ -81,6 +81,10 @@ enum SelectSourceTableParser {
         private let grammar: SQLLexicalGrammar
         private let hashCommentsAreAmbiguous: Bool
         private let slashCommentsAreAmbiguous: Bool
+        private let dashCommentsAreAmbiguous: Bool
+        private let executableCommentsAreAmbiguous: Bool
+        private let nestedCommentsAreAmbiguous: Bool
+        private let carriageReturnsAreAmbiguous: Bool
         private var index = 0
         private(set) var didAbortLexing = false
 
@@ -92,6 +96,10 @@ enum SelectSourceTableParser {
             grammar = readings.execution
             hashCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .hashLineComments)
             slashCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .doubleSlashLineComments)
+            dashCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .dashCommentsNeedWhitespace)
+            executableCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .executableComments)
+            nestedCommentsAreAmbiguous = Self.readingsDisagree(readings, on: .nestedBlockComments)
+            carriageReturnsAreAmbiguous = Self.readingsDisagree(readings, on: .carriageReturnEndsLineComments)
         }
 
         private static func readingsDisagree(_ readings: SQLLexicalReadings, on fact: SQLLexicalGrammar) -> Bool {
@@ -131,7 +139,7 @@ enum SelectSourceTableParser {
                     index += 1
                     continue
                 }
-                guard !startsAmbiguousLineComment(at: index),
+                guard !startsAmbiguousComment(at: index),
                       let span = SQLNonCodeSpan.span(at: index, in: text, grammar: grammar), span.kind.isComment
                 else {
                     return
@@ -233,7 +241,7 @@ enum SelectSourceTableParser {
                 case 0x3B:
                     return false
                 default:
-                    if startsAmbiguousLineComment(at: index) || closesUnreadDollarBody(at: index) {
+                    if startsAmbiguousComment(at: index) || closesUnreadDollarBody(at: index) {
                         didAbortLexing = true
                         return false
                     }
@@ -252,13 +260,49 @@ enum SelectSourceTableParser {
             }
         }
 
-        /// A `#` or `//` the plausible readings disagree about. Reading it as a comment where the
-        /// engine reads an operator, or the other way round, hides the real `FROM`, so the parse
-        /// gives up instead of guessing. `#` is a comment on MySQL and an operator on PostgreSQL.
-        private func startsAmbiguousLineComment(at position: Int) -> Bool {
-            let ch = units[position]
-            if ch == 0x23 { return hashCommentsAreAmbiguous }
-            return ch == 0x2F && unit(at: position + 1) == 0x2F && slashCommentsAreAmbiguous
+        // Reading a comment where the engine reads code, or the other way round, hides the real `FROM`, so the parse
+        // gives up. `#` is a comment on MySQL and an operator on PostgreSQL.
+        private func startsAmbiguousComment(at position: Int) -> Bool {
+            switch units[position] {
+            case 0x23:
+                return hashCommentsAreAmbiguous || lineCommentEndsAmbiguously(at: position)
+            case 0x2D where unit(at: position + 1) == 0x2D:
+                return dashCommentsAreAmbiguous
+                    && !SqlLexer.startsDashComment(text, at: position, length: length, needsWhitespace: true)
+                    || lineCommentEndsAmbiguously(at: position)
+            case 0x2F where unit(at: position + 1) == 0x2F:
+                return slashCommentsAreAmbiguous || lineCommentEndsAmbiguously(at: position)
+            case 0x2F where unit(at: position + 1) == 0x2A:
+                return executableCommentsAreAmbiguous
+                    && SqlLexer.executableCommentOpenerLength(text, at: position, length: length) != nil
+                    || nestedCommentsAreAmbiguous && blockCommentHoldsAnother(at: position)
+            default:
+                return false
+            }
+        }
+
+        private func lineCommentEndsAmbiguously(at position: Int) -> Bool {
+            guard carriageReturnsAreAmbiguous,
+                  SQLNonCodeSpan.span(at: position, in: text, grammar: grammar)?.kind == .lineComment
+            else {
+                return false
+            }
+            var cursor = position
+            while let ch = unit(at: cursor), ch != 0x0A {
+                if ch == 0x0D, let next = unit(at: cursor + 1), next != 0x0A { return true }
+                cursor += 1
+            }
+            return false
+        }
+
+        private func blockCommentHoldsAnother(at position: Int) -> Bool {
+            var cursor = position + 2
+            while let ch = unit(at: cursor), let next = unit(at: cursor + 1) {
+                if ch == 0x2A, next == 0x2F { return false }
+                if ch == 0x2F, next == 0x2A { return true }
+                cursor += 1
+            }
+            return false
         }
 
         /// A tagged dollar body that closes, on a grammar with no dollar quotes: the text cannot be
@@ -289,7 +333,7 @@ enum SelectSourceTableParser {
             while true {
                 skipTrivia()
                 guard index < length, units[index] != 0x3B else { return false }
-                if startsAmbiguousLineComment(at: index) || closesUnreadDollarBody(at: index) { return true }
+                if startsAmbiguousComment(at: index) || closesUnreadDollarBody(at: index) { return true }
                 if units[index] == 0x28 {
                     index += 1
                     if let word = peekWord(), SelectSourceTableParser.subqueryOpeners.contains(word.uppercased()) { return true }
