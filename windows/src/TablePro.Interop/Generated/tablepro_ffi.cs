@@ -10014,7 +10014,7 @@ static class _UniFFILib {
     [DllImport("tablepro_ffi", CallingConvention = CallingConvention.Cdecl)]
     public static extern
 #endif
-     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_settle_conflict(ulong @ptr,sbyte @takeTheSaved,ref UniffiRustCallStatus _uniffi_out_err
+     RustBuffer uniffi_tablepro_ffi_fn_method_vaultlivequery_settle_conflict(ulong @ptr,RustBuffer @shown,sbyte @takeTheSaved,ref UniffiRustCallStatus _uniffi_out_err
     );
 
     #if NET8_0_OR_GREATER
@@ -27174,8 +27174,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_vaultlivequery_settle_conflict();
-            if (checksum != 28761) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_settle_conflict` checksum `28761`, library returned `{checksum}`");
+            if (checksum != 50060) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_vaultlivequery_settle_conflict` checksum `50060`, library returned `{checksum}`");
             }
         }
         {
@@ -47777,7 +47777,7 @@ internal interface IVaultLiveQuery {
     Task SavedChanged();
     void Saves(string @text);
     void Selected(LiveSelectionInfo[] @selections);
-    LiveEditInfo[] SettleConflict(bool @takeTheSaved);
+    LiveEditInfo[]? SettleConflict(string @shown, bool @takeTheSaved);
     LiveStateInfo State();
     LiveTakenInfo Take(LiveRangeInfo? @word);
     LiveEditInfo[]? Undo();
@@ -48002,10 +48002,10 @@ internal class VaultLiveQuery : IVaultLiveQuery, IDisposable {
     
     
     
-    public LiveEditInfo[] SettleConflict(bool @takeTheSaved) {
-        return CallWithPointer(thisPtr => FfiConverterSequenceTypeLiveEditInfo.INSTANCE.Lift(
+    public LiveEditInfo[]? SettleConflict(string @shown, bool @takeTheSaved) {
+        return CallWithPointer(thisPtr => FfiConverterOptionalSequenceTypeLiveEditInfo.INSTANCE.Lift(
     _UniffiHelpers.RustCall( (ref UniffiRustCallStatus _status) =>
-    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_settle_conflict(thisPtr, FfiConverterBoolean.INSTANCE.Lower(@takeTheSaved), ref _status)
+    _UniFFILib.uniffi_tablepro_ffi_fn_method_vaultlivequery_settle_conflict(thisPtr, FfiConverterString.INSTANCE.Lower(@shown), FfiConverterBoolean.INSTANCE.Lower(@takeTheSaved), ref _status)
 )));
     }
     
