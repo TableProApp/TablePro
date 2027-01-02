@@ -292,6 +292,8 @@ open class TextView: NSView, NSTextContent {
 
     public internal(set) var editorUndoManager: CEUndoManager?
 
+    var mergedEditDepth = 0
+
     @objc open dynamic var allowsUndo: Bool
 
     var scrollView: NSScrollView? {

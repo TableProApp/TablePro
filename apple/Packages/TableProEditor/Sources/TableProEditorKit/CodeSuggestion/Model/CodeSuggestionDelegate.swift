@@ -5,6 +5,8 @@
 //  Created by Abe Malla on 12/26/24.
 //
 
+import TableProTextEngine
+
 @MainActor
 public protocol CodeSuggestionDelegate: AnyObject {
     func completionTriggerCharacters() -> Set<String>
@@ -29,6 +31,10 @@ public protocol CodeSuggestionDelegate: AnyObject {
     // keeps them and asks for the full answer behind them.
     func completionNeedsFreshItems(textView: TextViewController, cursorPosition: CursorPosition) -> Bool
 
+    // Optional. Someone else's edits are about to go in. True when none of them touches the word being completed and the
+    // delegate has moved its positions along; otherwise the window closes.
+    func completionTextWillShift(textView: TextViewController, by shift: PositionShift) -> Bool
+
     // Optional
     func completionWindowDidShow(textView: TextViewController, itemCount: Int)
 
@@ -48,6 +54,7 @@ public extension CodeSuggestionDelegate {
     func completionTriggerCharacters() -> Set<String> { [] }
     func completionRequestDidBegin(textView: TextViewController) { }
     func completionNeedsFreshItems(textView: TextViewController, cursorPosition: CursorPosition) -> Bool { false }
+    func completionTextWillShift(textView: TextViewController, by shift: PositionShift) -> Bool { false }
     func completionWindowDidShow(textView: TextViewController, itemCount: Int) { }
     func completionWindowDidClose() { }
     func completionWindowDidSelect(item: CodeSuggestionEntry) { }

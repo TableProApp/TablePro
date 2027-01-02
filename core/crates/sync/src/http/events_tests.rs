@@ -50,7 +50,7 @@ async fn transport(api: &str, http: reqwest::Client) -> (HttpTransport, Arc<Acco
 async fn refused(answer: String) -> (Option<NoStream>, Arc<Account>) {
     let (api, _heads) = server(move |_, mut stream| drop(stream.write_all(answer.as_bytes())));
     let (transport, account) = transport(&api, reqwest::Client::new()).await;
-    (transport.events(SOON).await.err(), account)
+    (transport.events(SOON, None).await.err(), account)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -71,7 +71,7 @@ async fn a_stream_reads_its_events_however_the_network_cuts_them_and_skips_what_
     });
     let (transport, _) = transport(&api, reqwest::Client::new()).await;
 
-    let mut stream = transport.events(SOON).await.expect("a stream");
+    let mut stream = transport.events(SOON, None).await.expect("a stream");
     let mut events = Vec::new();
     while let Some(event) = stream.next().await {
         events.push(event);
@@ -111,7 +111,7 @@ async fn a_stream_with_no_first_comment_in_time_is_held_back() {
         });
         let (transport, _) = transport(&api, reqwest::Client::new()).await;
 
-        let none = transport.events(Duration::from_millis(200)).await.err();
+        let none = transport.events(Duration::from_millis(200), None).await.err();
         drop(hold);
 
         assert_eq!(none, Some(NoStream::HeldBack), "{sent:?}");
@@ -152,7 +152,7 @@ async fn a_refused_token_is_refreshed_once_for_a_stream() {
     });
     let (transport, account) = transport(&api, reqwest::Client::new()).await;
 
-    let opened = transport.events(SOON).await.is_ok();
+    let opened = transport.events(SOON, None).await.is_ok();
 
     assert!(opened);
     assert_eq!(account.rejected.load(Ordering::SeqCst), 1);
@@ -179,7 +179,7 @@ async fn a_stream_outlives_the_client_s_timeout() {
         .expect("a client");
     let (transport, _) = transport(&api, http).await;
 
-    let mut stream = transport.events(SOON).await.expect("a stream");
+    let mut stream = transport.events(SOON, None).await.expect("a stream");
 
     assert_eq!(stream.next().await, Some(ServerEvent::Changed(ScopeName::Personal)));
 }
@@ -196,7 +196,7 @@ async fn a_dropped_stream_ends_its_connection() {
     });
     let (transport, _) = transport(&api, reqwest::Client::new()).await;
 
-    drop(transport.events(SOON).await.expect("a stream"));
+    drop(transport.events(SOON, None).await.expect("a stream"));
 
     assert!(ended.recv_timeout(SOON).expect("the connection's end"));
 }
@@ -205,9 +205,9 @@ async fn a_dropped_stream_ends_its_connection() {
 fn a_line_or_an_event_without_an_end_is_not_kept() {
     let mut ready = VecDeque::new();
 
-    let mut endless = Lines::default();
+    let mut endless = Lines::up_to(LINE_BYTES);
     let line = (0..5).find(|_| endless.take(&[b'a'; 1024], &mut ready).is_err());
-    let mut repeated = Lines::default();
+    let mut repeated = Lines::up_to(LINE_BYTES);
     let data = (0..5).find(|_| {
         repeated
             .take(format!("data: {}\n", "a".repeat(1024)).as_bytes(), &mut ready)
@@ -216,4 +216,57 @@ fn a_line_or_an_event_without_an_end_is_not_kept() {
 
     assert_eq!((line, data), (Some(4), Some(3)));
     assert!(ready.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_stream_that_follows_queries_signs_with_the_server_s_nonce_and_reads_a_batch_longer_than_a_poll_s_line() {
+    const NONCE: &str = "HTTP/1.1 401 Unauthorized\r\nwww-authenticate: DPoP error=\"use_dpop_nonce\"\r\ndpop-nonce: n-1\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+    let ct = "A".repeat((4 * (16 * 1024 + 16_usize)).div_ceil(3));
+    let data = format!(
+        r#"{{"scope":"{TEAM}","record_id":"a b","log":"{log}","number":1,"batch":{{"number":1,"account":"acct_01k8d6wk00f8xsr79e7x052rkk","session":"{log}","count":1,"after":0,"mark":false,"fields":{{"suite":"tp1","kv":1,"nonce":"AAAAAAAAAAAAAAAA","ct":"{ct}"}}}}}}"#,
+        log = uuid::Uuid::from_u128(3),
+    );
+    let (api, heads) = server(move |index, mut stream| {
+        let answer = if index == 0 {
+            NONCE.to_owned()
+        } else {
+            format!("{HEAD}: ok\n\nevent: batch\ndata: {data}\n\n")
+        };
+        drop(stream.write_all(answer.as_bytes()));
+    });
+    let (transport, account) = transport(&api, reqwest::Client::new()).await;
+    let Ok(ScopeName::Team(vault)) = ScopeName::parse(TEAM) else {
+        panic!("a team");
+    };
+    let follow = Follow {
+        queries: vec![crate::live::QueryPlace {
+            vault,
+            record_id: "a b".to_owned(),
+        }],
+        proof: super::super::tests::key(),
+    };
+
+    let mut stream = transport.events(SOON, Some(follow)).await.expect("a stream");
+
+    let Some(ServerEvent::Live(event)) = stream.next().await else {
+        panic!("a live event");
+    };
+    assert_eq!(event.query.record_id, "a b");
+    assert!(matches!(event.news, crate::live::LiveNews::Batch(batch) if batch.sealed.ct.len() > LINE_BYTES));
+    assert_eq!(account.rejected.load(Ordering::SeqCst), 0);
+    let (first, second) = (heads.recv().unwrap(), heads.recv().unwrap());
+    for head in [&first, &second] {
+        assert!(
+            head.starts_with(&format!(
+                "get /v2/sync/events?follow={TEAM}%2flibrary_query%2fa+b http/1.1\r\n"
+            )),
+            "{head}"
+        );
+        assert!(head.contains("\r\ndpop: "), "{head}");
+    }
+    let proof = |head: &str| head.lines().find(|line| line.starts_with("dpop: ")).map(str::to_owned);
+    assert!(
+        proof(&first).unwrap().len() < proof(&second).unwrap().len(),
+        "the second has the nonce"
+    );
 }

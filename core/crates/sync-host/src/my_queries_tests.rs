@@ -45,6 +45,9 @@ use crate::engines::ServiceLink;
 use crate::service::SyncHost;
 use crate::team_library::TeamLibraryHost;
 
+#[path = "live_tests.rs"]
+mod live_tests;
+
 const API: &str = "https://sync.example.com/v2";
 const ORIGIN: &str = "https://sync.example.com";
 const ICLOUD: &str = "_user";

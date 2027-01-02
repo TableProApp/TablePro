@@ -4598,6 +4598,46 @@
     "“%@” Was Put Back" : {
 
     },
+    "“%@” Was Saved Outside This Session" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %@ » a été enregistré en dehors de cette session"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”이(가) 이 세션 밖에서 저장됨"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” Bu Oturumun Dışında Kaydedildi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” đã được lưu bên ngoài phiên này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”已在此会话之外保存"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」已在這個工作階段之外儲存"
+          }
+        }
+      }
+    },
     "“%@” wasn't moved" : {
 
     },
@@ -6823,6 +6863,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@（已隱藏）"
+          }
+        }
+      }
+    },
+    "%@ (My Text)" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (mon texte)"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (내 텍스트)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (Metnim)"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (văn bản của tôi)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（我的文本）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（我的文字）"
           }
         }
       }
@@ -12609,6 +12689,46 @@
         }
       }
     },
+    "%@ is here" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ est ici"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 님이 있습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ burada"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đang ở đây"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 在这里"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 在這裡"
+          }
+        }
+      }
+    },
     "%@ is invalid after a failed or cancelled concurrent build. Queries never use it, but every write still updates it." : {
       "localizations" : {
         "fr" : {
@@ -14495,6 +14615,46 @@
         }
       }
     },
+    "%@ joined" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a rejoint la session"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 님이 참여함"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ katıldı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đã tham gia"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已加入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已加入"
+          }
+        }
+      }
+    },
     "%@ keeps the last 10 versions of each item, for everyone in it. Saved passwords aren't kept, but one typed into a query, a URL or a startup command is." : {
 
     },
@@ -14534,6 +14694,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TablePro 寫入 %@ 時，該檔案不斷變更。請再試一次。"
+          }
+        }
+      }
+    },
+    "%@ left" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a quitté la session"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 님이 나감"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ayrıldı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ đã rời đi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已离开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 已離開"
           }
         }
       }
@@ -21933,6 +22133,46 @@
         }
       }
     },
+    "%1$@ and %2$@ are here" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ et %2$@ sont ici"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 님과 %2$@ 님이 있습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ve %2$@ burada"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ và %2$@ đang ở đây"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 和 %2$@ 在这里"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 和 %2$@ 在這裡"
+          }
+        }
+      }
+    },
     "%1$@ and %2$@ do not share a type system, so the structure below was rewritten. Check it before copying." : {
       "localizations" : {
         "fr" : {
@@ -22011,6 +22251,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 和另外 %2$lld 項"
+          }
+        }
+      }
+    },
+    "%1$@ and %2$lld others are here" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ et %2$lld autres personnes sont ici"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 님 외 %2$lld명이 있습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ ve %2$lld kişi daha burada"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ và %2$lld người khác đang ở đây"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 和另外 %2$lld 人在这里"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 和其他 %2$lld 人在這裡"
           }
         }
       }
@@ -105218,6 +105498,46 @@
         }
       }
     },
+    "Check This Text Before You Run It" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez ce texte avant de l’exécuter"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행하기 전에 이 텍스트 확인"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalıştırmadan Önce Bu Metni Kontrol Edin"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiểm tra văn bản này trước khi chạy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "运行前请检查此文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "執行前請檢查這段文字"
+          }
+        }
+      }
+    },
     "Check your internet connection, then try again. Installed plugins keep working." : {
       "localizations" : {
         "fr" : {
@@ -143848,6 +144168,46 @@
     "Couldn't Discard the Changes" : {
 
     },
+    "Couldn't Discard the Text" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible d’abandonner le texte"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트를 폐기할 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin Atılamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể hủy bỏ văn bản"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法丢弃文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法捨棄文字"
+          }
+        }
+      }
+    },
     "Couldn't Discard Your Changes" : {
 
     },
@@ -150855,6 +151215,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法啟動"
+          }
+        }
+      }
+    },
+    "Couldn't Start Editing Together" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de commencer la modification à plusieurs"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 편집을 시작할 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birlikte Düzenleme Başlatılamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không thể bắt đầu cùng chỉnh sửa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法开始共同编辑"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法開始共同編輯"
           }
         }
       }
@@ -172329,6 +172729,46 @@
         }
       }
     },
+    "Discard This Text?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner ce texte ?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 텍스트를 폐기하시겠습니까?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Metin Atılsın mı?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hủy bỏ văn bản này?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要丢弃此文本吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要捨棄這段文字嗎？"
+          }
+        }
+      }
+    },
     "Discard Unsaved Changes?" : {
       "localizations" : {
         "fr" : {
@@ -172373,7 +172813,44 @@
 
     },
     "Discard…" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "폐기…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hủy bỏ…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丢弃…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "捨棄…"
+          }
+        }
+      }
     },
     "Disconnect" : {
       "localizations" : {
@@ -183321,6 +183798,46 @@
         }
       }
     },
+    "Edit Together" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modifier à plusieurs"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 편집"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birlikte Düzenle"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cùng chỉnh sửa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同编辑"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同編輯"
+          }
+        }
+      }
+    },
     "Edit Trigger" : {
       "localizations" : {
         "fr" : {
@@ -183959,6 +184476,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在編輯已傳送的訊息"
+          }
+        }
+      }
+    },
+    "Editing Together Stopped" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La modification à plusieurs s’est arrêtée"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 편집이 중지됨"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birlikte Düzenleme Durdu"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã dừng cùng chỉnh sửa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同编辑已停止"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同編輯已停止"
+          }
+        }
+      }
+    },
+    "Editing together stopped." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La modification à plusieurs s’est arrêtée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 편집이 중지되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birlikte düzenleme durdu."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã dừng cùng chỉnh sửa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同编辑已停止。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同編輯已停止。"
           }
         }
       }
@@ -185230,6 +185827,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "etcd 指令是空的"
+          }
+        }
+      }
+    },
+    "Empty query" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requête vide"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "빈 쿼리"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boş sorgu"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn trống"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空查询"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空白查詢"
           }
         }
       }
@@ -195216,6 +195853,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "團隊中的每個人都會看到主機、連接埠、使用者、資料庫、SSH 與隧道設定。再次發佈會更新團隊的副本。你的團隊不同步密碼，因此不包含密碼。"
+          }
+        }
+      }
+    },
+    "Everyone who has this query open goes on from the text in their tab. If nobody has, editing together starts again from the saved query, and what wasn't saved is lost." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toutes les personnes qui ont cette requête ouverte continuent avec le texte de leur onglet. Si personne ne l’a ouverte, la modification à plusieurs repart de la requête enregistrée, et ce qui n’a pas été enregistré est perdu."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 쿼리를 열어 둔 모든 사람은 자신의 탭에 있는 텍스트에서 계속합니다. 아무도 열어 두지 않았다면 저장된 쿼리에서 함께 편집을 다시 시작하며, 저장하지 않은 내용은 사라집니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sorguyu açık tutan herkes kendi sekmesindeki metinden devam eder. Kimsede açık değilse birlikte düzenleme kayıtlı sorgudan yeniden başlar ve kaydedilmemiş olanlar kaybolur."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mọi người đang mở truy vấn này sẽ tiếp tục từ văn bản trong tab của họ. Nếu không ai đang mở, việc cùng chỉnh sửa bắt đầu lại từ truy vấn đã lưu, và những gì chưa lưu sẽ mất."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有打开了此查询的人都会从各自标签页中的文本继续。如果没有人打开它，共同编辑将从已保存的查询重新开始，未保存的内容会丢失。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有開啟這個查詢的人都會從各自分頁中的文字繼續。如果沒有人開啟，共同編輯會從已儲存的查詢重新開始，未儲存的內容將會遺失。"
           }
         }
       }
@@ -218097,6 +218774,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "前往 %1$@ %2$@"
+          }
+        }
+      }
+    },
+    "Go to Cursor of %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aller au curseur de %@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 님의 커서로 이동"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şu Kişinin İmlecine Git: %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đi đến con trỏ của %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往 %@ 的光标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往 %@ 的游標"
           }
         }
       }
@@ -241467,6 +242184,46 @@
     "It comes back to %@ for everyone in it." : {
 
     },
+    "It comes from the server, and nobody who has it is here. Read it before you run it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il vient du serveur, et aucune des personnes qui l’ont n’est ici. Lisez-le avant de l’exécuter."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버에서 온 텍스트이며, 이 텍스트를 가진 사람이 지금 여기에 없습니다. 실행하기 전에 읽어 보십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucudan geliyor ve ona sahip olan kimse burada değil. Çalıştırmadan önce okuyun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Văn bản này đến từ máy chủ, và không ai có nó đang ở đây. Hãy đọc trước khi chạy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它来自服务器，而拥有它的人都不在这里。请在运行前阅读。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它來自伺服器，而擁有它的人都不在這裡。請在執行前閱讀。"
+          }
+        }
+      }
+    },
     "It expired on %@. Create a new one in your account and import it." : {
       "localizations" : {
         "fr" : {
@@ -241942,6 +242699,46 @@
     },
     "It replaces the one in %@ for everyone in it. The one there now stays in the history." : {
 
+    },
+    "It runs as it was when you chose Run." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elle s’exécute telle qu’elle était quand vous avez choisi Exécuter."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "실행을 선택했을 때의 내용 그대로 실행됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalıştır'ı seçtiğiniz andaki haliyle çalışır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Câu lệnh chạy đúng như lúc bạn chọn Chạy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它会按你选择“运行”时的内容运行。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它會以你選擇「執行」時的內容執行。"
+          }
+        }
+      }
     },
     "It runs on its own connection, so it can wait until you commit or roll back the open transaction." : {
       "localizations" : {
@@ -244132,6 +244929,46 @@
         }
       }
     },
+    "Join Again" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rejoindre à nouveau"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다시 참여"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeniden Katıl"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tham gia lại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加入"
+          }
+        }
+      }
+    },
     "Join condition" : {
       "localizations" : {
         "fr" : {
@@ -244208,6 +245045,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "JOIN 條件："
+          }
+        }
+      }
+    },
+    "Joining…" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion à la session…"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "참여 중…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Katılınıyor…"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang tham gia…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加入…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加入…"
           }
         }
       }
@@ -246236,6 +247113,46 @@
         }
       }
     },
+    "Keep the Text Here" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder le texte d’ici"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기 텍스트 유지"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buradaki Metni Koru"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giữ văn bản ở đây"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留此处的文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留這裡的文字"
+          }
+        }
+      }
+    },
     "Keep Theirs" : {
       "localizations" : {
         "fr" : {
@@ -246392,6 +247309,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清理歷史記錄時保留此計劃"
+          }
+        }
+      }
+    },
+    "Keep This Text" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder ce texte"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 텍스트 유지"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Metni Koru"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Giữ văn bản này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留此文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留這段文字"
           }
         }
       }
@@ -251668,7 +252625,44 @@
       }
     },
     "Leave" : {
-
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "나가기"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrıl"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rời đi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "离开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "離開"
+          }
+        }
+      }
     },
     "Leave “%@”?" : {
 
@@ -275181,6 +276175,46 @@
         }
       }
     },
+    "Move to My Queries" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer vers Mes requêtes"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 쿼리로 이동"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgularım'a Taşı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chuyển vào Truy vấn của tôi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到“我的查询”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移至「我的查詢」"
+          }
+        }
+      }
+    },
     "Move to Project" : {
       "localizations" : {
         "fr" : {
@@ -296405,8 +297439,88 @@
         }
       }
     },
+    "Nobody else has it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personne d’autre ne l’a."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사람에게는 없는 텍스트입니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka kimsede yok."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không ai khác có văn bản này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人都没有它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人都沒有這段文字。"
+          }
+        }
+      }
+    },
     "Nobody else has these changes, and they can't be brought back." : {
 
+    },
+    "Nobody else is here" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personne d’autre n’est ici"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사람이 없습니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Burada başka kimse yok"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Không có ai khác ở đây"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里没有其他人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡沒有其他人"
+          }
+        }
+      }
     },
     "Nobody has joined this team yet." : {
       "localizations" : {
@@ -296450,6 +297564,46 @@
     },
     "Nobody has shared a connection here yet." : {
 
+    },
+    "Nobody Here Has Confirmed This Text" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personne ici n’a confirmé ce texte"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기 있는 누구도 이 텍스트를 확인하지 않음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buradaki Hiç Kimse Bu Metni Doğrulamadı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa ai ở đây xác nhận văn bản này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这里没有人确认过此文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡沒有人確認過這段文字"
+          }
+        }
+      }
     },
     "Node Changes" : {
       "localizations" : {
@@ -301773,6 +302927,46 @@
         }
       }
     },
+    "Nothing has confirmed the text of %@ for a while. Ask before you run it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’a confirmé le texte de %@ depuis un moment. Demandez-lui avant d’exécuter la requête."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한동안 %@ 님의 텍스트가 확인되지 않았습니다. 실행하기 전에 물어보십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir süredir şu kişinin metni doğrulanmadı: %@. Çalıştırmadan önce sorun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã một lúc chưa có gì xác nhận văn bản của %@. Hãy hỏi trước khi chạy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的文本已有一段时间未得到确认。请在运行前询问对方。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 的文字已有一段時間未獲確認。請在執行前詢問對方。"
+          }
+        }
+      }
+    },
     "Nothing here matches “%@”." : {
       "localizations" : {
         "fr" : {
@@ -302252,6 +303446,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未選擇任何要套用的內容。"
+          }
+        }
+      }
+    },
+    "Nothing is sent until it can. Check the free space on this Mac." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien n’est envoyé tant que ce n’est pas possible. Vérifiez l’espace libre sur ce Mac."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관할 수 있을 때까지 아무것도 보내지 않습니다. 이 Mac의 여유 공간을 확인하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saklayabilene kadar hiçbir şey gönderilmez. Bu Mac'teki boş alanı kontrol edin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chưa có gì được gửi cho đến khi giữ được. Hãy kiểm tra dung lượng trống trên máy Mac này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在能够保留之前，不会发送任何内容。请检查此 Mac 的可用空间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在能夠保留之前，不會傳送任何內容。請檢查這台 Mac 的可用空間。"
           }
         }
       }
@@ -319948,6 +321182,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分割區異動"
+          }
+        }
+      }
+    },
+    "Part of it was written before the vault's key changed. Somebody who is no longer in the vault can have written it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une partie a été écrite avant le changement de la clé du coffre. Une personne qui n’est plus dans le coffre a pu l’écrire."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일부는 보관함의 키가 변경되기 전에 작성되었습니다. 더 이상 보관함에 없는 사람이 작성했을 수 있습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir kısmı kasanın anahtarı değişmeden önce yazıldı. Artık kasada olmayan biri yazmış olabilir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Một phần được viết trước khi khóa của kho thay đổi. Người không còn trong kho có thể đã viết phần đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其中一部分是在保险库的密钥更改之前写入的，可能出自已不在该保险库中的人。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其中一部分是在保險庫的金鑰變更之前寫入的，可能出自已不在該保險庫中的人。"
           }
         }
       }
@@ -370734,6 +372008,46 @@
         }
       }
     },
+    "Run This Text?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exécuter ce texte ?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 텍스트를 실행하시겠습니까?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Metin Çalıştırılsın mı?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chạy văn bản này?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要运行此文本吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要執行這段文字嗎？"
+          }
+        }
+      }
+    },
     "Run Two Scripts" : {
       "localizations" : {
         "fr" : {
@@ -392729,6 +394043,46 @@
         }
       }
     },
+    "Share what you type here with everyone who edits this query too" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partager ce que vous tapez ici avec toutes les personnes qui modifient aussi cette requête"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기에 입력하는 내용을 이 쿼리를 함께 편집하는 모든 사람과 공유합니다"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Burada yazdıklarınızı bu sorguyu düzenleyen herkesle paylaşın"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chia sẻ những gì bạn gõ ở đây với mọi người cũng đang chỉnh sửa truy vấn này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "与同样在编辑此查询的所有人共享你在此输入的内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "與同樣在編輯這個查詢的所有人共享你在這裡輸入的內容"
+          }
+        }
+      }
+    },
     "Share…" : {
       "localizations" : {
         "fr" : {
@@ -406557,6 +407911,86 @@
         }
       }
     },
+    "Somebody else is starting it. Try again in a moment." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une autre personne est en train de la lancer. Réessayez dans un instant."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사람이 시작하는 중입니다. 잠시 후 다시 시도하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka biri başlatıyor. Birazdan yeniden deneyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Người khác đang bắt đầu. Hãy thử lại sau giây lát."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人正在启动。请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人正在啟動。請稍後再試。"
+          }
+        }
+      }
+    },
+    "Somebody Just Changed This Statement" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelqu’un vient de modifier cette instruction"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "누군가 방금 이 구문을 변경함"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biri Bu İfadeyi Az Önce Değiştirdi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ai đó vừa thay đổi câu lệnh này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人刚刚更改了此语句"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人剛剛變更了這個陳述式"
+          }
+        }
+      }
+    },
     "Someone deleted the item at this point, and it came back later." : {
 
     },
@@ -413767,6 +415201,46 @@
         }
       }
     },
+    "Start Over With “%@”?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recréer avec « %@ » ?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”(으)로 새로 시작하시겠습니까?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” ile Baştan Başlansın mı?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tạo lại từ đầu với “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要使用“%@”重新创建吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要以「%@」重新開始嗎？"
+          }
+        }
+      }
+    },
     "Start Over…" : {
       "localizations" : {
         "fr" : {
@@ -417652,6 +419126,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "停止除錯"
+          }
+        }
+      }
+    },
+    "Stop editing together. Your text stays in this tab." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arrêter de modifier à plusieurs. Votre texte reste dans cet onglet."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 편집을 중지합니다. 텍스트는 이 탭에 남습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birlikte düzenlemeyi bırakın. Metniniz bu sekmede kalır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dừng cùng chỉnh sửa. Văn bản của bạn vẫn ở trong tab này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止共同编辑。你的文本会留在此标签页中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止共同編輯。你的文字會留在這個分頁中。"
           }
         }
       }
@@ -428244,6 +429758,46 @@
         }
       }
     },
+    "TablePro Can't Keep Unsent Changes on This Mac" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro ne peut pas conserver les modifications non envoyées sur ce Mac"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro가 보내지 않은 변경 사항을 이 Mac에 보관할 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro Gönderilmemiş Değişiklikleri Bu Mac'te Saklayamıyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro không thể giữ các thay đổi chưa gửi trên máy Mac này"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 无法在此 Mac 上保留未发送的更改"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 無法在這台 Mac 上保留未傳送的變更"
+          }
+        }
+      }
+    },
     "TablePro can’t open “%@”." : {
       "localizations" : {
         "fr" : {
@@ -428486,6 +430040,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在你於該處允許之前，TablePro 無法顯示任何通知。"
+          }
+        }
+      }
+    },
+    "TablePro Can't Tell Whether Everyone Has the Same Text" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro ne peut pas savoir si tout le monde a le même texte"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro가 모두 같은 텍스트를 가지고 있는지 알 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro Herkeste Aynı Metnin Olup Olmadığını Bilemiyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro không thể biết mọi người có cùng văn bản hay không"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 无法确定所有人的文本是否相同"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 無法確定所有人的文字是否相同"
           }
         }
       }
@@ -430734,6 +432328,46 @@
         }
       }
     },
+    "TablePro couldn't check whether all you typed while editing together has reached the others. Signing out discards the rest." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro n’a pas pu vérifier si tout ce que vous avez tapé en modifiant à plusieurs est parvenu aux autres. La déconnexion abandonne le reste."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro가 함께 편집하면서 입력한 내용이 모두 다른 사람에게 전달되었는지 확인할 수 없었습니다. 로그아웃하면 나머지는 폐기됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro, birlikte düzenlerken yazdıklarınızın tümünün diğerlerine ulaşıp ulaşmadığını kontrol edemedi. Oturumu kapatmak kalanını siler."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro không thể kiểm tra liệu mọi thứ bạn gõ khi cùng chỉnh sửa đã đến được những người khác hay chưa. Đăng xuất sẽ hủy bỏ phần còn lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 无法检查你在共同编辑时输入的所有内容是否都已送达其他人。退出登录会丢弃其余内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 無法檢查你在共同編輯時輸入的所有內容是否都已送達其他人。登出會捨棄其餘內容。"
+          }
+        }
+      }
+    },
     "TablePro couldn't check which rows in other tables reference these rows." : {
       "localizations" : {
         "fr" : {
@@ -432869,6 +434503,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "TablePro 會在自己的 PATH 和 %@ 中尋找它。共享連線無法指定它的路徑，因此請將它安裝到這些資料夾之一。"
+          }
+        }
+      }
+    },
+    "TablePro lost the connection." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro a perdu la connexion."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro의 연결이 끊어졌습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro bağlantıyı kaybetti."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro đã mất kết nối."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 已断开连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TablePro 已中斷連線。"
           }
         }
       }
@@ -436574,6 +438248,46 @@
         }
       }
     },
+    "Take the Saved Text" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prendre le texte enregistré"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 텍스트 사용"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtlı Metni Al"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lấy văn bản đã lưu"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "采用已保存的文本"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "採用已儲存的文字"
+          }
+        }
+      }
+    },
     "target" : {
       "localizations" : {
         "fr" : {
@@ -439325,6 +441039,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文字檢視器"
+          }
+        }
+      }
+    },
+    "Text you typed while editing a query together hasn't reached the others. Signing out discards it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du texte tapé en modifiant une requête à plusieurs n’est pas parvenu aux autres. La déconnexion l’abandonne."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리를 함께 편집하면서 입력한 텍스트가 다른 사람에게 전달되지 않았습니다. 로그아웃하면 폐기됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sorguyu birlikte düzenlerken yazdığınız metin diğerlerine ulaşmadı. Oturumu kapatmak onu siler."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Văn bản bạn gõ khi cùng chỉnh sửa một truy vấn chưa đến được những người khác. Đăng xuất sẽ hủy bỏ văn bản đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在共同编辑查询时输入的文本尚未送达其他人。退出登录会将其丢弃。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在共同編輯查詢時輸入的文字尚未送達其他人。登出會將其捨棄。"
           }
         }
       }
@@ -465134,6 +466888,166 @@
         }
       }
     },
+    "The Others Changed This Query While You Were Away" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les autres ont modifié cette requête en votre absence"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자리를 비운 동안 다른 사람들이 이 쿼리를 변경함"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siz Yokken Diğerleri Bu Sorguyu Değiştirdi"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những người khác đã thay đổi truy vấn này khi bạn vắng mặt"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你不在时，其他人更改了此查询"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你不在時，其他人變更了這個查詢"
+          }
+        }
+      }
+    },
+    "The others have another text. TablePro couldn't open a tab for yours, so it keeps yours and tries again the next time you join." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les autres ont un autre texte. TablePro n’a pas pu ouvrir d’onglet pour le vôtre : il le conserve et réessaiera la prochaine fois que vous rejoindrez la session."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사람들의 텍스트가 다릅니다. TablePro가 사용자의 텍스트를 위한 탭을 열 수 없어 텍스트를 보관하며, 다음에 참여할 때 다시 시도합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğerlerinde başka bir metin var. TablePro sizinki için sekme açamadı; metninizi saklıyor ve bir sonraki katılışınızda yeniden deneyecek."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những người khác có văn bản khác. TablePro không thể mở tab cho văn bản của bạn, nên vẫn giữ nó và sẽ thử lại vào lần tham gia tiếp theo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人的文本与你的不同。TablePro 无法为你的文本打开标签页，因此会保留它，并在你下次加入时重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人的文字與你的不同。TablePro 無法為你的文字開啟分頁，因此會保留它，並在你下次加入時重試。"
+          }
+        }
+      }
+    },
+    "The others have another text. What you had is in “%@”." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les autres ont un autre texte. Ce que vous aviez se trouve dans « %@ »."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사람들의 텍스트가 다릅니다. 사용자의 텍스트는 “%@”에 있습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğerlerinde başka bir metin var. Sizdeki metin “%@” içinde."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những người khác có văn bản khác. Văn bản của bạn nằm trong “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人的文本与你的不同。你原来的文本在“%@”中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人的文字與你的不同。你原本的文字在「%@」中。"
+          }
+        }
+      }
+    },
+    "The others use a newer TablePro. Update this one to join them." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les autres utilisent une version plus récente de TablePro. Mettez celle-ci à jour pour les rejoindre."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 사람들이 최신 버전의 TablePro를 사용합니다. 참여하려면 이 TablePro를 업데이트하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğerleri daha yeni bir TablePro kullanıyor. Onlara katılmak için bunu güncelleyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những người khác dùng phiên bản TablePro mới hơn. Hãy cập nhật bản này để tham gia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人使用的是更新版本的 TablePro。请更新此 TablePro 以加入他们。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他人使用較新版本的 TablePro。請更新這個 TablePro 以加入他們。"
+          }
+        }
+      }
+    },
     "The output of a command" : {
       "localizations" : {
         "fr" : {
@@ -467839,6 +469753,46 @@
         }
       }
     },
+    "The query is being edited together in another tab." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête est déjà modifiée à plusieurs dans un autre onglet."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 쿼리는 다른 탭에서 함께 편집 중입니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu başka bir sekmede birlikte düzenleniyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn đang được cùng chỉnh sửa trong tab khác."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此查询正在另一个标签页中共同编辑。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個查詢正在另一個分頁中共同編輯。"
+          }
+        }
+      }
+    },
     "The query is empty." : {
       "localizations" : {
         "fr" : {
@@ -467915,6 +469869,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查詢大於 %@，過大而無法格式化。"
+          }
+        }
+      }
+    },
+    "The query is too long to edit together." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête est trop longue pour être modifiée à plusieurs."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리가 너무 길어 함께 편집할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu birlikte düzenlemek için çok uzun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn quá dài để cùng chỉnh sửa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此查询太长，无法共同编辑。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個查詢太長，無法共同編輯。"
+          }
+        }
+      }
+    },
+    "The query isn't in the vault anymore, or you can't change it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête n’est plus dans le coffre, ou vous ne pouvez pas la modifier."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리가 더 이상 보관함에 없거나 변경할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu artık kasada değil veya onu değiştiremezsiniz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn không còn trong kho, hoặc bạn không thể thay đổi nó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此查询已不在保险库中，或者你无法更改它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個查詢已不在保險庫中，或你無法變更它。"
           }
         }
       }
@@ -468121,6 +470155,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "查詢已取消。"
+          }
+        }
+      }
+    },
+    "The query was deleted." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La requête a été supprimée."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿼리가 삭제되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorgu silindi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn đã bị xóa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此查询已被删除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個查詢已被刪除。"
           }
         }
       }
@@ -472375,6 +474449,46 @@
         }
       }
     },
+    "The saved text and the text here are different. Choose which one everyone goes on with." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le texte enregistré et le texte d’ici sont différents. Choisissez avec lequel tout le monde continue."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 텍스트와 여기 텍스트가 다릅니다. 모두가 계속 사용할 텍스트를 선택하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtlı metin ile buradaki metin farklı. Herkesin hangisiyle devam edeceğini seçin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Văn bản đã lưu và văn bản ở đây khác nhau. Hãy chọn văn bản để mọi người tiếp tục."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保存的文本与此处的文本不同。请选择所有人继续使用哪一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已儲存的文字與這裡的文字不同。請選擇所有人要繼續使用哪一個。"
+          }
+        }
+      }
+    },
     "The schema change is still running on the server (%@)." : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -474679,6 +476793,46 @@
     "The server has no version history for this." : {
 
     },
+    "The server hasn't answered yet." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur n’a pas encore répondu."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 아직 응답하지 않았습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucu henüz yanıt vermedi."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ chưa phản hồi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器尚未响应。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器尚未回應。"
+          }
+        }
+      }
+    },
     "The server is busy. Try again in a few minutes." : {
       "localizations" : {
         "fr" : {
@@ -476452,6 +478606,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "伺服器仍要求你確認是本人。請稍後再試一次。"
+          }
+        }
+      }
+    },
+    "The server turned down what you typed last. The others don't see it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le serveur a refusé ce que vous avez tapé en dernier. Les autres ne le voient pas."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "서버가 마지막으로 입력한 내용을 거부했습니다. 다른 사람에게는 보이지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunucu son yazdıklarınızı reddetti. Diğerleri bunları görmüyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy chủ đã từ chối những gì bạn gõ gần nhất. Những người khác không thấy nội dung đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器拒绝了你最后输入的内容。其他人看不到它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "伺服器拒絕了你最後輸入的內容。其他人看不到。"
           }
         }
       }
@@ -484541,6 +486735,46 @@
         }
       }
     },
+    "The text here and the text of the others are no longer the same. Compare them before you join again." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le texte d’ici et celui des autres ne sont plus identiques. Comparez-les avant de rejoindre à nouveau la session."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기 텍스트와 다른 사람들의 텍스트가 더 이상 같지 않습니다. 다시 참여하기 전에 비교하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buradaki metin ile diğerlerinin metni artık aynı değil. Yeniden katılmadan önce karşılaştırın."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Văn bản ở đây và văn bản của những người khác không còn giống nhau. Hãy so sánh trước khi tham gia lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此处的文本与其他人的文本已不再相同。请在重新加入前进行比较。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這裡的文字與其他人的文字已不再相同。請在重新加入前進行比較。"
+          }
+        }
+      }
+    },
     "The text holds a line break or a control character, so the program may run it as soon as it arrives." : {
       "localizations" : {
         "fr" : {
@@ -484699,6 +486933,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "文字並非有效的 JSON。仍要儲存嗎？"
+          }
+        }
+      }
+    },
+    "The text is still here." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le texte est toujours ici."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트는 여기에 그대로 있습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metin hâlâ burada."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Văn bản vẫn còn ở đây."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文本仍在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字仍在這裡。"
           }
         }
       }
@@ -487912,6 +490186,46 @@
     "The vault already has it like this." : {
 
     },
+    "The vault doesn't take changes right now." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le coffre n’accepte aucune modification pour le moment."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금은 보관함에서 변경 사항을 받지 않습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasa şu anda değişiklik kabul etmiyor."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiện kho không nhận thay đổi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保险库目前不接受更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保險庫目前不接受變更。"
+          }
+        }
+      }
+    },
     "The vault goes from the devices of %1$@ once those sync. Until the vault's key has changed, they may still be able to read what's new in it. They stay in “%2$@”. What they already read or copied can't be taken back, so change the passwords they could see: this page lists them next." : {
 
     },
@@ -487929,6 +490243,46 @@
     },
     "The vault's connections, queries and saved passwords go from your lists, and from your other devices once those sync. You stay in “%@”, and your own connections and queries stay." : {
 
+    },
+    "The vault's key changed while you were typing." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La clé du coffre a changé pendant que vous tapiez."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력하는 동안 보관함의 키가 변경되었습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siz yazarken kasanın anahtarı değişti."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Khóa của kho đã thay đổi khi bạn đang gõ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你输入时，保险库的密钥已更改。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在你輸入時，保險庫的金鑰已變更。"
+          }
+        }
+      }
     },
     "The vault's key was started over." : {
 
@@ -502783,6 +505137,46 @@
         }
       }
     },
+    "This is the saved text. Taking it changes the text here for everyone. The text here stays the one you edit if you keep it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voici le texte enregistré. Si vous le prenez, le texte d’ici change pour tout le monde. Si vous gardez le texte d’ici, c’est celui que vous continuez à modifier."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저장된 텍스트입니다. 이 텍스트를 사용하면 여기 텍스트가 모두에게 바뀝니다. 여기 텍스트를 유지하면 그 텍스트를 계속 편집합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu, kayıtlı metindir. Onu alırsanız buradaki metin herkes için değişir. Buradaki metni korursanız onu düzenlemeyi sürdürürsünüz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đây là văn bản đã lưu. Nếu lấy nó, văn bản ở đây sẽ thay đổi với mọi người. Nếu giữ văn bản ở đây, bạn tiếp tục chỉnh sửa văn bản đó."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这是已保存的文本。采用它会为所有人更改此处的文本。如果保留此处的文本，你将继续编辑它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這是已儲存的文字。採用它會為所有人變更這裡的文字。如果保留這裡的文字，你會繼續編輯它。"
+          }
+        }
+      }
+    },
     "This is the team's first vault. Roles in it are the ones in the team, and it can't be deleted." : {
 
     },
@@ -504116,6 +506510,86 @@
     "This Mac can't open the team's copy of an item you changed. Ask a teammate to change that item and save it." : {
 
     },
+    "This Mac can't read the shared text. Ask somebody who can manage the vault to start over." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac ne peut pas lire le texte partagé. Demandez à une personne qui peut gérer le coffre de le recréer."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 공유된 텍스트를 읽을 수 없습니다. 보관함을 관리할 수 있는 사람에게 새로 시작해 달라고 요청하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac paylaşılan metni okuyamıyor. Kasayı yönetebilen birinden baştan başlamasını isteyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy Mac này không thể đọc văn bản dùng chung. Hãy nhờ người có thể quản lý kho tạo lại từ đầu."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 无法读取共享文本。请让可以管理保险库的人重新创建。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 無法讀取共享文字。請讓可以管理保險庫的人重新開始。"
+          }
+        }
+      }
+    },
+    "This Mac can't read the shared text. With Start Over, everyone who has the query open goes on from the text in their tab." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac ne peut pas lire le texte partagé. Avec Recréer, toutes les personnes qui ont la requête ouverte continuent avec le texte de leur onglet."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에서 공유된 텍스트를 읽을 수 없습니다. 새로 시작을 선택하면 쿼리를 열어 둔 모든 사람이 자신의 탭에 있는 텍스트에서 계속합니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac paylaşılan metni okuyamıyor. Baştan Başla ile sorguyu açık tutan herkes kendi sekmesindeki metinden devam eder."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy Mac này không thể đọc văn bản dùng chung. Với Tạo lại từ đầu, mọi người đang mở truy vấn sẽ tiếp tục từ văn bản trong tab của họ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 无法读取共享文本。选择“重新创建”后，所有打开了此查询的人都会从各自标签页中的文本继续。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 無法讀取共享文字。選擇「重新開始」後，所有開啟這個查詢的人都會從各自分頁中的文字繼續。"
+          }
+        }
+      }
+    },
     "This Mac can't remove “%@”" : {
       "localizations" : {
         "fr" : {
@@ -504496,6 +506970,46 @@
     },
     "This Mac doesn't have the key of “%1$@”. If %2$@ is the last person who has it, everything in the vault is lost for everyone: its connections, queries and saved passwords. Nobody can bring it back." : {
 
+    },
+    "This Mac doesn't have the vault's key yet." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce Mac n’a pas encore la clé du coffre."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Mac에는 아직 보관함의 키가 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac'te henüz kasanın anahtarı yok."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Máy Mac này chưa có khóa của kho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 还没有保险库的密钥。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這台 Mac 還沒有保險庫的金鑰。"
+          }
+        }
+      }
     },
     "This Mac doesn't use the key of “%@”, because nobody whose keys it can check stands behind it." : {
 
@@ -507761,6 +510275,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此查詢包含看似個人資料的內容（%@）。開啟「隱藏 SQL」以保持查詢私密。"
+          }
+        }
+      }
+    },
+    "This Query Is Too Long to Edit Together" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette requête est trop longue pour être modifiée à plusieurs"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 쿼리는 너무 길어 함께 편집할 수 없음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Sorgu Birlikte Düzenlemek İçin Çok Uzun"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Truy vấn này quá dài để cùng chỉnh sửa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此查询太长，无法共同编辑"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個查詢太長，無法共同編輯"
           }
         }
       }
@@ -517221,6 +519775,46 @@
         }
       }
     },
+    "Too many people are editing this query. Try again later." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop de personnes modifient cette requête. Réessayez plus tard."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "너무 많은 사람이 이 쿼리를 편집하고 있습니다. 나중에 다시 시도하십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu sorguyu çok fazla kişi düzenliyor. Daha sonra yeniden deneyin."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quá nhiều người đang chỉnh sửa truy vấn này. Hãy thử lại sau."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "编辑此查询的人太多。请稍后再试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編輯這個查詢的人太多。請稍後再試。"
+          }
+        }
+      }
+    },
     "Too many rows. Add up to %lld rows at a time." : {
       "localizations" : {
         "fr" : {
@@ -523398,6 +525992,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "類型：%@"
+          }
+        }
+      }
+    },
+    "Typed Together, Not Sent" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tapé à plusieurs, non envoyé"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "함께 입력했으나 보내지 않음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birlikte Yazılan, Gönderilmeyen"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đã gõ cùng nhau, chưa gửi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同输入，未发送"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "共同輸入，未傳送"
           }
         }
       }
@@ -540680,6 +543314,46 @@
         }
       }
     },
+    "Waiting for the vault's key. Your text stays in this tab." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente de la clé du coffre. Votre texte reste dans cet onglet."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관함의 키를 기다리는 중입니다. 텍스트는 이 탭에 남습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kasanın anahtarı bekleniyor. Metniniz bu sekmede kalır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Đang chờ khóa của kho. Văn bản của bạn vẫn ở trong tab này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待保险库的密钥。你的文本会留在此标签页中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待保險庫的金鑰。你的文字會留在這個分頁中。"
+          }
+        }
+      }
+    },
     "Waiting for the words" : {
       "localizations" : {
         "fr" : {
@@ -543047,6 +545721,86 @@
         }
       }
     },
+    "What you add isn't sent until the text is shorter. The others can see what you deleted." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que vous ajoutez n’est pas envoyé tant que le texte n’est pas plus court. Les autres voient ce que vous avez supprimé."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트가 짧아질 때까지 추가한 내용은 보내지 않습니다. 삭제한 내용은 다른 사람에게 반영됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eklediğiniz şeyler metin kısalana kadar gönderilmez. Diğerleri neleri sildiğinizi görebilir."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những gì bạn thêm sẽ không được gửi cho đến khi văn bản ngắn hơn. Những người khác vẫn thấy những gì bạn đã xóa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在文本变短之前，你添加的内容不会发送。其他人可以看到你删除了什么。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在文字變短之前，你加入的內容不會傳送。其他人可以看到你刪除了什麼。"
+          }
+        }
+      }
+    },
+    "What you typed here never reached the others. This Mac keeps it until you move or discard it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce que vous avez tapé ici n’est jamais parvenu aux autres. Ce Mac le conserve jusqu’à ce que vous le déplaciez ou l’abandonniez."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여기에 입력한 내용은 다른 사람에게 전달되지 않았습니다. 이동하거나 폐기할 때까지 이 Mac에 보관됩니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Burada yazdıklarınız diğerlerine hiç ulaşmadı. Siz taşıyana veya atana kadar bu Mac onları saklar."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Những gì bạn gõ ở đây chưa bao giờ đến được những người khác. Máy Mac này giữ chúng cho đến khi bạn chuyển đi hoặc hủy bỏ."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在此输入的内容从未送达其他人。此 Mac 会保留它，直到你移动或丢弃它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你在這裡輸入的內容從未送達其他人。這台 Mac 會保留它，直到你移動或捨棄。"
+          }
+        }
+      }
+    },
     "What's New" : {
       "localizations" : {
         "fr" : {
@@ -545384,6 +548138,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "哪些表格沒有主鍵？"
+          }
+        }
+      }
+    },
+    "Which Text of “%@” Goes On?" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec quel texte de « %@ » continuer ?"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”의 어느 텍스트로 계속하시겠습니까?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” Hangi Metinle Devam Etsin?"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tiếp tục với văn bản nào của “%@”?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要继续使用“%@”的哪个文本？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要繼續使用「%@」的哪段文字？"
           }
         }
       }
@@ -548792,6 +551586,46 @@
         }
       }
     },
+    "Written by a newer TablePro" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrit par une version plus récente de TablePro"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "최신 버전의 TablePro에서 작성됨"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Daha yeni bir TablePro tarafından yazıldı"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Được viết bởi phiên bản TablePro mới hơn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由更新版本的 TablePro 写入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "由較新版本的 TablePro 寫入"
+          }
+        }
+      }
+    },
     "X Axis" : {
       "localizations" : {
         "fr" : {
@@ -549447,6 +552281,46 @@
     "You can close this. It goes on while TablePro is open, and teammates with access can keep working." : {
 
     },
+    "You can no longer change queries in the vault." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous ne pouvez plus modifier les requêtes de ce coffre."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 이상 보관함의 쿼리를 변경할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artık kasadaki sorguları değiştiremezsiniz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn không còn có thể thay đổi truy vấn trong kho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已无法更改保险库中的查询。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已無法變更保險庫中的查詢。"
+          }
+        }
+      }
+    },
     "You can open “%@”, but someone you add may not be able to yet." : {
 
     },
@@ -549572,6 +552446,46 @@
     },
     "You can view this query, not change it." : {
 
+    },
+    "You can't change queries in this vault." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous ne pouvez pas modifier les requêtes de ce coffre."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 보관함의 쿼리를 변경할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kasadaki sorguları değiştiremezsiniz."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn không thể thay đổi truy vấn trong kho này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你无法更改此保险库中的查询。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你無法變更這個保險庫中的查詢。"
+          }
+        }
+      }
     },
     "You can't open “%@” yet." : {
 
@@ -550277,6 +553191,46 @@
     "you no longer have access" : {
 
     },
+    "You no longer have access to the vault." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous n’avez plus accès au coffre."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "더 이상 보관함에 접근할 수 없습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Artık kasaya erişiminiz yok."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn không còn quyền truy cập kho."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已无权访问保险库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已無法存取保險庫。"
+          }
+        }
+      }
+    },
     "You no longer have access, so these can't be sent. If someone adds you again, they're sent. This Mac keeps them until you discard them." : {
 
     },
@@ -550408,6 +553362,46 @@
     },
     "You're not in this vault, so you can't open it or change it. You see its name and people because you're an admin of “%@”. Someone with “Can manage” in it can add you." : {
 
+    },
+    "You're offline. Your text stays in this tab." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous êtes hors ligne. Votre texte reste dans cet onglet."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오프라인 상태입니다. 텍스트는 이 탭에 남습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çevrimdışısınız. Metniniz bu sekmede kalır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bạn đang ngoại tuyến. Văn bản của bạn vẫn ở trong tab này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已离线。你的文本会留在此标签页中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已離線。你的文字會留在這個分頁中。"
+          }
+        }
+      }
     },
     "You're on Free" : {
       "localizations" : {
@@ -551231,6 +554225,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的變更"
+          }
+        }
+      }
+    },
+    "Your changes and theirs are merged. Read the text before you run it." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos modifications et les leurs sont fusionnées. Lisez le texte avant de l’exécuter."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용자의 변경 사항과 다른 사람들의 변경 사항이 병합되었습니다. 실행하기 전에 텍스트를 읽어 보십시오."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sizin değişiklikleriniz ile onlarınki birleştirildi. Çalıştırmadan önce metni okuyun."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thay đổi của bạn và của họ đã được hợp nhất. Hãy đọc văn bản trước khi chạy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的更改与他们的更改已合并。请在运行前阅读文本。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的變更與他們的變更已合併。請在執行前閱讀文字。"
+          }
+        }
+      }
+    },
+    "Your Changes Aren't Being Sent" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vos modifications ne sont pas envoyées"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "변경 사항이 전송되지 않음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değişiklikleriniz Gönderilmiyor"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thay đổi của bạn không được gửi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的更改未在发送"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的變更未在傳送"
           }
         }
       }
@@ -554629,6 +557703,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這些項目由你的隊友變更。它們可能會變更連線的登入位置、連線時執行的內容，或 AI 功能傳送的內容，因此在你核准之前，這裡的任何內容都不會在這台 Mac 上套用。"
+          }
+        }
+      }
+    },
+    "Your Text Is in Another Tab" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre texte est dans un autre onglet"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트가 다른 탭에 있음"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metniniz Başka Bir Sekmede"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Văn bản của bạn ở tab khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的文本在另一个标签页中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的文字在另一個分頁中"
+          }
+        }
+      }
+    },
+    "Your text stays in this tab." : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre texte reste dans cet onglet."
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트는 이 탭에 남습니다."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Metniniz bu sekmede kalır."
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Văn bản của bạn vẫn ở trong tab này."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的文本会留在此标签页中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的文字會留在這個分頁中。"
           }
         }
       }

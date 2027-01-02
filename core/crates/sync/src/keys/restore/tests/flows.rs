@@ -415,6 +415,7 @@ fn info(scope: ScopeName) -> crate::api::scopes::ScopeInfo {
         stopped: Vec::new(),
         approved: Some(true),
         library: None,
+        live_editing: false,
         team: None,
         name: None,
     }

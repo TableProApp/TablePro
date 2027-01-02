@@ -54,6 +54,9 @@ public sealed class UndoHistory
 
     public bool IsReplaying { get; private set; }
 
+    // Hears of each change as it is recorded, and whether it goes on with the step before.
+    internal Action<TextChange, SharedStep>? Recorded { get; set; }
+
     public void Clear()
     {
         _undo.Clear();
@@ -126,9 +129,27 @@ public sealed class UndoHistory
             Begin(EditKind.Other, null);
             _current!.Changes.Add(change);
             End(null);
+            Recorded?.Invoke(change, SharedStep.New);
             return;
         }
+        Recorded?.Invoke(change, _current.Changes.Count > 0 || GoesOn(_current, change) ? SharedStep.Joined : SharedStep.New);
         _current.Changes.Add(change);
+    }
+
+    private bool GoesOn(UndoGroup operation, TextChange first)
+    {
+        var next = new UndoGroup(operation.Kind, operation.Before);
+        next.Changes.Add(first);
+        return _canJoin && _undo.Count > 0 && Joins(_undo[^1], next);
+    }
+
+    // A change of somebody else's moves the place where the next key has to be to go on with the last step.
+    internal void ShiftLast(TextChange change)
+    {
+        if (_undo.Count > 0 && _undo[^1].After is { } after)
+        {
+            _undo[^1].After = [.. after.Select(selection => selection.MapRemote(change))];
+        }
     }
 
     internal UndoGroup? TakeUndo()

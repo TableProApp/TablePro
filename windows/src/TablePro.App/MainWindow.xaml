@@ -120,7 +120,8 @@
         </Grid>
 
         <MenuBar x:Name="AppMenuBar" Grid.Row="1" AutomationProperties.AutomationId="AppMenuBar" AutomationProperties.LandmarkType="Navigation">
-            <MenuBarItem x:Uid="FileMenu" x:Name="FileMenu">
+            <!-- Access key scopes: in a plain item's menu no letter works after Alt with the menu's own. -->
+            <MenuBarItem x:Uid="FileMenu" x:Name="FileMenu" IsAccessKeyScope="True">
                 <MenuFlyoutItem x:Uid="MenuNewConnection" x:Name="MenuNewConnection" Click="OnNewConnection">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Add" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
@@ -177,7 +178,7 @@
                 <MenuFlyoutItem x:Uid="MenuExit" x:Name="MenuExit" Click="OnExit" />
             </MenuBarItem>
 
-            <MenuBarItem x:Uid="EditMenu" x:Name="EditMenu">
+            <MenuBarItem x:Uid="EditMenu" x:Name="EditMenu" IsAccessKeyScope="True">
                 <MenuFlyoutItem x:Uid="MenuUndo" x:Name="MenuUndo" Click="OnUndo">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Undo" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
@@ -222,7 +223,7 @@
                 </MenuFlyoutItem>
             </MenuBarItem>
 
-            <MenuBarItem x:Uid="ViewMenu" x:Name="ViewMenu">
+            <MenuBarItem x:Uid="ViewMenu" x:Name="ViewMenu" IsAccessKeyScope="True">
                 <MenuFlyoutItem x:Uid="MenuShowConnections" x:Name="MenuShowConnections" Click="OnShowConnections">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Home" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
@@ -235,7 +236,7 @@
                 <ToggleMenuFlyoutItem x:Uid="MenuWrapText" x:Name="MenuWrapText" Click="OnToggleWrapText" IsEnabled="False" />
             </MenuBarItem>
 
-            <MenuBarItem x:Uid="DatabaseMenu" x:Name="DatabaseMenu">
+            <MenuBarItem x:Uid="DatabaseMenu" x:Name="DatabaseMenu" IsAccessKeyScope="True">
                 <MenuFlyoutItem x:Uid="MenuRefresh" x:Name="MenuRefresh" Click="OnRefresh" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Refresh" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
@@ -291,7 +292,7 @@
                 <MenuFlyoutItem x:Uid="MenuDisconnect" x:Name="MenuDisconnect" Click="OnDisconnect" IsEnabled="False" />
             </MenuBarItem>
 
-            <MenuBarItem x:Uid="QueryMenu" x:Name="QueryMenu">
+            <MenuBarItem x:Uid="QueryMenu" x:Name="QueryMenu" IsAccessKeyScope="True">
                 <MenuFlyoutItem x:Uid="MenuRun" x:Name="MenuRun" Click="OnRun" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Play" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
@@ -307,6 +308,7 @@
                 <MenuFlyoutItem x:Uid="MenuSaveQuery" x:Name="MenuSaveQuery" Click="OnSaveQuery" IsEnabled="False">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Save" /></MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <ToggleMenuFlyoutItem x:Uid="MenuEditTogether" x:Name="MenuEditTogether" AutomationProperties.AutomationId="MenuEditTogether" Click="OnEditTogether" Visibility="Collapsed" />
                 <MenuFlyoutSeparator />
                 <MenuFlyoutItem x:Uid="MenuAiReview" x:Name="MenuAiReview" Click="OnAiReview" IsEnabled="False" />
                 <MenuFlyoutItem x:Uid="MenuAiExplain" x:Name="MenuAiExplain" Click="OnAiExplain" IsEnabled="False" />
@@ -324,7 +326,7 @@
                 </MenuFlyoutItem>
             </MenuBarItem>
 
-            <MenuBarItem x:Uid="HelpMenu" x:Name="HelpMenu">
+            <MenuBarItem x:Uid="HelpMenu" x:Name="HelpMenu" IsAccessKeyScope="True">
                 <MenuFlyoutItem x:Uid="MenuDocumentation" x:Name="MenuDocumentation" Click="OnDocumentation">
                     <MenuFlyoutItem.Icon><SymbolIcon Symbol="Help" /></MenuFlyoutItem.Icon>
                     <MenuFlyoutItem.KeyboardAccelerators>

@@ -21,7 +21,7 @@ mod vaults;
 
 pub use identity::unsent_changes;
 use push::AfterPush;
-pub use team_library::{keep_departed_queries, keep_team_pins};
+pub use team_library::{SavedVaultQuery, VaultEditing, keep_departed_queries, keep_team_pins};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};

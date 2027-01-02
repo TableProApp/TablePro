@@ -124,6 +124,18 @@ public sealed partial class LocalizationTests
         Assert.Empty(missing);
     }
 
+    // WinUI gives the items of a menu that is no scope no letter after Alt with the menu's own.
+    [Fact]
+    public void EveryMenuInTheBarIsAnAccessKeyScope()
+    {
+        var menus = XDocument.Load(Path.Combine(Sources, "TablePro.App", "MainWindow.xaml")).Descendants()
+            .Where(element => element.Name.LocalName == "MenuBarItem")
+            .ToList();
+
+        Assert.NotEmpty(menus);
+        Assert.All(menus, menu => Assert.Equal("True", menu.Attribute("IsAccessKeyScope")?.Value));
+    }
+
     // Alt walks the menu bar by these letters, and two items with one letter leave it nowhere to go.
     [Fact]
     public void EveryMenuBarItemHasAnAccessKeyThatNoOtherItemInItsMenuHas()

@@ -16,28 +16,28 @@ use crate::api::scopes::{LibraryState, Role};
 use crate::api::transport::{AppliedStamp, Change, ChangeOp, ChangeOutcome, DeletedReason, RejectedCode};
 
 const TOKEN: &str = "access-1";
-const ACCOUNT_TYPEID: &str = "acct_01k8d6wk00f8xsr79e7x052rkk";
+pub(super) const ACCOUNT_TYPEID: &str = "acct_01k8d6wk00f8xsr79e7x052rkk";
 const DEVICE: &str = "dev_01k8d6wpggfd68tbhz818p4ww4";
-const TEAM: &str = "team_01k8d6wk00f8xsr79e7x052aaa";
+pub(super) const TEAM: &str = "team_01k8d6wk00f8xsr79e7x052aaa";
 
 // What the stub was sent.
 #[derive(Debug, Clone)]
-struct Sent {
-    method: String,
-    target: String,
+pub(super) struct Sent {
+    pub(super) method: String,
+    pub(super) target: String,
     headers: Vec<(String, String)>,
-    body: String,
+    pub(super) body: String,
 }
 
 impl Sent {
-    fn header(&self, name: &str) -> Option<&str> {
+    pub(super) fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
             .find(|(held, _)| held.eq_ignore_ascii_case(name))
             .map(|(_, value)| value.as_str())
     }
 
-    fn proof_claims(&self) -> Value {
+    pub(super) fn proof_claims(&self) -> Value {
         let proof = self.header("dpop").expect("a DPoP proof");
         let payload = proof.split('.').nth(1).expect("a payload");
         serde_json::from_slice(&b64::decode(payload).expect("base64url")).expect("claims")
@@ -47,7 +47,7 @@ impl Sent {
 type Answer = dyn Fn(usize, &Sent) -> (u16, String, String) + Send + Sync;
 
 // Answers each request with the status, header lines and body `answer` gives for its index and what it sent.
-fn server(
+pub(super) fn server(
     answer: impl Fn(usize, &Sent) -> (u16, String, String) + Send + Sync + 'static,
 ) -> (String, Arc<Mutex<Vec<Sent>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a free port");
@@ -155,7 +155,7 @@ impl SignIn for Account {
     }
 }
 
-async fn transport(api: &str) -> (HttpTransport, Arc<Account>) {
+pub(super) async fn transport(api: &str) -> (HttpTransport, Arc<Account>) {
     let account = Account::at(api);
     let transport = HttpTransport::open(account.clone(), reqwest::Client::new())
         .await
@@ -163,15 +163,15 @@ async fn transport(api: &str) -> (HttpTransport, Arc<Account>) {
     (transport, account)
 }
 
-fn key() -> DpopKey {
+pub(super) fn key() -> DpopKey {
     DpopKey(std::sync::Arc::new(Ed25519Seed::generate().expect("a key")))
 }
 
-fn ok(body: String) -> (u16, String, String) {
+pub(super) fn ok(body: String) -> (u16, String, String) {
     (200, String::new(), body)
 }
 
-fn epoch() -> (EpochId, String) {
+pub(super) fn epoch() -> (EpochId, String) {
     let id = EpochId(Uuid::from_u128(0x0193_0000_0000_7000_8000_0000_0000_0001));
     (id, wire::epoch_of(id.0))
 }

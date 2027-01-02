@@ -15983,4 +15983,273 @@ New fingerprint: {2}</value>
   <data name="TableAutoRefreshPauseUnkeyedSelection" xml:space="preserve">
     <value>Auto refresh waits while rows are selected in a table without a primary key.</value>
   </data>
+  <data name="MenuEditTogether.Text" xml:space="preserve">
+    <value>Edit together</value>
+  </data>
+  <data name="MenuEditTogether.AccessKey" xml:space="preserve">
+    <value>E</value>
+  </data>
+  <data name="LiveBar.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve">
+    <value>Editing together</value>
+  </data>
+  <data name="LiveJoin" xml:space="preserve">
+    <value>Edit together</value>
+  </data>
+  <data name="LiveJoinTip" xml:space="preserve">
+    <value>Share what you type here with everyone who edits this query too</value>
+  </data>
+  <data name="LiveLeave" xml:space="preserve">
+    <value>Leave</value>
+    <comment>Leaves the query that is edited together.</comment>
+  </data>
+  <data name="LiveLeaveTip" xml:space="preserve">
+    <value>Stop editing together. Your text stays in this tab.</value>
+  </data>
+  <data name="LiveJoining" xml:space="preserve">
+    <value>Joining...</value>
+  </data>
+  <data name="LiveOffline" xml:space="preserve">
+    <value>You're offline. Your text stays in this tab.</value>
+  </data>
+  <data name="LiveWaitingForKey" xml:space="preserve">
+    <value>Waiting for the vault's key. Your text stays in this tab.</value>
+  </data>
+  <data name="LiveStopped" xml:space="preserve">
+    <value>Editing together stopped.</value>
+  </data>
+  <data name="LiveNobody" xml:space="preserve">
+    <value>Nobody else is here</value>
+  </data>
+  <data name="LiveOneHere" xml:space="preserve">
+    <value>{0} is here</value>
+    <comment>{0} is a person.</comment>
+  </data>
+  <data name="LiveTwoHere" xml:space="preserve">
+    <value>{0} and {1} are here</value>
+    <comment>{0} and {1} are people.</comment>
+  </data>
+  <data name="LiveManyHere_one" xml:space="preserve">
+    <value>{0} and {1:N0} other are here</value>
+    <comment>{0} is a person, {1} how many more there are.</comment>
+  </data>
+  <data name="LiveManyHere_other" xml:space="preserve">
+    <value>{0} and {1:N0} others are here</value>
+    <comment>{0} is a person, {1} how many more there are.</comment>
+  </data>
+  <data name="LiveJoined" xml:space="preserve">
+    <value>Now here: {0}.</value>
+    <comment>{0} is a list of people who started to edit the same query.</comment>
+  </data>
+  <data name="LiveLeft" xml:space="preserve">
+    <value>No longer here: {0}.</value>
+    <comment>{0} is a list of people who stopped editing the same query.</comment>
+  </data>
+  <data name="LiveGoTo" xml:space="preserve">
+    <value>Go to the cursor of {0}</value>
+    <comment>{0} is a person.</comment>
+  </data>
+  <data name="LiveLooseTab" xml:space="preserve">
+    <value>{0} (my text)</value>
+    <comment>The title of a tab with what the person had typed. {0} is the query.</comment>
+  </data>
+  <data name="LiveStoppedTitle" xml:space="preserve">
+    <value>Editing together stopped</value>
+  </data>
+  <data name="LiveNotStartedTitle" xml:space="preserve">
+    <value>Couldn't start editing together</value>
+  </data>
+  <data name="LiveConflictTitle" xml:space="preserve">
+    <value>“{0}” was saved outside this session</value>
+    <comment>{0} is the query.</comment>
+  </data>
+  <data name="LiveConflictMessage" xml:space="preserve">
+    <value>The saved text and the text here are different. Choose which one everyone goes on with.</value>
+  </data>
+  <data name="LiveOlderKeyTitle" xml:space="preserve">
+    <value>Check this text before you run it</value>
+  </data>
+  <data name="LiveOlderKeyMessage" xml:space="preserve">
+    <value>Part of it was written before the vault's key changed. Somebody who is no longer in the vault can have written it.</value>
+  </data>
+  <data name="LiveTextMovedTitle" xml:space="preserve">
+    <value>Your text is in another tab</value>
+  </data>
+  <data name="LiveTextMovedMessage" xml:space="preserve">
+    <value>The others have another text. What you had is in “{0}”.</value>
+    <comment>{0} is the title of the tab.</comment>
+  </data>
+  <data name="LiveSendingStoppedTitle" xml:space="preserve">
+    <value>Your changes aren't being sent</value>
+  </data>
+  <data name="LiveSendingStoppedMessage" xml:space="preserve">
+    <value>The server turned down what you typed last. The others don't see it.</value>
+  </data>
+  <data name="LiveTooLongTitle" xml:space="preserve">
+    <value>This query is too long to edit together</value>
+  </data>
+  <data name="LiveTooLongMessage" xml:space="preserve">
+    <value>What you add isn't sent until the text is shorter. The others can see what you deleted.</value>
+  </data>
+  <data name="LiveNotStoredTitle" xml:space="preserve">
+    <value>TablePro can't keep unsent changes on this computer</value>
+  </data>
+  <data name="LiveNotStoredMessage" xml:space="preserve">
+    <value>Nothing is sent until it can. Check the free space on this computer.</value>
+  </data>
+  <data name="LiveChangedAwayTitle" xml:space="preserve">
+    <value>The others changed this query while you were away</value>
+  </data>
+  <data name="LiveChangedAwayMessage" xml:space="preserve">
+    <value>Your changes and theirs are merged. Read the text before you run it.</value>
+  </data>
+  <data name="LiveUncomparedTitle" xml:space="preserve">
+    <value>TablePro can't tell whether everyone has the same text</value>
+  </data>
+  <data name="LiveUncomparedMessage" xml:space="preserve">
+    <value>Nothing has confirmed the text of {0} for a while. Ask before you run it.</value>
+    <comment>{0} is a list of people.</comment>
+  </data>
+  <data name="LiveUnconfirmedTitle" xml:space="preserve">
+    <value>Nobody here has confirmed this text</value>
+  </data>
+  <data name="LiveUnconfirmedMessage" xml:space="preserve">
+    <value>It comes from the server, and nobody who has it is here. Read it before you run it.</value>
+  </data>
+  <data name="LiveStaysHere" xml:space="preserve">
+    <value>Your text stays in this tab.</value>
+  </data>
+  <data name="LiveWhy_StartOver" xml:space="preserve">
+    <value>This computer can't read the shared text. If you start over, everyone who has the query open goes on from the text in their tab.</value>
+  </data>
+  <data name="LiveWhy_AskStartOver" xml:space="preserve">
+    <value>This computer can't read the shared text. Ask somebody who can manage the vault to start over.</value>
+  </data>
+  <data name="LiveWhy_Split" xml:space="preserve">
+    <value>The text here and the text of the others are no longer the same. Compare them before you join again.</value>
+  </data>
+  <data name="LiveWhy_Full" xml:space="preserve">
+    <value>Too many people are editing this query. Try again later.</value>
+  </data>
+  <data name="LiveWhy_Format" xml:space="preserve">
+    <value>The others use a newer TablePro. Update this one to join them.</value>
+  </data>
+  <data name="LiveWhy_NeedsKey" xml:space="preserve">
+    <value>This computer doesn't have the vault's key yet.</value>
+  </data>
+  <data name="LiveWhy_OldKey" xml:space="preserve">
+    <value>The vault's key changed while you were typing.</value>
+  </data>
+  <data name="LiveWhy_OpenHere" xml:space="preserve">
+    <value>The query is being edited together in another tab.</value>
+  </data>
+  <data name="LiveWhy_NotKept" xml:space="preserve">
+    <value>The others have another text. TablePro couldn't open a tab for yours, so it keeps yours and tries again the next time you join.</value>
+  </data>
+  <data name="LiveWhy_Starting" xml:space="preserve">
+    <value>Somebody else is starting it. Try again in a moment.</value>
+  </data>
+  <data name="LiveWhy_Behind" xml:space="preserve">
+    <value>The server hasn't answered yet.</value>
+  </data>
+  <data name="LiveWhy_Gone" xml:space="preserve">
+    <value>The query isn't in the vault anymore, or you can't change it.</value>
+  </data>
+  <data name="LiveWhy_ReadOnly" xml:space="preserve">
+    <value>You can't change queries in this vault.</value>
+  </data>
+  <data name="LiveWhy_TooLong" xml:space="preserve">
+    <value>The query is too long to edit together.</value>
+  </data>
+  <data name="LiveJoinAgain" xml:space="preserve">
+    <value>Join again</value>
+  </data>
+  <data name="LiveKeepText" xml:space="preserve">
+    <value>Keep this text</value>
+  </data>
+  <data name="LiveCompare" xml:space="preserve">
+    <value>Compare...</value>
+  </data>
+  <data name="LiveStartOver" xml:space="preserve">
+    <value>Start over...</value>
+  </data>
+  <data name="LiveStartOverTitle" xml:space="preserve">
+    <value>Start over with “{0}”?</value>
+    <comment>{0} is the query.</comment>
+  </data>
+  <data name="LiveStartOverMessage" xml:space="preserve">
+    <value>Everyone who has this query open goes on from the text in their tab. If nobody has, editing together starts again from the saved query, and what wasn't saved is lost.</value>
+  </data>
+  <data name="LiveStartOverButton" xml:space="preserve">
+    <value>Start over</value>
+  </data>
+  <data name="LiveConflictChoice" xml:space="preserve">
+    <value>Which text of “{0}” goes on?</value>
+    <comment>{0} is the query.</comment>
+  </data>
+  <data name="LiveConflictExplained" xml:space="preserve">
+    <value>Taking the saved text changes the text here for everyone. If you keep the text here, everyone goes on with it.</value>
+  </data>
+  <data name="LiveConflictSaved" xml:space="preserve">
+    <value>Saved text</value>
+  </data>
+  <data name="LiveConflictKeep" xml:space="preserve">
+    <value>Keep the text here</value>
+  </data>
+  <data name="LiveConflictTake" xml:space="preserve">
+    <value>Take the saved text</value>
+  </data>
+  <data name="LiveRunTitle_JustChanged" xml:space="preserve">
+    <value>Somebody just changed this statement</value>
+  </data>
+  <data name="LiveRunMessage_JustChanged" xml:space="preserve">
+    <value>It runs as it was when you chose Run.</value>
+  </data>
+  <data name="LiveRunTitle_OlderKey" xml:space="preserve">
+    <value>Run this text?</value>
+  </data>
+  <data name="LiveSignOutUnsent" xml:space="preserve">
+    <value>Text you typed while editing a query together hasn't reached the others. Signing out discards it.</value>
+  </data>
+  <data name="LiveSignOutUnlisted" xml:space="preserve">
+    <value>TablePro couldn't check whether all you typed while editing together has reached the others. Signing out discards the rest.</value>
+  </data>
+  <data name="LiveKeptMessage" xml:space="preserve">
+    <value>What you typed never reached the others. This computer keeps it until you move or discard it.</value>
+  </data>
+  <data name="LiveKept_VaultLost" xml:space="preserve">
+    <value>You no longer have access to the vault.</value>
+  </data>
+  <data name="LiveKept_ReadOnly" xml:space="preserve">
+    <value>You can no longer change queries in the vault.</value>
+  </data>
+  <data name="LiveKept_TurnedOff" xml:space="preserve">
+    <value>The vault doesn't take changes right now.</value>
+  </data>
+  <data name="LiveKept_QueryDeleted" xml:space="preserve">
+    <value>The query was deleted.</value>
+  </data>
+  <data name="LiveKeptNewer" xml:space="preserve">
+    <value>Written by a newer TablePro</value>
+  </data>
+  <data name="LiveKeptEmpty" xml:space="preserve">
+    <value>Empty query</value>
+  </data>
+  <data name="LiveKeptMove" xml:space="preserve">
+    <value>Move to My Queries</value>
+  </data>
+  <data name="LiveKeptMoveFailed" xml:space="preserve">
+    <value>Couldn't move the text to My Queries</value>
+  </data>
+  <data name="LiveKeptStillHere" xml:space="preserve">
+    <value>The text is still here.</value>
+  </data>
+  <data name="LiveKeptDiscardFailed" xml:space="preserve">
+    <value>Couldn't discard the text</value>
+  </data>
+  <data name="LiveKeptDiscardTitle" xml:space="preserve">
+    <value>Discard this text?</value>
+  </data>
+  <data name="LiveKeptDiscardMessage" xml:space="preserve">
+    <value>Nobody else has it.</value>
+  </data>
 </root>

@@ -593,6 +593,7 @@ impl Device {
             stopped: Vec::new(),
             approved: None,
             library: None,
+            live_editing: false,
             team: None,
             name: None,
         };

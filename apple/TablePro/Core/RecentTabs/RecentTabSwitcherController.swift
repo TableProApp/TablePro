@@ -65,7 +65,7 @@ internal final class RecentTabSwitcherController {
         presenter: RecentTabSwitcherPresenting?,
         pickerDelay: TimeInterval = defaultPickerDelay,
         bindings: @escaping @MainActor () -> (forward: BoundKey?, backward: BoundKey?) = userBindings,
-        announce: @escaping (String) -> Void = AccessibilityAnnouncement.post
+        announce: @escaping (String) -> Void = { AccessibilityAnnouncement.post($0) }
     ) {
         self.presenter = presenter
         self.pickerDelay = pickerDelay

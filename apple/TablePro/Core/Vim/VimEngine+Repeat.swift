@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import TableProTextEngine
 
 extension VimEngine {
     func noteEdit(at offset: Int, in buffer: VimTextBuffer) {
@@ -220,6 +221,15 @@ extension VimEngine {
                 : NSMaxRange(inserted) + delta
             changeDraft?.insertedRange = NSRange(location: start, length: max(0, end - start))
         }
+    }
+
+    // Someone else's text is not part of what `.` repeats, and the caret it moves did not leave the insert.
+    func shiftOpenChange(through shift: PositionShift) {
+        visualAnchor = shift.moved(visualAnchor, .after)
+        guard let draft = changeDraft else { return }
+        changeDraft?.insertedRange = draft.insertedRange.map(shift.moved)
+        changeDraft?.insertCaret = shift.moved(draft.insertCaret, .before)
+        changeDraft?.movedCaret = draft.movedCaret.map { shift.moved($0, .before) }
     }
 
     // A selection change right after an edit is where that edit left the caret, and one to the same place repeats it.

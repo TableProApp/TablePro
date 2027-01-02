@@ -34,6 +34,8 @@ internal struct AccountSignOutConfirmation: Equatable {
     var listFailure: TeamLibraryFailure?
     // `teamChanges` are all to teams this account lost.
     var changesAreLost = false
+    // Queries edited together whose last typing never reached the others; nil when they could not be read.
+    var liveTexts: Int? = 0
 
     // Edits that could not be read may still be there.
     private var mayHoldTeamChanges: Bool {
@@ -50,7 +52,7 @@ internal struct AccountSignOutConfirmation: Equatable {
     }
 
     var discardsSomething: Bool {
-        mayHoldTeamChanges || removesOfflineFile || erasesKeys
+        mayHoldTeamChanges || removesOfflineFile || erasesKeys || liveTexts != 0
     }
 
     var message: String {
@@ -71,6 +73,11 @@ internal struct AccountSignOutConfirmation: Equatable {
                 ))
             }
             sentences.append(String(localized: "TablePro couldn't list the Team Library changes not uploaded yet. Discarding loses any there are."))
+        }
+        if let liveTexts, liveTexts > 0 {
+            sentences.append(String(localized: "Text you typed while editing a query together hasn't reached the others. Signing out discards it."))
+        } else if liveTexts == nil {
+            sentences.append(String(localized: "TablePro couldn't check whether all you typed while editing together has reached the others. Signing out discards the rest."))
         }
         if removesOfflineFile {
             sentences.append(String(localized: "The imported offline file is removed."))
@@ -322,6 +329,7 @@ internal final class AccountSettingsModel: ObservableObject {
         }
         var failure: TeamLibraryFailure?
         let erasesKeys = await keys.holdsKeys()
+        let liveTexts = await teamLibrary.unsentLiveTextCount()
         while isCurrent() {
             asksSignOut = true
             let listed = try? changes.get()
@@ -331,7 +339,8 @@ internal final class AccountSettingsModel: ObservableObject {
                 removesOfflineFile: services.access.state.entitlement?.isOffline == true,
                 erasesKeys: erasesKeys,
                 listFailure: Self.failure(of: changes),
-                changesAreLost: listed?.areAllLost ?? false
+                changesAreLost: listed?.areAllLost ?? false,
+                liveTexts: liveTexts
             ))
             asksSignOut = false
             guard isCurrent() else { return }
@@ -343,7 +352,7 @@ internal final class AccountSettingsModel: ObservableObject {
                 return
             case .upload:
                 (changes, failure) = await teamLibrary.upload()
-                if (try? changes.get())?.names.isEmpty == true, isCurrent() {
+                if (try? changes.get())?.names.isEmpty == true, liveTexts == 0, isCurrent() {
                     await finishSignOut(teamLibrary, session: session, isCurrent: isCurrent)
                     return
                 }

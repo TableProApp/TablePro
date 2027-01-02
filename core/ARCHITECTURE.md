@@ -80,7 +80,7 @@ core/crates/
 | `cloud-api` | no workspace crate |
 | `account` | `cloud-api`, `core`, `storage` |
 | `keys`, `live-text` | no workspace crate. The tests of `keys` use `live-text` |
-| `sync` | `account`, `cloud-api`, `core`, `keys`, `records`, `storage` |
+| `sync` | `account`, `cloud-api`, `core`, `keys`, `live-text`, `records`, `storage` |
 | `sync/testing` (`tablepro-sync-testing`) | `keys`, `records`, `sync` |
 | `sync-host` | `account`, `core`, `keys`, `records`, `session`, `ssh`, `storage`, `sync` |
 | `ffi` | `account`, `ai`, `cli`, `core`, `foreign-import`, `keys`, `mcp`, `net`, `process`, `records`, `session`, `ssh`, `storage`, `sync`, `sync-host`, every driver behind its default `engines` feature, and `terminal` behind its `terminal` feature |

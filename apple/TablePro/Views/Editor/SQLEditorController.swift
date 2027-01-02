@@ -41,6 +41,8 @@ struct SQLEditorInput {
     var onAIAction: ((AIQueryAction, AIQueryTarget) -> Void)?
     var onSaveAsFavorite: ((String) -> Void)?
     var onShareQuery: ((String) -> Void)?
+    var liveQueries: LiveQueries?
+    var livePersonName: (@MainActor (String) -> String)?
 }
 
 // AppKit, so no SwiftUI host wraps the editor: each one made the window lay out every hosting view as the editor went in.
@@ -61,6 +63,8 @@ final class SQLEditorController {
     private var favoritesCancellables: Set<AnyCancellable> = []
     private var pendingCaret: [CursorPosition]?
     private var cancellables: Set<AnyCancellable> = []
+    private var live: (session: LiveQuerySession, editor: LiveEditorAdapter)?
+    private var liveSubscription: AnyCancellable?
     private var isTornDown = false
     // One instance, because `SourceEditor` keeps the provider it was created with and a new grammar has to reach it.
     private lazy var foldProvider: LineFoldProvider? = FoldProviderResolver.provider(
@@ -98,6 +102,9 @@ final class SQLEditorController {
         setupFavoritesObserver()
         subscribeToCompletionRevision()
         resolveCompletionProfileIfNeeded()
+        // At once, before another key can change the text of a tab that just joined.
+        liveSubscription = input.liveQueries?.sessionsChanged.sink { [weak self] in self?.showLiveQuery() }
+        showLiveQuery()
     }
 
     func apply(_ newInput: SQLEditorInput) {
@@ -105,7 +112,7 @@ final class SQLEditorController {
         let old = input
         let switchesTab = newInput.tabID != old.tabID
         if switchesTab {
-            handOverPendingText(to: old.text)
+            hideLiveQuery(pendingTo: old.text)
             saveTabHistory(of: old)
         }
         input = newInput
@@ -114,6 +121,7 @@ final class SQLEditorController {
         pushEditor()
         if switchesTab {
             restoreSelection(from: restoreTabHistory(of: newInput), orRestoredRange: newInput.restoredCursorRange)
+            showLiveQuery()
         }
 
         if newInput.pendingStatementJump != old.pendingStatementJump, let jump = newInput.pendingStatementJump {
@@ -145,7 +153,8 @@ final class SQLEditorController {
     func teardown() {
         guard !isTornDown else { return }
         isTornDown = true
-        handOverPendingText(to: input.text)
+        liveSubscription = nil
+        hideLiveQuery(pendingTo: input.text)
         saveTabHistory(of: input)
         profileTask?.cancel()
         profileTask = nil
@@ -153,6 +162,32 @@ final class SQLEditorController {
         favoritesCancellables.removeAll()
         cancellables.removeAll()
         host?.dismantle()
+    }
+
+    private func showLiveQuery() {
+        let session = input.liveQueries?.session(for: input.tabID)
+        guard session !== live?.session else { return }
+        live?.editor.remove()
+        live = nil
+        guard let session else { return }
+        let editor = LiveEditorAdapter(
+            controller: textViewController, session: session, nameOf: input.livePersonName ?? { $0 }
+        )
+        live = (session, editor)
+        coordinator.liveEditor = editor
+        session.show(in: editor)
+    }
+
+    // A tab edited together takes its text from the session, which has every key.
+    private func hideLiveQuery(pendingTo binding: Binding<String>) {
+        guard let live else {
+            handOverPendingText(to: binding)
+            return
+        }
+        _ = host?.takePendingTextWriteback()
+        live.session.hide()
+        live.editor.remove()
+        self.live = nil
     }
 
     // Late keys arrive inside a SwiftUI update, where writing the tab would publish mid-update, so they land next turn.

@@ -316,6 +316,27 @@ final class VimEngineMarksAndRegistersTests {
         #expect(buffer.text == "YbcXZ\ntail\n")
     }
 
+    @Test("Text someone else types moves the marks and is not part of what . repeats")
+    func remoteTextMovesMarksAndStaysOutOfTheRepeat() {
+        buffer = VimTextBufferMock(text: "abc\ntail\n")
+        engine = VimEngine(buffer: buffer)
+        buffer.editObserver = engine
+        buffer.setSelectedRange(NSRange(location: 5, length: 0))
+        keys("ma")
+        keys("i")
+        typeInTextView("X")
+        buffer.insertRemotely("-- a\n", at: 0)
+        engine.selectionDidChange()
+        typeInTextView("Y")
+        key("\u{1B}")
+        #expect(buffer.text == "-- a\nabc\ntXYail\n")
+        buffer.setSelectedRange(NSRange(location: 0, length: 0))
+        keys(".")
+        #expect(buffer.text == "XY-- a\nabc\ntXYail\n")
+        keys("`a")
+        #expect(pos == 12)
+    }
+
     @Test("Undoing a join puts the mark back on its line")
     func undoingAJoinRestoresTheMark() {
         buffer = VimTextBufferMock(text: "hello world\n    second\n")

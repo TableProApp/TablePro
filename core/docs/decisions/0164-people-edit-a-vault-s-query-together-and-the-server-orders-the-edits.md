@@ -9,7 +9,7 @@
 
 Two things are there now that 0044 did not have: a stream from the server ([0159](0159-the-server-tells-the-apps-when-to-pull.md)) and vaults with roles and their own key ([0160](0160-a-vault-has-its-own-people-and-anyone-with-a-seat-can-make-one.md)).
 
-This record covers the merge, which is the crate `core/crates/live-text`, the encryption, which is in `core/crates/keys`, and what the two ask of the server and the apps. Those are not built yet.
+This record covers the merge, which is the crate `core/crates/live-text`, the encryption, which is in `core/crates/keys`, the session around the two, which is in `core/crates/sync/src/live`, and what they ask of the server and the apps. The macOS and the Windows app use it ([Windows 0070](../../../windows/docs/decisions/0070-editing-a-query-together.md)).
 
 ## Decision
 
@@ -26,7 +26,21 @@ This record covers the merge, which is the crate `core/crates/live-text`, the en
 - **A device has one batch on its way at a time,** and sends the same bytes again until it is answered. It counts its batches, and the count is sealed in and goes to the server too.
 - **A session's id belongs to one sign-in and one open tab.** The server refuses it from anyone but its owner. A device takes a batch for its own by the id and the count together, so another batch under its id is someone else's.
 - **The server looks for a repeat before anything else.** A session's last batch gets its number again, also after a mark. If the server refused the second copy, the text would go in twice. An older count is refused with `live_count_used`, also with the same bytes. So a session never has two batches on their way, and a device that starts again reads the log to its end before it sends the stored batch. It never answers "repeat" for a count it has not numbered, since the device would then wait for a batch that never comes.
-- **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET. With no stream the app polls.
+- **Batches go up with POST and come down over 0159's stream.** A gap in the numbers means a GET, and so does an event the device can't read. With no stream the app polls. A sign-in has one stream, so the app opens it again to follow another query, and then with a DPoP proof. The server leaves a query out whose vault refuses the person, and the stream opens for the rest. Its first events name each query left out with the code `not_found`, whatever the reason. The app then reads that log, and its answer says what the person sees. A query left out never comes back into the same stream. The app opens a new one when a later poll of the scopes has `live_editing` for the vault and says it is writable, and then not again until a poll was without them. At every `changed`, a busy vault would make it read every log every 2 seconds. A session that stopped isn't followed any more. An older server refuses the whole stream for one such query. Then the app opens it without any, until it wants to follow others.
+
+### When something goes out
+
+The session has no clock and does no I/O. It says what is due and when to ask again, and the core's runner does it. The server's limits are sized for these rates:
+
+| What | When |
+|---|---|
+| Typing | Every 500 ms, or every 2 s while nobody else has the query open. At once before a save, when someone opens the query, and when the person leaves |
+| A cursor message | 500 ms after the last at the earliest, once the text was quiet for 500 ms. Every 20 s when nothing moved, which is 180 an hour for a query that is only open |
+| A mark | After 500 batches that are together as long as the text, after 2,000 or 16 MiB in any case, after a save, and never within 10 s of another. At once under a new key, and the server takes that one |
+| A batch the server can't take now | After the time it says, or else 1 s, then twice as long each time up to 60 s |
+| The draft | Before a batch goes out, before the first cursor message of a run, and 500 ms after the first change that isn't stored |
+
+Where several devices could do the same thing, such as a mark or bringing in a saved text, each waits a random time of up to 2 s more.
 
 ### Two inserts at one place
 
@@ -60,6 +74,7 @@ The server refuses the second kind before it gives a number. The core has the sa
 
 - **A person's own batch that counts as empty is not lost.** It joins the typing not sent yet and is built again on the text as it is now.
 - **After two in a row, sending stops,** also after a restart. The text stays on the device, others' edits still come in, and the app gets `Delivery::Stopped` to show, with a button to try again. A batch that counts resets this, and so does taking back everything not sent.
+- **A saved text that comes back has a wait of its own.** It needs no typing, so it would go again at once. It waits a second, then two, up to a minute, or goes along with typing that goes out before that. Typing, carets and leaving don't wait for it, and nobody is told: the query itself is saved.
 - **A refusal names the batch and the first position the server takes a batch from.** The device waits for that text before it sends. A refusal of an earlier batch, which can come late, says nothing. Each such refusal needs a new mark, or 500 newer batches, so it can't go round by itself. A refusal that names nothing newer, or has another reason in the batch itself, counts as one of the two.
 - **A refusal about the batch is final.** The server never numbers that session and count afterwards. One that does it anyway can put a piece of text in twice, which people see and can undo. Nothing is lost.
 - **"Later" is no refusal of the batch.** The server says it when it can take nothing now: writes are paused, a rate limit, too little storage, a lock it waited too long for, or any 5xx. The device waits as long as `retry_after` says and sends the same bytes under the same count, as if the server were out of reach. It does that as often as it takes and never stops sending for it. The app tells the core which kind it was (`Refusal`).
@@ -68,7 +83,9 @@ The server refuses the second kind before it gives a number. The core has the sa
   2. The old session reads up to there, without sending. If its batch got a number after all, it takes it as its own. If not, it never will.
   3. The new session joins at the newest snapshot and reads as far. What the old one still has as typing goes in as an edit.
 
-  If the old session can't read that far, or the log has ended, it is as in [When a log ends](#when-a-log-ends).
+  If the old session can't read that far, or the log has ended, it is as in [When a log ends](#when-a-log-ends). One that came from the draft file asks the person in more cases ([The draft on the device](#the-draft-on-the-device)).
+- **A refusal this build doesn't know counts as one about the batch only if it names the batch's count.** The server used the count up then. Any other is "later", since the same bytes may still get a number.
+- **A live call's 429 holds back no other call of the sign-in.** It is often about one query, such as too many cursor messages.
 - **A mark that came too soon is dropped,** and never counts as one of the two. Otherwise no typing could go out until the server takes the mark, up to 10 seconds. The next mark is a new one. If the server had numbered it after all, it comes in under this session with a count the device no longer waits for. It moves the window as anyone's mark does, and has no text that could be there twice. A batch written before it comes back and is built again.
 
 ### Marks and snapshots
@@ -103,7 +120,9 @@ A snapshot is written by a member's app, and nothing else says what the text at 
 - **Every app is ready to send one at anyone's mark, not only at its own.** The server takes a mark every 10 seconds at most, so a member who sends one each time leaves no room for anyone else's, and may never send a snapshot. Whoever sent the mark sends it at once. The others wait 2 to 5 seconds, each a random time, and send theirs if the stream has not named one by then. The text and the chain have to be taken right at the mark, before the next batch goes in.
 - A session that joined compares its text with someone's before it writes a snapshot, unless it is alone. Only a cursor message that opened and names a number this session has the text of counts (`Met::Same`), and `snapshot_text` gives nothing before that. It says that someone else has this text, not that the text is right.
 
-**A wrong snapshot can go unseen.** If everyone with the right text has left, the next person gets the wrong one, and no hash is there to differ. The app tells a person who joins alone from a snapshot that nobody has confirmed this text.
+**A wrong snapshot can go unseen.** If everyone with the right text has left, the next person gets the wrong one, and no hash is there to differ. The app tells a person who joins alone from a snapshot that nobody has confirmed this text. It doesn't when their own tab showed the same text before.
+
+**A device that joins reads 64 MiB after the snapshot at most.** An honest log has a mark after 16 MiB, or a few more where the mark has to wait, and only the server says where the log ends. Past it, joining fails as with a snapshot that doesn't open.
 
 **A snapshot that doesn't open or doesn't read keeps newcomers out.** It is the first one for its mark, so it stays. The people who are there go on and don't notice. A newcomer gets in when a good one follows at a later mark. If nobody is left who has the text, that never comes, and only the end of the log helps. A member who sends a mark and a bad snapshot every 10 seconds can keep newcomers out for as long as they go on, since they know first that their mark has its number. Saving still works. The app says that the query can't be joined, and offers an Owner or Admin of the vault to [start over](#when-a-log-ends).
 
@@ -124,6 +143,8 @@ context = LP(origin) || scope || LP(kind) || LP(record id) || LP(log id) || u32(
 - **"I have this open" has no log,** so its context has the id of zeros and format 0. Only a cursor message can be made there.
 
 **A device takes a key and its suite from a version record it has verified,** as 0056 says, never from the server or from what came with a message. The name in a message's `suite` is only compared: if it is another one, the device takes nothing. `open_batch` asks the caller for each version and gets a key, "not yet", or "another suite".
+
+**Accepted:** a server can send the vault's next key version and leave out its signer's certificate. That raises no alert, so the device goes on under the key it has. The server could hide the version as well (0056).
 
 **Two keys for each log.** With `VK_kv` the vault's key at version `kv`:
 
@@ -182,9 +203,13 @@ If it is a mark, the window moves in each case from 2 on, once it has its number
 - **Until then that device sends no mark and no snapshot.** Under the new key they would take the warning away for whoever joins next, and a made-up text would look like any other. `LiveChain` refuses to seal either with `keys.session` before `person_decided`, also after a restart. The app looks at `is_undecided` before it makes a mark. This goes before the rule below to send both at once under a new key.
 - **Only a snapshot that opened can be joined from.** Its number and `log_kv` come from the head that was authenticated with it.
 - **Whoever starts a log joins it first, then sends the snapshot at 0.** The server makes the log's id, and both the snapshot's key and `chain(0)` need it. Until the snapshot is there, nobody else can join. A device that joins there works out `chain(0)` from the text itself and refuses another one with `keys.forked`.
+- **Until the server has it, that snapshot is owed.** It goes out whatever the stream and the reads say meanwhile, and again after a refusal or no answer. A read before then only gets `live_starting`, so the device makes none. An app that quit in between sends it when the query opens again.
+- **If it never comes, someone else starts afresh.** After 30 seconds the server lets another account make a new log, and after a minute anyone. Whoever joins asks every 1.5 seconds for about 38 seconds, and is then told that somebody else is starting it.
+- **Somebody shows as here for 45 seconds after their last message.** Whoever leaves says so and goes at once. Somebody the server cuts off can't, and goes when that time is over. A session that stopped shows nobody from then on, since it hears from nobody.
+- **Joining has an end in every case.** After 45 seconds without the others' text, the app says what the last call was refused with and offers to try again. The session keeps trying too.
 - **In a later snapshot the chain is its writer's word,** like the text. If it is wrong, nothing written later opens for the people who join by it, and the first cursor message they compare shows it.
 
-**When the vault's key changes,** the first device with the new key sends a mark and a snapshot under it at once, unless it is still [undecided](#encryption) about an older one. From that mark on, nothing under the old key counts. Until then, a person taken out of the vault can still write if the server helps them. A cursor message is in no log, so each device refuses one under a key older than its newest, with `keys.stale`.
+**When the vault's key changes,** the first device with the new key sends a mark and a snapshot under it at once, unless it is still [undecided](#encryption) about an older one. From that mark on, nothing under the old key counts. Until then, a person taken out of the vault can still write if the server helps them. So a device that gets a new key asks for the log's end once more. An honest server numbers nothing under an older key after that answer. If one comes that would still count, live editing stops on this device, and the batch is not taken. A batch under an older key from before that answer counts, and the app says that someone who is out by now can have written it. A cursor message is in no log, so each device refuses one under a key older than its newest, with `keys.stale`.
 
 **The device stores the chains since the last mark,** 16 KB at most, with a format number of their own, their position and a hash of the log's context. They go in the same write as `State`: either is useless at another place in the log than the other. Chains of another log or another position are refused with `keys.mismatch`.
 
@@ -225,7 +250,7 @@ A device that was away longer than the server keeps the batches gets the same an
 **What happens to the text.** The editor keeps it, with all typing in it, and the app keeps the old `State` until the rest is settled. A batch that was on its way counts as typing that was not sent.
 
 1. The first device to come back starts a new log from the text that was numbered on it, so the draft goes on. Its own typing not sent yet goes in as the first edit.
-2. The next one compares its own numbered text with the new log's text at number 0. If they are the same, it joins there and its typing not sent yet goes in as a batch built on 0, before it reads the others. Nobody has to do anything.
+2. The next one compares its own numbered text with the new log's text at number 0. If they are the same, it joins there and its typing not sent yet goes in as a batch built on 0, before it reads the others. Nobody has to do anything. A session from the draft file doesn't do this if the new log has a batch from its account ([The draft on the device](#the-draft-on-the-device)).
 3. If they are not, or a mark has passed since, so that nothing built on 0 counts, the app shows both, and what the person picks goes in as an edit, as after a split. The old log may have had batches the first device never saw. A merge would take those for deleted text.
 
 After a restore, what only the server had is gone. A draft is not promised to outlive one, and saved queries come back as 0051 says.
@@ -255,6 +280,11 @@ The fourth value of an edit is rule 1 of [Two inserts at one place](#two-inserts
 
 - **The hash says so only when its batch counted.** `Applied::saving` leaves it out otherwise, and so does the list in a snapshot.
 - **The server numbers one adoption for each saved version,** by the saved record's change tag, which stands beside the sealed batch as `mark` does. If it numbered two, the text would be in twice. The device that was too late drops its batch. It never put the change in its own text, so there is nothing to undo.
+- **The log's first text has its hash there too,** in the snapshot at 0. So the list says from the start which saved texts this log has.
+- **Each device looks at the saved query when it opens it, goes on after a restart or joins again,** once it has read the log to its end. The log lives on for days after the last one left, and an app without live editing can save meanwhile. If the hash isn't in the list and the texts differ, there is nothing to merge from, so the person picks. Without this their next Save would take the other change out of the query.
+- **Saved texts come in one after the other,** each merged from the one before it. A newer one never takes the place of one that still waits: it was made over that one, and its own difference doesn't show what that one changed. Once the person has to pick, they pick between the log and the newest.
+- **A device waits 2 to 4 seconds before it brings one in.** A save from this log and the batch that names it come over two ways, and the batch may be the later one.
+- **A saved text whose hash is further back than that of the newest saved one** means that someone went back to it, as with a version from the history. The person picks. At opening this can't be told from a device that is a little behind, so nothing is asked then.
 - **An adoption counts as its content says.** The tag beside it changes nothing about that. Its writer may have left out the hash, named another one, or sent a mark, and then the batch is an ordinary edit or a mark that has used up the tag.
 - **An adoption that did not bring in the saved text can be sent again,** whatever the reason: the last one for that tag has its number, and the saved text's hash did not count with it. The server can't see that, so the next one for the same tag names the number of the one before, and the server takes it only if that is still the last one. Of two devices that try again, one gets in. Every device sees the tag and that number, and both are authenticated and in the chain. A device tries again only after it has seen that of the last one, and once its text has matched someone's. `adopt` gives nothing before that.
 
@@ -310,9 +340,17 @@ Everyone in a session holds the vault's key, and both keys of a log come from it
 
 **It is a file of its own.** The state file of [0054](0054-one-sync-engine-in-the-core-for-tablepro-sync-and-icloud.md) writes its anchor to the device's key store with every commit, which is too much for two batches a second. That anchor is there to show an old copy of the file. An old draft shows by itself: the device reads the log to its end before it sends anything, and finds its own later batches there.
 
-**An old draft never sends its typing by itself.** Someone who restores the folder from a backup while the key is still in the key store puts such a draft back. What it holds as not sent may have gone out since, under a count it doesn't know, and would be in the text twice. So if the log has a batch of this session with a higher count than the draft knows, nothing in the draft goes out: the app shows both texts, as when a log has ended, and the person picks.
+**An old draft never sends its typing by itself.** Someone who restores the folder from a backup while the key is still in the key store puts such a draft back. What it holds as not sent may have gone out since, and would be in the text twice. So nothing in it goes out in these cases. The app shows both texts, as when a log has ended, and the person picks.
 
-**One process has the file.** A lock file beside it is taken before the key is read or made, and before a draft is erased. Without it, two processes that start at once each make a key, and the draft of one never opens again. The second one gets `sync.state.busy`. The lock file is empty and stays.
+- **The log has a batch of this session with a higher count than the draft knows.** This is looked at in every session, also one that was never closed.
+- **The server had ended the session before the new one named it.** Another session may have taken the typing over then. The answer to the new session's request says it in `had_ended`, and an answer without that counts as yes. The old session reads no further, so what it shows is what the person had.
+- **The log ended, and the new one has a batch from this account.** That may be the typing.
+
+The last two are only for a session that came from the draft file. It counts as one until it has read the log to its end without a higher count and the server has then taken a cursor message from it. An ended session gets a refusal for that. A number for a batch says nothing: one that went out before gets its number again, also after the session ended. Opening the query offline and typing for an hour changes nothing either. A crash after the new session's request and before its first draft is stored asks too, once more than needed.
+
+**Known limit:** a virtual machine that is set back while the app runs puts back a session that didn't come from the file. If its typing went out under a new session meanwhile, it is in the text twice. People see that and can undo it.
+
+**One process has the file.** A lock file beside it is taken before the key is read or made, and before a draft is erased. Without it, two processes that start at once each make a key, and the draft of one never opens again. The second one gets `sync.state.busy`. The lock file is empty and stays. A session takes it before it starts, joins or goes on, and keeps it until the app closes the drafts. So no two apps go on from one draft.
 
 **The key** is 32 random bytes for each account, in the device's key store with the keys of 0056. It never leaves the device, and the first draft makes it. It is not derived from the vault's key, since a draft has to open after that key changed, and typing must not be lost when this person is taken out of the vault.
 
@@ -326,11 +364,21 @@ AAD = LP("tablepro/v1/live-draft") || LP("tp1") || LP(origin) || LP(account) || 
 
 **What can't be opened is no draft.** That goes for a lost key, a changed row and a file that is no database. The query opens, the log gives the text, and typing that had no number is gone. A changed row takes no other with it. After a lost key or a broken file the next draft starts a new file. A key store that is only locked or away is an error, and nothing is written over.
 
+**A draft that opens but doesn't go on is not thrown away.** If a later build wrote its state, the query doesn't open here and the row stays. If its session can't go on for another reason, the query opens from the log and the person gets the text with their typing in it, in a tab of its own.
+
+**While the person's text waits for a tab of its own,** the row keeps the old session, with that text. The new session is stored only after the app says that the text is kept. Leaving, closing the app and the question at Sign Out go by the old one until then.
+
+**The app says so only once a tab has the text, and the tab is in the app's own session file.** If no tab can be made, because the connection is going away, say, the app leaves the session and changes nothing in the editor. The row stays, and the next one gets the same text.
+
+**One session of a query at a time in an app.** Two would go on from one draft, and both would send what it holds as not sent. While one that left still sends, for 8 seconds at most, the next one waits. While one runs, opening gives `sync.live.open_here`, and the app brings that tab to the front.
+
+**Typing that can't go out any more is offered,** not only before Sign Out: when the vault is lost, the role only reads now, the vault takes no writes or has no live editing any more, or the query was deleted. Opening the query is refused then, so nobody would see it.
+
 **When a draft goes:**
 
 - When the person leaves the session and nothing of theirs waits for a number: the row.
 - When the vault is lost: its rows, after the person was offered what never went out.
-- At Sign Out and when the account is removed: the key first, then the file. If there is typing that never went out, the person is asked before, as about unsent changes. Sign Out writes down that the key goes, together with the account's other keys, so one that is cut off leaves no draft that opens.
+- At Sign Out and when the account is removed: the key first, then the file. If there is typing that never went out, the person is asked before, as about unsent changes. Sign Out writes down that the key goes, together with the account's other keys, so one that is cut off leaves no draft that opens. A query that was still opening then doesn't open, and makes no new key or row.
 - Not when the server put the account on a new device row: the next sign-in goes on with the drafts.
 
 An app that never edits together has no such file and no such key.

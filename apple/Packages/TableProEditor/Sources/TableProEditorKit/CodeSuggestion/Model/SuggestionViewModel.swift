@@ -7,6 +7,7 @@
 
 import AppKit
 import os
+import TableProTextEngine
 
 @MainActor
 final class SuggestionViewModel: ObservableObject {
@@ -305,6 +306,11 @@ final class SuggestionViewModel: ObservableObject {
         }
 
         close()
+    }
+
+    func textWillShift(_ shift: PositionShift) -> Bool {
+        guard let activeTextView, let delegate else { return false }
+        return delegate.completionTextWillShift(textView: activeTextView, by: shift)
     }
 
     // Closing first and asking again would blank the window on every keystroke while a partial pool narrows.

@@ -218,6 +218,9 @@ public sealed partial class SqlEditor
             context->DrawTextLayout(new D2D_POINT_2F(originX, y), layout.Layout, brushes.Text,
                 D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT);
 
+            DrawPeople(context, layout, (rowStart, rowEnd, lastOfLine), (compositionColumn, composing ? _composition.Length : 0),
+                new System.Numerics.Vector2(originX, y), lineHeight, width);
+
             if (lastOfLine && rows.Folds.IsFolded(line))
             {
                 DrawFoldChip(context, line, originX + layout.Width + _layouts.CharWidth / 2, y, lineHeight);
