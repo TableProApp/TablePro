@@ -310,9 +310,9 @@ pub(crate) fn classify_default(
         MySqlFlavour::MySql | MySqlFlavour::StarRocks if extra.default_generated => {
             ColumnDefault::Expression(catalog_expression(text, flavour))
         }
-        // StarRocks never marks an expression default with DEFAULT_GENERATED, so read it from the text: a
-        // timestamp keyword or a function call such as uuid() is the server's to compute, not a literal.
-        MySqlFlavour::StarRocks if is_server_expression(text) => {
+        // StarRocks never marks an expression default with DEFAULT_GENERATED, so read it from the text and the
+        // column's type: only the few computed defaults it allows, each on the one kind it allows them on.
+        MySqlFlavour::StarRocks if is_server_expression(text, column_type) => {
             ColumnDefault::Expression(catalog_expression(text, flavour))
         }
         MySqlFlavour::MySql | MySqlFlavour::StarRocks => match &column_type.kind {
@@ -350,27 +350,35 @@ fn literal(text: &str, column_type: &ColumnType) -> Option<ColumnDefault> {
     }
 }
 
-/// A StarRocks DEFAULT the server computes: a timestamp keyword, or an
-/// identifier followed by a call such as uuid() or now(6).
-fn is_server_expression(text: &str) -> bool {
+/// A StarRocks DEFAULT the server computes. StarRocks allows only a few, each on one column kind:
+/// now() or current_timestamp() (with an optional digit) on a timestamp, uuid() on a text column,
+/// uuid_numeric() on largeint. A text `uuid()` reads the same as the literal text, so it is refused either
+/// way; every other text default is the literal value.
+fn is_server_expression(text: &str, column_type: &ColumnType) -> bool {
     let trimmed = text.trim();
-    let name_end = trimmed.find('(').unwrap_or(trimmed.len());
-    let name = trimmed[..name_end].trim();
-    let is_identifier = name
-        .chars()
-        .next()
-        .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
-        && name
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || character == '_');
-    if !is_identifier {
-        return false;
+    match &column_type.kind {
+        ColumnKind::Timestamp { .. } => is_now_or_current_timestamp(trimmed),
+        ColumnKind::Text { .. } | ColumnKind::Enum { .. } => trimmed.eq_ignore_ascii_case("uuid()"),
+        ColumnKind::Integer(kind) if kind.width == IntegerWidth::W128 => trimmed.eq_ignore_ascii_case("uuid_numeric()"),
+        _ => false,
     }
-    let is_call = trimmed[name_end..].trim_start().starts_with('(');
-    is_call
-        || name.eq_ignore_ascii_case("current_timestamp")
-        || name.eq_ignore_ascii_case("localtime")
-        || name.eq_ignore_ascii_case("localtimestamp")
+}
+
+fn is_now_or_current_timestamp(text: &str) -> bool {
+    let compact: String = text.chars().filter(|character| !character.is_whitespace()).collect();
+    let compact = compact.to_ascii_lowercase();
+    let (name, arguments) = match compact.split_once('(') {
+        Some((name, arguments)) => (name, Some(arguments)),
+        None => (compact.as_str(), None),
+    };
+    let name_is_known = matches!(name, "now" | "current_timestamp");
+    let arguments_are_a_digit = match arguments {
+        None => true,
+        Some(arguments) => arguments
+            .strip_suffix(')')
+            .is_some_and(|digits| digits.chars().all(|character| character.is_ascii_digit())),
+    };
+    name_is_known && arguments_are_a_digit
 }
 
 /// A column of a result set, typed from what the server sent with it.
@@ -680,23 +688,34 @@ mod tests {
             ColumnDefault::Expression(expression) if expression.as_sql() == "current_timestamp()"
         ));
 
-        // StarRocks leaves EXTRA empty, so a computed default is read from its text, not from DEFAULT_GENERATED.
+        // StarRocks leaves EXTRA empty, so a computed default is read from the text and the column's type.
         let starrocks = MySqlFlavour::StarRocks;
-        assert_eq!(
-            classify_default(Some("eu"), &text, &plain, starrocks),
-            ColumnDefault::Literal(Value::Text("eu".to_owned()))
-        );
+        let largeint = column_type(&facts("largeint", "largeint"));
+        // A text column's default is the literal text, even one that looks like a call or a keyword; only
+        // uuid() is computed there, and that reads the same as the literal text.
+        for literal in ["eu", "Unknown (n/a)", "now()", "current_timestamp"] {
+            assert_eq!(
+                classify_default(Some(literal), &text, &plain, starrocks),
+                ColumnDefault::Literal(Value::Text(literal.to_owned())),
+                "{literal}"
+            );
+        }
         assert!(matches!(
             classify_default(Some("uuid()"), &text, &plain, starrocks),
             ColumnDefault::Expression(expression) if expression.as_sql() == "uuid()"
         ));
+        // now() and current_timestamp compute a value on a timestamp; uuid_numeric() on a largeint.
         assert!(matches!(
-            classify_default(Some("now(6)"), &text, &plain, starrocks),
+            classify_default(Some("now(6)"), &stamp, &plain, starrocks),
             ColumnDefault::Expression(expression) if expression.as_sql() == "now(6)"
         ));
         assert!(matches!(
-            classify_default(Some("CURRENT_TIMESTAMP"), &text, &plain, starrocks),
+            classify_default(Some("CURRENT_TIMESTAMP"), &stamp, &plain, starrocks),
             ColumnDefault::Expression(_)
+        ));
+        assert!(matches!(
+            classify_default(Some("uuid_numeric()"), &largeint, &plain, starrocks),
+            ColumnDefault::Expression(expression) if expression.as_sql() == "uuid_numeric()"
         ));
     }
 
