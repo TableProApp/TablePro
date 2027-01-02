@@ -330,7 +330,15 @@ public sealed partial class MainWindow
         MenuEditTogether.IsChecked = query is { IsEditingTogether: true };
     }
 
-    private void OnEditTogether(object sender, RoutedEventArgs e) => (Workspace?.ActiveTab as QueryTabView)?.ToggleEditTogether();
+    private void OnEditTogether(object sender, RoutedEventArgs e)
+    {
+        if (Workspace?.ActiveTab is QueryTabView query)
+        {
+            // Before the menu closes, which would leave the keyboard on its title.
+            query.FocusContent();
+            query.ToggleEditTogether();
+        }
+    }
 
     private async void OnSaveQuery(object sender, RoutedEventArgs e)
     {

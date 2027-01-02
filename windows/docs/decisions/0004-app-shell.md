@@ -62,7 +62,7 @@ On 2026-11-14 the roadmap's Phase 2 added a production cue (W-08), a database sw
 
 ### Commands and keys
 
-- MenuBar File, Edit, View, Database, Query, Help. Each menu and every item in it has an access key from the resources, unique in its menu ([Access keys](https://learn.microsoft.com/en-us/windows/apps/develop/input/access-keys)). Each menu is an access key scope. Without that, Alt+Q opens the Query menu and then no item in it takes its letter ([microsoft-ui-xaml#10791](https://github.com/microsoft/microsoft-ui-xaml/issues/10791)). Menu items carry their `KeyboardAccelerator`, which the menu shows. A menu that closes gives the keyboard back to what had it before (`MenuFocus`): WinUI gives it to the menu's title, where the next letter is lost.
+- MenuBar File, Edit, View, Database, Query, Help. Each menu and every item in it has an access key from the resources, unique in its menu ([Access keys](https://learn.microsoft.com/en-us/windows/apps/develop/input/access-keys)). Each menu is an access key scope. Without that, Alt+Q opens the Query menu and then no item in it takes its letter ([microsoft-ui-xaml#10791](https://github.com/microsoft/microsoft-ui-xaml/issues/10791)). Menu items carry their `KeyboardAccelerator`, which the menu shows.
 - The SQL editor handles its own editing keys, so Edit's items show them with `KeyboardAcceleratorTextOverride` and send the same key to the editor through `SqlEditor.HandleKey`: a menu command and its key cannot do different things.
 - Each tab has a `CommandBar` (Run and Stop; Refresh and Stop) with its status in `CommandBar.Content` ([Command bar](https://learn.microsoft.com/en-us/windows/apps/develop/ui/controls/command-bar)).
 

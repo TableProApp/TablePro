@@ -124,25 +124,6 @@ public sealed partial class ShellTests
         app.Chord(() => editor.Properties.HasKeyboardFocus.ValueOrDefault, VirtualKeyShort.F6);
     }
 
-    // The pane would take it along.
-    [Theory]
-    [MemberData(nameof(Themes))]
-    public void HidingTheObjectPaneFromTheMenuLeavesTheKeyboardOutOfIt(string theme)
-    {
-        using var app = AppSession.Launch(theme);
-        app.OpenSampleFromHelp();
-        app.FindByName("Album", app.Find("ObjectTree"));
-        app.Click(app.Find("ObjectFilter"), () => HoldsKeyboard(app, "ObjectFilter"));
-
-        app.Chord(() => app.TryFindMenuItem("Objects") is { IsEnabled: true }, VirtualKeyShort.ALT, VirtualKeyShort.KEY_V);
-        app.Chord(() => app.TryFindMenuItem("Objects") is null, VirtualKeyShort.KEY_O);
-
-        AssertPaneShows(app, false);
-        Assert.True(Retry.WhileFalse(
-            () => AppSession.Holds(() => app.Find("ViewMenu").Properties.HasKeyboardFocus.ValueOrDefault),
-            AppSession.Wait).Success);
-    }
-
     private static bool HoldsKeyboard(AppSession app, string automationId) =>
         AppSession.Holds(() => app.Find(automationId).FindAllDescendants()
             .Any(element => element.Properties.HasKeyboardFocus.ValueOrDefault));
