@@ -261,7 +261,10 @@ pub use processes::{
     ServerProcessList,
 };
 pub use prompter::{HostPrompter, PromptAnswer, PromptFieldInfo, PromptPurposeTag, PromptReasonTag, PromptRequest};
-pub use references::{FollowedReference, ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys};
+pub use references::{
+    FollowedReference, ForeignKeyLookupColumnInfo, ForeignKeyLookupResult, ForeignKeyLookupRow, ForeignKeyTarget,
+    ReferenceRefusal, RowReferenceChoice, RowReferences, TableKeys,
+};
 #[doc(hidden)]
 pub use results::bench;
 pub use results::{
