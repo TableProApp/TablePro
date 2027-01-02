@@ -235,6 +235,7 @@ private extension StructureDiffEngine {
     func indexSignature(_ index: EditableIndexDefinition) -> String {
         var parts: [String] = [
             options.columnListKey(index.columns),
+            options.columnListKey(index.columns.filter(index.descendingColumns.contains)),
             String(index.isUnique),
             options.matchKey(index.type.rawValue),
             options.normalizedText(index.whereClause) ?? "",

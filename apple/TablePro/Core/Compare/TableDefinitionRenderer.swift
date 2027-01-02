@@ -52,7 +52,8 @@ internal enum TableDefinitionRenderer {
 
     private static func indexLine(_ index: EditableIndexDefinition) -> String {
         let unique = index.isUnique ? "UNIQUE " : ""
-        var line = "\(unique)INDEX \(index.name) (\(index.columns.joined(separator: ", "))) USING \(index.type.rawValue)"
+        let keys = index.columns.map { index.descendingColumns.contains($0) ? "\($0) DESC" : $0 }
+        var line = "\(unique)INDEX \(index.name) (\(keys.joined(separator: ", "))) USING \(index.type.rawValue)"
         if !index.includedColumns.isEmpty {
             line += " INCLUDE (\(index.includedColumns.joined(separator: ", ")))"
         }
