@@ -20,6 +20,7 @@ final class FakeLiveQuery: LiveQueryHandle, @unchecked Sendable {
     private(set) var selections: [[LiveSelectionInfo]] = []
     private(set) var words: [LiveRangeInfo?] = []
     private(set) var calls: [String] = []
+    private(set) var accepted: [LiveRangeInfo] = []
     private(set) var saved: [String] = []
     private var undoStep: [LiveEditInfo]?
     private var conflicting: String?
@@ -74,7 +75,7 @@ final class FakeLiveQuery: LiveQueryHandle, @unchecked Sendable {
         return false
     }
 
-    func accepted(ranges: [LiveRangeInfo], joined: Bool) { note("accepted") }
+    func accepted(ranges: [LiveRangeInfo], joined: Bool) { lock.withLock { accepted += ranges } }
     func selected(selections: [LiveSelectionInfo]) { lock.withLock { self.selections.append(selections) } }
 
     func undo() -> [LiveEditInfo]? {
@@ -105,10 +106,12 @@ final class FakeLiveQuery: LiveQueryHandle, @unchecked Sendable {
     func savedChanged() async throws { note("savedChanged") }
     func conflict() -> String? { lock.withLock { conflicting } }
 
-    func settleConflict(takeTheSaved: Bool) -> [LiveEditInfo] {
-        note(takeTheSaved ? "took the saved" : "kept the shared")
-        return lock.withLock {
-            guard takeTheSaved, let conflicting else { return [] }
+    func settleConflict(shown: String, takeTheSaved: Bool) -> [LiveEditInfo]? {
+        lock.withLock {
+            guard shown == conflicting, let conflicting else { return nil }
+            self.conflicting = nil
+            calls.append(takeTheSaved ? "took the saved" : "kept the shared")
+            guard takeTheSaved else { return [] }
             let edits = [LiveEditInfo(NSRange(location: 0, length: (shared as NSString).length), conflicting)]
             shared = conflicting
             return edits

@@ -26,6 +26,7 @@ internal struct LiveEditingEnd: Equatable {
 @MainActor
 internal final class LiveQueries: ObservableObject {
     private static let logger = Logger(subsystem: "com.TablePro", category: "LiveEditing")
+    private static let notKept = "sync.live.not_kept"
 
     @Published private(set) var sessions: [UUID: LiveQuerySession] = [:]
     @Published private(set) var joining: Set<UUID> = []
@@ -57,6 +58,10 @@ internal final class LiveQueries: ObservableObject {
         tabId.flatMap { sessions[$0] }
     }
 
+    func isShared(_ tabId: UUID) -> Bool {
+        sessions[tabId] != nil || joining.contains(tabId)
+    }
+
     func join(_ tabId: UUID, _ origin: LiveQueryOrigin) async {
         guard sessions[tabId] == nil, !joining.contains(tabId), let tabs else { return }
         tabs.flushLiveTab(tabId)
@@ -86,7 +91,11 @@ internal final class LiveQueries: ObservableObject {
                 session.adopt(Self.plain(typed))
             } else if !Self.isSame(typed, origin.saved), !Self.isSame(Self.plain(typed), shared) {
                 // The others have another text. This person's own is not poured into it.
-                tabs.keepInLooseTab(typed, from: tabId)
+                guard tabs.keepInLooseTab(typed, from: tabId) else {
+                    notices[tabId] = .ended(LiveEditingEnd(code: Self.notKept, hadJoined: false))
+                    try? await handle.leave()
+                    return
+                }
                 session.movedText()
             }
             begin(session)
@@ -133,6 +142,12 @@ internal final class LiveQueries: ObservableObject {
         }
         sessions[session.tabId] = session
         let tabId = session.tabId
+        session.onNotKept = { [weak self, weak session] in
+            Task { @MainActor in
+                guard let session else { return }
+                self?.end(session, LiveEditingEnd(code: Self.notKept, hadJoined: true))
+            }
+        }
         var held: Set<AnyCancellable> = []
         session.$state
             .sink { [weak self, weak session] state in

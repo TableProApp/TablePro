@@ -22,8 +22,8 @@ extension MainContentCoordinator: LiveQueryTab {
         if !shifts.isEmpty { editorUndoHistories.move(tabId, to: text, through: shifts) }
     }
 
-    func keepInLooseTab(_ text: String, from tabId: UUID) {
-        guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
+    func keepInLooseTab(_ text: String, from tabId: UUID) -> Bool {
+        guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return false }
         let selected = tabManager.selectedTabId
         tabManager.addTab(
             initialQuery: text,
@@ -32,6 +32,9 @@ extension MainContentCoordinator: LiveQueryTab {
             databaseName: tab.tableContext.databaseName
         )
         tabManager.selectedTabId = selected
+        // The core drops its copy of the text next.
+        persistence.saveAggregatedSync()
+        return true
     }
 }
 
@@ -46,7 +49,8 @@ extension MainContentCoordinator {
     }
 
     func editTogether(_ tabId: UUID) {
-        guard let origin = liveOrigin(ofTab: tabId) else { return }
+        guard let origin = liveOrigin(ofTab: tabId),
+              !hostedTabRouting.revealSharedTab(of: origin, besides: tabId) else { return }
         Task { await liveQueries.join(tabId, origin) }
     }
 
@@ -56,9 +60,10 @@ extension MainContentCoordinator {
         Task {
             guard await AlertHelper.confirm(
                 title: String(format: String(localized: "Start Over With “%@”?"), name),
-                message: String(
-                    localized: "Everyone who has this query open goes on from the text in their tab. If nobody has, editing together starts again from the saved query, and what wasn't saved is lost."
-                ),
+                message: String(localized: """
+                Everyone who has this query open goes on from the text in their tab. If nobody has, editing together starts \
+                again from the saved query, and what wasn't saved is lost.
+                """),
                 confirmButton: String(localized: "Start Over"),
                 window: contentWindow
             ), let origin = liveOrigin(ofTab: tabId) else { return }
@@ -199,23 +204,25 @@ extension MainContentCoordinator {
     }
 
     private func settleLiveConflict(_ tabId: UUID) {
-        guard let session = liveQueries.session(for: tabId), let saved = session.conflictingText else { return }
+        guard let session = liveQueries.session(for: tabId) else { return }
         let name = tabManager.tabs.first { $0.id == tabId }?.title ?? ""
         Task {
-            let choice = await AlertHelper.choose(
-                title: String(format: String(localized: "Which Text of “%@” Goes On?"), name),
-                message: String(
-                    localized: "This is the saved text. Taking it changes the text here for everyone. The text here stays the one you edit if you keep it."
-                ),
-                detail: saved,
-                choices: [
-                    AlertChoice(String(localized: "Keep the Text Here"), isDefault: true),
-                    AlertChoice(String(localized: "Take the Saved Text"))
-                ],
-                window: contentWindow
-            )
-            guard let choice else { return }
-            session.settleConflict(takingSaved: choice == 1)
+            // Again when somebody saved another text while the person read this one.
+            while let saved = session.conflictingText {
+                let choice = await AlertHelper.choose(
+                    title: String(format: String(localized: "Which Text of “%@” Goes On?"), name),
+                    message: String(
+                        localized: "This is the saved text. Taking it changes the text here for everyone. The text here stays the one you edit if you keep it."
+                    ),
+                    detail: saved,
+                    choices: [
+                        AlertChoice(String(localized: "Keep the Text Here"), isDefault: true),
+                        AlertChoice(String(localized: "Take the Saved Text"))
+                    ],
+                    window: contentWindow
+                )
+                guard let choice, !session.settleConflict(saved, takingSaved: choice == 1) else { return }
+            }
         }
     }
 

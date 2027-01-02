@@ -23,7 +23,9 @@ private final class Surface: LiveEditorSurface {
         liveText = text
     }
 
+    // As the editor does, it drops what doesn't fit.
     func applyLive(_ edits: [TextReplacement]) {
+        guard edits.allSatisfy({ $0.range.max <= (liveText as NSString).length }) else { return }
         liveText = FakeLiveQuery.applying(edits.map { LiveEditInfo($0.range, $0.string) }, to: liveText)
     }
 
@@ -43,9 +45,11 @@ private final class Tab: LiveQueryTab {
     var text: String?
     private(set) var moves = 0
     private(set) var loose: [String] = []
+    private let makesTabs: Bool
 
-    init(_ text: String) {
+    init(_ text: String, makesTabs: Bool = true) {
         self.text = text
+        self.makesTabs = makesTabs
     }
 
     func liveTabText(_ tabId: UUID) -> String? { text }
@@ -56,7 +60,10 @@ private final class Tab: LiveQueryTab {
         moves += shifts.count
     }
 
-    func keepInLooseTab(_ text: String, from tabId: UUID) { loose.append(text) }
+    func keepInLooseTab(_ text: String, from tabId: UUID) -> Bool {
+        if makesTabs { loose.append(text) }
+        return makesTabs
+    }
 }
 
 @MainActor
@@ -100,6 +107,38 @@ struct LiveQuerySessionTests {
         surface.liveOpenWord = NSRange(location: 7, length: 2)
         live.sync()
         #expect(query.words.last == LiveRangeInfo(start: 7, end: 9))
+    }
+
+    @Test("The word an input method leaves goes to the core as its two ends")
+    func acceptedWord() {
+        let (query, tab, surface) = (FakeLiveQuery("select mã"), Tab("select mã"), Surface("select mã"))
+        let live = session(query, tab)
+        live.show(in: surface)
+        surface.history?.recordComposition(in: [NSRange(location: 7, length: 2)], step: .new)
+        #expect(query.accepted == [LiveRangeInfo(start: 7, end: 9)])
+    }
+
+    @Test("An edit the editor had no room for doesn't leave the two texts apart")
+    func evensOut() {
+        let (query, tab, surface) = (FakeLiveQuery("select 1, 2"), Tab("select 1, 2"), Surface("select 1, 2"))
+        let live = session(query, tab)
+        live.show(in: surface)
+        surface.liveText = "select 1"
+        query.receive([edit(10, 1, "3")])
+        live.sync()
+        #expect(surface.liveText == "select 1, 3")
+    }
+
+    @Test("A document with Windows line ends comes in with the shared text's")
+    func replacedWithReturns() {
+        let (query, tab, surface) = (FakeLiveQuery("a\nb"), Tab("a\nb"), Surface("a\nb"))
+        let live = session(query, tab)
+        live.show(in: surface)
+        surface.liveText = "a\r\nb\r\nc"
+        live.documentReplaced()
+        live.sync()
+        #expect(query.text == "a\nb\nc")
+        #expect((surface.liveText as NSString).isEqual(to: "a\nb\nc"))
     }
 
     @Test("A document replaced past the history goes out as the one piece that changed")
@@ -182,6 +221,25 @@ struct LiveQuerySessionTests {
         #expect(LiveNotice.of(live.state, live.reading) == .textMoved)
     }
 
+    @Test("Text that gets no tab stays in the core and in the editor, and the session ends")
+    func notKept() async throws {
+        let (query, tab) = (FakeLiveQuery("select 1"), Tab("select 1", makesTabs: false))
+        let (live, surface) = (session(query, tab), Surface("select 1"))
+        var ended = 0
+        live.onNotKept = { ended += 1 }
+        live.show(in: surface)
+        query.give(mine: "select 1")
+        query.receive([edit(0, 8, "select theirs")])
+        live.sync()
+        live.sync()
+        #expect(ended == 1)
+        #expect(surface.liveText == "select 1")
+        #expect(surface.history == nil)
+        await live.leave()
+        #expect(query.calls == ["leave"])
+        #expect(tab.text == "select 1")
+    }
+
     @Test("What was written under an older key asks until the person keeps it")
     func olderKey() {
         let (query, tab, surface) = (FakeLiveQuery("select 1"), Tab("select 1"), Surface("select 1"))
@@ -215,12 +273,15 @@ struct LiveQuerySessionTests {
         #expect(live.runWarning(for: NSRange(location: 15, length: 9)) == nil)
     }
 
-    @Test("A change that lands with Run asks too")
+    @Test("A change that comes after Run read the text is not taken, and one before it asks")
     func changeOnTheWay() {
         let (query, tab, surface) = (FakeLiveQuery("delete from a where 1=0"), Tab(""), Surface("delete from a where 1=0"))
         let live = session(query, tab)
         live.show(in: surface)
         query.receive([edit(20, 3, "1=1")])
+        #expect(live.runWarning(for: NSRange(location: 0, length: 23)) == nil)
+        #expect(surface.liveText == "delete from a where 1=0")
+        live.sync()
         #expect(live.runWarning(for: NSRange(location: 0, length: 23)) == .justChanged)
         #expect(surface.liveText == "delete from a where 1=1")
     }
@@ -232,10 +293,22 @@ struct LiveQuerySessionTests {
         live.show(in: surface)
         query.give(conflict: "select saved")
         #expect(live.conflictingText == "select saved")
-        live.settleConflict(takingSaved: false)
+        #expect(live.settleConflict("select saved", takingSaved: false))
         #expect(surface.liveText == "select 1")
-        live.settleConflict(takingSaved: true)
+        query.give(conflict: "select saved")
+        #expect(live.settleConflict("select saved", takingSaved: true))
         #expect(surface.liveText == "select saved")
+    }
+
+    @Test("An answer about one saved text settles no other")
+    func staleConflict() {
+        let (query, tab, surface) = (FakeLiveQuery("select 1"), Tab("select 1"), Surface("select 1"))
+        let live = session(query, tab)
+        live.show(in: surface)
+        query.give(conflict: "select newer")
+        #expect(!live.settleConflict("select saved", takingSaved: true))
+        #expect(surface.liveText == "select 1")
+        #expect(live.conflictingText == "select newer")
     }
 
     @Test("Undo is the person's own last change, as the core has it")

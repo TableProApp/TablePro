@@ -141,7 +141,7 @@ extension TextView: NSDraggingSource {
         for (index, selection) in selections.enumerated() {
             draggedText.append(textStorage.attributedSubstring(from: selection.range))
             if index < selections.count - 1 {
-                draggedText.append(NSAttributedString(string: layoutManager.detectedLineEnding.rawValue))
+                draggedText.append(NSAttributedString(string: insertedLineEnding.rawValue))
             }
         }
         return draggedText
@@ -275,7 +275,7 @@ extension TextView: NSDraggingSource {
               !objects.isEmpty else {
             return false
         }
-        let insertionString = objects.joined(separator: layoutManager.detectedLineEnding.rawValue)
+        let insertionString = withSharedLineEndings(objects.joined(separator: insertedLineEnding.rawValue))
 
         // Grab the insertion location
         guard let draggingCursorView,

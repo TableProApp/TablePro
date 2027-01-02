@@ -28,7 +28,8 @@ internal protocol LiveQueryTab: AnyObject {
     func liveTabText(_ tabId: UUID) -> String?
     func flushLiveTab(_ tabId: UUID)
     func setLiveTabText(_ text: String, moving shifts: [PositionShift], of tabId: UUID)
-    func keepInLooseTab(_ text: String, from tabId: UUID)
+    // False when no tab has the text now.
+    func keepInLooseTab(_ text: String, from tabId: UUID) -> Bool
 }
 
 // One tab whose query is edited together. Every change of the text passes through here once, whoever made it, so the
@@ -46,6 +47,8 @@ internal final class LiveQuerySession: ObservableObject {
     @Published private(set) var reading = LiveReading()
 
     var onPeopleChange: (([LivePersonInfo]) -> Void)?
+    // The person's own text got no tab, so the session is out of it and the core keeps the text for the next one.
+    var onNotKept: (() -> Void)?
 
     private let handle: any LiveQueryHandle
     private weak var tab: (any LiveQueryTab)?
@@ -54,6 +57,8 @@ internal final class LiveQuerySession: ObservableObject {
     private var touches: [(range: NSRange, at: ContinuousClock.Instant)] = []
     private var isSyncScheduled = false
     private var hasLeft = false
+    // The editor drops an edit that doesn't fit its text.
+    private var mayDiffer = false
     // What the tab had when this session last read or wrote it, so a change somebody else made there stands out.
     private var tabText: String?
 
@@ -80,6 +85,7 @@ internal final class LiveQuerySession: ObservableObject {
         let shown = surface.liveText
         if let tabText, !Self.isSame(tabText, shown) {
             tellDifference(to: shown)
+            mayDiffer = true
         } else {
             let edits = Self.difference(from: shown, to: handle.attach())
             if !edits.isEmpty { surface.applyLive(edits) }
@@ -134,6 +140,7 @@ internal final class LiveQuerySession: ObservableObject {
     func documentReplaced() {
         guard let surface, !hasLeft else { return }
         tellDifference(to: surface.liveText)
+        mayDiffer = true
         scheduleSync()
     }
 
@@ -172,16 +179,20 @@ internal final class LiveQuerySession: ObservableObject {
         sync()
     }
 
-    var conflictingText: String? { handle.conflict() }
+    var conflictingText: String? { hasLeft ? nil : handle.conflict() }
 
     var notice: AnyPublisher<LiveNotice?, Never> {
         $state.combineLatest($reading).map(LiveNotice.of).removeDuplicates().eraseToAnyPublisher()
     }
 
-    func settleConflict(takingSaved: Bool) {
+    // False when the person saw another text than the one that is saved now.
+    func settleConflict(_ shown: String, takingSaved: Bool) -> Bool {
+        guard !hasLeft else { return true }
         sync()
-        apply([handle.settleConflict(takeTheSaved: takingSaved)])
+        guard let edits = handle.settleConflict(shown: shown, takeTheSaved: takingSaved) else { return false }
+        apply([edits])
         sync()
+        return true
     }
 
     // MARK: - The saved query
@@ -226,9 +237,8 @@ internal final class LiveQuerySession: ObservableObject {
 
     // MARK: - Run
 
-    // Why a run of this range asks first, or nil.
+    // Why a run of this range asks first, or nil. It takes no edits: what runs was read before, and has none of them.
     func runWarning(for range: NSRange) -> LiveRunWarning? {
-        sync()
         if reading.isUnderOlderKey || state.undecided { return .olderKey }
         let fresh = now() - Self.freshFor
         touches.removeAll { $0.at < fresh }
@@ -244,16 +254,31 @@ internal final class LiveQuerySession: ObservableObject {
         let taken = handle.take(word: word.map {
             LiveRangeInfo(start: UInt32(clamping: $0.location), end: UInt32(clamping: $0.max))
         })
-        apply(taken.steps.map(\.edits))
         if let mine = taken.mine {
-            tab?.keepInLooseTab(mine, from: tabId)
+            guard tab?.keepInLooseTab(mine, from: tabId) == true else {
+                leaveSurface()
+                hasLeft = true
+                onNotKept?()
+                return
+            }
             handle.kept()
             movedText()
         }
+        apply(taken.steps.map(\.edits))
         if taken.changedWhileAway { reading.hasChangedWhileAway = true }
         // Someone who is out of the vault can have made it.
         if taken.underOlderKey { reading.isUnderOlderKey = true }
+        evenOut()
         show(taken.state)
+    }
+
+    private func evenOut() {
+        guard mayDiffer, let surface else { return }
+        mayDiffer = false
+        if case .stopped = handle.state().phase { return }
+        let (shown, shared) = (surface.liveText, handle.attach())
+        guard (shown as NSString).length != (shared as NSString).length else { return }
+        surface.applyLive(Self.difference(from: shown, to: shared))
     }
 
     private func show(_ next: LiveStateInfo) {
@@ -291,6 +316,7 @@ internal final class LiveQuerySession: ObservableObject {
             move(through: shift, touching: edits)
             surface?.applyLive(edits)
         }
+        mayDiffer = true
         guard surface == nil else { return }
         let shared = handle.attach()
         tab?.setLiveTabText(shared, moving: shifts, of: tabId)
@@ -298,7 +324,7 @@ internal final class LiveQuerySession: ObservableObject {
     }
 
     private func tellDifference(to text: String) {
-        let edits = Self.difference(from: handle.attach(), to: text)
+        let edits = Self.difference(from: handle.attach(), to: LiveQueries.plain(text))
         guard !edits.isEmpty else { return }
         move(through: PositionShift(edits))
         _ = handle.edited(edits: edits.map { LiveEditInfo($0.range, $0.string) }, step: .new)
@@ -367,6 +393,7 @@ extension LiveQuerySession: SharedTextHistory {
     private func applied(_ edits: [LiveEditInfo]?) -> [TextReplacement]? {
         guard let edits = edits?.map({ TextReplacement(range: $0.range, string: $0.string) }) else { return nil }
         move(through: PositionShift(edits))
+        mayDiffer = true
         scheduleSync()
         return edits
     }

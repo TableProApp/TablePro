@@ -91,6 +91,8 @@ public class CEUndoManager: UndoManager {
         didSet {
             guard sharedHistory !== oldValue else { return }
             clearStack()
+            // The shared text has no other, and it is the document's own once nobody shares it any more.
+            if sharedHistory != nil { textView?.layoutManager.detectedLineEnding = .lineFeed }
             lastShared = nil
             shouldBreakNextGroup = true
         }

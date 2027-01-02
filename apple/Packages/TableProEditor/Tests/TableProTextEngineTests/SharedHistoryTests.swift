@@ -56,6 +56,21 @@ struct SharedHistoryTests {
     }
 
     @Test
+    func aTextThatHadWindowsLineEndsGetsLineFeedsOnly() {
+        let textView = TextView(string: "a\r\nb\r\n")
+        #expect(textView.layoutManager.detectedLineEnding == .carriageReturnLineFeed)
+        textView.editorUndoManager?.sharedHistory = history
+        textView.selectionManager.setSelectedRange(NSRange(location: 6, length: 0))
+        textView.insertNewline(nil)
+        textView.replaceCharacters(in: NSRange(location: 0, length: 0), with: "x\r\ny\rz")
+        #expect(history.recorded.map(\.edit) == [edit(6, 0, "\n"), edit(0, 0, "x\ny\nz")])
+
+        // The text stays as the others left it.
+        textView.editorUndoManager?.sharedHistory = nil
+        #expect(textView.layoutManager.detectedLineEnding == .lineFeed)
+    }
+
+    @Test
     func aRemoteEditAboveDoesNotBreakTheRun() {
         let textView = makeTextView("ab", caret: 1)
         type("x", in: textView)

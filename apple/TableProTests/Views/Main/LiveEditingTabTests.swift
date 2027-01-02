@@ -48,6 +48,19 @@ struct LiveEditingTabTests {
         return Window(fixture: fixture, coordinator: coordinator, id: id)
     }
 
+    // The same query in a second window, as a restore can leave it.
+    private static func second(of first: Window) throws -> Window {
+        let connection = TestFixtures.makeConnection(database: "db_b")
+        let coordinator = SessionStateFactory.create(connection: connection, payload: nil).coordinator
+        coordinator.teamLibrary = first.fixture.library
+        coordinator.tabManager.addTab(
+            initialQuery: "select 1", title: "Orders", databaseName: "db_b",
+            teamOrigin: TeamQueryOrigin(QueryMoveFixture.teamQuery("q1", team: TeamLibraryFixture.team, query: "select 1"))
+        )
+        let id = try #require(coordinator.tabManager.selectedTabId)
+        return Window(fixture: first.fixture, coordinator: coordinator, id: id)
+    }
+
     private static func failure(_ code: String) -> CoreError { TeamConflictFixture.failure(code) }
 
     private func join(_ sut: Window) async throws {
@@ -116,6 +129,33 @@ struct LiveEditingTabTests {
         try await join(sut)
         #expect(sut.tab?.content.query == "select theirs")
         #expect(sut.coordinator.tabManager.tabs.count == 1)
+    }
+
+    @Test("A second tab of the query brings the one that is edited together to the front")
+    func oneSession() async throws {
+        let sut = try await Self.open()
+        defer { sut.coordinator.teardown() }
+        let other = try Self.second(of: sut)
+        defer { other.coordinator.teardown() }
+        try await join(sut)
+        var shown: [UUID] = []
+        other.coordinator.hostedTabRouting = HostedTabRouting(
+            coordinators: { _ in [] },
+            reveal: { _, tabId in
+                shown.append(tabId)
+                return true
+            },
+            allCoordinators: { [sut.coordinator, other.coordinator] }
+        )
+        other.coordinator.editTogether(other.id)
+        #expect(shown == [sut.id])
+        #expect(other.queries.joining.isEmpty)
+        #expect(sut.live.opened.count == 1)
+
+        sut.queries.leave(sut.id)
+        other.coordinator.editTogether(other.id)
+        try await waitUntil { other.queries.session(for: other.id) != nil }
+        #expect(shown == [sut.id])
     }
 
     @Test("Closing the tab leaves, also while it is joining")

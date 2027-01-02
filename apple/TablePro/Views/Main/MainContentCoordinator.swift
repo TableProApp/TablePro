@@ -1088,6 +1088,8 @@ final class MainContentCoordinator: ObservableObject {
         guard tabManager.selectedTab?.id == tabId else { return }
         confirmRunDiscard(onTab: tabId) { [weak self] in
             guard let self else { return }
+            // What the others typed goes on the screen first, so that what runs is what it shows.
+            liveQueries.session(for: tabId)?.sync()
             flushEditorText(forTab: tabId)
             guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
             // The offset lets each result point back at its statement. Both paths pass untrimmed text and let the scanner trim.
@@ -1130,6 +1132,7 @@ final class MainContentCoordinator: ObservableObject {
               tabManager.selectedTab?.id == tabId, !tabExecution.isExecuting(tabId) else { return }
         confirmRunDiscard(onTab: tabId) { [weak self] in
             guard let self else { return }
+            liveQueries.session(for: tabId)?.sync()
             flushEditorText(forTab: tabId)
             guard let tab = tabManager.tabs.first(where: { $0.id == tabId }) else { return }
             confirmLiveRun(onTab: tabId, of: nil) { [weak self] in

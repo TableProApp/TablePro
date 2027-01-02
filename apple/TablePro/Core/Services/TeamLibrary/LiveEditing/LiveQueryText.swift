@@ -137,6 +137,8 @@ internal enum LiveQueryText {
             String(localized: "This Mac doesn't have the vault's key yet.")
         case "sync.live.old_key":
             String(localized: "The vault's key changed while you were typing.")
+        case "sync.live.open_here":
+            String(localized: "The query is being edited together in another tab.")
         case "sync.live.starting":
             String(localized: "Somebody else is starting it. Try again in a moment.")
         case "sync.live.gone", "sync.not_found":

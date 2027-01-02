@@ -38,7 +38,7 @@ nonisolated protocol LiveQueryHandle: AnyObject, Sendable {
     func saves(text: String)
     func savedChanged() async throws
     func conflict() -> String?
-    func settleConflict(takeTheSaved: Bool) -> [LiveEditInfo]
+    func settleConflict(shown: String, takeTheSaved: Bool) -> [LiveEditInfo]?
     func joinAgain()
     func leave() async throws
 }
