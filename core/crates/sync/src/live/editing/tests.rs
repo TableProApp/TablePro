@@ -1461,8 +1461,8 @@ async fn whoever_went_before_the_start_was_there_sends_it_when_they_are_back() {
     let mut mine = ana.open(&world.server, SAVED).await;
     mine.type_at(8, ", 2");
     until(|| mine.query.inner.lock().session.is_stored()).await;
-    drop(mine);
-    drop(ana);
+    ana.editing.close().await;
+    drop((mine, ana));
 
     *world.server.drops.lock().unwrap() = 0;
     let ana = world.device(1);
