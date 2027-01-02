@@ -236,6 +236,8 @@ public sealed record SessionConnection
 
     public string EngineId { get; set; } = string.Empty;
 
+    public string? RecordedType { get; set; }
+
     // Another of the server's databases the saved connection was opened in, in place of its own.
     public string? Database { get; set; }
 

@@ -553,7 +553,7 @@ public sealed partial class HomeView : UserControl
 
     private string Describe(SavedConnection connection) => Strings.Format(
         "ConnectionDescription",
-        _workbench.EngineName(connection.EngineId),
+        _workbench.EngineName(connection.EngineId, connection.RecordedType),
         ConnectionSearch.Describe(connection, _workbench.IsFileEngine(connection.EngineId)));
 
     private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args) => ShowSearch();

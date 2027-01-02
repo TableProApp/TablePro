@@ -28,6 +28,7 @@ ENGINES = {
     "influxdb": "influxdb",
     "kafka": "kafka",
     "libsql": "libsql",
+    "mariadb": "mariadb",
     "mongodb": "mongodb",
     "mssql": "mssql",
     "mysql": "mysql",

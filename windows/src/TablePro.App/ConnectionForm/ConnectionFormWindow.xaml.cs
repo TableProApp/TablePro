@@ -186,7 +186,7 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
     // By family, as the macOS app lists them.
     private void FillEngines(string query)
     {
-        EngineSource.Source = EngineCatalog.Sections(_workbench.Engines, query)
+        EngineSource.Source = EngineCatalog.Sections(EngineCatalog.WithAliases(_workbench.Engines), query)
             .Select(section => new EngineGroup(
                 Strings.Get("EngineGroup_" + section.Category),
                 section.Engines.Select(Choice).ToList()))
@@ -281,8 +281,9 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
         Footer.Visibility = Visibility.Visible;
         FormTitleBar.IsBackButtonVisible = _isNew;
         ChangeEngineButton.Visibility = _isNew ? Visibility.Visible : Visibility.Collapsed;
-        EngineText.Text = engine.DisplayName;
-        EngineIcon.Content = EngineIcons.Glyph(engine.Id);
+        var displayId = EngineCatalog.DisplayId(engine.Id, draft.RecordedType);
+        EngineText.Text = EngineCatalog.DisplayName(engine.Id, draft.RecordedType) ?? engine.DisplayName;
+        EngineIcon.Content = EngineIcons.Glyph(displayId);
         ConnectButton.Style = _isNew ? (Style)Application.Current.Resources["AccentButtonStyle"] : null;
         SaveButton.Style = _isNew ? null : (Style)Application.Current.Resources["AccentButtonStyle"];
 
@@ -932,7 +933,11 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
     {
         if (e.ClickedItem is EngineChoice choice)
         {
-            ShowDetails(choice.Engine, ConnectionDraft.New(choice.Engine));
+            var driverId = EngineCatalog.DriverId(choice.Engine.Id);
+            var engine = _workbench.Engine(driverId) ?? choice.Engine;
+            var draft = ConnectionDraft.New(engine);
+            draft.RecordedType = EngineCatalog.RecordedTypeFor(choice.Engine.Id);
+            ShowDetails(engine, draft);
         }
     }
 
@@ -974,7 +979,12 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
             }
 
             UrlFlyout.Hide();
-            ShowDetails(engine, ConnectionDraft.FromUrl(parsed, engine));
+            var draft = ConnectionDraft.FromUrl(parsed, engine);
+            if (UrlBox.Text.TrimStart().StartsWith("mariadb://", StringComparison.OrdinalIgnoreCase))
+            {
+                draft.RecordedType = EngineCatalog.MariaDbRecordedType;
+            }
+            ShowDetails(engine, draft);
         }
         catch (TableProException exception)
         {

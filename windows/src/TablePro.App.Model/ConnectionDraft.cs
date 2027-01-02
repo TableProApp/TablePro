@@ -62,6 +62,8 @@ public sealed class ConnectionDraft
 
     public string EngineId { get; set; } = string.Empty;
 
+    public string? RecordedType { get; set; }
+
     public bool IsFileEngine { get; set; }
 
     // The file engines the form has a key field for.
@@ -247,6 +249,7 @@ public sealed class ConnectionDraft
             _savedAuthMode = connection.AuthMode,
             Id = connection.Id,
             EngineId = connection.EngineId,
+            RecordedType = connection.RecordedType,
             IsFileEngine = engine.DefaultPort is null,
             OpensEncryptedFiles = engine.OpensEncryptedFiles,
             DatabaseRequired = engine.DatabaseRequired,
@@ -432,7 +435,7 @@ public sealed class ConnectionDraft
         Name, Host, Port, Database, NamesSid, OracleRole, OracleEncryption, UserName, AuthMode, Password,
         UseSsh, SshHost, SshPort, SshUserName, SshAuth, SshKeyPath, SshPassword, JumpHosts,
         TlsMode, CaFile, ServerName, ClientCertificate, ClientKey,
-        SafeMode, AiPolicy, ExternalAccess, LocalOnly, AllowsFileAccess, Timeout, ConnectTimeout, Color,
+        SafeMode, AiPolicy, ExternalAccess, LocalOnly, AllowsFileAccess, Timeout, ConnectTimeout, Color, RecordedType,
     ];
 
     // The name a save gives the connection.
@@ -468,6 +471,7 @@ public sealed class ConnectionDraft
                 ConnectTimeoutSeconds = Seconds(ConnectTimeout),
                 AllowsFileAccess = ChosenFileAccess(),
                 EditedFrom = _savedDatabase,
+                RecordedType = RecordedType,
             };
         }
 
@@ -509,6 +513,7 @@ public sealed class ConnectionDraft
             LocalOnly = ChosenLocalOnly(),
             ConnectTimeoutSeconds = Seconds(ConnectTimeout),
             Oracle = OffersOracleLogin ? new OracleLogin(NamesSid, OracleRole, OracleEncryption) : null,
+            RecordedType = RecordedType,
         };
     }
 

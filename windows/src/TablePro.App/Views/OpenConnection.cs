@@ -29,13 +29,14 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
         {
             Content = title,
             Tag = this,
-            Icon = EngineIcons.Mark(origin.EngineId, null),
+            Icon = EngineIcons.Mark(EngineCatalog.DisplayId(origin.EngineId, origin.RecordedType), null),
         };
+        RecordedType = origin.RecordedType;
         AutomationProperties.SetName(RailItem, title);
         AutomationProperties.SetAutomationId(RailItem, "Rail_" + title);
         if (origin.EngineId.Length > 0)
         {
-            AutomationProperties.SetHelpText(RailItem, workbench.EngineName(origin.EngineId));
+            AutomationProperties.SetHelpText(RailItem, workbench.EngineName(origin.EngineId, origin.RecordedType));
         }
         ToolTipService.SetToolTip(RailItem, title);
     }
@@ -75,6 +76,8 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
 
     public string? Color { get; private set; }
 
+    public string? RecordedType { get; private set; }
+
     // The library's tags on the connection, which the title bar names as its environment.
     public IReadOnlyList<ConnectionTag> Tags { get; private set; } = [];
 
@@ -94,19 +97,20 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
     }
 
     // The engine's artwork in the connection's colour, as the macOS rail marks it.
-    public void Mark(string engineId, string? color)
+    public void Mark(string engineId, string? color, string? recordedType = null)
     {
-        if (engineId == Origin.EngineId && color == Color && RailItem.Icon is PathIcon)
+        if (engineId == Origin.EngineId && color == Color && recordedType == RecordedType && RailItem.Icon is PathIcon)
         {
             return;
         }
 
         _life.SetEngine(engineId);
         Color = color;
-        RailItem.Icon = EngineIcons.Mark(engineId, color);
+        RecordedType = recordedType;
+        RailItem.Icon = EngineIcons.Mark(EngineCatalog.DisplayId(engineId, recordedType), color);
         View.ShowCue(color);
         // The glyph says the engine to the eye; the item says it to a screen reader.
-        AutomationProperties.SetHelpText(RailItem, _workbench.EngineName(engineId));
+        AutomationProperties.SetHelpText(RailItem, _workbench.EngineName(engineId, recordedType));
     }
 
     public void Rename(string name)
@@ -147,7 +151,7 @@ internal sealed class OpenConnection : IConnectionView<DatabaseSession>
         }
 
         var adopted = new OpenConnection(_workbench, Origin with { Tabs = [], SelectedTab = 0 });
-        adopted.Mark(Origin.EngineId, Color);
+        adopted.Mark(Origin.EngineId, Color, RecordedType);
         adopted.SetTags(Tags);
         // The property alone: telling the view would reach its tabs, which a tab press has not bound yet.
         adopted.AiPolicy = AiPolicy;

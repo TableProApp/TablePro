@@ -62,8 +62,9 @@ public sealed partial class MainWindow
             ConnectionId = connection.Id,
             Name = connection.Name,
             EngineId = connection.EngineId,
+            RecordedType = connection.RecordedType,
         }, typed);
-        open.Mark(connection.EngineId, connection.Color);
+        open.Mark(connection.EngineId, connection.Color, connection.RecordedType);
         open.SetAiPolicy(connection.AiPolicy ?? AiPolicy.Ask);
         // The tags come from the library's snapshot, which names each one.
         _ = RefreshMarksAsync();
@@ -86,6 +87,7 @@ public sealed partial class MainWindow
             TeamRow = row.Origin,
             Name = row.Name,
             EngineId = row.Connection.EngineId,
+            RecordedType = row.Connection.RecordedType,
         });
         Mark(open, row);
     }
@@ -105,7 +107,7 @@ public sealed partial class MainWindow
     // A teammate's level never lets the assistant send more than Ask from this computer.
     private static void Mark(OpenConnection open, TeamConnectionRow row)
     {
-        open.Mark(row.Connection.EngineId, row.Connection.Color);
+        open.Mark(row.Connection.EngineId, row.Connection.Color, row.Connection.RecordedType);
         open.SetAiPolicy(row.Connection.AiPolicy == AiPolicy.Never ? AiPolicy.Never : AiPolicy.Ask);
     }
 
@@ -185,9 +187,10 @@ public sealed partial class MainWindow
             ConnectionId = id,
             Name = from.Name,
             EngineId = from.Origin.EngineId,
+            RecordedType = from.RecordedType,
             Database = database,
         });
-        open.Mark(from.Origin.EngineId, from.Color);
+        open.Mark(from.Origin.EngineId, from.Color, from.RecordedType);
         open.SetAiPolicy(from.AiPolicy);
         open.SetTags(from.Tags);
         ShowCue(open);
@@ -209,9 +212,10 @@ public sealed partial class MainWindow
             TeamRow = row,
             Name = from.Name,
             EngineId = from.Origin.EngineId,
+            RecordedType = from.RecordedType,
             Database = database,
         });
-        open.Mark(from.Origin.EngineId, from.Color);
+        open.Mark(from.Origin.EngineId, from.Color, from.RecordedType);
         open.SetAiPolicy(from.AiPolicy);
         ShowCue(open);
         return open;
@@ -231,7 +235,7 @@ public sealed partial class MainWindow
             {
                 if (snapshot.Connections.FirstOrDefault(saved => saved.Id == open.ConnectionId) is { } saved)
                 {
-                    open.Mark(saved.EngineId, saved.Color);
+                    open.Mark(saved.EngineId, saved.Color, saved.RecordedType);
                     open.SetAiPolicy(saved.AiPolicy ?? AiPolicy.Ask);
                     open.SetTags([.. saved.Tags
                         .Select(id => snapshot.Tags.FirstOrDefault(tag => tag.Id == id))
