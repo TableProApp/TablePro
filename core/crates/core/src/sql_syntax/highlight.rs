@@ -34,7 +34,7 @@ pub fn syntax_tokens(text: &str, grammar: SqlGrammar, settings: LexicalSettings)
         return Vec::new();
     };
     let keywords = keywords_of(grammar);
-    let mut lexer = Lexer::new(text, &rules.syntax, settings, ServerReading::Client);
+    let mut lexer = Lexer::new(text, rules.syntax, settings, ServerReading::Client);
     let mut tokens = Vec::new();
     while let Some(token) = lexer.next_token(None) {
         if token.range.end <= token.range.start {

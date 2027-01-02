@@ -131,20 +131,31 @@ pub(crate) enum Server {
     /// Cluster, which otherwise reads as the MySQL it is built on.
     MySql80Galera,
     MySql81Galera,
+    /// Runs every `/*! */` whatever version it names, and `/*T! */`. This
+    /// one knows the features a `/*T![feature] */` names, the next does not
+    /// and skips it.
+    TiDb,
+    TiDbWithoutFeatures,
 }
 
 impl Server {
-    const ALL: [Server; 6] = [
+    const ALL: [Server; 8] = [
         Self::MySql80,
         Self::MySql81,
         Self::MariaDb,
         Self::MariaDbGalera,
         Self::MySql80Galera,
         Self::MySql81Galera,
+        Self::TiDb,
+        Self::TiDbWithoutFeatures,
     ];
 
     fn mariadb(self) -> bool {
         matches!(self, Self::MariaDb | Self::MariaDbGalera)
+    }
+
+    fn tidb(self) -> bool {
+        matches!(self, Self::TiDb | Self::TiDbWithoutFeatures)
     }
 
     fn galera(self) -> bool {
@@ -175,9 +186,21 @@ const MARIADB_SKIPS: RangeInclusive<u32> = 50_700..=99_999;
 
 const GALERA_RUNS: u32 = 99_997;
 
+/// Whether all `readings` of `text`, each with backslash escapes on and
+/// off, are worth the time they take.
+pub(crate) fn worth_lexing(text: &str, readings: usize) -> bool {
+    readings * 2 * text.len() <= MAX_LEXED_BYTES
+}
+
 /// `bytes` starts at a `/*`. `None` when the reading takes it for a
 /// plain comment.
 pub(crate) fn read_at(bytes: &[u8], reading: ServerReading) -> Option<CommentRead> {
+    if let [b'T', b'!', after @ ..] = bytes.get(2..)? {
+        let ServerReading::Server { server, .. } = reading else {
+            return None;
+        };
+        return tidb_comment(after, server);
+    }
     let (mariadb_marker, marker_len) = match bytes.get(2..)? {
         [b'!', ..] => (false, 3),
         [b'M', b'!', ..] => (true, 4),
@@ -199,6 +222,11 @@ pub(crate) fn read_at(bytes: &[u8], reading: ServerReading) -> Option<CommentRea
             content_start: marker_len,
         });
     };
+    if server.tidb() {
+        return Some(CommentRead::Runs {
+            content_start: marker_len + digits,
+        });
+    }
     let skipped = gate > version || (server.mariadb() && !mariadb_marker && MARIADB_SKIPS.contains(&gate));
     Some(match skipped {
         // Galera runs a skipped 99997 past five digits only, a sixth
@@ -211,6 +239,28 @@ pub(crate) fn read_at(bytes: &[u8], reading: ServerReading) -> Option<CommentRea
             content_start: marker_len + digits,
         },
     })
+}
+
+// `after` follows a `/*T!`. Digits there are code, unlike after `/*!`.
+fn tidb_comment(after: &[u8], server: Server) -> Option<CommentRead> {
+    const MARKER_LEN: usize = 4;
+    if !server.tidb() {
+        return None;
+    }
+    let features = after.first() == Some(&b'[');
+    if features && server == Server::TiDbWithoutFeatures {
+        return None;
+    }
+    let named = after
+        .iter()
+        .skip(1)
+        .take_while(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b','))
+        .count();
+    let content_start = match features && after.get(named + 1) == Some(&b']') {
+        true => MARKER_LEN + named + 2,
+        false => MARKER_LEN,
+    };
+    Some(CommentRead::Runs { content_start })
 }
 
 /// The version `after`'s leading digits gate the comment on, and how many
@@ -227,7 +277,7 @@ fn version_gate(after: &[u8], server: Server) -> Option<(u32, usize)> {
             Server::MySql81 | Server::MySql81Galera => after
                 .get(6)
                 .is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)),
-            Server::MariaDb | Server::MariaDbGalera => true,
+            Server::MariaDb | Server::MariaDbGalera | Server::TiDb | Server::TiDbWithoutFeatures => true,
         };
     let len = if six { 6 } else { 5 };
     let version = after[..len]
@@ -274,7 +324,7 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
     let bytes = text.as_bytes();
     // Every marker counts, even one inside a string, since another reading
     // may find it outside one.
-    let markers: Vec<usize> = ["/*!", "/*M!"]
+    let markers: Vec<usize> = ["/*!", "/*M!", "/*T!"]
         .into_iter()
         .flat_map(|marker| text.match_indices(marker).map(|(at, _)| at))
         .collect();
@@ -305,7 +355,7 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
         .filter_map(|&at| bytes.get(at..(at + 11).min(bytes.len())))
         .collect();
     let mut versions = BTreeSet::from([0]);
-    for shape in &shapes {
+    for shape in shapes.iter().filter(|shape| shape.get(2) != Some(&b'T')) {
         let marker_len = if shape.get(2) == Some(&b'M') { 4 } else { 3 };
         let after = shape.get(marker_len..).unwrap_or_default();
         versions.extend(
@@ -338,7 +388,7 @@ pub(crate) fn server_readings(text: &str, grammar: SqlGrammar) -> Option<Vec<Ser
                     if seen.insert((reading.quotes_dollar_tags() && dollars, quotes, exponents, decisions)) {
                         readings.push(reading);
                         // Each reading is lexed with backslash escapes on and off.
-                        if readings.len() * 2 * text.len() > MAX_LEXED_BYTES {
+                        if !worth_lexing(text, readings.len()) {
                             return None;
                         }
                     }
@@ -387,6 +437,7 @@ pub(crate) fn is_tsql_sign(c: char) -> bool {
 fn empty_exponents(bytes: &[u8], markers: &[usize]) -> Option<Vec<EmptyExponents>> {
     let versions: HashSet<usize> = markers
         .iter()
+        .filter(|&&at| bytes.get(at + 2) != Some(&b'T'))
         .map(|&at| at + if bytes.get(at + 2) == Some(&b'M') { 4 } else { 3 })
         .filter(|&start| version_gate(bytes.get(start..).unwrap_or_default(), Server::MySql80).is_some())
         .collect();
@@ -509,6 +560,35 @@ mod tests {
             assert_eq!(read("/*!90000 x */", galera, version), Some(CommentRead::Skipped));
             assert_eq!(read("/*M!99997 x */", galera, version), None);
         }
+    }
+
+    #[test]
+    fn a_tidb_comment_is_code_on_tidb_only() {
+        for (comment, content_start) in [
+            ("/*T! x */", 4),
+            ("/*T!50000 x */", 4),
+            ("/*T![ttl] x */", 9),
+            ("/*T![ttl,auto_rand] x */", 19),
+        ] {
+            assert_eq!(
+                read(comment, Server::TiDb, 0),
+                Some(CommentRead::Runs { content_start }),
+                "{comment}"
+            );
+            for server in [Server::MySql80, Server::MySql81, Server::MariaDb] {
+                assert_eq!(read(comment, server, 0), None, "{comment}");
+            }
+        }
+        assert_eq!(read("/*T![ttl] x */", Server::TiDbWithoutFeatures, 0), None);
+        assert_eq!(
+            read("/*T! x */", Server::TiDbWithoutFeatures, 0),
+            Some(CommentRead::Runs { content_start: 4 })
+        );
+        assert_eq!(read("/*M! x */", Server::TiDb, 0), None);
+        assert_eq!(
+            read("/*!99999 x */", Server::TiDb, 0),
+            Some(CommentRead::Runs { content_start: 8 })
+        );
     }
 
     #[test]

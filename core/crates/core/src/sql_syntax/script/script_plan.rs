@@ -33,7 +33,7 @@ impl ScriptPlan {
         reading: ServerReading,
     ) -> ScriptPlan {
         match rules_for(grammar) {
-            Some(rules) => Builder::new(text, rules, settings, reading, ";").run().0,
+            Some(rules) => Builder::new(text, *rules, settings, reading, ";").run().0,
             None if grammar == SqlGrammar::Mongo => crate::sql_syntax::mongo::plan(text),
             None => crate::sql_syntax::redis::plan(text),
         }
@@ -51,7 +51,7 @@ impl ScriptPlan {
         delimiter: &str,
     ) -> Option<(ScriptPlan, Settled)> {
         let rules = rules_for(grammar)?;
-        let (plan, settled) = Builder::new(text, rules, settings, ServerReading::Client, delimiter).run();
+        let (plan, settled) = Builder::new(text, *rules, settings, ServerReading::Client, delimiter).run();
         Some((plan, settled))
     }
 
@@ -76,13 +76,28 @@ impl ScriptPlan {
     /// each version its executable comments name. On SQL Server, with a
     /// `--` after a number's `e` a comment and not. On DuckDB, with its
     /// non-ASCII spaces blanked as its pass does and kept. Each with backslash
-    /// escapes on and off, since a session setting decides. Built one at a
+    /// escapes on and off, since a session setting decides, and with each
+    /// fact the grammar's servers disagree on both ways. Built one at a
     /// time. `None` when the text names too many versions to try.
     pub fn server_readings(text: &str, grammar: SqlGrammar) -> Option<impl Iterator<Item = ScriptPlan> + '_> {
         let readings = server_reading::server_readings(text, grammar)?;
-        Some(readings.into_iter().flat_map(move |reading| {
-            [false, true]
-                .map(|backslash_escapes| Self::read_as(text, grammar, LexicalSettings { backslash_escapes }, reading))
+        let ways: Vec<Option<ScriptRules>> = match rules_for(grammar) {
+            Some(rules) => rules.every_way(text).into_iter().map(Some).collect(),
+            None => vec![None],
+        };
+        if ways.len() > 1 && !server_reading::worth_lexing(text, readings.len() * ways.len()) {
+            return None;
+        }
+        Some(ways.into_iter().flat_map(move |rules| {
+            readings.clone().into_iter().flat_map(move |reading| {
+                [false, true].map(|backslash_escapes| {
+                    let settings = LexicalSettings { backslash_escapes };
+                    match rules {
+                        Some(rules) => Builder::new(text, rules, settings, reading, ";").run().0,
+                        None => Self::read_as(text, grammar, settings, reading),
+                    }
+                })
+            })
         }))
     }
 
@@ -108,7 +123,7 @@ impl ScriptPlan {
         match rules_for(grammar) {
             Some(rules) => Builder::new(
                 text,
-                rules,
+                *rules,
                 LexicalSettings::default_for(grammar),
                 ServerReading::Client,
                 ";",
@@ -161,7 +176,7 @@ pub(crate) struct Settled {
 
 struct Builder<'a> {
     text: &'a str,
-    rules: &'static ScriptRules,
+    rules: ScriptRules,
     lexer: Lexer<'a>,
     reads_directives: bool,
     tracker: CompoundTracker,
@@ -178,7 +193,7 @@ struct Builder<'a> {
 impl<'a> Builder<'a> {
     fn new(
         text: &'a str,
-        rules: &'static ScriptRules,
+        rules: ScriptRules,
         settings: LexicalSettings,
         reading: ServerReading,
         delimiter: &'a str,
@@ -186,7 +201,7 @@ impl<'a> Builder<'a> {
         Self {
             text,
             rules,
-            lexer: Lexer::new(text, &rules.syntax, settings, reading),
+            lexer: Lexer::new(text, rules.syntax, settings, reading),
             reads_directives: reading.reads_directives(),
             tracker: CompoundTracker::new(rules.compound, rules.parens_hold_semicolons),
             delimiter,

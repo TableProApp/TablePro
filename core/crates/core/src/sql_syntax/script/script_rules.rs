@@ -143,6 +143,42 @@ pub(crate) struct ScriptRules {
     pub parens_hold_semicolons: bool,
     pub batch_error: BatchErrorPolicy,
     pub syntax: ScriptSyntax,
+    pub either: Either,
+}
+
+// The facts the servers behind one grammar disagree on. Nothing tells them apart before the text is sent, so a gate
+// reads it both ways; the editor splits it as `syntax` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Either {
+    pub line_comment_ends_at_cr: bool,
+}
+
+impl Either {
+    const NOTHING: Either = Either {
+        line_comment_ends_at_cr: false,
+    };
+}
+
+impl ScriptRules {
+    // These rules first, then each other way a server may read `text`.
+    pub fn every_way(&self, text: &str) -> Vec<ScriptRules> {
+        let mut ways = vec![*self];
+        if self.either.line_comment_ends_at_cr && holds_lone_carriage_return(text) {
+            let ends_at_cr = !self.syntax.line_comment_ends_at_cr;
+            ways.extend(ways.clone().into_iter().map(|mut rules| {
+                rules.syntax.line_comment_ends_at_cr = ends_at_cr;
+                rules
+            }));
+        }
+        ways
+    }
+}
+
+// Before a line feed, a carriage return ends a line comment no earlier than the line does.
+fn holds_lone_carriage_return(text: &str) -> bool {
+    text.as_bytes()
+        .windows(2)
+        .any(|pair| pair[0] == b'\r' && pair[1] != b'\n')
 }
 
 const fn quote(kind: QuoteKind, backslash: BackslashPolicy) -> QuoteRule {
@@ -183,6 +219,7 @@ const POSTGRESQL: ScriptRules = ScriptRules {
         word_start_extra: b"",
         word_part_extra: b"$",
     },
+    either: Either::NOTHING,
 };
 
 const MYSQL: ScriptRules = ScriptRules {
@@ -218,6 +255,11 @@ const MYSQL: ScriptRules = ScriptRules {
         oracle_wide_forms: false,
         word_start_extra: b"$",
         word_part_extra: b"$",
+    },
+    // MySQL and MariaDB end a line comment at a line feed only, OceanBase at a carriage return too. Measured on 8.4,
+    // 11.8 and OceanBase 4.3.5.
+    either: Either {
+        line_comment_ends_at_cr: true,
     },
 };
 
@@ -268,6 +310,7 @@ const SQLITE: ScriptRules = ScriptRules {
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
+    either: Either::NOTHING,
 };
 
 const MSSQL: ScriptRules = ScriptRules {
@@ -304,6 +347,7 @@ const MSSQL: ScriptRules = ScriptRules {
         word_start_extra: b"@#",
         word_part_extra: b"@#$",
     },
+    either: Either::NOTHING,
 };
 
 const CLICKHOUSE: ScriptRules = ScriptRules {
@@ -340,6 +384,7 @@ const CLICKHOUSE: ScriptRules = ScriptRules {
         word_start_extra: b"$",
         word_part_extra: b"$",
     },
+    either: Either::NOTHING,
 };
 
 const CQL: ScriptRules = ScriptRules {
@@ -376,6 +421,7 @@ const CQL: ScriptRules = ScriptRules {
         word_start_extra: b"",
         word_part_extra: b"",
     },
+    either: Either::NOTHING,
 };
 
 // DuckDB 2.0 keeps these controls inside a name; U+0000 ends the text it reads as a C string.
@@ -422,6 +468,7 @@ const DUCKDB: ScriptRules = ScriptRules {
         word_start_extra: DUCKDB_NAME_CONTROLS,
         word_part_extra: DUCKDB_NAME_PARTS,
     },
+    either: Either::NOTHING,
 };
 
 const ORACLE: ScriptRules = ScriptRules {
@@ -459,6 +506,7 @@ const ORACLE: ScriptRules = ScriptRules {
         word_start_extra: b"$",
         word_part_extra: b"$#",
     },
+    either: Either::NOTHING,
 };
 
 /// `None` for an engine whose language is not SQL.

@@ -50,7 +50,7 @@ pub(crate) struct LexedToken {
 pub(crate) struct Lexer<'a> {
     text: &'a str,
     bytes: &'a [u8],
-    syntax: &'static ScriptSyntax,
+    syntax: ScriptSyntax,
     settings: LexicalSettings,
     reading: ServerReading,
     pos: usize,
@@ -65,12 +65,7 @@ pub(crate) struct Lexer<'a> {
 }
 
 impl<'a> Lexer<'a> {
-    pub fn new(
-        text: &'a str,
-        syntax: &'static ScriptSyntax,
-        settings: LexicalSettings,
-        reading: ServerReading,
-    ) -> Self {
+    pub fn new(text: &'a str, syntax: ScriptSyntax, settings: LexicalSettings, reading: ServerReading) -> Self {
         Self {
             text,
             bytes: text.as_bytes(),
