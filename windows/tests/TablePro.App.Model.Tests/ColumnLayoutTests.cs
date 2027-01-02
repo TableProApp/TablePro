@@ -104,19 +104,32 @@ public sealed class ColumnLayoutTests : IDisposable
     }
 
     [Fact]
-    public void LayoutsOfTablesASchemaNoLongerListsAreForgotten()
+    public void TheSchemasHoldingALayoutAreListed()
     {
         var memory = new ColumnLayoutMemory(Path.Combine(_directory, "table-columns.json"));
         var layout = ColumnLayout.Default.Hide(Columns, 1);
         memory.Remember("id:a", "shop", new TableName("public", "orders"), layout);
-        memory.Remember("id:a", "shop", new TableName("public", "orders_2025"), layout);
         memory.Remember("id:a", "shop", new TableName(null, "people"), layout);
 
         Assert.Equal(["public", null], memory.SchemasWithLayouts("id:a", "shop"));
-        memory.ForgetMissing("id:a", "shop", "public", new HashSet<string>(["orders"], StringComparer.Ordinal));
+    }
 
-        Assert.False(memory.Recall("id:a", "shop", new TableName("public", "orders")).IsDefault);
-        Assert.True(memory.Recall("id:a", "shop", new TableName("public", "orders_2025")).IsDefault);
-        Assert.False(memory.Recall("id:a", "shop", new TableName(null, "people")).IsDefault);
+    [Fact]
+    public void ADeletedConnectionTakesTheLayoutsOfEachOfItsDatabases()
+    {
+        var path = Path.Combine(_directory, "table-columns.json");
+        var memory = new ColumnLayoutMemory(path);
+        var layout = ColumnLayout.Default.Hide(Columns, 1);
+        var orders = new TableName("public", "orders");
+        memory.Remember("id:a", "shop", orders, layout);
+        memory.Remember("id:a", "crm", orders, layout);
+        memory.Remember("id:ab", "shop", orders, layout);
+
+        memory.ForgetConnection("id:a");
+
+        var again = new ColumnLayoutMemory(path);
+        Assert.True(again.Recall("id:a", "shop", orders).IsDefault);
+        Assert.True(again.Recall("id:a", "crm", orders).IsDefault);
+        Assert.False(again.Recall("id:ab", "shop", orders).IsDefault);
     }
 }

@@ -43,7 +43,7 @@ public sealed class HighlightRuleMemoryTests : IDisposable
         memory.Remember(other, "main", orders, [rule]);
 
         Assert.Equal(["public"], memory.SchemasWithRules(Connection, "main"));
-        memory.ForgetMissing(Connection, "main", "public", new HashSet<string> { "users" });
+        memory.ForgetTable(Connection, "main", orders);
         Assert.Empty(memory.Recall(Connection, "main", orders));
         Assert.Single(memory.Recall(Connection, "main", users));
         memory.ForgetTable(Connection, "main", users);

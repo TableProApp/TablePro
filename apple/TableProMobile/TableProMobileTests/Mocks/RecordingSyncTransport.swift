@@ -3,7 +3,7 @@ import Foundation
 @testable import TableProMobile
 import TableProSyncTransport
 
-// Answers every pull with the records it holds and saves every push, recording both.
+// Answers every pull with the records it holds, which a push changes as it does on the server, and records both.
 actor RecordingSyncTransport {
     let currentZoneID = CKRecordZone.ID(zoneName: "RecordingZone", ownerName: CKCurrentUserDefaultName)
     private var remoteRecords: [CKRecord]
@@ -97,6 +97,8 @@ actor RecordingSyncTransport {
     func push(records: [CKRecord], deletions: [CKRecord.ID]) async throws -> PushOutcome {
         pushedRecords.append(contentsOf: records)
         pushedDeletions.append(contentsOf: deletions)
+        let replaced = Set(records.map(\.recordID) + deletions)
+        remoteRecords = remoteRecords.filter { !replaced.contains($0.recordID) } + records
         return PushOutcome(
             savedRecords: Dictionary(records.map { ($0.recordID, $0) }) { _, last in last },
             deletedRecordIDs: Set(deletions)

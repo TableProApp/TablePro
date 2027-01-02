@@ -77,8 +77,10 @@ public sealed partial class ShellTests
             value,
             app.Find("AddFilter0"),
             app.Find("RemoveFilter0"),
+            app.Find("FilterPresetsButton"),
             app.Find("ClearFilterButton"),
             app.Find("ApplyFilterButton"));
+        Assert.InRange(app.Find("FilterPresetsButton").BoundingRectangle.Left - column.BoundingRectangle.Left, -1, 1);
 
         for (var rule = 1; rule < 5; rule++)
         {
@@ -87,7 +89,13 @@ public sealed partial class ShellTests
         }
 
         app.Screenshot("427-narrow-filter-rules");
-        AssertInside(app.Window, app.Find("ClearFilterButton"), app.Find("ApplyFilterButton"), app.Find("ResultsGrid"));
+        AssertInside(
+            app.Window,
+            app.Find("FilterMatch"),
+            app.Find("FilterPresetsButton"),
+            app.Find("ClearFilterButton"),
+            app.Find("ApplyFilterButton"),
+            app.Find("ResultsGrid"));
     }
 
     [Theory]

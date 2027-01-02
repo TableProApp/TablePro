@@ -82,25 +82,6 @@ impl HighlightRulesDocument {
         removed
     }
 
-    // A drop can take tables no tab showed, such as a partitioned table's partitions.
-    pub fn keep_tables(&mut self, scope: &str, schema: Option<&str>, keep: impl Fn(&str) -> bool) -> bool {
-        let schema_key = schema.unwrap_or("");
-        let Some(tables) = self
-            .connections
-            .get_mut(scope)
-            .and_then(|schemas| schemas.get_mut(schema_key))
-        else {
-            return false;
-        };
-        let before = tables.len();
-        tables.retain(|table, _| keep(table));
-        let changed = before != tables.len();
-        if tables.is_empty() {
-            self.forget_schema(scope, schema);
-        }
-        changed
-    }
-
     // The empty schema reads as `None`.
     pub fn schemas(&self, scope: &str) -> Vec<Option<String>> {
         let mut schemas: Vec<Option<String>> = self
@@ -155,18 +136,14 @@ mod tests {
     }
 
     #[test]
-    fn a_scope_a_schema_and_missing_tables_can_be_forgotten() {
+    fn a_scope_and_a_schema_can_be_forgotten() {
         let mut document = HighlightRulesDocument::default();
         document.set_rules("a.1", Some("s"), "t", vec![rule("x")]);
-        document.set_rules("a.1", Some("s"), "u", vec![rule("x")]);
         document.set_rules("a.1", None, "t", vec![rule("x")]);
         document.set_rules("a.2", Some("s"), "t", vec![rule("x")]);
         document.set_rules("b.1", Some("s"), "t", vec![rule("x")]);
 
         assert_eq!(document.schemas("a.1"), [None, Some("s".to_owned())]);
-        assert!(document.keep_tables("a.1", Some("s"), |table| table == "u"));
-        assert!(document.rules("a.1", Some("s"), "t").is_empty());
-        assert_eq!(document.rules("a.1", Some("s"), "u").len(), 1);
         assert!(document.forget_schema("a.1", None));
         assert!(document.rules("a.1", None, "t").is_empty());
         assert!(document.forget_scopes(|scope| scope.starts_with("a.")));

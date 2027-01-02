@@ -10,6 +10,7 @@ using TablePro.App.Services;
 using TablePro.App.Views;
 using TablePro.Graphics;
 using TablePro.Interop;
+using Windows.Foundation;
 using Windows.Graphics;
 using Windows.System;
 
@@ -473,8 +474,27 @@ public sealed partial class ConnectionFormWindow : Window, IUnsavedForm
         }
 
         SetStatus(Strings.Get("FormHasErrors"), false);
-        first?.Focus(FocusState.Programmatic);
+        if (first is not null)
+        {
+            ShowRefused(first);
+        }
+
         return false;
+    }
+
+    // Focus scrolls to the box as it was. Its message and a section just opened take their place in the next layout.
+    private void ShowRefused(Control field)
+    {
+        field.Focus(FocusState.Programmatic);
+        _ = DispatcherQueue.TryEnqueueUi(() =>
+        {
+            field.UpdateLayout();
+            const double gap = 16;
+            field.StartBringIntoView(new BringIntoViewOptions
+            {
+                TargetRect = new Rect(0, -gap, field.ActualWidth, field.ActualHeight + (2 * gap)),
+            });
+        });
     }
 
     private Control Field(FormField field) => field switch

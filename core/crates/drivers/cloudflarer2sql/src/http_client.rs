@@ -25,6 +25,10 @@ const REPLY_LIMIT: usize = 64 << 20;
 /// Enough for any refusal, from a proxy's error page too.
 const REFUSAL_LIMIT: usize = 64 << 10;
 
+// Cloudflare renamed the query API path from `r2-sql` to `basin-sql` when R2 SQL became Basin SQL at GA; `r2-sql` is
+// undocumented now and deprecated. https://developers.cloudflare.com/r2-sql/query-data/
+const QUERY_PATH_SEGMENT: &str = "basin-sql";
+
 type Body = Full<Bytes>;
 
 enum Inner {
@@ -66,7 +70,7 @@ impl HttpClient {
             Some(config) => Inner::Secured(builder.build(secured(connector, config, target.tls_server_name())?)),
             None => Inner::Plain(builder.build(connector)),
         };
-        let path = format!("/api/v1/accounts/{account}/r2-sql/query/{bucket}");
+        let path = format!("/api/v1/accounts/{account}/{QUERY_PATH_SEGMENT}/query/{bucket}");
         let query = format!("{}{path}", route.service_url())
             .parse::<Uri>()
             .map_err(|error| DriverError::Protocol(format!("the R2 SQL query URL is not valid: {error}")))?;
