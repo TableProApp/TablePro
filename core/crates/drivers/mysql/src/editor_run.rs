@@ -24,6 +24,7 @@ use crate::mysql_timestamp_mode::MySqlTimestampMode;
 use crate::mysql_wire_format::MySqlWireFormat;
 use crate::script_split;
 use crate::session_statements::SelectLimit;
+use crate::stream_read::refuse_writes;
 
 const SELECT_OPENERS: [&str; 4] = ["SELECT", "WITH", "TABLE", "VALUES"];
 
@@ -102,16 +103,17 @@ pub(crate) async fn run_script(
     stopped: &CancellationToken,
     halt: impl Fn() -> bool,
 ) -> Result<RunOutcome, DriverError> {
+    let grammar = flavour.grammar();
     // Measured on MySQL 8.4.13 and MariaDB 11.4.13: each of these turns the session's read-only default off, and
     // START TRANSACTION READ WRITE overrides it.
-    if link.read_only && turns_read_write(sql, SqlGrammar::MySql) {
+    if link.read_only && turns_read_write(sql, grammar) {
         return Err(DriverError::ReadOnly(ReadOnlyRefusal::ClientGuard));
     }
     let limit = options.row_limit;
-    let texts = script_split::texts(sql);
+    let texts = script_split::texts(sql, grammar);
     // The table is looked up once the run is over, when only a run of one statement still has what that statement read.
     let trace = match texts.as_slice() {
-        [text] => source_table(text, SqlGrammar::MySql).ok(),
+        [text] => source_table(text, grammar).ok(),
         _ => None,
     };
     let mut emitter = Emitter {
@@ -125,13 +127,13 @@ pub(crate) async fn run_script(
         trace,
         traced: None,
     };
-    let kinds: Vec<TextKind> = texts.iter().map(|text| text_kind(text)).collect();
+    let kinds: Vec<TextKind> = texts.iter().map(|text| text_kind(text, grammar)).collect();
     // Once, before the first statement: a SET between two would reset ROW_COUNT() and the warnings. A script's first
     // statement sets the limit every statement of it needs, as one run of its text would.
     let wanted = match &options.script_part {
         ScriptPart::Whole => wanted_select_limit(&kinds, limit),
         ScriptPart::First(script) => {
-            let every: Vec<TextKind> = script.iter().map(|text| text_kind(text)).collect();
+            let every: Vec<TextKind> = script.iter().map(|text| text_kind(text, grammar)).collect();
             wanted_select_limit(&every, limit).or(Some(SelectLimit::Editor(limit.get())))
         }
         ScriptPart::Middle | ScriptPart::Last => None,
@@ -159,9 +161,15 @@ pub(crate) async fn run_script(
                 halted = true;
                 break;
             }
-            if link.read_only && !reads_diagnostics(text) {
-                in_read_only = true;
-                execute(&mut link.connection, flavour, READ_ONLY_BEGIN).await?;
+            if link.read_only {
+                if flavour.is_starrocks() {
+                    // StarRocks does not parse START TRANSACTION READ ONLY and gives no read snapshot, so a
+                    // read-only session refuses a write per statement on our side and opens no transaction.
+                    refuse_writes(text, grammar)?;
+                } else if !reads_diagnostics(text, grammar) {
+                    in_read_only = true;
+                    execute(&mut link.connection, flavour, READ_ONLY_BEGIN).await?;
+                }
             }
             let results = link
                 .connection
@@ -222,8 +230,8 @@ async fn execute(
 // SHOW WARNINGS, SHOW ERRORS and GET DIAGNOSTICS read what the text before them left, which a ROLLBACK clears on MySQL
 // 8.4 (measured), and call no function, so they run in the transaction that text opened. Every way the server may read
 // the text has to say so, since a `/*!99999 ... */` or `/*M! ... */` can hide the words it is read by.
-fn reads_diagnostics(text: &str) -> bool {
-    let Some(mut readings) = ScriptPlan::server_readings(text, SqlGrammar::MySql) else {
+fn reads_diagnostics(text: &str, grammar: SqlGrammar) -> bool {
+    let Some(mut readings) = ScriptPlan::server_readings(text, grammar) else {
         return false;
     };
     readings.all(|plan| {
@@ -261,14 +269,14 @@ fn wanted_select_limit(kinds: &[TextKind], limit: RowLimit) -> Option<SelectLimi
 }
 
 // Read with backslash escapes on and off, since the session's sql_mode decides where its strings end.
-fn text_kind(text: &str) -> TextKind {
+fn text_kind(text: &str, grammar: SqlGrammar) -> TextKind {
     [true, false]
         .into_iter()
         .map(|backslash_escapes| {
-            let plan = ScriptPlan::build(text, SqlGrammar::MySql, LexicalSettings { backslash_escapes });
+            let plan = ScriptPlan::build(text, grammar, LexicalSettings { backslash_escapes });
             plan.statements()
                 .iter()
-                .map(|statement| statement_kind(&plan, text, statement.range.clone()))
+                .map(|statement| statement_kind(&plan, text, statement.range.clone(), grammar))
                 .max()
                 .unwrap_or(TextKind::Other)
         })
@@ -276,7 +284,7 @@ fn text_kind(text: &str) -> TextKind {
         .unwrap_or(TextKind::Other)
 }
 
-fn statement_kind(plan: &ScriptPlan, text: &str, range: Range<usize>) -> TextKind {
+fn statement_kind(plan: &ScriptPlan, text: &str, range: Range<usize>, grammar: SqlGrammar) -> TextKind {
     let Some(word) = opening_word(plan, text, range.clone()) else {
         return TextKind::Other;
     };
@@ -289,7 +297,7 @@ fn statement_kind(plan: &ScriptPlan, text: &str, range: Range<usize>) -> TextKin
     // statement_access reads INTO, FOR UPDATE, FOR SHARE and LOCK IN SHARE MODE as writes.
     match text
         .get(range)
-        .is_some_and(|statement| statement_access(statement, SqlGrammar::MySql) == StatementAccess::Read)
+        .is_some_and(|statement| statement_access(statement, grammar) == StatementAccess::Read)
     {
         true => TextKind::PlainRead,
         false => TextKind::CutSelect,
@@ -521,7 +529,7 @@ mod tests {
     }
 
     fn run_wants(script: &[&str]) -> Option<SelectLimit> {
-        let kinds: Vec<TextKind> = script.iter().map(|text| text_kind(text)).collect();
+        let kinds: Vec<TextKind> = script.iter().map(|text| text_kind(text, SqlGrammar::MySql)).collect();
         wanted_select_limit(&kinds, limit())
     }
 
@@ -656,14 +664,14 @@ mod tests {
             "/*!40101 SET NAMES utf8mb4 */; SELECT id FROM big FOR UPDATE",
             r"INSERT INTO log VALUES ('C:\'); SELECT * FROM big INTO OUTFILE '/tmp/big.csv'",
         ] {
-            assert_eq!(text_kind(cut), TextKind::CutSelect, "{cut}");
+            assert_eq!(text_kind(cut, SqlGrammar::MySql), TextKind::CutSelect, "{cut}");
         }
         assert_eq!(
-            text_kind(r"INSERT INTO log VALUES ('C:\\tmp'); SELECT id FROM big"),
+            text_kind(r"INSERT INTO log VALUES ('C:\\tmp'); SELECT id FROM big", SqlGrammar::MySql),
             TextKind::PlainRead
         );
         assert_eq!(
-            text_kind(r"INSERT INTO log VALUES ('C:\\tmp'); DELETE FROM log"),
+            text_kind(r"INSERT INTO log VALUES ('C:\\tmp'); DELETE FROM log", SqlGrammar::MySql),
             TextKind::Other
         );
     }
@@ -678,7 +686,7 @@ mod tests {
             "VALUES ROW(1), ROW(2)",
             "SELECT share, mode FROM big",
         ] {
-            assert_eq!(text_kind(read), TextKind::PlainRead, "{read}");
+            assert_eq!(text_kind(read, SqlGrammar::MySql), TextKind::PlainRead, "{read}");
         }
         for cut in [
             "SELECT * FROM big INTO OUTFILE '/tmp/big.csv'",
@@ -691,7 +699,7 @@ mod tests {
             "TABLE big INTO OUTFILE '/tmp/big.csv'",
             "EXECUTE every_id",
         ] {
-            assert_eq!(text_kind(cut), TextKind::CutSelect, "{cut}");
+            assert_eq!(text_kind(cut, SqlGrammar::MySql), TextKind::CutSelect, "{cut}");
         }
         for other in [
             "SHOW PROCESSLIST",
@@ -704,7 +712,7 @@ mod tests {
             "UPDATE big SET id = id",
             "BEGIN",
         ] {
-            assert_eq!(text_kind(other), TextKind::Other, "{other}");
+            assert_eq!(text_kind(other, SqlGrammar::MySql), TextKind::Other, "{other}");
         }
     }
 
@@ -741,7 +749,7 @@ mod tests {
             "GET DIAGNOSTICS @n = NUMBER",
             "get current diagnostics condition 1 @m = MESSAGE_TEXT",
         ] {
-            assert!(reads_diagnostics(text), "{text}");
+            assert!(reads_diagnostics(text, SqlGrammar::MySql), "{text}");
         }
         for text in [
             "SELECT wr()",
@@ -754,7 +762,7 @@ mod tests {
             "SHOW /*!99999 WARNINGS */ TABLES WHERE wr() = 1",
             "GET DIAGNOSTICS CONDITION wr() @m = MESSAGE_TEXT",
         ] {
-            assert!(!reads_diagnostics(text), "{text}");
+            assert!(!reads_diagnostics(text, SqlGrammar::MySql), "{text}");
         }
     }
 }
