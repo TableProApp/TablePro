@@ -15,5 +15,17 @@ internal static class ThemedStyles
 
     public static Style PlanBarFill => Named("PlanBarFillStyle");
 
+    public static Style PlanBarCaution => Named("PlanBarCautionStyle");
+
+    public static Style PlanBarCritical => Named("PlanBarCriticalStyle");
+
+    public static Style PlanDiagramCard => Named("PlanDiagramCardStyle");
+
+    public static Style PlanDiagramSelectedCard => Named("PlanDiagramSelectedCardStyle");
+
+    public static Style PlanDiagramLine => Named("PlanDiagramLineStyle");
+
+    public static Style PlanDiagramArrowHead => Named("PlanDiagramArrowHeadStyle");
+
     private static Style Named(string key) => (Style)Styles[key];
 }

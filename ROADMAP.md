@@ -80,7 +80,7 @@ Linux paths are under `linux/crates/app/src/`.
 ### SQL editor
 
 - **S-16** Query parameters (`:name`, `?`) with a prompt, LIKE and IN expansion · STD. Core: a parameter scan in `sql_syntax`, binding per driver
-- **S-17** Linux (#3655): the EXPLAIN tree on engines other than PostgreSQL, the diagram, and EXPLAIN ANALYZE where the engine has it · STD; Windows: the diagram. The core's plan model and diff are done
+- **S-17** Linux (#3655): the EXPLAIN tree on engines other than PostgreSQL, the diagram, and EXPLAIN ANALYZE where the engine has it · STD. The core's plan model and diff are done
 - **S-18** Result tabs: keep earlier results, pin one, compare two · STD · Linux, Windows
 - **S-19** Split editor or tab groups · STD · Linux, Windows; not on macOS (#4276)
 - **S-20** Inline diagnostics: syntax errors, unknown tables and columns · ADV; partly on macOS

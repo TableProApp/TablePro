@@ -16,4 +16,27 @@
     <Style x:Key="PlanBarFillStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
     </Style>
+    <Style x:Key="PlanBarCautionStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SystemFillColorCautionBrush}" />
+    </Style>
+    <Style x:Key="PlanBarCriticalStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+    </Style>
+    <Style x:Key="PlanDiagramCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style x:Key="PlanDiagramSelectedCardStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="2" />
+    </Style>
+    <Style x:Key="PlanDiagramLineStyle" TargetType="Path">
+        <Setter Property="Stroke" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="StrokeThickness" Value="1.5" />
+    </Style>
+    <Style x:Key="PlanDiagramArrowHeadStyle" TargetType="Polygon">
+        <Setter Property="Fill" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
 </ResourceDictionary>

@@ -8,8 +8,8 @@ using TablePro.Interop;
 
 namespace TablePro.App.Views;
 
-// A parsed EXPLAIN plan as a tree of nodes with a per-metric magnitude bar, raw output, or comparison against an
-// earlier saved plan. Diagram mode is macOS's and not ported yet (ROADMAP S-17).
+// A parsed EXPLAIN plan as a tree of nodes with a per-metric magnitude bar, diagram, raw output, or comparison
+// against an earlier saved plan.
 internal sealed partial class QueryPlanView : UserControl
 {
     private const double BarWidth = 140;
@@ -59,7 +59,14 @@ internal sealed partial class QueryPlanView : UserControl
 
         AutomationProperties.SetAutomationId(_metric, "PlanMetric");
         AutomationProperties.SetName(_metric, Strings.Get("PlanMetricName"));
-        _metric.SelectionChanged += (_, _) => BuildTree();
+        _metric.SelectionChanged += (_, _) =>
+        {
+            BuildTree();
+            if (ShowsDiagram)
+            {
+                BuildDiagram();
+            }
+        };
 
         _summary.Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"];
         AutomationProperties.SetAutomationId(_summary, "PlanSummary");
@@ -99,12 +106,13 @@ internal sealed partial class QueryPlanView : UserControl
         root.Children.Add(bar);
         root.Children.Add(_tree);
         root.Children.Add(_raw);
+        InitializeDiagram(root);
         InitializeCompare(bar, root);
         Content = root;
     }
 
     // For the Edit menu's Copy and Select All while the raw text shows.
-    internal TextBox? ShownText => ShowsTree || ShowsCompare ? null : _raw;
+    internal TextBox? ShownText => ShowsTree || ShowsDiagram || ShowsCompare ? null : _raw;
 
     private bool ShowsTree => ReferenceEquals(_modes.SelectedItem, _treeItem);
 
@@ -115,20 +123,20 @@ internal sealed partial class QueryPlanView : UserControl
         _plan = plan;
         _raw.Text = context.RawText;
         _treeItem.IsEnabled = plan is not null;
+        _diagramItem.IsEnabled = plan is not null;
         _summary.Text = plan is null ? string.Empty : SummaryText(plan);
         _summary.Visibility = _summary.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        FillMetrics(plan);
+        ResetDiagramSelection();
         // Compare stays chosen from one run to the next, as it is what an index is added and tried again for.
         var target = ShowsCompare ? _compareItem : plan is null ? _rawItem : _treeItem;
         SetCompareContext(context, session);
-        if (ReferenceEquals(_modes.SelectedItem, target))
-        {
-            ShowMode();
-        }
-        else
+        if (!ReferenceEquals(_modes.SelectedItem, target))
         {
             _modes.SelectedItem = target;
         }
+
+        FillMetrics(plan);
+        ShowMode();
     }
 
     public void Clear()
@@ -137,6 +145,7 @@ internal sealed partial class QueryPlanView : UserControl
         _rows.Children.Clear();
         _raw.Text = string.Empty;
         _summary.Text = string.Empty;
+        ClearDiagram();
         ClearCompare();
     }
 
@@ -162,10 +171,12 @@ internal sealed partial class QueryPlanView : UserControl
     private void ShowMode()
     {
         var tree = ShowsTree;
+        var diagram = ShowsDiagram;
         var compare = ShowsCompare;
         _tree.Visibility = tree ? Visibility.Visible : Visibility.Collapsed;
-        _raw.Visibility = !tree && !compare ? Visibility.Visible : Visibility.Collapsed;
-        _metric.Visibility = tree && _metric.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        _raw.Visibility = !tree && !diagram && !compare ? Visibility.Visible : Visibility.Collapsed;
+        _metric.Visibility = (tree || diagram) && _metric.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateDiagramVisibility(diagram);
         UpdateCompareVisibility(compare);
         if (tree)
         {

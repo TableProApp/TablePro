@@ -7346,10 +7346,25 @@ New fingerprint: {2}</value>
     <value>Query plan: the output has no tree to show</value>
   </data>
   <data name="PlanModes" xml:space="preserve">
-    <value>Tree, raw or compare</value>
+    <value>Tree, diagram, raw or compare</value>
   </data>
   <data name="PlanTreeMode" xml:space="preserve">
     <value>Tree</value>
+  </data>
+  <data name="PlanDiagramMode" xml:space="preserve">
+    <value>Diagram</value>
+  </data>
+  <data name="PlanDiagramName" xml:space="preserve">
+    <value>Query plan diagram</value>
+  </data>
+  <data name="PlanNodeCost" xml:space="preserve">
+    <value>cost {0:N1}</value>
+  </data>
+  <data name="PlanNodeRows" xml:space="preserve">
+    <value>rows {0:N0}</value>
+  </data>
+  <data name="PlanNodeActualTime" xml:space="preserve">
+    <value>{0:N2} ms</value>
   </data>
   <data name="PlanRawMode" xml:space="preserve">
     <value>Raw</value>
