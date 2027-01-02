@@ -187,6 +187,40 @@ struct MySQLConcurrentReconnectTests {
     }
 }
 
+@Suite(.timeLimit(.minutes(1)))
+struct MySQLConnectQuestionTests {
+    @Test("A connection lost on a question the connect asks fails as a lost connection")
+    func lostOnAQuestion() async throws {
+        let server = try ConnectionDroppingMySQLServer(closesFirstSessionOn: MySQLCommentRules.probe)
+        defer { server.close() }
+        server.start()
+        let driver = MySQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1", port: server.port, username: "app", password: "app-password", database: "shop",
+            ssl: SSLConfiguration(mode: .disabled)
+        ))
+
+        let failure = await #expect(throws: MariaDBPluginError.self) { try await driver.connect() }
+        #expect(failure.map { mysqlConnectionLossCodes.contains($0.code) } == true)
+    }
+
+    @Test("A question the server refuses doesn't fail the connect")
+    func refusedQuestion() async throws {
+        let server = try ConnectionDroppingMySQLServer(
+            closesFirstSessionOn: "never sent", refusesAsWrite: MySQLCommentRules.probe, refusalCode: 1_064
+        )
+        defer { server.close() }
+        server.start()
+        let driver = MySQLPluginDriver(config: DriverConnectionConfig(
+            host: "127.0.0.1", port: server.port, username: "app", password: "app-password", database: "shop",
+            ssl: SSLConfiguration(mode: .disabled)
+        ))
+
+        try await driver.connect()
+        #expect(driver.sessionLexicalState?.determined.contains(.hashLineComments) != true)
+        driver.disconnect()
+    }
+}
+
 // The server takes a statement and hangs up without an answer, so the driver cannot know whether it ran.
 @Suite(.timeLimit(.minutes(1)))
 struct MySQLLostStatementTests {

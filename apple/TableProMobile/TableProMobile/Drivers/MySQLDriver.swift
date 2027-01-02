@@ -936,7 +936,7 @@ private actor MySQLActor {
         )
 
         if databaseType == .oceanbase {
-            let identity = firstRow(of: MySQLFlavorResolution.oceanbaseProbe, on: handle)
+            let identity = try firstRow(of: MySQLFlavorResolution.oceanbaseProbe, on: handle)
             guard MySQLDriver.isOceanBase(identity: identity) else {
                 mysql_close(handle)
                 throw MySQLError.connectionFailed(MySQLDriver.notOceanBaseMessage)
@@ -946,14 +946,14 @@ private actor MySQLActor {
         let banner = mysql_get_server_info(handle).map { String(cString: $0) }
         let sessionFlavor = MySQLDriver.serverFlavor(for: databaseType, banner: banner)
         // TiDB's handshake carries only the low 32 bits of its connection id.
-        let tidbConnectionId = sessionFlavor.isTiDB ? connectionIdentifier(on: handle) : nil
+        let tidbConnectionId = sessionFlavor.isTiDB ? try connectionIdentifier(on: handle) : nil
 
         showTextIsBinary = MySQLDriver.labelsShowTextAsBinary(for: databaseType, banner: banner)
         errorLanguage = MariaDBCharacterSet.errorLanguage(on: handle)
         tlsServerName = serverName
         flavor = sessionFlavor
         commentRules = MySQLCommentRules.areAsked(of: sessionFlavor)
-            ? MySQLCommentRules(probeAnswer: firstValue(of: MySQLCommentRules.probe, on: handle))
+            ? MySQLCommentRules(probeAnswer: try firstValue(of: MySQLCommentRules.probe, on: handle))
             : MySQLCommentRules.known(for: sessionFlavor)
         self.mysql = handle
 
@@ -986,17 +986,23 @@ private actor MySQLActor {
         socketTimeoutSeconds = sessionTimeout
     }
 
-    private func connectionIdentifier(on handle: UnsafeMutablePointer<MYSQL>) -> UInt64? {
-        firstValue(of: MySQLFlavorResolution.connectionIdentifierProbe, on: handle).flatMap { UInt64($0) }
+    private func connectionIdentifier(on handle: UnsafeMutablePointer<MYSQL>) throws -> UInt64? {
+        try firstValue(of: MySQLFlavorResolution.connectionIdentifierProbe, on: handle).flatMap { UInt64($0) }
     }
 
-    private func firstValue(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) -> String? {
-        firstRow(of: probe, on: handle).first ?? nil
+    private func firstValue(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) throws -> String? {
+        try firstRow(of: probe, on: handle).first ?? nil
     }
 
-    private func firstRow(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) -> [String?] {
+    // Empty when the server refused the question. A connection lost on it is closed here.
+    private func firstRow(of probe: String, on handle: UnsafeMutablePointer<MYSQL>) throws -> [String?] {
         guard mysql_real_query(handle, probe, UInt(probe.utf8.count)) == 0,
-              let result = mysql_store_result(handle) else { return [] }
+              let result = mysql_store_result(handle) else {
+            guard Self.connectionLossCodes.contains(mysql_errno(handle)) else { return [] }
+            let msg = message(from: handle)
+            mysql_close(handle)
+            throw MySQLError.connectionFailed(msg)
+        }
         defer { mysql_free_result(result) }
         guard let row = mysql_fetch_row(result) else { return [] }
         return (0..<Int(mysql_num_fields(result))).map { column in row[column].map { String(cString: $0) } }

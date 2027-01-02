@@ -44,6 +44,20 @@ struct MySQLSessionSocketTests {
         #expect(afterSetup == 75)
     }
 
+    @Test("A connection lost on a question the connect asks fails as a lost connection")
+    func lostOnAQuestion() async throws {
+        let server = try FakeMySQLServer(identity: nil, hangsUpOn: MySQLCommentRules.probe)
+        defer { server.close() }
+        async let session = server.serveOneSession()
+        let driver = Self.driver(port: server.port, queryTimeoutSeconds: nil)
+
+        let failure = await #expect(throws: MySQLError.self) { try await driver.connect() }
+        let queries = await session.queries
+
+        #expect(queries.last == MySQLCommentRules.probe)
+        #expect(failure?.localizedDescription.contains("Lost connection") == true)
+    }
+
     private static func driver(port: Int, queryTimeoutSeconds: Int?) -> MySQLDriver {
         MySQLDriver(
             host: "127.0.0.1", port: port, user: "app", password: "app-password", database: "",

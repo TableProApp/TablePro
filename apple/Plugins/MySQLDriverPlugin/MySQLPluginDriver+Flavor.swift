@@ -171,7 +171,7 @@ extension MySQLPluginDriver {
     ) async throws -> [[PluginCellValue]]? {
         do {
             return try await connection.executeConnectQuery(statement, deadline: deadline).rows
-        } catch let error as MariaDBPluginError where error.isConnectionTimeout {
+        } catch let error as MariaDBPluginError where error.isConnectionTimeout || mysqlClientErrorCodes.contains(error.code) {
             throw error
         } catch {
             return nil
@@ -186,7 +186,7 @@ extension MySQLPluginDriver {
         do {
             let result = try await connection.executeConnectQuery(statement, deadline: deadline)
             return result.rows.first?.first?.asText
-        } catch let error as MariaDBPluginError where error.isConnectionTimeout {
+        } catch let error as MariaDBPluginError where error.isConnectionTimeout || mysqlClientErrorCodes.contains(error.code) {
             throw error
         } catch {
             Self.logger.debug("Flavor probe failed: \(error.localizedDescription, privacy: .private)")

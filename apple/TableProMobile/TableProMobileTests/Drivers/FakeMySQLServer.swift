@@ -14,7 +14,8 @@ import TableProTLSTestFixtures
 // or after `release`, it succeeds. A query starting with `streamsRowsStarting` returns `streamedRows` one-column rows,
 // cut by a kill for its session with 1317. A cleartext password passed to `refuse` is answered with 1045, as an expired
 // token is. With `refusesLogin` every login gets that error, as a refused sign-in or database does. A query in
-// `failures` is answered with its error, after its rows when it has any, and one in `results` with its rows. Replies carry SERVER_STATUS_IN_TRANS from a
+// `failures` is answered with its error, after its rows when it has any, and one in `results` with its rows. `hangsUpOn` closes the session on that
+// query. Replies carry SERVER_STATUS_IN_TRANS from a
 // BEGIN or START TRANSACTION to the COMMIT or ROLLBACK that ends it.
 final class FakeMySQLServer: @unchecked Sendable {
     struct SetupFailure: Error {}
@@ -159,6 +160,7 @@ final class FakeMySQLServer: @unchecked Sendable {
     private let failures: [String: Failure]
     private let results: [String: TextResult]
     private let loginRefusal: LoginRefusal?
+    private let hangUpQuery: String?
     private let onStatement: @Sendable (String) -> Void
     private let fixtures: URL?
     private let kills = KillBoard()
@@ -199,6 +201,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         failures: [String: Failure] = [:],
         results: [String: TextResult] = [:],
         refusesLogin loginRefusal: LoginRefusal? = nil,
+        hangsUpOn hangUpQuery: String? = nil,
         onStatement: @escaping @Sendable (String) -> Void = { _ in }
     ) throws {
         self.asksForCleartext = asksForCleartext
@@ -214,6 +217,7 @@ final class FakeMySQLServer: @unchecked Sendable {
         self.failures = failures
         self.results = results
         self.loginRefusal = loginRefusal
+        self.hangUpQuery = hangUpQuery
         self.onStatement = onStatement
         if let identity {
             let directory = FileManager.default.temporaryDirectory
@@ -375,6 +379,7 @@ final class FakeMySQLServer: @unchecked Sendable {
             if command.payload.first == Self.comQuery {
                 let query = String(decoding: command.payload.dropFirst(), as: UTF8.self)
                 session.queries.append(query)
+                if query == hangUpQuery { return }
                 onStatement(query)
                 inTransaction = Self.inTransaction(after: query, was: inTransaction)
                 reply = Self.okPacket(inTransaction: inTransaction)
