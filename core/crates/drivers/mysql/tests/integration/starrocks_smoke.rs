@@ -284,7 +284,7 @@ async fn starrocks_full_surface() {
 
     {
         let columns = connection.fetch_columns(&pk, within(CALL)).await.expect("pk columns");
-        let mut builder = StatementBuilder::new();
+        let mut builder = StatementBuilder::for_dialect(dialect.as_ref());
         builder.push_sql(&format!("SELECT id, v FROM {} WHERE ", dialect.qualify(&pk)));
         let filter = FilterSet {
             rules: vec![FilterRule {

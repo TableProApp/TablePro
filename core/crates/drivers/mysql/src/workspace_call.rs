@@ -37,6 +37,18 @@ pub(crate) fn prepared(statement: &Statement) -> Result<MySqlQuery<'static>, Dri
     )
 }
 
+/// The SQL of a StarRocks statement for the text protocol. Every StarRocks builder inlines its values,
+/// so a bound parameter here is a bug: fail loudly rather than drop it and read or write the wrong rows.
+pub(crate) fn starrocks_text_sql(statement: &Statement) -> Result<String, DriverError> {
+    match statement.params().is_empty() {
+        true => Ok(statement.sql().to_owned()),
+        false => Err(DriverError::Protocol(format!(
+            "a StarRocks statement reached the text protocol with {} bound parameter(s); it must be built inlined",
+            statement.params().len()
+        ))),
+    }
+}
+
 // At most `limit` rows, a batch at a time, and one more, left undecoded, to learn whether the result was cut short.
 // The rest stays unread on the wire and sqlx drains it before the connection's next command.
 pub(crate) fn stream_bound_op(statement: Statement, limit: RowLimit, mut sink: Box<dyn ResultSink>) -> ReadOp<()> {
@@ -59,7 +71,7 @@ async fn stream_bound(
         // StarRocks loses about one fresh prepared statement in five per execution (allin1 4.2.1, a single
         // connection; no claim about other versions), so it runs over the text protocol. fetch_many mixes
         // the result ack with the rows; the statement is built inlined, so there is nothing to bind.
-        let results = connection.fetch_many(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())));
+        let results = connection.fetch_many(sqlx::raw_sql(AssertSqlSafe(starrocks_text_sql(statement)?)));
         let mut results = std::pin::pin!(results);
         while let Some(item) = results.try_next().await.map_err(|error| map_error(&error, flavour))? {
             let Either::Right(row) = item else { continue };
@@ -161,7 +173,7 @@ pub(crate) async fn count(
     let row = match flavour.is_starrocks() {
         true => {
             connection
-                .fetch_optional(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())))
+                .fetch_optional(sqlx::raw_sql(AssertSqlSafe(starrocks_text_sql(statement)?)))
                 .await
         }
         false => prepared(statement)?.fetch_optional(&mut *connection).await,

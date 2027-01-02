@@ -88,6 +88,10 @@ impl SqlDialect for MySqlDialect {
         self.flavour().is_starrocks()
     }
 
+    fn takes_parameters(&self, _sql: &str) -> bool {
+        !self.flavour().is_starrocks()
+    }
+
     fn grammar(&self) -> SqlGrammar {
         SqlGrammar::MySql
     }
@@ -540,13 +544,16 @@ mod tests {
     fn only_starrocks_inlines_and_distrusts_counts() {
         for flavour in [MySqlFlavour::MySql, MySqlFlavour::MariaDb] {
             assert!(!dialect(flavour).inlines_values(), "{flavour:?} inlines");
+            assert!(dialect(flavour).takes_parameters(""), "{flavour:?} takes no parameters");
             assert!(
                 SqlDialect::capabilities(&dialect(flavour)).exact_row_counts,
                 "{flavour:?} distrusts counts"
             );
         }
-        assert!(dialect(MySqlFlavour::StarRocks).inlines_values());
-        assert!(!SqlDialect::capabilities(&dialect(MySqlFlavour::StarRocks)).exact_row_counts);
+        let starrocks = dialect(MySqlFlavour::StarRocks);
+        assert!(starrocks.inlines_values());
+        assert!(!starrocks.takes_parameters(""));
+        assert!(!SqlDialect::capabilities(&starrocks).exact_row_counts);
     }
 
     #[test]

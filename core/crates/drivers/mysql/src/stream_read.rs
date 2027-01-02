@@ -13,7 +13,7 @@ use crate::errors::map_error;
 use crate::flavour::MySqlFlavour;
 use crate::mysql_timestamp_mode::MySqlTimestampMode;
 use crate::mysql_wire_format::MySqlWireFormat;
-use crate::workspace_call::{describe, prepare_uncached, prepared};
+use crate::workspace_call::{describe, prepare_uncached, prepared, starrocks_text_sql};
 
 /// Every row of a read, into the sink, inside a read-only transaction.
 /// The connection has no statement timeout: an export can take minutes,
@@ -47,7 +47,7 @@ pub(crate) async fn stream(
     let mut emitter = ReadEmitter::new(sink);
     let streamed = match read {
         ReadStatement::Generated(statement) if flavour.is_starrocks() => {
-            let results = connection.fetch_many(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())));
+            let results = connection.fetch_many(sqlx::raw_sql(AssertSqlSafe(starrocks_text_sql(statement)?)));
             match (results_of(&mut emitter, results, flavour).await, emitter.is_open()) {
                 (Ok(()), false) => {
                     emitter.start(Vec::new().into()).await?;

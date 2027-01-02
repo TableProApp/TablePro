@@ -24,7 +24,7 @@ use crate::mysql_timestamp_mode::MySqlTimestampMode;
 use crate::mysql_wire_format::MySqlWireFormat;
 use crate::server_zone::{READ_ZONE_STATEMENT, SERVER_ZONE_STATEMENT, repeated_hour, repeated_instant};
 use crate::session_statements::statement_timeout;
-use crate::workspace_call::{count, prepared};
+use crate::workspace_call::{count, prepared, starrocks_text_sql};
 
 /// Refuse a batch before anything is sent: a read-only connection never
 /// writes, and MySQL has no way to suspend foreign keys for a batch the
@@ -292,7 +292,7 @@ async fn execute(context: &mut WriteContext<'_>, statement: &Statement) -> Resul
         // so the statement goes straight over the text protocol.
         let done = context
             .connection
-            .execute(sqlx::raw_sql(AssertSqlSafe(statement.sql().to_owned())))
+            .execute(sqlx::raw_sql(AssertSqlSafe(starrocks_text_sql(statement)?)))
             .await
             .map_err(|error| map_error(&error, context.flavour))?;
         return Ok(done.rows_affected());
