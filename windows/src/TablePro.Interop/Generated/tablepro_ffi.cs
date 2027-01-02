@@ -26706,8 +26706,8 @@ static class _UniFFILib {
         }
         {
             var checksum = _UniFFILib.uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup();
-            if (checksum != 17287) {
-                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup` checksum `17287`, library returned `{checksum}`");
+            if (checksum != 1031) {
+                throw new UniffiContractChecksumException($"TablePro.Interop.Native: uniffi bindings expected function `uniffi_tablepro_ffi_checksum_method_databasesession_foreign_key_lookup` checksum `1031`, library returned `{checksum}`");
             }
         }
         {
@@ -54615,6 +54615,56 @@ class FfiConverterTypeForeignKeyLookupColumnInfo: FfiConverterRustBuffer<Foreign
 
 
 
+internal record ForeignKeyLookupResult (
+    ForeignKeyLookupRow[] Rows, 
+    ForeignKeyLookupColumnInfo[] Columns, 
+    string[] SelectedLabels, 
+    bool AcceptsTypedKey, 
+    bool TermSearched, 
+    bool HasMore, 
+    uint LeftOut
+) {
+}
+
+class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyLookupResult> {
+    public static FfiConverterTypeForeignKeyLookupResult INSTANCE = new FfiConverterTypeForeignKeyLookupResult();
+
+    public override ForeignKeyLookupResult Read(BigEndianStream stream) {
+        return new ForeignKeyLookupResult(
+            Rows: FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Read(stream),
+            Columns: FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Read(stream),
+            SelectedLabels: FfiConverterSequenceString.INSTANCE.Read(stream),
+            AcceptsTypedKey: FfiConverterBoolean.INSTANCE.Read(stream),
+            TermSearched: FfiConverterBoolean.INSTANCE.Read(stream),
+            HasMore: FfiConverterBoolean.INSTANCE.Read(stream),
+            LeftOut: FfiConverterUInt32.INSTANCE.Read(stream)
+        );
+    }
+
+    public override int AllocationSize(ForeignKeyLookupResult value) {
+        return 0
+            + FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.AllocationSize(value.Rows)
+            + FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize(value.Columns)
+            + FfiConverterSequenceString.INSTANCE.AllocationSize(value.SelectedLabels)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.AcceptsTypedKey)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.TermSearched)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasMore)
+            + FfiConverterUInt32.INSTANCE.AllocationSize(value.LeftOut);
+    }
+
+    public override void Write(ForeignKeyLookupResult value, BigEndianStream stream) {
+            FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Write(value.Rows, stream);
+            FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Write(value.Columns, stream);
+            FfiConverterSequenceString.INSTANCE.Write(value.SelectedLabels, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.AcceptsTypedKey, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.TermSearched, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.HasMore, stream);
+            FfiConverterUInt32.INSTANCE.Write(value.LeftOut, stream);
+    }
+}
+
+
+
 internal record ForeignKeyLookupRow (
     string Key, 
     string?[] Labels
@@ -74491,98 +74541,6 @@ class FfiConverterTypeForeignAppTag: FfiConverterRustBuffer<ForeignAppTag> {
             case ForeignAppTag.Dbx: stream.WriteInt(7); break;
             case ForeignAppTag.MySqlWorkbench: stream.WriteInt(8); break;
             default: throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignAppTag.Write()", value));
-        }
-    }
-}
-
-
-
-
-
-
-
-internal record ForeignKeyLookupResult {
-    
-    public record Rows (
-        ForeignKeyLookupRow[] RowsValue,
-        ForeignKeyLookupColumnInfo[] Columns,
-        string[] SelectedLabels,
-        bool AcceptsTypedKey,
-        bool Limited
-    ) : ForeignKeyLookupResult {}
-    
-    public record TermNotSearchable (
-        ForeignKeyLookupColumnInfo[] Columns,
-        string[] SelectedLabels,
-        bool AcceptsTypedKey
-    ) : ForeignKeyLookupResult {}
-    
-
-    
-}
-
-class FfiConverterTypeForeignKeyLookupResult : FfiConverterRustBuffer<ForeignKeyLookupResult>{
-    public static FfiConverterRustBuffer<ForeignKeyLookupResult> INSTANCE = new FfiConverterTypeForeignKeyLookupResult();
-
-    public override ForeignKeyLookupResult Read(BigEndianStream stream) {
-        var value = stream.ReadInt();
-        switch (value) {
-            case 1:
-                return new ForeignKeyLookupResult.Rows(
-                    FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Read(stream),
-                    FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Read(stream),
-                    FfiConverterSequenceString.INSTANCE.Read(stream),
-                    FfiConverterBoolean.INSTANCE.Read(stream),
-                    FfiConverterBoolean.INSTANCE.Read(stream)
-                );
-            case 2:
-                return new ForeignKeyLookupResult.TermNotSearchable(
-                    FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Read(stream),
-                    FfiConverterSequenceString.INSTANCE.Read(stream),
-                    FfiConverterBoolean.INSTANCE.Read(stream)
-                );
-            default:
-                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignKeyLookupResult.Read()", value));
-        }
-    }
-
-    public override int AllocationSize(ForeignKeyLookupResult value) {
-        switch (value) {
-            case ForeignKeyLookupResult.Rows variant_value:
-                return 4
-                    + FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.AllocationSize(variant_value.RowsValue)
-                    + FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize(variant_value.Columns)
-                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.SelectedLabels)
-                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.AcceptsTypedKey)
-                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.Limited);
-            case ForeignKeyLookupResult.TermNotSearchable variant_value:
-                return 4
-                    + FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.AllocationSize(variant_value.Columns)
-                    + FfiConverterSequenceString.INSTANCE.AllocationSize(variant_value.SelectedLabels)
-                    + FfiConverterBoolean.INSTANCE.AllocationSize(variant_value.AcceptsTypedKey);
-            default:
-                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignKeyLookupResult.AllocationSize()", value));
-        }
-    }
-
-    public override void Write(ForeignKeyLookupResult value, BigEndianStream stream) {
-        switch (value) {
-            case ForeignKeyLookupResult.Rows variant_value:
-                stream.WriteInt(1);
-                FfiConverterSequenceTypeForeignKeyLookupRow.INSTANCE.Write(variant_value.RowsValue, stream);
-                FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Write(variant_value.Columns, stream);
-                FfiConverterSequenceString.INSTANCE.Write(variant_value.SelectedLabels, stream);
-                FfiConverterBoolean.INSTANCE.Write(variant_value.AcceptsTypedKey, stream);
-                FfiConverterBoolean.INSTANCE.Write(variant_value.Limited, stream);
-                break;
-            case ForeignKeyLookupResult.TermNotSearchable variant_value:
-                stream.WriteInt(2);
-                FfiConverterSequenceTypeForeignKeyLookupColumnInfo.INSTANCE.Write(variant_value.Columns, stream);
-                FfiConverterSequenceString.INSTANCE.Write(variant_value.SelectedLabels, stream);
-                FfiConverterBoolean.INSTANCE.Write(variant_value.AcceptsTypedKey, stream);
-                break;
-            default:
-                throw new InternalException(String.Format("invalid enum value '{0}' in FfiConverterTypeForeignKeyLookupResult.Write()", value));
         }
     }
 }
