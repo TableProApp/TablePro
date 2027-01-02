@@ -89,6 +89,17 @@ struct MSSQLCreateTableStatementTests {
         SQLStatementScanner.allStatements(in: ddl, grammar: SQLLexicalProfile.sqlServer).count
     }
 
+    @Test("The comment names each part a login isn't shown, on one line")
+    func partsNotShownComment() {
+        let comment = MSSQLSchemaQueries.partsNotShownComment(
+            [["default of column", "n"], ["check", "c\nDROP TABLE x"]], schema: "dbo", table: "plain"
+        )
+
+        #expect(comment == "-- Warning: the login can't read all of dbo.plain, so this is left out: "
+            + "default of column n, check c DROP TABLE x.")
+        #expect(MSSQLSchemaQueries.partsNotShownComment([], schema: "dbo", table: "plain") == nil)
+    }
+
     @Test("A bracket in a column name stays inside the name")
     func bracketInColumnNamesStaysInsideTheName() throws {
         let ddl = try Self.statement(columns: [

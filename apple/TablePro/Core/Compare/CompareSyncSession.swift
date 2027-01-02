@@ -598,17 +598,19 @@ internal final class CompareSyncSession: ObservableObject {
         selectedPlanId = adopted.first { $0.isEnabled && $0.isComparable }?.id ?? adopted.first?.id
     }
 
-    /// The one place a structure report's inclusions are published, so what the user ticked while
-    /// the comparison ran survives it.
-    internal func adoptActions(for report: CompareReport) {
-        let carried = actions
+    // What was ticked while the comparison ran stays ticked. A loaded setup knows an object was ticked and not for what,
+    // so it never ticks one whose script takes something away.
+    internal func adoptActions(for report: CompareReport, replacing previous: CompareReport? = nil) {
+        let carried = actions.filter { $0.value != .skip }
+        let shown = Dictionary((previous?.comparable ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         actions = [:]
         for result in report.comparable {
-            if let action = carried[result.id] {
-                actions[result.id] = action
-            } else if pendingSelection.contains(result.id) {
-                actions[result.id] = result.suggestedAction
+            let keeps = if let action = carried[result.id] {
+                result.keepsTick(of: action, givenTo: shown[result.id])
+            } else {
+                pendingSelection.contains(result.id) && result.keepsTick(of: .skip, givenTo: nil)
             }
+            if keeps { actions[result.id] = result.suggestedAction }
         }
         pendingSelection = []
     }

@@ -303,8 +303,9 @@ internal struct CompareRunner {
         /// report, which a later script build then turned into DDL for the wrong target.
         session.sourceSnapshots = comparison.sourceSnapshots
         session.targetSnapshots = comparison.targetSnapshots
+        let previous = session.report
         session.report = comparison.report
-        session.adoptActions(for: comparison.report)
+        session.adoptActions(for: comparison.report, replacing: previous)
         session.invalidateScript()
         session.selectedObjectId = session.visibleResults.first?.id
         session.lastAction = .compared(Date(), differences: comparison.report.differenceCount)
@@ -324,8 +325,17 @@ internal struct CompareRunner {
         )
         try Task.checkCancellation()
 
-        let sourceTables = sourceReads.filter { CompareTableKindClassifier.kind(of: $0.table) == .table }
-        let targetTables = targetReads.filter { CompareTableKindClassifier.kind(of: $0.table) == .table }
+        let listedSource = sourceReads.filter { CompareTableKindClassifier.kind(of: $0.table) == .table }
+        let listedTarget = targetReads.filter { CompareTableKindClassifier.kind(of: $0.table) == .table }
+        async let sourceVisibility = metadataService.catalogVisibility(
+            for: context.source, connection: context.sourceConnection, tables: listedSource.map(\.table.name)
+        )
+        async let targetVisibility = metadataService.catalogVisibility(
+            for: context.target, connection: context.targetConnection, tables: listedTarget.map(\.table.name)
+        )
+        let visibility = try await CompareVisibility(source: sourceVisibility, target: targetVisibility)
+        let sourceTables = listedSource.map(visibility.sourceRead)
+        let targetTables = listedTarget.map(visibility.targetRead)
 
         let sourceSnapshots = sourceTables.compactMap {
             $0.sourceSnapshot?.droppingCatalogSpellings(ownSchema: context.source.schema)
@@ -376,7 +386,7 @@ internal struct CompareRunner {
         results += try await sourceDefinedResults(context, sourceReads: sourceReads, targetReads: targetReads)
 
         return StructureComparison(
-            report: CompareReport(results: results),
+            report: CompareReport(results: results.map(visibility.settling)),
             sourceSnapshots: sourceByName,
             targetSnapshots: targetByName
         )
@@ -483,6 +493,9 @@ internal struct CompareRunner {
         guard let report = session.report else { return [] }
         let snapshots = session.sourceSnapshots
         let selected = report.comparable.filter { session.action(for: $0) != .skip }
+        if let refusal = selected.lazy.compactMap(\.scriptRefusal).first {
+            throw CompareSyncError.unsupportedOperation(refusal)
+        }
         try await refuseIfObjectsChanged(context, selected: selected, snapshots: snapshots)
         let tableOperations = selected.compactMap { result -> SchemaSyncOperation? in
             guard result.identity.kind == .table else { return nil }

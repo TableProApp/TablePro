@@ -212,7 +212,7 @@ public enum MSSQLSchemaQueries {
         }
     }
 
-    // An unreadable definition is left out, as an unreadable default is.
+    // An unreadable definition is left out, as an unreadable default is. `partsNotShownComment` names both.
     private static func checkConstraintDefinitions(_ rows: [MSSQLCheckConstraintRow], table: String) throws -> [String] {
         try rows.compactMap { row -> String? in
             guard let definition = row.definition else { return nil }
@@ -416,7 +416,7 @@ public enum MSSQLSchemaQueries {
             """
     }
 
-    public static let allColumnsTableNameIndex = 17
+    public static let allColumnsTableNameIndex = 18
 
     // A `rowversion` column reports its type as `timestamp`, and a system-versioned period or ledger column reports a
     // `GeneratedAlwaysType` above zero. Neither is identity or computed, and the server refuses a written value for
@@ -439,7 +439,8 @@ public enum MSSQLSchemaQueries {
                     ELSE 0
                 END AS IS_SERVER_GENERATED,
         \(columnDefinitionSelectList),
-                CAST(ep.value AS NVARCHAR(MAX)) AS COLUMN_COMMENT
+                CAST(ep.value AS NVARCHAR(MAX)) AS COLUMN_COMMENT,
+                CASE WHEN sc.default_object_id <> 0 THEN 1 ELSE 0 END AS HAS_DEFAULT
         """
 
     // The parts a CREATE TABLE restates, after the flags every reader takes, read the same way for a `#name` table.
@@ -530,18 +531,33 @@ public enum MSSQLSchemaQueries {
             """
     }
 
-    public static func temporaryIndexes(table: String) -> String {
-        """
-        SELECT i.name, i.is_unique, i.is_primary_key, c.name AS column_name, i.type_desc
-        FROM tempdb.sys.indexes i
-        JOIN tempdb.sys.index_columns ic
-            ON i.object_id = ic.object_id AND i.index_id = ic.index_id
-        JOIN tempdb.sys.columns c
-            ON ic.object_id = c.object_id AND ic.column_id = c.column_id
-        WHERE i.object_id = \(temporaryObjectID(table))
-          AND i.name IS NOT NULL
-        ORDER BY i.index_id, ic.key_ordinal
-        """
+    // Rows are `name, is_unique, is_primary_key, column_name, type_desc, filter_definition, has_filter`.
+    public static func indexesWithFilters(schema: String, table: String) -> String {
+        let (catalog, object) = catalogObject(schema: schema, table: table)
+        return """
+            SELECT i.name, i.is_unique, i.is_primary_key, c.name AS column_name, i.type_desc, i.filter_definition,
+                   i.has_filter
+            FROM \(catalog)sys.indexes i
+            JOIN \(catalog)sys.index_columns ic
+                ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+            JOIN \(catalog)sys.columns c
+                ON ic.object_id = c.object_id AND ic.column_id = c.column_id
+            WHERE i.object_id = \(object)
+              AND i.name IS NOT NULL
+            ORDER BY i.index_id, ic.key_ordinal
+            """
+    }
+
+    // What an index list shows for a filter the login isn't told. No SQL is written with it: a plain index in its
+    // place, when unique, can refuse the rows.
+    public static var unreadIndexFilter: String { String(localized: "Can't be read with this login") }
+
+    // What a column shows for a default whose text the catalog keeps back. Shown as no default, a new row would write
+    // NULL over it.
+    public static var unreadDefault: String { String(localized: "Can't be read") }
+
+    public static func indexFilter(definition: String?, hasFilter: Bool) -> String? {
+        definition ?? (hasFilter ? unreadIndexFilter : nil)
     }
 
     public static func indexes(schema: String, table: String) -> String {
@@ -576,6 +592,7 @@ public enum MSSQLSchemaQueries {
               AND i.is_primary_key = 0
               AND i.is_unique_constraint = 0
               AND i.type IN (1, 2)
+              AND NOT (i.has_filter = 1 AND i.filter_definition IS NULL)
             ORDER BY i.index_id, ic.is_included_column, ic.key_ordinal
             """
     }
@@ -607,6 +624,69 @@ public enum MSSQLSchemaQueries {
             WHERE cc.parent_object_id = \(object)
             ORDER BY cc.name
             """
+    }
+
+    // Rows are `name, definition, is_not_trusted, column`, one for each column a check reads. Reading
+    // `sys.sql_expression_dependencies` without the right to fails the whole read with error 229, and a login that may
+    // read it can still get no row. `parent_column_id` is always shown, and is 0 for a check on the table.
+    public static func checkConstraintColumns(schema: String, table: String) -> String {
+        let object = "OBJECT_ID(\(MSSQLStringLiteral.quoted(bracketed(schema: schema, table: table))))"
+        let ownColumn = "COL_NAME(cc.parent_object_id, cc.parent_column_id)"
+        return """
+            IF HAS_PERMS_BY_NAME(N'sys.sql_expression_dependencies', 'OBJECT', 'SELECT') = 1
+                SELECT cc.name, cc.definition, cc.is_not_trusted,
+                       COALESCE(COL_NAME(d.referenced_id, d.referenced_minor_id), \(ownColumn))
+                FROM sys.check_constraints cc
+                LEFT JOIN sys.sql_expression_dependencies d
+                    ON d.referencing_id = cc.object_id AND d.referenced_minor_id > 0
+                WHERE cc.parent_object_id = \(object)
+                ORDER BY cc.name
+            ELSE
+                SELECT cc.name, cc.definition, cc.is_not_trusted, \(ownColumn)
+                FROM sys.check_constraints cc
+                WHERE cc.parent_object_id = \(object)
+                ORDER BY cc.name
+            """
+    }
+
+    public static var unreadCheck: String { unreadIndexFilter }
+
+    public static func checkExpression(definition: String?) -> String {
+        definition.map(MSSQLDefinitionText.unwrappedExpression) ?? unreadCheck
+    }
+
+    // Rows are `part, name`: what the table has and a login without VIEW DEFINITION isn't told the text of. A computed
+    // column isn't here, since a table with an unread one is refused. `parent_object_id = 0` is a bound default object.
+    public static func partsNotShown(schema: String, table: String) -> String {
+        let object = "OBJECT_ID(\(MSSQLStringLiteral.quoted(bracketed(schema: schema, table: table))))"
+        return """
+            SELECT N'default of column' AS part, c.name
+            FROM sys.columns c
+            LEFT JOIN sys.default_constraints d ON d.object_id = c.default_object_id
+            WHERE c.object_id = \(object) AND c.default_object_id <> 0 AND d.definition IS NULL
+              AND NOT EXISTS (
+                  SELECT 1 FROM sys.objects b WHERE b.object_id = c.default_object_id AND b.parent_object_id = 0)
+            UNION ALL
+            SELECT N'check', k.name FROM sys.check_constraints k
+            WHERE k.parent_object_id = \(object) AND k.definition IS NULL
+            UNION ALL
+            SELECT N'index', i.name FROM sys.indexes i
+            WHERE i.object_id = \(object) AND i.has_filter = 1 AND i.filter_definition IS NULL
+            UNION ALL
+            SELECT N'foreign key', f.name FROM sys.foreign_keys f
+            WHERE f.parent_object_id = \(object)
+              AND NOT EXISTS (SELECT 1 FROM sys.objects r WHERE r.object_id = f.referenced_object_id)
+            """
+    }
+
+    public static func partsNotShownComment(_ rows: [[String?]], schema: String, table: String) -> String? {
+        let parts = rows.compactMap { row -> String? in
+            guard let part = row[safe: 0] ?? nil, let name = row[safe: 1] ?? nil else { return nil }
+            return "\(part) \(name)"
+        }
+        guard !parts.isEmpty else { return nil }
+        let text = "Warning: the login can't read all of \(schema).\(table), so this is left out: \(parts.joined(separator: ", "))."
+        return "-- " + text.components(separatedBy: .newlines).joined(separator: " ")
     }
 
     // A `#name` table's columns take tempdb's default, not the current database's.
@@ -694,6 +774,7 @@ public struct MSSQLColumnRow: Sendable, Equatable {
     public let identitySeed: String?
     public let identityIncrement: String?
     public let comment: String?
+    public let hasUnreadDefault: Bool
 
     public init(
         name: String,
@@ -712,7 +793,8 @@ public struct MSSQLColumnRow: Sendable, Equatable {
         isPersisted: Bool = false,
         identitySeed: String? = nil,
         identityIncrement: String? = nil,
-        comment: String? = nil
+        comment: String? = nil,
+        hasUnreadDefault: Bool = false
     ) {
         self.name = name
         self.dataType = dataType
@@ -731,6 +813,7 @@ public struct MSSQLColumnRow: Sendable, Equatable {
         self.identitySeed = identitySeed
         self.identityIncrement = identityIncrement
         self.comment = comment
+        self.hasUnreadDefault = hasUnreadDefault
     }
 
     /// Whether the server refuses any value written to the column, which is what the host treats as generated.
@@ -862,7 +945,8 @@ public extension MSSQLSchemaQueries {
             isPersisted: (row[safe: 13] ?? nil) == "1",
             identitySeed: row[safe: 14] ?? nil,
             identityIncrement: row[safe: 15] ?? nil,
-            comment: (row[safe: 16] ?? nil).flatMap { $0.isEmpty ? nil : $0 }
+            comment: (row[safe: 16] ?? nil).flatMap { $0.isEmpty ? nil : $0 },
+            hasUnreadDefault: (row[safe: 6] ?? nil) == nil && (row[safe: 17] ?? nil) == "1"
         )
     }
 

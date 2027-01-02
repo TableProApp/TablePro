@@ -108,4 +108,31 @@ struct SQLExportScriptTextTests {
         #expect(dump.contains("DELIMITER //\n\(routine) //\nDELIMITER ;"))
         #expect(dump.contains("CREATE TABLE `T` (`a` int);"))
     }
+
+    @Test("What the login couldn't read stands under the table, and the export says so when it ends")
+    func partlyReadTable() async throws {
+        let table = "CREATE TABLE [T] (\n    [a] INT NULL\n);"
+        let warning = "-- Warning: the login can't read all of dbo.T, so this is left out: default of column a."
+        let output = try await SQLExportHarness.shared.dump(
+            tables: [object("T", kind: .table)],
+            dataSource: DefinitionDataSource(
+                databaseTypeId: "SQL Server",
+                tableDDL: "\(table)\n\(warning)",
+                routineDDL: "",
+                scriptTexts: [table: "\(table)\nGO"]
+            )
+        )
+
+        #expect(output.text.contains("\(table)\nGO"))
+        #expect(output.text.contains("\n\(warning)\n"))
+        #expect(output.result.warnings.contains { $0.contains("can't read all of T") })
+    }
+
+    @Test("A text that only looks like a warning inside the statement stays in it")
+    func warningTextInsideTheStatement() {
+        let table = "CREATE TABLE [T] ([a] INT DEFAULT ('\n-- Warning: x\n'));"
+
+        #expect(SQLExportPlugin.splittingWarnings(from: table).statement == table)
+        #expect(SQLExportPlugin.splittingWarnings(from: table).warnings.isEmpty)
+    }
 }

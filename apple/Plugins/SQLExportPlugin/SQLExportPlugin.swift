@@ -1180,6 +1180,16 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
         return "\(dataSource.quoteIdentifier(schema)).\(quotedName)"
     }
 
+    // A driver names what it couldn't read in comments after the statement.
+    static func splittingWarnings(from ddl: String) -> (statement: String, warnings: [String]) {
+        var lines = ddl.components(separatedBy: "\n")
+        var warnings: [String] = []
+        while lines.count > 1, let last = lines.last, last.hasPrefix("-- Warning: ") {
+            warnings.insert(lines.removeLast(), at: 0)
+        }
+        return (lines.joined(separator: "\n"), warnings)
+    }
+
     private func writeCreatePhase(
         sortedTables: [PluginExportTable],
         dataSource: any PluginExportDataSource,
@@ -1197,7 +1207,17 @@ nonisolated final class SQLExportPlugin: ObservableObject, ExportFormatPlugin, S
             do {
                 let ddl = try (run.definitions[DefinitionKey(table)] ?? .failure(SQLExportObjectError.emptyDefinition)).get()
                 enterContainer(of: table, dataSource: dataSource, in: writer, run: run)
-                try writer.write(dataSource.scriptText(for: ddl) + dataSource.dumpStatementEnd)
+                let parts = Self.splittingWarnings(from: ddl)
+                try writer.write(dataSource.scriptText(for: parts.statement) + dataSource.dumpStatementEnd)
+                if !parts.warnings.isEmpty {
+                    try writer.write(parts.warnings.joined(separator: "\n") + "\n")
+                    run.metadataWarnings.append(String(
+                        format: String(localized: """
+                            The login can't read all of %@, so the dump creates it without some parts. A comment under \
+                            its CREATE TABLE names them.
+                            """),
+                        table.qualifiedName))
+                }
                 try writer.write("\n")
             } catch {
                 run.note(error, on: sanitizedName, in: \.ddlFailures)
