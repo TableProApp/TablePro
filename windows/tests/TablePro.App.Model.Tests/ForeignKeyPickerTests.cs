@@ -19,6 +19,7 @@ public sealed class ForeignKeyPickerTests : IDisposable
         ["name"],
         AcceptsTypedKey: false,
         TermSearched: true,
+        KeyChecked: true,
         HasMore: false,
         LeftOut: 0);
 
@@ -93,6 +94,22 @@ public sealed class ForeignKeyPickerTests : IDisposable
 
         Assert.Equal(Plain(written), await picker.ChooseAsync());
         Assert.Equal(selected, picker.SelectedIndex);
+    }
+
+    [Theory]
+    [InlineData("99", true, "99")]
+    [InlineData("vn", true, "vn")]
+    [InlineData("VN", true, "VN")]
+    [InlineData("gra", false, "1")]
+    public async Task EnterKeepsTheTermWhenItsRowCouldNotBeLookedFor(string term, bool accepts, string written)
+    {
+        _answer = (_, _) => Task.FromResult(
+            Found(new("1", ["Ada"]), new("VN", [])) with { AcceptsTypedKey = accepts, KeyChecked = false });
+        var picker = Open();
+        await picker.Start();
+        picker.SetSearchText(term);
+
+        Assert.Equal(Plain(written), await picker.ChooseAsync());
     }
 
     [Fact]

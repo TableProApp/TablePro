@@ -280,7 +280,7 @@ public sealed class ForeignKeyPicker : IDisposable
             { LeftOut: > 0 } => ForeignKeyPickerState.AllLeftOut,
             _ => ForeignKeyPickerState.NoMatches,
         };
-        SelectedIndex = SelectionFor(term);
+        SelectedIndex = SelectionFor(term, found?.KeyChecked == true);
     }
 
     private List<ForeignKeyPickerEntry> List(ForeignKeyLookupResult found, string term)
@@ -299,7 +299,7 @@ public sealed class ForeignKeyPicker : IDisposable
     }
 
     // With nothing typed, only the cell's own row: Enter on a picker just opened must not write its first row.
-    private int SelectionFor(string term)
+    private int SelectionFor(string term, bool keyChecked)
     {
         if (Entries.Count == 0)
         {
@@ -311,10 +311,16 @@ public sealed class ForeignKeyPicker : IDisposable
             return IndexOf(row => row.IsCurrent);
         }
 
+        var named = IndexOf(row => row.Key == term);
+        // The typed key may be a row that is not listed, and the first one would be another key.
+        if (named >= 0 || (!keyChecked && Entries[0] is ForeignKeyPickerEntry.Typed))
+        {
+            return Math.Max(named, 0);
+        }
+
         // A row found goes before the term as typed: MySQL and SQL Server match "vn" to VN but would store it as vn.
         Func<ForeignKeyPickerEntry.Row, bool>[] wanted =
         [
-            row => row.Key == term,
             row => string.Equals(row.Key, term, StringComparison.OrdinalIgnoreCase),
             _ => true,
         ];

@@ -7,10 +7,13 @@
 //
 
 import Foundation
+import os
 import TableProPluginKit
 
 @MainActor
 enum ForeignKeyLookupService {
+    nonisolated private static let logger = Logger(subsystem: "com.TablePro", category: "ForeignKeyLookupService")
+
     struct Row: Identifiable, Hashable, Sendable {
         let id: Int
         let key: String
@@ -21,7 +24,8 @@ enum ForeignKeyLookupService {
     /// says something different about each. Collapsing the two reported "No matching rows" for a
     /// term no column here can hold.
     enum Outcome: Sendable {
-        case rows([Row])
+        // `keyWasChecked` is false when a row whose key is the term can be missing. One that is there comes first.
+        case rows([Row], keyWasChecked: Bool)
         case termNotSearchable
     }
 
@@ -71,26 +75,68 @@ enum ForeignKeyLookupService {
         let schema = reference.referencedSchema
 
         return try await DatabaseManager.shared.withMetadataDriver(scope: scope) { driver in
-            guard let query = ForeignKeyLookupQuery.rows(
-                quotedTable: quotedTable(table: table, schema: schema, driver: driver),
-                key: key,
-                labels: labels,
-                searchTerm: term,
-                dialect: dialect,
-                stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
-                databaseType: databaseType,
-                stringEscapes: SQLLexicalResolver.stringEscapes(for: databaseType, session: driver.sessionLexicalState),
-                driver: driver.plugin,
-                quoteIdentifier: driver.quoteIdentifier
-            ) else {
-                return .termNotSearchable
+            try await outcome(key: key, labels: labels, term: term, databaseType: databaseType) { match in
+                ForeignKeyLookupQuery.rows(
+                    quotedTable: quotedTable(table: table, schema: schema, driver: driver),
+                    key: key,
+                    labels: labels,
+                    searchTerm: term,
+                    matching: match,
+                    dialect: dialect,
+                    stringLiteralPrefix: SQLStringLiteralPrefix.forDatabaseType(databaseType),
+                    databaseType: databaseType,
+                    stringEscapes: SQLLexicalResolver.stringEscapes(
+                        for: databaseType, session: driver.sessionLexicalState
+                    ),
+                    driver: driver.plugin,
+                    quoteIdentifier: driver.quoteIdentifier
+                )
+            } read: { query in
+                // The picked key is written into the cell, so a FLOAT one is read in full.
+                try await MySQLServerValues.execute(
+                    query: query, typeNames: ([key] + labels).compactMap(\.type.rawType), on: driver
+                )
             }
-            // The picked key is written into the cell, so a FLOAT one is read in full.
-            let result = try await MySQLServerValues.execute(
-                query: query, typeNames: ([key] + labels).compactMap(\.type.rawType), on: driver
-            )
-            return .rows(rows(from: result, key: key, labels: labels, databaseType: databaseType))
         }
+    }
+
+    // The server says which key the term is: 0042 is 42, and a collation can take `vn` for VN.
+    nonisolated static func outcome(
+        key: ForeignKeyLookupColumn,
+        labels: [ForeignKeyLookupColumn],
+        term: String,
+        databaseType: DatabaseType,
+        query: (ForeignKeyLookupQuery.Match) -> String?,
+        read: (String) async throws -> QueryResult
+    ) async throws -> Outcome {
+        guard let search = query(.term) else { return .termNotSearchable }
+        let found = rows(from: try await read(search), key: key, labels: labels, databaseType: databaseType)
+        let term = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty, !found.isEmpty else { return .rows(found, keyWasChecked: false) }
+
+        let shown = found.filter { $0.key == term }
+        if !shown.isEmpty { return .rows(leading(with: shown, found), keyWasChecked: true) }
+
+        guard let lookup = query(.exactKey) else { return .rows(found, keyWasChecked: false) }
+        do {
+            let result = try await read(lookup)
+            let named = rows(from: result, key: key, labels: labels, databaseType: databaseType)
+            // A key left out as unreadable is there, and is not listed.
+            return .rows(leading(with: named, found), keyWasChecked: named.count == result.rows.count)
+        } catch {
+            guard !Task.isCancelled else { throw error }
+            logger.warning("Typed key was not looked up: \(error.publicLogShape, privacy: .public)")
+            return .rows(found, keyWasChecked: false)
+        }
+    }
+
+    // A row is identified by its position, so the rows are numbered again.
+    nonisolated private static func leading(with named: [Row], _ found: [Row]) -> [Row] {
+        let keys = Set(named.map(\.key))
+        return (named + found.filter { !keys.contains($0.key) })
+            .prefix(ForeignKeyLookupQuery.rowLimit)
+            .enumerated()
+            .map { Row(id: $0.offset, key: $0.element.key, labels: $0.element.labels) }
     }
 
     // The labels sit at every select position after the key. A NULL label stays NULL: how it reads beside the others

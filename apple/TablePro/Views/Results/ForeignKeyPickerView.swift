@@ -299,7 +299,7 @@ struct ForeignKeyPickerView: View {
     }
 
     // Return commits whatever the list has selected, which `defaultSelection` puts on the matching
-    // row, and on the typed term only when no row was found and the term could be a key. A selection
+    // row, and on the typed term only when that row was not found and the term could be a key. A selection
     // belongs to the results it was computed from, so typing drops it before the debounce even
     // starts: `Return` during an in-flight search must never commit the row the last one found.
     // The fallback covers a term that matched nothing at all, and applies the same rule: a word on
@@ -380,6 +380,7 @@ struct ForeignKeyPickerView: View {
         isLoading = true
         termIsNotSearchable = false
         failure = nil
+        var keyWasChecked = false
 
         if hasSearched {
             try? await Task.sleep(for: Self.searchDebounce)
@@ -397,8 +398,9 @@ struct ForeignKeyPickerView: View {
             )
             guard !Task.isCancelled else { return }
             switch outcome {
-            case .rows(let found):
+            case .rows(let found, let checked):
                 rows = found
+                keyWasChecked = checked
             case .termNotSearchable:
                 rows = []
                 termIsNotSearchable = true
@@ -414,7 +416,8 @@ struct ForeignKeyPickerView: View {
         selection = ForeignKeyPickerEntry.defaultSelection(
             in: entries,
             term: searchText,
-            currentValue: currentValue
+            currentValue: currentValue,
+            keyWasChecked: keyWasChecked
         )
     }
 }

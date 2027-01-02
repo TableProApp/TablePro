@@ -49,13 +49,15 @@ public sealed record ForeignKeyLookupRow(
     string Key, IReadOnlyList<string?> Labels, StorageClass Storage = StorageClass.Declared);
 
 // ShownLabels: the columns read beside each key. TermSearched is false when none of them can match the term. LeftOut
-// counts the rows not listed because no text names their key exactly.
+// counts the rows not listed because no text names their key exactly. KeyChecked is false when a row whose key is the
+// term can be missing from Rows; one that is there comes first.
 public sealed record ForeignKeyLookupResult(
     IReadOnlyList<ForeignKeyLookupRow> Rows,
     IReadOnlyList<ForeignKeyLookupColumn> Columns,
     IReadOnlyList<string> ShownLabels,
     bool AcceptsTypedKey,
     bool TermSearched,
+    bool KeyChecked,
     bool HasMore,
     int LeftOut,
     StorageClass TypedKeyStorage = StorageClass.Declared);

@@ -12,13 +12,22 @@ import TableProSQLQuoting
 enum ForeignKeyLookupQuery {
     static let rowLimit = 50
 
-    // Nil when the term names nothing this table can be searched on, which the caller reports apart from no match.
+    enum Match {
+        // The term in a label or in the key.
+        case term
+        // The key is the whole term. A search ordered by key can fill its page before it reaches that row.
+        case exactKey
+    }
+
+    // Nil when the term names nothing this table can be searched on, which the caller reports apart from no match, or
+    // when the key cannot be compared with it.
     // The connected driver's window goes first: it knows the server's release, and the dialect does not.
     static func rows(
         quotedTable: String,
         key: ForeignKeyLookupColumn,
         labels: [ForeignKeyLookupColumn],
         searchTerm: String,
+        matching match: Match = .term,
         dialect: SQLDialectDescriptor,
         stringLiteralPrefix: String,
         databaseType: DatabaseType? = nil,
@@ -39,18 +48,25 @@ enum ForeignKeyLookupQuery {
             server: driver?.serverIdentity
         )
 
-        // A nullable UNIQUE key sorts its NULLs first, and a page of them reads as an empty list.
-        var conditions = [generator.generateConditions(
-            from: [TableFilter(columnName: key.name, filterOperator: .isNotNull)]
-        )].filter { !$0.isEmpty }
-
         let term = searchTerm.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !term.isEmpty {
-            let filters = searchFilters(key: key, labels: labels, term: term)
-            guard !filters.isEmpty else { return nil }
-            let search = generator.generateConditions(from: filters, logicMode: .or)
-            guard !search.isEmpty else { return nil }
-            conditions.append(filters.count > 1 ? "(\(search))" : search)
+        var conditions: [String]
+        switch match {
+        case .term:
+            // A nullable UNIQUE key sorts its NULLs first, and a page of them reads as an empty list.
+            conditions = [generator.generateConditions(
+                from: [TableFilter(columnName: key.name, filterOperator: .isNotNull)]
+            )].filter { !$0.isEmpty }
+            if !term.isEmpty {
+                let filters = searchFilters(key: key, labels: labels, term: term)
+                guard !filters.isEmpty else { return nil }
+                let search = generator.generateConditions(from: filters, logicMode: .or)
+                guard !search.isEmpty else { return nil }
+                conditions.append(filters.count > 1 ? "(\(search))" : search)
+            }
+        case .exactKey:
+            guard let filter = exactKeyFilter(key: key, term: term),
+                  let condition = generator.generateCondition(from: filter) else { return nil }
+            conditions = [condition]
         }
 
         var sql = "SELECT \(selectList) FROM \(quotedTable)"
@@ -99,6 +115,12 @@ enum ForeignKeyLookupQuery {
             filters.append(keyFilter)
         }
         return filters
+    }
+
+    // A float prints another number than the one it holds on some servers, so no row there does not mean no such key.
+    private static func exactKeyFilter(key: ForeignKeyLookupColumn, term: String) -> TableFilter? {
+        guard !term.isEmpty, !key.isApproximateNumber, keyFilter(key: key, term: term) != nil else { return nil }
+        return TableFilter(columnName: key.name, filterOperator: .equal, value: term, isCaseSensitive: true)
     }
 
     // Equality only for a term the engine reads as the key's type: `id = 'abc'` on an integer is an error, not no rows.

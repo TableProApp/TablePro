@@ -472,7 +472,7 @@ internal sealed class FakeSession : ITabSession
         CancellationToken cancellationToken)
     {
         Lookups.Add((column, searchTerm, labelColumns));
-        return Task.FromResult(new ForeignKeyLookupResult([], [], [], true, true, false, 0));
+        return Task.FromResult(new ForeignKeyLookupResult([], [], [], true, true, true, false, 0));
     }
 
     public ValueTask ReleaseAsync()

@@ -358,6 +358,55 @@ async fn a_reference_is_looked_up_by_its_label_in_any_case() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires docker"]
+async fn the_row_whose_key_is_the_term_comes_first_however_many_rows_match() {
+    let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
+    let connector = direct_connector();
+    let session = start(
+        connector.clone(),
+        establish(&connector, request(direct_target(&fixture))).await,
+    );
+    let phones = TableRef::new(Some("public".to_owned()), "phones");
+    let countries = TableRef::new(Some("public".to_owned()), "countries");
+    set_up(
+        &fixture,
+        &phones,
+        &[
+            "CREATE TABLE phones (id integer PRIMARY KEY, name text)",
+            "INSERT INTO phones SELECT n, 'tel 900' FROM generate_series(1, 60) n",
+            "INSERT INTO phones VALUES (900, 'Grace')",
+            "CREATE TABLE countries (code text PRIMARY KEY, name text)",
+            "INSERT INTO countries SELECT 'A' || n, 'Russia' FROM generate_series(1, 60) n",
+            "INSERT INTO countries VALUES ('US', 'United States')",
+        ],
+    )
+    .await;
+    let found = |table: &TableRef, key: &str, term: &str| {
+        let session = session.clone();
+        let lookup = ReferenceLookup {
+            table: table.clone(),
+            key: key.to_owned(),
+            term: term.to_owned(),
+            labels: None,
+        };
+        async move {
+            let found = look_up_references(&session, &lookup, &CancellationToken::new())
+                .await
+                .expect("the lookup");
+            (found.rows[0].key.clone(), found.rows.len(), found.key_checked)
+        }
+    };
+
+    assert_eq!(found(&phones, "id", "900").await, ("900".to_owned(), 50, true));
+    assert_eq!(found(&phones, "id", "0900").await, ("900".to_owned(), 1, true));
+    assert_eq!(found(&phones, "id", "90").await, ("1".to_owned(), 50, true));
+    assert_eq!(found(&countries, "code", "US").await, ("US".to_owned(), 50, true));
+    assert_eq!(found(&countries, "code", "us").await, ("A1".to_owned(), 50, true));
+    let report = session.begin_shutdown().await.expect("the close task");
+    assert_eq!(report, tablepro_session::CloseReport::Closed);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires docker"]
 async fn saturated_pool_operation_busy_probe_ok_stays_online() {
     let fixture = PostgresFixture::start(HbaMode::Password).await.expect("PostgreSQL");
     let connector = direct_connector();

@@ -55750,6 +55750,7 @@ internal record ForeignKeyLookupResult (
     bool AcceptsTypedKey, 
     StorageClass TypedKeyStorage, 
     bool TermSearched, 
+    bool KeyChecked, 
     bool HasMore, 
     uint LeftOut
 ) {
@@ -55766,6 +55767,7 @@ class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyL
             AcceptsTypedKey: FfiConverterBoolean.INSTANCE.Read(stream),
             TypedKeyStorage: FfiConverterTypeStorageClass.INSTANCE.Read(stream),
             TermSearched: FfiConverterBoolean.INSTANCE.Read(stream),
+            KeyChecked: FfiConverterBoolean.INSTANCE.Read(stream),
             HasMore: FfiConverterBoolean.INSTANCE.Read(stream),
             LeftOut: FfiConverterUInt32.INSTANCE.Read(stream)
         );
@@ -55779,6 +55781,7 @@ class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyL
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.AcceptsTypedKey)
             + FfiConverterTypeStorageClass.INSTANCE.AllocationSize(value.TypedKeyStorage)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.TermSearched)
+            + FfiConverterBoolean.INSTANCE.AllocationSize(value.KeyChecked)
             + FfiConverterBoolean.INSTANCE.AllocationSize(value.HasMore)
             + FfiConverterUInt32.INSTANCE.AllocationSize(value.LeftOut);
     }
@@ -55790,6 +55793,7 @@ class FfiConverterTypeForeignKeyLookupResult: FfiConverterRustBuffer<ForeignKeyL
             FfiConverterBoolean.INSTANCE.Write(value.AcceptsTypedKey, stream);
             FfiConverterTypeStorageClass.INSTANCE.Write(value.TypedKeyStorage, stream);
             FfiConverterBoolean.INSTANCE.Write(value.TermSearched, stream);
+            FfiConverterBoolean.INSTANCE.Write(value.KeyChecked, stream);
             FfiConverterBoolean.INSTANCE.Write(value.HasMore, stream);
             FfiConverterUInt32.INSTANCE.Write(value.LeftOut, stream);
     }

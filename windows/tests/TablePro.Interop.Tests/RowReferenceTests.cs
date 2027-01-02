@@ -152,6 +152,37 @@ public sealed class RowReferenceTests
         Assert.False(unsearchable.AcceptsTypedKey);
     }
 
+    [Theory]
+    [InlineData("number", "900", "900", true)]
+    [InlineData("number", "0900", "900", true)]
+    [InlineData("code", "US", "US", true)]
+    [InlineData("number", "90", "1", true)]
+    [InlineData("code", "Russ", "A1", true)]
+    [InlineData("price", "900", "1.0", false)]
+    public async Task TheRowWhoseKeyIsTheTermComesFirstHoweverManyRowsMatch(
+        string column, string term, string first, bool keyChecked)
+    {
+        var cancel = TestContext.Current.CancellationToken;
+        await using var database = await SqliteDatabase.CreateAsync();
+        await database.ExecuteAsync("""
+            CREATE TABLE numbers (id INTEGER PRIMARY KEY, name TEXT);
+            CREATE TABLE codes (code TEXT PRIMARY KEY, name TEXT);
+            CREATE TABLE prices (price REAL PRIMARY KEY, name TEXT);
+            CREATE TABLE child (number REFERENCES numbers(id), code REFERENCES codes(code), price REFERENCES prices(price));
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60)
+            INSERT INTO numbers SELECT i, 'tel 900' FROM n;
+            INSERT INTO numbers VALUES (900, 'Grace');
+            INSERT INTO codes SELECT 'A' || id, 'Russia, US' FROM numbers WHERE id < 61;
+            INSERT INTO codes VALUES ('US', 'United States');
+            INSERT INTO prices SELECT id, name FROM numbers;
+            """);
+        using var keys = await database.Session.ReadTableKeysAsync(new TableName(null, "child"), cancel);
+
+        var found = await database.Session.LookupForeignKeyAsync(keys, column, term, null, cancel);
+
+        Assert.Equal((first, keyChecked), (found.Rows[0].Key, found.KeyChecked));
+    }
+
     // `REFERENCES a(id)` with no type keeps what it is given, and the text '5' is not the key 5.
     [Fact]
     public async Task AKeyPickedForAColumnOfNoDeclaredTypeIsSavedAsTheParentStoresIt()

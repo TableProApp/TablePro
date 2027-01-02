@@ -108,20 +108,7 @@ pub fn build_fk_lookup(
         return Err(BrowseSqlError::SortUnsupported);
     }
 
-    let mut selected: Vec<ColumnInfo> = Vec::with_capacity(1 + labels.len());
-    selected.push(key.clone());
-    for label in labels {
-        if !selected.iter().any(|existing| existing.name == label.name) {
-            selected.push((*label).clone());
-        }
-    }
-
-    let names: Vec<String> = selected
-        .iter()
-        .map(|column| dialect.quote_identifier(&column.name))
-        .collect();
-    let projection = projection_list(dialect, &selected)?;
-
+    let selected = selected_columns(key, labels);
     let mut builder = StatementBuilder::new();
     // A nullable unique key can hold NULL, which no foreign key can point at.
     let mut conditions = vec![key_condition(&mut builder, dialect, key, FilterOp::IsNotNull, None)?];
@@ -132,10 +119,7 @@ pub fn build_fk_lookup(
         for column in selected.iter().filter(|column| supports_pattern_match(column)) {
             matches.extend(contains_ignoring_case(&mut builder, dialect, column, term)?);
         }
-        if compares_typed_key(key)
-            && typed_key(term, key).is_some()
-            && dialect.filter_operators(key).contains(&FilterOp::Eq)
-        {
+        if compares_typed_key(key) && equals_term(dialect, key, term) {
             matches.push(key_condition(&mut builder, dialect, key, FilterOp::Eq, Some(term))?);
         }
         if matches.is_empty() {
@@ -143,16 +127,72 @@ pub fn build_fk_lookup(
         }
         conditions.push(matches.join(" OR "));
     }
+    let statement = lookup_read(builder, dialect, target, key, &selected, &conditions, limit)?;
+    Ok(ForeignKeyLookupPlan::Query(statement))
+}
 
+/// The rows whose key is the term, which a page of the search can end
+/// before. None where the key is not compared with what was typed.
+pub fn build_fk_key_lookup(
+    dialect: &dyn SqlDialect,
+    target: &TableRef,
+    key: &ColumnInfo,
+    labels: &[&ColumnInfo],
+    search_term: &str,
+    limit: u64,
+) -> Result<Option<Statement>, BrowseSqlError> {
+    let term = search_term.trim();
+    if crate::document::speaks_shell(dialect)
+        || !(compares_typed_key(key) || supports_pattern_match(key))
+        || !equals_term(dialect, key, term)
+    {
+        return Ok(None);
+    }
+    let selected = selected_columns(key, labels);
+    let mut builder = StatementBuilder::new();
+    let conditions = [key_condition(&mut builder, dialect, key, FilterOp::Eq, Some(term))?];
+    lookup_read(builder, dialect, target, key, &selected, &conditions, limit).map(Some)
+}
+
+fn equals_term(dialect: &dyn SqlDialect, key: &ColumnInfo, term: &str) -> bool {
+    typed_key(term, key).is_some() && dialect.filter_operators(key).contains(&FilterOp::Eq)
+}
+
+// The key first, then each label once.
+fn selected_columns(key: &ColumnInfo, labels: &[&ColumnInfo]) -> Vec<ColumnInfo> {
+    let mut selected: Vec<ColumnInfo> = Vec::with_capacity(1 + labels.len());
+    selected.push(key.clone());
+    for label in labels {
+        if !selected.iter().any(|existing| existing.name == label.name) {
+            selected.push((*label).clone());
+        }
+    }
+    selected
+}
+
+fn lookup_read(
+    mut builder: StatementBuilder,
+    dialect: &dyn SqlDialect,
+    target: &TableRef,
+    key: &ColumnInfo,
+    selected: &[ColumnInfo],
+    conditions: &[String],
+    limit: u64,
+) -> Result<Statement, BrowseSqlError> {
+    let names: Vec<String> = selected
+        .iter()
+        .map(|column| dialect.quote_identifier(&column.name))
+        .collect();
+    let projection = projection_list(dialect, selected)?;
     let read = format!(
         "SELECT {projection} FROM {}{}",
         dialect.qualify(target),
-        where_clause(&conditions),
+        where_clause(conditions),
     );
     let order_by = dialect.sort_expression(target, key);
     let paged = dialect.page_read(&read, &names, Some(&order_by), limit, 0);
     builder.push_sql(&format!("{paged}{}", dialect.filtered_read_suffix()));
-    Ok(ForeignKeyLookupPlan::Query(builder.finish()))
+    Ok(builder.finish())
 }
 
 fn key_condition(
@@ -338,6 +378,39 @@ mod tests {
         assert_eq!(lookup(&int_col("id"), &[], "ada"), None);
         assert_eq!(lookup(&column("id", ColumnKind::Uuid, "uuid"), &[], "ada"), None);
         assert_eq!(lookup(&int_col("id"), &[&int_col("age")], "ada"), None);
+    }
+
+    fn key_lookup(key: &ColumnInfo, term: &str) -> Option<(String, Vec<Value>)> {
+        let target = TableRef::new(Some("app".to_owned()), "users");
+        let name = text_col("name");
+        let statement =
+            build_fk_key_lookup(&TestDialect::default(), &target, key, &[&name], term, FK_LOOKUP_LIMIT).unwrap()?;
+        let params = statement.params().iter().map(|param| param.value().clone()).collect();
+        Some((statement.sql().to_owned(), params))
+    }
+
+    #[test]
+    fn a_key_is_looked_up_by_the_whole_term_alone() {
+        let (sql, params) = key_lookup(&int_col("id"), " 42 ").unwrap();
+        assert_eq!(
+            sql,
+            r#"SELECT "id", "name" FROM "app"."users" WHERE "id" = $1 ORDER BY "users"."id" LIMIT 50"#
+        );
+        assert_eq!(params, [Value::Int(42)]);
+
+        let (sql, params) = key_lookup(&text_col("code"), "US").unwrap();
+        assert!(sql.contains(r#"WHERE "code" = $1 ORDER"#), "{sql}");
+        assert_eq!(params, [Value::Text("US".to_owned())]);
+    }
+
+    #[test]
+    fn a_term_the_key_is_not_compared_with_looks_no_key_up() {
+        assert_eq!(key_lookup(&int_col("id"), "ada"), None);
+        assert_eq!(key_lookup(&text_col("code"), "  "), None);
+        assert_eq!(
+            key_lookup(&column("kind", ColumnKind::Other, "CUSTOM_ENUM"), "ada"),
+            None
+        );
     }
 
     #[test]

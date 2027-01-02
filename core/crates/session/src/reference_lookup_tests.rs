@@ -242,3 +242,74 @@ async fn a_cancelled_search_sends_nothing() {
     assert_eq!(outcome, Err(ReferenceLookupError::Operation(OperationError::Cancelled)));
     assert!(connection.observed_sql("query_bound").is_empty());
 }
+
+// The search ends at a full page of lower keys, and the next read asks for the key itself.
+fn full_page_then(next: FakeReply<QueryResult>) -> ConnectionScript {
+    let mut script = users(Vec::new());
+    script.query_bound = Default::default();
+    script
+        .query_bound
+        .once(found((1..=51).map(|id| row(id, "tel 900")).collect()))
+        .always(next);
+    script
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_row_whose_key_is_the_term_comes_first_from_past_the_page() {
+    let (session, connection) = start(full_page_then(found(vec![row(900, "Grace")])));
+
+    let found = read(&session, &lookup("id", "900")).await.unwrap();
+
+    assert_eq!((found.rows[0].key.as_str(), found.rows[1].key.as_str()), ("900", "1"));
+    assert!(found.key_checked && found.has_more);
+    assert_eq!(found.rows.len(), 50);
+    assert_eq!(connection.observed_sql("query_bound").len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_the_table_does_not_hold_leaves_the_search_as_it_is() {
+    let (session, _) = start(full_page_then(found(Vec::new())));
+
+    let found = read(&session, &lookup("id", "900")).await.unwrap();
+
+    assert_eq!(found.rows[0].key, "1");
+    assert!(found.key_checked);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_that_could_not_be_looked_up_is_said_to_be_unknown() {
+    let (session, _) = start(full_page_then(FakeReply::err(DriverError::server("statement timeout"))));
+
+    let found = read(&session, &lookup("id", "900")).await.unwrap();
+
+    assert_eq!((found.rows.len(), found.rows[0].key.as_str()), (50, "1"));
+    assert!(!found.key_checked && found.typed_key.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_the_page_shows_comes_first_without_another_read() {
+    let (session, connection) = start(users(vec![row(1, "tel 42"), row(42, "Ada"), row(43, "tel 42")]));
+
+    let found = read(&session, &lookup("id", " 42 ")).await.unwrap();
+
+    let keys: Vec<&str> = found.rows.iter().map(|row| row.key.as_str()).collect();
+    assert_eq!(keys, ["42", "1", "43"]);
+    assert!(found.key_checked);
+    assert_eq!(connection.observed_sql("query_bound").len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_key_the_server_takes_the_term_for_is_listed_once() {
+    let mut script = users(Vec::new());
+    script.query_bound = Default::default();
+    script
+        .query_bound
+        .once(found(vec![row(1, "tel 007"), row(7, "Ada")]))
+        .always(found(vec![row(7, "Ada")]));
+    let (session, _) = start(script);
+
+    let found = read(&session, &lookup("id", "007")).await.unwrap();
+
+    let keys: Vec<&str> = found.rows.iter().map(|row| row.key.as_str()).collect();
+    assert_eq!(keys, ["7", "1"]);
+}
