@@ -35,7 +35,7 @@ Same as MySQL: `Disable`, `Prefer` (the default), `Require`, `VerifyFull`, with 
 
 ## Read-only
 
-`ReadOnlyEnforcement::SessionDefault`. A read-only workspace refuses saves in the write path before anything is sent (`precheck`). StarRocks sends no session statement to hold the connection read-only, so a read-only editor tab is advisory, not server-enforced.
+`ReadOnlyEnforcement::ClientGuard`. StarRocks has no read-only session to open, so the app's own check of each command is the only thing between the user and a write. A read-only workspace refuses saves in the write path before anything is sent (`precheck`), and a read-only editor tab refuses a write by that same check, not by the server.
 
 ## Reaching outside the database
 
@@ -51,7 +51,9 @@ Error numbers are MySQL's, so they map through the MySQL path.
 
 `WriteAtomicity::StatementByStatement` for row and schema changes: StarRocks has no multi-statement transaction before 3.5, so a save is reported one statement at a time and is neither atomic nor reversible. When the second of two statements fails, the first is already committed, and the save reports it as written. `resolve_commit` answers `Unresolvable`, since the server keeps no record once the session is gone.
 
-Only a PRIMARY KEY table is editable. The grid edits a row by its row identity, and StarRocks keeps no `information_schema.STATISTICS` row for its key, so the driver takes the key from each column's `COLUMN_KEY` (`PRI`). A UNIQUE, AGGREGATE or DUPLICATE table, or any table with no primary key, has no identity and is read-only, the rule every engine follows on Windows and Linux.
+Only a PRIMARY KEY table edits in the grid. The grid edits a row by its row identity, and StarRocks keeps no `information_schema.STATISTICS` row for its key, so the driver takes the key from each column's `COLUMN_KEY` (`PRI`). A UNIQUE, AGGREGATE or DUPLICATE table, or any table with no primary key, has no identity, so the grid does not edit its rows, the rule every engine follows on Windows and Linux.
+
+A StarRocks INSERT on a PRIMARY KEY table replaces the row whose key is taken, so the driver declares `InsertConflict::ReplacedWhenKeyed`: a save or an import probes the key first and writes only when no row holds it, which keeps an import from overwriting a row without a word. A keyless table has no key to collide, so an import writes every row in one batch; a UNIQUE or AGGREGATE table merges those rows by its own key, which the import does not guard.
 
 `Capabilities::exact_row_counts` is false: StarRocks does not report a reliable affected-row count, so a save is confirmed with a follow-up key probe, not the row count.
 
