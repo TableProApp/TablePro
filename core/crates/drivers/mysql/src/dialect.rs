@@ -77,10 +77,15 @@ impl SqlDialect for MySqlDialect {
         // CLIENT_FOUND_ROWS is on, so a MySQL/MariaDB UPDATE reports the
         // rows it matched, including ones it left unchanged. StarRocks
         // under-reports a primary-key write's affected count, so its saves
-        // are confirmed by a COUNT(*) probe instead.
+        // are confirmed by a COUNT(*) probe instead. A StarRocks INSERT on
+        // a PRIMARY KEY table replaces a row whose key is taken, so a save
+        // probes the key first; MySQL and MariaDB refuse a taken key.
         DialectCapabilities {
             exact_row_counts: !self.flavour().is_starrocks(),
-            insert_conflict: InsertConflict::Refused,
+            insert_conflict: match self.flavour().is_starrocks() {
+                true => InsertConflict::ReplacedWhenKeyed,
+                false => InsertConflict::Refused,
+            },
         }
     }
 
@@ -577,7 +582,9 @@ mod tests {
             })
         );
         assert_eq!(
-            SqlDialect::parse_type(&starrocks, "BIGINT UNSIGNED").expect("bigint unsigned").kind,
+            SqlDialect::parse_type(&starrocks, "BIGINT UNSIGNED")
+                .expect("bigint unsigned")
+                .kind,
             ColumnKind::Integer(IntegerKind {
                 width: IntegerWidth::W64,
                 signed: false

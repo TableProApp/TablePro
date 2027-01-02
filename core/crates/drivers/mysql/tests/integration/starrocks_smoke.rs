@@ -17,6 +17,7 @@ use tablepro_core::dml::{build_delete, build_insert, build_update};
 use tablepro_core::edit::CellInput;
 use tablepro_core::filter::{FilterOp, FilterRule, FilterSet, FilterValue, build_filter, operators_for};
 use tablepro_core::meta::{ObjectScope, RowIdentity};
+use tablepro_core::save::{ChangeSet, RowChange, plan_save};
 use tablepro_core::statement::{GuardedStatement, Statement, StatementBuilder};
 use tablepro_core::{
     Connection, Credentials, DatabaseDriver, DriverError, ForeignKeyMode, ReadStatement, RowLimit, RunEnd, RunOptions,
@@ -276,7 +277,10 @@ async fn starrocks_full_surface() {
         "StarRocks does not list every table"
     );
     assert!(
-        connection.hides_parts_of(&pk, within(CALL)).await.expect("hides_parts_of"),
+        connection
+            .hides_parts_of(&pk, within(CALL))
+            .await
+            .expect("hides_parts_of"),
         "StarRocks is treated as hiding parts of a table"
     );
 
@@ -714,11 +718,23 @@ async fn starrocks_maps_each_type_to_its_filter_operators() {
     .join(", ");
 
     for name in ["s", "c", "v", "j"] {
-        assert!(ops(name).contains(&FilterOp::Contains), "{name} matches as text: {:?} [{reported}]", ops(name));
+        assert!(
+            ops(name).contains(&FilterOp::Contains),
+            "{name} matches as text: {:?} [{reported}]",
+            ops(name)
+        );
     }
     for name in ["big", "amt", "d", "ts"] {
-        assert!(ops(name).contains(&FilterOp::Between), "{name} compares: {:?} [{reported}]", ops(name));
-        assert!(!ops(name).contains(&FilterOp::Contains), "{name} is not text: {:?} [{reported}]", ops(name));
+        assert!(
+            ops(name).contains(&FilterOp::Between),
+            "{name} compares: {:?} [{reported}]",
+            ops(name)
+        );
+        assert!(
+            !ops(name).contains(&FilterOp::Contains),
+            "{name} is not text: {:?} [{reported}]",
+            ops(name)
+        );
     }
 
     run_ok(editor.as_ref(), &format!("DROP DATABASE {TDB}")).await;
@@ -847,6 +863,28 @@ async fn starrocks_pk_editing() {
     assert_eq!(text(&got[0][0]), new_value, "update read back");
     let delete = build_delete(dialect, &pk1, &cols1, &id1, &[Value::Int(101)]).expect("build delete");
     save(connection.as_ref(), &pk1, delete).await.expect("delete");
+
+    // An insert whose key is already taken is refused before it can replace the row without a word.
+    let taken = |v: &str| ChangeSet {
+        changes: vec![RowChange::Insert {
+            cells: vec![
+                CellInput::Value(Value::Int(200)),
+                CellInput::Value(Value::Text(v.to_owned())),
+            ],
+        }],
+    };
+    let first = plan_save(dialect, &pk1, &cols1, &id1, &taken("first")).expect("plan first insert");
+    connection
+        .write_batch(&first.batch, within(CALL))
+        .await
+        .expect("first insert");
+    let second = plan_save(dialect, &pk1, &cols1, &id1, &taken("second")).expect("plan second insert");
+    assert!(
+        connection.write_batch(&second.batch, within(CALL)).await.is_err(),
+        "an insert with a taken key is refused"
+    );
+    let got = rows(connection.as_ref(), &format!("SELECT v FROM {EDB}.pk1 WHERE id = 200")).await;
+    assert_eq!(text(&got[0][0]), "first", "the taken key is not overwritten");
     assert_eq!(
         count(
             connection.as_ref(),
@@ -1136,7 +1174,11 @@ async fn running_like(connection: &dyn Connection, needle: &str) -> usize {
         return 0;
     };
     let result = connection
-        .query_bound(&statement(&activity.processes_sql()), RowLimit::EDITOR_DEFAULT, within(CALL))
+        .query_bound(
+            &statement(&activity.processes_sql()),
+            RowLimit::EDITOR_DEFAULT,
+            within(CALL),
+        )
         .await
         .expect("a process list read");
     ProcessList::read(activity, &result)
@@ -1210,12 +1252,16 @@ async fn starrocks_edits_by_a_largeint_key_above_u64() {
         &[],
     )
     .expect("build update");
-    save(connection.as_ref(), &k, update).await.expect("update by the largeint key");
+    save(connection.as_ref(), &k, update)
+        .await
+        .expect("update by the largeint key");
     let got = rows(connection.as_ref(), &format!("SELECT v FROM {LDB}.k WHERE big = {BIG}")).await;
     assert_eq!(text(&got[0][0]), "changed", "update read back");
 
     let delete = build_delete(dialect, &k, &columns, &id, &key).expect("build delete");
-    save(connection.as_ref(), &k, delete).await.expect("delete by the largeint key");
+    save(connection.as_ref(), &k, delete)
+        .await
+        .expect("delete by the largeint key");
     assert_eq!(
         count(
             connection.as_ref(),
@@ -1290,7 +1336,11 @@ async fn starrocks_read_only_editor_refuses_writes_but_runs_use_and_set() {
     // The same write runs on a writable session.
     let (written, _) = run(setup.as_ref(), &format!("INSERT INTO {RDB}.t VALUES (2, 'b')")).await;
     assert_eq!(written.end, RunEnd::Completed, "a writable session inserts");
-    assert_eq!(count(writable.as_ref(), &format!("SELECT count(*) FROM {RDB}.t")).await, 2, "row written");
+    assert_eq!(
+        count(writable.as_ref(), &format!("SELECT count(*) FROM {RDB}.t")).await,
+        2,
+        "row written"
+    );
 
     run_ok(setup.as_ref(), &format!("DROP DATABASE {RDB}")).await;
     read_only.close().await.expect("close read-only");

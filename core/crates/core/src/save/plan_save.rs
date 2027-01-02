@@ -128,7 +128,10 @@ fn refuse_computed_replaced_key(
     columns: &[ColumnInfo],
     cells: &[CellInput],
 ) -> Result<(), BuildSqlError> {
-    if dialect.capabilities().insert_conflict != InsertConflict::Replaced {
+    if !matches!(
+        dialect.capabilities().insert_conflict,
+        InsertConflict::Replaced | InsertConflict::ReplacedWhenKeyed
+    ) {
         return Ok(());
     }
     match columns
@@ -156,25 +159,31 @@ pub(crate) fn insert_step<'a>(
     let guard = match dialect.capabilities().insert_conflict {
         InsertConflict::Refused => RowGuard::None,
         InsertConflict::Skipped => RowGuard::AffectedExactly(1),
-        InsertConflict::Replaced => {
+        InsertConflict::Replaced | InsertConflict::ReplacedWhenKeyed => {
             let keyed: Vec<(&ColumnInfo, Option<&Value>)> = row.filter(|(column, _)| column.primary_key).collect();
             if keyed.is_empty() {
-                return Err(BuildSqlError::NoRowIdentity);
-            }
-            match keyed
-                .iter()
-                .map(|(_, value)| value.cloned())
-                .collect::<Option<Vec<Value>>>()
-            {
-                None => RowGuard::None,
-                Some(key) => {
-                    let key_columns: Vec<ColumnInfo> = keyed.iter().map(|(column, _)| (*column).clone()).collect();
-                    let identity = RowIdentity::UniqueKey {
-                        columns: key_columns.iter().map(|column| column.name.clone()).collect(),
-                    };
-                    RowGuard::ProbeExactly {
-                        probe: build_key_probe(dialect, table, &key_columns, &identity, &key)?,
-                        rows: 0,
+                // ReplacedWhenKeyed lets a keyless table take every row; Replaced needs a key to probe.
+                if dialect.capabilities().insert_conflict == InsertConflict::ReplacedWhenKeyed {
+                    RowGuard::None
+                } else {
+                    return Err(BuildSqlError::NoRowIdentity);
+                }
+            } else {
+                match keyed
+                    .iter()
+                    .map(|(_, value)| value.cloned())
+                    .collect::<Option<Vec<Value>>>()
+                {
+                    None => RowGuard::None,
+                    Some(key) => {
+                        let key_columns: Vec<ColumnInfo> = keyed.iter().map(|(column, _)| (*column).clone()).collect();
+                        let identity = RowIdentity::UniqueKey {
+                            columns: key_columns.iter().map(|column| column.name.clone()).collect(),
+                        };
+                        RowGuard::ProbeExactly {
+                            probe: build_key_probe(dialect, table, &key_columns, &identity, &key)?,
+                            rows: 0,
+                        }
                     }
                 }
             }
@@ -429,6 +438,7 @@ mod tests {
         assert_eq!(guard(InsertConflict::Refused), "none");
         assert_eq!(guard(InsertConflict::Skipped), "affected");
         assert_eq!(guard(InsertConflict::Replaced), "probe-other");
+        assert_eq!(guard(InsertConflict::ReplacedWhenKeyed), "probe-other");
     }
 
     #[test]
@@ -503,6 +513,20 @@ mod tests {
         let refused = plan_save(&dialect, &table(), &columns(), &by_id(), &changes);
 
         assert_eq!(refused.err(), Some(BuildSqlError::NoRowIdentity));
+    }
+
+    #[test]
+    fn a_replaced_when_keyed_insert_probes_a_keyed_table_and_takes_every_row_of_a_keyless_one() {
+        let dialect = TestDialect::exact().with_insert_conflict(InsertConflict::ReplacedWhenKeyed);
+        let changes = ChangeSet {
+            changes: vec![keyed_insert(9)],
+        };
+
+        let keyed = plan_save(&dialect, &table(), &keyed_columns(), &by_id(), &changes).expect("the keyed plan");
+        assert_eq!(keyed.batch.steps[0].guard.probe().map(|(_, rows)| rows), Some(0));
+
+        let keyless = plan_save(&dialect, &table(), &columns(), &by_id(), &changes).expect("the keyless plan");
+        assert!(matches!(keyless.batch.steps[0].guard, RowGuard::None));
     }
 
     #[test]
